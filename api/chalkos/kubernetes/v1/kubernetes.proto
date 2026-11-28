@@ -187,6 +187,11 @@ message StatusResponse {
   // On a bootstrapped control-plane node: the length revoked_list_length may reach before
   // RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes.
   uint32 revoked_list_capacity = 21;
+  // On a bootstrapped control-plane node: the static pods of kube-apiserver,
+  // kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in
+  // kube-system show them; control_plane_pods sums up the first three. Empty on other nodes, and
+  // when the pods could not be read, which control_plane_pods tells.
+  repeated ControlPlanePod control_plane_static_pods = 22;
 }
 
 // The request of BGPStatus.
@@ -246,6 +251,21 @@ message NodePod {
   // Init:, such as Init:CrashLoopBackOff, else the reason a waiting container gives, such as
   // ImagePullBackOff, else the pod's own, such as Evicted; empty when none gives one.
   string reason = 4;
+}
+
+// A static pod of a control-plane node's control plane.
+message ControlPlanePod {
+  // The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd.
+  string name = 1;
+  // The image of the mirror pod's first container; empty while the component has no mirror pod.
+  string image = 2;
+  // Whether the mirror pod's Ready condition is True.
+  bool ready = 3;
+  // What is not so of the pod, such as "kube-apiserver is not Ready", "kube-scheduler runs
+  // registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or
+  // "kube-controller-manager has no mirror pod yet"; empty once the pod runs the image the node's
+  // running config names and is Ready.
+  string message = 4;
 }
 
 // The request of Bootstrap.

@@ -1307,8 +1307,9 @@ The response of Status: the state of the node's Kubernetes.
 | `addons_applied` | bool | On a bootstrapped control-plane node: whether the control plane's loop applied chalkos's add-ons and the objects of the Addon documents since the loop started. The loop starts when chalkd starts and when the loops restart, as after a change to the cluster's settings; the field is false from then until the loop, or one stopped while a bootstrap waited for it, applied them. It stays true through a reload for a changed share or config, also before the loop applied the changed objects, and when the loop fails later. False on other nodes. |
 | `revoked_list_length` | uint32 | On a bootstrapped control-plane node: the length of the admission policy's map of the revoked nodes, in code points, as RevokeNodeResponse.list_length counts it; 0 when they could not be read. |
 | `revoked_list_capacity` | uint32 | On a bootstrapped control-plane node: the length revoked_list_length may reach before RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes. |
+| `control_plane_static_pods` | list of ControlPlanePod | On a bootstrapped control-plane node: the static pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in kube-system show them; control_plane_pods sums up the first three. Empty on other nodes, and when the pods could not be read, which control_plane_pods tells. |
 
-Field types: [Phase](#kubernetes-enum-phase), [RevokedNode](#kubernetes-message-revokednode), [NodePod](#kubernetes-message-nodepod).
+Field types: [Phase](#kubernetes-enum-phase), [RevokedNode](#kubernetes-message-revokednode), [NodePod](#kubernetes-message-nodepod), [ControlPlanePod](#kubernetes-message-controlplanepod).
 
 ### BGPStatus { #kubernetes-method-bgpstatus }
 
@@ -1649,6 +1650,17 @@ The response of PruneRevoked.
 ## Messages of chalkos.kubernetes.v1 { #kubernetes-messages }
 
 These messages are held by fields of other messages.
+
+### ControlPlanePod { #kubernetes-message-controlplanepod }
+
+A static pod of a control-plane node's control plane.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | string | The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd. |
+| `image` | string | The image of the mirror pod's first container; empty while the component has no mirror pod. |
+| `ready` | bool | Whether the mirror pod's Ready condition is True. |
+| `message` | string | What is not so of the pod, such as "kube-apiserver is not Ready", "kube-scheduler runs registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or "kube-controller-manager has no mirror pod yet"; empty once the pod runs the image the node's running config names and is Ready. |
 
 ### EncryptedObjects { #kubernetes-message-encryptedobjects }
 

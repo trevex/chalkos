@@ -83,7 +83,7 @@ func TestStatusReportsTheVersions(t *testing.T) {
 			if st.ApiServerVersion != "1.37.1" || st.KubeletVersion != "1.36.4" {
 				t.Errorf("API server %q, kubelet %q; want 1.37.1 and 1.36.4", st.ApiServerVersion, st.KubeletVersion)
 			}
-			if st.ControlPlanePods != "" || st.ControlPlanePodsCurrent {
+			if st.ControlPlanePods != "" || st.ControlPlanePodsCurrent || len(st.ControlPlaneStaticPods) != 0 {
 				t.Errorf("control-plane pods %q, %v; want none", st.ControlPlanePods, st.ControlPlanePodsCurrent)
 			}
 		})
@@ -103,6 +103,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 		client  func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error)
 		want    string
 		current bool
+		pods    int
 	}{
 		"current": {func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
 			return fake.NewClientset(
@@ -110,10 +111,10 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 				mirrorPod("kube-controller-manager", "n1", images.KubeControllerManager, true),
 				mirrorPod("kube-scheduler", "n1", images.KubeScheduler, true),
 			), nil
-		}, "current", true},
+		}, "current", true, 4},
 		"no client": {func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
 			return nil, errors.New("no share")
-		}, "its static pods are unknown: no share", false},
+		}, "its static pods are unknown: no share", false, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -133,6 +134,15 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 			}
 			if st.ControlPlanePods != tc.want || st.ControlPlanePodsCurrent != tc.current {
 				t.Errorf("control-plane pods %q, %v; want %q, %v", st.ControlPlanePods, st.ControlPlanePodsCurrent, tc.want, tc.current)
+			}
+			if len(st.ControlPlaneStaticPods) != tc.pods {
+				t.Errorf("static pods %v, want %d", st.ControlPlaneStaticPods, tc.pods)
+			}
+			for _, p := range st.ControlPlaneStaticPods {
+				// The test's client serves no etcd pod.
+				if p.Name != "etcd" && (!p.Ready || p.Message != "") {
+					t.Errorf("static pod %v, want Ready and current", p)
+				}
 			}
 			if st.ApiServerVersion != "1.37.1" || st.KubeletVersion != "1.37.1" {
 				t.Errorf("API server %q, kubelet %q", st.ApiServerVersion, st.KubeletVersion)
