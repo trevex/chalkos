@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/trevex/chalkos/compare/v0.11.0...v0.12.0) (2026-11-28)
+
+
+### Features
+
+* **kubernetes:** hand etcd's leadership off before removals and report each static pod ([#183](https://github.com/trevex/chalkos/issues/183)) ([f688908](https://github.com/trevex/chalkos/commit/f6889085a9f5de7d751f884ada92c0f5072cf94f))
+
 ## [0.11.0](https://github.com/trevex/chalkos/compare/v0.10.0...v0.11.0) (2026-11-28)
 
 
