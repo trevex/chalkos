@@ -44,7 +44,7 @@ func TestTryNextControlPlane(t *testing.T) {
 func TestEtcdLeaveRefusedForTheLastVoter(t *testing.T) {
 	t.Parallel()
 	conn, _ := etcdMember(t)
-	err := EtcdLeave(context.Background(), conn, false)
+	err := EtcdLeave(context.Background(), conn, false, "")
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "last voter") {
 		t.Errorf("leaving as the last voter: %v", err)
 	}

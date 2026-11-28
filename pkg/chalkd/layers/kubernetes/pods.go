@@ -16,12 +16,14 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
 )
 
-// controlPlanePods returns controlPlaneCurrent once the mirror pods of the node's apiserver,
-// controller-manager and scheduler run the cluster's images and are Ready, else the first problem.
-// A Ready mirror pod naming the new image is the new pod's, as the kubelet replaces it with its
-// static pod. etcd is left out: its image is no version the rollout compares, and the API server
-// answers only while etcd serves.
-func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) string {
+// controlPlanePods reads the mirror pods of the node's apiserver, controller-manager, scheduler
+// and etcd, and returns each with what is not so of it, in that order, and a summary of the first
+// three: controlPlaneCurrent once every one runs the cluster's image and is Ready, else the first
+// problem. A Ready mirror pod naming the new image is the new pod's, as the kubelet replaces it
+// with its static pod. etcd is left out of the summary: its image is no version the rollout
+// compares, and the API server answers only while etcd serves. When the pods cannot be listed,
+// there are none and the summary says why.
+func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*kubernetesv1.ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
@@ -30,7 +32,7 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 		ResourceVersion: "0",
 	})
 	if err != nil {
-		return fmt.Sprintf("its static pods are unknown: %v", err)
+		return nil, fmt.Sprintf("its static pods are unknown: %v", err)
 	}
 	byComponent := map[string]*corev1.Pod{}
 	for i := range pods.Items {
@@ -41,24 +43,41 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 			byComponent[p.Labels[manifests.LabelComponent]] = p
 		}
 	}
-	for _, want := range []struct{ component, image string }{
-		{"kube-apiserver", c.Images.KubeAPIServer},
-		{"kube-controller-manager", c.Images.KubeControllerManager},
-		{"kube-scheduler", c.Images.KubeScheduler},
+	var list []*kubernetesv1.ControlPlanePod
+	summary := controlPlaneCurrent
+	for _, want := range []struct {
+		component, image string
+		summed           bool
+	}{
+		{"kube-apiserver", c.Images.KubeAPIServer, true},
+		{"kube-controller-manager", c.Images.KubeControllerManager, true},
+		{"kube-scheduler", c.Images.KubeScheduler, true},
+		{"etcd", c.Images.Etcd, false},
 	} {
+		cp := &kubernetesv1.ControlPlanePod{Name: want.component}
 		p := byComponent[want.component]
+		if p != nil {
+			cp.Ready = podReady(p)
+			if len(p.Spec.Containers) > 0 {
+				cp.Image = p.Spec.Containers[0].Image
+			}
+		}
 		switch {
 		case p == nil:
-			return want.component + " has no mirror pod yet"
+			cp.Message = want.component + " has no mirror pod yet"
 		case len(p.Spec.Containers) == 0:
-			return want.component + " has no container"
-		case p.Spec.Containers[0].Image != want.image:
-			return fmt.Sprintf("%s runs %s, not %s", want.component, p.Spec.Containers[0].Image, want.image)
-		case !podReady(p):
-			return want.component + " is not Ready"
+			cp.Message = want.component + " has no container"
+		case cp.Image != want.image:
+			cp.Message = fmt.Sprintf("%s runs %s, not %s", want.component, cp.Image, want.image)
+		case !cp.Ready:
+			cp.Message = want.component + " is not Ready"
 		}
+		if want.summed && cp.Message != "" && summary == controlPlaneCurrent {
+			summary = cp.Message
+		}
+		list = append(list, cp)
 	}
-	return controlPlaneCurrent
+	return list, summary
 }
 
 // podReady reports whether the pod's Ready condition is True.

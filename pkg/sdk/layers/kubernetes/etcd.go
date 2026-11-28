@@ -42,15 +42,18 @@ func NotEtcdMember(err error) bool {
 
 // EtcdRemoveMember removes the etcd member, a node's name or a member's ID in hex, through the
 // control plane via. The control plane refuses when the voters left would have no healthy quorum,
-// unless force. Only ctx bounds the call, not client.CallTimeout.
-func EtcdRemoveMember(ctx context.Context, via *client.Conn, member string, force bool) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
-	return Client(via).EtcdRemoveMember(client.Unbounded(ctx), &kubernetesv1.EtcdRemoveMemberRequest{Member: member, Force: force})
+// unless force. When the member leads, it hands etcd's leadership to the control plane leader
+// names, or, with an empty leader or one that is no healthy voter, to the first healthy voter by
+// name. Only ctx bounds the call, not client.CallTimeout.
+func EtcdRemoveMember(ctx context.Context, via *client.Conn, member string, force bool, leader string) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
+	return Client(via).EtcdRemoveMember(client.Unbounded(ctx), &kubernetesv1.EtcdRemoveMemberRequest{Member: member, Force: force, Leader: leader})
 }
 
 // EtcdLeave takes the control plane over conn out of etcd. The node refuses when the voters left
 // would have no healthy quorum; with force it leaves through the other members also when its own
-// member does not answer. Only ctx bounds the call, not client.CallTimeout.
-func EtcdLeave(ctx context.Context, conn *client.Conn, force bool) error {
-	_, err := Client(conn).EtcdLeave(client.Unbounded(ctx), &kubernetesv1.EtcdLeaveRequest{Force: force})
+// member does not answer. When its member leads, it hands etcd's leadership to the control plane
+// leader names, as EtcdRemoveMember does. Only ctx bounds the call, not client.CallTimeout.
+func EtcdLeave(ctx context.Context, conn *client.Conn, force bool, leader string) error {
+	_, err := Client(conn).EtcdLeave(client.Unbounded(ctx), &kubernetesv1.EtcdLeaveRequest{Force: force, Leader: leader})
 	return err
 }

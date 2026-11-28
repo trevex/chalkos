@@ -306,8 +306,13 @@ type StatusResponse struct {
 	// On a bootstrapped control-plane node: the length revoked_list_length may reach before
 	// RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes.
 	RevokedListCapacity uint32 `protobuf:"varint,21,opt,name=revoked_list_capacity,json=revokedListCapacity,proto3" json:"revoked_list_capacity,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// On a bootstrapped control-plane node: the static pods of kube-apiserver,
+	// kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in
+	// kube-system show them; control_plane_pods sums up the first three. Empty on other nodes, and
+	// when the pods could not be read, which control_plane_pods tells.
+	ControlPlaneStaticPods []*ControlPlanePod `protobuf:"bytes,22,rep,name=control_plane_static_pods,json=controlPlaneStaticPods,proto3" json:"control_plane_static_pods,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
@@ -485,6 +490,13 @@ func (x *StatusResponse) GetRevokedListCapacity() uint32 {
 		return x.RevokedListCapacity
 	}
 	return 0
+}
+
+func (x *StatusResponse) GetControlPlaneStaticPods() []*ControlPlanePod {
+	if x != nil {
+		return x.ControlPlaneStaticPods
+	}
+	return nil
 }
 
 // The request of BGPStatus.
@@ -700,6 +712,83 @@ func (x *NodePod) GetReason() string {
 	return ""
 }
 
+// A static pod of a control-plane node's control plane.
+type ControlPlanePod struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The image of the mirror pod's first container; empty while the component has no mirror pod
+	// or its mirror pod has no container.
+	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	// Whether the mirror pod's Ready condition is True.
+	Ready bool `protobuf:"varint,3,opt,name=ready,proto3" json:"ready,omitempty"`
+	// What is not so of the pod, such as "kube-apiserver is not Ready", "kube-scheduler runs
+	// registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or
+	// "kube-controller-manager has no mirror pod yet"; empty once the pod runs the image the node's
+	// running config names and is Ready.
+	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControlPlanePod) Reset() {
+	*x = ControlPlanePod{}
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControlPlanePod) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControlPlanePod) ProtoMessage() {}
+
+func (x *ControlPlanePod) ProtoReflect() protoreflect.Message {
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControlPlanePod.ProtoReflect.Descriptor instead.
+func (*ControlPlanePod) Descriptor() ([]byte, []int) {
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ControlPlanePod) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ControlPlanePod) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *ControlPlanePod) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *ControlPlanePod) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 // The request of Bootstrap.
 type BootstrapRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -709,7 +798,7 @@ type BootstrapRequest struct {
 
 func (x *BootstrapRequest) Reset() {
 	*x = BootstrapRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[6]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +810,7 @@ func (x *BootstrapRequest) String() string {
 func (*BootstrapRequest) ProtoMessage() {}
 
 func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[6]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +823,7 @@ func (x *BootstrapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{6}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{7}
 }
 
 // The response of Bootstrap, once the add-ons are applied.
@@ -748,7 +837,7 @@ type BootstrapResponse struct {
 
 func (x *BootstrapResponse) Reset() {
 	*x = BootstrapResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[7]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -760,7 +849,7 @@ func (x *BootstrapResponse) String() string {
 func (*BootstrapResponse) ProtoMessage() {}
 
 func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[7]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -773,7 +862,7 @@ func (x *BootstrapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{7}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *BootstrapResponse) GetApplied() uint32 {
@@ -798,7 +887,7 @@ type NotEtcdMember struct {
 
 func (x *NotEtcdMember) Reset() {
 	*x = NotEtcdMember{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[8]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -810,7 +899,7 @@ func (x *NotEtcdMember) String() string {
 func (*NotEtcdMember) ProtoMessage() {}
 
 func (x *NotEtcdMember) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[8]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -823,7 +912,7 @@ func (x *NotEtcdMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotEtcdMember.ProtoReflect.Descriptor instead.
 func (*NotEtcdMember) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{8}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{9}
 }
 
 // A member of etcd.
@@ -846,7 +935,7 @@ type EtcdMember struct {
 
 func (x *EtcdMember) Reset() {
 	*x = EtcdMember{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[9]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -858,7 +947,7 @@ func (x *EtcdMember) String() string {
 func (*EtcdMember) ProtoMessage() {}
 
 func (x *EtcdMember) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[9]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -871,7 +960,7 @@ func (x *EtcdMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdMember.ProtoReflect.Descriptor instead.
 func (*EtcdMember) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{9}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EtcdMember) GetId() uint64 {
@@ -918,7 +1007,7 @@ type EtcdMembersRequest struct {
 
 func (x *EtcdMembersRequest) Reset() {
 	*x = EtcdMembersRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[10]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -930,7 +1019,7 @@ func (x *EtcdMembersRequest) String() string {
 func (*EtcdMembersRequest) ProtoMessage() {}
 
 func (x *EtcdMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[10]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -943,7 +1032,7 @@ func (x *EtcdMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdMembersRequest.ProtoReflect.Descriptor instead.
 func (*EtcdMembersRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{10}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{11}
 }
 
 // The response of EtcdMembers.
@@ -957,7 +1046,7 @@ type EtcdMembersResponse struct {
 
 func (x *EtcdMembersResponse) Reset() {
 	*x = EtcdMembersResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[11]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -969,7 +1058,7 @@ func (x *EtcdMembersResponse) String() string {
 func (*EtcdMembersResponse) ProtoMessage() {}
 
 func (x *EtcdMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[11]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -982,7 +1071,7 @@ func (x *EtcdMembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdMembersResponse.ProtoReflect.Descriptor instead.
 func (*EtcdMembersResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{11}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *EtcdMembersResponse) GetMembers() []*EtcdMember {
@@ -998,14 +1087,18 @@ type EtcdRemoveMemberRequest struct {
 	// The member's name or its ID in hex.
 	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
 	// Whether the member is removed even when the voters left would have no healthy quorum.
-	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	// The node name of the member to hand etcd's leadership to when the member removed leads; empty
+	// hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+	// removal goes ahead when the hand-off fails.
+	Leader        string `protobuf:"bytes,3,opt,name=leader,proto3" json:"leader,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EtcdRemoveMemberRequest) Reset() {
 	*x = EtcdRemoveMemberRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[12]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1110,7 @@ func (x *EtcdRemoveMemberRequest) String() string {
 func (*EtcdRemoveMemberRequest) ProtoMessage() {}
 
 func (x *EtcdRemoveMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[12]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1123,7 @@ func (x *EtcdRemoveMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdRemoveMemberRequest.ProtoReflect.Descriptor instead.
 func (*EtcdRemoveMemberRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{12}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *EtcdRemoveMemberRequest) GetMember() string {
@@ -1047,6 +1140,13 @@ func (x *EtcdRemoveMemberRequest) GetForce() bool {
 	return false
 }
 
+func (x *EtcdRemoveMemberRequest) GetLeader() string {
+	if x != nil {
+		return x.Leader
+	}
+	return ""
+}
+
 // The response of EtcdRemoveMember.
 type EtcdRemoveMemberResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1058,7 +1158,7 @@ type EtcdRemoveMemberResponse struct {
 
 func (x *EtcdRemoveMemberResponse) Reset() {
 	*x = EtcdRemoveMemberResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[13]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1170,7 @@ func (x *EtcdRemoveMemberResponse) String() string {
 func (*EtcdRemoveMemberResponse) ProtoMessage() {}
 
 func (x *EtcdRemoveMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[13]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1183,7 @@ func (x *EtcdRemoveMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdRemoveMemberResponse.ProtoReflect.Descriptor instead.
 func (*EtcdRemoveMemberResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{13}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *EtcdRemoveMemberResponse) GetRemoved() *EtcdMember {
@@ -1098,14 +1198,18 @@ type EtcdLeaveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether the node leaves through the other members also when its own etcd member does not
 	// answer, as on a node that lost its pinned address.
-	Force         bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	// The node name of the member to hand etcd's leadership to when the node's member leads; empty
+	// hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+	// leave goes ahead when the hand-off fails.
+	Leader        string `protobuf:"bytes,2,opt,name=leader,proto3" json:"leader,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EtcdLeaveRequest) Reset() {
 	*x = EtcdLeaveRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[14]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1221,7 @@ func (x *EtcdLeaveRequest) String() string {
 func (*EtcdLeaveRequest) ProtoMessage() {}
 
 func (x *EtcdLeaveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[14]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1234,7 @@ func (x *EtcdLeaveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdLeaveRequest.ProtoReflect.Descriptor instead.
 func (*EtcdLeaveRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{14}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *EtcdLeaveRequest) GetForce() bool {
@@ -1138,6 +1242,13 @@ func (x *EtcdLeaveRequest) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *EtcdLeaveRequest) GetLeader() string {
+	if x != nil {
+		return x.Leader
+	}
+	return ""
 }
 
 // The response of EtcdLeave, once the node is out of etcd.
@@ -1149,7 +1260,7 @@ type EtcdLeaveResponse struct {
 
 func (x *EtcdLeaveResponse) Reset() {
 	*x = EtcdLeaveResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[15]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1161,7 +1272,7 @@ func (x *EtcdLeaveResponse) String() string {
 func (*EtcdLeaveResponse) ProtoMessage() {}
 
 func (x *EtcdLeaveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[15]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1174,7 +1285,7 @@ func (x *EtcdLeaveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EtcdLeaveResponse.ProtoReflect.Descriptor instead.
 func (*EtcdLeaveResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{15}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{16}
 }
 
 // The request of RenewNodeCertificate.
@@ -1189,7 +1300,7 @@ type RenewNodeCertificateRequest struct {
 
 func (x *RenewNodeCertificateRequest) Reset() {
 	*x = RenewNodeCertificateRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[16]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1312,7 @@ func (x *RenewNodeCertificateRequest) String() string {
 func (*RenewNodeCertificateRequest) ProtoMessage() {}
 
 func (x *RenewNodeCertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[16]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1325,7 @@ func (x *RenewNodeCertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewNodeCertificateRequest.ProtoReflect.Descriptor instead.
 func (*RenewNodeCertificateRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{16}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RenewNodeCertificateRequest) GetCertificateRequest() []byte {
@@ -1235,7 +1346,7 @@ type RenewNodeCertificateResponse struct {
 
 func (x *RenewNodeCertificateResponse) Reset() {
 	*x = RenewNodeCertificateResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[17]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1247,7 +1358,7 @@ func (x *RenewNodeCertificateResponse) String() string {
 func (*RenewNodeCertificateResponse) ProtoMessage() {}
 
 func (x *RenewNodeCertificateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[17]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1260,7 +1371,7 @@ func (x *RenewNodeCertificateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewNodeCertificateResponse.ProtoReflect.Descriptor instead.
 func (*RenewNodeCertificateResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{17}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RenewNodeCertificateResponse) GetCertificateChain() []byte {
@@ -1281,7 +1392,7 @@ type RotationStepRequest struct {
 
 func (x *RotationStepRequest) Reset() {
 	*x = RotationStepRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[18]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1293,7 +1404,7 @@ func (x *RotationStepRequest) String() string {
 func (*RotationStepRequest) ProtoMessage() {}
 
 func (x *RotationStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[18]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1306,7 +1417,7 @@ func (x *RotationStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotationStepRequest.ProtoReflect.Descriptor instead.
 func (*RotationStepRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{18}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RotationStepRequest) GetStep() RotationStep {
@@ -1337,7 +1448,7 @@ type RotationStepResponse struct {
 
 func (x *RotationStepResponse) Reset() {
 	*x = RotationStepResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[19]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1349,7 +1460,7 @@ func (x *RotationStepResponse) String() string {
 func (*RotationStepResponse) ProtoMessage() {}
 
 func (x *RotationStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[19]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1362,7 +1473,7 @@ func (x *RotationStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotationStepResponse.ProtoReflect.Descriptor instead.
 func (*RotationStepResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{19}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RotationStepResponse) GetRestarted() []string {
@@ -1415,7 +1526,7 @@ type EncryptedObjects struct {
 
 func (x *EncryptedObjects) Reset() {
 	*x = EncryptedObjects{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[20]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1427,7 +1538,7 @@ func (x *EncryptedObjects) String() string {
 func (*EncryptedObjects) ProtoMessage() {}
 
 func (x *EncryptedObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[20]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1440,7 +1551,7 @@ func (x *EncryptedObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EncryptedObjects.ProtoReflect.Descriptor instead.
 func (*EncryptedObjects) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{20}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *EncryptedObjects) GetResource() string {
@@ -1479,7 +1590,7 @@ type DrainNodeRequest struct {
 
 func (x *DrainNodeRequest) Reset() {
 	*x = DrainNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[21]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1491,7 +1602,7 @@ func (x *DrainNodeRequest) String() string {
 func (*DrainNodeRequest) ProtoMessage() {}
 
 func (x *DrainNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[21]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1504,7 +1615,7 @@ func (x *DrainNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainNodeRequest.ProtoReflect.Descriptor instead.
 func (*DrainNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{21}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DrainNodeRequest) GetNode() string {
@@ -1547,7 +1658,7 @@ type DrainNodeResponse struct {
 
 func (x *DrainNodeResponse) Reset() {
 	*x = DrainNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[22]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1559,7 +1670,7 @@ func (x *DrainNodeResponse) String() string {
 func (*DrainNodeResponse) ProtoMessage() {}
 
 func (x *DrainNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[22]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1572,7 +1683,7 @@ func (x *DrainNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainNodeResponse.ProtoReflect.Descriptor instead.
 func (*DrainNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{22}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DrainNodeResponse) GetMarked() bool {
@@ -1614,7 +1725,7 @@ type UncordonNodeRequest struct {
 
 func (x *UncordonNodeRequest) Reset() {
 	*x = UncordonNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[23]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1626,7 +1737,7 @@ func (x *UncordonNodeRequest) String() string {
 func (*UncordonNodeRequest) ProtoMessage() {}
 
 func (x *UncordonNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[23]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1639,7 +1750,7 @@ func (x *UncordonNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UncordonNodeRequest.ProtoReflect.Descriptor instead.
 func (*UncordonNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{23}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UncordonNodeRequest) GetNode() string {
@@ -1660,7 +1771,7 @@ type UncordonNodeResponse struct {
 
 func (x *UncordonNodeResponse) Reset() {
 	*x = UncordonNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1672,7 +1783,7 @@ func (x *UncordonNodeResponse) String() string {
 func (*UncordonNodeResponse) ProtoMessage() {}
 
 func (x *UncordonNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1796,7 @@ func (x *UncordonNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UncordonNodeResponse.ProtoReflect.Descriptor instead.
 func (*UncordonNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{24}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UncordonNodeResponse) GetUncordoned() bool {
@@ -1710,7 +1821,7 @@ type RevokeNodeRequest struct {
 
 func (x *RevokeNodeRequest) Reset() {
 	*x = RevokeNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1722,7 +1833,7 @@ func (x *RevokeNodeRequest) String() string {
 func (*RevokeNodeRequest) ProtoMessage() {}
 
 func (x *RevokeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1735,7 +1846,7 @@ func (x *RevokeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeNodeRequest.ProtoReflect.Descriptor instead.
 func (*RevokeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{25}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RevokeNodeRequest) GetNode() string {
@@ -1771,7 +1882,7 @@ type RevokeNodeResponse struct {
 
 func (x *RevokeNodeResponse) Reset() {
 	*x = RevokeNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1783,7 +1894,7 @@ func (x *RevokeNodeResponse) String() string {
 func (*RevokeNodeResponse) ProtoMessage() {}
 
 func (x *RevokeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1796,7 +1907,7 @@ func (x *RevokeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeNodeResponse.ProtoReflect.Descriptor instead.
 func (*RevokeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{26}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RevokeNodeResponse) GetRevokedAt() *timestamppb.Timestamp {
@@ -1841,7 +1952,7 @@ type UnrevokeNodeRequest struct {
 
 func (x *UnrevokeNodeRequest) Reset() {
 	*x = UnrevokeNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1853,7 +1964,7 @@ func (x *UnrevokeNodeRequest) String() string {
 func (*UnrevokeNodeRequest) ProtoMessage() {}
 
 func (x *UnrevokeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1866,7 +1977,7 @@ func (x *UnrevokeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnrevokeNodeRequest.ProtoReflect.Descriptor instead.
 func (*UnrevokeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{27}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UnrevokeNodeRequest) GetNode() string {
@@ -1899,7 +2010,7 @@ type UnrevokeNodeResponse struct {
 
 func (x *UnrevokeNodeResponse) Reset() {
 	*x = UnrevokeNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1911,7 +2022,7 @@ func (x *UnrevokeNodeResponse) String() string {
 func (*UnrevokeNodeResponse) ProtoMessage() {}
 
 func (x *UnrevokeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1924,7 +2035,7 @@ func (x *UnrevokeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnrevokeNodeResponse.ProtoReflect.Descriptor instead.
 func (*UnrevokeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{28}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UnrevokeNodeResponse) GetRevokedAt() *timestamppb.Timestamp {
@@ -1950,7 +2061,7 @@ type PruneRevokedRequest struct {
 
 func (x *PruneRevokedRequest) Reset() {
 	*x = PruneRevokedRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1962,7 +2073,7 @@ func (x *PruneRevokedRequest) String() string {
 func (*PruneRevokedRequest) ProtoMessage() {}
 
 func (x *PruneRevokedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1975,7 +2086,7 @@ func (x *PruneRevokedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneRevokedRequest.ProtoReflect.Descriptor instead.
 func (*PruneRevokedRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{29}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{30}
 }
 
 // The response of PruneRevoked.
@@ -1995,7 +2106,7 @@ type PruneRevokedResponse struct {
 
 func (x *PruneRevokedResponse) Reset() {
 	*x = PruneRevokedResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2007,7 +2118,7 @@ func (x *PruneRevokedResponse) String() string {
 func (*PruneRevokedResponse) ProtoMessage() {}
 
 func (x *PruneRevokedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2020,7 +2131,7 @@ func (x *PruneRevokedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneRevokedResponse.ProtoReflect.Descriptor instead.
 func (*PruneRevokedResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{30}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PruneRevokedResponse) GetPruned() []string {
@@ -2056,7 +2167,7 @@ type Share struct {
 
 func (x *Share) Reset() {
 	*x = Share{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[31]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2068,7 +2179,7 @@ func (x *Share) String() string {
 func (*Share) ProtoMessage() {}
 
 func (x *Share) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[31]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2081,7 +2192,7 @@ func (x *Share) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Share.ProtoReflect.Descriptor instead.
 func (*Share) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{31}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Share) GetShare() []byte {
@@ -2102,7 +2213,7 @@ type ImageFacts struct {
 
 func (x *ImageFacts) Reset() {
 	*x = ImageFacts{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2114,7 +2225,7 @@ func (x *ImageFacts) String() string {
 func (*ImageFacts) ProtoMessage() {}
 
 func (x *ImageFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2238,7 @@ func (x *ImageFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageFacts.ProtoReflect.Descriptor instead.
 func (*ImageFacts) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{32}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ImageFacts) GetImageJson() []byte {
@@ -2142,7 +2253,7 @@ var File_chalkos_kubernetes_v1_kubernetes_proto protoreflect.FileDescriptor
 const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\n" +
 	"&chalkos/kubernetes/v1/kubernetes.proto\x12\x15chalkos.kubernetes.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1achalkos/node/v1/node.proto\"\x0f\n" +
-	"\rStatusRequest\"\xb6\a\n" +
+	"\rStatusRequest\"\x99\b\n" +
 	"\x0eStatusResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x122\n" +
@@ -2167,7 +2278,8 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\x16pods_not_running_total\x18\x12 \x01(\rR\x13podsNotRunningTotal\x12%\n" +
 	"\x0eaddons_applied\x18\x13 \x01(\bR\raddonsApplied\x12.\n" +
 	"\x13revoked_list_length\x18\x14 \x01(\rR\x11revokedListLength\x122\n" +
-	"\x15revoked_list_capacity\x18\x15 \x01(\rR\x13revokedListCapacity\"\x12\n" +
+	"\x15revoked_list_capacity\x18\x15 \x01(\rR\x13revokedListCapacity\x12a\n" +
+	"\x19control_plane_static_pods\x18\x16 \x03(\v2&.chalkos.kubernetes.v1.ControlPlanePodR\x16controlPlaneStaticPods\"\x12\n" +
 	"\x10BGPStatusRequest\"A\n" +
 	"\x11BGPStatusResponse\x12,\n" +
 	"\x03bgp\x18\x01 \x01(\v2\x1a.chalkos.node.v1.BGPStatusR\x03bgp\"\\\n" +
@@ -2179,7 +2291,12 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05phase\x18\x03 \x01(\tR\x05phase\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x12\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"k\n" +
+	"\x0fControlPlanePod\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05image\x18\x02 \x01(\tR\x05image\x12\x14\n" +
+	"\x05ready\x18\x03 \x01(\bR\x05ready\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\x12\n" +
 	"\x10BootstrapRequest\"-\n" +
 	"\x11BootstrapResponse\x12\x18\n" +
 	"\aapplied\x18\x01 \x01(\rR\aapplied\"\x0f\n" +
@@ -2193,14 +2310,16 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\tunhealthy\x18\x05 \x01(\tR\tunhealthy\"\x14\n" +
 	"\x12EtcdMembersRequest\"R\n" +
 	"\x13EtcdMembersResponse\x12;\n" +
-	"\amembers\x18\x01 \x03(\v2!.chalkos.kubernetes.v1.EtcdMemberR\amembers\"G\n" +
+	"\amembers\x18\x01 \x03(\v2!.chalkos.kubernetes.v1.EtcdMemberR\amembers\"_\n" +
 	"\x17EtcdRemoveMemberRequest\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"W\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\x12\x16\n" +
+	"\x06leader\x18\x03 \x01(\tR\x06leader\"W\n" +
 	"\x18EtcdRemoveMemberResponse\x12;\n" +
-	"\aremoved\x18\x01 \x01(\v2!.chalkos.kubernetes.v1.EtcdMemberR\aremoved\"(\n" +
+	"\aremoved\x18\x01 \x01(\v2!.chalkos.kubernetes.v1.EtcdMemberR\aremoved\"@\n" +
 	"\x10EtcdLeaveRequest\x12\x14\n" +
-	"\x05force\x18\x01 \x01(\bR\x05force\"\x13\n" +
+	"\x05force\x18\x01 \x01(\bR\x05force\x12\x16\n" +
+	"\x06leader\x18\x02 \x01(\tR\x06leader\"\x13\n" +
 	"\x11EtcdLeaveResponse\"N\n" +
 	"\x1bRenewNodeCertificateRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"K\n" +
@@ -2312,7 +2431,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP() []byte {
 }
 
 var file_chalkos_kubernetes_v1_kubernetes_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(Phase)(0),                           // 0: chalkos.kubernetes.v1.Phase
 	(RotationStep)(0),                    // 1: chalkos.kubernetes.v1.RotationStep
@@ -2322,79 +2441,81 @@ var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(*BGPStatusResponse)(nil),            // 5: chalkos.kubernetes.v1.BGPStatusResponse
 	(*RevokedNode)(nil),                  // 6: chalkos.kubernetes.v1.RevokedNode
 	(*NodePod)(nil),                      // 7: chalkos.kubernetes.v1.NodePod
-	(*BootstrapRequest)(nil),             // 8: chalkos.kubernetes.v1.BootstrapRequest
-	(*BootstrapResponse)(nil),            // 9: chalkos.kubernetes.v1.BootstrapResponse
-	(*NotEtcdMember)(nil),                // 10: chalkos.kubernetes.v1.NotEtcdMember
-	(*EtcdMember)(nil),                   // 11: chalkos.kubernetes.v1.EtcdMember
-	(*EtcdMembersRequest)(nil),           // 12: chalkos.kubernetes.v1.EtcdMembersRequest
-	(*EtcdMembersResponse)(nil),          // 13: chalkos.kubernetes.v1.EtcdMembersResponse
-	(*EtcdRemoveMemberRequest)(nil),      // 14: chalkos.kubernetes.v1.EtcdRemoveMemberRequest
-	(*EtcdRemoveMemberResponse)(nil),     // 15: chalkos.kubernetes.v1.EtcdRemoveMemberResponse
-	(*EtcdLeaveRequest)(nil),             // 16: chalkos.kubernetes.v1.EtcdLeaveRequest
-	(*EtcdLeaveResponse)(nil),            // 17: chalkos.kubernetes.v1.EtcdLeaveResponse
-	(*RenewNodeCertificateRequest)(nil),  // 18: chalkos.kubernetes.v1.RenewNodeCertificateRequest
-	(*RenewNodeCertificateResponse)(nil), // 19: chalkos.kubernetes.v1.RenewNodeCertificateResponse
-	(*RotationStepRequest)(nil),          // 20: chalkos.kubernetes.v1.RotationStepRequest
-	(*RotationStepResponse)(nil),         // 21: chalkos.kubernetes.v1.RotationStepResponse
-	(*EncryptedObjects)(nil),             // 22: chalkos.kubernetes.v1.EncryptedObjects
-	(*DrainNodeRequest)(nil),             // 23: chalkos.kubernetes.v1.DrainNodeRequest
-	(*DrainNodeResponse)(nil),            // 24: chalkos.kubernetes.v1.DrainNodeResponse
-	(*UncordonNodeRequest)(nil),          // 25: chalkos.kubernetes.v1.UncordonNodeRequest
-	(*UncordonNodeResponse)(nil),         // 26: chalkos.kubernetes.v1.UncordonNodeResponse
-	(*RevokeNodeRequest)(nil),            // 27: chalkos.kubernetes.v1.RevokeNodeRequest
-	(*RevokeNodeResponse)(nil),           // 28: chalkos.kubernetes.v1.RevokeNodeResponse
-	(*UnrevokeNodeRequest)(nil),          // 29: chalkos.kubernetes.v1.UnrevokeNodeRequest
-	(*UnrevokeNodeResponse)(nil),         // 30: chalkos.kubernetes.v1.UnrevokeNodeResponse
-	(*PruneRevokedRequest)(nil),          // 31: chalkos.kubernetes.v1.PruneRevokedRequest
-	(*PruneRevokedResponse)(nil),         // 32: chalkos.kubernetes.v1.PruneRevokedResponse
-	(*Share)(nil),                        // 33: chalkos.kubernetes.v1.Share
-	(*ImageFacts)(nil),                   // 34: chalkos.kubernetes.v1.ImageFacts
-	(*v1.BGPStatus)(nil),                 // 35: chalkos.node.v1.BGPStatus
-	(*timestamppb.Timestamp)(nil),        // 36: google.protobuf.Timestamp
+	(*ControlPlanePod)(nil),              // 8: chalkos.kubernetes.v1.ControlPlanePod
+	(*BootstrapRequest)(nil),             // 9: chalkos.kubernetes.v1.BootstrapRequest
+	(*BootstrapResponse)(nil),            // 10: chalkos.kubernetes.v1.BootstrapResponse
+	(*NotEtcdMember)(nil),                // 11: chalkos.kubernetes.v1.NotEtcdMember
+	(*EtcdMember)(nil),                   // 12: chalkos.kubernetes.v1.EtcdMember
+	(*EtcdMembersRequest)(nil),           // 13: chalkos.kubernetes.v1.EtcdMembersRequest
+	(*EtcdMembersResponse)(nil),          // 14: chalkos.kubernetes.v1.EtcdMembersResponse
+	(*EtcdRemoveMemberRequest)(nil),      // 15: chalkos.kubernetes.v1.EtcdRemoveMemberRequest
+	(*EtcdRemoveMemberResponse)(nil),     // 16: chalkos.kubernetes.v1.EtcdRemoveMemberResponse
+	(*EtcdLeaveRequest)(nil),             // 17: chalkos.kubernetes.v1.EtcdLeaveRequest
+	(*EtcdLeaveResponse)(nil),            // 18: chalkos.kubernetes.v1.EtcdLeaveResponse
+	(*RenewNodeCertificateRequest)(nil),  // 19: chalkos.kubernetes.v1.RenewNodeCertificateRequest
+	(*RenewNodeCertificateResponse)(nil), // 20: chalkos.kubernetes.v1.RenewNodeCertificateResponse
+	(*RotationStepRequest)(nil),          // 21: chalkos.kubernetes.v1.RotationStepRequest
+	(*RotationStepResponse)(nil),         // 22: chalkos.kubernetes.v1.RotationStepResponse
+	(*EncryptedObjects)(nil),             // 23: chalkos.kubernetes.v1.EncryptedObjects
+	(*DrainNodeRequest)(nil),             // 24: chalkos.kubernetes.v1.DrainNodeRequest
+	(*DrainNodeResponse)(nil),            // 25: chalkos.kubernetes.v1.DrainNodeResponse
+	(*UncordonNodeRequest)(nil),          // 26: chalkos.kubernetes.v1.UncordonNodeRequest
+	(*UncordonNodeResponse)(nil),         // 27: chalkos.kubernetes.v1.UncordonNodeResponse
+	(*RevokeNodeRequest)(nil),            // 28: chalkos.kubernetes.v1.RevokeNodeRequest
+	(*RevokeNodeResponse)(nil),           // 29: chalkos.kubernetes.v1.RevokeNodeResponse
+	(*UnrevokeNodeRequest)(nil),          // 30: chalkos.kubernetes.v1.UnrevokeNodeRequest
+	(*UnrevokeNodeResponse)(nil),         // 31: chalkos.kubernetes.v1.UnrevokeNodeResponse
+	(*PruneRevokedRequest)(nil),          // 32: chalkos.kubernetes.v1.PruneRevokedRequest
+	(*PruneRevokedResponse)(nil),         // 33: chalkos.kubernetes.v1.PruneRevokedResponse
+	(*Share)(nil),                        // 34: chalkos.kubernetes.v1.Share
+	(*ImageFacts)(nil),                   // 35: chalkos.kubernetes.v1.ImageFacts
+	(*v1.BGPStatus)(nil),                 // 36: chalkos.node.v1.BGPStatus
+	(*timestamppb.Timestamp)(nil),        // 37: google.protobuf.Timestamp
 }
 var file_chalkos_kubernetes_v1_kubernetes_proto_depIdxs = []int32{
 	0,  // 0: chalkos.kubernetes.v1.StatusResponse.phase:type_name -> chalkos.kubernetes.v1.Phase
 	6,  // 1: chalkos.kubernetes.v1.StatusResponse.revoked_nodes:type_name -> chalkos.kubernetes.v1.RevokedNode
 	7,  // 2: chalkos.kubernetes.v1.StatusResponse.pods_not_running:type_name -> chalkos.kubernetes.v1.NodePod
-	35, // 3: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
-	36, // 4: chalkos.kubernetes.v1.RevokedNode.revoked_at:type_name -> google.protobuf.Timestamp
-	11, // 5: chalkos.kubernetes.v1.EtcdMembersResponse.members:type_name -> chalkos.kubernetes.v1.EtcdMember
-	11, // 6: chalkos.kubernetes.v1.EtcdRemoveMemberResponse.removed:type_name -> chalkos.kubernetes.v1.EtcdMember
-	1,  // 7: chalkos.kubernetes.v1.RotationStepRequest.step:type_name -> chalkos.kubernetes.v1.RotationStep
-	22, // 8: chalkos.kubernetes.v1.RotationStepResponse.encrypted:type_name -> chalkos.kubernetes.v1.EncryptedObjects
-	36, // 9: chalkos.kubernetes.v1.RevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	36, // 10: chalkos.kubernetes.v1.UnrevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	2,  // 11: chalkos.kubernetes.v1.KubernetesService.Status:input_type -> chalkos.kubernetes.v1.StatusRequest
-	4,  // 12: chalkos.kubernetes.v1.KubernetesService.BGPStatus:input_type -> chalkos.kubernetes.v1.BGPStatusRequest
-	8,  // 13: chalkos.kubernetes.v1.KubernetesService.Bootstrap:input_type -> chalkos.kubernetes.v1.BootstrapRequest
-	12, // 14: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:input_type -> chalkos.kubernetes.v1.EtcdMembersRequest
-	14, // 15: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:input_type -> chalkos.kubernetes.v1.EtcdRemoveMemberRequest
-	16, // 16: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:input_type -> chalkos.kubernetes.v1.EtcdLeaveRequest
-	18, // 17: chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate:input_type -> chalkos.kubernetes.v1.RenewNodeCertificateRequest
-	20, // 18: chalkos.kubernetes.v1.KubernetesService.RotationStep:input_type -> chalkos.kubernetes.v1.RotationStepRequest
-	23, // 19: chalkos.kubernetes.v1.KubernetesService.DrainNode:input_type -> chalkos.kubernetes.v1.DrainNodeRequest
-	25, // 20: chalkos.kubernetes.v1.KubernetesService.UncordonNode:input_type -> chalkos.kubernetes.v1.UncordonNodeRequest
-	27, // 21: chalkos.kubernetes.v1.KubernetesService.RevokeNode:input_type -> chalkos.kubernetes.v1.RevokeNodeRequest
-	29, // 22: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:input_type -> chalkos.kubernetes.v1.UnrevokeNodeRequest
-	31, // 23: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:input_type -> chalkos.kubernetes.v1.PruneRevokedRequest
-	3,  // 24: chalkos.kubernetes.v1.KubernetesService.Status:output_type -> chalkos.kubernetes.v1.StatusResponse
-	5,  // 25: chalkos.kubernetes.v1.KubernetesService.BGPStatus:output_type -> chalkos.kubernetes.v1.BGPStatusResponse
-	9,  // 26: chalkos.kubernetes.v1.KubernetesService.Bootstrap:output_type -> chalkos.kubernetes.v1.BootstrapResponse
-	13, // 27: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:output_type -> chalkos.kubernetes.v1.EtcdMembersResponse
-	15, // 28: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:output_type -> chalkos.kubernetes.v1.EtcdRemoveMemberResponse
-	17, // 29: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:output_type -> chalkos.kubernetes.v1.EtcdLeaveResponse
-	19, // 30: chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate:output_type -> chalkos.kubernetes.v1.RenewNodeCertificateResponse
-	21, // 31: chalkos.kubernetes.v1.KubernetesService.RotationStep:output_type -> chalkos.kubernetes.v1.RotationStepResponse
-	24, // 32: chalkos.kubernetes.v1.KubernetesService.DrainNode:output_type -> chalkos.kubernetes.v1.DrainNodeResponse
-	26, // 33: chalkos.kubernetes.v1.KubernetesService.UncordonNode:output_type -> chalkos.kubernetes.v1.UncordonNodeResponse
-	28, // 34: chalkos.kubernetes.v1.KubernetesService.RevokeNode:output_type -> chalkos.kubernetes.v1.RevokeNodeResponse
-	30, // 35: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:output_type -> chalkos.kubernetes.v1.UnrevokeNodeResponse
-	32, // 36: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:output_type -> chalkos.kubernetes.v1.PruneRevokedResponse
-	24, // [24:37] is the sub-list for method output_type
-	11, // [11:24] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	8,  // 3: chalkos.kubernetes.v1.StatusResponse.control_plane_static_pods:type_name -> chalkos.kubernetes.v1.ControlPlanePod
+	36, // 4: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
+	37, // 5: chalkos.kubernetes.v1.RevokedNode.revoked_at:type_name -> google.protobuf.Timestamp
+	12, // 6: chalkos.kubernetes.v1.EtcdMembersResponse.members:type_name -> chalkos.kubernetes.v1.EtcdMember
+	12, // 7: chalkos.kubernetes.v1.EtcdRemoveMemberResponse.removed:type_name -> chalkos.kubernetes.v1.EtcdMember
+	1,  // 8: chalkos.kubernetes.v1.RotationStepRequest.step:type_name -> chalkos.kubernetes.v1.RotationStep
+	23, // 9: chalkos.kubernetes.v1.RotationStepResponse.encrypted:type_name -> chalkos.kubernetes.v1.EncryptedObjects
+	37, // 10: chalkos.kubernetes.v1.RevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	37, // 11: chalkos.kubernetes.v1.UnrevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	2,  // 12: chalkos.kubernetes.v1.KubernetesService.Status:input_type -> chalkos.kubernetes.v1.StatusRequest
+	4,  // 13: chalkos.kubernetes.v1.KubernetesService.BGPStatus:input_type -> chalkos.kubernetes.v1.BGPStatusRequest
+	9,  // 14: chalkos.kubernetes.v1.KubernetesService.Bootstrap:input_type -> chalkos.kubernetes.v1.BootstrapRequest
+	13, // 15: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:input_type -> chalkos.kubernetes.v1.EtcdMembersRequest
+	15, // 16: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:input_type -> chalkos.kubernetes.v1.EtcdRemoveMemberRequest
+	17, // 17: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:input_type -> chalkos.kubernetes.v1.EtcdLeaveRequest
+	19, // 18: chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate:input_type -> chalkos.kubernetes.v1.RenewNodeCertificateRequest
+	21, // 19: chalkos.kubernetes.v1.KubernetesService.RotationStep:input_type -> chalkos.kubernetes.v1.RotationStepRequest
+	24, // 20: chalkos.kubernetes.v1.KubernetesService.DrainNode:input_type -> chalkos.kubernetes.v1.DrainNodeRequest
+	26, // 21: chalkos.kubernetes.v1.KubernetesService.UncordonNode:input_type -> chalkos.kubernetes.v1.UncordonNodeRequest
+	28, // 22: chalkos.kubernetes.v1.KubernetesService.RevokeNode:input_type -> chalkos.kubernetes.v1.RevokeNodeRequest
+	30, // 23: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:input_type -> chalkos.kubernetes.v1.UnrevokeNodeRequest
+	32, // 24: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:input_type -> chalkos.kubernetes.v1.PruneRevokedRequest
+	3,  // 25: chalkos.kubernetes.v1.KubernetesService.Status:output_type -> chalkos.kubernetes.v1.StatusResponse
+	5,  // 26: chalkos.kubernetes.v1.KubernetesService.BGPStatus:output_type -> chalkos.kubernetes.v1.BGPStatusResponse
+	10, // 27: chalkos.kubernetes.v1.KubernetesService.Bootstrap:output_type -> chalkos.kubernetes.v1.BootstrapResponse
+	14, // 28: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:output_type -> chalkos.kubernetes.v1.EtcdMembersResponse
+	16, // 29: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:output_type -> chalkos.kubernetes.v1.EtcdRemoveMemberResponse
+	18, // 30: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:output_type -> chalkos.kubernetes.v1.EtcdLeaveResponse
+	20, // 31: chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate:output_type -> chalkos.kubernetes.v1.RenewNodeCertificateResponse
+	22, // 32: chalkos.kubernetes.v1.KubernetesService.RotationStep:output_type -> chalkos.kubernetes.v1.RotationStepResponse
+	25, // 33: chalkos.kubernetes.v1.KubernetesService.DrainNode:output_type -> chalkos.kubernetes.v1.DrainNodeResponse
+	27, // 34: chalkos.kubernetes.v1.KubernetesService.UncordonNode:output_type -> chalkos.kubernetes.v1.UncordonNodeResponse
+	29, // 35: chalkos.kubernetes.v1.KubernetesService.RevokeNode:output_type -> chalkos.kubernetes.v1.RevokeNodeResponse
+	31, // 36: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:output_type -> chalkos.kubernetes.v1.UnrevokeNodeResponse
+	33, // 37: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:output_type -> chalkos.kubernetes.v1.PruneRevokedResponse
+	25, // [25:38] is the sub-list for method output_type
+	12, // [12:25] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_chalkos_kubernetes_v1_kubernetes_proto_init() }
@@ -2408,7 +2529,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc), len(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   33,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -160,6 +160,12 @@ node's VIPs, stops its control plane, deletes its etcd data and unpins its addre
 when the voters left would have fewer healthy members than their quorum. `remove-member --ignore-quorum`
 removes a member anyway. A node that left joins again only after a reinstall.
 
+When the member to be removed leads etcd, `leave` and `remove-member` first hand the leadership to
+another healthy voter, so that etcd does not stall writes for an election. An API client can name
+that voter in the request's `leader` field, as the Cluster API control-plane provider does. Without
+it, chalkd takes the first healthy voter by name. If the hand-off fails, the removal goes ahead and
+chalkd logs why.
+
 ## Workers join with the certificate from their share
 
 A worker receives a kubelet client certificate for its own node name in its share at install. Its

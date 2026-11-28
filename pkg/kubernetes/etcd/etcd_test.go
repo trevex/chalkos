@@ -3,6 +3,7 @@ package etcd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -302,14 +303,14 @@ func TestRemove(t *testing.T) {
 	down, _ := Find(list, "m3")
 	// Without m2, m1 and the stopped m3 would be left: one healthy voter of two.
 	var quorum *QuorumError
-	if err := cli.Remove(ctx, m2.ID, false); !errors.As(err, &quorum) {
+	if err := cli.Remove(ctx, m2.ID, false, ""); !errors.As(err, &quorum) {
 		t.Errorf("remove m2 while m3 is down: %v, want a quorum error", err)
 	}
 	if len(members(t, cli)) != 3 {
 		t.Error("a refused removal removed a member")
 	}
 	// Removing the stopped member leaves two healthy voters.
-	if err := cli.Remove(ctx, down.ID, false); err != nil {
+	if err := cli.Remove(ctx, down.ID, false, ""); err != nil {
 		t.Fatalf("remove the stopped m3: %v", err)
 	}
 	if list := members(t, cli); len(list) != 2 || slices.ContainsFunc(list, func(m Member) bool { return m.Name == "m3" }) {
@@ -323,7 +324,7 @@ func TestRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, fresh.ID, false); err != nil {
+	if err := cli.Remove(ctx, fresh.ID, false, ""); err != nil {
 		t.Errorf("remove the member that just joined: %v", err)
 	}
 
@@ -332,7 +333,7 @@ func TestRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, learner.ID, false); err != nil {
+	if err := cli.Remove(ctx, learner.ID, false, ""); err != nil {
 		t.Errorf("remove the learner: %v", err)
 	}
 }
@@ -415,7 +416,7 @@ func TestPromoteRemovedLearner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, added.ID, false); err != nil {
+	if err := cli.Remove(ctx, added.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := cli.Promote(ctx, added.ID, 100*time.Millisecond, 10*time.Second); !errors.Is(err, ErrMemberRemoved) {
@@ -466,5 +467,114 @@ func TestSelf(t *testing.T) {
 		if ok != (tc.want != 0) || m.ID != tc.want {
 			t.Errorf("Self(%s, %q) = %v, %v, want member %d", tc.name, tc.peerURL, m.ID, ok, tc.want)
 		}
+	}
+}
+
+// waitLeader waits until etcd, as cli asks it, is led by the member with the ID, or by any member
+// when the ID is 0, and returns the leader it saw last.
+func waitLeader(t *testing.T, ctx context.Context, cli *Client, id uint64) Member {
+	t.Helper()
+	var leader Member
+	err := poll.UntilDone(ctx, "the leader", 100*time.Millisecond, func(ctx context.Context) (err error) {
+		leader, err = cli.Leader(ctx, members(t, cli), nil)
+		if err == nil && id != 0 && leader.ID != id {
+			return fmt.Errorf("%s leads, not %x", leader, id)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return leader
+}
+
+// threeMembers starts the members m1, m2 and m3 and returns a client of all three, so that it
+// still answers once one of them is removed.
+func threeMembers(t *testing.T, ctx context.Context) *Client {
+	t.Helper()
+	ca := etcdtest.NewCA(t)
+	m1 := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m1)
+	m2 := join(t, ctx, cli, ca, "m2")
+	m3 := join(t, ctx, cli, ca, "m3")
+	return dial(t, ca, m1, m2, m3)
+}
+
+// The leader hands its leadership to the member named, when that is a healthy voter, else to the
+// first healthy voter by name; a member that does not lead, or a leader without another healthy
+// voter, hands nothing off.
+func TestHandOff(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cli := threeMembers(t, ctx)
+	list := members(t, cli)
+	leader := waitLeader(t, ctx, cli, 0)
+	others := slices.DeleteFunc(slices.Clone(list), func(m Member) bool { return m.ID == leader.ID })
+
+	if to, err := cli.HandOff(ctx, list, nil, others[0].ID, ""); err != nil || to.ID != 0 {
+		t.Errorf("hand off from %s, which does not lead: %v, %v; want nothing", others[0], to, err)
+	}
+	down := map[uint64]error{}
+	for _, m := range others {
+		down[m.ID] = errors.New("down")
+	}
+	if _, err := cli.HandOff(ctx, list, down, leader.ID, ""); err == nil || !strings.Contains(err.Error(), "no other healthy voter") {
+		t.Errorf("hand off without another healthy voter: %v", err)
+	}
+	waitLeader(t, ctx, cli, leader.ID)
+
+	to, err := cli.HandOff(ctx, list, nil, leader.ID, others[1].Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if to.ID != others[1].ID {
+		t.Errorf("handed off to %s, want %s, the member named", to, others[1])
+	}
+	waitLeader(t, ctx, cli, to.ID)
+
+	// The leader is now others[1]; a name that is no member falls back to the first healthy voter.
+	list = members(t, cli)
+	rest := slices.DeleteFunc(slices.Clone(list), func(m Member) bool { return m.ID == to.ID })
+	next, err := cli.HandOff(ctx, list, nil, to.ID, "nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID != rest[0].ID {
+		t.Errorf("handed off to %s, want %s, the first healthy voter by name", next, rest[0])
+	}
+	waitLeader(t, ctx, cli, next.ID)
+}
+
+// Remove hands the leadership of the member it removes off first, and removes it also when that
+// fails; Logf tells which.
+func TestRemoveHandsOffTheLeadership(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		timeout time.Duration
+		log     string
+	}{
+		"handed off": {0, "moved etcd's leadership"},
+		"failed":     {time.Nanosecond, "could not move"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			cli := threeMembers(t, ctx)
+			cli.MoveLeaderTimeout = tc.timeout
+			var logged []string
+			cli.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+			leader := waitLeader(t, ctx, cli, 0)
+			if err := cli.Remove(ctx, leader.ID, false, ""); err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(members(t, cli), func(m Member) bool { return m.ID == leader.ID }) {
+				t.Errorf("%s is still a member", leader)
+			}
+			if !slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, tc.log) }) {
+				t.Errorf("logged %q, want %q", logged, tc.log)
+			}
+		})
 	}
 }

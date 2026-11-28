@@ -5,12 +5,14 @@ import (
 	"errors"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
@@ -58,7 +60,7 @@ func TestControlPlanePods(t *testing.T) {
 			"kube-apiserver has no mirror pod yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := controlPlanePods(context.Background(), fake.NewClientset(tc.pods...), c, "cp1"); got != tc.want {
+			if _, got := controlPlanePods(context.Background(), fake.NewClientset(tc.pods...), c, "cp1"); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -67,7 +69,7 @@ func TestControlPlanePods(t *testing.T) {
 	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("connection refused")
 	})
-	if got := controlPlanePods(context.Background(), cs, c, "cp1"); got != "its static pods are unknown: connection refused" {
+	if _, got := controlPlanePods(context.Background(), cs, c, "cp1"); got != "its static pods are unknown: connection refused" {
 		t.Errorf("a failed list: %q", got)
 	}
 }
@@ -83,5 +85,57 @@ func TestControlPlanePodsFromTheWatchCache(t *testing.T) {
 	controlPlanePods(context.Background(), cs, k8s.Cluster{}, "cp1")
 	if version != "0" {
 		t.Errorf("listed at resource version %q, want 0", version)
+	}
+}
+
+// Each component's pod, etcd's included, is reported with its image, its readiness and what is
+// not so of it; one without a mirror pod has no image. etcd does not count towards the summary.
+func TestControlPlanePodsOneByOne(t *testing.T) {
+	c := k8s.Cluster{Images: k8s.Images{
+		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
+		KubeControllerManager: "registry.k8s.io/kube-controller-manager:v1.37.2",
+		KubeScheduler:         "registry.k8s.io/kube-scheduler:v1.37.2",
+		Etcd:                  "registry.k8s.io/etcd:3.7.0-0",
+	}}
+	pods, summary := controlPlanePods(context.Background(), fake.NewClientset(
+		mirrorPod("kube-apiserver", "cp1", c.Images.KubeAPIServer, true),
+		mirrorPod("kube-scheduler", "cp1", "registry.k8s.io/kube-scheduler:v1.37.1", false),
+		mirrorPod("etcd", "cp1", c.Images.Etcd, true),
+	), c, "cp1")
+	want := []*kubernetesv1.ControlPlanePod{
+		{Name: "kube-apiserver", Image: c.Images.KubeAPIServer, Ready: true},
+		{Name: "kube-controller-manager", Message: "kube-controller-manager has no mirror pod yet"},
+		{Name: "kube-scheduler", Image: "registry.k8s.io/kube-scheduler:v1.37.1",
+			Message: "kube-scheduler runs registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2"},
+		{Name: "etcd", Image: c.Images.Etcd, Ready: true},
+	}
+	if len(pods) != len(want) {
+		t.Fatalf("pods %v, want %v", pods, want)
+	}
+	for i := range want {
+		if !proto.Equal(pods[i], want[i]) {
+			t.Errorf("pod %d = %v, want %v", i, pods[i], want[i])
+		}
+	}
+	if summary != "kube-controller-manager has no mirror pod yet" {
+		t.Errorf("summary %q, want the first problem", summary)
+	}
+
+	pods, summary = controlPlanePods(context.Background(), fake.NewClientset(
+		mirrorPod("kube-apiserver", "cp1", c.Images.KubeAPIServer, true),
+		mirrorPod("kube-controller-manager", "cp1", c.Images.KubeControllerManager, true),
+		mirrorPod("kube-scheduler", "cp1", c.Images.KubeScheduler, true),
+		mirrorPod("etcd", "cp1", c.Images.Etcd, false),
+	), c, "cp1")
+	if summary != "current" || pods[3].GetMessage() != "etcd is not Ready" {
+		t.Errorf("summary %q, etcd %v; want current and etcd not Ready", summary, pods[3])
+	}
+
+	cs := fake.NewClientset()
+	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("connection refused")
+	})
+	if pods, _ := controlPlanePods(context.Background(), cs, c, "cp1"); len(pods) != 0 {
+		t.Errorf("a failed list reports %v, want none", pods)
 	}
 }

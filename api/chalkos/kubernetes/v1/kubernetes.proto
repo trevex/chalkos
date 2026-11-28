@@ -30,16 +30,18 @@ service KubernetesService {
   // answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
   // images with the Kubernetes layer.
   rpc EtcdMembers(EtcdMembersRequest) returns (EtcdMembersResponse);
-  // EtcdRemoveMember removes another node's etcd member. It is refused when the voters left would
-  // have fewer healthy members than their quorum, unless forced, and for the node's own member,
-  // which EtcdLeave removes. Available in normal mode to admins, on images with the Kubernetes
-  // layer.
+  // EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
+  // leadership to another healthy voter first, the one the request names when it can. It is
+  // refused when the voters left would have fewer healthy members than their quorum, unless
+  // forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
+  // admins, on images with the Kubernetes layer.
   rpc EtcdRemoveMember(EtcdRemoveMemberRequest) returns (EtcdRemoveMemberResponse);
   // EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
   // still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-  // unpins its addresses. The node joins the cluster again only once it is reinstalled. A
-  // bootstrapped node whose own member does not answer leaves only when forced. Available in
-  // normal mode to admins, on images with the Kubernetes layer.
+  // unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
+  // first, the one the request names when it can. The node joins the cluster again only once it
+  // is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
+  // Available in normal mode to admins, on images with the Kubernetes layer.
   rpc EtcdLeave(EtcdLeaveRequest) returns (EtcdLeaveResponse);
   // RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
   // the names of the node certificate it authenticated with. It answers on control-plane nodes
@@ -185,6 +187,11 @@ message StatusResponse {
   // On a bootstrapped control-plane node: the length revoked_list_length may reach before
   // RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes.
   uint32 revoked_list_capacity = 21;
+  // On a bootstrapped control-plane node: the static pods of kube-apiserver,
+  // kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in
+  // kube-system show them; control_plane_pods sums up the first three. Empty on other nodes, and
+  // when the pods could not be read, which control_plane_pods tells.
+  repeated ControlPlanePod control_plane_static_pods = 22;
 }
 
 // The request of BGPStatus.
@@ -246,6 +253,22 @@ message NodePod {
   string reason = 4;
 }
 
+// A static pod of a control-plane node's control plane.
+message ControlPlanePod {
+  // The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd.
+  string name = 1;
+  // The image of the mirror pod's first container; empty while the component has no mirror pod
+  // or its mirror pod has no container.
+  string image = 2;
+  // Whether the mirror pod's Ready condition is True.
+  bool ready = 3;
+  // What is not so of the pod, such as "kube-apiserver is not Ready", "kube-scheduler runs
+  // registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or
+  // "kube-controller-manager has no mirror pod yet"; empty once the pod runs the image the node's
+  // running config names and is Ready.
+  string message = 4;
+}
+
 // The request of Bootstrap.
 message BootstrapRequest {}
 
@@ -294,6 +317,10 @@ message EtcdRemoveMemberRequest {
   string member = 1;
   // Whether the member is removed even when the voters left would have no healthy quorum.
   bool force = 2;
+  // The node name of the member to hand etcd's leadership to when the member removed leads; empty
+  // hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+  // removal goes ahead when the hand-off fails.
+  string leader = 3;
 }
 
 // The response of EtcdRemoveMember.
@@ -307,6 +334,10 @@ message EtcdLeaveRequest {
   // Whether the node leaves through the other members also when its own etcd member does not
   // answer, as on a node that lost its pinned address.
   bool force = 1;
+  // The node name of the member to hand etcd's leadership to when the node's member leads; empty
+  // hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+  // leave goes ahead when the hand-off fails.
+  string leader = 2;
 }
 
 // The response of EtcdLeave, once the node is out of etcd.

@@ -150,7 +150,7 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 		if cs, err := k.hooks.APIClient(c, *share); err != nil {
 			st.ControlPlanePods = "its static pods are unknown: " + err.Error()
 		} else {
-			st.ControlPlanePods = controlPlanePods(ctx, cs, c, node.Name)
+			st.ControlPlaneStaticPods, st.ControlPlanePods = controlPlanePods(ctx, cs, c, node.Name)
 		}
 		st.ControlPlanePodsCurrent = st.ControlPlanePods == controlPlaneCurrent
 	}
