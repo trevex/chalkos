@@ -1,7 +1,7 @@
 // Package etcd manages the etcd membership of chalkos control-plane nodes: it lists the members
-// and their health, adds a node as a learner and promotes it, and removes members only while
-// the voters left keep a quorum, handing etcd's leadership to another voter first. It also finds the members from etcd's mirror pods, and counts the
-// values the API server encrypted by their key.
+// and their health, adds a node as a learner and promotes it, and removes members only while the
+// voters left keep a quorum, handing etcd's leadership to another voter first. It also finds the
+// members from etcd's mirror pods, and counts the values the API server encrypted by their key.
 package etcd
 
 import (
@@ -53,8 +53,8 @@ type Client struct {
 	// RetryInterval is how long Remove waits before it asks again while etcd refuses to change its
 	// members for now. Zero means a second.
 	RetryInterval time.Duration
-	// MoveLeaderTimeout is how long HandOff waits for another member to take over etcd's
-	// leadership. Zero means five seconds.
+	// MoveLeaderTimeout is how long HandOff, also Remove's, waits for another member to take over
+	// etcd's leadership. Zero means five seconds.
 	MoveLeaderTimeout time.Duration
 	// Logf, when set, logs what Remove does beside the removal: the leadership it handed off, or
 	// why it could not.
@@ -178,6 +178,11 @@ func (cli *Client) HandOff(ctx context.Context, members []Member, unhealthy map[
 	if err != nil {
 		return Member{}, err
 	}
+	return cli.handOff(ctx, members, unhealthy, current, id, leader)
+}
+
+// handOff is HandOff once it knows the member that leads, current.
+func (cli *Client) handOff(ctx context.Context, members []Member, unhealthy map[uint64]error, current Member, id uint64, leader string) (Member, error) {
 	if current.ID != id {
 		return Member{}, nil
 	}
@@ -193,9 +198,7 @@ func (cli *Client) HandOff(ctx context.Context, members []Member, unhealthy map[
 		return Member{}, fmt.Errorf("etcd has no other healthy voter to take over the leadership of %s", current)
 	}
 	to := members[i]
-	lc, err := clientv3.New(clientv3.Config{
-		Endpoints: current.ClientURLs, TLS: cli.tlsConfig, DialTimeout: 5 * time.Second, Logger: zap.NewNop(),
-	})
+	lc, err := Dial(current.ClientURLs, cli.tlsConfig)
 	if err != nil {
 		return Member{}, err
 	}
@@ -362,17 +365,12 @@ func (e *QuorumError) Error() string {
 	return fmt.Sprintf("without %s etcd has %d %s, %d healthy, fewer than the %d a quorum needs", e.Member, e.Voters, voters, e.Healthy, e.Quorum)
 }
 
-// Remove removes the member with the ID as RemoveHandingOff does, handing a leadership it holds
-// to the first healthy voter by name.
-func (cli *Client) Remove(ctx context.Context, id uint64, force bool) error {
-	return cli.RemoveHandingOff(ctx, id, force, "")
-}
-
-// RemoveHandingOff removes the member with the ID, unless the voters left would lose their quorum
-// and force is not set. A member that leads hands its leadership to another healthy voter first,
-// the one leader names when it can, as HandOff does; when that fails, Logf tells, and the removal
-// goes ahead.
-func (cli *Client) RemoveHandingOff(ctx context.Context, id uint64, force bool, leader string) error {
+// Remove removes the member with the ID, unless the voters left would lose their quorum and force
+// is not set. A member that leads hands its leadership to another healthy voter first, the one
+// leader names when it can, as HandOff does; when that fails, Logf tells, and the removal goes
+// ahead. The hand-off takes at most a third of the time left before ctx's deadline, so that it
+// leaves the removal most of it.
+func (cli *Client) Remove(ctx context.Context, id uint64, force bool, leader string) error {
 	members, err := cli.Members(ctx)
 	if err != nil {
 		return err
@@ -382,16 +380,10 @@ func (cli *Client) RemoveHandingOff(ctx context.Context, id uint64, force bool, 
 	if _, ok := errors.AsType[*QuorumError](err); err != nil && !(force && ok) {
 		return err
 	}
+	removed := members[slices.IndexFunc(members, func(m Member) bool { return m.ID == id })]
 	// Removing the leader leaves etcd without one until the others elect another, which stalls
 	// every write meanwhile; another voter takes over first.
-	switch to, err := cli.HandOff(ctx, members, unhealthy, id, leader); {
-	case err != nil:
-		cli.logf("etcd's leadership may stay with the member %x, which is removed: %v", id, err)
-	case to.ID != 0 && leader != "" && to.Name != leader:
-		cli.logf("moved etcd's leadership from the member %x to %s before its removal; %s is no healthy voter", id, to, leader)
-	case to.ID != 0:
-		cli.logf("moved etcd's leadership from the member %x to %s before its removal", id, to)
-	}
+	cli.handOffBefore(ctx, members, unhealthy, removed, leader)
 	// etcd refuses to change its members while one it counts on has been in touch only briefly,
 	// as after it started or joined.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -405,9 +397,31 @@ func (cli *Client) RemoveHandingOff(ctx context.Context, id uint64, force bool, 
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("remove the member %x: %w", id, err)
+		return fmt.Errorf("remove the member %s: %w", removed, err)
 	}
 	return nil
+}
+
+// handOffBefore hands the leadership of removed off as Remove does, and logs how that went.
+func (cli *Client) handOffBefore(ctx context.Context, members []Member, unhealthy map[uint64]error, removed Member, leader string) {
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/3)
+		defer cancel()
+	}
+	current, err := cli.Leader(ctx, members, unhealthy)
+	if err != nil {
+		cli.logf("could not find etcd's leader before removing the member %s, which may lead: %v", removed, err)
+		return
+	}
+	switch to, err := cli.handOff(ctx, members, unhealthy, current, removed.ID, leader); {
+	case err != nil:
+		cli.logf("could not move etcd's leadership off the member %s, which is removed: %v", removed, err)
+	case to.ID != 0 && leader != "" && to.Name != leader:
+		cli.logf("moved etcd's leadership from the member %s to %s before its removal; %s is no healthy voter", removed, to, leader)
+	case to.ID != 0:
+		cli.logf("moved etcd's leadership from the member %s to %s before its removal", removed, to)
+	}
 }
 
 // Find returns the member with the name or, given in hex, the ID.

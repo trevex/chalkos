@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,7 +342,7 @@ func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 	if learner < 0 {
 		t.Fatal("no learner")
 	}
-	if err := cli.Remove(context.Background(), members(t, cli)[learner].ID, false); err != nil {
+	if err := cli.Remove(context.Background(), members(t, cli)[learner].ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Eventually(t, "the join to stop", func() bool {
@@ -443,7 +444,7 @@ func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cp2.Remove(context.Background(), n1.ID, false); err != nil {
+	if err := cp2.Remove(context.Background(), n1.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	otherMembersOnly(t, s, members["cp2"], members["cp3"])
@@ -611,6 +612,13 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 		return []string{members["cp2"].ClientURL, members["cp3"].ClientURL}, nil
 	}
 	k.timing.EtcdTimeout = silentEtcdTimeout
+	var mu sync.Mutex
+	var logged []string
+	k.hooks.EtcdLogf = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	// n1 leads first, so that its leave hands the leadership off.
@@ -632,6 +640,14 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	if _, err := s.EtcdLeave(context.Background(), &kubernetesv1.EtcdLeaveRequest{Leader: "cp3"}); err != nil {
 		t.Fatal(err)
 	}
+	// The hand-off itself must have moved the leadership, not an election that cp3 happened to
+	// win.
+	mu.Lock()
+	want := "moved etcd's leadership from the member n1 to cp3 before its removal"
+	if !slices.Contains(logged, want) {
+		t.Errorf("logged %q, want %q", logged, want)
+	}
+	mu.Unlock()
 	share, err := s.k.state.ReadShare()
 	if err != nil {
 		t.Fatal(err)

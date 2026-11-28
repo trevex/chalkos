@@ -119,7 +119,7 @@ func (k *side) dialEtcd(c k8s.Cluster, share kpki.Share, endpoints ...string) (*
 	}
 	cli.StatusTimeout = k.timing.EtcdStatusTimeout
 	cli.RetryInterval = k.timing.EtcdRetry
-	cli.Logf = func(format string, args ...any) { log.Printf("kubernetes: "+format, args...) }
+	cli.Logf = k.hooks.EtcdLogf
 	return cli, nil
 }
 
@@ -186,7 +186,7 @@ func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRem
 		return nil, layer.Errorf(connect.CodeFailedPrecondition, "%s is this node's own member; chalkctl etcd leave %s takes the node out of etcd", name, name)
 	}
 	rctx, cancel = k.etcdRequest(ctx)
-	err = cli.RemoveHandingOff(rctx, m.ID, req.Force, req.Leader)
+	err = cli.Remove(rctx, m.ID, req.Force, req.Leader)
 	cancel()
 	if _, ok := errors.AsType[*etcd.QuorumError](err); ok {
 		return nil, layer.Errorf(connect.CodeFailedPrecondition, "%w; pass --ignore-quorum to remove it anyway", err)
@@ -353,7 +353,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		// The VIPs go first, while the node is still a healthy member.
 		stop()
 		rctx, cancel = k.etcdRequest(ctx)
-		err = remover.RemoveHandingOff(rctx, self.ID, false, leader)
+		err = remover.Remove(rctx, self.ID, false, leader)
 		cancel()
 		if err != nil {
 			return removeError(err)

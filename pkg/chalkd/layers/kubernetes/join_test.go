@@ -154,7 +154,7 @@ func TestJoinStopsAtStaleMember(t *testing.T) {
 	if exists(k.state.Pin()) || exists(k.state.EtcdInitialCluster()) {
 		t.Error("a node that found a stale member pinned itself or prepared etcd")
 	}
-	if err := cli.Remove(context.Background(), stale.ID, false); err != nil {
+	if err := cli.Remove(context.Background(), stale.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Eventually(t, "the join to go on", func() bool { return strings.Contains(kubernetestest.Status(t, s).State, "catches up") })
@@ -305,7 +305,7 @@ func TestBootstrapRefusedAfterJoinStarted(t *testing.T) {
 	other := stallJoin(t, s, cli)
 	stopJoin(t, k)
 	// The member was added, but the node never learned of it.
-	if err := cli.Remove(context.Background(), other.ID, false); err != nil {
+	if err := cli.Remove(context.Background(), other.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := cli.AddLearner(context.Background(), "", joinPeerURL); err != nil {
@@ -490,7 +490,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 	if learner < 0 {
 		t.Fatal("no learner")
 	}
-	if err := cli.Remove(context.Background(), members(t, cli)[learner].ID, false); err != nil {
+	if err := cli.Remove(context.Background(), members(t, cli)[learner].ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := "joining the cluster at https://192.168.100.11:6443: the node's etcd member was removed while joining; run chalkctl etcd leave and reinstall the node"

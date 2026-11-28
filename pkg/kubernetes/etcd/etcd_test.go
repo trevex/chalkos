@@ -303,14 +303,14 @@ func TestRemove(t *testing.T) {
 	down, _ := Find(list, "m3")
 	// Without m2, m1 and the stopped m3 would be left: one healthy voter of two.
 	var quorum *QuorumError
-	if err := cli.Remove(ctx, m2.ID, false); !errors.As(err, &quorum) {
+	if err := cli.Remove(ctx, m2.ID, false, ""); !errors.As(err, &quorum) {
 		t.Errorf("remove m2 while m3 is down: %v, want a quorum error", err)
 	}
 	if len(members(t, cli)) != 3 {
 		t.Error("a refused removal removed a member")
 	}
 	// Removing the stopped member leaves two healthy voters.
-	if err := cli.Remove(ctx, down.ID, false); err != nil {
+	if err := cli.Remove(ctx, down.ID, false, ""); err != nil {
 		t.Fatalf("remove the stopped m3: %v", err)
 	}
 	if list := members(t, cli); len(list) != 2 || slices.ContainsFunc(list, func(m Member) bool { return m.Name == "m3" }) {
@@ -324,7 +324,7 @@ func TestRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, fresh.ID, false); err != nil {
+	if err := cli.Remove(ctx, fresh.ID, false, ""); err != nil {
 		t.Errorf("remove the member that just joined: %v", err)
 	}
 
@@ -333,7 +333,7 @@ func TestRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, learner.ID, false); err != nil {
+	if err := cli.Remove(ctx, learner.ID, false, ""); err != nil {
 		t.Errorf("remove the learner: %v", err)
 	}
 }
@@ -416,7 +416,7 @@ func TestPromoteRemovedLearner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.Remove(ctx, added.ID, false); err != nil {
+	if err := cli.Remove(ctx, added.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := cli.Promote(ctx, added.ID, 100*time.Millisecond, 10*time.Second); !errors.Is(err, ErrMemberRemoved) {
@@ -549,12 +549,13 @@ func TestHandOff(t *testing.T) {
 // Remove hands the leadership of the member it removes off first, and removes it also when that
 // fails; Logf tells which.
 func TestRemoveHandsOffTheLeadership(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		timeout time.Duration
 		log     string
 	}{
 		"handed off": {0, "moved etcd's leadership"},
-		"failed":     {time.Nanosecond, "may stay with"},
+		"failed":     {time.Nanosecond, "could not move"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -565,7 +566,7 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 			var logged []string
 			cli.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
 			leader := waitLeader(t, ctx, cli, 0)
-			if err := cli.Remove(ctx, leader.ID, false); err != nil {
+			if err := cli.Remove(ctx, leader.ID, false, ""); err != nil {
 				t.Fatal(err)
 			}
 			if slices.ContainsFunc(members(t, cli), func(m Member) bool { return m.ID == leader.ID }) {

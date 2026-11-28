@@ -92,6 +92,9 @@ type Hooks struct {
 	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Share) bool
 	// EtcdStopped waits until the node's etcd stopped once its static pod is gone.
 	EtcdStopped func(ctx context.Context, c k8s.Cluster) error
+	// EtcdLogf logs what chalkd's etcd clients do beside a removal: the leadership they handed
+	// off, or why they could not.
+	EtcdLogf func(format string, args ...any)
 	// CheckControlPlane checks that the node's API server and etcd run with the certificates the
 	// node holds now, and says what is not so.
 	CheckControlPlane func(ctx context.Context, c k8s.Cluster, share kpki.Share) error
@@ -213,6 +216,9 @@ func newSide(o Options) *side {
 	}
 	if h.EtcdStopped == nil {
 		h.EtcdStopped = etcdStopped
+	}
+	if h.EtcdLogf == nil {
+		h.EtcdLogf = func(format string, args ...any) { log.Printf("kubernetes: "+format, args...) }
 	}
 	if h.CheckControlPlane == nil {
 		h.CheckControlPlane = k.checkControlPlane
