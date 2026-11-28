@@ -1658,7 +1658,7 @@ A static pod of a control-plane node's control plane.
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `name` | string | The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd. |
-| `image` | string | The image of the mirror pod's first container; empty while the component has no mirror pod. |
+| `image` | string | The image of the mirror pod's first container; empty while the component has no mirror pod or its mirror pod has no container. |
 | `ready` | bool | Whether the mirror pod's Ready condition is True. |
 | `message` | string | What is not so of the pod, such as "kube-apiserver is not Ready", "kube-scheduler runs registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or "kube-controller-manager has no mirror pod yet"; empty once the pod runs the image the node's running config names and is Ready. |
 

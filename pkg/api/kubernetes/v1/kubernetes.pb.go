@@ -717,7 +717,8 @@ type ControlPlanePod struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The image of the mirror pod's first container; empty while the component has no mirror pod.
+	// The image of the mirror pod's first container; empty while the component has no mirror pod
+	// or its mirror pod has no container.
 	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
 	// Whether the mirror pod's Ready condition is True.
 	Ready bool `protobuf:"varint,3,opt,name=ready,proto3" json:"ready,omitempty"`

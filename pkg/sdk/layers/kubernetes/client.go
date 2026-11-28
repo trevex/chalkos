@@ -53,8 +53,8 @@ const (
 )
 
 // StaticPod is the static pod of the control-plane component name, such as APIServer, as st
-// reports it; nil when st reports none, as on a worker, on a node that is not bootstrapped, or
-// when the node could not read its pods.
+// reports it; nil when st reports none, as on a worker, on a node that is not bootstrapped, when
+// the node could not read its pods, or from a chalkd that does not report static pods yet.
 func StaticPod(st *kubernetesv1.StatusResponse, name string) *kubernetesv1.ControlPlanePod {
 	for _, p := range st.GetControlPlaneStaticPods() {
 		if p.GetName() == name {

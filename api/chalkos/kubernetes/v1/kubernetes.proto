@@ -257,7 +257,8 @@ message NodePod {
 message ControlPlanePod {
   // The component: kube-apiserver, kube-controller-manager, kube-scheduler or etcd.
   string name = 1;
-  // The image of the mirror pod's first container; empty while the component has no mirror pod.
+  // The image of the mirror pod's first container; empty while the component has no mirror pod
+  // or its mirror pod has no container.
   string image = 2;
   // Whether the mirror pod's Ready condition is True.
   bool ready = 3;
