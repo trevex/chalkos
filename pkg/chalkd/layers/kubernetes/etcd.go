@@ -119,6 +119,7 @@ func (k *side) dialEtcd(c k8s.Cluster, share kpki.Share, endpoints ...string) (*
 	}
 	cli.StatusTimeout = k.timing.EtcdStatusTimeout
 	cli.RetryInterval = k.timing.EtcdRetry
+	cli.Logf = func(format string, args ...any) { log.Printf("kubernetes: "+format, args...) }
 	return cli, nil
 }
 
@@ -185,7 +186,7 @@ func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRem
 		return nil, layer.Errorf(connect.CodeFailedPrecondition, "%s is this node's own member; chalkctl etcd leave %s takes the node out of etcd", name, name)
 	}
 	rctx, cancel = k.etcdRequest(ctx)
-	err = cli.Remove(rctx, m.ID, req.Force)
+	err = cli.RemoveHandingOff(rctx, m.ID, req.Force, req.Leader)
 	cancel()
 	if _, ok := errors.AsType[*etcd.QuorumError](err); ok {
 		return nil, layer.Errorf(connect.CodeFailedPrecondition, "%w; pass --ignore-quorum to remove it anyway", err)
@@ -262,7 +263,7 @@ func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveReque
 	case m == knode.MembershipLeft:
 		return nil, notEtcdMemberError{message: "the node left etcd already; reinstall it to join the cluster again"}
 	case mayBeMember(m, leftovers):
-		err = k.leaveEtcd(ctx, cp, m == knode.MembershipBootstrapped, req.Force)
+		err = k.leaveEtcd(ctx, cp, m == knode.MembershipBootstrapped, req.Force, req.Leader)
 	default:
 		return nil, notEtcdMemberError{message: "the node is not an etcd member"}
 	}
@@ -273,7 +274,8 @@ func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveReque
 }
 
 // leaveEtcd removes the node's member through the other members, then finishes the leave.
-func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped, force bool) error {
+// leader names the member to hand etcd's leadership to, as EtcdLeaveRequest.leader does.
+func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped, force bool, leader string) error {
 	c, name, share := cp.cluster, cp.name, cp.share
 	// A refused leave starts the loops it stopped again.
 	restart := false
@@ -351,7 +353,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		// The VIPs go first, while the node is still a healthy member.
 		stop()
 		rctx, cancel = k.etcdRequest(ctx)
-		err = remover.Remove(rctx, self.ID, false)
+		err = remover.RemoveHandingOff(rctx, self.ID, false, leader)
 		cancel()
 		if err != nil {
 			return removeError(err)

@@ -1,6 +1,6 @@
 // Package etcd manages the etcd membership of chalkos control-plane nodes: it lists the members
 // and their health, adds a node as a learner and promotes it, and removes members only while
-// the voters left keep a quorum. It also finds the members from etcd's mirror pods, and counts the
+// the voters left keep a quorum, handing etcd's leadership to another voter first. It also finds the members from etcd's mirror pods, and counts the
 // values the API server encrypted by their key.
 package etcd
 
@@ -47,12 +47,22 @@ func member(m *etcdserverpb.Member) Member {
 // Client is an etcd client with the timeouts of chalkos's membership calls.
 type Client struct {
 	*clientv3.Client
-	// StatusTimeout is how long Health, also Remove's, waits for each member's status. Zero
-	// means three seconds.
+	// StatusTimeout is how long Health and Leader, also Remove's, wait for each member's status.
+	// Zero means three seconds.
 	StatusTimeout time.Duration
 	// RetryInterval is how long Remove waits before it asks again while etcd refuses to change its
 	// members for now. Zero means a second.
 	RetryInterval time.Duration
+	// MoveLeaderTimeout is how long HandOff waits for another member to take over etcd's
+	// leadership. Zero means five seconds.
+	MoveLeaderTimeout time.Duration
+	// Logf, when set, logs what Remove does beside the removal: the leadership it handed off, or
+	// why it could not.
+	Logf func(format string, args ...any)
+
+	// tlsConfig is the TLS configuration Dial connected with, with which HandOff reaches the
+	// leader.
+	tlsConfig *tls.Config
 }
 
 // Dial connects to etcd at the endpoints with the TLS configuration. While requests or streams
@@ -72,7 +82,7 @@ func Dial(endpoints []string, tlsConfig *tls.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: cli}, nil
+	return &Client{Client: cli, tlsConfig: tlsConfig}, nil
 }
 
 // Members lists the members as a quorum of the cluster agrees on them.
@@ -122,6 +132,87 @@ func (cli *Client) status(ctx context.Context, m Member) error {
 		}
 	}
 	return err
+}
+
+// Leader returns the member that leads etcd, as the first of the members that unhealthy does not
+// name tells at its client URLs.
+func (cli *Client) Leader(ctx context.Context, members []Member, unhealthy map[uint64]error) (Member, error) {
+	timeout := cmp.Or(cli.StatusTimeout, 3*time.Second)
+	var errs []error
+	for _, m := range members {
+		if unhealthy[m.ID] != nil {
+			continue
+		}
+		for _, url := range m.ClientURLs {
+			sctx, cancel := context.WithTimeout(ctx, timeout)
+			st, err := cli.Status(sctx, url)
+			cancel()
+			switch {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("%s: %w", url, err))
+				continue
+			case st.Leader == 0:
+				errs = append(errs, fmt.Errorf("%s: etcd has no leader", url))
+				continue
+			}
+			if i := slices.IndexFunc(members, func(l Member) bool { return l.ID == st.Leader }); i >= 0 {
+				return members[i], nil
+			}
+			return Member{}, fmt.Errorf("etcd at %s names the leader %x, which is not one of its members", url, st.Leader)
+		}
+	}
+	if len(errs) == 0 {
+		return Member{}, errors.New("no healthy etcd member to ask for its leader")
+	}
+	return Member{}, fmt.Errorf("no etcd member tells its leader: %w", errors.Join(errs...))
+}
+
+// HandOff moves etcd's leadership off the member with the ID when it leads, so that its removal
+// causes no election: to the healthy voter named leader, or, when leader is empty or names none,
+// to the first healthy voter by name among the others, as unhealthy tells their health. members
+// are in name order, as Members returns them. It returns the member that took over, or a zero
+// Member when the member does not lead. Only the leader moves its leadership, so HandOff asks it
+// at its client URLs.
+func (cli *Client) HandOff(ctx context.Context, members []Member, unhealthy map[uint64]error, id uint64, leader string) (Member, error) {
+	current, err := cli.Leader(ctx, members, unhealthy)
+	if err != nil {
+		return Member{}, err
+	}
+	if current.ID != id {
+		return Member{}, nil
+	}
+	healthyVoter := func(m Member) bool { return m.ID != id && !m.Learner && m.Name != "" && unhealthy[m.ID] == nil }
+	i := -1
+	if leader != "" {
+		i = slices.IndexFunc(members, func(m Member) bool { return m.Name == leader && healthyVoter(m) })
+	}
+	if i < 0 {
+		i = slices.IndexFunc(members, healthyVoter)
+	}
+	if i < 0 {
+		return Member{}, fmt.Errorf("etcd has no other healthy voter to take over the leadership of %s", current)
+	}
+	to := members[i]
+	lc, err := clientv3.New(clientv3.Config{
+		Endpoints: current.ClientURLs, TLS: cli.tlsConfig, DialTimeout: 5 * time.Second, Logger: zap.NewNop(),
+	})
+	if err != nil {
+		return Member{}, err
+	}
+	defer lc.Close()
+	mctx, cancel := context.WithTimeout(ctx, cmp.Or(cli.MoveLeaderTimeout, 5*time.Second))
+	defer cancel()
+	if _, err := lc.MoveLeader(mctx, to.ID); err != nil {
+		return Member{}, fmt.Errorf("move etcd's leadership from %s to %s: %w", current, to, err)
+	}
+	return to, nil
+}
+
+// logf logs with Logf, when set.
+func (cli *Client) logf(format string, args ...any) {
+	if cli.Logf != nil {
+		cli.Logf(format, args...)
+	}
 }
 
 // StaleMemberError means etcd has a member of the node's name, or one at its peer URL, that the
@@ -271,16 +362,35 @@ func (e *QuorumError) Error() string {
 	return fmt.Sprintf("without %s etcd has %d %s, %d healthy, fewer than the %d a quorum needs", e.Member, e.Voters, voters, e.Healthy, e.Quorum)
 }
 
-// Remove removes the member with the ID, unless the voters left would lose their quorum and
-// force is not set.
+// Remove removes the member with the ID as RemoveHandingOff does, handing a leadership it holds
+// to the first healthy voter by name.
 func (cli *Client) Remove(ctx context.Context, id uint64, force bool) error {
+	return cli.RemoveHandingOff(ctx, id, force, "")
+}
+
+// RemoveHandingOff removes the member with the ID, unless the voters left would lose their quorum
+// and force is not set. A member that leads hands its leadership to another healthy voter first,
+// the one leader names when it can, as HandOff does; when that fails, Logf tells, and the removal
+// goes ahead.
+func (cli *Client) RemoveHandingOff(ctx context.Context, id uint64, force bool, leader string) error {
 	members, err := cli.Members(ctx)
 	if err != nil {
 		return err
 	}
-	err = CheckQuorum(members, cli.Health(ctx, members), id)
+	unhealthy := cli.Health(ctx, members)
+	err = CheckQuorum(members, unhealthy, id)
 	if _, ok := errors.AsType[*QuorumError](err); err != nil && !(force && ok) {
 		return err
+	}
+	// Removing the leader leaves etcd without one until the others elect another, which stalls
+	// every write meanwhile; another voter takes over first.
+	switch to, err := cli.HandOff(ctx, members, unhealthy, id, leader); {
+	case err != nil:
+		cli.logf("etcd's leadership may stay with the member %x, which is removed: %v", id, err)
+	case to.ID != 0 && leader != "" && to.Name != leader:
+		cli.logf("moved etcd's leadership from the member %x to %s before its removal; %s is no healthy voter", id, to, leader)
+	case to.ID != 0:
+		cli.logf("moved etcd's leadership from the member %x to %s before its removal", id, to)
 	}
 	// etcd refuses to change its members while one it counts on has been in touch only briefly,
 	// as after it started or joined.

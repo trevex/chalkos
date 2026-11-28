@@ -178,16 +178,18 @@ type KubernetesServiceClient interface {
 	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
 	// images with the Kubernetes layer.
 	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
-	// EtcdRemoveMember removes another node's etcd member. It is refused when the voters left would
-	// have fewer healthy members than their quorum, unless forced, and for the node's own member,
-	// which EtcdLeave removes. Available in normal mode to admins, on images with the Kubernetes
-	// layer.
+	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
+	// leadership to another healthy voter first, the one the request names when it can. It is
+	// refused when the voters left would have fewer healthy members than their quorum, unless
+	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
+	// admins, on images with the Kubernetes layer.
 	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
 	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
 	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-	// unpins its addresses. The node joins the cluster again only once it is reinstalled. A
-	// bootstrapped node whose own member does not answer leaves only when forced. Available in
-	// normal mode to admins, on images with the Kubernetes layer.
+	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
+	// first, the one the request names when it can. The node joins the cluster again only once it
+	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
+	// Available in normal mode to admins, on images with the Kubernetes layer.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes
@@ -269,16 +271,18 @@ type KubernetesServiceHandler interface {
 	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
 	// images with the Kubernetes layer.
 	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
-	// EtcdRemoveMember removes another node's etcd member. It is refused when the voters left would
-	// have fewer healthy members than their quorum, unless forced, and for the node's own member,
-	// which EtcdLeave removes. Available in normal mode to admins, on images with the Kubernetes
-	// layer.
+	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
+	// leadership to another healthy voter first, the one the request names when it can. It is
+	// refused when the voters left would have fewer healthy members than their quorum, unless
+	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
+	// admins, on images with the Kubernetes layer.
 	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
 	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
 	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-	// unpins its addresses. The node joins the cluster again only once it is reinstalled. A
-	// bootstrapped node whose own member does not answer leaves only when forced. Available in
-	// normal mode to admins, on images with the Kubernetes layer.
+	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
+	// first, the one the request names when it can. The node joins the cluster again only once it
+	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
+	// Available in normal mode to admins, on images with the Kubernetes layer.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes

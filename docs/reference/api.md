@@ -1380,10 +1380,11 @@ Field types: [EtcdMember](#kubernetes-message-etcdmember).
 
 ### EtcdRemoveMember { #kubernetes-method-etcdremovemember }
 
-EtcdRemoveMember removes another node's etcd member. It is refused when the voters left would
-have fewer healthy members than their quorum, unless forced, and for the node's own member,
-which EtcdLeave removes. Available in normal mode to admins, on images with the Kubernetes
-layer.
+EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
+leadership to another healthy voter first, the one the request names when it can. It is
+refused when the voters left would have fewer healthy members than their quorum, unless
+forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
+admins, on images with the Kubernetes layer.
 
 Request: EtcdRemoveMemberRequest. Response: EtcdRemoveMemberResponse.
 
@@ -1395,6 +1396,7 @@ The request of EtcdRemoveMember.
 | ----- | ---- | ----------- |
 | `member` | string | The member's name or its ID in hex. |
 | `force` | bool | Whether the member is removed even when the voters left would have no healthy quorum. |
+| `leader` | string | The node name of the member to hand etcd's leadership to when the member removed leads; empty hands it to the first healthy voter by name, as does a member that is no healthy voter. The removal goes ahead when the hand-off fails. |
 
 #### EtcdRemoveMemberResponse { #kubernetes-message-etcdremovememberresponse }
 
@@ -1410,9 +1412,10 @@ Field types: [EtcdMember](#kubernetes-message-etcdmember).
 
 EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
 still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-unpins its addresses. The node joins the cluster again only once it is reinstalled. A
-bootstrapped node whose own member does not answer leaves only when forced. Available in
-normal mode to admins, on images with the Kubernetes layer.
+unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
+first, the one the request names when it can. The node joins the cluster again only once it
+is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
+Available in normal mode to admins, on images with the Kubernetes layer.
 
 Request: EtcdLeaveRequest. Response: EtcdLeaveResponse.
 
@@ -1423,6 +1426,7 @@ The request of EtcdLeave.
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `force` | bool | Whether the node leaves through the other members also when its own etcd member does not answer, as on a node that lost its pinned address. |
+| `leader` | string | The node name of the member to hand etcd's leadership to when the node's member leads; empty hands it to the first healthy voter by name, as does a member that is no healthy voter. The leave goes ahead when the hand-off fails. |
 
 #### EtcdLeaveResponse { #kubernetes-message-etcdleaveresponse }
 

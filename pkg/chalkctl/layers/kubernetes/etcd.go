@@ -153,7 +153,7 @@ func etcdRemoveMemberCommand(h layer.Host) *cobra.Command {
 func etcdRemoveMember(h layer.Host, ctx context.Context, f viaFlags, pos []string) error {
 	var resp *kubernetesv1.EtcdRemoveMemberResponse
 	err := throughControlPlane(h, ctx, f, pos[0], layer.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
-		return sdkkubernetes.EtcdRemoveMember(ctx, conn, pos[0], f.override)
+		return sdkkubernetes.EtcdRemoveMember(ctx, conn, pos[0], f.override, "")
 	}))
 	if err != nil {
 		return err
@@ -183,7 +183,7 @@ func etcdLeave(h layer.Host, ctx context.Context, f viaFlags, pos []string) erro
 		return err
 	}
 	if err := t.Call(func(conn *client.Conn) error {
-		return sdkkubernetes.EtcdLeave(ctx, conn, f.override)
+		return sdkkubernetes.EtcdLeave(ctx, conn, f.override, "")
 	}); err != nil {
 		return err
 	}

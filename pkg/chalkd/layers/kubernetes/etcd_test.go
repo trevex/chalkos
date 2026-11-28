@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -597,5 +598,54 @@ func TestRemoveErrorCodes(t *testing.T) {
 		if got := layer.CodeOf(removeError(c.err)); got != c.want {
 			t.Errorf("removeError(%v) has code %v, want %v", c.err, got, c.want)
 		}
+	}
+}
+
+// A leaving leader hands etcd's leadership to the member its request names.
+func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
+	t.Parallel()
+	s, cli, members := memberNode(t, "cp2", "cp3")
+	k := s.k
+	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { members["n1"].Stop(); return nil }
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+		return []string{members["cp2"].ClientURL, members["cp3"].ClientURL}, nil
+	}
+	k.timing.EtcdTimeout = silentEtcdTimeout
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	// n1 leads first, so that its leave hands the leadership off.
+	err := poll.UntilDone(ctx, "n1 to lead", 100*time.Millisecond, func(ctx context.Context) error {
+		list, err := cli.Members(ctx)
+		if err != nil {
+			return err
+		}
+		leader, err := cli.Leader(ctx, list, nil)
+		if err != nil || leader.Name == "n1" {
+			return err
+		}
+		_, err = cli.HandOff(ctx, list, nil, leader.ID, "n1")
+		return cmp.Or(err, errors.New("n1 does not lead yet"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EtcdLeave(context.Background(), &kubernetesv1.EtcdLeaveRequest{Leader: "cp3"}); err != nil {
+		t.Fatal(err)
+	}
+	share, err := s.k.state.ReadShare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp3, err := etcd.Dial([]string{members["cp3"].ClientURL}, etcdtest.ClientTLS(t, *share.EtcdCA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cp3.Close()
+	list, err := cp3.Members(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leader, err := cp3.Leader(ctx, list, nil); err != nil || leader.Name != "cp3" {
+		t.Errorf("the leader after n1 left is %v, %v; want cp3", leader, err)
 	}
 }

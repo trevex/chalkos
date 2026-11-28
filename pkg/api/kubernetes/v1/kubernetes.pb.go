@@ -998,7 +998,11 @@ type EtcdRemoveMemberRequest struct {
 	// The member's name or its ID in hex.
 	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
 	// Whether the member is removed even when the voters left would have no healthy quorum.
-	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	// The node name of the member to hand etcd's leadership to when the member removed leads; empty
+	// hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+	// removal goes ahead when the hand-off fails.
+	Leader        string `protobuf:"bytes,3,opt,name=leader,proto3" json:"leader,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1045,6 +1049,13 @@ func (x *EtcdRemoveMemberRequest) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *EtcdRemoveMemberRequest) GetLeader() string {
+	if x != nil {
+		return x.Leader
+	}
+	return ""
 }
 
 // The response of EtcdRemoveMember.
@@ -1098,7 +1109,11 @@ type EtcdLeaveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether the node leaves through the other members also when its own etcd member does not
 	// answer, as on a node that lost its pinned address.
-	Force         bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	// The node name of the member to hand etcd's leadership to when the node's member leads; empty
+	// hands it to the first healthy voter by name, as does a member that is no healthy voter. The
+	// leave goes ahead when the hand-off fails.
+	Leader        string `protobuf:"bytes,2,opt,name=leader,proto3" json:"leader,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1138,6 +1153,13 @@ func (x *EtcdLeaveRequest) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *EtcdLeaveRequest) GetLeader() string {
+	if x != nil {
+		return x.Leader
+	}
+	return ""
 }
 
 // The response of EtcdLeave, once the node is out of etcd.
@@ -2193,14 +2215,16 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\tunhealthy\x18\x05 \x01(\tR\tunhealthy\"\x14\n" +
 	"\x12EtcdMembersRequest\"R\n" +
 	"\x13EtcdMembersResponse\x12;\n" +
-	"\amembers\x18\x01 \x03(\v2!.chalkos.kubernetes.v1.EtcdMemberR\amembers\"G\n" +
+	"\amembers\x18\x01 \x03(\v2!.chalkos.kubernetes.v1.EtcdMemberR\amembers\"_\n" +
 	"\x17EtcdRemoveMemberRequest\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"W\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\x12\x16\n" +
+	"\x06leader\x18\x03 \x01(\tR\x06leader\"W\n" +
 	"\x18EtcdRemoveMemberResponse\x12;\n" +
-	"\aremoved\x18\x01 \x01(\v2!.chalkos.kubernetes.v1.EtcdMemberR\aremoved\"(\n" +
+	"\aremoved\x18\x01 \x01(\v2!.chalkos.kubernetes.v1.EtcdMemberR\aremoved\"@\n" +
 	"\x10EtcdLeaveRequest\x12\x14\n" +
-	"\x05force\x18\x01 \x01(\bR\x05force\"\x13\n" +
+	"\x05force\x18\x01 \x01(\bR\x05force\x12\x16\n" +
+	"\x06leader\x18\x02 \x01(\tR\x06leader\"\x13\n" +
 	"\x11EtcdLeaveResponse\"N\n" +
 	"\x1bRenewNodeCertificateRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"K\n" +
