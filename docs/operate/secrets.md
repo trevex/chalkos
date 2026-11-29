@@ -112,7 +112,8 @@ chalkctl rotate kubernetes-ca --secrets=secrets.enc.json
 Follow the command's instructions at each pause. For SOPS, use version 3.11 or newer: chalkctl
 updates the file in place, using its existing SOPS keys and encryption settings.
 Native JSON and age bundles also support the existing `--out` workflow, which is required
-when using stdin for a rotation. See the
+when using stdin for a rotation. With stdin, chalkctl locks no file and cannot detect a second
+rotation of the same cluster, so run one at a time. See the
 [Kubernetes CA rotation guide](../kubernetes/rotate-kubernetes-cas.md) and
 [OS CA rotation guide](access.md#rotate-the-os-ca).
 

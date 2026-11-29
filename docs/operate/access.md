@@ -221,6 +221,7 @@ file is encrypted again to the recipients it records, unless `--recipient` repla
 and `--public-out` write new files instead and leave the old ones as they are. Then continue the
 rotation with `--secrets` naming the new file, because only that file knows the phase. One rotation
 runs at a time, and one chalkctl command at a time changes the file, holding `secrets.age.lock`.
+With `--secrets -`, no file is locked, so start no second rotation of the cluster while one runs.
 
 A phase that cannot finish, because a node is down or a step timed out, stops with what failed and
 the command to continue:
