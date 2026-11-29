@@ -31,6 +31,7 @@ var (
 	_ sdk.ImageFacts = Layer{}
 	_ sdk.Documents  = Layer{}
 	_ sdk.Payloads   = Layer{}
+	_ sdk.CAs        = Layer{}
 
 	_ rotation.Rotations = Layer{}
 	_ rotation.Revoking  = Layer{}

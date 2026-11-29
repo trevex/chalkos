@@ -13,9 +13,6 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// CAWarning is how long before they expire CAs are reported: a year.
-const CAWarning = 365 * 24 * time.Hour
-
 // CertificateStatus describes a certificate with its fingerprint and, when known, its issuer's.
 func CertificateStatus(name string, cert, issuer *x509.Certificate, problem string) *nodev1.CertificateStatus {
 	st := &nodev1.CertificateStatus{Name: name, NotAfter: timestamppb.New(cert.NotAfter), Problem: problem, Fingerprint: pki.Fingerprint(cert.Raw)}
