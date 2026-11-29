@@ -497,15 +497,7 @@ func (l *rotationLab) rotate(args ...string) error {
 // secrets reads the lab's secrets file.
 func (l *rotationLab) secrets() clustersecrets.Secrets {
 	l.t.Helper()
-	data, err := os.ReadFile(filepath.Join(l.ta.dir, "secrets.json"))
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	s, err := clustersecrets.Read(data, nil)
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	return s
+	return l.ta.readSecrets(l.t)
 }
 
 // phase is the phase the secrets file records, "" without a rotation.

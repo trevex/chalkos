@@ -158,6 +158,20 @@ func (s Secrets) Encode() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
+// Clone is a copy of the secrets that shares nothing with them, so changing one leaves the other
+// as it is.
+func (s Secrets) Clone() (Secrets, error) {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return Secrets{}, err
+	}
+	var c Secrets
+	if err := json.Unmarshal(data, &c); err != nil {
+		return Secrets{}, err
+	}
+	return c, nil
+}
+
 // EncodeAs encodes the secrets in the format given: plaintext, or encrypted to the recipients,
 // armored or not.
 func (s Secrets) EncodeAs(format Format, recipients ...age.Recipient) ([]byte, error) {

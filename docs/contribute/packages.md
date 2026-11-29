@@ -58,6 +58,7 @@ which have no logins, so it has no `completion` command.
 | `inventory` | Reads chalkctl's inventory: the cluster's nodes, the address chalkctl reaches each at, the image each runs and the config files each gets. It passes each node's documents through the filters its caller gives, which chalkctl takes from its layers, and names no layer. |
 | `sdk` | What chalkctl and other clients, such as a Cluster API provider, share to reach, check and install chalkos nodes: admin credentials from a cluster's secrets, connections to nodes in maintenance mode and in normal mode, the contract of an image, the check of a node's config against it, and the install in place. |
 | `sdk/layers` | Every layer's part in the SDK, for a client that knows them all, such as a Cluster API provider. |
+| `sdk/rotation` | The rotations of a cluster's secrets on its nodes, one step per call, through a store of the secrets that refuses a save of a version that moved on. |
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values. |
 | `clustersecrets` | The secrets file: the OS CA and node CA with their keys, the Kubernetes secrets, the recovery secret, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
 | `lab` | QEMU VMs, swtpm, the lab switch and console and the lab's supervisor, for chalklab and the end-to-end tests. |

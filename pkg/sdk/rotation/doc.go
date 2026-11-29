@@ -1,0 +1,7 @@
+// Package rotation runs the rotations of a cluster's secrets on its nodes, one bounded step per
+// call: the driver behind chalkctl rotate and a Cluster API provider's rotations. A Store keeps
+// the secrets and the rotation they record, and the caller passes the nodes on every call. The
+// driver runs the OS CA's and the node CA's rotations itself, since every node takes part in
+// them, and asks the layers its caller passes for the other kinds, for the nodes they list as
+// revoked and for those that hold the node CA. It names no layer.
+package rotation

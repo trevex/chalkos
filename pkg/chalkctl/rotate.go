@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/internal/cli"
 	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 type rotateFlags struct {
@@ -87,7 +88,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		return err
 	}
 	defer file.Close()
-	r := &rotation{a: a, cluster: c, file: file, addresses: addresses, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
+	store := &fileStore{a: a, file: file}
+	r := &rotation{a: a, cluster: c, file: file, store: store, addresses: addresses, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
 	if f.ignoreRevoked {
 		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the inventory "+
 			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the inventory first")
@@ -114,6 +116,8 @@ type rotation struct {
 	a       *app
 	cluster *cluster
 	file    *secretsFile
+	// store is the file as the rotation's Store.
+	store *fileStore
 	// addresses are the nodes' chalkd addresses that --address gives.
 	addresses map[string]string
 	// timeout bounds each wait for a node; poll is the time between two looks.
@@ -131,25 +135,17 @@ func (r *rotation) Say(format string, args ...any) {
 	fmt.Fprintf(r.a.stdout, format+"\n", args...)
 }
 
-// save changes a copy of the secrets and writes it, so the file and what chalkctl holds never
-// differ.
-func (r *rotation) save(change func(s *clustersecrets.Secrets) error) error {
-	s := r.file.secrets
-	if s.Rotation != nil {
-		copied := *s.Rotation
-		s.Rotation = &copied
-	}
-	if err := change(&s); err != nil {
-		return err
-	}
-	return r.a.writeSecretsFile(r.file, s)
+// save saves a copy of the secrets that change changed, so the file and what chalkctl holds
+// never differ.
+func (r *rotation) save(ctx context.Context, t sdkrotation.Transition, change func(s *clustersecrets.Secrets) error) error {
+	return r.store.update(ctx, t, change)
 }
 
 func (r *rotation) start(ctx context.Context, kind clustersecrets.RotationKind) error {
 	if err := rotatorOf(r, kind).CheckStart(ctx, r, kind); err != nil {
 		return err
 	}
-	if err := r.save(func(s *clustersecrets.Secrets) error { return s.BeginRotation(kind, time.Now()) }); err != nil {
+	if err := r.save(ctx, sdkrotation.TransitionBegin, func(s *clustersecrets.Secrets) error { return s.BeginRotation(kind, time.Now()) }); err != nil {
 		return err
 	}
 	r.Say("%s records the rotation of the %s; %s", r.file.out, kind.Name(), r.file.written())
@@ -186,7 +182,7 @@ func (r *rotation) finish(ctx context.Context, kind clustersecrets.RotationKind,
 		if err := rotatorOf(r, kind).FinishGuard(ctx, r, kind, now); err != nil {
 			return err
 		}
-		if err := r.save(func(s *clustersecrets.Secrets) error { return s.FinishRotation() }); err != nil {
+		if err := r.save(ctx, sdkrotation.TransitionFinish, func(s *clustersecrets.Secrets) error { return s.FinishRotation() }); err != nil {
 			return err
 		}
 	}
@@ -227,7 +223,7 @@ func (r *rotation) phases(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("the %s phase of the rotation of the %s stopped: %w; once that is fixed, continue with chalkctl rotate %s --resume", rot.Phase, rot.Kind.Name(), err, rot.Kind)
 			}
-			if err := r.save(func(s *clustersecrets.Secrets) error { return s.RecordApplied(time.Now()) }); err != nil {
+			if err := r.save(ctx, sdkrotation.TransitionApplied, func(s *clustersecrets.Secrets) error { return s.RecordApplied(time.Now()) }); err != nil {
 				return err
 			}
 			r.Say("%s: every node applied the %s phase", rot.Kind, rot.Phase)
@@ -238,9 +234,9 @@ func (r *rotation) phases(ctx context.Context) error {
 		var err error
 		switch rot.Phase {
 		case clustersecrets.PhaseAccept:
-			err = r.save(func(s *clustersecrets.Secrets) error { return s.SwitchRotation() })
+			err = r.save(ctx, sdkrotation.TransitionSwitch, func(s *clustersecrets.Secrets) error { return s.SwitchRotation() })
 		case clustersecrets.PhaseSwitch:
-			err = r.save(func(s *clustersecrets.Secrets) error { return s.RefreshRotation() })
+			err = r.save(ctx, sdkrotation.TransitionRefresh, func(s *clustersecrets.Secrets) error { return s.RefreshRotation() })
 		case clustersecrets.PhaseRefresh:
 			if rotator.PausesAfter(rot.Kind, rot.Phase) {
 				return rotator.Paused(ctx, r, rot)
@@ -249,9 +245,9 @@ func (r *rotation) phases(ctx context.Context) error {
 			if err := rotator.FinishGuard(ctx, r, rot.Kind, false); err != nil {
 				return err
 			}
-			err = r.save(func(s *clustersecrets.Secrets) error { return s.FinishRotation() })
+			err = r.save(ctx, sdkrotation.TransitionFinish, func(s *clustersecrets.Secrets) error { return s.FinishRotation() })
 		case clustersecrets.PhaseFinish:
-			if err := r.save(func(s *clustersecrets.Secrets) error { return s.EndRotation() }); err != nil {
+			if err := r.save(ctx, sdkrotation.TransitionEnd, func(s *clustersecrets.Secrets) error { return s.EndRotation() }); err != nil {
 				return err
 			}
 			state, advice := rotator.Finished(rot.Kind)
@@ -379,7 +375,7 @@ func (r *rotation) refreshRevoked(ctx context.Context, pending refreshes) error 
 	tried, left, err := r.a.refreshRevocations(ctx, nodes, pending, recorded)
 	s, now := r.file.secrets, time.Now()
 	if s.RecordRefreshes(tried, left, now) {
-		if serr := r.save(func(s *clustersecrets.Secrets) error { s.RecordRefreshes(tried, left, now); return nil }); serr != nil {
+		if serr := r.save(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error { s.RecordRefreshes(tried, left, now); return nil }); serr != nil {
 			return errors.Join(err, serr)
 		}
 	}

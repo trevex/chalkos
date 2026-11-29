@@ -381,3 +381,25 @@ func TestReadPublic(t *testing.T) {
 		t.Error("read a public file of version 2")
 	}
 }
+
+// Clone shares nothing with the secrets it copies: changing the copy's rotation, accepted values
+// or keys leaves the original as it is.
+func TestCloneSharesNothing(t *testing.T) {
+	s := generate(t)
+	if err := s.BeginRotation(RotateOSCA, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OSCA != s.OSCA || c.Rotation.Phase != s.Rotation.Phase || len(c.Accepted.OSCA) != 1 {
+		t.Fatalf("the clone differs: %v", c)
+	}
+	c.Rotation.Phase = PhaseSwitch
+	c.Accepted.OSCA[0] = "changed"
+	c.Kubernetes.EncryptionKey[0] ^= 0xff
+	if s.Rotation.Phase != PhaseAccept || s.Accepted.OSCA[0] == "changed" || bytes.Equal(c.Kubernetes.EncryptionKey, s.Kubernetes.EncryptionKey) {
+		t.Error("changing the clone changed the secrets")
+	}
+}

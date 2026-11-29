@@ -126,6 +126,20 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// readSecrets reads the test cluster's secrets file.
+func (ta *testApp) readSecrets(t *testing.T) clustersecrets.Secrets {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := clustersecrets.Read(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
 	return append(cmd, "--inventory", ta.inventory, "--address", addr)
