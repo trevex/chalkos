@@ -50,6 +50,9 @@
     "ipv4": "10.250.0.0/16",
     "ipv6": "fd00:250:244::/56"
   },
+  "serviceAccount": {
+    "maxTokenExpirationSeconds": 3600
+  },
   "serviceCIDRs": {
     "ipv4": "10.100.0.0/16",
     "ipv6": "fd00:250:96::/112"

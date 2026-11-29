@@ -37,6 +37,9 @@
     "mode": "l2",
     "interface": ""
   },
+  "serviceAccount": {
+    "maxTokenExpirationSeconds": 3600
+  },
   "extraArgs": {
     "etcd": {},
     "kube-apiserver": {},

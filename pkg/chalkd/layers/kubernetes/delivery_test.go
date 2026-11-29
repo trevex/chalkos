@@ -39,6 +39,7 @@ spec:
   nodeCIDRMaskSizes: {ipv4: 24, ipv6: 64}
   nodeIP: {validSubnets: [], timeout: 300}
   vip: {addresses: [], mode: l2}
+  serviceAccount: {maxTokenExpirationSeconds: 3600}
   extraArgs: {etcd: {}, kube-apiserver: {}, kube-controller-manager: {}, kube-scheduler: {}}
   images: ` + kubernetestest.Images + `
 ---

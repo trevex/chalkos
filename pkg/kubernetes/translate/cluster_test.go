@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/kubernetes"
@@ -385,5 +386,35 @@ func TestClusterTakesIntegerSpellings(t *testing.T) {
 	}
 	if c.Flannel == nil || c.Flannel.MTU != 1450 || c.NodeCIDRMaskSizes.IPv4 != 24 {
 		t.Errorf("cluster = %+v, flannel = %+v", c, c.Flannel)
+	}
+}
+
+// The longest service-account token lifetime is the Cluster document's, which the cluster file
+// carries; the Cluster kind's default without a Cluster document or, as in an inventory's
+// document, without the field.
+func TestMaxTokenExpiration(t *testing.T) {
+	s := kubernetesSet(t, "{serviceAccount: {maxTokenExpirationSeconds: 86400}}", "")
+	if got, err := MaxTokenExpiration(s.Documents()); err != nil || got != 24*time.Hour {
+		t.Errorf("MaxTokenExpiration() = %v, %v, want 24h", got, err)
+	}
+	c, err := Cluster(s.Documents(), testImage)
+	if err != nil || c.ServiceAccount.MaxTokenExpirationSeconds != 86400 {
+		t.Errorf("Cluster() = %+v, %v, want the cap of 86400 seconds", c.ServiceAccount, err)
+	}
+	// The set's documents carry the schema's default, which is Go's.
+	if got, err := MaxTokenExpiration(kubernetesSet(t, "{}", "").Documents()); err != nil || got != kubernetes.DefaultMaxTokenExpiration {
+		t.Errorf("by default: MaxTokenExpiration() = %v, %v, want %v", got, err, kubernetes.DefaultMaxTokenExpiration)
+	}
+	for name, yaml := range map[string]string{"without a Cluster": minimal, "without the field": minimal + kubetest.ClusterDoc("default", "{}")} {
+		if got, err := MaxTokenExpiration(parseDocs(t, yaml)); err != nil || got != kubernetes.DefaultMaxTokenExpiration {
+			t.Errorf("%s: MaxTokenExpiration() = %v, %v, want %v", name, got, err, kubernetes.DefaultMaxTokenExpiration)
+		}
+	}
+	if _, err := MaxTokenExpiration(parseDocs(t, minimal+kubetest.ClusterDoc("default", "{serviceAccount: {maxTokenExpirationSeconds: 1h}}"))); err == nil {
+		t.Error("MaxTokenExpiration() read a lifetime that is no number of seconds")
+	}
+	two := minimal + kubetest.ClusterDoc("a", "{}") + kubetest.ClusterDoc("b", "{serviceAccount: {maxTokenExpirationSeconds: 86400}}")
+	if _, err := MaxTokenExpiration(parseDocs(t, two)); err == nil {
+		t.Error("MaxTokenExpiration() read one of two Cluster documents")
 	}
 }

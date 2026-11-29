@@ -48,6 +48,7 @@ func Cluster(kind string, edits ...func(c *kubernetes.Cluster)) kubernetes.Clust
 		DNSIPs:            DNSIPs,
 		NodeCIDRMaskSizes: kubernetes.ByFamily[int]{IPv4: 24, IPv6: 64},
 		Images:            Images,
+		ServiceAccount:    kubernetes.ServiceAccount{MaxTokenExpirationSeconds: 3600},
 	}
 	for _, edit := range edits {
 		edit(&c)

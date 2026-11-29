@@ -98,7 +98,7 @@ A node's config holds at most one. It has 4 [change rules](builtins.md#rules-bgp
 
 ### Cluster { #cluster }
 
-The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the images of its components and the flags of its control-plane components.
+The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the lifetime of its service-account tokens, the images of its components and the flags of its control-plane components.
 
 `apiVersion: kubernetes.chalkos.dev/v1alpha1`
 
@@ -131,6 +131,7 @@ A node's config holds at most one. It has 6 [change rules](builtins.md#rules-clu
 | `spec.nodeIP.validSubnets` | list of string | `[]` | Subnets in CIDR notation that nodes without a fixed address pick theirs from at boot, unless a Node gives its own; a leading `!` excludes one. Empty takes any global unicast address. |
 | `spec.podCIDRs.ipv4` | address range | `"10.244.0.0/16"` | Address range of the family's pods; each node gets a part of it. |
 | `spec.podCIDRs.ipv6` | address range | `"fd00:10:244::/56"` | Address range of the family's pods; each node gets a part of it. |
+| `spec.serviceAccount.maxTokenExpirationSeconds` | integer from 3600 to 4294967296 | `3600` | Longest lifetime in seconds of a service-account token the API server issues, from 3600 to 2^32, the API server's bounds. A pod or client that asks for a longer token gets one of this lifetime, and no token is extended past it. The finish of a rotation of the service-account key waits this long after the switch, so every token the old key signed has expired by then. |
 | `spec.serviceCIDRs.ipv4` | address range | `"10.96.0.0/12"` | Address range of the family's services, at most 2^20 addresses. |
 | `spec.serviceCIDRs.ipv6` | address range | `"fd00:10:96::/112"` | Address range of the family's services, at most 2^20 addresses. |
 | `spec.vip.addresses` | list of IP address | `[]` | Virtual addresses of the API server, at most one per family; empty means no virtual IP. |

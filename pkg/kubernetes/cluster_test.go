@@ -24,6 +24,7 @@ const clusterJSON = `{
   "nodeCIDRMaskSizes": {"ipv4": 24, "ipv6": 64},
   "domain": "cluster.local",
   "allowSchedulingOnControlPlanes": false,
+  "serviceAccount": {"maxTokenExpirationSeconds": 3600},
   "nodeIP": {"validSubnets": ["10.0.0.0/8", "!10.0.0.10/32"], "timeout": 300},
   "extraArgs": {"kube-apiserver": {"v": "2"}},
   "images": {"etcd": "registry.k8s.io/etcd:3.7.0-0", "kubeAPIServer": "registry.k8s.io/kube-apiserver:v1.37.1",
@@ -186,7 +187,16 @@ func TestClusterValidate(t *testing.T) {
 		"domain with an underscore":  func(c *Cluster) { c.Domain = "a_b.local" },
 		"validSubnets":               func(c *Cluster) { c.NodeIP.ValidSubnets = []string{"10.0.0.0"} },
 		"timeout":                    func(c *Cluster) { c.NodeIP.Timeout = -1 },
-		"flannel MTU":                func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{MTU: -1}, flannelImage },
+		// The API server takes a cap from an hour to 2^32 seconds.
+		"token cap below an hour": func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 3599 },
+		"token cap above 2^32 s":  func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 1<<32 + 1 },
+		"extend-token-expiration": func(c *Cluster) {
+			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"service-account-extend-token-expiration": "true"}}
+		},
+		"max-token-expiration": func(c *Cluster) {
+			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"service-account-max-token-expiration": "48h"}}
+		},
+		"flannel MTU": func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{MTU: -1}, flannelImage },
 		// Pods get 50 less than flannel's MTU, which must leave them IPv4's minimum of 576, or
 		// IPv6's of 1280 with IPv6 in use (clusterJSON lists no families, so IPv4 alone).
 		"flannel MTU below IPv4's minimum": func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{MTU: 625}, flannelImage },

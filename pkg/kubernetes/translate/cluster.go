@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -44,6 +45,7 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 		AllowSchedulingOnControlPlanes: k.AllowSchedulingOnControlPlanes,
 		NodeIP:                         k.NodeIP,
 		VIP:                            kubernetes.VIP{Mode: k.VIP.Mode, Interface: deref(node.VIP.Interface)},
+		ServiceAccount:                 k.ServiceAccount,
 		ExtraArgs:                      maps.Clone(k.ExtraArgs),
 	}
 	// A reference without a version tag is refused by the schema and by Validate, which names it.
@@ -134,6 +136,29 @@ func SandboxImage(docs config.Documents) (string, error) {
 		return "", err
 	}
 	return k.Images.Pause, nil
+}
+
+// MaxTokenExpiration returns the longest lifetime of a service-account token the Cluster document
+// allows; the Cluster kind's default without a Cluster document or without the field, as in an
+// inventory's document, which carries no schema defaults. Several Cluster documents are refused,
+// as none of them is the cluster's.
+func MaxTokenExpiration(docs config.Documents) (time.Duration, error) {
+	clusters := docs.Of(API, "Cluster")
+	switch len(clusters) {
+	case 0:
+		return kubernetes.DefaultMaxTokenExpiration, nil
+	case 1:
+	default:
+		return 0, fmt.Errorf("%d Cluster documents: a node's config holds one", len(clusters))
+	}
+	var k clusterSpec
+	if err := clusters[0].DecodeSpec(&k); err != nil {
+		return 0, err
+	}
+	if k.ServiceAccount.MaxTokenExpirationSeconds == 0 {
+		return kubernetes.DefaultMaxTokenExpiration, nil
+	}
+	return k.ServiceAccount.MaxTokenExpiration(), nil
 }
 
 // AddonObjects returns the objects of the Addon documents, in the order of the documents' names
