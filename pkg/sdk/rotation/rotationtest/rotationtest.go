@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -247,4 +248,14 @@ func writeFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// RotationNodes are the nodes of names as a rotation's caller passes them, in the order given,
+// at their addresses and without documents.
+func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
+	nodes := make([]rotation.Node, len(names))
+	for i, name := range names {
+		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name]}
+	}
+	return nodes
 }

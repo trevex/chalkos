@@ -12,6 +12,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/pki"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // caRotation runs the rotations every node takes part in, whatever its layers: chalkctl delivers
@@ -94,7 +95,7 @@ func (r *rotation) applyOSCA(ctx context.Context, phase clustersecrets.Phase) er
 		return layer.EachNode(r.allNodes(), func(name string) error {
 			return layer.Converge(ctx, r, name, "to trust the OS CAs", done, "",
 				func() error { return r.deliver(ctx, name, &nodev1.ApplyConfigRequest{Trust: []byte(bundle)}) },
-				func(st *nodev1.StatusResponse) error { return layer.Trusts(st, client.NameOSCA, want, "") })
+				func(st *nodev1.StatusResponse) error { return sdkrotation.Trusts(st, client.NameOSCA, want, "") })
 		})
 	case clustersecrets.PhaseSwitch:
 		return r.switchNodeCA(ctx)
@@ -107,7 +108,7 @@ func (r *rotation) applyOSCA(ctx context.Context, phase clustersecrets.Phase) er
 // switchNodeCA delivers the secrets file's node CA to the nodes that hold it and waits until each
 // does.
 func (r *rotation) switchNodeCA(ctx context.Context) error {
-	nodeCA, err := layer.FingerprintOf(r.file.secrets.NodeCA.Certificate)
+	nodeCA, err := sdkrotation.FingerprintOf(r.file.secrets.NodeCA.Certificate)
 	if err != nil {
 		return err
 	}
@@ -124,7 +125,7 @@ func (r *rotation) switchNodeCA(ctx context.Context) error {
 		return layer.Converge(ctx, r, name, "to hold the new node CA", "%s renews node certificates with the new node CA", "",
 			func() error { return r.DeliverPayloads(ctx, name) },
 			func(st *nodev1.StatusResponse) error {
-				if c := layer.CertificateOf(st, client.NameNodeCA); c == nil || c.Fingerprint != nodeCA {
+				if c := sdkrotation.CertificateOf(st, client.NameNodeCA); c == nil || c.Fingerprint != nodeCA {
 					return errors.New("holds another node CA")
 				}
 				return nil
@@ -136,7 +137,7 @@ func (r *rotation) switchNodeCA(ctx context.Context) error {
 // it serves one already.
 func (r *rotation) refreshNodeCertificates(ctx context.Context) error {
 	s := r.file.secrets
-	nodeCA, err := layer.FingerprintOf(s.NodeCA.Certificate)
+	nodeCA, err := sdkrotation.FingerprintOf(s.NodeCA.Certificate)
 	if err != nil {
 		return err
 	}
@@ -154,6 +155,6 @@ func (r *rotation) refreshNodeCertificates(ctx context.Context) error {
 				}
 				return r.deliver(ctx, name, &nodev1.ApplyConfigRequest{NodeCertificate: []byte(cert.Certificate), NodeKey: []byte(cert.Key)})
 			},
-			func(st *nodev1.StatusResponse) error { return layer.IssuedBy(st, client.NameNode, nodeCA) })
+			func(st *nodev1.StatusResponse) error { return sdkrotation.IssuedBy(st, client.NameNode, nodeCA) })
 	})
 }

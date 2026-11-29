@@ -115,9 +115,15 @@ type Rotation struct {
 	Phase Phase        `json:"phase"`
 	// Applied is set once every node confirmed the phase.
 	Applied bool `json:"applied,omitempty"`
+	// Begun is when the rotation began; with Kind it tells one rotation from the next.
+	Begun time.Time `json:"begun,omitzero"`
 	// Switched is when every node applied the switch: tokens signed with the old key until then
 	// are renewed within an hour of it.
 	Switched time.Time `json:"switched,omitzero"`
+	// LateSwitch is set in the refresh phase once a node that missed the switch, as one added
+	// since, is to be sent it: the refresh recorded applied next moves Switched to then. The
+	// finish waits for it.
+	LateSwitch bool `json:"lateSwitch,omitempty"`
 	// New holds the new CAs with their keys and the new service-account key during the accept
 	// phase; their certificates and public keys are among the accepted values meanwhile. A new
 	// encryption key is accepted with its key and needs nothing here.
@@ -329,6 +335,9 @@ func (s Secrets) validateRotation() error {
 	if (r.Phase == PhaseSwitch && r.Applied || r.Phase == PhaseRefresh) && r.Switched.IsZero() {
 		return errors.New("rotation: the switch has no time")
 	}
+	if r.LateSwitch && r.Phase != PhaseRefresh {
+		return errors.New("rotation: a late switch outside the refresh phase")
+	}
 	accepted := s.acceptedOf(r.Kind)
 	if r.Phase == PhaseFinish {
 		if accepted > 0 {
@@ -512,7 +521,7 @@ func (s *Secrets) BeginRotation(kind RotationKind, now time.Time) error {
 	default:
 		return fmt.Errorf("unknown rotation %q", kind)
 	}
-	s.Rotation = &Rotation{Kind: kind, Phase: PhaseAccept, New: n}
+	s.Rotation = &Rotation{Kind: kind, Phase: PhaseAccept, Begun: now.UTC(), New: n}
 	return s.Validate()
 }
 
@@ -534,16 +543,29 @@ func (s *Secrets) requirePhase(phase Phase) error {
 
 // RecordApplied records that every node applied the phase the rotation is in, at now. The switch
 // keeps the time: tokens signed with the old service-account key are renewed within an hour of
-// it, and some control planes signed with the old key until every node applied it.
+// it, and some control planes signed with the old key until every node applied it. So does a
+// refresh after MarkLateSwitch.
 func (s *Secrets) RecordApplied(now time.Time) error {
 	r := s.Rotation
 	if r == nil {
 		return errors.New("no rotation runs")
 	}
 	r.Applied = true
-	if r.Phase == PhaseSwitch {
+	if r.Phase == PhaseSwitch || r.LateSwitch {
 		r.Switched = now.UTC()
 	}
+	r.LateSwitch = false
+	return s.Validate()
+}
+
+// MarkLateSwitch records, in the refresh phase, that a node that missed the switch is to be sent it,
+// before it is: the refresh recorded applied next moves Switched to then, so it stays when every
+// node last applied the switch, whatever forgets the delivery in between.
+func (s *Secrets) MarkLateSwitch() error {
+	if r := s.Rotation; r == nil || r.Phase != PhaseRefresh {
+		return errors.New("no rotation is in its refresh phase")
+	}
+	s.Rotation.LateSwitch = true
 	return s.Validate()
 }
 
@@ -607,7 +629,7 @@ func (s *Secrets) SwitchRotation() error {
 		k.Accepted.EncryptionKeys = []EncryptionKey{{Name: k.EncryptionKeyName, Key: k.EncryptionKey}}
 		k.EncryptionKey, k.EncryptionKeyName = next.Key, next.Name
 	}
-	s.Rotation = &Rotation{Kind: r.Kind, Phase: PhaseSwitch}
+	s.Rotation = &Rotation{Kind: r.Kind, Phase: PhaseSwitch, Begun: r.Begun}
 	return s.Validate()
 }
 
@@ -624,6 +646,9 @@ func (s *Secrets) RefreshRotation() error {
 func (s *Secrets) FinishRotation() error {
 	if err := s.requirePhase(PhaseRefresh); err != nil {
 		return err
+	}
+	if s.Rotation.LateSwitch {
+		return errors.New("a node that missed the switch was sent it; the refresh is recorded applied again before the finish")
 	}
 	k := &s.Kubernetes
 	switch s.Rotation.Kind {

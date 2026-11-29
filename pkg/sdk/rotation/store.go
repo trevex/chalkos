@@ -32,7 +32,9 @@ const (
 // Store keeps a cluster's secrets with a version that moves on with every save, such as a
 // secrets file that one process holds locked, or a Kubernetes Secret and its resourceVersion.
 // A Step calls Save only after its own Load, so a store may carry what it loaded with the secrets,
-// such as a caller's own record, into that Save.
+// such as a caller's own record, into that Save; it may Load again in between, before it
+// delivers, to check the version did not move on. One Driver at a time steps a Store, as the
+// Driver says: the version fences a writer's Save, not what it delivered before.
 type Store interface {
 	// Load returns the secrets as stored and their version, which Save compares. The secrets
 	// share nothing with what the store holds, so the caller may change them.

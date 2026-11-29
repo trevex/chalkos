@@ -144,8 +144,23 @@ func TestRotationPhases(t *testing.T) {
 			if !s.Rotation.Switched.Equal(later) {
 				t.Errorf("the refresh applied moved the switch to %v", s.Rotation.Switched)
 			}
+			// A node that is sent the switch only in the refresh moves it: the finish waits until
+			// the refresh is recorded applied again.
+			if err := s.MarkLateSwitch(); err != nil {
+				t.Fatal(err)
+			}
+			s = roundTrip(t, s)
+			if err := s.FinishRotation(); err == nil {
+				t.Fatal("finished while a late switch was not recorded")
+			}
+			if err := s.RecordApplied(later.Add(2 * time.Hour)); err != nil || !s.Rotation.Switched.Equal(later.Add(2*time.Hour)) || s.Rotation.LateSwitch {
+				t.Errorf("the refresh applied after a late switch: %v; switched at %v, late %v", err, s.Rotation.Switched, s.Rotation.LateSwitch)
+			}
 			if err := s.FinishRotation(); err != nil {
 				t.Fatal(err)
+			}
+			if err := s.MarkLateSwitch(); err == nil {
+				t.Error("marked a late switch at the finish")
 			}
 			s = roundTrip(t, s)
 			finished := trusted(t, s, kind)

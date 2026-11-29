@@ -21,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/pki"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/layers/kubernetes"
 )
 
@@ -134,7 +135,7 @@ func expectations(s clustersecrets.Secrets, kind clustersecrets.RotationKind, no
 			}
 			e := expectation{name: ca.name, values: values}
 			if controlPlane {
-				if e.issuing, err = layer.FingerprintOf(ca.issuing); err != nil {
+				if e.issuing, err = sdkrotation.FingerprintOf(ca.issuing); err != nil {
 					return nil, err
 				}
 			}
@@ -169,7 +170,7 @@ func expectations(s clustersecrets.Secrets, kind clustersecrets.RotationKind, no
 // applied checks a node's status against the expectations.
 func applied(st *nodev1.StatusResponse, want []expectation) error {
 	for _, e := range want {
-		if err := layer.Trusts(st, e.name, e.values, e.issuing); err != nil {
+		if err := sdkrotation.Trusts(st, e.name, e.values, e.issuing); err != nil {
 			return err
 		}
 	}
@@ -327,16 +328,16 @@ func workersTrust(ctx context.Context, r layer.Rotating, workers []string) error
 // certificate, which the controller-manager signs with the new kubelet serving CA now that every
 // control plane switched.
 func refreshKubernetesCA(ctx context.Context, r layer.Rotating, workers []string) error {
-	ca, err := layer.FingerprintOf(r.Secrets().Kubernetes.CA.Certificate)
+	ca, err := sdkrotation.FingerprintOf(r.Secrets().Kubernetes.CA.Certificate)
 	if err != nil {
 		return err
 	}
-	servingCA, err := layer.FingerprintOf(r.Secrets().Kubernetes.KubeletServingCA.Certificate)
+	servingCA, err := sdkrotation.FingerprintOf(r.Secrets().Kubernetes.KubeletServingCA.Certificate)
 	if err != nil {
 		return err
 	}
 	if err := layer.EachNode(workers, func(name string) error {
-		check := func(st *nodev1.StatusResponse) error { return layer.IssuedBy(st, kpki.NameKubeletClient, ca) }
+		check := func(st *nodev1.StatusResponse) error { return sdkrotation.IssuedBy(st, kpki.NameKubeletClient, ca) }
 		if st, err := r.Status(ctx, name); err == nil && check(st) == nil {
 			return nil
 		}
@@ -355,7 +356,9 @@ func refreshKubernetesCA(ctx context.Context, r layer.Rotating, workers []string
 		}
 		return layer.Converge(ctx, r, name, "for a kubelet serving certificate of the new CA",
 			"%s's kubelet serves a certificate of the new CA", "%s's kubelet serves a certificate of the new CA already", renew,
-			func(st *nodev1.StatusResponse) error { return layer.IssuedBy(st, kpki.NameKubeletServing, servingCA) })
+			func(st *nodev1.StatusResponse) error {
+				return sdkrotation.IssuedBy(st, kpki.NameKubeletServing, servingCA)
+			})
 	})
 }
 
