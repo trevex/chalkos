@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -16,12 +18,12 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes/kuberotationtest"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
@@ -79,12 +81,17 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 
 // rotate runs chalkctl rotate with the lab's cluster.
 func (l *rotationLab) rotate(args ...string) error {
+	return l.rotateWith(context.Background(), args...)
+}
+
+// rotateWith runs chalkctl rotate with the lab's cluster until ctx ends.
+func (l *rotationLab) rotateWith(ctx context.Context, args ...string) error {
 	args = append([]string{"rotate"}, args...)
 	args = append(args, "--inventory", l.ta.inventory)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
-	return l.ta.run(context.Background(), args)
+	return l.ta.run(ctx, args)
 }
 
 // secrets reads the lab's secrets file.
@@ -372,8 +379,14 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						break
 					}
 				}
-				if err == nil || !strings.Contains(err.Error(), "--resume") {
-					t.Fatalf("err = %v, want the %s phase stopped naming --resume", err, phase)
+				// The run that reaches the finish runs with --finish, which continues it, as
+				// --resume would stop short of it.
+				continues := "--resume"
+				if phase == clustersecrets.PhaseFinish {
+					continues = "--finish"
+				}
+				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+string(kind)+" "+continues) {
+					t.Fatalf("err = %v, want the %s phase stopped naming %s", err, phase, continues)
 				}
 				if l.phase() != string(phase) {
 					t.Fatalf("the secrets file records %q, want the %s phase not applied", l.phase(), phase)
@@ -509,7 +522,7 @@ func TestRotateRefusesWithoutRevokedNodes(t *testing.T) {
 	l.RevokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused"}
 	l.Nodes["cp2"].Down = true
 	err := l.rotate("os-ca")
-	if err == nil || !strings.Contains(err.Error(), "revoked nodes") || !strings.Contains(err.Error(), "cp1: ") || !strings.Contains(err.Error(), "connection refused") || !strings.Contains(err.Error(), "cp2: ") {
+	if err == nil || !strings.Contains(err.Error(), "revoked nodes") || !strings.Contains(err.Error(), "; rotate runs only once one does, so it never hands a certificate to a revoked node, or with --ignore-revoked") || !strings.Contains(err.Error(), "cp1: ") || !strings.Contains(err.Error(), "connection refused") || !strings.Contains(err.Error(), "cp2: ") {
 		t.Errorf("err = %v, want a refusal naming both control planes", err)
 	}
 	if l.phase() != "" {
@@ -698,7 +711,7 @@ func TestRotateNodeCAWithoutHolders(t *testing.T) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
 		}
 	}
-	if !strings.Contains(l.ta.stdout.String(), "no node renews node certificates itself") {
+	if !strings.Contains(l.ta.stdout.String(), "no node renews node certificates itself; chalkctl node renew issues them from the new node CA") {
 		t.Errorf("output:\n%s", l.ta.stdout)
 	}
 }
@@ -713,7 +726,7 @@ func TestRotationOrdersAllNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rotation{cluster: c, revoked: map[string]bool{}}
+	r := &rotation{cluster: c}
 	if got, want := r.allNodes(), []string{"cp1", "a0", "w1"}; !slices.Equal(got, want) {
 		t.Errorf("allNodes = %v, want %v", got, want)
 	}
@@ -739,42 +752,73 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 	}
 }
 
-// forgetfulLayer is a layer that prunes its revoked nodes without asking whether the secrets file
-// records one of its revocations as not refreshed.
-type forgetfulLayer struct{ pruned *bool }
-
-func (forgetfulLayer) Name() string { return "forgetful" }
-func (forgetfulLayer) RevokedNodes(context.Context, layer.Rotating) (map[string]string, error) {
-	return nil, nil
-}
-func (forgetfulLayer) NodeCAHolders(layer.Cluster) ([]string, error) { return nil, nil }
-func (l forgetfulLayer) PruneRevoked(context.Context, layer.Rotating, clustersecrets.RotationKind) error {
-	*l.pruned = true
-	return nil
+// A phase that did not start continues with the command that repeats the Step: a finish whose
+// read of the revoked nodes failed with --finish, which --resume would stop short of.
+func TestStepErrorRepeatsTheRequest(t *testing.T) {
+	pe := &sdkrotation.PhaseError{Rotation: clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
+	req := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
+	if err := stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
+		t.Errorf("err = %v, want it to continue with --finish", err)
+	}
 }
 
-// TestPruneRevokedSkipsARecordedLayer checks that the finish of a rotation asks no layer to prune
-// while the secrets file records one of its revocations as not refreshed, though the layer does
-// not check that itself.
-func TestPruneRevokedSkipsARecordedLayer(t *testing.T) {
-	saved := plugins
-	var pruned bool
-	plugins = []layer.Plugin{forgetfulLayer{&pruned}}
-	t.Cleanup(func() { plugins = saved })
-	var stderr strings.Builder
-	r := &rotation{a: &app{stderr: &stderr}, file: &secretsFile{secrets: clustersecrets.Secrets{
-		Unrefreshed: []clustersecrets.Unrefreshed{{Layer: "forgetful", Node: "w1", Listed: true}},
-	}}}
-	r.pruneRevoked(context.Background(), clustersecrets.RotateOSCA)
-	if pruned {
-		t.Error("the layer was asked to prune while the secrets file records w1")
+// A phase that stopped continues with the command that repeats the run: a finish that stopped at
+// a node, or as it started, with --finish; another run with --resume.
+func TestStoppedRepeatsTheRequest(t *testing.T) {
+	rot := clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseFinish}
+	finish := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
+	if err := stopped(rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
-	if got := stderr.String(); !strings.Contains(got, "the forgetful layer was not asked to prune its revoked nodes: the secrets file records the revocations of w1 as not refreshed") {
-		t.Errorf("stderr = %q", got)
+	pe := &sdkrotation.PhaseError{Rotation: rot, Started: true, Err: errors.New("no answer")}
+	if err := stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
-	r.file.secrets.Unrefreshed = []clustersecrets.Unrefreshed{{Layer: "other", Node: "w1"}}
-	r.pruneRevoked(context.Background(), clustersecrets.RotateOSCA)
-	if !pruned {
-		t.Error("the layer was not asked to prune though the secrets file records none of its revocations")
+	resume := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedSwitch}
+	if err := stopped(rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --resume") || strings.Contains(err.Error(), "--finish") {
+		t.Errorf("err = %v, want it to continue with --resume", err)
+	}
+}
+
+// A run with --finish --now that stops continues with --finish --now, so the retry passes the
+// guard the operator chose to pass; --finish alone continues with --finish.
+func TestAgainKeepsNow(t *testing.T) {
+	req := sdkrotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Proceed: sdkrotation.ProceedFinish, Now: true}
+	if got := again(req); got != "chalkctl rotate service-account-key --finish --now" {
+		t.Errorf("again = %q", got)
+	}
+	req.Now = false
+	if got := again(req); got != "chalkctl rotate service-account-key --finish" {
+		t.Errorf("again = %q", got)
+	}
+}
+
+// A node the layers list as revoked needs no address: rotate leaves it out before it reaches any
+// node, so an inventory that names no address of it, without --address, rotates.
+func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
+	l := newRotationLab(t)
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	data, err := os.ReadFile(l.ta.inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := regexp.MustCompile(`(w1: \{)address: [0-9.]+, `).ReplaceAllString(string(data), "$1")
+	if inv == string(data) {
+		t.Fatalf("the inventory names no address of w1 to drop:\n%s", data)
+	}
+	if err := os.WriteFile(l.ta.inventory, []byte(inv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"rotate", "os-ca", "--inventory", l.ta.inventory}
+	for name, addr := range l.Addrs {
+		if name != "w1" {
+			args = append(args, "--address", name+"="+addr)
+		}
+	}
+	if err := l.ta.run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if l.phase() != "accept applied" {
+		t.Errorf("the secrets file records %q, want the accept applied", l.phase())
 	}
 }

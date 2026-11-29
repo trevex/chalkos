@@ -120,15 +120,15 @@ func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
 	}
 }
 
-// A prune that fails is a warning: the rotation ended all the same.
-func TestStepWarnsOfAFailedPrune(t *testing.T) {
+// A prune that fails is reported apart from the warnings: the rotation ended all the same.
+func TestStepReportsAFailedPrune(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
 	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
-	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: the API server does not answer") {
-		t.Errorf("warnings %q", p.Warnings)
+	if f := p.Finished.PruneFailed; len(f) != 1 || f[0] != "the revoked nodes were not pruned: the API server does not answer" || len(p.Warnings) != 0 {
+		t.Errorf("PruneFailed %q, warnings %q", f, p.Warnings)
 	}
 	if len(p.Finished.Pruned) != 0 {
 		t.Errorf("Finished.Pruned = %q, want none", p.Finished.Pruned)

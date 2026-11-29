@@ -241,8 +241,8 @@ gives every node a new certificate. Start the rotation:
 $ chalkctl rotate os-ca --secrets=secrets.age
 secrets.age records the rotation of the OS CA; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
 os-ca: the accept phase
-  cp1 trusts the 2 OS CAs of the secrets file
-  w1 trusts the 2 OS CAs of the secrets file
+  cp1 trusts the 2 OS CAs of the secrets
+  w1 trusts the 2 OS CAs of the secrets
 os-ca: every node applied the accept phase
 Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate os-ca --resume, which makes the new OS CA issue.
 ```

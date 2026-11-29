@@ -42,6 +42,8 @@ type Store interface {
 	// Save stores s unless the stored version moved on from version, and returns an error that
 	// wraps ErrConflict then. t says what s changes in the rotation, so a store can write a record
 	// of its own in the same update, such as a Cluster API provider's record of the running
-	// rotation at TransitionBegin and of its outcome at TransitionEnd.
+	// rotation at TransitionBegin and of its outcome at TransitionEnd. The prune of the revoked
+	// nodes runs after the end's Save, so Finished.Pruned and PruneFailed reach the caller only
+	// in the Step's Progress, never a store's record.
 	Save(ctx context.Context, s clustersecrets.Secrets, version string, t Transition) error
 }

@@ -37,24 +37,6 @@ func pluginsOf[T any](names []string) []T {
 // sdkLayers are the compiled plugins as the SDK takes them.
 func sdkLayers() []sdk.Layer { return compiled[sdk.Layer]() }
 
-// nodeCAHolders are the nodes that every compiled layer names as holders of the node CA, in the
-// layers' order and each once.
-func nodeCAHolders(c *cluster) ([]string, error) {
-	var names []string
-	for _, p := range compiled[layer.RotationNodes]() {
-		holders, err := p.NodeCAHolders(c)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range holders {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return names, nil
-}
-
 // listedCoordinator reports whether the inventory makes the node a coordinator of one of the
 // layers chalkctl knows.
 func listedCoordinator(c *cluster, name string) (bool, error) {

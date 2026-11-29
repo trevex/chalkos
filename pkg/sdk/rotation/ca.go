@@ -96,11 +96,16 @@ func trustOSCAs(ctx context.Context, r *Run) ([]NodeWait, error) {
 	}), nil
 }
 
+// NoNodeCAHolders is what the node CA's switch says, indented, on a cluster where no node holds the
+// node CA, as a cluster without Kubernetes; a client may say how it issues node certificates
+// instead.
+const NoNodeCAHolders = "no node renews node certificates itself; nothing to deliver"
+
 // switchNodeCA delivers the secrets' node CA to the nodes that hold it.
 func switchNodeCA(ctx context.Context, r *Run) ([]NodeWait, error) {
 	holders := r.NodeCAHolders()
 	if len(holders) == 0 {
-		r.SayOnce("  no node renews node certificates itself; nothing to deliver")
+		r.SayOnce("  %s", NoNodeCAHolders)
 		return nil, nil
 	}
 	c, err := nodeCAHeld(r)

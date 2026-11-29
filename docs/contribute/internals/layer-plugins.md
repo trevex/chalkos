@@ -71,8 +71,9 @@ loads. `UpgradeFlags` adds a layer's flags to `chalkctl upgrade` and `chalkctl n
 such as the Kubernetes plugin's `--allow-downtime`. The layer's hooks of the reboot step read them
 back. A plugin also names the nodes every rotation leaves out and those that hold the node CA.
 
-chalkctl runs the rotations of the OS CA and the node CA itself, in `pkg/chalkctl/rotate_ca.go`,
-since every node takes part in them. It asks the plugins for their kinds.
+The SDK's rotation driver, `pkg/sdk/rotation`, runs the rotations of the OS CA and the node CA
+itself, since every node takes part in them, and asks the layers for their kinds. A plugin's
+`RotationAdvice` says what `chalkctl rotate` prints at the pauses and the finish of its kinds.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 

@@ -33,6 +33,26 @@ func revocationLayers() []revocationLayer {
 // it handed out what it delivers, by layer name.
 type refreshes map[string][]layer.Revocation
 
+// with is rs with the revocations of more added, each node once per layer: one listed as revoked
+// in either is Listed.
+func (rs refreshes) with(more refreshes) refreshes {
+	all := refreshes{}
+	for name, list := range rs {
+		all[name] = slices.Clone(list)
+	}
+	for name, list := range more {
+		for _, r := range list {
+			i := slices.IndexFunc(all[name], func(have layer.Revocation) bool { return have.Node == r.Node })
+			if i < 0 {
+				all[name] = append(all[name], r)
+				continue
+			}
+			all[name][i].Listed = all[name][i].Listed || r.Listed
+		}
+	}
+	return all
+}
+
 // revokedBefore reads, before a command run with --ignore-revoked hands names anything, which of
 // them each layer lists as revoked; install is set for nodes about to be installed. A layer that
 // cannot say reads its list again for each name once they were handed what they got.

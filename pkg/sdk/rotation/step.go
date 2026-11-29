@@ -88,7 +88,8 @@ type Progress struct {
 	// Finished is set by the Step that ended the rotation.
 	Finished *Finished
 	// Warnings are what the Step warns of without failing, such as a node's warnings of a
-	// delivery, as "<node>: <warning>", or a prune that failed or was skipped.
+	// delivery, as "<node>: <warning>", or a prune that was skipped. A prune that failed is in
+	// Finished.PruneFailed.
 	Warnings []string
 }
 
@@ -155,6 +156,10 @@ type Finished struct {
 	// Pruned are the lines of the layers' prunes of their revoked nodes, which say what each
 	// dropped.
 	Pruned []string
+	// PruneFailed are the prunes that failed, as "the revoked nodes were not pruned: <error>",
+	// for the caller to say how to prune once the error is fixed. The rotation ended all the
+	// same.
+	PruneFailed []string
 }
 
 // PhaseError is a Step's failure within the phase the rotation is in. A later Step continues
@@ -512,8 +517,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		// the end is saved no later Step finds the rotation to end and prune again.
 		state, advice := rotator.Finished(rot.Kind)
 		r.s = s
-		pruned, warnings := r.prune(ctx, rot.Kind, req.KeepRevoked)
-		p.Finished = &Finished{Kind: rot.Kind, State: state, Advice: advice, Pruned: pruned}
+		pruned, failed, warnings := r.prune(ctx, rot.Kind, req.KeepRevoked)
+		p.Finished = &Finished{Kind: rot.Kind, State: state, Advice: advice, Pruned: pruned, PruneFailed: failed}
 		p.Warnings = append(p.Warnings, warnings...)
 	}
 	return p, nil
