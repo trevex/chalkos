@@ -36,6 +36,7 @@ nav = [
     "guides/cluster-on-machines.md",
     "guides/air-gapped.md",
     "guides/release-your-images.md",
+    "guides/cluster-api.md",
     "guides/bgp-extension.md",
     "guides/home-lab.md",
   ] },

@@ -1,6 +1,6 @@
 ---
 title: "Guides"
-description: "Longer walks through a whole setup: a cluster on real machines, one without internet access, a release pipeline for your own images, an extension and an IPv6 home lab"
+description: "Longer walks through a whole setup: a cluster on real machines, one without internet access, a release pipeline for your own images, clusters from Cluster API, an extension and an IPv6 home lab"
 ---
 
 # Guides
@@ -18,10 +18,11 @@ for you, with what each one costs.
 
 ## All guides
 
-The guides on the BGP extension and the home lab build on the homelab example, an advanced setup
-of a router and three Kubernetes nodes on an IPv6 fabric with BGP.
+[Run clusters with Cluster API](cluster-api.md) stands on its own: it runs chalkos clusters from
+Cluster API on KubeVirt VMs. The guides on the BGP extension and the home lab build on the homelab
+example, an advanced setup of a router and three Kubernetes nodes on an IPv6 fabric with BGP.
 
-<!-- docgen cards: cluster-on-machines.md air-gapped.md release-your-images.md bgp-extension.md home-lab.md -->
+<!-- docgen cards: cluster-on-machines.md air-gapped.md release-your-images.md cluster-api.md bgp-extension.md home-lab.md -->
 <div class="grid cards" markdown>
 
 -   __[Build a cluster on real machines](cluster-on-machines.md)__
@@ -41,6 +42,12 @@ of a router and three Kubernetes nodes on an IPv6 fabric with BGP.
     ---
 
     Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the inventory and follow chalkos releases
+
+-   __[Run clusters with Cluster API](cluster-api.md)__
+
+    ---
+
+    Create, scale, upgrade and rotate chalkos Kubernetes clusters from Cluster API, with KubeVirt VMs on a kind cluster
 
 -   __[Write a BGP extension](bgp-extension.md)__
 
