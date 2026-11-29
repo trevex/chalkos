@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/trevex/chalkos/compare/v0.12.0...v0.13.0) (2026-11-29)
+
+
+### Features
+
+* **sdk:** run rotations one step at a time through a secrets store ([#185](https://github.com/trevex/chalkos/issues/185)) ([512d782](https://github.com/trevex/chalkos/commit/512d7824b4417ba6e47aef141688cbaf81575b37))
+
 ## [0.12.0](https://github.com/trevex/chalkos/compare/v0.11.0...v0.12.0) (2026-11-28)
 
 
