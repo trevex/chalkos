@@ -23,10 +23,34 @@ import (
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/layers/kubernetes"
 )
 
-// TokenRefresh is how long after the switch of the service-account key kubelets have renewed
-// every projected token they hold: they renew at 80 % of its nominal hour. The finish waits for
-// it, unless Request.Now.
-const TokenRefresh = time.Hour
+// ClockSkew is how far the clocks of the control planes and of the caller may differ: the finish
+// of the service-account key waits that much longer than the token lifetime.
+const ClockSkew = time.Minute
+
+// OldTokensExpired is when every token the old service-account key signed has expired, the switch
+// at switched given: maxTokenExpiration plus ClockSkew after it.
+func OldTokensExpired(switched time.Time, nodes []rotation.Node) (time.Time, error) {
+	lifetime, err := maxTokenExpiration(nodes)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return switched.Add(lifetime + ClockSkew), nil
+}
+
+// maxTokenExpiration is the longest lifetime of a service-account token the nodes' Cluster
+// documents allow, the longest any node names: the API server caps every token at it and extends
+// none past it. A node whose documents name none counts with the Cluster kind's default.
+func maxTokenExpiration(nodes []rotation.Node) (time.Duration, error) {
+	var longest time.Duration
+	for _, n := range nodes {
+		d, err := translate.MaxTokenExpiration(n.Documents)
+		if err != nil {
+			return 0, fmt.Errorf("node %s: %w", n.Name, err)
+		}
+		longest = max(longest, d)
+	}
+	return longest, nil
+}
 
 // Kinds are the rotations of the Kubernetes CAs, the service-account key and the encryption key.
 func (Layer) Kinds() []clustersecrets.RotationKind {
@@ -100,8 +124,8 @@ func (Layer) Converge(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait
 
 // Complete restarts chalkos's addons once every node trusts both Kubernetes CAs, and once the
 // service-account key's refresh starts, so they get tokens of the new key at once; kubelets renew
-// the tokens of other pods within the hour. It rewrites the encrypted objects at the encryption
-// key's refresh.
+// the tokens of other pods within the cluster's token lifetime. It rewrites the encrypted objects
+// at the encryption key's refresh.
 func (Layer) Complete(ctx context.Context, r *rotation.Run) error {
 	switch rot := r.Rotation(); {
 	case rot.Kind == clustersecrets.RotateKubernetesCA && rot.Phase == clustersecrets.PhaseAccept,
@@ -459,9 +483,12 @@ func rewrite(ctx context.Context, r *rotation.Run) (old string, left uint64, err
 // FinishGuard holds back the removal of an old key until every control plane confirms again, as
 // at the switch, that its static pods run on the files that use the new key first, so none signs
 // or encrypts with the old one any more; Now does not override that. The removal of an old
-// service-account key then waits for the hour after every control plane last applied the switch,
-// unless now. etcd is counted for an old encryption key only once every control plane confirms:
-// an old key under which etcd still holds objects, as ones a control plane wrote with it before,
+// service-account key then waits, unless now, until OldTokensExpired: the cluster's token lifetime
+// plus ClockSkew after every control plane last applied the switch, Switched. No token outlives
+// that cap, and a kubelet renews a token at 80 % of its lifetime, so by then every token the old
+// key signed before the switch has expired, and the kubelets have replaced those of their pods.
+// etcd is counted for an old encryption key only once every control plane confirms: an old key
+// under which etcd still holds objects, as ones a control plane wrote with it before,
 // is rewritten again first, at most once per the Driver's Timeout, and the guard holds back its
 // removal only while objects stay under it after that.
 func (Layer) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rotation.Guard, error) {
@@ -474,9 +501,15 @@ func (Layer) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rotat
 	}
 	switch kind {
 	case clustersecrets.RotateServiceAccountKey:
-		at := r.Rotation().Switched.Add(TokenRefresh)
-		if time.Now().Before(at) && !now {
-			return &rotation.Guard{Overridable: true, Until: at, Reason: fmt.Sprintf("tokens signed with the old service-account key are renewed until %s, an hour after every control plane applied the switch; finishing earlier refuses the tokens not renewed yet", at.UTC().Format(time.RFC3339))}, nil
+		if now {
+			return nil, nil
+		}
+		at, err := OldTokensExpired(r.Rotation().Switched, r.Nodes())
+		if err != nil {
+			return nil, err
+		}
+		if time.Now().Before(at) {
+			return &rotation.Guard{Overridable: true, Until: at, Reason: fmt.Sprintf("tokens signed with the old service-account key are valid until %s, the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch; finishing earlier refuses the tokens not renewed yet", at.UTC().Format(time.RFC3339))}, nil
 		}
 	case clustersecrets.RotateEncryptionKey:
 		old, err := oldEncryptionKey(r)

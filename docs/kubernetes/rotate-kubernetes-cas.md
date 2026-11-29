@@ -163,20 +163,33 @@ service-account-key: every node applied the switch phase
 service-account-key: the refresh phase
   restarted kube-system/DaemonSet/kube-proxy, kube-flannel/DaemonSet/kube-flannel-ds, kube-system/Deployment/coredns
 service-account-key: every node applied the refresh phase
-The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. Kubelets renew the tokens of other pods within the hour after every control plane applied the switch; finish from 2026-10-23T20:58:51+02:00 with chalkctl rotate service-account-key --finish.
+The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. The tokens of other pods expire or are renewed by their kubelets within the cluster's token lifetime after every control plane applied the switch; finish from 2026-10-23T20:58:51+02:00 with chalkctl rotate service-account-key --finish.
 These Secrets of type kubernetes.io/service-account-token hold tokens of the old key, which nothing signs again and which are refused after the finish; recreate them: default/legacy-token
 ```
 
-Kubelets renew the tokens of the other pods within the hour after the switch. The pause names the
-time from which you can finish. It also names the Secrets of type
-`kubernetes.io/service-account-token` that hold tokens of the old key. Nothing signs those again,
-so delete and recreate them before you finish.
+The finish waits for the cluster's token lifetime after the switch, plus a minute for clock skew.
+The lifetime is `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by
+default. The API server issues no token that lives longer, even to a pod that asks for a longer
+one, so every token the old key signed has expired by then. Kubelets renew a token at 80% of its
+lifetime, so the tokens of running pods have been replaced by then too. The pause names the time
+from which you can finish. It also names the Secrets of type `kubernetes.io/service-account-token` that hold tokens
+of the old key. Nothing signs those again, so delete and recreate them before you finish.
 
-A finish before that hour is refused, because it would invalidate tokens that pods still use:
+A finish before that time is refused, because it would invalidate tokens that pods still use:
 
 ```text
-chalkctl: tokens signed with the old service-account key are renewed until 2026-10-23T20:58:51+02:00, an hour after every control plane applied the switch; finish then, or pass --now to refuse the tokens not renewed yet
+chalkctl: tokens signed with the old service-account key are valid until 2026-10-23T20:58:51+02:00, the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch; finish then, or pass --now to refuse the tokens not renewed yet
 ```
+
+A longer token lifetime makes this wait longer. Lowering the lifetime does not shorten the tokens
+already issued. Lower it at least the old lifetime before the rotation's switch, or wait the old
+lifetime after the switch before you finish.
+
+The first rotation of the service-account key after an upgrade from a chalkos release without the
+cap needs more care. The API server of that release extended the tokens of projected volumes to a
+year, and the old key signed them. Wait until those tokens have been renewed and the clients that
+hold them have read the new ones, or pass `--now` knowing that the clients that still hold such a
+token are refused.
 
 Run `chalkctl rotate service-account-key --finish --secrets=secrets.age` once the time has
 passed. `--finish --now` finishes earlier and refuses the tokens that were not renewed yet.

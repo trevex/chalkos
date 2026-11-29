@@ -41,6 +41,9 @@
   "podCIDRs": {
     "ipv4": "10.244.0.0/16"
   },
+  "serviceAccount": {
+    "maxTokenExpirationSeconds": 3600
+  },
   "serviceCIDRs": {
     "ipv4": "10.96.0.0/12"
   },

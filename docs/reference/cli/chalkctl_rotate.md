@@ -32,10 +32,10 @@ run, and the secrets file records the revocations not refreshed. Every run refre
 ones first. Without --ignore-revoked, it skips and names a node whose revocation is still
 recorded, though the revoked nodes may have dropped it, and while one is recorded the finish
 prunes nothing. Remove revoked nodes from the inventory first. --finish refuses while a kind asks
-to wait, as the service-account key does within the hour after its switch; --finish --now
-finishes all the same. Once every node confirmed the finish of a rotation of the OS CA or the
-Kubernetes CA, a Kubernetes control plane drops from the revoked nodes those whose certificates
-expired and those revoked before both CAs; rotate warns if it cannot.
+to wait, as the service-account key does until the cluster's token lifetime has passed since its
+switch; --finish --now finishes all the same. Once every node confirmed the finish of a rotation
+of the OS CA or the Kubernetes CA, a Kubernetes control plane drops from the revoked nodes those
+whose certificates expired and those revoked before both CAs; rotate warns if it cannot.
 
 The command needs the secrets file.
 
@@ -48,7 +48,7 @@ The command needs the secrets file.
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Rotate every node of the inventory, revoked ones included, as while no layer can say which are revoked, and refresh the revoked ones' revocations after each phase. |
 | `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
-| `--now`{ #flag-now } | boolean | `false` | With --finish, finish now although the kind asks to wait, as the service-account key does within the hour after its switch. |
+| `--now`{ #flag-now } | boolean | `false` | With --finish, finish now although the kind asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
 | `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |
 | `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out. |

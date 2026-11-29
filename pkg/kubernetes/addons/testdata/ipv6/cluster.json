@@ -41,6 +41,9 @@
   "podCIDRs": {
     "ipv6": "fd00:10:244::/56"
   },
+  "serviceAccount": {
+    "maxTokenExpirationSeconds": 3600
+  },
   "serviceCIDRs": {
     "ipv6": "fd00:10:96::/112"
   },

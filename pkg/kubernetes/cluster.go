@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/trevex/chalkos/pkg/dns"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
@@ -51,6 +52,8 @@ type Cluster struct {
 	Flannel *Flannel `json:"flannel"`
 	// VIP is the virtual IP one healthy control-plane node holds at a time.
 	VIP VIP `json:"vip"`
+	// ServiceAccount holds the settings of the cluster's service-account tokens.
+	ServiceAccount ServiceAccount `json:"serviceAccount"`
 	// ExtraArgs are flags of the components by component name, such as kube-apiserver or
 	// kubelet: the kubelet's from the node's Node document, the others' from the Cluster document.
 	// Their names are letters, digits, _, . and -, starting with a letter or digit, without the
@@ -91,6 +94,26 @@ type Flannel struct {
 	// VXLANSourceSubnets are the ranges flannel's VXLAN must come from, at least one of each family
 	// and none overlapping the pod or service ranges; empty takes it from any source.
 	VXLANSourceSubnets []netip.Prefix `json:"vxlanSourceSubnets"`
+}
+
+// ServiceAccount holds the settings of the cluster's service-account tokens.
+type ServiceAccount struct {
+	// MaxTokenExpirationSeconds is the longest lifetime of a token the API server issues, from
+	// MinMaxTokenExpiration to MaxMaxTokenExpiration.
+	MaxTokenExpirationSeconds int64 `json:"maxTokenExpirationSeconds"`
+}
+
+// The bounds of ServiceAccount.MaxTokenExpirationSeconds, which the API server's
+// --service-account-max-token-expiration takes, and its default, which is the Cluster kind's.
+const (
+	MinMaxTokenExpiration     = time.Hour
+	MaxMaxTokenExpiration     = (1 << 32) * time.Second
+	DefaultMaxTokenExpiration = time.Hour
+)
+
+// MaxTokenExpiration is the longest lifetime of a token the API server issues.
+func (s ServiceAccount) MaxTokenExpiration() time.Duration {
+	return time.Duration(s.MaxTokenExpirationSeconds) * time.Second
 }
 
 // VIP is the cluster's virtual IP.
@@ -166,6 +189,11 @@ func (c Cluster) Validate() error {
 	}
 	if c.NodeIP.Timeout < 0 {
 		return fmt.Errorf("nodeIP: the timeout %d is negative", c.NodeIP.Timeout)
+	}
+	// The API server refuses to start with a cap outside these bounds.
+	if d := c.ServiceAccount.MaxTokenExpiration(); d < MinMaxTokenExpiration || d > MaxMaxTokenExpiration {
+		return fmt.Errorf("serviceAccount: the maximum token expiration of %d seconds is not between %d and %d, as the API server requires",
+			c.ServiceAccount.MaxTokenExpirationSeconds, int64(MinMaxTokenExpiration/time.Second), int64(MaxMaxTokenExpiration/time.Second))
 	}
 	if err := c.validateFamilies(); err != nil {
 		return err

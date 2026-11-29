@@ -132,6 +132,21 @@ func TestExtraArgsOverride(t *testing.T) {
 	}
 }
 
+// The API server caps every service-account token at the cluster's lifetime and extends none past
+// it.
+func TestAPIServerCapsTokens(t *testing.T) {
+	c := testCluster()
+	c.ServiceAccount.MaxTokenExpirationSeconds = 86400
+	pods, err := StaticPods(c, testNode, kubernetes.PKIDir, testFiles(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := commandFlags(t, pods["kube-apiserver.json"])
+	if flags["service-account-max-token-expiration"] != "86400s" || flags["service-account-extend-token-expiration"] != "false" {
+		t.Errorf("API server flags %v", flags)
+	}
+}
+
 // commandFlags returns a pod's flags by name; a flag given twice fails the test.
 func commandFlags(t *testing.T, data []byte) map[string]string {
 	t.Helper()

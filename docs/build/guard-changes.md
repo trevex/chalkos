@@ -277,11 +277,11 @@ map's values; mark the list or the map instead. `sdk.FixedChanges` of the Go SDK
 of marked fields between two sets of documents, and `sdk.FixedChangesBetween` does so with each
 side's own image contract, so other tools can run the same comparison.
 
-The Kubernetes `Cluster` marks `endpoint`, `podCIDRs`, `serviceCIDRs` and `dnsIPs` with
-`"cluster"`, and `domain` and `ipFamilies` with both. Its `state` names the fact `share`, with the
-remedy `reinstall the node into a new cluster`. The per-family rules that keep `podCIDRs`,
-`serviceCIDRs` and `dnsIPs` once the node holds a share are kind rules of their own, since they
-compare only the families both configs have.
+The Kubernetes `Cluster` marks `endpoint`, `podCIDRs`, `serviceCIDRs`, `dnsIPs` and
+`serviceAccount.maxTokenExpirationSeconds` with `"cluster"`, and `domain` and `ipFamilies` with
+both. Its `state` names the fact `share`, with the remedy `reinstall the node into a new cluster`.
+The per-family rules that keep `podCIDRs`, `serviceCIDRs` and `dnsIPs` once the node holds a share
+are kind rules of their own, since they compare only the families both configs have.
 
 ## Check that it worked
 

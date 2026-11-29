@@ -156,11 +156,17 @@ explains:
 - `encryption-key` replaces the key that encrypts Secrets in etcd. The refresh rewrites every
   encrypted object under the new key. It pauses after the refresh.
 
-The finish has guards. A service-account key is removed only an hour after every control plane
-applied the switch, by which time the kubelets have renewed the tokens of running pods. `--now`
-removes it earlier and refuses the tokens not renewed yet. An encryption key is removed only once
-every control plane runs on the files that encrypt with the new key and etcd then holds no object
-encrypted with the old one.
+The finish has guards. A service-account key is removed only once the cluster's token lifetime and
+a minute for clock skew have passed after every control plane applied the switch. The lifetime is
+`serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. The API
+server caps every token at it and runs with `--service-account-extend-token-expiration=false`.
+Otherwise it would give the tokens of projected volumes, which ask for 3607 seconds by default, a
+lifetime of a year whenever the cap allows 3607 seconds. With the cap in force, every token the old
+key signed has expired by the time the guard passes, and the kubelets, which renew a token at 80%
+of its lifetime, have replaced the tokens of running pods. `--now` removes the key earlier and
+refuses the tokens not renewed yet. An encryption key is removed only once every control plane runs
+on the files that encrypt with the new key and etcd then holds no object encrypted with the old
+one.
 
 A kubeconfig holds the CA certificates it verifies the API server with, and a rotation cannot reach
 it. Kubeconfigs from before a `kubernetes-ca` rotation stop verifying the API server at the switch

@@ -1798,8 +1798,33 @@ in
       "a}" = false;
     };
   };
-  # Every node of a Kubernetes cluster holds its endpoint, domain, families and ranges alike; the
-  # images, the components' flags and the nodes' parts of the pod ranges may differ.
+  # The longest service-account token lifetime is an hour by default and within the API server's
+  # bounds, an hour to 2^32 seconds.
+  testClusterMaxTokenExpiration =
+    let
+      option = kubernetesImage.chalkos.kinds.Cluster.spec.serviceAccount.maxTokenExpirationSeconds;
+    in
+    {
+      expr = {
+        inherit (option) default;
+        accepts = lib.genAttrs [ "3599" "3600" "86400" "4294967296" "4294967297" ] (
+          s: option.type.check (lib.toInt s)
+        );
+      };
+      expected = {
+        default = 3600;
+        accepts = {
+          "3599" = false;
+          "3600" = true;
+          "86400" = true;
+          "4294967296" = true;
+          "4294967297" = false;
+        };
+      };
+    };
+  # Every node of a Kubernetes cluster holds its endpoint, domain, families, ranges and token
+  # lifetime alike; the images, the components' flags and the nodes' parts of the pod ranges may
+  # differ.
   testClusterFixedFields = {
     expr = fixedPathsOf "" (builtinSchema "Cluster");
     expected = [
@@ -1810,6 +1835,7 @@ in
       "spec.ipFamilies"
       "spec.podCIDRs.ipv4"
       "spec.podCIDRs.ipv6"
+      "spec.serviceAccount.maxTokenExpirationSeconds"
       "spec.serviceCIDRs.ipv4"
       "spec.serviceCIDRs.ipv6"
     ];

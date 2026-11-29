@@ -542,9 +542,9 @@ func (s *Secrets) requirePhase(phase Phase) error {
 }
 
 // RecordApplied records that every node applied the phase the rotation is in, at now. The switch
-// keeps the time: tokens signed with the old service-account key are renewed within an hour of
-// it, and some control planes signed with the old key until every node applied it. So does a
-// refresh after MarkLateSwitch.
+// keeps the time: tokens signed with the old service-account key expire within the cluster's
+// token lifetime of it, and some control planes signed with the old key until every node applied
+// it. So does a refresh after MarkLateSwitch.
 func (s *Secrets) RecordApplied(now time.Time) error {
 	r := s.Rotation
 	if r == nil {

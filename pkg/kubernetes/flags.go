@@ -19,7 +19,8 @@ var APIServerFlags = []string{
 	"kubelet-client-key", "kubelet-preferred-address-types", "profiling", "proxy-client-cert-file",
 	"proxy-client-key-file", "requestheader-allowed-names", "requestheader-client-ca-file",
 	"requestheader-extra-headers-prefix", "requestheader-group-headers", "requestheader-username-headers",
-	"secure-port", "service-account-issuer", "service-account-key-file", "service-account-signing-key-file",
+	"secure-port", "service-account-extend-token-expiration", "service-account-issuer", "service-account-key-file",
+	"service-account-max-token-expiration", "service-account-signing-key-file",
 	"service-cluster-ip-range", "tls-cert-file", "tls-min-version", "tls-private-key-file",
 }
 

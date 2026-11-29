@@ -48,8 +48,9 @@ type clusterSpec struct {
 		Addresses []netip.Addr `json:"addresses"`
 		Mode      string       `json:"mode"`
 	} `json:"vip"`
-	ExtraArgs map[string]map[string]string `json:"extraArgs"`
-	Images    clusterImages                `json:"images"`
+	ServiceAccount kubernetes.ServiceAccount    `json:"serviceAccount"`
+	ExtraArgs      map[string]map[string]string `json:"extraArgs"`
+	Images         clusterImages                `json:"images"`
 }
 
 // clusterImages is the Cluster's images block.

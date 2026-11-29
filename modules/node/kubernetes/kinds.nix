@@ -243,7 +243,7 @@ in
         };
       };
       Cluster = builtin groups.kubernetes // {
-        description = "The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the images of its components and the flags of its control-plane components.";
+        description = "The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the lifetime of its service-account tokens, the images of its components and the flags of its control-plane components.";
         state = kubernetesState;
         rules = [
           (fixedRule {
@@ -366,6 +366,15 @@ in
               default = "l2";
               description = "Way the node holding the VIP makes its addresses reachable: `l2` adds them to an interface and announces them to the neighbours with gratuitous ARP and unsolicited neighbour advertisements; `routed` adds them to an interface as host addresses, /32 or /128, and announces nothing, so a routing daemon on the node announces them. In `routed`, every control plane names its `vip.interface`.";
             };
+          };
+          # The API server refuses to start with a cap below an hour or above 2^32 seconds. The
+          # default must equal Go's kubernetes.DefaultMaxTokenExpiration, which counts for a
+          # document without the field; TestMaxTokenExpiration holds them equal.
+          serviceAccount.maxTokenExpirationSeconds = chalkosLib.mkOption {
+            type = types.ints.between 3600 4294967296;
+            default = 3600;
+            description = "Longest lifetime in seconds of a service-account token the API server issues, from 3600 to 2^32, the API server's bounds. A pod or client that asks for a longer token gets one of this lifetime, and no token is extended past it. The finish of a rotation of the service-account key waits this long after the switch, so every token the old key signed has expired by then.";
+            fixed = "cluster";
           };
           images = {
             apiServer = image {

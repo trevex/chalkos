@@ -25,7 +25,8 @@ objects the control planes apply and the states of the Kubernetes line.
 
 `extraArgs.kube-apiserver` of the `Cluster` document refuses every flag chalkos sets on the API
 server, also spelt with `_` for `-`. These flags set who may do what, which certificates and keys
-the API server trusts, where it finds etcd and the kubelets, and its service range.
+the API server trusts, where it finds etcd and the kubelets, its service range and how long
+service-account tokens live.
 
 | Flag | chalkos sets |
 | --- | --- |
@@ -37,6 +38,7 @@ the API server trusts, where it finds etcd and the kubelets, and its service ran
 | `kubelet-certificate-authority` | The kubelet serving CA |
 | `requestheader-client-ca-file`, `requestheader-allowed-names`, `requestheader-*-headers`, `requestheader-extra-headers-prefix` | The front proxy CA and its client |
 | `service-account-issuer`, `service-account-key-file`, `service-account-signing-key-file` | The issuer below the cluster domain and the service account key |
+| `service-account-max-token-expiration`, `service-account-extend-token-expiration` | `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, and `false`, so no token outlives the cap |
 | `encryption-provider-config` | The encryption of Secrets in etcd |
 | `advertise-address`, `secure-port`, `service-cluster-ip-range`, `allow-privileged` | The node's address, port 6443, the service range and `true` |
 | `etcd-*`, `kubelet-client-*`, `proxy-client-*`, `tls-cert-file`, `tls-private-key-file` | The node's etcd member and the API server's certificates |

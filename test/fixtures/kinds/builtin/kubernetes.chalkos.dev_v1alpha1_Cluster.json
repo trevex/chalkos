@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the images of its components and the flags of its control-plane components.",
+  "description": "The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the lifetime of its service-account tokens, the images of its components and the flags of its control-plane components.",
   "properties": {
     "apiVersion": {
       "const": "kubernetes.chalkos.dev/v1alpha1"
@@ -298,6 +298,20 @@
               "description": "Address range of the family's pods; each node gets a part of it.",
               "format": "cidr",
               "type": "string",
+              "x-chalkos-fixed": "cluster"
+            }
+          },
+          "type": "object"
+        },
+        "serviceAccount": {
+          "additionalProperties": false,
+          "properties": {
+            "maxTokenExpirationSeconds": {
+              "default": 3600,
+              "description": "Longest lifetime in seconds of a service-account token the API server issues, from 3600 to 2^32, the API server's bounds. A pod or client that asks for a longer token gets one of this lifetime, and no token is extended past it. The finish of a rotation of the service-account key waits this long after the switch, so every token the old key signed has expired by then.",
+              "maximum": 4294967296,
+              "minimum": 3600,
+              "type": "integer",
               "x-chalkos-fixed": "cluster"
             }
           },
