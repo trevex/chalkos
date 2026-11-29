@@ -20,64 +20,15 @@ import (
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/layers/kubernetes"
 )
 
-// revokedNodesOf reads the revoked nodes by name from the first of the control planes whose
-// status lists them. A control plane that was never bootstrapped keeps no list, so a cluster
-// whose control planes all answer and none of which was bootstrapped has revoked no node yet: the
-// list is then nil. Otherwise the list is unknown while no control plane gives it: one does not
-// when it does not answer, left etcd or lost its etcd data, or cannot read the list. The error
-// then names why each did not.
-func revokedNodesOf(ctx context.Context, controlPlanes []string, status statusFunc) (map[string]*kubernetesv1.RevokedNode, error) {
-	var why []string
-	bootstrapped := false
-	for _, name := range controlPlanes {
-		k, err := status(ctx, name)
-		if errors.Is(err, sdkkubernetes.ErrNoKubernetes) {
-			why = append(why, fmt.Sprintf("%s: is not bootstrapped: no Kubernetes", name))
-			continue
-		}
-		if err != nil {
-			bootstrapped = bootstrapped || !errors.As(err, new(notInstalledYet))
-			why = append(why, layer.Named(name, err).Error())
-			continue
-		}
-		switch {
-		case !everBootstrapped(k):
-			why = append(why, fmt.Sprintf("%s: is not bootstrapped: %s", name, k.State))
-			continue
-		case k.Phase != kubernetesv1.Phase_PHASE_BOOTSTRAPPED:
-			why = append(why, name+": "+k.State)
-		case k.RevokedNodesError != "":
-			why = append(why, fmt.Sprintf("%s: %s", name, k.RevokedNodesError))
-		default:
-			list := map[string]*kubernetesv1.RevokedNode{}
-			for _, n := range k.RevokedNodes {
-				list[n.Name] = n
-			}
-			return list, nil
-		}
-		bootstrapped = true
-	}
-	if !bootstrapped {
-		return nil, nil
-	}
-	return nil, fmt.Errorf("no control-plane node said which nodes are revoked (%s)", strings.Join(why, "; "))
-}
-
-// notInstalledYet is the error of a control plane that did not answer as an installed node, as
-// before it is installed: revokedNodesOf counts it among those not bootstrapped.
-type notInstalledYet struct{ error }
-
-func (n notInstalledYet) Unwrap() error { return n.error }
-
 // installStatus is status for an install: a control plane that does not answer counts as one not
 // installed yet, so the cluster's first nodes install while the others wait in maintenance mode or
 // are off.
-func installStatus(status statusFunc) statusFunc {
+func installStatus(status sdkkubernetes.StatusFunc) sdkkubernetes.StatusFunc {
 	return func(ctx context.Context, name string) (*kubernetesv1.StatusResponse, error) {
 		st, err := status(ctx, name)
 		switch connect.CodeOf(err) {
 		case connect.CodeUnavailable, connect.CodeDeadlineExceeded:
-			return nil, notInstalledYet{err}
+			return nil, sdkkubernetes.NotInstalledYet{Err: err}
 		}
 		return st, err
 	}
@@ -87,16 +38,16 @@ func installStatus(status statusFunc) statusFunc {
 // while control planes were bootstrapped and none says which nodes are revoked, as installStatus
 // reads them, or while the secrets file records its revocation as not refreshed.
 func (p *Plugin) AdmitInstall(ctx context.Context, t layer.Target) error {
-	return admit(ctx, t, t.Name(), installStatus(nodeStatusOf(t.Nodes().Call)), "install installs "+t.Name())
+	return admit(ctx, t, t.Name(), installStatus(sdkkubernetes.StatusVia(t.Nodes().Call)), "install installs "+t.Name())
 }
 
 // Admit refuses to deliver the target what the secrets file issues it, which does says, while
 // a control plane lists it as revoked, while no control plane says which nodes are, or while the
 // secrets file records its revocation as not refreshed.
 func (p *Plugin) Admit(ctx context.Context, t layer.Target, does string) error {
-	status := nodeStatusOf(t.Nodes().Call)
+	status := sdkkubernetes.StatusVia(t.Nodes().Call)
 	// The target is reached where the command reaches it, the others where the inventory says.
-	target := nodeStatusOf(func(_ string, fn func(conn *client.Conn) error) error { return t.Call(fn) })
+	target := sdkkubernetes.StatusVia(func(_ string, fn func(conn *client.Conn) error) error { return t.Call(fn) })
 	return admit(ctx, t, "", func(ctx context.Context, name string) (*kubernetesv1.StatusResponse, error) {
 		if name == t.Name() {
 			return target(ctx, name)
@@ -109,12 +60,12 @@ func (p *Plugin) Admit(ctx context.Context, t layer.Target, does string) error {
 // revoked, or while none of them says which nodes are. It refuses too while the secrets file
 // records the target's revocation as not refreshed: the list may have dropped it by its expiry
 // since, while what it was handed is valid.
-func admit(ctx context.Context, t layer.Target, skip string, status statusFunc, does string) error {
+func admit(ctx context.Context, t layer.Target, skip string, status sdkkubernetes.StatusFunc, does string) error {
 	controlPlanes, err := nodesOf(t.Cluster(), k8s.KindControlPlane, skip)
 	if err != nil {
 		return err
 	}
-	list, err := revokedNodesOf(ctx, controlPlanes, status)
+	list, err := sdkkubernetes.RevokedNodes(ctx, controlPlanes, status)
 	if err != nil {
 		return fmt.Errorf("%w; %s only once one does, or with --ignore-revoked", err, does)
 	}
@@ -130,16 +81,6 @@ func admit(ctx context.Context, t layer.Target, skip string, status statusFunc, 
 	return nil
 }
 
-// everBootstrapped reports whether a control plane of the Kubernetes status was bootstrapped,
-// whether or not it serves now.
-func everBootstrapped(k *kubernetesv1.StatusResponse) bool {
-	switch k.GetPhase() {
-	case kubernetesv1.Phase_PHASE_BOOTSTRAPPED, kubernetesv1.Phase_PHASE_ETCD_DATA_MISSING, kubernetesv1.Phase_PHASE_LEFT:
-		return true
-	}
-	return false
-}
-
 // RevokedAmong reads which of names a control plane lists as revoked, as Admit reads the list, or
 // with install as AdmitInstall does. Without another control plane bootstrapped, a control plane
 // being installed may hold the list itself, so its name is read again once it is back. A cluster
@@ -149,12 +90,12 @@ func (p *Plugin) RevokedAmong(ctx context.Context, nodes layer.Nodes, names []st
 	if err != nil || len(controlPlanes) == 0 {
 		return nil, err
 	}
-	readers, status := controlPlanes, nodeStatusOf(nodes.Call)
+	readers, status := controlPlanes, sdkkubernetes.StatusVia(nodes.Call)
 	if install {
 		readers = slices.DeleteFunc(slices.Clone(controlPlanes), func(cp string) bool { return slices.Contains(names, cp) })
 		status = installStatus(status)
 	}
-	list, err := revokedNodesOf(ctx, readers, status)
+	list, err := sdkkubernetes.RevokedNodes(ctx, readers, status)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +135,7 @@ func (p *Plugin) RefreshRevoked(ctx context.Context, nodes layer.Nodes, rs []lay
 	var failed []layer.Revocation
 	var errs []error
 	if len(unknown) > 0 {
-		list, err := revokedNodesOf(ctx, controlPlanes, nodeStatusOf(nodes.Call))
+		list, err := sdkkubernetes.RevokedNodes(ctx, controlPlanes, sdkkubernetes.StatusVia(nodes.Call))
 		if err != nil {
 			for _, name := range unknown {
 				failed = append(failed, layer.Revocation{Node: name})

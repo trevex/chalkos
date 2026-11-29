@@ -6,6 +6,7 @@ package kuberotationtest
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +19,13 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
@@ -43,6 +47,12 @@ type Cluster struct {
 	Encrypted map[string]uint64
 	// SlowRewrite makes the rewrite of encrypted objects last until the call times out.
 	SlowRewrite bool
+	// StepErr, by control plane, is the error of each of its rotation steps, as of one whose API
+	// server does not answer.
+	StepErr map[string]error
+	// StaleRewrite makes the rewrite leave the objects under the default encryption key there, as
+	// when a control plane still encrypts with the old key.
+	StaleRewrite bool
 	// Revoked are the nodes the control planes list as revoked; RevokedErr says, by control
 	// plane, why one could not read them.
 	Revoked    []*kubernetesv1.RevokedNode
@@ -87,8 +97,12 @@ func (n *Node) Register(server *connect.Server) {
 // from it; workers get one in it.
 func (n *Node) ApplyLayer(payload *anypb.Any) error {
 	n.c.Record(n.Name + " share")
-	if n.c.OnShare != nil {
-		n.c.OnShare(n.Name)
+	// OnShare runs without Mu, so it may take it.
+	n.c.Mu.Lock()
+	onShare := n.c.OnShare
+	n.c.Mu.Unlock()
+	if onShare != nil {
+		onShare(n.Name)
 	}
 	data, err := kpki.SharePayload(payload)
 	if err != nil {
@@ -189,7 +203,7 @@ func (n *Node) Status(ctx context.Context, _ *kubernetesv1.StatusRequest) (*kube
 }
 
 // EtcdMembers reports cp1 and cp2 as etcd's members, held as learner or unhealthy as a test's
-// Cluster.Held asks.
+// Cluster.Held asks; a node held "silent" answers only once the call ends.
 func (n *Node) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -198,6 +212,10 @@ func (n *Node) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersReque
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "the node is a worker; ask a control-plane node")
 	}
 	n.c.Record(n.Name + " quorum")
+	if n.c.Held("silent", n.Name) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	members := []*kubernetesv1.EtcdMember{{Name: "cp1"}, {Name: "cp2"}}
 	switch {
 	case n.c.Held("learner", ""):
@@ -222,8 +240,9 @@ func (n *Node) PruneRevoked(context.Context, *kubernetesv1.PruneRevokedRequest) 
 	return &kubernetesv1.PruneRevokedResponse{Pruned: n.c.Pruned, ListLength: 2, ListCapacity: 90_000}, nil
 }
 
-// RevokeNode refreshes the revocation of a node the Cluster lists as revoked, or revokes one
-// again, as a refresh does for a node dropped from the list since it was read.
+// RevokeNode refreshes the revocation of a node the Cluster lists as revoked, which it lists as
+// revoked at RefreshedAt from then on, or revokes one again, as a refresh does for a node dropped
+// from the list since it was read.
 func (n *Node) RevokeNode(_ context.Context, req *kubernetesv1.RevokeNodeRequest) (*kubernetesv1.RevokeNodeResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -244,8 +263,12 @@ func (n *Node) RevokeNode(_ context.Context, req *kubernetesv1.RevokeNodeRequest
 	if n.c.RefreshErr != nil {
 		return nil, n.c.RefreshErr
 	}
-	for _, r := range n.c.Revoked {
+	for i, r := range n.c.Revoked {
 		if r.Name == req.Node {
+			// The list is replaced, not changed, as a status already returned may hold it.
+			list := slices.Clone(n.c.Revoked)
+			list[i] = &kubernetesv1.RevokedNode{Name: r.Name, RevokedAt: timestamppb.New(n.c.RefreshedAt)}
+			n.c.Revoked = list
 			return &kubernetesv1.RevokeNodeResponse{RevokedAt: timestamppb.New(n.c.RefreshedAt)}, nil
 		}
 	}
@@ -260,8 +283,11 @@ func (n *Node) RotationStep(ctx context.Context, req *kubernetesv1.RotationStepR
 		return nil, err
 	}
 	n.c.Mu.Lock()
-	slow := n.c.SlowRewrite
+	slow, stepErr := n.c.SlowRewrite, n.c.StepErr[n.Name]
 	n.c.Mu.Unlock()
+	if stepErr != nil {
+		return nil, stepErr
+	}
 	if slow && req.Step == kubernetesv1.RotationStep_ROTATION_STEP_REWRITE_ENCRYPTED {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -280,10 +306,17 @@ func (n *Node) RotationStep(ctx context.Context, req *kubernetesv1.RotationStepR
 		resp.TokenSecrets = []string{"default/legacy"}
 	case kubernetesv1.RotationStep_ROTATION_STEP_REWRITE_ENCRYPTED:
 		n.c.Mu.Lock()
+		current := n.Share.EncryptionKeys()[0].Name
+		var moved uint64
 		for key, count := range n.c.Encrypted {
-			delete(n.c.Encrypted, key)
-			n.c.Encrypted[n.Share.EncryptionKeys()[0].Name] += count
 			resp.Rewritten += count
+			if key != current && (!n.c.StaleRewrite || key != clustersecrets.DefaultEncryptionKeyName) {
+				delete(n.c.Encrypted, key)
+				moved += count
+			}
+		}
+		if moved > 0 {
+			n.c.Encrypted[current] += moved
 		}
 		n.c.Mu.Unlock()
 		fallthrough
@@ -342,4 +375,16 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		kn.Node = c.Cluster.Nodes[name]
 	}
 	return c
+}
+
+// RotationNodes are the nodes of names as a rotation's caller passes them, in the order given, at
+// their addresses, those of a Kubernetes kind with a Node document of that type.
+func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
+	nodes := c.Cluster.RotationNodes(names...)
+	for i, name := range names {
+		if kind := c.Nodes[name].Kind; kind != "" {
+			nodes[i].Documents = []config.Document{{APIVersion: translate.API, Kind: "Node", Name: "default", Object: map[string]any{"spec": map[string]any{"type": kind}}}}
+		}
+	}
+	return nodes
 }

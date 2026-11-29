@@ -55,7 +55,7 @@ func bootstrap(h layer.Host, ctx context.Context, f bootstrapFlags, pos []string
 		if kind != k8s.KindControlPlane {
 			return fmt.Errorf("%s is not a control-plane node; bootstrap one of the cluster's control-plane nodes", t.Name())
 		}
-		if err := admitBootstrap(ctx, t.Cluster(), t.Name(), f.ignoreMembers, nodeStatusOf(t.Nodes().Call), h.Stderr()); err != nil {
+		if err := admitBootstrap(ctx, t.Cluster(), t.Name(), f.ignoreMembers, sdkkubernetes.StatusVia(t.Nodes().Call), h.Stderr()); err != nil {
 			return err
 		}
 	}
@@ -78,7 +78,7 @@ func bootstrap(h layer.Host, ctx context.Context, f bootstrapFlags, pos []string
 // admitBootstrap refuses to bootstrap the control plane called name while another control plane
 // of the inventory is an etcd member or is joining, unless ignoreMembers. It warns on stderr of
 // those that do not answer: chalkctl may reach only some nodes, as through a forwarded port.
-func admitBootstrap(ctx context.Context, c layer.Cluster, name string, ignoreMembers bool, status statusFunc, stderr io.Writer) error {
+func admitBootstrap(ctx context.Context, c layer.Cluster, name string, ignoreMembers bool, status sdkkubernetes.StatusFunc, stderr io.Writer) error {
 	if ignoreMembers {
 		return nil
 	}
@@ -96,7 +96,7 @@ func admitBootstrap(ctx context.Context, c layer.Cluster, name string, ignoreMem
 // joining: a second bootstrap would start a second cluster behind the endpoint. One that does not
 // answer gets a warning.
 // A node whose image has no Kubernetes, and one that never joined or left etcd, is no member.
-func noOtherMember(ctx context.Context, controlPlanes []string, status statusFunc, stderr io.Writer) error {
+func noOtherMember(ctx context.Context, controlPlanes []string, status sdkkubernetes.StatusFunc, stderr io.Writer) error {
 	var why []string
 	for _, name := range controlPlanes {
 		k, err := status(ctx, name)

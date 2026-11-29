@@ -60,9 +60,9 @@ func (p *Plugin) Finished(kind clustersecrets.RotationKind) (string, string) {
 }
 
 // RevokedNodes are the nodes the first control plane that answers with them lists as revoked, as
-// revokedNodesOf reads them.
+// sdkkubernetes.RevokedNodes reads them.
 func (p *Plugin) RevokedNodes(ctx context.Context, r layer.Rotating) (map[string]string, error) {
-	list, err := revokedNodesOf(ctx, rotatingNodesOf(r, k8s.KindControlPlane), nodeStatusOf(r.Call))
+	list, err := sdkkubernetes.RevokedNodes(ctx, rotatingNodesOf(r, k8s.KindControlPlane), sdkkubernetes.StatusVia(r.Call))
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (p *Plugin) PruneRevoked(ctx context.Context, r layer.Rotating, kind cluste
 	}); err != nil {
 		return fmt.Errorf("%w; once that is fixed, prune them with chalkctl node prune-revoked", err)
 	}
-	r.Say("%s", prunedLines(resp))
+	r.Say("%s", sdkkubernetes.PrunedLines(resp, kubernetesview.MakeRevokedRoom))
 	return nil
 }
 
@@ -248,7 +248,7 @@ func controlPlanesInTurn(ctx context.Context, r layer.Rotating, kind clustersecr
 			if err := applied(st, want); err != nil {
 				return err
 			}
-			k, err := nodeStatusOf(r.Call)(ctx, name)
+			k, err := sdkkubernetes.StatusVia(r.Call)(ctx, name)
 			if err != nil {
 				return err
 			}
