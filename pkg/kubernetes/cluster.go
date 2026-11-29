@@ -190,8 +190,9 @@ func (c Cluster) Validate() error {
 	if c.NodeIP.Timeout < 0 {
 		return fmt.Errorf("nodeIP: the timeout %d is negative", c.NodeIP.Timeout)
 	}
-	// The API server refuses to start with a cap outside these bounds.
-	if d := c.ServiceAccount.MaxTokenExpiration(); d < MinMaxTokenExpiration || d > MaxMaxTokenExpiration {
+	// The API server refuses to start with a cap outside these bounds. The seconds are compared
+	// before they become a Duration, which a large value would overflow.
+	if s := c.ServiceAccount.MaxTokenExpirationSeconds; s < int64(MinMaxTokenExpiration/time.Second) || s > int64(MaxMaxTokenExpiration/time.Second) {
 		return fmt.Errorf("serviceAccount: the maximum token expiration of %d seconds is not between %d and %d, as the API server requires",
 			c.ServiceAccount.MaxTokenExpirationSeconds, int64(MinMaxTokenExpiration/time.Second), int64(MaxMaxTokenExpiration/time.Second))
 	}

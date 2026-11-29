@@ -190,6 +190,8 @@ func TestClusterValidate(t *testing.T) {
 		// The API server takes a cap from an hour to 2^32 seconds.
 		"token cap below an hour": func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 3599 },
 		"token cap above 2^32 s":  func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 1<<32 + 1 },
+		// It wraps to about an hour as a Duration.
+		"token cap overflowing a Duration": func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 18446747674 },
 		"extend-token-expiration": func(c *Cluster) {
 			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"service-account-extend-token-expiration": "true"}}
 		},
