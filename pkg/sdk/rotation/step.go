@@ -63,8 +63,12 @@ type Request struct {
 	// data still needs, as an encryption key etcd still holds objects under.
 	Now bool
 	// IgnoreRevoked has every node passed take part: the layers are not asked which nodes are
-	// revoked.
+	// revoked. The caller then refreshes the revocations of the revoked nodes it handed
+	// something, as Driver.BeforePhase lets it find them, and passes KeepRevoked if that fails.
 	IgnoreRevoked bool
+	// KeepRevoked has the Step that ends a rotation prune no revoked node, as after the caller
+	// failed to refresh the revocations of revoked nodes it handed something.
+	KeepRevoked bool
 }
 
 // Progress is what a Step did and what the rotation waits for.
@@ -84,7 +88,7 @@ type Progress struct {
 	// Finished is set by the Step that ended the rotation.
 	Finished *Finished
 	// Warnings are what the Step warns of without failing, such as a node's warnings of a
-	// delivery, as "<node>: <warning>".
+	// delivery, as "<node>: <warning>", or a prune that failed or was skipped.
 	Warnings []string
 }
 
@@ -148,6 +152,9 @@ type Finished struct {
 	// Advice is what the finish cannot reach, such as client files to issue again; empty
 	// without any.
 	Advice string
+	// Pruned are the lines of the layers' prunes of their revoked nodes, which say what each
+	// dropped.
+	Pruned []string
 }
 
 // PhaseError is a Step's failure within the phase the rotation is in. A later Step continues
@@ -501,8 +508,13 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	}
 	p = r.progress(s, t)
 	if t == TransitionEnd {
+		// The prune follows the end's save: a Step whose end conflicts prunes nothing, and once
+		// the end is saved no later Step finds the rotation to end and prune again.
 		state, advice := rotator.Finished(rot.Kind)
-		p.Finished = &Finished{Kind: rot.Kind, State: state, Advice: advice}
+		r.s = s
+		pruned, warnings := r.prune(ctx, rot.Kind, req.KeepRevoked)
+		p.Finished = &Finished{Kind: rot.Kind, State: state, Advice: advice, Pruned: pruned}
+		p.Warnings = append(p.Warnings, warnings...)
 	}
 	return p, nil
 }

@@ -1,0 +1,164 @@
+package rotation_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+)
+
+// pruningLayer records its prunes; err, when set, fails them.
+type pruningLayer struct {
+	name   string
+	pruned *[]clustersecrets.RotationKind
+	// ended is set when the store recorded no rotation at the prune.
+	ended *bool
+	store *rotationtest.Store
+	err   error
+}
+
+func (l pruningLayer) Name() string { return l.name }
+func (pruningLayer) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
+	return nil, nil
+}
+func (pruningLayer) NodeCAHolders([]rotation.Node) []string { return nil }
+func (l pruningLayer) PruneRevoked(_ context.Context, _ *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
+	*l.pruned = append(*l.pruned, kind)
+	*l.ended = l.store.Secrets().Rotation == nil
+	if l.err != nil {
+		return "", l.err
+	}
+	return "dropped 1 node from the revoked nodes", nil
+}
+
+// stepTo steps a rotation past every pause until done says so of its progress.
+func stepTo(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []rotation.Node, req rotation.Request, done func(rotation.Progress) bool) rotation.Progress {
+	t.Helper()
+	req.Begin, req.Proceed = true, rotation.ProceedFinish
+	for range 20 {
+		p, err := d.Step(t.Context(), store, nodes, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done(p) {
+			return p
+		}
+	}
+	t.Fatal("the rotation did not get there")
+	return rotation.Progress{}
+}
+
+// runToEnd steps a rotation past every pause until it ends.
+func runToEnd(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []rotation.Node, req rotation.Request) rotation.Progress {
+	t.Helper()
+	return stepTo(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+}
+
+// recordUnrefreshed has the store record u as the revocations not refreshed.
+func recordUnrefreshed(t *testing.T, store *rotationtest.Store, u ...clustersecrets.Unrefreshed) {
+	t.Helper()
+	s, version, err := store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Unrefreshed = u
+	if err := store.Save(t.Context(), s, version, rotation.TransitionNone); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The Step that ends a rotation has the layers prune once the store records its end, and says
+// what they dropped.
+func TestStepPrunesWhenARotationEnds(t *testing.T) {
+	c, store, d := newLab(t, "a")
+	var pruned []clustersecrets.RotationKind
+	var ended bool
+	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateOSCA})
+	if len(pruned) != 1 || pruned[0] != clustersecrets.RotateOSCA || !ended {
+		t.Errorf("pruned %v, after the end %v; want one prune of the OS CA's rotation once it ended", pruned, ended)
+	}
+	if len(p.Finished.Pruned) != 1 || p.Finished.Pruned[0] != "dropped 1 node from the revoked nodes" {
+		t.Errorf("Finished.Pruned = %q", p.Finished.Pruned)
+	}
+}
+
+// A Step whose end save conflicts prunes nothing; the Step that then ends the rotation prunes
+// once, and no later Step again.
+func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
+	c, store, d := newLab(t, "a")
+	var pruned []clustersecrets.RotationKind
+	var ended bool
+	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	nodes := c.RotationNodes("a")
+	req := rotation.Request{Kind: clustersecrets.RotateOSCA}
+	stepTo(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		return p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseFinish && p.Rotation.Applied
+	})
+	store.Conflict = true
+	req.Proceed = rotation.ProceedFinish
+	if _, err := d.Step(t.Context(), store, nodes, req); !errors.Is(err, rotation.ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	if len(pruned) != 0 {
+		t.Fatalf("a Step whose end did not save pruned %v", pruned)
+	}
+	p, err := d.Step(t.Context(), store, nodes, req)
+	if err != nil || p.Finished == nil {
+		t.Fatalf("the Step after the conflict: %+v, %v; want the end", p, err)
+	}
+	if _, err := d.Step(t.Context(), store, nodes, req); !errors.Is(err, rotation.ErrNoRotation) {
+		t.Fatalf("a Step after the end: %v, want ErrNoRotation", err)
+	}
+	if len(pruned) != 1 {
+		t.Errorf("pruned %v, want one prune", pruned)
+	}
+}
+
+// A prune that fails is a warning: the rotation ended all the same.
+func TestStepWarnsOfAFailedPrune(t *testing.T) {
+	c, store, d := newLab(t, "a")
+	var pruned []clustersecrets.RotationKind
+	var ended bool
+	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: the API server does not answer") {
+		t.Errorf("warnings %q", p.Warnings)
+	}
+	if len(p.Finished.Pruned) != 0 {
+		t.Errorf("Finished.Pruned = %q, want none", p.Finished.Pruned)
+	}
+	if store.Secrets().Rotation != nil {
+		t.Error("the rotation did not end")
+	}
+}
+
+// KeepRevoked prunes nothing and says why; a layer whose revocations the secrets record as not
+// refreshed is not asked to prune, though it does not check that itself, while another is.
+func TestStepKeepsRevokedNodes(t *testing.T) {
+	c, store, d := newLab(t, "a")
+	var pruned []clustersecrets.RotationKind
+	var ended bool
+	d.Layers = []sdk.Layer{pruningLayer{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA, KeepRevoked: true})
+	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: their revocations were not refreshed") {
+		t.Errorf("KeepRevoked: pruned %v, warnings %q", pruned, p.Warnings)
+	}
+
+	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Layer: "forgetful", Node: "w1", Listed: true})
+	p = runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
+	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the forgetful layer was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
+		t.Errorf("a recorded layer: pruned %v, warnings %q", pruned, p.Warnings)
+	}
+
+	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Layer: "other", Node: "w1"})
+	runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
+	if len(pruned) != 1 {
+		t.Error("the layer was not asked to prune though the secrets record none of its revocations")
+	}
+}
