@@ -272,7 +272,7 @@ func installLab(t *testing.T) *rotationLab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv := strings.NewReplacer("address: 10.0.0.11,", "address: "+l.addrs["cp1"]+",", "address: 10.0.0.12,", "address: "+l.addrs["cp2"]+",").Replace(string(data))
+	inv := strings.NewReplacer("address: 10.0.0.11,", "address: "+l.Addrs["cp1"]+",", "address: 10.0.0.12,", "address: "+l.Addrs["cp2"]+",").Replace(string(data))
 	writeFile(t, l.ta.inventory, inv)
 	writeImageDir(t, filepath.Join(l.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)
 	return l
@@ -289,7 +289,7 @@ func (l *rotationLab) install(args ...string) error {
 func (l *rotationLab) installNode(name string, failure error, args ...string) error {
 	s := sdktest.Maintenance()
 	s.InPlace = func(context.Context, install.Request, []byte) error { return failure }
-	if n := l.nodes[name]; n != nil && n.kind != "" {
+	if n := l.Nodes[name]; n != nil && n.Kind != "" {
 		kubernetesImage(l.t, s)
 	}
 	addr := l.ta.startNode(l.t, s)
@@ -301,8 +301,8 @@ func (l *rotationLab) installNode(name string, failure error, args ...string) er
 func TestInstallAsksControlPlanesAtTheirAddresses(t *testing.T) {
 	l := newRotationLab(t)
 	writeImageDir(t, filepath.Join(l.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
-	err := l.install("--address", "cp1="+l.addrs["cp1"], "--address", "cp2="+l.addrs["cp2"])
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
+	err := l.install("--address", "cp1="+l.Addrs["cp1"], "--address", "cp2="+l.Addrs["cp2"])
 	if err == nil || !strings.Contains(err.Error(), "n1 is revoked since 2026-10-23T12:00:00Z") {
 		t.Errorf("installing a revoked name with the control planes' addresses given: %v", err)
 	}
@@ -313,36 +313,36 @@ func TestInstallAsksControlPlanesAtTheirAddresses(t *testing.T) {
 // answer counts as one not installed yet, as while a cluster's nodes are installed one by one.
 func TestInstallRefusesRevokedNames(t *testing.T) {
 	l := installLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
 	err := l.install()
 	if err == nil || !strings.Contains(err.Error(), "n1 is revoked since 2026-10-23T12:00:00Z") || !strings.Contains(err.Error(), "chalkctl node unrevoke n1") || !strings.Contains(err.Error(), "--ignore-revoked") {
 		t.Errorf("installing a revoked name: %v", err)
 	}
-	l.takeEvents()
+	l.TakeEvents()
 	if err := l.install("--ignore-revoked"); err != nil {
 		t.Errorf("--ignore-revoked: %v", err)
 	}
 	// The installed name's revocation is refreshed after the install.
-	if events := l.takeEvents(); !slices.Equal(events, []string{"cp1 refresh n1"}) {
+	if events := l.TakeEvents(); !slices.Equal(events, []string{"cp1 refresh n1"}) {
 		t.Errorf("--ignore-revoked: events %v, want cp1 to refresh n1", events)
 	}
 	if out := l.ta.stdout.String(); !strings.Contains(out, "n1 is installed and reboots\n") || !strings.HasSuffix(out, "\nrefreshed the revocation of n1: revoked since 2026-10-23T13:00:00Z\n") {
 		t.Errorf("--ignore-revoked: stdout = %q", out)
 	}
 
-	l.revoked = nil
-	l.revokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused", "cp2": "read the revoked nodes: connection refused"}
+	l.Revoked = nil
+	l.RevokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused", "cp2": "read the revoked nodes: connection refused"}
 	if err := l.install(); err == nil || !strings.Contains(err.Error(), "no control-plane node said which nodes are revoked") || !strings.Contains(err.Error(), "--ignore-revoked") {
 		t.Errorf("installing without the list: %v", err)
 	}
 
-	l.revokedErr = nil
+	l.RevokedErr = nil
 	if err := l.install(); err != nil {
 		t.Errorf("installing a name that is not revoked: %v", err)
 	}
 	// The cluster's first nodes: one control plane is not installed yet, the other not bootstrapped.
-	l.nodes["cp1"].down = true
-	l.states = map[string]string{"cp2": "waiting for bootstrap"}
+	l.Nodes["cp1"].Down = true
+	l.States = map[string]string{"cp2": "waiting for bootstrap"}
 	if err := l.install(); err != nil {
 		t.Errorf("installing before any control plane was bootstrapped: %v", err)
 	}
@@ -352,12 +352,12 @@ func TestInstallRefusesRevokedNames(t *testing.T) {
 // may have reached the node.
 func TestInstallIgnoreRevokedRefreshesAfterAFailure(t *testing.T) {
 	l := installLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
 	err := l.installNode("n1", errors.New("the disk broke"), "--ignore-revoked")
 	if err == nil || !strings.Contains(err.Error(), "the disk broke") {
 		t.Errorf("err = %v, want the install's failure", err)
 	}
-	if events := l.takeEvents(); !slices.Equal(events, []string{"cp1 refresh n1"}) {
+	if events := l.TakeEvents(); !slices.Equal(events, []string{"cp1 refresh n1"}) {
 		t.Errorf("events %v, want cp1 to refresh n1", events)
 	}
 }
@@ -368,8 +368,8 @@ func TestInstallIgnoreRevokedRefreshesAfterAFailure(t *testing.T) {
 func TestInstallIgnoreRevokedBeforeTheControlPlanes(t *testing.T) {
 	l := installLab(t)
 	writeImageDir(t, filepath.Join(l.ta.dir, "images", "cp-metal"), "cp-metal", "metal", testRootHash, true)
-	l.nodes["cp1"].down = true
-	l.nodes["cp2"].down = true
+	l.Nodes["cp1"].Down = true
+	l.Nodes["cp2"].Down = true
 	if err := l.install("--ignore-revoked"); err != nil {
 		t.Fatalf("installing n1: %v", err)
 	}
@@ -385,12 +385,12 @@ func TestInstallIgnoreRevokedBeforeTheControlPlanes(t *testing.T) {
 	if got := l.ta.stderr.String(); !strings.Contains(got, "whether cp1 is revoked is read once it is back from its install") {
 		t.Errorf("stderr = %q", got)
 	}
-	if events := l.takeEvents(); len(events) != 0 {
+	if events := l.TakeEvents(); len(events) != 0 {
 		t.Errorf("events %v, want none", events)
 	}
 	// Once the control planes are back, cp1 is read not to be revoked, and the record goes.
-	l.nodes["cp1"].down = false
-	l.nodes["cp2"].down = false
+	l.Nodes["cp1"].Down = false
+	l.Nodes["cp2"].Down = false
 	if err := l.run("node", "prune-revoked"); err != nil {
 		t.Fatal(err)
 	}

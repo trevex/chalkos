@@ -238,6 +238,8 @@ Test helpers live in packages of their own:
 | `registry/registrytest` | `pkg/registry` served on loopback with a node certificate of the test's OS CA. |
 | `router/derive/derivetest` | A router's documents by kind, and the scenarios that the router outputs and the validator router both test. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
+| `sdk/layers/kubernetes/kuberotationtest` | A rotationtest node's Kubernetes share and kubelet certificates, and the Kubernetes API a control plane answers. |
+| `sdk/rotation/rotationtest` | Fake chalkd nodes that answer a rotation: their trust, certificate and status, and an in-memory `rotation.Store`. |
 | `sdk/sdktest` | In-process chalkd nodes served over TLS, for the tests that dial them. |
 | `secureboot/secureboottest` | TPM event logs as firmware writes them. |
 | `storage/hostops/hostopstest` | A fake host that keeps its mounts and device-mapper volumes in maps. |
