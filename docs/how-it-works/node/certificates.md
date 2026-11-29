@@ -131,6 +131,12 @@ trust yet:
 3. Refresh: every node gets a node certificate of the new node CA.
 4. Finish: the old OS CA is removed, and whatever it issued is refused from then on.
 
+A node first passed in a later phase, such as one added during the rotation, gets what it missed
+of the earlier phases before it counts as confirming the phase, as long as the credentials of the
+secrets as they are then still reach it. At the OS CA's finish the secrets no longer trust the old
+OS CA, so a node that still serves only a certificate chained to it cannot be reached and keeps
+the finish from being applied. Include every node in the rotation before the old OS CA is removed.
+
 The diagram shows the phases and the two pauses in which the operator acts before the rotation
 goes on.
 
@@ -161,6 +167,11 @@ example, continues with `--resume`. One rotation runs at a time, and one chalkct
 changes the secrets file, holding `<file>.lock`. The file is updated in place and its previous
 version kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted
 again to the recipients recorded inside it.
+
+chalkctl runs a rotation through the rotation driver of chalkos's SDK, which a Cluster API
+provider runs too. Each step of the driver checks every node against the secrets as they are now
+and records at most one change of the rotation. A step that stops, at a node that does not answer
+for example, loses nothing: the next step finds the phase on the nodes and in the secrets.
 
 [`chalkctl rotate node-ca`](../../reference/cli/chalkctl_rotate.md) replaces the node CA alone, in
 one go without pausing, on every kind of node. The accept and the finish change nothing on the

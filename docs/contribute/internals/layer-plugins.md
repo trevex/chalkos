@@ -57,23 +57,45 @@ live in `pkg/chalkd/layers/kubernetes` and `pkg/chalkd/layers/router`.
 - the admission of a delivery's payloads;
 - the coordinators that upgrade and rotate take first;
 - an upgrade's checks;
-- the rotation kinds a layer runs.
+- what `chalkctl rotate` prints of the rotations a layer runs.
 
 What other clients of chalkd need too lives in the layer's part of the SDK,
 `pkg/sdk/layers/<layer>`, which the chalkctl plugin embeds. `pkg/sdk` declares its hooks:
 `ImageFacts` for the facts of the layer's images, `Validators` for the validators it links,
-`Documents` for the filter of the documents each node of an inventory gets, and `Payloads` for
-the payloads of a delivery. chalkctl passes every compiled plugin to `pkg/sdk`, and the filter to
-`inventory.Load`.
+`Documents` for the filter of the documents each node of an inventory gets, `Payloads` for the
+payloads of a delivery, and `CAs` for the CAs the layer's secrets hold, which `sdk.Expiries`
+reports. `pkg/sdk/rotation` adds two: `Rotations` for the kinds of rotation a layer runs, and
+`Revoking` for the nodes a layer lists as revoked, which every rotation leaves out, the nodes that
+hold the node CA, and the prune of the revoked nodes when a rotation ends. With
+`Request.IgnoreRevoked` the driver asks no layer which nodes are revoked: every node passed takes
+part, and refreshing the revocations of the revoked ones it handed something is the caller's job,
+as `Driver.BeforePhase` lets it find them and `Request.KeepRevoked` keeps the prune from dropping
+them when that fails. chalkctl passes every
+compiled plugin to `pkg/sdk` and `pkg/sdk/rotation`, and the filter to `inventory.Load`.
 
 `Inventory` checks the inventory's nodes together; chalkctl runs the check on every inventory it
 loads. `UpgradeFlags` adds a layer's flags to `chalkctl upgrade` and `chalkctl node reboot`,
 such as the Kubernetes plugin's `--allow-downtime`. The layer's hooks of the reboot step read them
-back. A plugin also names the nodes every rotation leaves out and those that hold the node CA.
+back.
 
-The SDK's rotation driver, `pkg/sdk/rotation`, runs the rotations of the OS CA and the node CA
-itself, since every node takes part in them, and asks the layers for their kinds. A plugin's
-`RotationAdvice` says what `chalkctl rotate` prints at the pauses and the finish of its kinds.
+The rotation driver in `pkg/sdk/rotation` runs the rotations of the OS CA and the node CA itself,
+since every node takes part in them, and asks the layers it is passed for the other kinds.
+`Driver.Step` does one bounded unit of a rotation per call. It converges a batch of nodes, or one
+node in turn where a layer asks for it, as the Kubernetes layer does for control planes, and saves
+at most one phase change through a `Store`. A layer's rotation gets a `Run`, which reaches the
+nodes with the secrets' credentials, and converges a phase with `Run.Converge` or
+`Run.ConvergeInTurn`. A caller passes the nodes in the same order on every Step, as chalkctl
+passes the inventory's, coordinators first, and a provider sorts them by name: the control planes
+take a phase in turn in that order. A phase checks each node against everything the rotation established so far,
+not only against its own step, so a node first passed in a later phase, such as a control plane
+added after the switch, gets what it missed before it counts. A phase applied that sends such a
+node anything is recorded applied again once the node confirms; a switch sent in a later phase
+moves the rotation's switch time with it (`Convergence.Switches`). chalkctl wraps `Step` in a loop that waits for the nodes and stops at the
+pauses; a Cluster API provider calls it once per reconcile.
+
+The SDK's texts name no command, so a plugin's `RotationAdvice` adds what `chalkctl rotate` prints
+of its kinds: the lines at a pause, the refusal of a held-back finish, the advice after the finish
+and of an error.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 
