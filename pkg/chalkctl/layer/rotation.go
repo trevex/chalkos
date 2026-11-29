@@ -9,10 +9,10 @@ import (
 // prints of them where the SDK's texts name no command. chalkctl asks every compiled plugin; each
 // leaves what is not of its kinds as it is.
 type RotationAdvice interface {
-	// PauseLines are the lines chalkctl rotate prints at the pause g of the rotation rot, the
-	// gate's notes among them: what the operator does before the rotation continues, and how.
-	// They are nil for a kind of another layer.
-	PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) []string
+	// PauseLines are the lines chalkctl rotate prints at the pause g of the rotation rot of the
+	// nodes, the gate's notes among them: what the operator does before the rotation continues,
+	// and how. They are nil for a kind of another layer.
+	PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, nodes []sdkrotation.Node) []string
 	// GuardError refuses the finish the guard g holds back, saying how to finish once it passes;
 	// nil for a guard of another layer's kind.
 	GuardError(g sdkrotation.Guard) error

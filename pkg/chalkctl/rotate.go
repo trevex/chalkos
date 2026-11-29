@@ -44,7 +44,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	address.Value, address.Usage = namedAddresses{&f.node.Address}, namedAddressesUsage
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
 	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
-	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the kind asks to wait, as the service-account key does within the hour after its switch")
+	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the kind asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch")
 	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the inventory, revoked ones included, as while no layer can say which are revoked, and refresh the revoked ones' revocations after each phase")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
@@ -241,7 +241,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 			r.finished(*p.Finished)
 			return nil
 		case p.WaitingFor.Proceed != nil:
-			for _, line := range r.pauseLines(*p.WaitingFor.Proceed, *p.Rotation) {
+			for _, line := range r.pauseLines(*p.WaitingFor.Proceed, *p.Rotation, nodes) {
 				r.Say("%s", line)
 			}
 			return nil
@@ -283,9 +283,9 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	}
 }
 
-// pauseLines are what the operator does at the pause g, and with which command: the OS CA's pauses
-// for client files, images and installer media, a plugin's for its kinds.
-func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) []string {
+// pauseLines are what the operator does at the pause g of the nodes, and with which command: the
+// OS CA's pauses for client files, images and installer media, a plugin's for its kinds.
+func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, nodes []sdkrotation.Node) []string {
 	switch {
 	case g.Kind == clustersecrets.RotateOSCA && g.Phase == clustersecrets.PhaseAccept:
 		return append([]string{fmt.Sprintf("Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate %s --resume, which makes the new OS CA issue.", g.Kind)}, g.Notes...)
@@ -293,7 +293,7 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) [
 		return append([]string{fmt.Sprintf("Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from %s; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate %s --finish.", r.publicFile(), g.Kind)}, g.Notes...)
 	}
 	for _, a := range compiled[layer.RotationAdvice]() {
-		if lines := a.PauseLines(g, rot); lines != nil {
+		if lines := a.PauseLines(g, rot, nodes); lines != nil {
 			return lines
 		}
 	}

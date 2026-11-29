@@ -12,7 +12,9 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/layers/kubernetes/kuberotationtest"
@@ -137,7 +139,7 @@ func TestStepNamesAControlPlaneThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// The finish of the service-account key waits for the hour after the switch, which Now
+// The finish of the service-account key waits for the token lifetime after the switch, which Now
 // overrides, and its reason gives the time in UTC; the encryption key's waits while etcd holds
 // objects under the old key after a rewrite, which Now does not override, and rewrites again at
 // most once per Driver.Timeout.
@@ -147,7 +149,7 @@ func TestFinishGuards(t *testing.T) {
 		overridable bool
 		reason      string
 	}{
-		{clustersecrets.RotateServiceAccountKey, true, "an hour after every control plane applied the switch"},
+		{clustersecrets.RotateServiceAccountKey, true, "the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch"},
 		{clustersecrets.RotateEncryptionKey, false, "encrypted with the old key chalkos after a rewrite"},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
@@ -173,8 +175,8 @@ func TestFinishGuards(t *testing.T) {
 			if g.Kind != tc.kind || g.Overridable != tc.overridable || !strings.Contains(g.Reason, tc.reason) || strings.Contains(g.Reason, "chalkctl") || p.Saved != rotation.TransitionNone {
 				t.Errorf("guard %+v, saved %q", g, p.Saved)
 			}
-			if tc.overridable && (p.RequeueAfter <= 50*time.Minute || p.RequeueAfter > time.Hour) {
-				t.Errorf("RequeueAfter %v, want about the hour after the switch", p.RequeueAfter)
+			if tc.overridable && (p.RequeueAfter <= 50*time.Minute || p.RequeueAfter > time.Hour+sdkkubernetes.ClockSkew) {
+				t.Errorf("RequeueAfter %v, want about the hour and the clock skew after the switch", p.RequeueAfter)
 			}
 			if tc.overridable && !strings.Contains(g.Reason, g.Until.UTC().Format(time.RFC3339)) {
 				t.Errorf("reason %q, want the time in UTC", g.Reason)
@@ -406,7 +408,8 @@ func TestStepBoundsTheLookAtEtcd(t *testing.T) {
 
 // A control plane that applies the switch of the service-account key only after the switch was
 // recorded applied, as one added late, records the switch applied again: the finish waits for
-// the hour after that.
+// the token lifetime and ClockSkew after that, the Cluster kind's default of an hour where the
+// nodes' documents name none.
 func TestALateSwitchMovesTheSwitchTime(t *testing.T) {
 	c, store, d, _ := lab(t)
 	req := rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
@@ -420,7 +423,7 @@ func TestALateSwitchMovesTheSwitchTime(t *testing.T) {
 	}
 	switched := p.Rotation.Switched
 	p = stepUntil(t, d, store, c.RotationNodes("cp1", "cp2", "w1"), req, func(p rotation.Progress) bool { return p.WaitingFor.Guard != nil })
-	if g := p.WaitingFor.Guard; !g.Until.Equal(switched.Add(sdkkubernetes.TokenRefresh)) {
+	if g := p.WaitingFor.Guard; !g.Until.Equal(switched.Add(k8s.DefaultMaxTokenExpiration + sdkkubernetes.ClockSkew)) {
 		t.Errorf("the guard waits until %v, want an hour after the late switch at %v", g.Until, switched)
 	}
 }
@@ -459,8 +462,8 @@ func TestEncryptionKeyFinishWaitsForEveryControlPlane(t *testing.T) {
 // A control plane first passed at the refresh of the service-account key or the encryption key is
 // sent the switch in turn before the refresh is applied, as the encryption key's rewrite needs. The
 // switch time moves to when it confirmed it, also when the Driver is replaced in between, and the
-// service-account key's finish waits for the hour after that.
-// hour after that.
+// service-account key's finish waits for the longest token lifetime the nodes' Cluster documents
+// name after that.
 func TestRefreshSwitchesAControlPlanePassedThen(t *testing.T) {
 	for _, kind := range []clustersecrets.RotationKind{clustersecrets.RotateServiceAccountKey, clustersecrets.RotateEncryptionKey} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -474,6 +477,8 @@ func TestRefreshSwitchesAControlPlanePassedThen(t *testing.T) {
 			first := store.Secrets().Rotation.Switched
 			c.TakeEvents()
 			nodes := c.RotationNodes("cp1", "cp2", "w1")
+			withTokenLifetime(&nodes[0], 172800)
+			withTokenLifetime(&nodes[1], 86400)
 			var events []string
 			stepUntil(t, d, store, nodes, req, func(rotation.Progress) bool {
 				events = append(events, c.TakeEvents()...)
@@ -510,14 +515,21 @@ func TestRefreshSwitchesAControlPlanePassedThen(t *testing.T) {
 			}
 			if kind == clustersecrets.RotateServiceAccountKey {
 				p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.WaitingFor.Guard != nil })
-				if g := p.WaitingFor.Guard; !g.Until.Equal(p.Rotation.Switched.Add(sdkkubernetes.TokenRefresh)) {
-					t.Errorf("the guard waits until %v, want an hour after cp2's switch at %v", g.Until, p.Rotation.Switched)
+				if g := p.WaitingFor.Guard; !g.Until.Equal(p.Rotation.Switched.Add(48*time.Hour + sdkkubernetes.ClockSkew)) {
+					t.Errorf("the guard waits until %v, want two days after cp2's switch at %v", g.Until, p.Rotation.Switched)
 				}
 				return
 			}
 			stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 		})
 	}
+}
+
+// withTokenLifetime gives the node a Cluster document whose token lifetime is seconds.
+func withTokenLifetime(n *rotation.Node, seconds int) {
+	n.Documents = append(n.Documents, config.Document{APIVersion: translate.API, Kind: "Cluster", Name: "default", Object: map[string]any{
+		"spec": map[string]any{"serviceAccount": map[string]any{"maxTokenExpirationSeconds": seconds}},
+	}})
 }
 
 // A worker first passed at the finish of the Kubernetes CAs gets their trust, and its kubelet a
@@ -538,4 +550,26 @@ func TestKubernetesCAFinishRenewsAWorkerPassedThen(t *testing.T) {
 	if w1.KubeletServing != rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate) || w1.KubeletClient != rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate) {
 		t.Error("w1's kubelet does not use certificates of the new CAs")
 	}
+}
+
+// The service-account key's finish refuses a node whose Cluster documents give no single token
+// lifetime, unless Now, which reads none.
+func TestServiceAccountFinishNowReadsNoTokenLifetime(t *testing.T) {
+	c, store, d, _ := lab(t)
+	nodes := c.RotationNodes("cp1", "cp2", "w1")
+	withTokenLifetime(&nodes[2], 7200)
+	withTokenLifetime(&nodes[2], 7200)
+	req := rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
+	var err error
+	for i := 0; err == nil; i++ {
+		if i == 30 {
+			t.Fatal("no finish refused the two Cluster documents")
+		}
+		_, err = d.Step(context.Background(), store, nodes, req)
+	}
+	if !strings.Contains(err.Error(), "node w1: 2 Cluster documents") {
+		t.Errorf("err = %v, want w1's two Cluster documents named", err)
+	}
+	req.Now = true
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 }

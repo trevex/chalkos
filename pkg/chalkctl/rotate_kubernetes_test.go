@@ -176,11 +176,14 @@ func TestRotateEncryptionKey(t *testing.T) {
 	}
 }
 
-// TestRotateServiceAccountKeyWaitsAnHour checks that the service-account key's finish waits an
-// hour after every control plane applied the switch, unless forced, and that the pause lists the
-// Secrets of legacy tokens and says when the finish may follow.
-func TestRotateServiceAccountKeyWaitsAnHour(t *testing.T) {
+// TestRotateServiceAccountKeyWaitsTheTokenLifetime checks that the service-account key's finish
+// waits the cluster's token lifetime, two hours here, and a minute for clock skew after every
+// control plane applied the switch, unless forced, and that the pause lists the Secrets of legacy
+// tokens and says when the finish may follow.
+func TestRotateServiceAccountKeyWaitsTheTokenLifetime(t *testing.T) {
 	l := newRotationLab(t)
+	writeFile(t, filepath.Join(l.ta.dir, "cluster.yaml"),
+		strings.TrimSuffix(testClusterYAML, "\n")+"\n  serviceAccount: {maxTokenExpirationSeconds: 7200}\n")
 	var (
 		mu     sync.Mutex
 		shared []time.Time
@@ -202,19 +205,19 @@ func TestRotateServiceAccountKeyWaitsAnHour(t *testing.T) {
 	if !strings.Contains(stdout, "default/legacy") {
 		t.Errorf("the pause does not list the Secrets of legacy tokens: %s", stdout)
 	}
-	if at := switched.Add(time.Hour).Local().Format(time.RFC3339); !strings.Contains(stdout, at) {
-		t.Errorf("the pause does not name %s, an hour after the switch was applied: %s", at, stdout)
+	if at := switched.Add(2*time.Hour + time.Minute).Local().Format(time.RFC3339); !strings.Contains(stdout, at) {
+		t.Errorf("the pause does not name %s, two hours and a minute after the switch was applied: %s", at, stdout)
 	}
 	if events := l.TakeEvents(); !slices.Contains(events, "cp1 RESTART_ADDONS") {
 		t.Errorf("the addons did not restart with tokens of the new key: %v", events)
 	}
-	l.switchedAgo(59 * time.Minute)
+	l.switchedAgo(120 * time.Minute)
 	if err := l.rotate("service-account-key", "--finish"); err == nil || !strings.Contains(err.Error(), "finish then, or pass --now to refuse the tokens not renewed yet") {
-		t.Fatalf("err = %v, want a refusal within the hour naming --now", err)
+		t.Fatalf("err = %v, want a refusal within the token lifetime naming --now", err)
 	}
-	l.switchedAgo(61 * time.Minute)
+	l.switchedAgo(122 * time.Minute)
 	if err := l.rotate("service-account-key", "--finish"); err != nil {
-		t.Fatalf("a finish after the hour = %v", err)
+		t.Fatalf("a finish after the token lifetime = %v", err)
 	}
 	if l.phase() != "" {
 		t.Errorf("the secrets file still records %q", l.phase())

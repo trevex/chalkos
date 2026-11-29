@@ -59,8 +59,9 @@ type Request struct {
 	// Proceed is how far the rotation may go; empty is ProceedAccept.
 	Proceed Proceed
 	// Now, with ProceedFinish, finishes although an overridable guard asks to wait, as the
-	// service-account key's does within the hour after its switch. It never removes an old value
-	// data still needs, as an encryption key etcd still holds objects under.
+	// service-account key's does until the cluster's token lifetime has passed since its switch.
+	// It never removes an old value data still needs, as an encryption key etcd still holds
+	// objects under.
 	Now bool
 	// IgnoreRevoked has every node passed take part: the layers are not asked which nodes are
 	// revoked. The caller then refreshes the revocations of the revoked nodes it handed
@@ -116,8 +117,8 @@ type Gate struct {
 	Notes []string
 }
 
-// Guard is a wait a kind asks for before its finish, such as the hour in which kubelets renew the
-// tokens of the old service-account key, or objects etcd holds under the old encryption key.
+// Guard is a wait a kind asks for before its finish, such as the token lifetime in which the
+// tokens of the old service-account key expire, or objects etcd holds under the old encryption key.
 type Guard struct {
 	Kind clustersecrets.RotationKind
 	// Reason says what is waited for, such as "tokens signed with the old service-account key

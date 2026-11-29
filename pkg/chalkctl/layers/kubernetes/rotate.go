@@ -13,8 +13,9 @@ import (
 )
 
 // PauseLines say what the operator does at the pauses of the rotations of the Kubernetes CAs and
-// keys, and with which commands.
-func (p *Plugin) PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) []string {
+// keys, and with which commands. The service-account key's names when the finish's guard passes,
+// OldTokensExpired, from the nodes' Cluster documents.
+func (p *Plugin) PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, nodes []sdkrotation.Node) []string {
 	var line string
 	switch kind := g.Kind; {
 	case kind == clustersecrets.RotateKubernetesCA && g.Phase == clustersecrets.PhaseAccept:
@@ -22,8 +23,13 @@ func (p *Plugin) PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) []s
 	case kind == clustersecrets.RotateKubernetesCA:
 		line = fmt.Sprintf("The new Kubernetes CAs issue every certificate of the cluster, and the kubelets requested new serving certificates. Kubeconfigs from before the rotation cannot verify the API server any more and are refused after the finish: issue them again with chalkctl kubeconfig. Then remove the old CAs with chalkctl rotate %s --finish.", kind)
 	case kind == clustersecrets.RotateServiceAccountKey:
-		at := rot.Switched.Add(sdkkubernetes.TokenRefresh)
-		line = fmt.Sprintf("The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. Kubelets renew the tokens of other pods within the hour after every control plane applied the switch; finish from %s with chalkctl rotate %s --finish.", at.Local().Format(time.RFC3339), kind)
+		from := "once the cluster's token lifetime has passed since the switch"
+		if at, err := sdkkubernetes.OldTokensExpired(rot.Switched, nodes); err == nil {
+			from = "from " + at.Local().Format(time.RFC3339)
+		} else {
+			from += fmt.Sprintf(" (the Cluster documents give no token lifetime: %v)", err)
+		}
+		line = fmt.Sprintf("The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. The tokens of other pods expire or are renewed by their kubelets within the cluster's token lifetime after every control plane applied the switch; finish %s with chalkctl rotate %s --finish.", from, kind)
 	case kind == clustersecrets.RotateEncryptionKey:
 		line = fmt.Sprintf("etcd holds every encrypted object under the new key; remove the old key with chalkctl rotate %s --finish.", kind)
 	default:
@@ -32,13 +38,13 @@ func (p *Plugin) PauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation) []s
 	return append([]string{line}, g.Notes...)
 }
 
-// GuardError says to finish the service-account key's rotation once the hour after its switch
-// passed, or with --now. The encryption key's guard is chalkctl's to word.
+// GuardError says to finish the service-account key's rotation once the cluster's token lifetime
+// has passed since its switch, or with --now. The encryption key's guard is chalkctl's to word.
 func (p *Plugin) GuardError(g sdkrotation.Guard) error {
 	if g.Kind != clustersecrets.RotateServiceAccountKey {
 		return nil
 	}
-	return fmt.Errorf("tokens signed with the old service-account key are renewed until %s, an hour after every control plane applied the switch; finish then, or pass --now to refuse the tokens not renewed yet", g.Until.Local().Format(time.RFC3339))
+	return fmt.Errorf("tokens signed with the old service-account key are valid until %s, the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch; finish then, or pass --now to refuse the tokens not renewed yet", g.Until.Local().Format(time.RFC3339))
 }
 
 // FinishAdvice names chalkctl kubeconfig, which issues the kubeconfigs again after the Kubernetes
