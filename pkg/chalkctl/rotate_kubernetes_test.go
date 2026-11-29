@@ -3,12 +3,14 @@ package chalkctl
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
+	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // TestRotateOneAtATime checks that a rotation refuses another, and the finish of another kind.
@@ -48,7 +51,7 @@ func TestRotateKubernetesCA(t *testing.T) {
 	if l.phase() != "accept applied" {
 		t.Fatalf("the secrets file records %q, want the accept phase applied and the rotation paused", l.phase())
 	}
-	events := l.takeEvents()
+	events := l.TakeEvents()
 	if !slices.Contains(events, "cp1 RESTART_ADDONS") {
 		t.Errorf("the addons were not restarted: %v", events)
 	}
@@ -70,25 +73,25 @@ func TestRotateKubernetesCA(t *testing.T) {
 		}
 	}
 	s := l.secrets()
-	ca, servingCA := fingerprint(t, s.Kubernetes.CA.Certificate), fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate)
-	for name, n := range l.nodes {
-		if n.kind == "" {
+	ca, servingCA := rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate), rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate)
+	for name, n := range l.Nodes {
+		if n.Kind == "" {
 			continue
 		}
-		if n.kubeletServing != servingCA || n.kubeletClient != ca {
+		if n.KubeletServing != servingCA || n.KubeletClient != ca {
 			t.Errorf("%s's kubelet has certificates of another CA", name)
 		}
-		if n.kind == kubernetes.KindControlPlane && (n.share.CA.Certificate != s.Kubernetes.CA.Certificate ||
-			n.share.KubeletServingCA.Certificate != s.Kubernetes.KubeletServingCA.Certificate) {
+		if n.Kind == kubernetes.KindControlPlane && (n.Share.CA.Certificate != s.Kubernetes.CA.Certificate ||
+			n.Share.KubeletServingCA.Certificate != s.Kubernetes.KubeletServingCA.Certificate) {
 			t.Errorf("%s does not issue with the new CA", name)
 		}
 	}
 	if err := l.rotate("kubernetes-ca", "--finish"); err != nil {
 		t.Fatal(err)
 	}
-	for name, n := range l.nodes {
-		if n.share != nil && n.share.Accepted != nil {
-			t.Errorf("%s still accepts %v", name, n.share.Accepted)
+	for name, n := range l.Nodes {
+		if n.Share != nil && n.Share.Accepted != nil {
+			t.Errorf("%s still accepts %v", name, n.Share.Accepted)
 		}
 	}
 }
@@ -108,15 +111,17 @@ func TestRotateControlPlanesInTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			events := l.takeEvents()
-			// Per phase: quorum, share and quorum again on cp1, then the same on cp2.
+			events := l.TakeEvents()
+			// Per phase: quorum and share on cp1, quorum on cp1 once it runs on its new files, then
+			// quorum and share on cp2, and once cp2 runs on its new files quorum on each before the
+			// phase is applied.
 			var turns []string
 			for _, e := range events {
 				if strings.HasPrefix(e, "cp") && (strings.HasSuffix(e, " share") || strings.HasSuffix(e, " quorum")) {
 					turns = append(turns, e)
 				}
 			}
-			want := []string{"cp1 quorum", "cp1 share", "cp1 quorum", "cp2 quorum", "cp2 share", "cp2 quorum"}
+			want := []string{"cp1 quorum", "cp1 share", "cp1 quorum", "cp2 quorum", "cp2 share", "cp1 quorum", "cp2 quorum"}
 			if len(turns) < 2*len(want) || !slices.Equal(turns[:len(want)], want) || !slices.Equal(turns[len(want):2*len(want)], want) {
 				t.Errorf("events %v, want %v for the accept and the switch phases", turns, want)
 			}
@@ -129,18 +134,21 @@ func TestRotateControlPlanesInTurn(t *testing.T) {
 }
 
 // TestRotateEncryptionKey checks that the refresh rewrites every encrypted object and that the
-// finish waits until etcd holds none under the old key.
+// finish rewrites what is left under the old key and waits until etcd holds none there.
 func TestRotateEncryptionKey(t *testing.T) {
 	l := newRotationLab(t)
 	if err := l.rotate("encryption-key"); err != nil {
 		t.Fatal(err)
 	}
 	s := l.secrets()
-	if l.encrypted[clustersecrets.DefaultEncryptionKeyName] != 0 || l.encrypted[s.Kubernetes.EncryptionKeyName] != 3 {
-		t.Fatalf("etcd holds %v, want the 3 objects under the new key", l.encrypted)
+	if l.Encrypted[clustersecrets.DefaultEncryptionKeyName] != 0 || l.Encrypted[s.Kubernetes.EncryptionKeyName] != 3 {
+		t.Fatalf("etcd holds %v, want the 3 objects under the new key", l.Encrypted)
 	}
-	// An object written under the old key, as from a backup, stops the finish.
-	l.encrypted[clustersecrets.DefaultEncryptionKeyName] = 1
+	// An object a rewrite leaves under the old key, as one a control plane still encrypts with it,
+	// stops the finish.
+	l.Mu.Lock()
+	l.Encrypted[clustersecrets.DefaultEncryptionKeyName], l.StaleRewrite = 1, true
+	l.Mu.Unlock()
 	if err := l.rotate("encryption-key", "--finish"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
 		t.Fatalf("err = %v, want the finish refused", err)
 	}
@@ -151,12 +159,18 @@ func TestRotateEncryptionKey(t *testing.T) {
 	if l.phase() != "refresh applied" {
 		t.Errorf("a refused finish left %q", l.phase())
 	}
-	delete(l.encrypted, clustersecrets.DefaultEncryptionKeyName)
+	// One a rewrite moves to the new key, as one written from a backup, is rewritten by the finish.
+	l.Mu.Lock()
+	l.StaleRewrite = false
+	l.Mu.Unlock()
 	if err := l.rotate("encryption-key", "--finish"); err != nil {
 		t.Fatal(err)
 	}
+	if l.Encrypted[clustersecrets.DefaultEncryptionKeyName] != 0 {
+		t.Errorf("etcd holds %v after the finish, want nothing under the old key", l.Encrypted)
+	}
 	for _, name := range []string{"cp1", "cp2"} {
-		if keys := l.nodes[name].share.EncryptionKeys(); len(keys) != 1 || keys[0].Name != s.Kubernetes.EncryptionKeyName {
+		if keys := l.Nodes[name].Share.EncryptionKeys(); len(keys) != 1 || keys[0].Name != s.Kubernetes.EncryptionKeyName {
 			t.Errorf("%s decrypts with %v after the finish", name, keys)
 		}
 	}
@@ -171,11 +185,11 @@ func TestRotateServiceAccountKeyWaitsAnHour(t *testing.T) {
 		mu     sync.Mutex
 		shared []time.Time
 	)
-	l.onShare = func(string) { mu.Lock(); defer mu.Unlock(); shared = append(shared, time.Now()) }
+	l.OnShare = func(string) { mu.Lock(); defer mu.Unlock(); shared = append(shared, time.Now()) }
 	if err := l.rotate("service-account-key"); err != nil {
 		t.Fatal(err)
 	}
-	l.onShare = nil
+	l.OnShare = nil
 	// The accept and the switch phases each restarted both control planes.
 	switched := l.secrets().Rotation.Switched
 	if len(shared) == 0 || switched.Before(shared[len(shared)-1]) {
@@ -191,11 +205,11 @@ func TestRotateServiceAccountKeyWaitsAnHour(t *testing.T) {
 	if at := switched.Add(time.Hour).Local().Format(time.RFC3339); !strings.Contains(stdout, at) {
 		t.Errorf("the pause does not name %s, an hour after the switch was applied: %s", at, stdout)
 	}
-	if events := l.takeEvents(); !slices.Contains(events, "cp1 RESTART_ADDONS") {
+	if events := l.TakeEvents(); !slices.Contains(events, "cp1 RESTART_ADDONS") {
 		t.Errorf("the addons did not restart with tokens of the new key: %v", events)
 	}
 	l.switchedAgo(59 * time.Minute)
-	if err := l.rotate("service-account-key", "--finish"); err == nil || !strings.Contains(err.Error(), "--now") {
+	if err := l.rotate("service-account-key", "--finish"); err == nil || !strings.Contains(err.Error(), "finish then, or pass --now to refuse the tokens not renewed yet") {
 		t.Fatalf("err = %v, want a refusal within the hour naming --now", err)
 	}
 	l.switchedAgo(61 * time.Minute)
@@ -208,7 +222,7 @@ func TestRotateServiceAccountKeyWaitsAnHour(t *testing.T) {
 	s := l.secrets()
 	pubs, _ := s.Kubernetes.ServiceAccountPublicKeys()
 	for _, name := range []string{"cp1", "cp2"} {
-		if got, _ := l.nodes[name].share.ServiceAccountPublicKeys(); !slices.Equal(got, pubs) || len(got) != 1 {
+		if got, _ := l.Nodes[name].Share.ServiceAccountPublicKeys(); !slices.Equal(got, pubs) || len(got) != 1 {
 			t.Errorf("%s accepts %d service-account keys after the finish", name, len(got))
 		}
 	}
@@ -222,7 +236,7 @@ func TestRotateNamesAnUnreachableControlPlane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.addrs["cp2"] = ln.Addr().String()
+	l.Addrs["cp2"] = ln.Addr().String()
 	ln.Close()
 	began := time.Now()
 	err = l.rotate("encryption-key", "--timeout", "30s")
@@ -238,9 +252,9 @@ func TestRotateNamesAnUnreachableControlPlane(t *testing.T) {
 // outlasts --timeout says to resume with a larger one, and that resuming repeats it safely.
 func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	l := newRotationLab(t)
-	l.mu.Lock()
-	l.slowRewrite = true
-	l.mu.Unlock()
+	l.Mu.Lock()
+	l.SlowRewrite = true
+	l.Mu.Unlock()
 	err := l.rotate("encryption-key", "--timeout", "1s")
 	for _, want := range []string{"longer than --timeout 1s", "--resume --timeout 2s", "repeats the rewrite safely"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -250,14 +264,25 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	if l.phase() != string(clustersecrets.PhaseRefresh) {
 		t.Fatalf("the secrets file records %q, want the refresh phase not applied", l.phase())
 	}
-	l.mu.Lock()
-	l.slowRewrite = false
-	l.mu.Unlock()
+	l.Mu.Lock()
+	l.SlowRewrite = false
+	l.Mu.Unlock()
 	if err := l.rotate("encryption-key", "--resume", "--timeout", "2s"); err != nil {
 		t.Fatal(err)
 	}
 	if l.phase() != "refresh applied" {
 		t.Errorf("the secrets file records %q after the resumed rewrite", l.phase())
+	}
+	// The finish rewrites what it finds under the old key, and a rewrite that outlasts --timeout
+	// there is repeated with --finish.
+	l.Mu.Lock()
+	l.Encrypted[clustersecrets.DefaultEncryptionKeyName], l.SlowRewrite = 1, true
+	l.Mu.Unlock()
+	err = l.rotate("encryption-key", "--finish", "--timeout", "1s")
+	for _, want := range []string{"longer than --timeout 1s", "--finish --timeout 2s", "--finish repeats the rewrite safely"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the finish: err = %v, want it to say %q", err, want)
+		}
 	}
 }
 
@@ -289,22 +314,23 @@ func TestRotateFinishSaysWhatToReissue(t *testing.T) {
 }
 
 // TestRotateStepMovesPastADownControlPlane checks that a rotation step a control plane runs is
-// asked of the next control plane when the first one is down.
+// asked of the next control plane when the first one cannot run it.
 func TestRotateStepMovesPastADownControlPlane(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("encryption-key"); err != nil {
+	if err := l.rotate("service-account-key"); err != nil {
 		t.Fatal(err)
 	}
-	l.takeEvents()
-	l.nodes["cp1"].down = true
-	// The finish counts the objects under the old key through a control plane, then delivers
-	// the finish to every node, which cp1 fails.
-	err := l.rotate("encryption-key", "--finish", "--timeout", "100ms")
-	if err == nil || !strings.Contains(err.Error(), "the finish phase") {
-		t.Fatalf("err = %v, want the finish phase stopped by cp1", err)
+	l.TakeEvents()
+	// cp1 answers but refuses its rotation steps, as when its API server does not answer; the
+	// pause after the refresh lists the Secrets of tokens of the old key through a control plane.
+	l.Mu.Lock()
+	l.StepErr = map[string]error{"cp1": connect.NewError(connect.CodeUnavailable, "the API server does not answer")}
+	l.Mu.Unlock()
+	if err := l.rotate("service-account-key", "--resume"); err != nil {
+		t.Fatal(err)
 	}
-	if events := l.takeEvents(); !slices.Contains(events, "cp2 COUNT_ENCRYPTED") {
-		t.Errorf("events = %v, want cp2 to count the encrypted objects", events)
+	if events := l.TakeEvents(); !slices.Contains(events, "cp2 LIST_TOKEN_SECRETS") {
+		t.Errorf("events = %v, want cp2 to list the Secrets of tokens", events)
 	}
 }
 
@@ -341,7 +367,7 @@ func TestRotateFinishPrunesRevoked(t *testing.T) {
 	} {
 		t.Run(string(kind), func(t *testing.T) {
 			l := newRotationLab(t)
-			l.pruned = []string{"w-old", "w-older"}
+			l.Pruned = []string{"w-old", "w-older"}
 			for _, args := range [][]string{{string(kind)}, {string(kind), "--resume"}} {
 				if l.secrets().Rotation == nil && len(args) > 1 {
 					break
@@ -355,7 +381,7 @@ func TestRotateFinishPrunesRevoked(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			events := l.takeEvents()
+			events := l.TakeEvents()
 			if got := slices.Contains(events, "cp1 prune revoked"); got != prunes {
 				t.Fatalf("events %v: pruned %v, want %v", events, got, prunes)
 			}
@@ -381,7 +407,7 @@ func TestRotateFinishSurvivesAFailedPrune(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	l.pruneErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
+	l.PruneErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
 	if err := l.rotate("os-ca", "--finish"); err != nil {
 		t.Fatalf("finish with the prune failing: %v", err)
 	}
@@ -402,13 +428,13 @@ var refreshedAt = revokedAt.Add(time.Hour)
 // ones, so the finish prunes after them; a node in no inventory is left alone.
 func TestRotateIgnoreRevokedRefreshes(t *testing.T) {
 	l := newRotationLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}, {Name: "gone", RevokedAt: timestamppb.New(revokedAt)}}
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}, {Name: "gone", RevokedAt: timestamppb.New(revokedAt)}}
 	for _, args := range [][]string{{"os-ca"}, {"os-ca", "--resume"}, {"os-ca", "--finish"}} {
-		l.takeEvents()
+		l.TakeEvents()
 		if err := l.rotate(append(args, "--ignore-revoked")...); err != nil {
 			t.Fatal(err)
 		}
-		events := l.takeEvents()
+		events := l.TakeEvents()
 		refreshes := slices.DeleteFunc(slices.Clone(events), func(e string) bool { return !strings.Contains(e, " refresh ") })
 		if len(refreshes) == 0 || slices.ContainsFunc(refreshes, func(e string) bool { return e != "cp1 refresh w1" }) {
 			t.Errorf("%v: events %v, want cp1 to refresh w1 alone", args, events)
@@ -427,6 +453,56 @@ func TestRotateIgnoreRevokedRefreshes(t *testing.T) {
 	if i, j := strings.LastIndex(out, "refreshed the revocation"), strings.Index(out, "dropped no node"); j < i {
 		t.Errorf("the finish pruned before the refresh:\n%s", out)
 	}
+	l.Mu.Lock()
+	defer l.Mu.Unlock()
+	if i := slices.IndexFunc(l.Revoked, func(r *kubernetesv1.RevokedNode) bool { return r.Name == "w1" }); i < 0 || !l.Revoked[i].RevokedAt.AsTime().Equal(refreshedAt) {
+		t.Errorf("the control planes list %v, want w1 revoked at the refresh, %v", l.Revoked, refreshedAt)
+	}
+}
+
+// TestRotateIgnoreRevokedRefreshesAfterALateDelivery checks that a phase applied that hands a
+// revoked node something again, as one that lost what it got, refreshes its revocation before the
+// rotation moves on.
+func TestRotateIgnoreRevokedRefreshesAfterALateDelivery(t *testing.T) {
+	l := newRotationLab(t)
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	if err := l.rotate("os-ca", "--ignore-revoked"); err != nil {
+		t.Fatal(err)
+	}
+	// w1 trusts the old OS CA alone again, so the accept phase, applied, delivers it both.
+	w1 := l.Nodes["w1"]
+	w1.Mu.Lock()
+	err := w1.Cert.ReplaceTrust(l.secrets().OSCA.Certificate)
+	w1.Mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.TakeEvents()
+	l.ta.stdout.Reset()
+	if err := l.rotate("os-ca", "--resume", "--ignore-revoked"); err != nil {
+		t.Fatal(err)
+	}
+	events := l.TakeEvents()
+	if i, j := slices.Index(events, "w1 trust"), slices.Index(events, "cp1 refresh w1"); i < 0 || j < i {
+		t.Errorf("events %v, want w1's trust, then its refresh", events)
+	}
+	out := l.ta.stdout.String()
+	if i, j := strings.Index(out, "refreshed the revocation of w1"), strings.Index(out, "os-ca: the switch phase"); i < 0 || j < i {
+		t.Errorf("the refresh after the late delivery does not precede the switch:\n%s", out)
+	}
+}
+
+// with adds revocations to those pending, each node once per layer, Listed when either lists it.
+func TestRefreshesWith(t *testing.T) {
+	rs := refreshes{"kubernetes": {{Node: "w1"}, {Node: "w2", Listed: true}}}
+	got := rs.with(refreshes{"kubernetes": {{Node: "w1", Listed: true}, {Node: "w3"}}, "other": {{Node: "w1"}}})
+	want := refreshes{"kubernetes": {{Node: "w1", Listed: true}, {Node: "w2", Listed: true}, {Node: "w3"}}, "other": {{Node: "w1"}}}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("with = %v, want %v", got, want)
+	}
+	if rs["kubernetes"][0].Listed {
+		t.Error("with changed the revocations it adds to")
+	}
 }
 
 // TestRotateIgnoreRevokedFailedRefresh checks that a phase whose refresh failed is applied and the
@@ -434,8 +510,8 @@ func TestRotateIgnoreRevokedRefreshes(t *testing.T) {
 // nothing.
 func TestRotateIgnoreRevokedFailedRefresh(t *testing.T) {
 	l := newRotationLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
-	l.refreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.RefreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
 	err := l.rotate("os-ca", "--ignore-revoked")
 	if err == nil || !strings.Contains(err.Error(), "the revocation of w1, which was handed certificates while revoked, was not refreshed") ||
 		!strings.Contains(err.Error(), "the API server does not answer") || !strings.Contains(err.Error(), "chalkctl node revoke w1 --refresh") {
@@ -452,7 +528,7 @@ func TestRotateIgnoreRevokedFailedRefresh(t *testing.T) {
 	if l.secrets().Rotation != nil {
 		t.Error("the secrets file still records the rotation")
 	}
-	if events := l.takeEvents(); slices.Contains(events, "cp1 prune revoked") {
+	if events := l.TakeEvents(); slices.Contains(events, "cp1 prune revoked") {
 		t.Errorf("events %v: the finish pruned", events)
 	}
 	if got := l.ta.stderr.String(); !strings.Contains(got, "the revoked nodes were not pruned: their revocations were not refreshed") {
@@ -465,8 +541,8 @@ func TestRotateIgnoreRevokedFailedRefresh(t *testing.T) {
 // nothing while it fails; once node prune-revoked refreshes it, the record is gone and it prunes.
 func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	l := newRotationLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
-	l.refreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.RefreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
 	err := l.rotate("os-ca", "--ignore-revoked")
 	if err == nil || !strings.Contains(err.Error(), "the secrets file records the revocations not refreshed") {
 		t.Errorf("err = %v, want the record named", err)
@@ -476,11 +552,11 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 		t.Fatalf("the secrets file records %v, want %v", got, want)
 	}
 	for _, args := range [][]string{{"os-ca", "--resume"}, {"os-ca", "--finish"}} {
-		l.takeEvents()
+		l.TakeEvents()
 		if err := l.rotate(args...); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
-		if events := l.takeEvents(); len(events) == 0 || events[0] != "cp1 refresh w1" {
+		if events := l.TakeEvents(); len(events) == 0 || events[0] != "cp1 refresh w1" {
 			t.Errorf("%v: events %v, want the refresh retried first", args, events)
 		} else if slices.Contains(events, "cp1 prune revoked") || slices.Contains(events, "cp2 prune revoked") {
 			t.Errorf("%v: events %v: the finish pruned", args, events)
@@ -489,7 +565,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if l.secrets().Rotation != nil {
 		t.Error("the secrets file still records the rotation")
 	}
-	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes layer was not asked to prune its revoked nodes: the secrets file records the revocations of w1 as not refreshed") {
+	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes layer was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
 		t.Errorf("stderr = %q, want the prune skipped for the record", got)
 	}
 	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
@@ -500,12 +576,12 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the API server does not answer") || !strings.Contains(err.Error(), "node prune-revoked prunes once") {
 		t.Errorf("node prune-revoked with the refresh failing: %v", err)
 	}
-	l.refreshErr = nil
-	l.takeEvents()
+	l.RefreshErr = nil
+	l.TakeEvents()
 	if err := l.run("node", "prune-revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if events := l.takeEvents(); !slices.Equal(events, []string{"cp1 refresh w1", "cp1 prune revoked"}) {
+	if events := l.TakeEvents(); !slices.Equal(events, []string{"cp1 refresh w1", "cp1 prune revoked"}) {
 		t.Errorf("events %v, want the refresh, then the prune", events)
 	}
 	if got := l.secrets().Unrefreshed; got != nil {
@@ -513,23 +589,58 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	}
 }
 
+// TestRotateIgnoreRevokedRecordsAnInterruptedPhase checks that a run ended while a phase waits
+// for a node, as on Ctrl-C, still refreshes the revocations of the revoked nodes the phase handed
+// something, and that the secrets file records them as not refreshed when that refresh fails too.
+func TestRotateIgnoreRevokedRecordsAnInterruptedPhase(t *testing.T) {
+	l := newRotationLab(t)
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var shared atomic.Bool
+	l.OnShare = func(node string) {
+		if node == "cp2" {
+			l.HoldFor("stale", "cp2", 1<<30)
+			shared.Store(true)
+		}
+	}
+	// The first look at cp2 after its share ends the run while the phase waits for it.
+	failing := l.Failing
+	l.Failing = func(node string) bool {
+		if node == "cp2" && shared.Load() {
+			cancel()
+		}
+		return failing(node)
+	}
+	if err := l.rotateWith(ctx, "encryption-key", "--ignore-revoked"); err == nil {
+		t.Fatal("the interrupted run did not fail")
+	}
+	if l.phase() != string(clustersecrets.PhaseAccept) {
+		t.Fatalf("the secrets file records %q, want the accept phase not applied", l.phase())
+	}
+	want := []clustersecrets.Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true}}
+	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
+		t.Errorf("the secrets file records %v, want %v", got, want)
+	}
+}
+
 // TestRotateIgnoreRevokedRevokesAgain checks that a node listed as revoked before a phase, and
 // dropped from the list while the phase ran, is revoked again after it rather than skipped.
 func TestRotateIgnoreRevokedRevokesAgain(t *testing.T) {
 	l := newRotationLab(t)
-	l.revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
 	var once sync.Once
-	l.onShare = func(node string) {
+	l.OnShare = func(node string) {
 		once.Do(func() {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			l.revoked = nil
+			l.Mu.Lock()
+			defer l.Mu.Unlock()
+			l.Revoked = nil
 		})
 	}
 	if err := l.rotate("kubernetes-ca", "--ignore-revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if events := l.takeEvents(); !slices.Contains(events, "cp1 revoke w1") {
+	if events := l.TakeEvents(); !slices.Contains(events, "cp1 revoke w1") {
 		t.Errorf("events %v, want w1 revoked again", events)
 	}
 	if out := l.ta.stdout.String(); !strings.Contains(out, "revoked node w1 again (since 2026-10-23T13:00:00Z): it was handed certificates while revoked, then dropped from the revoked nodes, pruned or unrevoked; if it was unrevoked deliberately, run chalkctl node unrevoke w1 with the secrets file") {
@@ -540,7 +651,7 @@ func TestRotateIgnoreRevokedRevokesAgain(t *testing.T) {
 // run runs chalkctl with the lab's cluster, reaching each node where it serves.
 func (l *rotationLab) run(args ...string) error {
 	args = append(slices.Clone(args), "--inventory", l.ta.inventory)
-	for name, addr := range l.addrs {
+	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
 	return l.ta.run(context.Background(), args)
@@ -552,20 +663,20 @@ func (l *rotationLab) run(args ...string) error {
 func TestRotateSkipsARecordedNode(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true}})
-	l.refreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
-	l.takeEvents()
+	l.RefreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
+	l.TakeEvents()
 	if err := l.rotate("os-ca"); err != nil {
 		t.Fatal(err)
 	}
-	if out := l.ta.stdout.String(); strings.Count(out, "skipping w1: the secrets file records its revocation as not refreshed\n") != 1 {
+	if out := l.ta.stdout.String(); strings.Count(out, "skipping w1: the secrets record its revocation as not refreshed\n") != 1 {
 		t.Errorf("stdout does not skip w1 once:\n%s", out)
 	}
-	for _, e := range l.takeEvents() {
+	for _, e := range l.TakeEvents() {
 		if strings.HasPrefix(e, "w1 ") {
 			t.Errorf("the rotation asked w1: %s", e)
 		}
 	}
-	if fps, _ := pki.Fingerprints(l.nodes["w1"].cert.OSCA()); len(fps) != 1 {
+	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 1 {
 		t.Errorf("w1 trusts %d OS CAs, want the old one alone", len(fps))
 	}
 }

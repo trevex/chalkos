@@ -1,4 +1,4 @@
-package layer
+package rotation
 
 import (
 	"fmt"
@@ -16,10 +16,10 @@ func Trusts(st *nodev1.StatusResponse, name string, want []string, issuing strin
 			continue
 		}
 		if !sameFingerprints(t.Fingerprints, want) {
-			return fmt.Errorf("trusts %d %s values, not the %d of the secrets file", len(t.Fingerprints), name, len(want))
+			return fmt.Errorf("trusts %d %s values, not the %d of the secrets", len(t.Fingerprints), name, len(want))
 		}
 		if issuing != "" && t.Issuing != issuing {
-			return fmt.Errorf("issues with another %s than the secrets file's", name)
+			return fmt.Errorf("issues with another %s than the secrets do", name)
 		}
 		return nil
 	}

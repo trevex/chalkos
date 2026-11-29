@@ -19,7 +19,9 @@ Use a dedicated cluster secrets file. It records the phase reached and is update
 keeping the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys
 and support in-place updates only. For native JSON and age bundles, --out can name a new file
 and --recipient can change the age recipients. One chalkctl command at a time changes the
-secrets file, holding &lt;file>.lock.
+secrets file, holding &lt;file>.lock. With --secrets - and --out, rotate reads the secrets from
+standard input and locks no file, so it cannot tell when another rotation of the same cluster
+runs: run one at a time.
 
 Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a layer cannot
 say which nodes are revoked, as when no Kubernetes control plane answers, unless none was

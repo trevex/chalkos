@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -14,6 +15,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
 )
 
 // mirrorPod is the mirror pod of a component's static pod on the node, running the image.
@@ -137,5 +139,41 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 	})
 	if pods, _ := controlPlanePods(context.Background(), cs, c, "cp1"); len(pods) != 0 {
 		t.Errorf("a failed list reports %v, want none", pods)
+	}
+}
+
+// The static pods run on the node's files once each one written has a Ready mirror pod on the node
+// that carries the certificates hash of its manifest; one on the files before is named, as is one
+// without a mirror pod, also when another pod carries its labels.
+func TestStaticPodsOnFiles(t *testing.T) {
+	onFiles := func(component, node, hash string, ready bool) *corev1.Pod {
+		p := mirrorPod(component, node, "image", ready)
+		p.Annotations[manifests.CertificatesAnnotation] = hash
+		return p
+	}
+	// notMirror is the pod as a pod the kubelet did not create from a static pod.
+	notMirror := func(p *corev1.Pod) *corev1.Pod {
+		delete(p.Annotations, corev1.MirrorPodAnnotationKey)
+		return p
+	}
+	want := map[string]string{"etcd": "e2", "kube-apiserver": "a2"}
+	for name, tc := range map[string]struct {
+		pods []runtime.Object
+		want string
+	}{
+		"current":          {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp1", "a2", true)}, ""},
+		"the files before": {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp1", "a1", true)}, "kube-apiserver runs on files the node replaced"},
+		"not Ready":        {[]runtime.Object{onFiles("etcd", "cp1", "e2", false), onFiles("kube-apiserver", "cp1", "a2", true)}, "etcd is not Ready"},
+		"another node's":   {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp2", "a2", true)}, "kube-apiserver has no mirror pod yet"},
+		"no mirror pod":    {nil, "etcd has no mirror pod yet"},
+		"not a mirror pod": {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), notMirror(onFiles("kube-apiserver", "cp1", "a2", true))},
+			"kube-apiserver has no mirror pod yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := staticPodsOnFiles(context.Background(), fake.NewClientset(tc.pods...), "cp1", want)
+			if got := fmt.Sprint(err); tc.want == "" && err != nil || tc.want != "" && got != tc.want {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

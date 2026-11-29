@@ -59,8 +59,8 @@ modules, which enables the layer's modules in `modules/node` and writes the laye
 | Program | The layer's plugin | Listed in |
 | --- | --- | --- |
 | chalkd | `pkg/chalkd/layers/<layer>`: the layer's API, loops, hooks, commands and actions | `cmd/chalkd/plugins.go` |
-| chalkctl | `pkg/chalkctl/layers/<layer>`: commands, status, delivery, upgrade and rotation hooks | `pkg/chalkctl/layers.go` |
-| SDK | `pkg/sdk/layers/<layer>`: the facts of its images, its linked validators, the documents a node gets and the payloads it issues | embedded by the chalkctl plugin; clients pass it to `pkg/sdk` |
+| chalkctl | `pkg/chalkctl/layers/<layer>`: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `pkg/chalkctl/layers.go` |
+| SDK | `pkg/sdk/layers/<layer>`: the facts of its images, its linked validators, the documents a node gets, the payloads it issues, its rotations, the nodes it lists as revoked and the expiry of its CAs | embedded by the chalkctl plugin; clients pass it to `pkg/sdk` |
 | Console | `pkg/console/layers/<layer>`: the layer's tab | `cmd/chalkos-console/layers.go` |
 | Status view | `pkg/statusview/layers/<layer>`: the layer's section of a node's status | used by the chalkctl plugin and the console tab |
 

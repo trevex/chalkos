@@ -74,6 +74,13 @@ func NewCA(commonName string, now time.Time) (CertKey, error) {
 	return newRootCA(commonName, 0, now)
 }
 
+// CAWarning is how long before they expire CAs are reported: a year.
+const CAWarning = 365 * 24 * time.Hour
+
+// NodeCAWarning is how long before it expires the node CA is reported: 18 months, as node
+// certificates never outlive it and it needs replacing well before.
+const NodeCAWarning = 548 * 24 * time.Hour
+
 // NewOSCA creates the OS CA: a self-signed ECDSA P-256 CA valid for ten years, which issues
 // client certificates and the node CA.
 func NewOSCA(now time.Time) (CertKey, error) {

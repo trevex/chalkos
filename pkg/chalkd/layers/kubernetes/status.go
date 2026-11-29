@@ -167,8 +167,11 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 const controlPlaneCurrent = "current"
 
 // checkControlPlane checks that the API server and etcd present the certificates in the control
-// plane's files and that the API server answers ready. Once the files are replaced, the kubelet
-// starts the static pods again; until then they run on the certificates before.
+// plane's files, that the API server answers ready, that the static pods written are rendered
+// from those files, and that each one's mirror pod carries the hash of the files in PKI the pod
+// mounts now and is Ready. Once the files are replaced, the kubelet starts the static pods again;
+// until then they run on the files before, as an API server on its encryption config before,
+// which serves the same certificates.
 func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -187,7 +190,24 @@ func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.
 	if !k.hooks.APIServerReady(ctx, c, share) {
 		return errors.New("the API server is not ready")
 	}
-	return nil
+	if stale, err := k.state.StaticPodsStale(); err != nil {
+		return err
+	} else if stale {
+		return errors.New("its static pods are not rendered from its files yet")
+	}
+	want, err := k.state.StaticPodCertificates()
+	if err != nil {
+		return err
+	}
+	n, err := k8s.ReadNode(k.state.NodeFile)
+	if err != nil {
+		return err
+	}
+	cs, err := k.hooks.APIClient(c, share)
+	if err != nil {
+		return fmt.Errorf("its static pods are unknown: %w", err)
+	}
+	return staticPodsOnFiles(ctx, cs, n.Name, want)
 }
 
 // servesFile checks that the TLS server at addr presents the certificate the file holds. The

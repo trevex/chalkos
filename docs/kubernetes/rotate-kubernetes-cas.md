@@ -202,9 +202,14 @@ etcd holds every encrypted object under the new key; remove the old key with cha
 `chalkctl rotate encryption-key --finish --secrets=secrets.age`.
 
 On a large cluster the rewrite can take longer than `--timeout`, 10 minutes by default. The error
-then names a command with a longer timeout. `--resume` repeats the rewrite without harm: it writes
-back unchanged the objects it rewrote already. `--finish` is refused while etcd holds objects under
-the old key, because removing the key would lose them.
+then names a command with a longer timeout: `--resume` at the refresh, `--finish` at the finish.
+Either repeats the rewrite without harm: it writes back unchanged the objects it rewrote already.
+
+`--finish` first checks that every control plane's static pods run on the files that encrypt with
+the new key, as the switch did, so no API server writes with the old key any more. It then counts
+the objects etcd holds under the old key. If it finds any, such as objects a control plane wrote
+before it ran on its new files, it rewrites them again. It refuses only when objects stay under the
+old key after that rewrite, because removing the key would lose them.
 
 ## Revoke Kubernetes access
 
@@ -264,9 +269,16 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   that is done.
 - `tokens signed with the old service-account key are renewed until <time>, ...`: the finish of the
   service-account key came too early. Wait until the time it names.
-- `etcd holds <n> objects encrypted with the old key <key>, which removing it would lose; rewrite
-  them with chalkctl rotate encryption-key --resume`: the refresh did not rewrite every object.
-  Run the command it names.
+- `<node> does not confirm that it uses the new <key>: ...; the old one is removed only once every
+  control plane does, ...`: the finish of the service-account key or the encryption key checks
+  first that each control plane's static pods run on the files that use the new key. The refresh brings
+  a control plane first passed after the switch up to that, one at a time.
+  Check with `chalkctl status` why the node named does not, fix it, then run the command the error
+  names.
+- `etcd still holds <n> objects encrypted with the old key <key> after a rewrite, which removing it
+  would lose; once that is fixed, finish with chalkctl rotate encryption-key --finish`: the finish
+  rewrote the objects under the old key, and some are still there. Check with `chalkctl status`
+  that etcd and every control plane are healthy, then run the command it names.
 - A workload that talks to the API server fails with `certificate signed by unknown authority` after
   the switch: it was not restarted at the first pause, so it trusts the old CA alone. Restart it.
 

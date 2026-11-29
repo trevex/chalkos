@@ -1,0 +1,261 @@
+// Package rotationtest serves fake chalkd nodes that answer a rotation as chalkd does: they trust
+// and serve what they are delivered and report it in their status. A Spec's Layer, when it has
+// one, adds another layer's own API and its own part of the status, as
+// pkg/sdk/layers/kubernetes/kuberotationtest's Node does for a node of the Kubernetes layer.
+// rotationtest names no layer; it serves the tests of the rotation driver and of chalkctl rotate.
+package rotationtest
+
+import (
+	"context"
+	"crypto/x509"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/types/known/anypb"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+)
+
+// Spec is a node of a Cluster: its name, and optionally the Layer another package built for it,
+// such as kuberotationtest's Node for a node of the Kubernetes layer. nil is a node without one.
+type Spec struct {
+	Name  string
+	Layer Layer
+}
+
+// Cluster is fake nodes that trust and serve what a rotation delivers them and report it in
+// their status. Its fields steer what the nodes answer; a test that changes one while a rotation
+// runs holds Mu.
+type Cluster struct {
+	T     *testing.T
+	Nodes map[string]*Node
+	// Addrs are the nodes' addresses, host:port.
+	Addrs map[string]string
+
+	Mu sync.Mutex
+	// Failing, when set, makes a node refuse every call as unavailable while it returns true.
+	Failing func(node string) bool
+
+	events []string
+	hold   struct {
+		what, node string
+		polls      int
+	}
+}
+
+// Record appends event to the events TakeEvents returns.
+func (c *Cluster) Record(event string) {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	c.events = append(c.events, event)
+}
+
+// HoldFor makes the nodes report what for the next polls, as Held reports it.
+func (c *Cluster) HoldFor(what, node string, polls int) {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	c.hold.what, c.hold.node, c.hold.polls = what, node, polls
+}
+
+// Held reports whether the node is to report what now, counting the poll; the last one records
+// that the hold cleared. A Layer calls it for its own holds, such as kuberotationtest's for a
+// stale control plane, a learner or an unhealthy etcd member.
+func (c *Cluster) Held(what, node string) bool {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	h := &c.hold
+	if h.what != what || h.polls == 0 || node != "" && h.node != node {
+		return false
+	}
+	if h.polls--; h.polls == 0 {
+		c.events = append(c.events, what+" cleared")
+	}
+	return true
+}
+
+// TakeEvents returns the events recorded since the last TakeEvents.
+func (c *Cluster) TakeEvents() []string {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	events := c.events
+	c.events = nil
+	return events
+}
+
+// Layer is another layer's fake for a Node, such as kuberotationtest's Node for the Kubernetes
+// layer, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its compiled
+// layers.
+type Layer interface {
+	// LayerName is added to Info's layers.
+	LayerName() string
+	// Register registers the layer's own API beside the node API, as a chalkd layer does.
+	Register(server *connect.Server)
+	// ApplyLayer applies the node's layer payload (ApplyConfigRequest.Layers[0]).
+	ApplyLayer(payload *anypb.Any) error
+	// AddStatus adds the layer's own trust and certificates to a node's status.
+	AddStatus(st *nodev1.StatusResponse)
+}
+
+// Node is a fake chalkd node. Down makes it refuse every call as unavailable.
+type Node struct {
+	nodev1connect.UnimplementedNodeServiceHandler
+	c    *Cluster
+	Name string
+	Cert *chalkd.NodeCertificate
+
+	Mu   sync.Mutex
+	Down bool
+
+	// Layer is another layer's fake for this node, nil without one.
+	Layer Layer
+}
+
+// Refuse reports the error of a call the node refuses as unavailable: while Down, or while the
+// Cluster's Failing says so. A Layer calls it before answering a call of its own.
+func (n *Node) Refuse() error {
+	n.Mu.Lock()
+	down := n.Down
+	n.Mu.Unlock()
+	if down || (n.c.Failing != nil && n.c.Failing(n.Name)) {
+		return connect.NewError(connect.CodeUnavailable, "the node is down")
+	}
+	return nil
+}
+
+// Info names the node, for sdk.DialInstalled, and the node's Layer, if it has one.
+func (n *Node) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	resp := &nodev1.InfoResponse{Mode: nodev1.Mode_MODE_NORMAL, NodeName: n.Name}
+	if n.Layer != nil {
+		resp.Layers = []string{n.Layer.LayerName()}
+	}
+	return resp, nil
+}
+
+func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	switch {
+	case len(req.Trust) > 0:
+		n.c.Record(n.Name + " trust")
+		n.Mu.Lock()
+		err := n.Cert.ReplaceTrust(string(req.Trust))
+		n.Mu.Unlock()
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	case len(req.NodeCertificate) > 0:
+		n.c.Record(n.Name + " node certificate")
+		n.Mu.Lock()
+		err := n.Cert.Replace(string(req.NodeCertificate), string(req.NodeKey), time.Now())
+		n.Mu.Unlock()
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	case len(req.Layers) > 0:
+		if n.Layer != nil {
+			if err := n.Layer.ApplyLayer(req.Layers[0]); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+			}
+		}
+	}
+	return &nodev1.ApplyConfigResponse{}, nil
+}
+
+func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	n.Mu.Lock()
+	osCAs, _ := pki.Fingerprints(n.Cert.OSCA())
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}}}
+	chain := n.Cert.Current().TLS.Certificate
+	nodeCA, _ := x509.ParseCertificate(chain[1])
+	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
+	n.Mu.Unlock()
+	if n.Layer != nil {
+		n.Layer.AddStatus(st)
+	}
+	return st, nil
+}
+
+// ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.
+func (n *Node) ServesNodeCA(nodeCA string) bool {
+	return pki.Fingerprint(n.Cert.Current().TLS.Certificate[1]) == nodeCA
+}
+
+// Fingerprint is the SHA-256 fingerprint of the PEM certificate.
+func Fingerprint(t *testing.T, certificate string) string {
+	t.Helper()
+	cert, err := pki.ParseCertificate([]byte(certificate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pki.Fingerprint(cert.Raw)
+}
+
+// New serves the nodes with certificates of the secrets' node CA, trusting their OS CA, and
+// registers each one's Layer, when its Spec gives it one.
+func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
+	t.Helper()
+	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
+	for _, spec := range nodes {
+		n := &Node{c: c, Name: spec.Name, Layer: spec.Layer}
+		dir := filepath.Join(t.TempDir(), "chalkd")
+		cert, err := pki.IssueNode(s.NodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
+		writeFile(t, filepath.Join(dir, chalkd.CAFile), s.OSCA.Certificate)
+		if n.Cert, err = chalkd.LoadNodeCertificate(dir); err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		server := connect.NewServer()
+		nodev1connect.RegisterNodeServiceHandler(server, n)
+		if n.Layer != nil {
+			n.Layer.Register(server)
+		}
+		connecthttp.Mount(mux, server)
+		c.Addrs[spec.Name] = sdktest.ServeTLS(t, mux, chalkd.TLSConfig(n.Cert.GetCertificate, n.Cert.ClientCAs))
+		c.Nodes[spec.Name] = n
+	}
+	return c
+}
+
+// writeFile writes content to the file at path, creating its directory.
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RotationNodes are the nodes of names as a rotation's caller passes them, in the order given,
+// at their addresses and without documents.
+func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
+	nodes := make([]rotation.Node, len(names))
+	for i, name := range names {
+		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name]}
+	}
+	return nodes
+}

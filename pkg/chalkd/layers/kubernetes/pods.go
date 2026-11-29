@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
@@ -78,6 +79,40 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 		list = append(list, cp)
 	}
 	return list, summary
+}
+
+// staticPodsOnFiles checks that the mirror pod of each static pod written on the node carries the
+// hash its manifest names of the files in PKI the pod mounts, want by component, and is Ready: the
+// kubelet replaced the pod once those files changed, and the new one runs on them. The kubelet restarts a pod on a
+// new encryption config or trust bundle too, which leaves the certificates it serves as they are.
+func staticPodsOnFiles(ctx context.Context, cs kubernetes.Interface, node string, want map[string]string) error {
+	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
+		LabelSelector: manifests.Selector(""),
+		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
+		// The watch cache lags etcd at most by an older state of the pods, which waits longer.
+		ResourceVersion: "0",
+	})
+	if err != nil {
+		return fmt.Errorf("its static pods are unknown: %w", err)
+	}
+	byComponent := map[string]*corev1.Pod{}
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if _, mirror := p.Annotations[corev1.MirrorPodAnnotationKey]; mirror && p.Spec.NodeName == node {
+			byComponent[p.Labels[manifests.LabelComponent]] = p
+		}
+	}
+	for _, component := range slices.Sorted(maps.Keys(want)) {
+		switch p := byComponent[component]; {
+		case p == nil:
+			return fmt.Errorf("%s has no mirror pod yet", component)
+		case p.Annotations[manifests.CertificatesAnnotation] != want[component]:
+			return fmt.Errorf("%s runs on files the node replaced", component)
+		case !podReady(p):
+			return fmt.Errorf("%s is not Ready", component)
+		}
+	}
+	return nil
 }
 
 // podReady reports whether the pod's Ready condition is True.

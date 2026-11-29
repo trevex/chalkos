@@ -20,10 +20,6 @@ import (
 
 var _ layer.Certificates = (*Plugin)(nil)
 
-// nodeCAWarning is how long before it expires the node CA is reported: 18 months, as node
-// certificates never outlive it and it needs replacing well before.
-const nodeCAWarning = 548 * 24 * time.Hour
-
 // Certificates are the Kubernetes side's certificates and trust: the CAs of its share, the
 // control plane's and the kubelet's certificates, and the CAs and keys its components run with.
 func (p *Plugin) Certificates(_ context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
@@ -139,11 +135,11 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 		warning time.Duration
 		hint    string
 	}{
-		{client.NameNodeCA, share.NodeCA, nodeCAWarning, "; run chalkctl rotate node-ca"},
-		{kpki.NameKubernetesCA, &share.CA, layer.CAWarning, ""},
-		{kpki.NameFrontProxyCA, share.FrontProxyCA, layer.CAWarning, ""},
-		{kpki.NameEtcdCA, share.EtcdCA, layer.CAWarning, ""},
-		{kpki.NameKubeletServingCA, share.KubeletServingCA, layer.CAWarning, ""},
+		{client.NameNodeCA, share.NodeCA, pki.NodeCAWarning, "; run chalkctl rotate node-ca"},
+		{kpki.NameKubernetesCA, &share.CA, pki.CAWarning, ""},
+		{kpki.NameFrontProxyCA, share.FrontProxyCA, pki.CAWarning, ""},
+		{kpki.NameEtcdCA, share.EtcdCA, pki.CAWarning, ""},
+		{kpki.NameKubeletServingCA, share.KubeletServingCA, pki.CAWarning, ""},
 	}
 	for _, ca := range cas {
 		if ca.ca == nil {

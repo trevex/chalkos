@@ -14,6 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
+	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -150,7 +151,7 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	if got, err := kpki.ParseShare(onNode); err != nil || got.NodeCA == nil || *got.NodeCA != rotated.NodeCA {
 		t.Errorf("the node's share does not hold the new node CA: %v", err)
 	}
-	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != fingerprint(t, rotated.NodeCA.Certificate) {
+	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, rotated.NodeCA.Certificate) {
 		t.Error("n1 does not serve a certificate of the new node CA")
 	}
 	for _, want := range []string{"n1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA"} {

@@ -1,6 +1,8 @@
 // Package kubernetes is the Kubernetes layer's part in the SDK: the facts its images carry, the
 // Addon documents it leaves to the control planes, the share it issues a node, the calls to a
-// node's Kubernetes layer, such as its bootstrap and its etcd membership, and admin kubeconfigs.
+// node's Kubernetes layer, such as its bootstrap and its etcd membership, admin kubeconfigs, and
+// the rotations of the Kubernetes CAs, the service-account key and the encryption key, and the
+// revoked nodes they leave out.
 package kubernetes
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // Layer is the Kubernetes layer.
@@ -28,6 +31,10 @@ var (
 	_ sdk.ImageFacts = Layer{}
 	_ sdk.Documents  = Layer{}
 	_ sdk.Payloads   = Layer{}
+	_ sdk.CAs        = Layer{}
+
+	_ rotation.Rotations = Layer{}
+	_ rotation.Revoking  = Layer{}
 )
 
 // Name is the Kubernetes layer's.

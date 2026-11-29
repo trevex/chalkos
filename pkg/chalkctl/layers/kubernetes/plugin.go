@@ -1,7 +1,7 @@
 // Package kubernetes is chalkctl's Kubernetes layer: the bootstrap, kubeconfig, etcd, cluster
 // registry and node revocation commands, and the Kubernetes hooks of status, inventory checks,
-// delivery, upgrade, rollout and rotation. Its Rollout hooks hold the cluster to Kubernetes's
-// version skew policy.
+// delivery, upgrade, rollout and rotation advice, and the SDK layer's rotations. Its Rollout hooks
+// hold the cluster to Kubernetes's version skew policy.
 package kubernetes
 
 import (
@@ -10,26 +10,28 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // Plugin is chalkctl's Kubernetes layer.
 type Plugin struct{ sdkkubernetes.Layer }
 
 var (
-	_ layer.Plugin        = (*Plugin)(nil)
-	_ layer.Commands      = (*Plugin)(nil)
-	_ layer.Status        = (*Plugin)(nil)
-	_ sdk.ImageFacts      = (*Plugin)(nil)
-	_ sdk.Documents       = (*Plugin)(nil)
-	_ sdk.Payloads        = (*Plugin)(nil)
-	_ layer.Delivery      = (*Plugin)(nil)
-	_ layer.Upgrade       = (*Plugin)(nil)
-	_ layer.UpgradeFlags  = (*Plugin)(nil)
-	_ layer.Coordinators  = (*Plugin)(nil)
-	_ layer.Rotation      = (*Plugin)(nil)
-	_ layer.RotationNodes = (*Plugin)(nil)
-	_ layer.Rollout       = (*Plugin)(nil)
-	_ layer.Inventory     = (*Plugin)(nil)
+	_ layer.Plugin          = (*Plugin)(nil)
+	_ layer.Commands        = (*Plugin)(nil)
+	_ layer.Status          = (*Plugin)(nil)
+	_ sdk.ImageFacts        = (*Plugin)(nil)
+	_ sdk.Documents         = (*Plugin)(nil)
+	_ sdk.Payloads          = (*Plugin)(nil)
+	_ layer.Delivery        = (*Plugin)(nil)
+	_ layer.Upgrade         = (*Plugin)(nil)
+	_ layer.UpgradeFlags    = (*Plugin)(nil)
+	_ layer.Coordinators    = (*Plugin)(nil)
+	_ sdkrotation.Rotations = (*Plugin)(nil)
+	_ sdkrotation.Revoking  = (*Plugin)(nil)
+	_ layer.RotationAdvice  = (*Plugin)(nil)
+	_ layer.Rollout         = (*Plugin)(nil)
+	_ layer.Inventory       = (*Plugin)(nil)
 )
 
 // Title is the Kubernetes layer's, which titles its commands in chalkctl's help.

@@ -53,7 +53,7 @@ func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 	}
 	if osCAs, err := pki.ParseBundle(s.osCAs()); err == nil {
 		for _, osCA := range osCAs {
-			problem := layer.CAProblem(osCA, now, layer.CAWarning)
+			problem := layer.CAProblem(osCA, now, pki.CAWarning)
 			if problem != "" {
 				problem = client.NameOSCA + " " + problem
 			}

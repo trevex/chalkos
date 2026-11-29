@@ -159,7 +159,8 @@ explains:
 The finish has guards. A service-account key is removed only an hour after every control plane
 applied the switch, by which time the kubelets have renewed the tokens of running pods. `--now`
 removes it earlier and refuses the tokens not renewed yet. An encryption key is removed only once
-etcd holds no object encrypted with it.
+every control plane runs on the files that encrypt with the new key and etcd then holds no object
+encrypted with the old one.
 
 A kubeconfig holds the CA certificates it verifies the API server with, and a rotation cannot reach
 it. Kubeconfigs from before a `kubernetes-ca` rotation stop verifying the API server at the switch

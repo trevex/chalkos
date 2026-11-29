@@ -15,7 +15,6 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/internal/cli"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/layers"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
@@ -107,7 +106,7 @@ func revokedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
 	}
 	line := fmt.Sprintf("revoked node %s (since %s); %s", name, resp.RevokedAt.AsTime().UTC().Format(time.RFC3339), deleted)
 	if _, warn := kubernetesview.RevokedFill(resp.ListLength, resp.ListCapacity); warn {
-		line += "\n" + fillLine(resp.ListLength, resp.ListCapacity)
+		line += "\n" + sdkkubernetes.FillLine(resp.ListLength, resp.ListCapacity, kubernetesview.MakeRevokedRoom)
 	}
 	return line
 }
@@ -115,27 +114,6 @@ func revokedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
 // refreshedLine says that the node's revocation was refreshed, with its new time.
 func refreshedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
 	return fmt.Sprintf("refreshed the revocation of %s: revoked since %s", name, resp.RevokedAt.AsTime().UTC().Format(time.RFC3339))
-}
-
-// fillLine says how full the revoked nodes' list is, as a share of the room the admission policy
-// leaves it, and past 80% how to make room.
-func fillLine(length, capacity uint32) string {
-	p, warn := kubernetesview.RevokedFill(length, capacity)
-	line := fmt.Sprintf("the revoked nodes fill %d%% of their room", p)
-	if warn {
-		line += "; " + kubernetesview.MakeRevokedRoom
-	}
-	return line
-}
-
-// prunedLines say which nodes a prune dropped from the revoked nodes, and how full their list is
-// after it.
-func prunedLines(resp *kubernetesv1.PruneRevokedResponse) string {
-	dropped := "dropped no node from the revoked nodes"
-	if len(resp.Pruned) > 0 {
-		dropped = fmt.Sprintf("dropped %s from the revoked nodes, which nothing lets back in: %s", strs.Count(len(resp.Pruned), "node"), strings.Join(resp.Pruned, ", "))
-	}
-	return dropped + "\n" + fillLine(resp.ListLength, resp.ListCapacity)
 }
 
 // controlPlanesRead asks the control planes, but the node revoked, whether they read the revoked
@@ -161,13 +139,13 @@ func controlPlanesRead(h layer.Host, ctx context.Context, f viaFlags, name strin
 	if err != nil {
 		return err
 	}
-	return everyControlPlaneReads(ctx, controlPlanes, name, nodeStatusOf(nodes.Call))
+	return everyControlPlaneReads(ctx, controlPlanes, name, sdkkubernetes.StatusVia(nodes.Call))
 }
 
 // everyControlPlaneReads refuses to revoke the node while a control plane does not answer, or a
 // bootstrapped one cannot read the revoked nodes. One that is not bootstrapped, left etcd or lost
 // its etcd data renews no node certificate.
-func everyControlPlaneReads(ctx context.Context, controlPlanes []string, name string, status statusFunc) error {
+func everyControlPlaneReads(ctx context.Context, controlPlanes []string, name string, status sdkkubernetes.StatusFunc) error {
 	var why []string
 	for _, cp := range controlPlanes {
 		k, err := status(ctx, cp)
@@ -329,7 +307,7 @@ func nodePruneRevoked(h layer.Host, ctx context.Context, f viaFlags) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(h.Stdout(), prunedLines(resp))
+	fmt.Fprintln(h.Stdout(), sdkkubernetes.PrunedLines(resp, kubernetesview.MakeRevokedRoom))
 	return nil
 }
 

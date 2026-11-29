@@ -1300,3 +1300,34 @@ func TestCheckPrepared(t *testing.T) {
 		t.Errorf("after the preparation: %v", err)
 	}
 }
+
+// StaticPodCertificates names, by component, the certificates hash of each static pod written,
+// none before any is, and refuses a manifest without a component.
+func TestStaticPodCertificates(t *testing.T) {
+	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
+	if hashes, err := s.StaticPodCertificates(); err != nil || len(hashes) != 0 {
+		t.Fatalf("before the static pods: %v, %v", hashes, err)
+	}
+	if err := s.Prepare(now, picked, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenderStaticPods(); err != nil {
+		t.Fatal(err)
+	}
+	hashes, err := s.StaticPodCertificates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, component := range []string{"etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler"} {
+		if hashes[component] == "" {
+			t.Errorf("%s has no certificates hash: %v", component, hashes)
+		}
+	}
+	if len(hashes) != 4 {
+		t.Errorf("hashes %v, want the four components'", hashes)
+	}
+	write(t, filepath.Join(s.Manifests(), "other.json"), `{"metadata": {"name": "other"}}`)
+	if _, err := s.StaticPodCertificates(); err == nil || !strings.Contains(err.Error(), "other.json names no component") {
+		t.Errorf("a manifest without a component: %v", err)
+	}
+}
