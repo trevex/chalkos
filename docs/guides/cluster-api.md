@@ -12,7 +12,7 @@ infrastructure provider (CAPK), KubeVirt, CDI and the two chalkos providers. The
 image. You build nothing. At the end you reach the workload cluster's API server from the host,
 and you know how to scale, upgrade, remediate, rotate and delete it. The setup is the lab of the
 [chalkos Cluster API providers](https://github.com/trevex/cluster-api-provider-chalkos), written
-out as commands. Plan about an hour; most of it is downloads and the VMs' first boot.
+out as commands. Plan about half an hour; most of it is downloads and the VMs' first boot.
 
 ## How the providers work
 
@@ -79,6 +79,13 @@ its ClusterIP the control-plane endpoint. The providers and the VMs reach that a
 kind cluster; the host does not, so
 [Reach the API server from the host](#reach-the-api-server-from-the-host) adds a NodePort.
 
+Workers renew their node certificates through the endpoint as well: chalkd on a worker connects to
+port 50000 of the endpoint's host, where a control plane's chalkd answers, as
+[Plan a cluster](../kubernetes/plan.md) explains. CAPK's `lab-lb` forwards port 6443 alone, and
+its `controlPlaneServiceTemplate` takes the Service's type, labels and annotations but no ports, so
+[Let the workers renew their certificates](#let-the-workers-renew-their-certificates) adds port
+50000 to the Service itself.
+
 On bare metal, such as with Metal3, no Service stands in front of the control planes. There a
 chalkos VIP would be the endpoint: the Cluster's `controlPlaneEndpoint` names it, and the Cluster
 document lists it in `spec.vip.addresses`. The providers are tested on KubeVirt alone.
@@ -88,7 +95,8 @@ document lists it in `spec.vip.addresses`. The providers are tested on KubeVirt 
 You need:
 
 - an x86-64 Linux host with `/dev/kvm`, about 8 GiB of free memory for the kind cluster and two
-  VMs (3 GiB and 2 GiB), 4 free cores and room on disk for one 20 GiB volume per VM;
+  VMs (3 GiB and 2 GiB), 4 free cores and room on disk for one 20 GiB volume per VM, of which
+  a new VM uses about 1.5 GiB;
 - internet access: CDI, the providers and the nodes pull from `ghcr.io`, `registry.k8s.io` and
   GitHub;
 - Docker, [kind](https://kind.sigs.k8s.io/), kubectl,
@@ -539,12 +547,34 @@ Watch the cluster come up:
 ```sh
 clusterctl describe cluster lab --show-conditions all
 kubectl wait chalkoscontrolplane lab --for condition=Available --timeout 30m
+kubectl wait cluster lab --for condition=Available --timeout 15m
 ```
 
 CDI imports each VM's disk first, and the VMs boot into maintenance mode. The bootstrap provider
 installs the control plane's node, which reboots into the installed image and bootstraps the
 cluster. Then the worker installs and joins. The control-plane provider writes the Secret
-`lab-kubeconfig` once the control plane is initialized.
+`lab-kubeconfig` once the control plane is initialized. The ChalkosControlPlane is available once
+the control plane is, before the worker is ready; the Cluster is available once the worker is
+too. With `/dev/kvm` both take about seven minutes, four of them for the first disk import.
+
+## Let the workers renew their certificates
+
+Add port 50000 to the Service `lab-lb`, so that the workers' chalkd reaches a control plane's
+chalkd at the endpoint. A Service with two ports names each of them:
+
+```sh
+kubectl patch service lab-lb --type json -p '[
+  {"op": "add", "path": "/spec/ports/0/name", "value": "api"},
+  {"op": "add", "path": "/spec/ports/-", "value": {"name": "chalkd", "port": 50000, "targetPort": 50000, "protocol": "TCP"}}
+]'
+```
+
+CAPK creates `lab-lb` once and leaves an existing Service as it is, so the port stays. Without it a
+worker's renewal fails from the day its node certificate is due, two thirds into its year, and the
+worker's status shows `renewal failing`. A year after the install the certificate expires. The
+providers and chalkctl then refuse the worker's chalkd, and only
+[`chalkctl node renew`](../reference/cli/chalkctl_node_renew.md) with the cluster's secrets brings
+it back.
 
 ## Reach the API server from the host
 
@@ -617,9 +647,10 @@ Scale the MachineDeployment:
 kubectl scale machinedeployment lab-workers --replicas 2
 ```
 
-A new worker installs and joins as the first did. Scaling down deletes a Machine, and its
-pre-terminate hook revokes the worker's node through a control plane before CAPK deletes the VM,
-as [Removing Machines](https://github.com/trevex/cluster-api-provider-chalkos#removing-machines)
+A new worker installs and joins as the first did, in about four minutes. Scaling down deletes a
+Machine, and its pre-terminate hook revokes the worker's node through a control plane before CAPK
+deletes the VM, as
+[Removing Machines](https://github.com/trevex/cluster-api-provider-chalkos#removing-machines)
 describes. A revoked node can no longer renew its certificates or change anything in the cluster.
 
 ### Scale the control plane to three
@@ -629,9 +660,9 @@ kubectl scale chalkoscontrolplane lab --replicas 3
 ```
 
 The control plane takes an odd number of replicas. It adds one Machine at a time, each after the
-one before it joined etcd. Scaling back to one removes Machines one at a time, and each leaves
-etcd before its node is revoked. [Run a highly available control plane](../kubernetes/ha-control-plane.md)
-explains etcd's quorum on chalkos.
+one before it joined etcd, about three minutes each. Scaling back to one removes Machines one at a
+time, oldest first, and each leaves etcd before its node is revoked.
+[Run a highly available control plane](../kubernetes/ha-control-plane.md) explains etcd's quorum on chalkos.
 
 ### Upgrade
 
@@ -683,7 +714,8 @@ EOF
 ```
 
 The MachineDeployment then replaces its workers as for any Cluster API provider. Editing the
-template `lab-workers` in place would replace none of them. A worker of a newer minor than the control plane waits until the control plane's upgrade is done.
+template `lab-workers` in place would replace none of them. A worker of a newer minor than the
+control plane waits until the control plane's upgrade is done.
 [Rolling out changes](https://github.com/trevex/cluster-api-provider-chalkos#rolling-out-changes)
 describes the rolls and their guards.
 
@@ -754,7 +786,9 @@ kubectl delete cluster lab
 
 The control plane waits until the workers are deleted, then deletes its own Machines. No node
 leaves etcd or is revoked, since the whole cluster goes. The secrets Secret goes with the
-ChalkosControlPlane. Delete the management cluster when you are done:
+ChalkosControlPlane. The Service `lab-api` is yours and stays; delete it with
+`kubectl delete service lab-api` if you keep the management cluster. Delete the management cluster
+when you are done:
 
 ```sh
 kind delete cluster --name chalkos-lab
