@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/trevex/chalkos/compare/v0.13.0...v0.14.0) (2026-11-29)
+
+
+### Features
+
+* **kubernetes:** cap service-account token lifetimes and wait for them before removing the old key ([#187](https://github.com/trevex/chalkos/issues/187)) ([00f3d38](https://github.com/trevex/chalkos/commit/00f3d3880d251388972daeb5ff013b7cc0881d09))
+
 ## [0.13.0](https://github.com/trevex/chalkos/compare/v0.12.0...v0.13.0) (2026-11-29)
 
 
