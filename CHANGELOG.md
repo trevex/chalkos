@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/trevex/chalkos/compare/v0.14.0...v0.14.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **kubernetes:** compare the token lifetime's seconds before they overflow a duration ([#189](https://github.com/trevex/chalkos/issues/189)) ([c2c9422](https://github.com/trevex/chalkos/commit/c2c9422aa4383e1ad0a89a2b0f057f69e6045077))
+
 ## [0.14.0](https://github.com/trevex/chalkos/compare/v0.13.0...v0.14.0) (2026-11-29)
 
 
