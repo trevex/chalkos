@@ -179,8 +179,8 @@ address, such as a forwarded port, while it still verifies the endpoint's certif
 const registryPushExample = `  chalkctl registry push busybox.tar docker.io/library/busybox:1.37.0 --secrets secrets.age
 
   # The control-plane image a Cluster names, from a registry the workstation reaches.
-  chalkctl registry push registry.k8s.io/kube-apiserver:v1.37.2 \
-    registry.k8s.io/kube-apiserver:v1.37.2@sha256:3e563afb5cb5b72a10bac7012698dd09f5a42bde7d22de8d7d3c12e654df86b4
+  chalkctl registry push registry.k8s.io/kube-apiserver:v1.37.3 \
+    registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
 
   # Through a forwarded port to the endpoint fd00::11.
   chalkctl registry push busybox.tar docker.io/library/busybox:1.37.0 --connect-to fd00::11=127.0.0.1:15000`
