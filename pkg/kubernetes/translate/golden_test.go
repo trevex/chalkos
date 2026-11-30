@@ -10,7 +10,7 @@ import (
 // release stands in the golden file for the Kubernetes release of the homelab: update-pins moves
 // the images the homelab's documents pin to each new patch release, and the golden file would
 // otherwise name the release before it.
-const release = "<release>"
+const release = "homelab-release"
 
 // The homelab worker's documents on the homelab's image give the whole cluster in
 // testdata/homelab-w1-cluster.json. The image carries the release its API server image names.
