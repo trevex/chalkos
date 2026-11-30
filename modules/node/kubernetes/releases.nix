@@ -17,7 +17,7 @@
     hash = "sha256-4/231gwj+g9A1oDQKIdmJ6lrfquVhTLSxe6hzFuaDFA=";
   };
   "1.35" = {
-    version = "1.35.10";
+    version = "1.35.11";
     hash = "sha256-LaqG0zNn43JEt04isr8MTtLdH+M59EZcWpC0o64U2FY=";
   };
 }
