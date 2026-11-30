@@ -12,7 +12,7 @@ infrastructure provider (CAPK), KubeVirt, CDI and the two chalkos providers. The
 image. You build nothing. At the end you reach the workload cluster's API server from the host,
 and you know how to scale, upgrade, remediate, rotate and delete it. The setup is the lab of the
 [chalkos Cluster API providers](https://github.com/trevex/cluster-api-provider-chalkos), written
-out as commands. Plan about half an hour; most of it is downloads and the VMs' first boot.
+out as commands. Plan about twenty minutes; most of it is downloads and the VMs' first boot.
 
 ## How the providers work
 
@@ -79,12 +79,13 @@ its ClusterIP the control-plane endpoint. The providers and the VMs reach that a
 kind cluster; the host does not, so
 [Reach the API server from the host](#reach-the-api-server-from-the-host) adds a NodePort.
 
-Workers renew their node certificates through the endpoint as well: chalkd on a worker connects to
-port 50000 of the endpoint's host, where a control plane's chalkd answers, as
-[Plan a cluster](../kubernetes/plan.md) explains. CAPK's `lab-lb` forwards port 6443 alone, and
-its `controlPlaneServiceTemplate` takes the Service's type, labels and annotations but no ports, so
-[Let the workers renew their certificates](#let-the-workers-renew-their-certificates) adds port
-50000 to the Service itself.
+The endpoint needs to forward only the API server's port, 6443, which is all that CAPK's `lab-lb`
+forwards. On its own, chalkd on a worker renews its node certificate through port 50000 of the
+endpoint's host, as [Plan a cluster](../kubernetes/plan.md) explains. Under the providers, the
+control plane renews the workers' node certificates instead: it holds the node CA, reaches each
+worker's chalkd at its Machine's address, and delivers a new certificate before the worker would
+ask for one. The ChalkosControlPlane's condition `NodeCertificatesRenewed` reports how the
+renewals go.
 
 On bare metal, such as with Metal3, no Service stands in front of the control planes. There a
 chalkos VIP would be the endpoint: the Cluster's `controlPlaneEndpoint` names it, and the Cluster
@@ -116,9 +117,9 @@ more.
 Every command below reads these variables, so set them in the shell you run the tutorial in:
 
 ```sh
-CHALKOS_VERSION=v0.14.0
+CHALKOS_VERSION=v0.14.1
 KUBERNETES_MINOR=1.37
-PROVIDER_VERSION=v0.4.0
+PROVIDER_VERSION=v0.6.1
 CAPI_VERSION=v1.15.0-rc.0
 CAPK_VERSION=v0.11.2
 KUBEVIRT_VERSION=v1.10.0
@@ -126,11 +127,12 @@ CDI_VERSION=v1.66.1
 CHALKOS_IMAGE=ghcr.io/trevex/chalkos/kubernetes-$KUBERNETES_MINOR-kvm
 ```
 
-These are the versions the providers' lab runs. `CAPI_VERSION` is the Cluster API core release
-the providers are built against, which their `go.mod` names; keep clusterctl of the same release.
-`CHALKOS_VERSION` is the chalkos release whose images the VMs boot. The provider repository's
-`lab/justfile` holds the versions its lab currently tests. Newer releases are on the release pages
-of [chalkos](https://github.com/trevex/chalkos/releases), of the
+These are the versions the providers' lab runs at `PROVIDER_VERSION`, except for chalkos, whose
+patch release v0.14.1 is newer than the lab's v0.14.0. `CAPI_VERSION` is the Cluster API core
+release the providers are built against, which their `go.mod` names; keep clusterctl of the same
+release. `CHALKOS_VERSION` is the chalkos release whose images the VMs boot. The provider
+repository's `lab/justfile` holds the versions its lab currently tests. Newer releases are on the
+release pages of [chalkos](https://github.com/trevex/chalkos/releases), of the
 [providers](https://github.com/trevex/cluster-api-provider-chalkos/releases), of
 [CAPK](https://github.com/kubernetes-sigs/cluster-api-provider-kubevirt/releases), of KubeVirt and
 of [CDI](https://github.com/kubevirt/containerized-data-importer/releases).
@@ -555,26 +557,7 @@ installs the control plane's node, which reboots into the installed image and bo
 cluster. Then the worker installs and joins. The control-plane provider writes the Secret
 `lab-kubeconfig` once the control plane is initialized. The ChalkosControlPlane is available once
 the control plane is, before the worker is ready; the Cluster is available once the worker is
-too. With `/dev/kvm` both take about seven minutes, four of them for the first disk import.
-
-## Let the workers renew their certificates
-
-Add port 50000 to the Service `lab-lb`, so that the workers' chalkd reaches a control plane's
-chalkd at the endpoint. A Service with two ports names each of them:
-
-```sh
-kubectl patch service lab-lb --type json -p '[
-  {"op": "add", "path": "/spec/ports/0/name", "value": "api"},
-  {"op": "add", "path": "/spec/ports/-", "value": {"name": "chalkd", "port": 50000, "targetPort": 50000, "protocol": "TCP"}}
-]'
-```
-
-CAPK creates `lab-lb` once and leaves an existing Service as it is, so the port stays. Without it a
-worker's renewal fails from the day its node certificate is due, two thirds into its year, and the
-worker's status shows `renewal failing`. A year after the install the certificate expires. The
-providers and chalkctl then refuse the worker's chalkd, and only
-[`chalkctl node renew`](../reference/cli/chalkctl_node_renew.md) with the cluster's secrets brings
-it back.
+too. With `/dev/kvm` both take four to seven minutes, most of it for the first disk import.
 
 ## Reach the API server from the host
 
@@ -632,6 +615,14 @@ hash of the image it installed and the fingerprints it trusted in maintenance mo
 
 ```sh
 kubectl get chalkosconfigs -o custom-columns='NAME:.metadata.name,INSTALLED:.status.installed,ROOT HASH:.status.imageRootHash,FINGERPRINTS:.status.maintenanceFingerprints[*].sha256'
+```
+
+The control plane checks the workers' node certificates every hour. Its condition
+`NodeCertificatesRenewed` is `True` while every worker's certificate is current or was renewed:
+
+```sh
+kubectl get chalkoscontrolplane lab \
+  -o jsonpath='{.status.conditions[?(@.type=="NodeCertificatesRenewed")]}{"\n"}'
 ```
 
 ## Run the cluster
@@ -761,22 +752,74 @@ lists the conditions and the retry limits.
 
 ### Rotate CAs and keys
 
-Rotations need provider v0.5.0 or later. An entry of `spec.rotations` rotates one of the cluster's
-CAs or keys on every node, phase by phase, while the cluster runs. This one rotates the Kubernetes
-CAs and stops at their first pause:
+An entry of `spec.rotations` replaces one of the cluster's CAs or keys on every node while the
+cluster runs, workers included. A rotation goes through four phases: accept makes every node trust
+the new value besides the old one, switch issues or signs with the new value, refresh issues again
+what the old value issued, and finish removes the old value. The kinds are `os-ca`, `node-ca`,
+`kubernetes-ca`, `service-account-key` and `encryption-key`.
+
+A rotation pauses where people outside the cluster must act, and the entry's `proceed` says which
+pauses it passes: `accept` stops at the first pause, `switch` at the pause after refresh, and
+`finish` at none. This entry rotates the Kubernetes CAs and stops at the pause after accept:
 
 ```sh
 kubectl patch chalkoscontrolplane lab --type merge \
   -p '{"spec":{"rotations":[{"id":"kubernetes-ca-1","kind":"kubernetes-ca","proceed":"accept"}]}}'
+kubectl wait chalkoscontrolplane lab --timeout 15m \
+  --for jsonpath='{.status.conditions[?(@.type=="Rotating")].reason}'=WaitingForProceed
 ```
 
-The `Rotating` condition says what the rotation waits for. At a pause, do what it names, such as
-issuing kubeconfigs again, then raise the entry's `proceed` to `switch` or `finish`. The kinds are
-`os-ca`, `node-ca`, `kubernetes-ca`, `service-account-key` and `encryption-key`.
+The condition `Rotating` says what the rotation does or waits for, and `status.rotation` holds the
+running rotation's id, kind and phase. At a pause, the condition's message names what to do:
+
+```sh
+kubectl get chalkoscontrolplane lab \
+  -o jsonpath='{.status.rotation}{"\n"}{.status.conditions[?(@.type=="Rotating")].message}{"\n"}'
+```
+
+At this pause every node trusts the old and the new CAs, and the servers still present
+certificates of the old ones. Outside a lab, issue again the kubeconfigs that people and tools
+hold, and restart the workloads that read the CAs only when they start. Then raise `proceed`
+to go on. `finish` passes the remaining pause:
+
+```sh
+kubectl patch chalkoscontrolplane lab --type json \
+  -p '[{"op": "replace", "path": "/spec/rotations/0/proceed", "value": "finish"}]'
+kubectl wait chalkoscontrolplane lab --for condition=Rotating=False --timeout 30m
+kubectl get chalkoscontrolplane lab -o jsonpath='{.status.rotations}{"\n"}'
+```
+
+`proceed` can only be raised. Once the rotation is done, `Rotating` is `False` and
+`status.rotations` lists it with the time it finished. In the lab the accept phase takes under a
+minute and the rest of the rotation about a minute and a half. A finished id never runs again, so
+the entry may stay in `spec.rotations`. The control plane issues the Secret `lab-kubeconfig` again
+at every phase, so it trusts the CA that the API server presents. The copy in `lab.kubeconfig`
+trusts only the old CA and holds a client certificate of it, so kubectl now refuses the API
+server's certificate. Write the copy again with the commands of
+[Reach the API server from the host](#reach-the-api-server-from-the-host), and list the nodes:
+
+```sh
+kubectl --kubeconfig lab.kubeconfig get nodes
+```
+
+The control plane can also start rotations itself. `spec.rotationPolicy.rotateBeforeSeconds`,
+between a day and three years, rotates a CA that expires within that time, with
+`proceed: finish`. The policy is off by default; this turns it on for CAs that expire within 180
+days:
+
+```sh
+kubectl patch chalkoscontrolplane lab --type merge \
+  -p '{"spec":{"rotationPolicy":{"rotateBeforeSeconds":15552000}}}'
+```
+
+Such a rotation passes every pause, so clients that trust only the old CA stop working at its
+finish. Without the policy, watch `status.certificates`, which lists when each CA expires, and the
+condition `CertificatesExpiring`, which turns `True` a year before a CA expires.
 [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) explains the phases
-with chalkctl, and
+on the nodes.
 [Rotating CAs and keys](https://github.com/trevex/cluster-api-provider-chalkos#rotating-cas-and-keys)
-the provider's pauses, its rotation policy and how to rotate with chalkctl as a break-glass.
+in the provider README lists the pauses of each kind, the waits before a finish, and how to rotate
+with chalkctl as a break-glass when the control plane cannot.
 
 ### Delete the cluster
 
@@ -839,6 +882,18 @@ CAPK's webhook is not ready yet. Apply the manifest again a few seconds later.
 kube-proxy opens the NodePort a moment after the Service `lab-api` exists. Check that the kubeconfig
 names the kind node's address on the `kind` network and that `--tls-server-name` is the endpoint's
 address. A connection to the ClusterIP from the host never answers.
+
+### NodeCertificatesRenewed is False
+
+The control plane could not renew a worker's node certificate, with the reason `RenewalFailed`.
+The condition's message names each such worker and why, and the event
+`NodeCertificateRenewalFailed` says the same. The control plane tries again five minutes later.
+A worker that does not answer is not a failure; a MachineHealthCheck watches its health. A worker
+whose certificate already expired no longer verifies, and only
+[`chalkctl node renew`](../reference/cli/chalkctl_node_renew.md) with the cluster's secrets
+brings it back. The provider README's
+[Node certificates](https://github.com/trevex/cluster-api-provider-chalkos#node-certificates)
+lists the workers the control plane does not renew.
 
 ### The nodes boot slowly or time out
 
