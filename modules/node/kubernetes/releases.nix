@@ -18,6 +18,6 @@
   };
   "1.35" = {
     version = "1.35.11";
-    hash = "sha256-LaqG0zNn43JEt04isr8MTtLdH+M59EZcWpC0o64U2FY=";
+    hash = "sha256-1/6ubbN06UoIfeGojiH9P21miFtYqpOAolRCFW9lNLs=";
   };
 }
