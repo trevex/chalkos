@@ -8,7 +8,7 @@ import (
 )
 
 // homelabImage is the Kubernetes facts of the homelab's images.
-var homelabImage = kubernetes.Image{Version: "1.37.2", CNI: kubernetes.CNIFlannel}
+var homelabImage = kubernetes.Image{Version: "1.37.3", CNI: kubernetes.CNIFlannel}
 
 // The homelab worker's documents on the homelab's image give the whole cluster in
 // testdata/homelab-w1-cluster.json.
