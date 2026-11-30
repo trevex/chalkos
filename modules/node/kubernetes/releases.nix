@@ -8,7 +8,7 @@
 # holds it to that.
 {
   "1.37" = {
-    version = "1.37.2";
+    version = "1.37.3";
     hash = "sha256-Bbyu5hMQTSrvr/kDFHlRnfz5RIR7ecBfTFOGTCffn5c=";
     publish = true;
   };
