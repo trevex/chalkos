@@ -13,7 +13,7 @@
     publish = true;
   };
   "1.36" = {
-    version = "1.36.6";
+    version = "1.36.7";
     hash = "sha256-4/231gwj+g9A1oDQKIdmJ6lrfquVhTLSxe6hzFuaDFA=";
   };
   "1.35" = {
