@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.14.2](https://github.com/trevex/chalkos/compare/v0.14.1...v0.14.2) (2026-12-02)
+
+
+### Dependencies
+
+* update kubernetes 1.35 to v1.35.11 ([#193](https://github.com/trevex/chalkos/issues/193)) ([b2101e7](https://github.com/trevex/chalkos/commit/b2101e75497df6ad0361bda5b4319eea712e9118))
+* update kubernetes 1.36 to v1.36.7 ([#194](https://github.com/trevex/chalkos/issues/194)) ([94b795f](https://github.com/trevex/chalkos/commit/94b795fa4a88b92012ebf69a1d41dce81540faa1))
+* update kubernetes 1.37 to v1.37.3 ([#195](https://github.com/trevex/chalkos/issues/195)) ([6427bee](https://github.com/trevex/chalkos/commit/6427bee4a55eb973ed4acc320972a3d0f9b3a5ae))
+* update module google.golang.org/grpc to v1.85.0 ([#196](https://github.com/trevex/chalkos/issues/196)) ([f00248f](https://github.com/trevex/chalkos/commit/f00248f4a65ab06ebbabd02ebb4526d086373330))
+* update the flake inputs ([#199](https://github.com/trevex/chalkos/issues/199)) ([a666887](https://github.com/trevex/chalkos/commit/a6668878cabbd79df86952f754078b0cd9e7b13c))
+
 ## [0.14.1](https://github.com/trevex/chalkos/compare/v0.14.0...v0.14.1) (2026-11-29)
 
 
