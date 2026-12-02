@@ -192,13 +192,13 @@ func TestStatusWithASectionError(t *testing.T) {
 // A flavor whose status could not be read keeps its error in -o json.
 func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 	r := &statusRead{name: "n1", status: &nodev1.StatusResponse{}, info: &nodev1.InfoResponse{},
-		flavors: []flavorSection{unreadFlavor("kubernetes", errors.New("the node is unreachable"))}}
+		flavor: unreadFlavor("kubernetes", errors.New("the node is unreachable"))}
 	s, err := r.json()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.FlavorError["kubernetes"] != "the node is unreachable" || s.Flavor != nil {
-		t.Errorf("flavorError = %v, flavor = %v", s.FlavorError, s.Flavor)
+	if s.FlavorError != "the node is unreachable" || s.FlavorStatus != nil {
+		t.Errorf("flavorError = %q, flavorStatus = %s", s.FlavorError, s.FlavorStatus)
 	}
 }
 

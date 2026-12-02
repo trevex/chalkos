@@ -159,26 +159,24 @@
       "since": "2026-11-12T08:00:00Z"
     }
   },
-  "flavor": {
-    "kubernetes": {
-      "kind": "controlplane",
-      "state": "bootstrapped",
-      "nodeReady": "True",
-      "vip": "holder",
-      "controlPlane": "current",
-      "controlPlaneCurrent": true,
-      "revokedNodes": [
-        {
-          "name": "n7",
-          "revokedAt": "2026-11-02T09:30:00Z"
-        },
-        {
-          "name": "old-worker"
-        }
-      ],
-      "apiServerVersion": "1.37.2",
-      "kubeletVersion": "1.37.1",
-      "controlPlanePods": "kube-apiserver is not Ready"
-    }
+  "flavorStatus": {
+    "kind": "controlplane",
+    "state": "bootstrapped",
+    "nodeReady": "True",
+    "vip": "holder",
+    "controlPlane": "current",
+    "controlPlaneCurrent": true,
+    "revokedNodes": [
+      {
+        "name": "n7",
+        "revokedAt": "2026-11-02T09:30:00Z"
+      },
+      {
+        "name": "old-worker"
+      }
+    ],
+    "apiServerVersion": "1.37.2",
+    "kubeletVersion": "1.37.1",
+    "controlPlanePods": "kube-apiserver is not Ready"
   }
 }

@@ -385,18 +385,19 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
   "healthy": true,
   "problems": [],
   "inventory": {"config": "same", "image": "same", "platform": "same"},
-  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0"},
+  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0", "flavor": "kubernetes"},
   "status": {"configVersion": "<version>", "boot": {"running": {"rootHash": "<base64>"}, "blessed": true}},
-  "flavor": {"kubernetes": {"kind": "controlplane", "nodeReady": "True"}}
+  "flavorStatus": {"kind": "controlplane", "nodeReady": "True"}
 }
 ```
 
 `healthy` is true when the node answered and shows no problem. `problems` are the summary
 line's, whose wording may change. `inventory` compares the node with the inventory: `config`,
 `stagedConfig` while an image is staged, `image` and `platform`, each `same`, `differs` or
-`unknown`. `error` replaces the rest for a node that did not answer. `flavorError` says, under the
-flavor's name, why the status of the flavor could not be read; `flavor` leaves the flavor out then.
-`info`, `status` and `flavor` are the node's answers in protojson, as the
+`unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the status
+of the flavor that `info.flavor` names, left out for an image without a flavor. `flavorError` says
+why the status of the flavor could not be read, and `flavorStatus` is left out then.
+`info`, `status` and `flavorStatus` are the node's answers in protojson, as the
 [node API](../reference/api.md) names their fields: in lowerCamelCase, with fields at their zero
 value left out, 64-bit numbers as strings and bytes in base64. The example above leaves most
 fields out.

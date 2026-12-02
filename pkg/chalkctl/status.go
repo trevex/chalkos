@@ -69,10 +69,11 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 // statusRead is what status read of a node: its Status and Info, the section of its flavor, the
 // options statusview writes the status with and the problems the status shows.
 type statusRead struct {
-	name     string
-	status   *nodev1.StatusResponse
-	info     *nodev1.InfoResponse
-	flavors  []flavorSection
+	name   string
+	status *nodev1.StatusResponse
+	info   *nodev1.InfoResponse
+	// flavor is the section of the node's flavor; nil when chalkctl reads no status of it.
+	flavor   *flavorSection
 	options  statusview.Options
 	problems []string
 	// compared is set when an inventory compares the node.
@@ -99,42 +100,36 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		return nil, err
 	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
-	for _, p := range plugins {
-		s, ok := p.(flavor.Status)
-		if !ok || info.GetFlavor() != p.Name() {
-			continue
-		}
+	if s, ok := pluginOf[flavor.Status](info.GetFlavor()); ok {
 		section, err := s.ReadStatus(ctx, conn)
 		if err != nil {
 			// A flavor's section the node could not answer shows in its place, as chalkd's own do.
-			r.flavors = append(r.flavors, unreadFlavor(p.Name(), client.Describe(err, t.hints())))
-			continue
+			r.flavor = unreadFlavor(info.GetFlavor(), client.Describe(err, t.hints()))
+		} else {
+			r.flavor = &flavorSection{name: info.GetFlavor(), StatusSection: section}
 		}
-		r.flavors = append(r.flavors, flavorSection{name: p.Name(), StatusSection: section})
 	}
 	r.options = statusview.Options{
 		Node:         t.name,
 		Inventory:    nodeInventory{c: t.cluster, name: t.name},
 		ModulePolicy: info.ModulePolicy,
 		Flavor: func(w io.Writer) error {
-			for _, l := range r.flavors {
-				if err := l.Write(w); err != nil {
-					return err
-				}
+			if r.flavor == nil {
+				return nil
 			}
-			return nil
+			return r.flavor.Write(w)
 		},
 	}
 	r.problems = statusview.Problems(st, r.options)
-	for _, l := range r.flavors {
-		r.problems = append(r.problems, l.Problems...)
+	if r.flavor != nil {
+		r.problems = append(r.problems, r.flavor.Problems...)
 	}
 	return r, nil
 }
 
 // unreadFlavor is the section of the flavor called name, whose status could not be read for err.
-func unreadFlavor(name string, err error) flavorSection {
-	return flavorSection{name: name, err: err, StatusSection: flavor.StatusSection{
+func unreadFlavor(name string, err error) *flavorSection {
+	return &flavorSection{name: name, err: err, StatusSection: flavor.StatusSection{
 		Write: func(w io.Writer) error {
 			_, werr := fmt.Fprintln(w, statusview.SectionErrorLine(name, err.Error()))
 			return werr
@@ -160,11 +155,10 @@ type statusJSON struct {
 	// Info and Status are the node's answers to the node API's Info and Status, in protojson.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
-	// Flavor is the flavor's status under the flavor's name, in protojson.
-	Flavor map[string]json.RawMessage `json:"flavor,omitempty"`
-	// FlavorError says why the flavor's status could not be read, under the flavor's name; Flavor
-	// leaves it out then.
-	FlavorError map[string]string `json:"flavorError,omitempty"`
+	// FlavorStatus is the status of the node's flavor, which Info names, in protojson.
+	FlavorStatus json.RawMessage `json:"flavorStatus,omitempty"`
+	// FlavorError says why the flavor's status could not be read; FlavorStatus is left out then.
+	FlavorError string `json:"flavorError,omitempty"`
 }
 
 // json is the node's status as status -o json prints it.
@@ -184,21 +178,14 @@ func (r *statusRead) json() (statusJSON, error) {
 	if s.Status, err = flavor.ProtoJSON(r.status); err != nil {
 		return statusJSON{}, err
 	}
-	for _, l := range r.flavors {
-		if l.err != nil {
-			if s.FlavorError == nil {
-				s.FlavorError = map[string]string{}
+	if f := r.flavor; f != nil {
+		switch {
+		case f.err != nil:
+			s.FlavorError = f.err.Error()
+		case f.Message != nil:
+			if s.FlavorStatus, err = flavor.ProtoJSON(f.Message); err != nil {
+				return statusJSON{}, err
 			}
-			s.FlavorError[l.name] = l.err.Error()
-		}
-		if l.Message == nil {
-			continue
-		}
-		if s.Flavor == nil {
-			s.Flavor = map[string]json.RawMessage{}
-		}
-		if s.Flavor[l.name], err = flavor.ProtoJSON(l.Message); err != nil {
-			return statusJSON{}, err
 		}
 	}
 	return s, nil
