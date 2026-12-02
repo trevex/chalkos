@@ -3,13 +3,13 @@
 {
   lib,
   flakeLib,
-  layers,
+  flavors,
 }:
 let
   inherit (lib) mkOption types;
   chalkosLib = import ../../lib/chalkos.nix { inherit lib; };
   inherit (chalkosLib.internal) schema kindTypes;
-  inherit (import ./lib.nix { inherit lib flakeLib layers; })
+  inherit (import ./lib.nix { inherit lib flakeLib flavors; })
     fails
     refuses
     etcJSON
@@ -110,7 +110,7 @@ let
 
   # The metal image with Kubernetes and no extra modules.
   kubernetesImage = worker [ ];
-  # The metal image without a layer.
+  # The metal image without a flavor.
   plainImage =
     (flakeLib.mkImage {
       name = "worker-metal";
@@ -283,7 +283,7 @@ let
       multiple = false;
       inherit state spec;
     };
-  # The state of a node that holds a Kubernetes share, as the Kubernetes layer names it.
+  # The state of a node that holds a Kubernetes share, as the Kubernetes flavor names it.
   shareState = {
     fact = "share";
     description = "the node holds a Kubernetes share";
@@ -1162,8 +1162,8 @@ in
     let
       none = ''is none of "node", "cluster" and [ "node" "cluster" ]'';
       item = "a field of a list's items or a map's values is compared as part of the list or map; mark the list or the map itself";
-      nullable = ''"node" keeps the field once the node holds its layer's state, and a group above the field is nullable: a config that sets the group to null drops the field's value without its rule seeing it; mark the field "cluster" alone, or make the group not nullable'';
-      optional = ''"node" keeps the field once the node holds its layer's state, and a config may leave the field out, as the schema neither gives it a default nor requires it: the node would drop the field's value without its rule seeing it; give the field a plain default, or make it required, with no default on it or on any option above it'';
+      nullable = ''"node" keeps the field once the node holds its flavor's state, and a group above the field is nullable: a config that sets the group to null drops the field's value without its rule seeing it; mark the field "cluster" alone, or make the group not nullable'';
+      optional = ''"node" keeps the field once the node holds its flavor's state, and a config may leave the field out, as the schema neither gives it a default nor requires it: the node would drop the field's value without its rule seeing it; give the field a plain default, or make it required, with no default on it or on any option above it'';
       # A field y in the group of the type given.
       inGroup =
         of: fixed:
@@ -1190,7 +1190,7 @@ in
         {
           state = null;
           fixed = "node";
-          refusal = ''x.fixed: "node" keeps the field once the node holds its layer's state, and chalkos.kinds.T.state names none; set it to the fact that is null until then'';
+          refusal = ''x.fixed: "node" keeps the field once the node holds its flavor's state, and chalkos.kinds.T.state names none; set it to the fact that is null until then'';
         }
         {
           fixed = "kind";
@@ -1570,7 +1570,7 @@ in
     ];
   };
   # BGP's kinds belong to Kubernetes images that carry the feature: an image that leaves it out
-  # and an image without a layer accept neither.
+  # and an image without a flavor accept neither.
   testKubernetesBGPKinds = {
     expr = {
       groups = map (k: kubernetesImage.chalkos.kinds.${k}.group) [
@@ -1869,7 +1869,7 @@ in
     ];
   };
   # chalkd's tests carry out the built-in effects and grants from these fixtures, so they are the
-  # effects.json and services.json of an image with the Kubernetes layer.
+  # effects.json and services.json of an image with the Kubernetes flavor.
   testBuiltinEffectsMatchFixture = {
     expr = effectsOf kubernetesImage;
     expected = builtins.fromJSON (builtins.readFile ../fixtures/kinds/effects.json);
@@ -2352,10 +2352,10 @@ in
         documentsNone = true;
       };
     };
-  # An effect's chalkd action, or a run of chalkd whose subcommand names a layer of chalkos, names
-  # a layer of the image; another layer fails. chalkd's own subcommands and a layer's command
-  # without the layer's name name no layer.
-  testEffectOfAnotherLayerFails = {
+  # An effect's chalkd action, or a run of chalkd whose subcommand names a flavor of chalkos, names
+  # the image's flavor; another flavor fails. chalkd's own subcommands and a flavor's command
+  # without the flavor's name name no flavor.
+  testEffectOfAnotherFlavorFails = {
     expr =
       map
         (
@@ -2750,14 +2750,14 @@ in
     expr = plainImage.chalkos.imageDirectory.facts;
     expected = { };
   };
-  # A layer's name is a file name in facts/: lower-case letters, digits and dashes.
-  testImageDirectoryRefusesFactsOfABadLayerName = {
+  # A flavor's name is a file name in facts/: lower-case letters, digits and dashes.
+  testImageDirectoryRefusesFactsOfABadFlavorName = {
     expr =
       map
         (
-          layer:
-          refuses "names the layer \"${layer}\"; a layer's name is" (worker [
-            { chalkos.imageDirectory.facts.${layer} = ./kinds.nix; }
+          flavor:
+          refuses "names the flavor \"${flavor}\"; a flavor's name is" (worker [
+            { chalkos.imageDirectory.facts.${flavor} = ./kinds.nix; }
           ])
         )
         [
@@ -3283,7 +3283,7 @@ in
             {
               name = "worker-metal";
               platform = "metal";
-              modules = [ layers.kubernetes ];
+              modules = [ flavors.kubernetes ];
             }
           ];
         };

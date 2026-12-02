@@ -41,9 +41,9 @@ let
         default = [ ];
         example = lib.literalExpression "[ chalkos.nixosModules.kubernetes ./site.nix ]";
         description = ''
-          NixOS modules of the image, after chalkos's modules of its platform. A layer, such as
+          NixOS modules of the image, after chalkos's modules of its platform. A flavor, such as
           `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router`, is one of them; an
-          image lists one layer at most.
+          image lists one flavor at most.
         '';
       };
     };

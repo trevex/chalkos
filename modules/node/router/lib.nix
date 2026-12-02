@@ -19,7 +19,7 @@ let
     # the kinds it returns must not depend on accepted or declared, which read them.
     kinds = path: import path { inherit chalkosLib lib routerLib; };
 
-    # The features of the layer an image may leave out, each with its option
+    # The features of the flavor an image may leave out, each with its option
     # chalkos.router.<feature>.enable.
     features = [
       "bgp"
@@ -31,7 +31,7 @@ let
       "ntp"
     ];
 
-    # The outputs of the router layer, which the tests of its examples compare with golden files on
+    # The outputs of the router flavor, which the tests of its examples compare with golden files on
     # an image with every feature.
     outputs = [
       "router-sysctl"
@@ -48,7 +48,7 @@ let
     # The option chalkos.router.<name>.enable of a feature, true unless an image leaves the
     # feature out; name must be one of features. Its description says that the images carry
     # `carries` and accept the kinds named.
-    feature = chalkosLib.internal.layerFeature "router" "routerLib.features" routerLib.features;
+    feature = chalkosLib.internal.flavorFeature "router" "routerLib.features" routerLib.features;
 
     # Keeps the kinds of a list that the image accepts, in order, so an output reads the kinds of
     # another feature only on images that carry it.

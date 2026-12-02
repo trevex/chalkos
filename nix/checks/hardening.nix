@@ -398,7 +398,7 @@ in
       # The units of chalkos's modules that keep every capability, by the reason.
       mayRunAsFullRoot = {
         chalkd = "the node agent: it mounts volumes, lays out and formats disks, enrols TPM2 key slots, writes EFI variables and the ESP and sets the host name";
-        chalkos-config = "applies the config recorded on STATE at boot, before the units that read it, and runs every layer's part of that, which writes where the layer's services read";
+        chalkos-config = "applies the config recorded on STATE at boot, before the units that read it, and runs the flavor's part of that, which writes where the flavor's services read";
         chalkos-health = "decides the boot's health: it asks chalkd, reads the ESP and EFI variables, records a failed boot on STATE and reboots; the capabilities this takes are not yet tested on a node";
         chalkos-links = "has udev read its rules again and replays the network devices' add events through /sys, which a sandbox's read-only /sys stops; the capabilities this takes are not yet tested on a node";
         chalkos-chrony-dhcp = "runs chronyc, which binds its socket in chronyd's directory, and ignores its failure, so a missing capability would go unnoticed";

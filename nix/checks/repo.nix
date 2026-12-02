@@ -74,7 +74,7 @@ let
   # CA in place of the secrets.pub.json chalkctl gen secrets writes, which the repository does not
   # hold. An image the inventory takes from a registry, on a line of its own, must be a published
   # image of this release and one the flake builds too: the check reads no registry, but takes the
-  # flake's build of the image's name in its place, which has the published image's layers.
+  # flake's build of the image's name in its place, which has the published image's flavor.
   templateCheck =
     {
       name,

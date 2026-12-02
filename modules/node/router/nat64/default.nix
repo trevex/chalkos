@@ -20,7 +20,7 @@ let
   # n64-<name>, and routes their prefixes and pools to the links with protocol 64, which BGP
   # announces when a network names it. It checks every file first and changes nothing when one is
   # refused; `stop` removes all, as does a missing output directory (maintenance mode).
-  # pkg/chalkd/layers/router/nat64.go gives the steps.
+  # pkg/chalkd/flavors/router/nat64.go gives the steps.
   nat64 = "${lib.getExe pkgs.chalkos.chalkd} router nat64";
 in
 {

@@ -1,6 +1,6 @@
 # The images the checks and the documentation evaluate without booting them, from one call of
-# mkImages so each is evaluated once: docs, with the Kubernetes layer; plain, without a layer;
-# edge, a router image; and examples, with the Kubernetes layer and the BGP, Rack and Hardware
+# mkImages so each is evaluated once: docs, with the Kubernetes flavor; plain, without a flavor;
+# edge, a router image; and examples, with the Kubernetes flavor and the BGP, Rack and Hardware
 # extensions.
 { self }:
 let

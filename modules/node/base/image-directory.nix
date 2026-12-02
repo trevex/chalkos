@@ -1,6 +1,6 @@
 # The image directory mkImage returns: the raw image with slot A labelled by its root hash,
 # repart's report, the system region's repart definitions, the schemas, the facts of the image's
-# layers and metadata.json. Its build fails when the image leaves no room for the next one, or
+# flavor and metadata.json. Its build fails when the image leaves no room for the next one, or
 # when a derivation of chalkos.imageDirectory.checks fails, such as the image's rules check.
 {
   config,
@@ -61,10 +61,10 @@ let
           '. + { rootHash: ([$repart[0][] | .roothash // empty] | first), osCA: $osCA }' \
           ${metadataFields} > $out
       '';
-  # The layers' facts as facts/<layer>.json.
+  # The flavor's facts as facts/<flavor>.json.
   facts = pkgs.linkFarm "${config.image.repart.name}-facts" (
-    lib.mapAttrsToList (layer: path: {
-      name = "${layer}.json";
+    lib.mapAttrsToList (flavor: path: {
+      name = "${flavor}.json";
       inherit path;
     }) config.chalkos.imageDirectory.facts
   );
@@ -74,9 +74,9 @@ in
     type = lib.types.attrsOf lib.types.path;
     default = { };
     description = ''
-      The facts of the image's layers by layer name, each a JSON file the image directory holds as
-      `facts/<layer>.json`. chalkctl reads them with the schemas and checks config against both,
-      as a node does against those of its image. A layer without facts sets none.
+      The facts of the image's flavor by flavor name, each a JSON file the image directory holds as
+      `facts/<flavor>.json`. chalkctl reads them with the schemas and checks config against both,
+      as a node does against those of its image. A flavor without facts sets none.
     '';
   };
 
@@ -103,7 +103,7 @@ in
       `chalkbuild oci` writes into the manifest. The image sets
       `org.opencontainers.image.revision` and `org.opencontainers.image.version` from mkImage's
       [`revision`](mkimages.md#revision) and [`tag`](mkimages.md#tag) when it is given them, and
-      a layer adds its own, such as the Kubernetes layer's `dev.chalkos.kubernetes.version`.
+      a flavor adds its own, such as the Kubernetes flavor's `dev.chalkos.kubernetes.version`.
       Like the revision and tag, they change no root hash.
     '';
   };
@@ -127,10 +127,10 @@ in
     };
   };
 
-  # A layer's name is a file name in facts/ and the name chalkctl and chalkd look its facts up by.
-  config.assertions = map (layer: {
-    assertion = builtins.match "[a-z0-9-]+" layer != null;
-    message = "chalkos.imageDirectory.facts names the layer \"${layer}\"; a layer's name is lower-case letters, digits and dashes";
+  # A flavor's name is a file name in facts/ and the name chalkctl and chalkd look its facts up by.
+  config.assertions = map (flavor: {
+    assertion = builtins.match "[a-z0-9-]+" flavor != null;
+    message = "chalkos.imageDirectory.facts names the flavor \"${flavor}\"; a flavor's name is lower-case letters, digits and dashes";
   }) (lib.attrNames config.chalkos.imageDirectory.facts);
 
   config.chalkos.imageDirectory.annotations =

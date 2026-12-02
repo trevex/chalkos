@@ -1,9 +1,9 @@
-# kubernetesLib, which the Kubernetes layer's features get as a module argument, as the router's
+# kubernetesLib, which the Kubernetes flavor's features get as a module argument, as the router's
 # parts get routerLib: the features an image may leave out or add, and their option.
 { chalkosLib, ... }:
 let
   kubernetesLib = {
-    # The features of the layer, each with its option chalkos.kubernetes.<feature>.enable.
+    # The features of the flavor, each with its option chalkos.kubernetes.<feature>.enable.
     features = [
       "bgp"
       "ceph"
@@ -15,7 +15,7 @@ let
     # The option chalkos.kubernetes.<name>.enable of a feature, and its other options; name must
     # be one of features.
     feature =
-      chalkosLib.internal.layerFeature "Kubernetes" "kubernetesLib.features"
+      chalkosLib.internal.flavorFeature "Kubernetes" "kubernetesLib.features"
         kubernetesLib.features;
   };
 in

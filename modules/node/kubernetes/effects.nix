@@ -1,6 +1,6 @@
 # What a change of the node's config restarts or reloads on an image that runs Kubernetes: the
 # registry units, the control plane's ports, the preparation and the kubelet, and chalkd's
-# Kubernetes loops, through the Kubernetes layer's actions.
+# Kubernetes loops, through the Kubernetes flavor's actions.
 {
   chalkosLib,
   config,

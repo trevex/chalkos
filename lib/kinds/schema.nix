@@ -500,11 +500,11 @@ let
     then
       "${at}: ${builtins.toJSON f} is none of \"node\", \"cluster\" and [ \"node\" \"cluster\" ]"
     else if lib.elem "node" scopes && ctx.state == null then
-      "${at}: \"node\" keeps the field once the node holds its layer's state, and chalkos.kinds.${ctx.kind}.state names none; set it to the fact that is null until then"
+      "${at}: \"node\" keeps the field once the node holds its flavor's state, and chalkos.kinds.${ctx.kind}.state names none; set it to the fact that is null until then"
     else if lib.elem "node" scopes && ctx.inNullable then
-      "${at}: \"node\" keeps the field once the node holds its layer's state, and a group above the field is nullable: a config that sets the group to null drops the field's value without its rule seeing it; mark the field \"cluster\" alone, or make the group not nullable"
+      "${at}: \"node\" keeps the field once the node holds its flavor's state, and a group above the field is nullable: a config that sets the group to null drops the field's value without its rule seeing it; mark the field \"cluster\" alone, or make the group not nullable"
     else if lib.elem "node" scopes && ctx.optional then
-      "${at}: \"node\" keeps the field once the node holds its layer's state, and a config may leave the field out, as the schema neither gives it a default nor requires it: the node would drop the field's value without its rule seeing it; give the field a plain default, or make it required, with no default on it or on any option above it"
+      "${at}: \"node\" keeps the field once the node holds its flavor's state, and a config may leave the field out, as the schema neither gives it a default nor requires it: the node would drop the field's value without its rule seeing it; give the field a plain default, or make it required, with no default on it or on any option above it"
     else
       null;
 

@@ -1,4 +1,4 @@
-# VRFs on images with the router layer: each VRF document declares a kernel VRF, its routing table
+# VRFs on images with the router flavor: each VRF document declares a kernel VRF, its routing table
 # and the links it holds, which the output networkd renders on router images (default.nix). Other
 # router kinds name a VRF by its document's name; the default VRF, of every link no VRF holds, has
 # no document.

@@ -12,7 +12,7 @@ let
   arguments = {
     inherit (pkgs) lib;
     flakeLib = self.lib;
-    layers = self.nixosModules;
+    flavors = self.nixosModules;
   };
 in
 {

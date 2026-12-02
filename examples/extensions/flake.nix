@@ -6,7 +6,7 @@
   outputs =
     { self, chalkos, ... }:
     let
-      # One image for bare metal without a layer; default.nix imports the Rack and Hardware
+      # One image for bare metal without a flavor; default.nix imports the Rack and Hardware
       # extensions.
       images = chalkos.lib.mkImages {
         # The commit the images are built from, which chalkctl shows beside an image's root hash.

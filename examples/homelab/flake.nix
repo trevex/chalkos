@@ -8,7 +8,7 @@
     let
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
-      # The router and Kubernetes node images use their layers' built-in BGP.
+      # The router and Kubernetes node images use their flavors' built-in BGP.
       images = chalkos.lib.mkImages {
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;

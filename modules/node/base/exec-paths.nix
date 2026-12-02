@@ -1,5 +1,5 @@
 # The directories below a noexec file system that programs run from. VAR and the root tmpfs, which
-# holds /var until the node is installed, are mounted noexec, so a layer whose services run
+# holds /var until the node is installed, are mounted noexec, so a flavor whose services run
 # programs from below /var declares the directories here. chalkos-storage's generator
 # (storage.nix) mounts each onto itself with exec, or mounts the volume at it with these options.
 { lib, ... }:

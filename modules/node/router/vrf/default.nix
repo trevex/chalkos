@@ -23,7 +23,7 @@ in
   config = lib.mkIf config.chalkos.router.enable {
     chalkos.kinds = kinds;
 
-    # The output is networkd's, whose directory networkd reads; the router layer renders it with
+    # The output is networkd's, whose directory networkd reads; the router flavor renders it with
     # the VRF documents.
     chalkos.outputs.networkd = {
       inputs = lib.attrNames kinds;

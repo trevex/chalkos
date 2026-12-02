@@ -1,5 +1,5 @@
 # Effects: what a delivery does to the node's services once it is applied. An effect restarts or
-# reloads units, runs a command or a layer's action in chalkd when one of its outputs changed,
+# reloads units, runs a command or a flavor's action in chalkd when one of its outputs changed,
 # the documents of one of its kinds did, or its CEL rule holds.
 {
   chalkosLib,
@@ -11,7 +11,7 @@
 let
   inherit (chalkosLib.internal) refuse kindProblems;
   outputs = config.chalkos.outputs;
-  layerNames = lib.attrNames config.chalkos.layers;
+  inherit (config.chalkos) flavor;
   image = chalkosLib.internal.imageText config.chalkos.image.name;
 
   # What is wrong with the kinds of an effect, each prefixed with `where`: a kind the image does
@@ -144,10 +144,10 @@ let
         default = null;
         example = "kubernetes:reload";
         description = ''
-          An action of a layer on what only the running chalkd holds, as `<layer>:<action>`,
+          An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`,
           such as `kubernetes:restart`, which starts chalkd's Kubernetes loops again, or
           `kubernetes:reload`, which starts the control plane's loop again. chalkd runs the
-          actions of the due effects once each, after their batch's restarts. The layer must be one of
+          actions of the due effects once each, after their batch's restarts. The flavor must be
           the image's.
         '';
       };
@@ -179,28 +179,29 @@ let
 
   effects = config.chalkos.effects;
   effectOrder = lib.toposort (a: b: lib.elem a effects.${b}.after) (lib.attrNames effects);
-  # What is wrong with an effect: missing references, invalid prerequisites, no trigger or no action.
+  # What is wrong with an effect: missing references, invalid prerequisites, no trigger or no
+  # action.
   effectProblems =
     name: e:
     let
       where = "chalkos.effects.${name}";
-      # The layer an effect's chalkd action names, or a run of chalkd <layer> <command> does.
-      chalkdLayer = if e.chalkd == null then null else lib.head (lib.splitString ":" e.chalkd);
+      # The flavor an effect's chalkd action names, or a run of chalkd <flavor> <command> does.
+      chalkdFlavor = if e.chalkd == null then null else lib.head (lib.splitString ":" e.chalkd);
       runWords = if e.run == null then [ ] else chalkosLib.internal.argv e.run;
-      # A run of chalkd whose subcommand is the name of a layer of chalkos runs that layer's
-      # command; chalkd's own subcommands name no layer.
-      runLayer =
+      # A run of chalkd whose subcommand is the name of a flavor of chalkos runs that flavor's
+      # command; chalkd's own subcommands name no flavor.
+      runFlavor =
         if
           lib.length runWords >= 2
           && baseNameOf (lib.head runWords) == "chalkd"
-          && lib.elem (lib.elemAt runWords 1) chalkosLib.internal.layerNames
+          && lib.elem (lib.elemAt runWords 1) chalkosLib.internal.flavorNames
         then
           lib.elemAt runWords 1
         else
           null;
-      missing = lib.filter (l: l != null && !(lib.elem l layerNames)) [
-        chalkdLayer
-        runLayer
+      missing = lib.filter (f: f != null && f != flavor) [
+        chalkdFlavor
+        runFlavor
       ];
     in
     map (
@@ -210,9 +211,9 @@ let
       }"
     ) (lib.filter (o: !(outputs ? ${o})) e.outputs)
     ++ map (
-      l:
-      "${where}: it names the ${l} layer, which ${image} does not carry; its layers are ${
-        if layerNames == [ ] then "none" else lib.concatStringsSep ", " layerNames
+      f:
+      "${where}: it names the ${f} flavor, which ${image} does not carry; its flavor is ${
+        if flavor == null then "none" else flavor
       }"
     ) missing
     ++ lib.optional (
@@ -273,7 +274,7 @@ in
       delivery is applied, chalkd takes every effect one of whose `outputs` changed, the
       documents of one of whose `kinds` did, or whose `when` holds: it reloads the units
       of their `reload`, runs their `run`, restarts the units of their `restart`, and runs the
-      layer actions their `chalkd` names. An effect exists only when it is declared.
+      flavor actions their `chalkd` names. An effect exists only when it is declared.
     '';
   };
 

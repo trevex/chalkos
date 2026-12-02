@@ -1,4 +1,4 @@
-# The router's firewall, on images with the router layer: its zones, policies, address sets and
+# The router's firewall, on images with the router flavor: its zones, policies, address sets and
 # NAT rules, which the output router-nftables renders (default.nix).
 #
 # CEL's cost limit (docs/reference/extension-runtime.md) allows two nested loops over a config's lists. So a

@@ -2,7 +2,7 @@
 {
   lib,
   flakeLib,
-  layers,
+  flavors,
 }:
 rec {
   # Whether evaluating the value in full fails.
@@ -21,17 +21,17 @@ rec {
     (flakeLib.mkImage {
       name = "worker-metal";
       platform = "metal";
-      modules = [ layers.kubernetes ] ++ modules;
+      modules = [ flavors.kubernetes ] ++ modules;
     }).nixos.config;
   # The installer with the NixOS modules given.
   installer = modules: (flakeLib.mkInstaller { inherit modules; }).nixos.config;
-  # The metal image edge-metal, which runs the router layer, with the NixOS modules given.
+  # The metal image edge-metal, which runs the router flavor, with the NixOS modules given.
   router =
     modules:
     (flakeLib.mkImage {
       name = "edge-metal";
       platform = "metal";
-      modules = [ layers.router ] ++ modules;
+      modules = [ flavors.router ] ++ modules;
     }).nixos.config;
   # A router image with the named features disabled.
   routerWithout =

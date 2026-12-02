@@ -1,6 +1,6 @@
 # Diagnostics: read-only commands of the image's store that chalkd runs for a client of the node
 # API, each as a transient unit with a sandbox of its own, which chalkctl node diag lists and runs.
-# Every image has the base's (base/diagnostics.nix); layers and extensions declare more. The image
+# Every image has the base's (base/diagnostics.nix); flavors and extensions declare more. The image
 # writes them to /etc/chalkos/diagnostics.json, which changes only with the image. The build
 # refuses a declaration chalkd could not run: here what the module system knows, in chalkos-rules
 # what chalkd checks as it reads the file.
@@ -261,7 +261,7 @@ in
       systemd unit, in the host's network or in the network namespace that `networkNamespace`
       names. The unit runs under a dynamic user, without new privileges, with only the
       `capabilities` and `groups` given. It sees a read-only file system with a private `/tmp`,
-      without STATE, `/var/lib`, what chalkd and the layers keep below `/run/chalkos`, or the
+      without STATE, `/var/lib`, what chalkd and the flavors keep below `/run/chalkos`, or the
       services' credentials, and runs for at most `timeout`. chalkd sends at most 1 MiB of what
       the command prints. Every image declares the base diagnostics, whose names are taken.
     '';

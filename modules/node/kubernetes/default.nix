@@ -1,6 +1,6 @@
-# The Kubernetes layer, on images that run Kubernetes: containerd and the kubelet of the image's
-# Kubernetes release, the layer's marker /etc/chalkos/layers/kubernetes, and the image's Kubernetes
-# facts in /etc/chalkos/kubernetes/image.json. chalkd builds the node's cluster from them and the
+# The Kubernetes flavor, on images that run Kubernetes: containerd and the kubelet of the image's
+# Kubernetes release, the flavor file /etc/chalkos/flavor, and the image's Kubernetes facts
+# in /etc/chalkos/kubernetes/image.json. chalkd builds the node's cluster from them and the
 # node's config, and writes everything node-specific below /run/chalkos/kubernetes before the
 # kubelet starts.
 {
@@ -65,7 +65,7 @@ in
       default = false;
       description = ''
         Whether the image runs Kubernetes: containerd, the kubelet and the preparation of the
-        node's Kubernetes configuration. An image's modules set it by listing the Kubernetes layer,
+        node's Kubernetes configuration. An image's modules set it by listing the Kubernetes flavor,
         `chalkos.nixosModules.kubernetes`; the installer runs none.
       '';
     };
@@ -113,7 +113,7 @@ in
       }
     ];
 
-    chalkos.layers.kubernetes = "";
+    chalkos.flavor = "kubernetes";
     chalkos.forwarding.enable = true;
     # The cluster file chalkd writes, which the kubelet's rules compare.
     chalkos.facts.cluster.file = "${run}/cluster.json";
@@ -135,7 +135,7 @@ in
       "kernel.keys.root_maxbytes" = 25000000;
     };
 
-    # What the image fixes about Kubernetes, on the node and as the layer's facts in its image
+    # What the image fixes about Kubernetes, on the node and as the flavor's facts in its image
     # directory, which chalkctl checks config against.
     chalkos.imageDirectory.facts.kubernetes = imageFile;
     environment.etc."chalkos/kubernetes/image.json".source = imageFile;
