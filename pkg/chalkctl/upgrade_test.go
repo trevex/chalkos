@@ -190,7 +190,7 @@ type upgradeLab struct {
 	// noBootID makes the nodes report no boot ID, as a chalkd that cannot read it.
 	noBootID bool
 	// hangHealth makes the nodes never answer a look that checks the health of their boot, as a
-	// chalkd whose layer hangs on etcd.
+	// chalkd whose flavor hangs on etcd.
 	hangHealth bool
 	// healthChecked holds the IDs of the boots whose health each node was asked to check, in order.
 	healthChecked map[string][]string
@@ -235,7 +235,7 @@ type upgradeLab struct {
 	// unreachable counts the calls the node does not answer yet.
 	unreachable map[string]int
 	// hangAfterDelivery makes the node's Kubernetes status hang, once it was delivered config,
-	// until the caller gives up, as a layer's service stuck on an API server that does not answer.
+	// until the caller gives up, as a flavor's service stuck on an API server that does not answer.
 	hangAfterDelivery string
 	// hanging is the node whose Kubernetes status hangs.
 	hanging string
@@ -423,7 +423,7 @@ func (n upgradeKubernetes) Status(ctx context.Context, _ *kubernetesv1.StatusReq
 	case kubernetes.KindWorker:
 		return &kubernetesv1.StatusResponse{Kind: n.kind, State: "joined", Phase: kubernetesv1.Phase_PHASE_JOINED, NodeReady: ready, ApiServerVersion: n.apiServerVersion(), KubeletVersion: n.kubeletVersion()}, nil
 	}
-	return nil, connect.NewError(connect.CodeUnimplemented, "the kubernetes layer is not in this image")
+	return nil, connect.NewError(connect.CodeUnimplemented, "the kubernetes flavor is not in this image")
 }
 
 func (n *upgradeFake) Upgrade(ctx context.Context, stream nodev1connect.NodeServiceUpgradeServerStream) (*nodev1.UpgradeResponse, error) {
@@ -1744,9 +1744,9 @@ func TestUpgradeChecksEveryNodesConfigFirst(t *testing.T) {
 	}
 }
 
-// TestImageContractReadsLayerFacts reads the Kubernetes layer's facts from the image directory's
+// TestImageContractReadsFlavorFacts reads the Kubernetes flavor's facts from the image directory's
 // facts/kubernetes.json alone: a directory without it is an image without Kubernetes.
-func TestImageContractReadsLayerFacts(t *testing.T) {
+func TestImageContractReadsFlavorFacts(t *testing.T) {
 	dir := t.TempDir()
 	schematest.Copy(t, filepath.Join(dir, "schemas"), sdktest.Schemas...)
 	writeFile(t, filepath.Join(dir, "image.json"), testImageJSON)
@@ -1848,9 +1848,9 @@ func TestUpgradeDrainsAsAsked(t *testing.T) {
 	}
 }
 
-// TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer neither drains nor uncordons a node without the
+// TestUpgradeDrainsOnlyNodesWithTheKubernetesFlavor neither drains nor uncordons a node without the
 // Kubernetes flavor.
-func TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer(t *testing.T) {
+func TestUpgradeDrainsOnlyNodesWithTheKubernetesFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w1"].flavor = "router"
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
@@ -1861,13 +1861,13 @@ func TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer(t *testing.T) {
 		t.Errorf("w1 was not upgraded: %q", events)
 	}
 	if slices.Contains(events, "w1 drain") || slices.Contains(events, "w1 uncordon") {
-		t.Errorf("a node without the Kubernetes layer was drained: %q", events)
+		t.Errorf("a node without the Kubernetes flavor was drained: %q", events)
 	}
 }
 
-// TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer drains through an --address control plane
+// TestUpgradeAsksOnlyControlPlanesWithTheKubernetesFlavor drains through an --address control plane
 // only when it has the Kubernetes flavor.
-func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer(t *testing.T) {
+func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
 	upgrade := func() error {
@@ -1876,7 +1876,7 @@ func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer(t *testing.T) {
 	}
 	l.nodes["cp1"].flavor = "router"
 	if err := upgrade(); err == nil || !strings.Contains(err.Error(), "give a control plane's address with --address") {
-		t.Errorf("upgrade through a node without the Kubernetes layer = %v", err)
+		t.Errorf("upgrade through a node without the Kubernetes flavor = %v", err)
 	}
 	l.nodes["cp1"].flavor = flavor.Kubernetes
 	if err := upgrade(); err != nil {
@@ -2694,7 +2694,7 @@ func inOrder(at func(string) int, node string) bool {
 	return true
 }
 
-// runsKubernetes says whether a test image of the name carries the Kubernetes layer: the upgrade
+// runsKubernetes says whether a test image of the name carries the Kubernetes flavor: the upgrade
 // lab's images cp-*, w-* and k8s-* do.
 func runsKubernetes(imageName string) bool {
 	kind, _, _ := strings.Cut(imageName, "-")

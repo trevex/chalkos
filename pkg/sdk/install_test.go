@@ -52,7 +52,7 @@ const (
 )
 
 // An install in place sends the node its certificate, the OS CA bundle, its fallback secret, its
-// layers' payloads and the documents a worker gets, without the Addon documents.
+// flavor's payloads and the documents a worker gets, without the Addon documents.
 func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
@@ -194,7 +194,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 	return conn
 }
 
-// installRequest installs w1 with docs and the Kubernetes layer, issued at the time it is sent.
+// installRequest installs w1 with docs and the Kubernetes flavor, issued at the time it is sent.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Documents: docs, Secrets: secrets,
@@ -211,8 +211,8 @@ func parseDocuments(t *testing.T, docs ...string) []config.Document {
 	return parsed
 }
 
-// kubernetesImage gives the node s, whose image has no Kubernetes layer, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes layer that reads it, whose files
+// kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
+// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose files
 // are in a directory of the test.
 func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()

@@ -41,7 +41,7 @@ func TestImageOfReadsTheKubeletRelease(t *testing.T) {
 	}
 }
 
-// TestImageOfRefusesAnImageWithoutKubernetes reports no Kubernetes layer for an image whose
+// TestImageOfRefusesAnImageWithoutKubernetes reports no Kubernetes flavor for an image whose
 // contract carries no facts/kubernetes.json, or an empty one.
 func TestImageOfRefusesAnImageWithoutKubernetes(t *testing.T) {
 	empty := ocitest.Contract()

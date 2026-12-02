@@ -10,8 +10,8 @@ import (
 
 // ImageOf is the Kubernetes part of an image's contract, read from a registry: the kubelet
 // release and the pod network its facts/kubernetes.json names. ok is false for an image without
-// the Kubernetes layer, whose contract holds no such file or an empty one, as Layer.ContractFacts
-// reads it.
+// the Kubernetes flavor, whose contract holds no such file or an empty one, as
+// Flavor.ContractFacts reads it.
 func ImageOf(c ociimage.Contract) (img k8s.Image, ok bool, err error) {
 	data, err := c.ReadFile(k8s.ContractFactsFile)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {

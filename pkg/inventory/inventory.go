@@ -131,7 +131,7 @@ type artifactRead struct {
 	err      error
 }
 
-// Filter takes the documents a node gets from those of its files, such as a layer that gives
+// Filter takes the documents a node gets from those of its files, such as a flavor that gives
 // some kinds only to some nodes. It returns docs or a new slice, and changes no document.
 type Filter func(docs []config.Document) []config.Document
 

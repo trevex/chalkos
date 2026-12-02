@@ -305,8 +305,8 @@ func TestInstallFailureCanBeRepeated(t *testing.T) {
 }
 
 // kubernetesImage gives s's running image Kubernetes: its image.json, which the Kubernetes
-// layer reads. A node whose layer has chalkd's own paths, as one without the layer has, gets the
-// layer with files in a directory of the test.
+// flavor reads. A node whose flavor has chalkd's own paths, as one without the flavor has, gets
+// the flavor with files in a directory of the test.
 func kubernetesImage(t *testing.T, s *Server) {
 	t.Helper()
 	if kubernetesState(s).Paths == knode.DefaultPaths() {
@@ -385,7 +385,7 @@ func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.C
 
 // An install from the installer lays the target out by its own translation of the config and has
 // the image's own checker check the config once its store is written: the config slot written is
-// the checker's, and the share is checked against the identity it gave, by the Kubernetes layer
+// the checker's, and the share is checked against the identity it gave, by the Kubernetes flavor
 // compiled into the installer, which carries no flavor.
 func TestInstallFromPartsWithConfig(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
@@ -418,7 +418,7 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 		t.Errorf("config = %+v", checked.Config)
 	}
 	if len(checked.Flavors) != 1 {
-		t.Fatalf("the check gave %d layer payloads, want the share", len(checked.Flavors))
+		t.Fatalf("the check gave %d flavor payloads, want the share", len(checked.Flavors))
 	}
 	state := t.TempDir()
 	if err := checked.Flavors[0](state); err != nil {

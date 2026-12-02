@@ -35,7 +35,7 @@ import (
 // follows the header in chunks. An image the header names in a registry is pulled by the digest it
 // names, with the credentials of the delivered config's Registry of its host, and checked against
 // the header as a streamed one; its contract layer gives the repart definitions, schemas and
-// layers' facts. In place, the node installs the image it runs or one it pulls, which goes into
+// flavor facts. In place, the node installs the image it runs or one it pulls, which goes into
 // the inactive slot as an upgrade's does and boots once the node is installed; the pulled image's
 // own checker checks the config.
 func (s *Server) Install(ctx context.Context, stream nodev1connect.NodeServiceInstallServerStream) (*nodev1.InstallResponse, error) {
@@ -150,7 +150,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		d := target.Disk
 		ref := storage.Ref{Path: d.Path, Selector: storage.Selector{Model: d.Model, Serial: d.Serial, WWN: d.Wwn, Size: d.Size, Type: d.Type}}
 		// The payloads are planned against the installer's own translation before the disk
-		// changes, so one no layer takes, or a share for another node or kind, is refused with the
+		// changes, so one no flavor takes, or a share for another node or kind, is refused with the
 		// disk untouched. installCheck plans them again against the identity the image's checker
 		// gives, which STATE records them with.
 		if _, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
@@ -195,8 +195,8 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 // inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
 // read null; its hardware is the node's. In place every fact reads null, as the running image
 // reads them there. It returns the image's config slot, Secret values restored, and the header's
-// payloads, checked against the checker's identity by the layers compiled into chalkd, as the
-// image's layers need not run. Install holds s.mu.
+// payloads, checked against the checker's identity by the flavors compiled into chalkd, as the
+// image's flavor need not run. Install holds s.mu.
 func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
 	next, warnings, err := s.checkWithImage(ctx, st, system, h.GetImage().GetPlatform(), name, imageCheck{delivered: docs, secret: h.FallbackSecret, image: root, writing: root, install: !s.Installer})
@@ -257,7 +257,7 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, name
 	return s.InPlace(ctx, req, img.RootHash)
 }
 
-// installPayloads hands the header's payloads to the layers among deliveries that take them,
+// installPayloads hands the header's payloads to the flavors among deliveries that take them,
 // planned as an install with the identity the node is installed with, and returns their writers.
 func (s *Server) installPayloads(ctx context.Context, deliveries []flavor.Delivery, h *nodev1.InstallHeader, identity []byte) ([]func(stateDir string) error, error) {
 	commits, err := flavor.Plan(ctx, deliveries, h.FlavorPayloads, flavor.Planned{Identity: identity, OSCA: string(h.CaCertificate), Install: true})
