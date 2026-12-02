@@ -20,8 +20,8 @@ The files:
   `nodes/client.yaml` the client's interfaces.
 - `chalklab.yaml` names the nodes chalklab runs and the MAC address of each.
 - `flake.nix` pins the chalkos version of the tools, and builds images of your own with
-  `chalkos.lib.mkImages`: the router's, `router-kvm`, with the router layer, and `client-kvm`,
-  without a layer.
+  `chalkos.lib.mkImages`: the router's, `router-kvm`, with the router flavor, and `client-kvm`,
+  without a flavor.
 
 ```sh
 # The flake sees the files git tracks.
@@ -58,7 +58,7 @@ chalkctl config apply router --secrets=secrets.json --try 2m
 
 To run images of your own, change them in `flake.nix` and commit, point the router image's source
 in `chalkos.yaml` at its build, `router-kvm: {source: {directory: images/router-kvm}}`, build it,
-and create the lab again. To run the client on the image without a layer, also add
+and create the lab again. To run the client on the image without a flavor, also add
 `client-kvm: {source: {directory: images/client-kvm}}`, give the client `imageName: client-kvm`
 and build that image too:
 

@@ -1,8 +1,8 @@
-// Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds to
-// it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
+// Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds
+// to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
 // nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
-// flavors a node's Info names. A plugin that is also an sdk.Flavor adds the SDK's hooks too:
-// image facts, linked validators, the filter of a node's documents and the payloads of a
+// plugin of the flavor a node's Info names. A plugin that is also an sdk.Flavor adds the SDK's
+// hooks too: image facts, linked validators, the filter of a node's documents and the payloads of a
 // delivery. chalkctl passes the SDK every compiled plugin.
 package flavor
 
@@ -41,11 +41,11 @@ type Commands interface {
 	Title() string
 }
 
-// Status is a plugin that adds its section to a node's status. chalkctl asks the plugins of the
-// flavors the node's Info names.
+// Status is a plugin that adds its section to a node's status. chalkctl asks the plugin of the
+// flavor the node's Info names.
 type Status interface {
-	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image carries
-	// the flavor.
+	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image
+	// carries the flavor.
 	ReadStatus(ctx context.Context, conn *client.Conn) (StatusSection, error)
 }
 
@@ -142,7 +142,7 @@ type ApplyFlags interface {
 }
 
 // Upgrade is a plugin whose flavor takes part in the reboot of a node that chalkctl upgrade and
-// chalkctl node reboot share. chalkctl asks, for a node, the plugins of the flavors its Info names.
+// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names.
 type Upgrade interface {
 	// UpgradeRole reads the node's part in the flavor's cluster from its service on conn.
 	UpgradeRole(ctx context.Context, conn *client.Conn) (UpgradeRole, error)
@@ -186,7 +186,7 @@ type UpgradeRole struct {
 	// does again, and which stays held after it fell back.
 	Member bool
 	// Held is how the flavor holds a member, completing "it stays", such as cordoned; empty says it
-	// stays held by its flavors.
+	// stays held by its flavor.
 	Held string
 }
 

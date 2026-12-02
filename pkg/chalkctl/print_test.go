@@ -181,7 +181,7 @@ func TestDisksPrints(t *testing.T) {
 }
 
 // TestStatusJSON holds what chalkctl status -o json prints of a node: the summary's problems, the
-// inventory's comparisons, and the node's and its flavors' answers in protojson.
+// inventory's comparisons, and the node's and its flavor's answers in protojson.
 func TestStatusJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)

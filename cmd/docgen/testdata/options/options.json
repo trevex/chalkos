@@ -70,7 +70,7 @@
       "_type": "literalExpression",
       "text": "false"
     },
-    "description": "Whether the image carries the router layer.",
+    "description": "Whether the image carries the router flavor.",
     "loc": [
       "chalkos",
       "router",

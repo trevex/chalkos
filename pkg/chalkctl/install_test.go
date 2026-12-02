@@ -344,7 +344,7 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 		t.Errorf("checked config = %+v, kubernetes = %+v; want both translated for the image sent", checked.Config, k)
 	}
 	// The installer's compiled Kubernetes flavor writes the share for the node.
-	share, err := kpki.ParseShare(shareOf(t, install.Request{Flavors: checked.Flavors}))
+	share, err := kpki.ParseShare(shareOf(t, install.Request{FlavorPayloads: checked.FlavorPayloads}))
 	if err != nil || share.Node() != "n1" {
 		t.Errorf("the share the install writes: %v, for %q", err, share.Node())
 	}

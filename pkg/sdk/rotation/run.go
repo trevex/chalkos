@@ -206,7 +206,7 @@ func (r *Run) Deliver(ctx context.Context, name string, req *nodev1.ApplyConfigR
 	})
 }
 
-// DeliverPayloads sends a node the payloads its flavors issue it from the secrets as they are now.
+// DeliverPayloads sends a node the payloads its flavor issues it from the secrets as they are now.
 func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -243,12 +243,12 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 // the flavors' order and each once.
 func (r *Run) NodeCAHolders() []string {
 	var names []string
-	for _, l := range r.d.Flavors {
-		rl, ok := l.(Revoking)
+	for _, f := range r.d.Flavors {
+		rv, ok := f.(Revoking)
 		if !ok {
 			continue
 		}
-		for _, name := range rl.NodeCAHolders(r.nodes) {
+		for _, name := range rv.NodeCAHolders(r.nodes) {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
 			}
@@ -268,7 +268,7 @@ type Convergence struct {
 	// Deliver sends the node what it is to confirm. Converge calls Deliver and Check for up to
 	// eight nodes at once, so both must be safe for concurrent use.
 	Deliver func(ctx context.Context, name string) error
-	// Check passes once the node's status confirms it; it may call the node, as for its flavors'
+	// Check passes once the node's status confirms it; it may call the node, as for its flavor's
 	// state.
 	Check func(ctx context.Context, name string, st *nodev1.StatusResponse) error
 	// Switches is set when the delivery is the switch, sent to a node that missed it, in the

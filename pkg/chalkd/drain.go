@@ -109,7 +109,7 @@ func goDown(verb string, f func() error) error {
 }
 
 // Drain waits, until ctx ends, for the changes of the node that run. chalkd drains once it serves
-// no more calls, so what may start a change then, the trial's deadline and the flavors' loops, ends
+// no more calls, so what may start a change then, the trial's deadline and the flavor's loops, ends
 // with chalkd's context; holding the locks would keep the loops from ending. Once the node goes
 // down, a reboot or shutdown holds the locks and no change runs.
 func (s *Server) Drain(ctx context.Context) error {

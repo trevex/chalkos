@@ -132,7 +132,7 @@ cp1: delivering config <version> on trial until <deadline>
 restarted chalkos-kubernetes.service
 restarted kubelet.service
 cp1 runs config <version> on trial; it rolls back to config <previous-version> by itself unless confirmed within 10m0s
-cp1: waiting for its flavor to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp1: waiting for a new connection and the node's health to confirm config <version>
 cp1 keeps config <version>: the trial is confirmed
 cp2: config 0 added, 0 removed, 1 changed
@@ -181,7 +181,7 @@ not:
 
 ```text
 cp1 runs config <version> already
-cp1: waiting for its flavor to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp2: config 0 added, 0 removed, 1 changed
 ...
 ```

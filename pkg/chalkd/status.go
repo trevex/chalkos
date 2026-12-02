@@ -219,9 +219,10 @@ func (s *Server) bootHealth(ctx context.Context) *nodev1.BootHealth {
 }
 
 // bootSettled reports whether systemd finished starting the boot, the system running or degraded,
-// and the image's health timeout passed since: the flavors, such as Kubernetes's API server, come
-// up after the units that start them, within the time a counted boot has to become healthy. A
-// state that cannot be read counts as not settled, so a client keeps waiting until its timeout.
+// and the image's health timeout passed since: the flavor's services, such as Kubernetes's API
+// server, come up after the units that start them, within the time a counted boot has to become
+// healthy. A state that cannot be read counts as not settled, so a client keeps waiting until its
+// timeout.
 func (s *Server) bootSettled(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()

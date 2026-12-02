@@ -66,7 +66,7 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 	return statusview.Write(a.stdout, r.status, r.options)
 }
 
-// statusRead is what status read of a node: its Status and Info, the sections of its flavors, the
+// statusRead is what status read of a node: its Status and Info, the section of its flavor, the
 // options statusview writes the status with and the problems the status shows.
 type statusRead struct {
 	name     string
@@ -87,7 +87,7 @@ type flavorSection struct {
 	flavor.StatusSection
 }
 
-// readStatus reads the status of the node t over conn, with the sections of the flavors its Info
+// readStatus reads the status of the node t over conn, with the section of the flavor its Info
 // names.
 func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})

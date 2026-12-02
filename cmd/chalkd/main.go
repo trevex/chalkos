@@ -69,9 +69,9 @@ func linkedCommand(argv []string) ([]string, bool) {
 }
 
 // newCommand is chalkd's command tree: its own commands, and those of each compiled flavor below
-// the flavor's name, as the units of the flavor's own module run them. modules/node/runtime/effects.nix
-// lists the names of chalkd's own commands, which an effect's run of chalkd may use without naming
-// a flavor.
+// the flavor's name, as the units of the flavor's own module run them.
+// modules/node/runtime/effects.nix lists the names of chalkd's own commands, which an effect's run
+// of chalkd may use without naming a flavor.
 func newCommand() (*cobra.Command, error) {
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	reg, err := flavor.NewRegistry(imageflavor.None, plugins(node)...)
@@ -183,12 +183,12 @@ func (s *seconds) Set(v string) error {
 	return nil
 }
 
-// loadConfig applies the config recorded on STATE, with the image's flavors writing what they
-// derive from it. A config's trial that is still open ends first: the slot runs the config from
+// loadConfig applies the config recorded on STATE, with the image's flavor writing what it
+// derives from it. A config's trial that is still open ends first: the slot runs the config from
 // before it again. A trial that cannot be ended is logged, and its record takes a deadline that
 // passed, so chalkd rolls it back at once as it starts.
 func loadConfig() error {
-	// Only the flavors' config is asked for.
+	// Only the image's flavor is asked for config.
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	loader := nodeconfig.Default()
 	if err := chalkd.RestoreTrialAtBoot(node.Paths.StateDir, loader.Slots); err != nil {
@@ -209,7 +209,7 @@ func loadConfig() error {
 // a.stopped it handles the end of a wait that did not decide, which systemd describes in
 // $SERVICE_RESULT and $EXIT_STATUS.
 func health(a healthArgs) error {
-	// Only the flavors' health hooks are asked.
+	// Only the health hooks of the image's flavor are asked.
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	reg, err := registry(node)
 	if err != nil {
@@ -453,14 +453,14 @@ func serve() error {
 		// The issuer of the image's flavor renews the node certificate. Without one, the renewal
 		// only logs once it is due, and Status names chalkctl node renew.
 		var issue func(context.Context, []byte) (string, error)
-		if is := srv.Plugins.Issuer(); is != nil {
+		if is, ok := flavor.Active[flavor.Issuer](srv.Plugins); ok {
 			issue = is.IssueNodeCertificate
 		}
 		srv.Renewal = chalkd.NewNodeRenewal(creds.node, issue)
 		go srv.Renewal.Run(ctx)
-		// A trial recorded before chalkd started reads srv.Renewal and the flavors, so it resumes
-		// once they run and once chalkd listens, which keeps the node reachable meanwhile. It ends
-		// with ctx, and chalkd waits for it as for the loops.
+		// A trial recorded before chalkd started reads srv.Renewal and the image's flavor, so it
+		// resumes once they run and once chalkd listens, which keeps the node reachable meanwhile.
+		// It ends with ctx, and chalkd waits for it as for the loops.
 		loops.Go(func() { srv.ResumeTrial(ctx) })
 	}
 	go announceAddresses(ctx, srv.CurrentFingerprint)

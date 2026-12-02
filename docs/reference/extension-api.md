@@ -218,8 +218,8 @@ role and each argument against its parameter's type, then runs the command as a 
 systemd unit, in the host's network or in the network namespace that `networkNamespace`
 names. The unit runs under a dynamic user, without new privileges, with only the
 `capabilities` and `groups` given. It sees a read-only file system with a private `/tmp`,
-without STATE, `/var/lib`, what chalkd and the flavors keep below `/run/chalkos`, or the
-services' credentials, and runs for at most `timeout`. chalkd sends at most 1 MiB of what
+without STATE, `/var/lib`, what chalkd and the image's flavor keep below `/run/chalkos`, or
+the services' credentials, and runs for at most `timeout`. chalkd sends at most 1 MiB of what
 the command prints. Every image declares the base diagnostics, whose names are taken.
 
 The options within each, by their path below `chalkos.diagnostics`:

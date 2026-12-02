@@ -26,7 +26,7 @@ func TestFlavor(t *testing.T) {
 	var id Identity
 	var got part
 	if ok, err := id.Flavor("a", &got); ok || err != nil {
-		t.Fatalf("Flavor of an identity without flavors = %v, %v; want false, nil", ok, err)
+		t.Fatalf("Flavor of an identity without a flavor part = %v, %v; want false, nil", ok, err)
 	}
 	if err := id.SetFlavor("a", part{Name: "n1"}); err != nil {
 		t.Fatal(err)

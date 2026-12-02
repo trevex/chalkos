@@ -1,6 +1,6 @@
 // Package console is the console on a machine's screen: a live view of the node, which chalkd
 // serves to it on its console socket, with a header of the node's identity and health, tabs for
-// its status, network, storage and logs, the tabs of the image's flavors, and actions for a node
+// its status, network, storage and logs, the tab of the image's flavor, and actions for a node
 // that chalkctl cannot reach.
 package console
 
@@ -22,7 +22,7 @@ import (
 // Tab is one tab of the console.
 type Tab interface {
 	Title() string
-	// Applies tells whether the tab shows for the node's Info, such as its flavors.
+	// Applies tells whether the tab shows for the node's Info, such as its flavor.
 	Applies(info *nodev1.InfoResponse) bool
 	Init(c Client) tea.Cmd
 	Update(msg tea.Msg) (Tab, tea.Cmd)

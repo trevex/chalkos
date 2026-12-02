@@ -141,7 +141,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 			break
 		}
 		req.Config = stored
-		if req.Flavors, err = s.installPayloads(ctx, flavor.Hooks[flavor.Delivery](s.Plugins.Active()), h, stored.Identity); err != nil {
+		if req.FlavorPayloads, err = s.installPayloads(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 			return nil, err
 		}
 		log.Print("installing in place")
@@ -208,7 +208,7 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 	if err != nil {
 		return install.Checked{}, err
 	}
-	return install.Checked{Config: next, Flavors: payloads}, nil
+	return install.Checked{Config: next, FlavorPayloads: payloads}, nil
 }
 
 // placeInPlace installs the node in place with the image pull, which the node does not run, with

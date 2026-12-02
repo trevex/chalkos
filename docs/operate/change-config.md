@@ -271,7 +271,7 @@ cp1: config 1 added, 0 removed, 0 changed
 cp1: delivering config <version> on trial until <deadline>
 restarted <unit>
 cp1 runs config <version> on trial; it rolls back to config <previous-version> by itself unless confirmed within 5m0s
-cp1: waiting for its flavor to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp1: waiting for a new connection and the node's health to confirm config <version>
 cp1 keeps config <version>: the trial is confirmed
 ```

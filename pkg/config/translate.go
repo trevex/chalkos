@@ -18,13 +18,13 @@ type Translator func(s *Set, name string, id *identity.Identity) error
 type Target struct {
 	// Platform is the image's, as its os-release names it.
 	Platform string
-	// Translators are the translations of the image's flavors, which run in this order; none on an
-	// image whose flavors translate nothing.
+	// Translators are the translations of the image's flavor, which run in this order; none on an
+	// image whose flavor translates nothing.
 	Translators []Translator
 }
 
-// Translate checks docs as the set of the node called name and translates them into its identity
-// on the image t describes, the image's flavors' translators last. chalkctl and chalkd both call it,
+// Translate checks docs as the set of the node called name and translates them into its identity on
+// the image t describes, the image's flavor's translators last. chalkctl and chalkd both call it,
 // so they accept the same configs.
 func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) (*Set, identity.Identity, error) {
 	set, err := checkSet(docs, schemas, true)

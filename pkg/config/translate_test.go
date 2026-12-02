@@ -158,7 +158,7 @@ func TestTranslateRunsTheTranslatorsInOrder(t *testing.T) {
 	}
 }
 
-// TestIdentityOfAnImageWithoutTranslators gives a node whose image's flavors translate nothing
+// TestIdentityOfAnImageWithoutTranslators gives a node whose image's flavor translates nothing
 // an empty flavors section.
 func TestIdentityOfAnImageWithoutTranslators(t *testing.T) {
 	_, id, err := Translate("n1", mustParse(t, minimal), allSchemas(t), Target{Platform: "kvm"})

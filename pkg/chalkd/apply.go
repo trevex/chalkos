@@ -172,7 +172,7 @@ type delivery struct {
 	identity delivered
 	// osCA is the OS CAs the node trusts once the delivery is applied.
 	osCA string
-	// commits are what the image's flavors change, as they planned the delivery.
+	// commits are what the image's flavor changes, as it planned the delivery.
 	commits []flavor.Commit
 	// held is set for a delivery of the config the slot runs already, which writes the slot no
 	// more: it applies the config and takes the effects, as the end of a trial's rollback does.
@@ -192,7 +192,7 @@ type delivery struct {
 // refused request changes nothing. The caller discards the staged outputs of the delivery.
 func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, error) {
 	m := r.msg
-	// Without config the node keeps its own, which the flavors' payloads are checked against.
+	// Without config the node keeps its own, which the flavor's payloads are checked against.
 	d := &delivery{s: s, msg: m, keep: r.identity == ""}
 	if d.keep && len(m.FlavorPayloads) == 0 && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, flavor payload, node certificate or OS CAs")
@@ -231,7 +231,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if !d.keep {
 		docs = r.next.Documents
 	}
-	if d.commits, err = flavor.Plan(ctx, flavor.Hooks[flavor.Delivery](s.Plugins.Active()), m.FlavorPayloads, flavor.Planned{
+	if d.commits, err = flavor.Plan(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), m.FlavorPayloads, flavor.Planned{
 		Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: len(m.Trust) > 0,
 		ForceRenewals: s.RenewOnApplyConfig,
 	}); err != nil {
@@ -295,9 +295,9 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 }
 
 // commit applies a planned delivery. The changes come in this order:
-//  1. the OS CAs, which the flavors checked against what they keep;
-//  2. the machine's storage, the identity and what the flavors derive from the config;
-//  3. the node certificate and the flavors' payloads;
+//  1. the OS CAs, which the flavor checked against what it keeps;
+//  2. the machine's storage, the identity and what the flavor derives from the config;
+//  3. the node certificate and the flavor's payloads;
 //  4. the running slot, last, which keeps the config it replaces as the image's previous one;
 //  5. the effects.
 //

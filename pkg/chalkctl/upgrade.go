@@ -64,7 +64,7 @@ const (
 	untilStage upgradeStep = "stage"
 	// untilActivate stops once the image boots next.
 	untilActivate upgradeStep = "activate"
-	// untilReboot reboots the node into the image, held by its flavors, and waits until it is
+	// untilReboot reboots the node into the image, held by its flavor, and waits until it is
 	// healthy.
 	untilReboot upgradeStep = "reboot"
 )
@@ -428,8 +428,8 @@ func (r *upgradeRun) run(ctx context.Context) error {
 
 // node takes one node as far as --until says, resuming where an earlier run stopped: a node that
 // runs the image and was found healthy is released once it serves its clusters again, one that
-// booted it is waited for, and the image staged or active already is not sent again. Its flavors
-// hold it before the reboot and release it after. Images are compared by their store's root hash.
+// booted it is waited for, and the image staged or active already is not sent again. Its flavor
+// holds it before the reboot and releases it after. Images are compared by their store's root hash.
 func (r *upgradeRun) node(ctx context.Context, n *upgradeNode) error {
 	image, target := r.target(n)
 	_, st, _, err := r.probe(ctx, n.name)
@@ -468,7 +468,7 @@ func (r *upgradeRun) node(ctx context.Context, n *upgradeNode) error {
 		case untilActivate:
 			return activate()
 		}
-		// A coordinated run makes the image boot next only once the node's flavors hold it.
+		// A coordinated run makes the image boot next only once the node's flavor holds it.
 		return r.reboot(ctx, &n.rebootNode, bootOf(image, target, st), !r.recovery, activate)
 	}
 	return r.release(ctx, &n.rebootNode, bootTarget{image: image, root: target}, !r.recovery)

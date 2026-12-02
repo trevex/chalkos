@@ -179,7 +179,7 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 
 // writeIdentity writes what makes the machine this node to STATE: the node certificate and the
 // OS CAs chalkd serves with, the provenance record, the config slot of the image whose store has
-// the root hash, with the identity, and the flavors' payloads.
+// the root hash, with the identity, and the flavor's payloads.
 func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := i.change("write the identity"); err != nil {
 		return err
@@ -219,7 +219,7 @@ func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := slot.Write(slot.Dir(filepath.Join(i.StateDir, "config"), rootHash), req.Config); err != nil {
 		return fmt.Errorf("store the config: %w", err)
 	}
-	for _, write := range req.Flavors {
+	for _, write := range req.FlavorPayloads {
 		if err := write(i.StateDir); err != nil {
 			return err
 		}

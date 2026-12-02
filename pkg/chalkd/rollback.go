@@ -108,7 +108,7 @@ func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigRe
 // rollbackConfig delivers the previous config of the running image's slot, which must be of
 // version, through the whole pipeline of a delivery, translated again against the running image;
 // the config it replaces becomes the slot's previous one. Only the documents return: the OS CAs,
-// the node certificate and the flavors' payloads are the node's, not the slot's. changed reports
+// the node certificate and the flavor's payloads are the node's, not the slot's. changed reports
 // whether a failed rollback had begun to change the node. The caller holds s.mu and s.upgrading.
 func (s *Server) rollbackConfig(ctx context.Context, version string) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	dir, err := s.Loader.Slot()

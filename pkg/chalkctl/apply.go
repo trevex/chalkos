@@ -31,7 +31,7 @@ type applyConfigFlags struct {
 	staged, diff bool
 	// dryRun has the node check the config and print the delivery's plan in place of applying it.
 	dryRun bool
-	// ignoreRevoked delivers the flavors' payloads without asking whether the node is revoked.
+	// ignoreRevoked delivers the flavor's payloads without asking whether the node is revoked.
 	ignoreRevoked bool
 	// ignoreReadiness makes failed runtime readiness checks warnings.
 	ignoreReadiness bool
@@ -52,7 +52,7 @@ type applyConfigFlags struct {
 
 // payloads reports whether a flavor's flag asks for payloads.
 func (f applyConfigFlags) payloads() bool {
-	return slices.ContainsFunc(f.flavors, func(l flavorFlags) bool { return l.f.Requested() })
+	return slices.ContainsFunc(f.flavors, func(fl flavorFlags) bool { return fl.f.Requested() })
 }
 
 // flavorFlags are a flavor's flags of config apply with the flavor that registered them.
@@ -105,8 +105,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	for _, p := range plugins {
-		if l, ok := p.(flavor.Rollout); ok {
-			f.rollout[p.Name()] = l.RolloutFlags(fs)
+		if r, ok := p.(flavor.Rollout); ok {
+			f.rollout[p.Name()] = r.RolloutFlags(fs)
 		}
 	}
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
@@ -150,8 +150,8 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	case f.ignoreReadiness && (f.staged || f.diff || f.payloads()):
 		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or a flavor's payload flag")
 	}
-	for _, l := range f.flavors {
-		if err := l.f.Check(f.staged); err != nil {
+	for _, fl := range f.flavors {
+		if err := fl.f.Check(f.staged); err != nil {
 			return err
 		}
 	}
@@ -237,9 +237,9 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	case handsOut && f.ignoreRevoked:
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	case !f.diff:
-		for _, l := range f.flavors {
-			if l.f.Requested() && !f.ignoreRevoked {
-				if err := l.d.Admit(ctx, t, l.f.Does()); err != nil {
+		for _, fl := range f.flavors {
+			if fl.f.Requested() && !f.ignoreRevoked {
+				if err := fl.d.Admit(ctx, t, fl.f.Does()); err != nil {
 					return err
 				}
 			}
@@ -339,16 +339,16 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		return err
 	}
 	var payloads []*anypb.Any
-	for _, l := range f.flavors {
-		if !l.f.Requested() {
+	for _, fl := range f.flavors {
+		if !fl.f.Requested() {
 			continue
 		}
-		p, err := l.d.Payloads(t.secrets, t.name, docs, time.Now())
+		p, err := fl.d.Payloads(t.secrets, t.name, docs, time.Now())
 		if err != nil {
 			return err
 		}
 		if len(p) == 0 {
-			return l.f.None(t.name)
+			return fl.f.None(t.name)
 		}
 		payloads = append(payloads, p...)
 	}

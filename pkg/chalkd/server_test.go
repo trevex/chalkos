@@ -393,7 +393,7 @@ var deniedEverything = map[string]connect.Code{
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 }
 
-// nodeRole is what a node gets in normal mode on an image without flavors: nothing of the node
+// nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
 // API, and the unimplemented RPCs of the flavors, RenewNodeCertificate among them.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
@@ -639,7 +639,7 @@ func TestAuthorisation(t *testing.T) {
 		codes map[pki.Role]map[string]connect.Code
 	}{
 		{"normal", normal, true, map[pki.Role]map[string]connect.Code{
-			// The test image has no flavors, whose RPCs are unimplemented for every role.
+			// The test image has no flavor, so every flavor's RPC is unimplemented for every role.
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
 				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,

@@ -55,12 +55,12 @@ func installShare(t *testing.T, ta *testApp) (install.Request, error) {
 	return got, err
 }
 
-// shareOf is the share an install request has its flavors write to STATE; nil when they write
+// shareOf is the share an install request has its flavor write to STATE; nil when it writes
 // none.
 func shareOf(t *testing.T, req install.Request) []byte {
 	t.Helper()
 	state := t.TempDir()
-	for _, write := range req.Flavors {
+	for _, write := range req.FlavorPayloads {
 		if err := write(state); err != nil {
 			t.Fatal(err)
 		}

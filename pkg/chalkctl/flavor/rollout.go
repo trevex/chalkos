@@ -14,12 +14,12 @@ import (
 // Kubernetes's version skew policy does. config apply and upgrade read the versions through it and
 // refuse what breaks the bounds; a delivery that changes them goes to the coordinators first, one
 // at a time, each held by BeforeDelivery and on trial until Delivered passes, then to the other
-// nodes. chalkctl asks the flavors a node's Info names, and every compiled plugin for RolloutFlags.
+// nodes. chalkctl asks the flavor a node's Info names, and every compiled plugin for RolloutFlags.
 // The flavor names the nodes whose versions chalkctl reads, so a run that concerns none of them
 // reaches none.
 type Rollout interface {
-	// RolloutFlags registers the flavor's flags of config apply on fs and returns where their values
-	// go, which Upgrading.Flags gives the flavor's hooks during a delivery.
+	// RolloutFlags registers the flavor's flags of config apply on fs and returns where their
+	// values go, which Upgrading.Flags gives the flavor's hooks during a delivery.
 	RolloutFlags(fs *pflag.FlagSet) any
 	// Versions reads, from the flavor's service on conn, the versions the node runs that the bounds
 	// compare. chalkctl passes them back to the flavor's other hooks unread.
@@ -35,17 +35,17 @@ type Rollout interface {
 	// versions the bounds compare, when it would break them against what the cluster's nodes run,
 	// as read reads it, or deliver it in an order the bounds do not allow.
 	CheckConfig(u Upgrading, c Cluster, named []string, read ReadVersions) error
-	// CheckImages refuses to install on each node of images the image whose flavor facts it gives,
-	// when the versions the facts name would break the bounds against what the cluster's nodes
-	// run, as read reads it. An upgrade whose images concern no node of the flavor's cluster reads
+	// CheckImages refuses an upgrade in which a node of images, by name, installs an image whose
+	// flavor facts name versions that would break the bounds against what the cluster's nodes run,
+	// as read reads it. An upgrade whose images concern no node of the flavor's cluster reads
 	// nothing.
 	CheckImages(c Cluster, images map[string]*anypb.Any, read ReadVersions) error
 	// BeforeDelivery holds a coordinator before an ordered delivery changes what it runs, as
 	// Kubernetes waits for etcd to keep its quorum.
 	BeforeDelivery(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
-	// Delivered checks, from the flavor's service on conn, that the node serves the flavor's cluster
-	// with the config it runs, as a control plane's components run the images its config names.
-	// chalkctl confirms a config's trial only once it passes, and asks again until then.
+	// Delivered checks, from the flavor's service on conn, that the node serves the flavor's
+	// cluster with the config it runs, as a control plane's components run the images its config
+	// names. chalkctl confirms a config's trial only once it passes, and asks again until then.
 	Delivered(ctx context.Context, conn *client.Conn) error
 	// Summary says, from what read reads, which nodes run which versions, as a delivery that
 	// stopped prints it.

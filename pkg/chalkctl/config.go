@@ -13,7 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk"
 )
 
-// imageContract reads the contract of an image directory: its schemas/ and its flavors' facts.
+// imageContract reads the contract of an image directory: its schemas/ and its flavor's facts.
 func imageContract(dir string) (sdk.Contract, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
 	if err != nil {

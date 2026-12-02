@@ -98,7 +98,7 @@ func (c *Cluster) TakeEvents() []string {
 // flavor, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its compiled
 // flavors.
 type Flavor interface {
-	// FlavorName is added to Info's flavors.
+	// FlavorName is the flavor Info names.
 	FlavorName() string
 	// Register registers the flavor's own API beside the node API, as a chalkd flavor does.
 	Register(server *connect.Server)

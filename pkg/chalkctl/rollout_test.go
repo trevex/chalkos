@@ -227,7 +227,7 @@ func TestApplyConfigRollsOutTheAPIServer(t *testing.T) {
 	if kept, next := strings.Index(out, "cp1 keeps config "), strings.Index(out, "cp2: delivering config "); kept < 0 || next < 0 || kept > next {
 		t.Errorf("cp2 got the config before cp1 kept it:\n%s", out)
 	}
-	if !strings.Contains(out, "cp1: waiting for its flavor to serve with the config\n") {
+	if !strings.Contains(out, "cp1: waiting for kubernetes to serve with the config\n") {
 		t.Errorf("stdout = %s", out)
 	}
 	for name, n := range l.nodes {
@@ -403,7 +403,7 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	}
 }
 
-// config confirm waits for the node's flavors before it confirms, and rolls the trial back at once
+// config confirm waits for the node's flavor before it confirms, and rolls the trial back at once
 // when they do not find the node serving with the config.
 func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
@@ -459,7 +459,7 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A delivery that changes the API server goes without the flavors' payloads.
+// A delivery that changes the API server goes without the flavor's payloads.
 func TestApplyConfigRolloutRefusesPayloads(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -594,8 +594,8 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	}
 }
 
-// otherFlavor is a flavor whose cluster a node may coordinate besides the one an ordered run
-// orders.
+// otherFlavor is a flavor other than the one an ordered run orders, whose cluster a node may
+// coordinate.
 type otherFlavor struct{ flavor.Upgrade }
 
 func (otherFlavor) Name() string { return "other" }
@@ -606,13 +606,13 @@ func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
 	k := compiled[flavor.Rollout]()[0]
 	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
 	ordering := k.(flavor.Upgrade)
-	for name, roles := range map[string]upgradeRoles{
-		"a":  {{otherFlavor{}, flavor.UpgradeRole{Coordinator: true}}, {ordering, flavor.UpgradeRole{Member: true}}},
-		"b":  {{ordering, flavor.UpgradeRole{Coordinator: true}}},
-		"c0": {{otherFlavor{}, flavor.UpgradeRole{Coordinator: true}}},
+	for name, role := range map[string]*upgradeRole{
+		"a":  {ordering, flavor.UpgradeRole{Member: true}},
+		"b":  {ordering, flavor.UpgradeRole{Coordinator: true}},
+		"c0": {otherFlavor{}, flavor.UpgradeRole{Coordinator: true}},
 	} {
 		n := &rolloutNode{}
-		n.name, n.roles = name, roles
+		n.name, n.role = name, role
 		r.nodes[name] = n
 	}
 	if got, want := r.order(), []string{"b", "a", "c0"}; !slices.Equal(got, want) {

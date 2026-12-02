@@ -93,9 +93,9 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 	return nil
 }
 
-// plan reads, before anything is delivered, each node's flavors and, for several nodes, its status,
+// plan reads, before anything is delivered, each node's flavor and, for several nodes, its status,
 // and checks its config against its image. Only when a Rollout flavor reports a version change does
-// it read roles, and the flavors check the versions their clusters' nodes run.
+// it read the nodes' roles, and the flavors check the versions their clusters' nodes run.
 func (r *configRollout) plan(ctx context.Context, names []string) error {
 	for _, name := range names {
 		if err := r.cluster.node(name); err != nil {
@@ -149,15 +149,15 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 	for _, name := range names {
 		n := r.nodes[name]
 		if err := r.reach.Call(name, func(conn *client.Conn) (err error) {
-			n.roles, err = readRoles(ctx, conn, n.flavor)
+			n.role, err = readRole(ctx, conn, n.flavor)
 			return err
 		}); err != nil {
 			return err
 		}
-		probed[name] = n.roles.coordinator()
+		probed[name] = n.role.coordinator()
 	}
-	for _, l := range r.ordered {
-		if err := l.CheckConfig(r, r.cluster, names, r.readVersions(ctx, l)); err != nil {
+	for _, f := range r.ordered {
+		if err := f.CheckConfig(r, r.cluster, names, r.readVersions(ctx, f)); err != nil {
 			return err
 		}
 	}
@@ -168,7 +168,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 // versions it bounds against the config the node runs, which it reads on conn, says what it
 // changes, and adds the flavor to the run's ordered ones when it finds a change.
 func (r *configRollout) changes(ctx context.Context, conn *client.Conn, n *rolloutNode) error {
-	l, ok := pluginOf[flavor.Rollout](n.flavor)
+	f, ok := pluginOf[flavor.Rollout](n.flavor)
 	if !ok {
 		return nil
 	}
@@ -176,13 +176,13 @@ func (r *configRollout) changes(ctx context.Context, conn *client.Conn, n *rollo
 	if err != nil {
 		return err
 	}
-	change, err := l.Changes(r.cluster, n.name, running)
+	change, err := f.Changes(r.cluster, n.name, running)
 	if err != nil || change == "" {
 		return err
 	}
 	r.Say("%s: the config changes %s", n.name, change)
-	if !slices.Contains(r.ordered, l) {
-		r.ordered = append(r.ordered, l)
+	if !slices.Contains(r.ordered, f) {
+		r.ordered = append(r.ordered, f)
 	}
 	return nil
 }
@@ -211,8 +211,8 @@ func (r *configRollout) node(ctx context.Context, n *rolloutNode) (bool, error) 
 	}
 	f := r.f
 	if coordinator {
-		for _, l := range r.ordered {
-			if err := l.BeforeDelivery(ctx, r, n.name, n.roleIn(l)); err != nil {
+		for _, o := range r.ordered {
+			if err := o.BeforeDelivery(ctx, r, n.name, n.roleIn(o)); err != nil {
 				return false, err
 			}
 		}
@@ -224,10 +224,10 @@ func (r *configRollout) node(ctx context.Context, n *rolloutNode) (bool, error) 
 	return true, r.a.deliverConfig(ctx, f, t)
 }
 
-// readVersions reads, for the Rollout flavor l, the versions the nodes it names run, as
+// readVersions reads, for the Rollout flavor f, the versions the nodes it names run, as
 // flavor.ReadVersions describes: only the nodes the flavor names are reached, and a node chalkctl
-// cannot reach is given with the error to l alone.
-func (b *rebooter) readVersions(ctx context.Context, l flavor.Rollout) flavor.ReadVersions {
+// cannot reach is given with the error to f alone.
+func (b *rebooter) readVersions(ctx context.Context, f flavor.Rollout) flavor.ReadVersions {
 	return func(names []string) []flavor.NodeVersions {
 		if names == nil {
 			names = b.nodeNames()
@@ -240,8 +240,8 @@ func (b *rebooter) readVersions(ctx context.Context, l flavor.Rollout) flavor.Re
 				if err != nil {
 					return err
 				}
-				if u, ok := pluginOf[flavor.Rollout](info.GetFlavor()); ok && u == l {
-					versions, err := l.Versions(ctx, conn)
+				if u, ok := pluginOf[flavor.Rollout](info.GetFlavor()); ok && u == f {
+					versions, err := f.Versions(ctx, conn)
 					v = &flavor.NodeVersions{Name: name, Versions: versions, Err: err}
 				}
 				return nil
@@ -259,8 +259,8 @@ func (b *rebooter) readVersions(ctx context.Context, l flavor.Rollout) flavor.Re
 
 // summary prints which nodes run which versions, as the ordered flavors say it, once a run stopped.
 func (r *configRollout) summary(ctx context.Context) {
-	for _, l := range r.ordered {
-		for _, line := range l.Summary(r.cluster, r.readVersions(ctx, l)) {
+	for _, f := range r.ordered {
+		for _, line := range f.Summary(r.cluster, r.readVersions(ctx, f)) {
 			r.Say("%s", line)
 		}
 	}
@@ -280,8 +280,8 @@ func (r *upgradeRun) checkImages(ctx context.Context) error {
 			images[name] = n.image.contract.Facts
 		}
 	}
-	for _, l := range flavors {
-		if err := l.CheckImages(r.cluster, images, r.readVersions(ctx, l)); err != nil {
+	for _, f := range flavors {
+		if err := f.CheckImages(r.cluster, images, r.readVersions(ctx, f)); err != nil {
 			return err
 		}
 	}
@@ -295,8 +295,8 @@ func (a *app) waitDelivered(ctx context.Context, t *target, until time.Time) err
 	said := false
 	var last error
 	err := poll.Until(ctx, "", time.Until(until), a.poll(), func(ctx context.Context) error {
-		// An attempt ends with the wait, so a flavor whose service does not answer holds the trial no
-		// longer than its deadline.
+		// An attempt ends with the wait, so a flavor whose service does not answer holds the trial
+		// no longer than its deadline.
 		ctx, cancel := context.WithDeadline(ctx, until)
 		defer cancel()
 		err := callNode(t, func(conn *client.Conn) error {
@@ -304,15 +304,15 @@ func (a *app) waitDelivered(ctx context.Context, t *target, until time.Time) err
 			if err != nil {
 				return err
 			}
-			l, ok := pluginOf[flavor.Rollout](info.GetFlavor())
+			f, ok := pluginOf[flavor.Rollout](info.GetFlavor())
 			if !ok {
 				return nil
 			}
 			if !said {
-				fmt.Fprintf(a.stdout, "%s: waiting for its flavor to serve with the config\n", t.name)
+				fmt.Fprintf(a.stdout, "%s: waiting for %s to serve with the config\n", t.name, info.GetFlavor())
 				said = true
 			}
-			return l.Delivered(ctx, conn)
+			return f.Delivered(ctx, conn)
 		})
 		// An attempt the deadline cut short says less than the one before it.
 		if err != nil && (last == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded) {
@@ -345,18 +345,16 @@ func (a *app) rollbackTrial(ctx context.Context, t *target, version, previous st
 // coordinator reports whether the node acts for the others in the cluster of a flavor that orders
 // the run; a node that does so in another flavor's cluster only goes with the other nodes.
 func (r *configRollout) coordinator(n *rolloutNode) bool {
-	return slices.ContainsFunc(r.ordered, func(l flavor.Rollout) bool { return n.roleIn(l).Coordinator })
+	return slices.ContainsFunc(r.ordered, func(f flavor.Rollout) bool { return n.roleIn(f).Coordinator })
 }
 
-// roleIn is the node's role in the cluster of the flavor l, as the flavor's Upgrade hooks read it;
-// none when the flavor reads no role.
-func (n *rolloutNode) roleIn(l flavor.Rollout) flavor.UpgradeRole {
-	for _, r := range n.roles {
-		if p, ok := r.u.(flavor.Plugin); ok && p == l.(flavor.Plugin) {
-			return r.role
-		}
+// roleIn is the node's role in the cluster of the flavor f, as the flavor's Upgrade hooks read it;
+// none when the node runs another flavor or its flavor reads no role.
+func (n *rolloutNode) roleIn(f flavor.Rollout) flavor.UpgradeRole {
+	if n.role == nil || any(n.role.u) != any(f) {
+		return flavor.UpgradeRole{}
 	}
-	return flavor.UpgradeRole{}
+	return n.role.role
 }
 
 // checkChanges refuses an upgrade whose config changes a version a Rollout flavor bounds, against
@@ -392,8 +390,8 @@ func (r *upgradeRun) checkChanges(ctx context.Context) error {
 			r.withholdDenied(name)
 			return nil
 		}
-		for _, l := range flavors {
-			change, err := l.Changes(r.cluster, name, running)
+		for _, f := range flavors {
+			change, err := f.Changes(r.cluster, name, running)
 			if err != nil {
 				return err
 			}

@@ -63,7 +63,7 @@ func (s *Server) runningTarget() (config.Target, *schema.Schemas, error) {
 	// The facts the image's flavor builds its config from at boot, so the config is checked
 	// against exactly those; an image whose flavor has none carries none. They are the image's
 	// own, so a fault in them is not the client's.
-	facts, err := imageFacts(flavor.Hooks[flavor.ImageFacts](s.Plugins.Active()), flavor.ImageFacts.RunningFacts)
+	facts, err := imageFacts(flavor.ActiveHooks[flavor.ImageFacts](s.Plugins), flavor.ImageFacts.RunningFacts)
 	if err != nil {
 		return config.Target{}, nil, fmt.Errorf("the image's flavor facts: %w", err)
 	}
@@ -240,6 +240,7 @@ func (s *Server) target(facts *anypb.Any, t *config.Target) error {
 // that fails to read them is a failure of the node, whatever code it gives.
 func imageFacts(hooks []flavor.ImageFacts, read func(flavor.ImageFacts) (*anypb.Any, error)) (*anypb.Any, error) {
 	var found *anypb.Any
+	var first flavor.ImageFacts
 	for _, h := range hooks {
 		f, err := read(h)
 		if err != nil {
@@ -249,11 +250,20 @@ func imageFacts(hooks []flavor.ImageFacts, read func(flavor.ImageFacts) (*anypb.
 			continue
 		}
 		if found != nil {
-			return nil, rpc.Errorf(connect.CodeInternal, "the image holds facts of two flavors, %s and %s", found.GetTypeUrl(), f.GetTypeUrl())
+			return nil, rpc.Errorf(connect.CodeInternal, "the image carries facts of the %s and %s flavors", factsFlavor(first, found), factsFlavor(h, f))
 		}
-		found = f
+		found, first = f, h
 	}
 	return found, nil
+}
+
+// factsFlavor names the flavor whose hook h gave the facts f: the plugin's name, else the facts'
+// type.
+func factsFlavor(h flavor.ImageFacts, f *anypb.Any) string {
+	if p, ok := h.(flavor.Plugin); ok {
+		return p.Name()
+	}
+	return f.GetTypeUrl()
 }
 
 // runningVersion is the running image's config slot on STATE and the version of the config it

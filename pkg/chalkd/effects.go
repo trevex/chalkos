@@ -252,7 +252,7 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	if stored || e.baselined {
 		activation.step("publish unit config")
 		if err := s.Loader.LoadConfig(); err != nil {
-			// What the flavor actions read, the slot and the flavors' files, is in place.
+			// What the flavor actions read, the slot and the flavor's files, is in place.
 			a := effects.ActionsOf(e.defs, due)
 			s.actOnSelf(a.Chalkd)
 			return nil, nil, fmt.Errorf("write the config for the granted units: %w%s", err, a.ByHand())
@@ -285,7 +285,7 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	}
 	restarted, err := schedule.Apply(ctx, s.Run, e.defs, act, warnReadiness, activation.hooks(ctx, e.defs))
 	if err != nil {
-		// The slot and the flavors' files are in place, so chalkd's loops read them also when a
+		// The slot and the flavor's files are in place, so chalkd's loops read them also when a
 		// batch failed or the effects were cut short.
 		var rest []string
 		for _, name := range effects.ActionsOf(e.defs, due).Chalkd {
@@ -327,7 +327,7 @@ func (s *Server) refused(e *pendingEffects) {
 }
 
 // failedPartWay runs the flavor actions of the effects for a delivery that failed once it changed
-// the node and before its slot was written: the files they read besides the slot, the flavors'
+// the node and before its slot was written: the files they read besides the slot, the flavor's
 // files, may be written by then, and the rules compare them as they are.
 // The baseline stays, so a retry takes every effect of the delivery.
 func (s *Server) failedPartWay(ctx context.Context, e *pendingEffects, secret string) {

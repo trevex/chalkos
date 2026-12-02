@@ -52,21 +52,21 @@ func TestHelpFitsAScreen(t *testing.T) {
 	}
 }
 
-// A node stays held in the words of the flavors that hold it, or by its flavors when one gives none.
+// A node stays held in the words of the flavor that holds it, or by its flavor when it gives none.
 func TestHeldNote(t *testing.T) {
-	member := func(held string) upgradeRole { return upgradeRole{role: flavor.UpgradeRole{Member: true, Held: held}} }
+	member := func(held string) *upgradeRole {
+		return &upgradeRole{role: flavor.UpgradeRole{Member: true, Held: held}}
+	}
 	for _, tc := range []struct {
-		roles upgradeRoles
-		want  string
+		role *upgradeRole
+		want string
 	}{
-		{upgradeRoles{member("cordoned")}, "it stays cordoned"},
-		{upgradeRoles{member("cordoned"), member("cordoned")}, "it stays cordoned"},
-		{upgradeRoles{member("cordoned"), member("fenced")}, "it stays cordoned and fenced"},
-		{upgradeRoles{member("cordoned"), member("")}, "it stays held by its flavors"},
-		{upgradeRoles{member("cordoned"), {role: flavor.UpgradeRole{Coordinator: true}}}, "it stays cordoned"},
+		{member("cordoned"), "it stays cordoned"},
+		{member(""), "it stays held by its flavor"},
+		{nil, "it stays held by its flavor"},
 	} {
-		if got := tc.roles.heldNote(); got != tc.want {
-			t.Errorf("%+v: %q, want %q", tc.roles, got, tc.want)
+		if got := tc.role.heldNote(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.role, got, tc.want)
 		}
 	}
 }

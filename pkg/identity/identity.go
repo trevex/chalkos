@@ -22,7 +22,7 @@ type Identity struct {
 	Network  map[string]any `json:"network"`
 	// Storage is how the node partitions, encrypts and mounts its disks.
 	Storage storage.Section `json:"storage"`
-	// Flavors are the parts of the identity the image's flavors add, by flavor name; a flavor that
+	// Flavors are the part of the identity the image's flavor adds, by flavor name; a flavor that
 	// adds nothing has no entry. The JSON key stays layers, the key of the identities nodes
 	// already keep in their config slots.
 	Flavors map[string]json.RawMessage `json:"layers"`

@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
-// upgradeNode is a node to upgrade, by its roles in the clusters of its flavors; the image it gets;
+// upgradeNode is a node to upgrade, by its role in the cluster of its flavor; the image it gets;
 // and the config it gets for the image, the inventory's, checked against the image; nil on a
 // partial cluster, where the node gives the image its pending config, else carries its own over.
 type upgradeNode struct {
@@ -118,7 +118,7 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) e
 		if err := c.node(name); err != nil {
 			return err
 		}
-		info, st, roles, err := r.probe(ctx, name)
+		info, st, role, err := r.probe(ctx, name)
 		if err != nil {
 			return err
 		}
@@ -129,8 +129,8 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) e
 				return err
 			}
 		}
-		n := &upgradeNode{rebootNode: rebootNode{name: name, roles: roles}}
-		probed[name] = roles.coordinator()
+		n := &upgradeNode{rebootNode: rebootNode{name: name, role: role}}
+		probed[name] = role.coordinator()
 		if img != nil && len(named) == 0 && info.Image != img.Info.Name() {
 			continue
 		}
@@ -221,7 +221,7 @@ func (r *upgradeRun) planRollback(ctx context.Context, named []string) error {
 		if err := r.cluster.node(name); err != nil {
 			return err
 		}
-		_, st, roles, err := r.probe(ctx, name)
+		_, st, role, err := r.probe(ctx, name)
 		if err != nil {
 			return err
 		}
@@ -232,8 +232,8 @@ func (r *upgradeRun) planRollback(ctx context.Context, named []string) error {
 		if err := trialOpen(name, st); err != nil {
 			return err
 		}
-		probed[name], boots[name] = roles.coordinator(), b
-		r.nodes[name] = &upgradeNode{rebootNode: rebootNode{name: name, roles: roles}}
+		probed[name], boots[name] = role.coordinator(), b
+		r.nodes[name] = &upgradeNode{rebootNode: rebootNode{name: name, role: role}}
 		if v := rollbackVote(b); v != nil {
 			key := hex.EncodeToString(v.GetRootHash())
 			votes[key] = append(votes[key], name)
@@ -317,7 +317,7 @@ func (r *upgradeRun) groupOf(name string, img *diskImage) (*upgradeGroup, error)
 // split sorts the nodes to upgrade into the coordinators and the others, each by name.
 func (r *upgradeRun) split() (coordinators, others []string) {
 	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
-		if r.nodes[name].roles.coordinator() {
+		if r.nodes[name].role.coordinator() {
 			coordinators = append(coordinators, name)
 		} else {
 			others = append(others, name)

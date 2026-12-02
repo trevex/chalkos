@@ -152,7 +152,7 @@ func (r trialRecord) state(slots string) (string, trialState, error) {
 }
 
 // ConfirmConfig ends a trial once the node is healthy, and the node keeps the config. The health
-// check runs before s.mu is taken so the flavors' slow checks do not hold back a delivery or the
+// check runs before s.mu is taken so the flavor's slow checks do not hold back a delivery or the
 // deadline; a record that changed meanwhile, as a rollback at the deadline rewrites it, is refused
 // with UNAVAILABLE so the client asks again. A trial past its deadline is confirmed only while its
 // rollback failed without changing the node.
@@ -465,7 +465,7 @@ func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 	case m.Config == "" || m.Staged:
 		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config to the running image")
 	case len(m.FlavorPayloads) > 0 || len(m.NodeCertificate) > 0 || len(m.Trust) > 0:
-		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the OS CAs, the node certificate and the flavors' payloads, so deliver them without a trial")
+		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the OS CAs, the node certificate and the flavor's payloads, so deliver them without a trial")
 	case !m.Try.IsValid() || d <= 0 || d > maxTrial:
 		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial lasts more than 0s and at most %v, not %v", maxTrial, d)
 	}

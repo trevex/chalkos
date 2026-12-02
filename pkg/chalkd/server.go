@@ -159,7 +159,7 @@ type Server struct {
 	// CheckImage runs the checker of an image that does not run; nil runs it in the sandbox of
 	// imagecheck. Tests run it in their own process.
 	CheckImage imagecheck.Runner
-	// Healthy checks the node as the health check of a boot does, the image's flavors included,
+	// Healthy checks the node as the health check of a boot does, the image's flavor included,
 	// which ConfirmConfig waits for before it ends a config's trial and Status reports of the boot
 	// when asked. ignore names the units the trial leaves out besides those the image ignores. nil
 	// finds the node healthy. Tests replace it.
@@ -194,7 +194,7 @@ type Server struct {
 	// Renewal renews the node certificate in normal mode, through the image's issuer when it has
 	// one; nil in maintenance mode.
 	Renewal *renewal.Renewal
-	// RenewOnApplyConfig renews the node certificate and the flavors' certificates after each
+	// RenewOnApplyConfig renews the node certificate and the flavor's certificates after each
 	// ApplyConfig that delivers config, due or not. Only test images set it, to renew within a
 	// test's time.
 	RenewOnApplyConfig bool

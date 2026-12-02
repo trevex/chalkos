@@ -51,7 +51,7 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 		t.Errorf("a plain image's registry: %v, %v", plain, err)
 	}
 	var none *Registry
-	if none.Flavor() != "" || none.Active() != nil || none.Issuer() != nil {
+	if none.Flavor() != "" || none.Active() != nil || len(ActiveHooks[Issuer](none)) != 0 {
 		t.Error("a nil registry has a flavor")
 	}
 }
@@ -72,7 +72,8 @@ func TestRegistryRefuses(t *testing.T) {
 	}
 }
 
-// An action is the active plugin's, by <flavor>:<action>; another flavor's or an unknown one is refused.
+// An action is the active plugin's, by <flavor>:<action>; another flavor's or an unknown one is
+// refused.
 func TestRegistryAction(t *testing.T) {
 	ran := ""
 	act := func(name string) func(context.Context) error {
@@ -88,27 +89,46 @@ func TestRegistryAction(t *testing.T) {
 	if err != nil || run(context.Background()) != nil || ran != "restart" {
 		t.Errorf("kubernetes:restart: %v, ran %q", err, ran)
 	}
-	for _, name := range []string{"router:reload", "kubernetes:reload", "restart"} {
-		if _, err := r.Action(name); err == nil {
-			t.Errorf("%s was found", name)
+	plain, err := NewRegistry("", fake{name: "kubernetes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		r          *Registry
+		name, want string
+	}{
+		{r, "router:reload", "no action router:reload: this image carries the kubernetes flavor, not router"},
+		{r, "kubernetes:reload", "the kubernetes flavor has no action reload"},
+		{r, "restart", `"restart" names no action as <flavor>:<action>`},
+		{plain, "kubernetes:restart", "no action kubernetes:restart: this image carries no flavor"},
+	} {
+		if _, err := tc.r.Action(tc.name); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
 	}
 }
 
-// Active and Hooks find a hook of the active plugin; none on a plain image.
+// Active and ActiveHooks find a hook of the active plugin; none on a plain image.
 func TestRegistryHooks(t *testing.T) {
 	r, err := NewRegistry("a", issuer{fake{name: "a"}}, fake{name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := Active[Issuer](r); !ok || r.Issuer() == nil {
+	if _, ok := Active[Issuer](r); !ok {
 		t.Error("the active plugin's Issuer is not found")
 	}
-	if got := Hooks[Issuer](r.Active()); len(got) != 1 {
-		t.Errorf("Hooks of the active plugin: %v", got)
+	if got := ActiveHooks[Issuer](r); len(got) != 1 {
+		t.Errorf("ActiveHooks of the active plugin: %v", got)
 	}
-	if got := Hooks[Issuer](nil); len(got) != 0 {
-		t.Errorf("Hooks of no plugin: %v", got)
+	if got := ActiveHooks[Actions](r); len(got) != 1 {
+		t.Errorf("ActiveHooks of a hook the active plugin has: %v", got)
+	}
+	plain, err := NewRegistry("", issuer{fake{name: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ActiveHooks[Issuer](plain); len(got) != 0 {
+		t.Errorf("ActiveHooks of a plain image: %v", got)
 	}
 	if got := Compiled[Actions](r); len(got) != 2 {
 		t.Errorf("compiled actions: %v", got)

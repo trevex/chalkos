@@ -90,8 +90,8 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Addon %s", d.Name)
 		}
 	}
-	if len(got.Flavors) != 1 {
-		t.Errorf("%d flavor payloads, want the Kubernetes share", len(got.Flavors))
+	if len(got.FlavorPayloads) != 1 {
+		t.Errorf("%d flavor payloads, want the Kubernetes share", len(got.FlavorPayloads))
 	}
 }
 
@@ -212,8 +212,8 @@ func parseDocuments(t *testing.T, docs ...string) []config.Document {
 }
 
 // kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose files
-// are in a directory of the test.
+// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
+// files are in a directory of the test.
 func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	root := t.TempDir()

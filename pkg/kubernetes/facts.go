@@ -10,7 +10,7 @@ import (
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 )
 
-// FactsPayload is an image's image.json as a contract carries it among its flavors' facts.
+// FactsPayload is an image's image.json as a contract carries it as its flavor's facts.
 func FactsPayload(imageJSON []byte) (*anypb.Any, error) {
 	return anypb.New(&kubernetesv1.ImageFacts{ImageJson: imageJSON})
 }

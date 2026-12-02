@@ -216,10 +216,10 @@ image that does not run. Each unit adds its own user, capabilities, devices and 
 limits, which all of them share:
 
 - The file system is read-only, and only programs of the store run. No program gains privileges.
-- `/run/chalkos`, where chalkd and the flavors keep the node's config, credentials and keys, is an
-  empty read-only directory. A unit gets back the one path below it that it needs, such as a
-  renderer's `$OUT`. The credentials of the node's services below `/run/credentials` are hidden
-  too. A program cannot read a secret even by its path.
+- `/run/chalkos`, where chalkd and the image's flavor keep the node's config, credentials and
+  keys, is an empty read-only directory. A unit gets back the one path below it that it needs,
+  such as a renderer's `$OUT`. The credentials of the node's services below `/run/credentials`
+  are hidden too. A program cannot read a secret even by its path.
 - Home directories are hidden. Kernel tunables, kernel logs and control groups are read-only or
   hidden, and other users' processes are invisible.
 - The program cannot load a kernel module, set the clock, change the hostname, change its

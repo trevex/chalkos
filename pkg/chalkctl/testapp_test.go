@@ -286,7 +286,7 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 }
 
 // writeEffects declares the effects of the Kubernetes image, which the node carries out, as
-// chalkdtest.Effects gives them for the flavors of s's image.
+// chalkdtest.Effects gives them for the flavor of s's image.
 func writeEffects(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	data, err := json.Marshal(chalkdtest.Effects(t, s.Plugins.Flavor()))
@@ -397,8 +397,8 @@ func imageJSON(t *testing.T) string {
 }
 
 // kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose files
-// are in a directory of the test.
+// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
+// files are in a directory of the test.
 func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	file := imageJSON(t)

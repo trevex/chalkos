@@ -53,8 +53,8 @@ checks every node's status and config before the first node gets anything. --sta
 
 In an ordered run the flavor reads the versions every node runs and refuses a config that breaks
 its bounds, as Kubernetes's version skew policy does. The nodes that act for the others, such as
-Kubernetes control planes, go one at a time, each held by its flavors and on trial, for --try or
-else 10 minutes, until its flavors find it serving with the config; then the other nodes. The first
+Kubernetes control planes, go one at a time, each held by its flavor and on trial, for --try or
+else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
 the flavors' payload flags. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
@@ -82,7 +82,7 @@ config carries no fallback secret. A delivery to the running image replaces a pe
 and config discard drops it.
 
 --try takes a duration from 10s to 24h. chalkctl confirms over a new connection, once the node is
-healthy and its flavors find it serving with the config; --ignore-unit leaves a unit out of the
+healthy and its flavor finds it serving with the config; --ignore-unit leaves a unit out of the
 health check, one unit per flag, and chalkctl warns of units that failed before the trial. When
 the config is not confirmed, or the answer to its delivery is lost, chalkctl waits up to two
 minutes after the deadline for the node's rollback, reports it and exits non-zero. Interrupting

@@ -111,7 +111,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != "ca" || got.FallbackSecret != "recovery" || len(got.Flavors) != 0 ||
+	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != "ca" || got.FallbackSecret != "recovery" || len(got.FlavorPayloads) != 0 ||
 		got.Section.Disks[storage.SystemDisk].Ref.Selector.Serial != "chalk-target" {
 		t.Errorf("install request = %+v", got)
 	}
@@ -404,7 +404,7 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if err := sendInstall(t, s, h, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Section.Disks[storage.SystemDisk].Ref.Path != "/dev/vda" || len(got.Config.Identity) != 0 || len(got.Flavors) != 0 {
+	if got.Section.Disks[storage.SystemDisk].Ref.Path != "/dev/vda" || len(got.Config.Identity) != 0 || len(got.FlavorPayloads) != 0 {
 		t.Errorf("parts request = %+v, want the section of the installer's translation and no config of its own", got.Request)
 	}
 	var id identity.Identity
@@ -417,11 +417,11 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if checked.Config.Version != hashOf(t, workerConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
 	}
-	if len(checked.Flavors) != 1 {
-		t.Fatalf("the check gave %d flavor payloads, want the share", len(checked.Flavors))
+	if len(checked.FlavorPayloads) != 1 {
+		t.Fatalf("the check gave %d flavor payloads, want the share", len(checked.FlavorPayloads))
 	}
 	state := t.TempDir()
-	if err := checked.Flavors[0](state); err != nil {
+	if err := checked.FlavorPayloads[0](state); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, filepath.Join(state, "kubernetes", "share.json")); got != string(share) {

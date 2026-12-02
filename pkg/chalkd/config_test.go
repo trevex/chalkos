@@ -413,7 +413,7 @@ func TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig(t *testing.T) {
 }
 
 // TestApplyConfigUndoesADeliveryFailedBeforeItsSlot: a delivery that fails before it writes the
-// slot runs the flavor action its rule asks for on the identity and the flavors' files of its
+// slot runs the flavor action its rule asks for on the identity and the flavor's files of its
 // config. The delivery of the config from before it runs the action again.
 func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -906,14 +906,14 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	})
 }
 
-// TestApplyConfigRefusesAnUnknownAction: an effect that names an action no flavor of the image has
-// is the image's failure, which refuses the delivery before it changes anything.
+// TestApplyConfigRefusesAnUnknownAction: an effect that names an action of a flavor the image does
+// not carry is the image's failure, which refuses the delivery before it changes anything.
 func TestApplyConfigRefusesAnUnknownAction(t *testing.T) {
 	s, r := configServer(t)
 	writeEffects(t, s, `{"routes": {"when": "true", "chalkd": "router:reload"}}`)
 	renamed := strings.Replace(baseConfig, "name: first", "name: second", 1)
 	_, err := sendConfig(s, renamed)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: the flavor of this image has no action router:reload") {
+	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no action router:reload: this image carries no flavor") {
 		t.Fatalf("err = %v, want the unknown action", err)
 	}
 	if v, err := slot.Version(slotOf(t, s)); err != nil || v != hashOf(t, baseConfig) {

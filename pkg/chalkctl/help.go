@@ -52,7 +52,7 @@ const genSecretsExample = `  # Encrypt the secrets to an age key and an SSH key.
     --out - --public-out secrets.pub.json | pass insert --multiline chalkos/secrets`
 
 const nodeLong = `Manages one node: renews its node certificate, makes the image staged on it boot next, reboots it
-held by its flavors, and lists and runs the diagnostics its image declares. Flavors add commands of
+held by its flavor, and lists and runs the diagnostics its image declares. Flavors add commands of
 their own.`
 
 const nodeExample = `  chalkctl node renew w1
@@ -173,7 +173,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the inventory, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its flavors, such as a Kubernetes node's share. A node that runs its
+keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the inventory, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
@@ -258,8 +258,8 @@ checks every node's status and config before the first node gets anything. --sta
 
 In an ordered run the flavor reads the versions every node runs and refuses a config that breaks
 its bounds, as Kubernetes's version skew policy does. The nodes that act for the others, such as
-Kubernetes control planes, go one at a time, each held by its flavors and on trial, for --try or
-else 10 minutes, until its flavors find it serving with the config; then the other nodes. The first
+Kubernetes control planes, go one at a time, each held by its flavor and on trial, for --try or
+else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
 the flavors' payload flags. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
@@ -287,7 +287,7 @@ config carries no fallback secret. A delivery to the running image replaces a pe
 and config discard drops it.
 
 --try takes a duration from 10s to 24h. chalkctl confirms over a new connection, once the node is
-healthy and its flavors find it serving with the config; --ignore-unit leaves a unit out of the
+healthy and its flavor finds it serving with the config; --ignore-unit leaves a unit out of the
 health check, one unit per flag, and chalkctl warns of units that failed before the trial. When
 the config is not confirmed, or the answer to its delivery is lost, chalkctl waits up to two
 minutes after the deadline for the node's rollback, reports it and exits non-zero. Interrupting
@@ -343,7 +343,7 @@ const confirmConfigLong = `Confirms the open trial of a node's config, as config
 the node keeps the config. A trial stays open after config apply --try --no-confirm, after
 config apply --until deliver, and when chalkctl was interrupted.
 
-chalkctl first waits for the image's flavors to find the node serving with the config, as
+chalkctl first waits for the image's flavor to find the node serving with the config, as
 Kubernetes finds its Node Ready and a control plane's static pods on the images its config names;
 when they do not by the deadline, chalkctl rolls the config back at once. It then confirms over a
 new connection once the node is healthy, trying until the trial's deadline while it is not, or for
@@ -398,8 +398,8 @@ the inventory's or until when it is on trial, and how many problems it shows. A 
 answer is unreachable and stops none of the others.
 
 -o json prints the same for programs: each node's name, whether it is healthy, its problems, how it
-compares with the inventory, and its answers to the node API's Info and Status and the flavors'
-statuses in protojson. See
+compares with the inventory, and its answers to the node API's Info and Status and the
+flavor's status in protojson. See
 https://trevex.github.io/chalkos/operate/status-and-logs/#gate-a-pipeline-on-chalkctl-status.
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the
@@ -447,14 +447,14 @@ const nodeActivateExample = `  chalkctl upgrade w1 --until stage
   chalkctl upgrade w1 --image ./worker-image --until stage
   chalkctl node activate w1 --image ./worker-image`
 
-const nodeRebootLong = `Reboots a node as chalkctl upgrade does once the node's image is active: its flavors hold it
+const nodeRebootLong = `Reboots a node as chalkctl upgrade does once the node's image is active: its flavor holds it
 first, as Kubernetes keeps etcd's quorum while a control plane reboots and drains the node; then
 the node reboots into the image it boots next, and chalkctl waits until that boot was found healthy
-and its flavors release it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
+and its flavor releases it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
 or stays unhealthy stops the command and stays held; the command run again waits for it and
 releases it. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#the-node-boots-the-new-image-on-trial.
 
---no-drain reboots the node without its flavors holding or releasing it, and still waits. A node in
+--no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.`
 
 // nodeRebootDetails is the rest of node reboot's description, which the reference page shows and
@@ -516,7 +516,7 @@ const upgradeLong = `Installs a new image on the nodes named, or on every node o
 for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
 of --max-unavailable. Without --image each node gets the image the inventory names for it; with
 --image, the nodes named or else those running an image of its name get it. Each node stages the
-image, activates it and reboots into it, held by its flavors until its boot was found healthy. A
+image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
 node that falls back, or is not found healthy within --timeout, stops the run; the command run
 again continues where it stopped. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/.
 
@@ -535,16 +535,16 @@ See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#a-rollback-boot
 const upgradeDetails = `Each node goes through the steps the step-by-step path runs one at a time: the node stages the
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
-and it reboots into the image as chalkctl node reboot does. Its flavors hold it before the reboot
+and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
 and release it once its boot was found healthy: Kubernetes keeps etcd's quorum, drains the node and
 uncordons it once it is Ready. A node that falls back to the image before stops the run. A node
 not found healthy within --timeout stops it too and stays held; the command run again waits for it
 and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
 held until a run reboots it into a fixed image, or into the same image once more with
---retry-failed, finds that boot healthy and has its flavors release it. Staging or activating an
+--retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
 image does not release it, nor does a run with --recover, which leaves the flavors out.
 
-Before any node gets its image, the image's flavors check the versions it brings against what the
+Before any node gets its image, the image's flavor checks the versions it brings against what the
 cluster runs and refuse an image that would break their bounds, as Kubernetes refuses a kubelet
 newer than the oldest API server the control planes run. An upgrade also refuses a config that
 changes a version the flavors bound against the config a node runs, such as the Kubernetes API
