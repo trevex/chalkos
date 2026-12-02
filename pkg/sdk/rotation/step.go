@@ -550,30 +550,32 @@ func rank(p Proceed) int {
 	return max(slices.Index([]Proceed{ProceedAccept, ProceedSwitch, ProceedFinish}, p), 0)
 }
 
-// skipRevoked leaves out of the rotation the nodes the flavors list as revoked, and those whose
-// revocations by a flavor the secrets record as not refreshed, which the list may have dropped
-// while they hold what an earlier phase handed them; it remembers every node listed, passed or
-// not, and nameSkipped names those passed. Without a flavor's list no phase runs, so no revoked
-// node gets a certificate. A skipped node stays skipped: it missed the earlier phases.
+// skipRevoked leaves out of the rotation the nodes passed that the flavors list as revoked, and
+// the nodes whose revocations by a flavor the secrets record as not refreshed, which the list may
+// have dropped while they hold what an earlier phase handed them; it remembers each with why, and
+// every node passed as checked. nameSkipped names those passed. Without a flavor's list no phase
+// runs, so no revoked node gets a certificate. A skipped node stays skipped: it missed the earlier
+// phases.
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, nodes []Node) error {
 	r := d.newRun(s, nodes)
 	r.nodes = nodes
+	names := r.Cluster().NodeNames()
 	list := map[string]string{}
 	for _, f := range d.Flavors {
-		rv, ok := f.(Revoking)
+		rv, ok := f.(flavor.Revocation)
 		if !ok {
 			continue
 		}
-		revoked, err := rv.RevokedNodes(ctx, r)
+		revoked, err := rv.Revoked(ctx, r, names, false)
 		if err != nil {
-			return &RevokedError{Flavor: rv.Name(), Err: err}
+			return &RevokedError{Flavor: f.Name(), Err: err}
 		}
-		for name, since := range revoked {
-			if _, ok := list[name]; !ok {
-				list[name] = "revoked " + since
+		for _, x := range revoked {
+			if _, ok := list[x.Node]; x.Listed && !ok {
+				list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
 			}
 		}
-		for _, name := range s.UnrefreshedOf(rv.Name()) {
+		for _, name := range s.UnrefreshedOf(f.Name()) {
 			if _, ok := list[name]; !ok {
 				list[name] = "the secrets record its revocation as not refreshed"
 			}

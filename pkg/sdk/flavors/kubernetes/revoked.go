@@ -95,7 +95,7 @@ func EverBootstrapped(k *kubernetesv1.StatusResponse) bool {
 }
 
 // RevokedRoomAdvice says, naming no client's commands, how to make room in a control plane's list
-// of revoked nodes, as the flavor's PruneRevoked passes it to PrunedLines.
+// of revoked nodes, as the flavor's Prune passes it to PrunedLines.
 const RevokedRoomAdvice = "drop the expired revocations, or rotate the OS CA and the Kubernetes CA, each to its finish, which drops the nodes revoked before both"
 
 // FillLine says how full the revoked nodes' list is, as a share of the room the admission policy

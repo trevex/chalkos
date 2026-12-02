@@ -29,16 +29,7 @@ func throughControlPlane(h flavor.Host, ctx context.Context, f viaFlags, skip st
 // throughControlPlaneLast is throughControlPlane, but asks the control plane last after the
 // others rather than never.
 func throughControlPlaneLast(h flavor.Host, ctx context.Context, f viaFlags, last string, call func(conn *client.Conn) error) error {
-	return throughOrdered(h, ctx, f, func(names []string) []string { return othersFirst(names, last) }, call)
-}
-
-// othersFirst moves last, when it is among names, to their end.
-func othersFirst(names []string, last string) []string {
-	others := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == last })
-	if len(others) < len(names) {
-		others = append(others, last)
-	}
-	return others
+	return throughOrdered(h, ctx, f, func(names []string) []string { return sdkkubernetes.OthersFirst(names, last) }, call)
 }
 
 // throughOrdered calls call on the control-plane node via, or else on the cluster's

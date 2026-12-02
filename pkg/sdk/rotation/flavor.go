@@ -39,20 +39,6 @@ type Rotations interface {
 	Finished(kind clustersecrets.RotationKind) (state, advice string)
 }
 
-// Revoking is a flavor that lists revoked nodes, which every rotation leaves out, and names the
-// nodes that hold the node CA. The driver asks every flavor passed.
-type Revoking interface {
-	flavor.Flavor
-	// RevokedNodes are the nodes the flavor lists as revoked, each with when it was, as
-	// "since <time>"; r.Nodes() are every node passed.
-	RevokedNodes(ctx context.Context, r *Run) (map[string]string, error)
-	// NodeCAHolders are those of nodes that hold the node CA and renew node certificates with it.
-	NodeCAHolders(nodes []Node) []string
-	// PruneRevoked drops the revoked nodes the finished rotation of kind left nothing to let back
-	// in, and returns a line saying what it dropped; its error is only warned of.
-	PruneRevoked(ctx context.Context, r *Run, kind clustersecrets.RotationKind) (string, error)
-}
-
 // rotators are what runs each kind with the flavors: the driver's own for the OS CA and the node
 // CA, then every flavor that runs kinds, in the flavors' order.
 func rotators(flavors flavor.Set) []Rotations {

@@ -106,6 +106,5 @@ func (t *target) Cluster() flavor.Cluster                     { return t.cluster
 func (t *target) Dial() (*client.Conn, error)                 { return dialInstalled(t) }
 func (t *target) Call(fn func(conn *client.Conn) error) error { return callNode(t, fn) }
 func (t *target) Nodes() sdkflavor.Nodes                      { return t.nodes }
-func (t *target) Unrefreshed(flavor string) []string          { return t.secrets.UnrefreshedOf(flavor) }
 
 func (s nodeSet) Cluster() sdkflavor.Cluster { return s.cluster }

@@ -48,52 +48,27 @@ type StatusWriter interface {
 }
 
 // Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets
-// file, and which admits a node to them; its SDK flavor issues them as an sdkflavor.Payloads.
-// chalkctl asks every compiled plugin.
+// file; its SDK flavor issues them as an sdkflavor.Payloads. chalkctl asks every compiled plugin.
 type Delivery interface {
 	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
-	// registers --ignore-revoked, which delivers them without Admit and then refreshes the
-	// revocations through Revocations.
+	// registers --ignore-revoked, which delivers them without the SDK flavor's
+	// sdkflavor.Revocation admitting the node and then has it refresh the revocations.
 	ApplyFlags(fs *pflag.FlagSet) ApplyFlags
-	// Admit refuses to deliver t what the secrets file issues it, which does says.
-	Admit(ctx context.Context, t Target, does string) error
-	// AdmitInstall refuses to install t.
-	AdmitInstall(ctx context.Context, t Target) error
 }
 
-// Revocations is a plugin whose flavor lists revoked nodes. A command run with --ignore-revoked,
-// such as node renew or rotate, may hand a revoked node certificates or CA material. Before it
-// does, chalkctl asks every compiled plugin which of the nodes it lists as revoked; once it has,
-// it has the plugin refresh their revocations, so that no pruning of the list drops a node while
-// what it got is still valid. The secrets file records the revocations a refresh failed for, by
-// flavor, and chalkctl retries them through the plugin.
-type Revocations interface {
-	// RevokedAmong reads through nodes which of names the flavor lists as revoked, before they are
-	// handed anything, as Revocations with Listed set. With install, names are nodes about to be
-	// installed, which are not asked: a control plane that does not answer as an installed node
-	// counts as not installed yet, as AdmitInstall counts it, and a name the list can be read for
-	// only once its node is installed is returned with Later set. The error says why the list
-	// cannot be read; chalkctl then has the plugin read it again for each name once they were
-	// handed what they got.
-	RevokedAmong(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) ([]Revocation, error)
-	// RefreshRevoked lists the revocations as revoked now, through nodes, and returns a line saying
-	// so for each. A Listed one that is no longer listed it revokes again, as it may have been
-	// pruned in between; of the others it refreshes those it lists. It returns the revocations it
-	// did not refresh, Listed when it read that they are revoked, and an error that names them
-	// and what to run for them.
-	RefreshRevoked(ctx context.Context, nodes sdkflavor.Nodes, rs []Revocation) (lines []string, failed []Revocation, err error)
-}
-
-// Revocation is a node whose revocation a flavor is to refresh once it was handed certificates or
-// CA material while revoked.
-type Revocation struct {
-	Node string
-	// Listed is set when the flavor listed the node as revoked before it was handed what it got;
-	// otherwise whether it was revoked is unknown.
-	Listed bool
-	// Later is set when whether the node is revoked can be read only once it is back from its
-	// install: chalkctl leaves its refresh to the commands that retry the recorded ones.
-	Later bool
+// RevocationAdvice is a plugin whose SDK flavor lists revoked nodes, as an sdkflavor.Revocation:
+// it words the SDK flavor's revocation errors and what its Refresh did with chalkctl's commands.
+// chalkctl asks the plugin of the flavor whose Revocation it called.
+type RevocationAdvice interface {
+	// RevocationError is err, an error of the SDK flavor's Revocation, with the commands and flags
+	// that resolve it; err itself for another error.
+	RevocationError(err error) error
+	// RefreshedLine is the line that says what the SDK flavor's Refresh did to a revocation,
+	// naming chalkctl's commands.
+	RefreshedLine(r sdkflavor.Refreshed) string
+	// UnrefreshedError refuses what does says to node while the secrets file records its
+	// revocation as not refreshed.
+	UnrefreshedError(node, does string) error
 }
 
 // ApplyFlags are config apply's flags of a flavor, as Delivery registered them.
@@ -104,7 +79,7 @@ type ApplyFlags interface {
 	Flag() string
 	// Requested reports whether the flags ask for the flavor's payloads.
 	Requested() bool
-	// Does says what config apply does to the node with them, for Admit.
+	// Does says what config apply does to the node with them, for the SDK flavor's Admit.
 	Does() string
 	// None is the error of a node the flavor gives no payloads.
 	None(name string) error
@@ -186,10 +161,10 @@ type Host interface {
 	// for a service of the nodes other than chalkd: their client certificate, and the OS CAs as
 	// the roots it verifies the nodes' certificates by. role is the role the credentials grant.
 	ClientTLS(ctx context.Context, f NodeFlags) (config *tls.Config, role pki.Role, err error)
-	// RetryRefresh refreshes again, through the plugin of the flavor called flavor and through
-	// nodes, the revocations of the flavor that the secrets file records as not refreshed, only
-	// node's when node is set, and records which are left. Its error names those left. Without
-	// the secrets file, as with a client file, it does nothing.
+	// RetryRefresh refreshes again, through the SDK flavor called flavor and through nodes, the
+	// revocations of the flavor that the secrets file records as not refreshed, only node's when
+	// node is set, and records which are left. Its error names those left. Without the secrets
+	// file, as with a client file, it does nothing.
 	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, flavor, node string) error
 	// Unrevoked drops the revocation of node by the flavor called flavor from those the secrets
 	// file records as not refreshed, once the node was unrevoked. Its error says why the record
@@ -220,7 +195,4 @@ type Target interface {
 	// Nodes reaches the cluster's nodes with the target's credentials, each at the address
 	// --address gave for it or else at the inventory's.
 	Nodes() sdkflavor.Nodes
-	// Unrefreshed are the nodes whose revocations by the flavor called flavor the secrets file
-	// records as not refreshed; none with a client file.
-	Unrefreshed(flavor string) []string
 }

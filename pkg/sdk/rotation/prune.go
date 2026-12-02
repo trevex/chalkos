@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
@@ -19,16 +20,18 @@ func (r *Run) prune(ctx context.Context, kind clustersecrets.RotationKind, keep 
 		return nil, nil, []string{"the revoked nodes were not pruned: their revocations were not refreshed, and pruning could drop those that hold what the rotation handed out"}
 	}
 	for _, f := range r.d.Flavors {
-		rv, ok := f.(Revoking)
+		rv, ok := f.(flavor.Revocation)
 		if !ok {
 			continue
 		}
-		if names := r.s.UnrefreshedOf(rv.Name()); len(names) > 0 {
+		if names := r.s.UnrefreshedOf(f.Name()); len(names) > 0 {
 			warnings = append(warnings, fmt.Sprintf("the %s flavor was not asked to prune its revoked nodes: the secrets record the revocations of %s as not refreshed, and pruning could drop them while what they were handed is valid; refresh them, then prune them",
-				rv.Name(), strs.And(names)))
+				f.Name(), strs.And(names)))
 			continue
 		}
-		line, err := rv.PruneRevoked(ctx, r, kind)
+		pctx, cancel := context.WithTimeout(ctx, r.Timeout())
+		line, err := rv.Prune(pctx, r, kind)
+		cancel()
 		if err != nil {
 			failed = append(failed, "the revoked nodes were not pruned: "+err.Error())
 			continue

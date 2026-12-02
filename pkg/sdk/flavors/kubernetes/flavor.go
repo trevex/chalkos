@@ -34,7 +34,6 @@ var (
 	_ sdkflavor.CAs        = Flavor{}
 
 	_ rotation.Rotations = Flavor{}
-	_ rotation.Revoking  = Flavor{}
 )
 
 // Name is the Kubernetes flavor's.

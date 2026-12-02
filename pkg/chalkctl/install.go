@@ -80,10 +80,8 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	if f.ignoreRevoked {
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, true)
 	} else {
-		for _, d := range compiled[flavor.Delivery]() {
-			if err := d.AdmitInstall(ctx, t); err != nil {
-				return err
-			}
+		if err := admitAll(ctx, t, "install installs "+t.name, true); err != nil {
+			return err
 		}
 	}
 

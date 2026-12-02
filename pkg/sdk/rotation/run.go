@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // parallel is how many nodes Converge brings to a convergence at a time.
@@ -244,11 +245,11 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 func (r *Run) NodeCAHolders() []string {
 	var names []string
 	for _, f := range r.d.Flavors {
-		rv, ok := f.(Revoking)
+		rv, ok := f.(flavor.Revocation)
 		if !ok {
 			continue
 		}
-		for _, name := range rv.NodeCAHolders(r.nodes) {
+		for _, name := range rv.NodeCAHolders(r.Cluster()) {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
 			}

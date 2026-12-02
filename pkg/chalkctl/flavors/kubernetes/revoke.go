@@ -72,9 +72,10 @@ func nodeRevoke(h flavor.Host, ctx context.Context, f revokeFlags, pos []string)
 
 // nodeRefresh is node revoke --refresh: it changes the time of a node revoked already, whose
 // certificates no control plane renews, so it reads no control plane's list first. A control
-// plane refreshes its own revocation too, asked last, as RefreshRevoked asks it. A revocation the
-// secrets file records as not refreshed is refreshed as a retry of the record refreshes it, which
-// revokes the node again when the list dropped it since, and clears the record.
+// plane refreshes its own revocation too, asked last, as the SDK flavor's Refresh asks it. A
+// revocation the secrets file records as not refreshed is refreshed as a retry of the record
+// refreshes it, which revokes the node again when the list dropped it since, and clears the
+// record.
 func nodeRefresh(h flavor.Host, ctx context.Context, f viaFlags, name string) error {
 	recorded, err := recordsUnrefreshed(h, ctx, f.node, name)
 	if err != nil {
@@ -94,7 +95,7 @@ func nodeRefresh(h flavor.Host, ctx context.Context, f viaFlags, name string) er
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(h.Stdout(), refreshedLine(name, resp))
+	fmt.Fprintln(h.Stdout(), refreshedLine(name, resp.RevokedAt.AsTime()))
 	return nil
 }
 
@@ -110,11 +111,6 @@ func revokedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
 		line += "\n" + sdkkubernetes.FillLine(resp.ListLength, resp.ListCapacity, kubernetesview.MakeRevokedRoom)
 	}
 	return line
-}
-
-// refreshedLine says that the node's revocation was refreshed, with its new time.
-func refreshedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
-	return fmt.Sprintf("refreshed the revocation of %s: revoked since %s", name, resp.RevokedAt.AsTime().UTC().Format(time.RFC3339))
 }
 
 // controlPlanesRead asks the control planes, but the node revoked, whether they read the revoked

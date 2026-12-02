@@ -70,8 +70,8 @@ func etcdMemberRefusal(name string, members []*kubernetesv1.EtcdMember) error {
 // RevokedListFull reports whether err is a control plane's refusal of RevokeNode because the
 // revoked nodes' list has no room, by the reason REVOKED_LIST_FULL. PruneRevoked makes room by
 // dropping the expired revocations, and so does rotating the OS CA and the Kubernetes CA: the
-// rotation driver's end step then calls PruneRevoked, which also drops the nodes revoked before
-// both.
+// rotation driver's end step then calls the flavor's Prune, which also drops the nodes revoked
+// before both.
 func RevokedListFull(err error) bool {
 	return client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_REVOKED_LIST_FULL
 }

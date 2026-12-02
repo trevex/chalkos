@@ -8,31 +8,126 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// revocationFlavor is a compiled plugin whose flavor lists revoked nodes, with the flavor's name.
+// revocationFlavor is a compiled plugin whose SDK flavor lists revoked nodes, with the flavor's
+// name and the plugin's wording of its errors.
 type revocationFlavor struct {
 	name string
-	flavor.Revocations
+	sdkflavor.Revocation
+	advice flavor.RevocationAdvice
 }
 
-// revocationFlavors are the compiled plugins that implement Revocations, in the plugins' order.
+// revocationOf is the plugin's SDK flavor's Revocation with the plugin's wording; false for a
+// flavor without one.
+func revocationOf(p flavor.Plugin) (revocationFlavor, bool) {
+	r, ok := p.Flavor().(sdkflavor.Revocation)
+	if !ok {
+		return revocationFlavor{}, false
+	}
+	adv, _ := p.(flavor.RevocationAdvice)
+	return revocationFlavor{p.Flavor().Name(), r, adv}, true
+}
+
+// revocationFlavors are the compiled plugins whose SDK flavors implement Revocation, in the
+// plugins' order.
 func revocationFlavors() []revocationFlavor {
 	var list []revocationFlavor
 	for _, p := range plugins {
-		if r, ok := p.(flavor.Revocations); ok {
-			list = append(list, revocationFlavor{p.Flavor().Name(), r})
+		if f, ok := revocationOf(p); ok {
+			list = append(list, f)
 		}
 	}
 	return list
 }
 
+// wordError is err in the plugin's words, and with --inventory for a partial cluster.
+func (f revocationFlavor) wordError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if f.advice != nil {
+		err = f.advice.RevocationError(err)
+	}
+	if p, ok := errors.AsType[*sdkflavor.PartialClusterError](err); ok {
+		return fmt.Errorf("%w; pass --inventory", p.Err)
+	}
+	return err
+}
+
+// refreshedLine is the line that says what the flavor's Refresh did to a revocation, in the
+// plugin's words.
+func (f revocationFlavor) refreshedLine(r sdkflavor.Refreshed) string {
+	if f.advice != nil {
+		return f.advice.RefreshedLine(r)
+	}
+	if r.Again {
+		return fmt.Sprintf("revoked node %s again (%s): the %s flavor no longer listed it", r.Node, sdkflavor.RevokedSince(r.Since), f.name)
+	}
+	return fmt.Sprintf("refreshed the revocation of %s: revoked %s", r.Node, sdkflavor.RevokedSince(r.Since))
+}
+
+// admit refuses to hand t what does says while the plugin p's SDK flavor lists t as revoked,
+// while no node says which nodes are, or while the secrets file records t's revocation by the
+// flavor as not refreshed: the list may have dropped it by its expiry since, while what it was
+// handed is valid. With install, t is about to be installed. A flavor without Revocation admits
+// every node.
+func admit(ctx context.Context, p flavor.Plugin, t *target, does string, install bool) error {
+	f, ok := revocationOf(p)
+	if !ok {
+		return nil
+	}
+	var nodes sdkflavor.Nodes = t.nodes
+	if !install {
+		// The target is reached where the command reaches it, the others where the inventory says.
+		nodes = targetFirst{t}
+	}
+	if err := f.Admit(ctx, nodes, t.name, does, install); err != nil {
+		return f.wordError(err)
+	}
+	if !slices.Contains(t.secrets.UnrefreshedOf(f.name), t.name) {
+		return nil
+	}
+	if f.advice != nil {
+		return f.advice.UnrefreshedError(t.name, does)
+	}
+	return fmt.Errorf("the secrets file records the revocation of %s by the %s flavor as not refreshed; %s only once it is refreshed", t.name, f.name, does)
+}
+
+// admitAll is admit by every compiled plugin.
+func admitAll(ctx context.Context, t *target, does string, install bool) error {
+	for _, p := range plugins {
+		if err := admit(ctx, p, t, does, install); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// targetFirst reaches t where the command reaches it and the cluster's other nodes where the
+// inventory says.
+type targetFirst struct{ t *target }
+
+func (n targetFirst) Cluster() sdkflavor.Cluster { return n.t.cluster }
+
+func (n targetFirst) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	if node == n.t.name {
+		return n.t.Call(fn)
+	}
+	return n.t.nodes.Call(ctx, node, fn)
+}
+
+func (n targetFirst) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return viaFirst(ctx, n.Call, names, next, fn)
+}
+
 // refreshes are the revocations a command run with --ignore-revoked has the flavors refresh once
 // it handed out what it delivers, by flavor name.
-type refreshes map[string][]flavor.Revocation
+type refreshes map[string][]sdkflavor.Revoked
 
 // with is rs with the revocations of more added, each node once per flavor: one listed as revoked
 // in either is Listed.
@@ -43,7 +138,7 @@ func (rs refreshes) with(more refreshes) refreshes {
 	}
 	for name, list := range more {
 		for _, r := range list {
-			i := slices.IndexFunc(all[name], func(have flavor.Revocation) bool { return have.Node == r.Node })
+			i := slices.IndexFunc(all[name], func(have sdkflavor.Revoked) bool { return have.Node == r.Node })
 			if i < 0 {
 				all[name] = append(all[name], r)
 				continue
@@ -60,11 +155,11 @@ func (rs refreshes) with(more refreshes) refreshes {
 func revokedBefore(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) refreshes {
 	rs := refreshes{}
 	for _, f := range revocationFlavors() {
-		listed, err := f.RevokedAmong(ctx, nodes, names, install)
+		listed, err := f.Revoked(ctx, nodes, names, install)
 		if err != nil {
 			listed = nil
 			for _, name := range names {
-				listed = append(listed, flavor.Revocation{Node: name})
+				listed = append(listed, sdkflavor.Revoked{Node: name})
 			}
 		}
 		rs[f.name] = listed
@@ -80,10 +175,10 @@ func (rs refreshes) withRecorded(recorded []clustersecrets.Unrefreshed) refreshe
 	}
 	for _, u := range recorded {
 		list := all[u.Flavor]
-		i := slices.IndexFunc(list, func(r flavor.Revocation) bool { return r.Node == u.Node })
+		i := slices.IndexFunc(list, func(r sdkflavor.Revoked) bool { return r.Node == u.Node })
 		switch {
 		case i < 0:
-			all[u.Flavor] = append(list, flavor.Revocation{Node: u.Node, Listed: u.Listed})
+			all[u.Flavor] = append(list, sdkflavor.Revoked{Node: u.Node, Listed: u.Listed})
 		case u.Listed:
 			// The node was listed as revoked when an earlier command handed it something.
 			list[i].Listed, list[i].Later = true, false
@@ -101,7 +196,7 @@ func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs 
 	rs = rs.withRecorded(recorded)
 	var errs []error
 	for _, f := range revocationFlavors() {
-		var now []flavor.Revocation
+		var now []sdkflavor.Revoked
 		for _, r := range rs[f.name] {
 			u := clustersecrets.Unrefreshed{Flavor: f.name, Node: r.Node, Listed: r.Listed}
 			if i := slices.IndexFunc(recorded, func(v clustersecrets.Unrefreshed) bool { return v.Flavor == u.Flavor && v.Node == u.Node }); i >= 0 {
@@ -118,15 +213,15 @@ func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs 
 		if len(now) == 0 {
 			continue
 		}
-		lines, failed, err := f.RefreshRevoked(ctx, nodes, now)
-		for _, line := range lines {
-			fmt.Fprintln(a.stdout, line)
+		refreshed, failed, err := f.Refresh(ctx, nodes, now)
+		for _, r := range refreshed {
+			fmt.Fprintln(a.stdout, f.refreshedLine(r))
 		}
 		for _, r := range failed {
 			left = append(left, clustersecrets.Unrefreshed{Flavor: f.name, Node: r.Node, Listed: r.Listed})
 		}
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, f.wordError(err))
 		}
 	}
 	return tried, left, errors.Join(errs...)

@@ -56,10 +56,10 @@ func (f applyConfigFlags) payloads() bool {
 	return slices.ContainsFunc(f.flavors, func(fl flavorFlags) bool { return fl.f.Requested() })
 }
 
-// flavorFlags are a flavor's flags of config apply with the flavor that registered them and the
+// flavorFlags are a flavor's flags of config apply with the plugin that registered them and the
 // SDK flavor that issues its payloads.
 type flavorFlags struct {
-	d        flavor.Delivery
+	p        flavor.Plugin
 	payloads sdkflavor.Payloads
 	f        flavor.ApplyFlags
 }
@@ -96,7 +96,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 			continue
 		}
 		lf := d.ApplyFlags(fs)
-		f.flavors = append(f.flavors, flavorFlags{d, payloads, lf})
+		f.flavors = append(f.flavors, flavorFlags{p, payloads, lf})
 		payloadFlags = append(payloadFlags, lf.Flag())
 		payloadNames = append(payloadNames, strings.TrimPrefix(lf.Flag(), "--"))
 	}
@@ -247,7 +247,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	case !f.diff:
 		for _, fl := range f.flavors {
 			if fl.f.Requested() && !f.ignoreRevoked {
-				if err := fl.d.Admit(ctx, t, fl.f.Does()); err != nil {
+				if err := admit(ctx, fl.p, t, fl.f.Does(), false); err != nil {
 					return err
 				}
 			}

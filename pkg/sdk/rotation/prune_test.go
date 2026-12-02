@@ -23,11 +23,15 @@ type pruningFlavor struct {
 }
 
 func (f pruningFlavor) Name() string { return f.name }
-func (pruningFlavor) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
+func (pruningFlavor) Revoked(context.Context, flavor.Nodes, []string, bool) ([]flavor.Revoked, error) {
 	return nil, nil
 }
-func (pruningFlavor) NodeCAHolders([]rotation.Node) []string { return nil }
-func (f pruningFlavor) PruneRevoked(_ context.Context, _ *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
+func (pruningFlavor) Refresh(context.Context, flavor.Nodes, []flavor.Revoked) ([]flavor.Refreshed, []flavor.Revoked, error) {
+	return nil, nil, nil
+}
+func (pruningFlavor) Admit(context.Context, flavor.Nodes, string, string, bool) error { return nil }
+func (pruningFlavor) NodeCAHolders(flavor.Cluster) []string                           { return nil }
+func (f pruningFlavor) Prune(_ context.Context, _ flavor.Nodes, kind clustersecrets.RotationKind) (string, error) {
 	*f.pruned = append(*f.pruned, kind)
 	*f.ended = f.store.Secrets().Rotation == nil
 	if f.err != nil {
