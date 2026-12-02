@@ -16,7 +16,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
@@ -41,24 +40,11 @@ type Commands interface {
 	Title() string
 }
 
-// Status is a plugin that adds its section to a node's status. chalkctl asks the plugin of the
-// flavor the node's Info names.
-type Status interface {
-	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image
-	// carries the flavor.
-	ReadStatus(ctx context.Context, conn *client.Conn) (StatusSection, error)
-}
-
-// StatusSection is a flavor's part of a node's status.
-type StatusSection struct {
-	// Message is the flavor's status as its service answers it, which status -o json prints under
-	// the flavor's name.
-	Message proto.Message
-	// Write writes the section as chalkctl status prints it.
-	Write func(w io.Writer) error
-	// Problems are what the section shows wrong, each in a few words, which the summary of the
-	// node's status counts.
-	Problems []string
+// StatusWriter is a plugin that writes its flavor's section of chalkctl status, which the SDK
+// flavor's sdkflavor.Status reads. chalkctl asks the plugin of the flavor a node's Info names.
+type StatusWriter interface {
+	// WriteStatus writes the section as chalkctl status prints it.
+	WriteStatus(w io.Writer, s sdkflavor.Section) error
 }
 
 // Inventory is a plugin whose flavor checks an inventory's nodes together. chalkctl asks every

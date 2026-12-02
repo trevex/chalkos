@@ -21,7 +21,6 @@ func (*Plugin) Flavor() sdkflavor.Flavor { return sdkkubernetes.Flavor{} }
 var (
 	_ flavor.Plugin         = (*Plugin)(nil)
 	_ flavor.Commands       = (*Plugin)(nil)
-	_ flavor.Status         = (*Plugin)(nil)
 	_ flavor.Delivery       = (*Plugin)(nil)
 	_ flavor.Upgrade        = (*Plugin)(nil)
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)

@@ -20,7 +20,6 @@ func (*Plugin) Flavor() sdkflavor.Flavor { return sdkrouter.Flavor{} }
 var (
 	_ flavor.Plugin   = (*Plugin)(nil)
 	_ flavor.Commands = (*Plugin)(nil)
-	_ flavor.Status   = (*Plugin)(nil)
 )
 
 // Title is the router flavor's, which titles its commands in chalkctl's help.

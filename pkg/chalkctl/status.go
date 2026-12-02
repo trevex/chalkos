@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -85,7 +86,9 @@ type flavorSection struct {
 	name string
 	// err says why the flavor's status could not be read; nil when it was.
 	err error
-	flavor.StatusSection
+	sdkflavor.Section
+	// write writes the section as chalkctl status prints it.
+	write func(w io.Writer) error
 }
 
 // readStatus reads the status of the node t over conn, with the section of the flavor its Info
@@ -100,13 +103,9 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		return nil, err
 	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
-	if s, ok := pluginOf[flavor.Status](info.GetFlavor()); ok {
-		section, err := s.ReadStatus(ctx, conn)
-		if err != nil {
-			// A flavor's section the node could not answer shows in its place, as chalkd's own do.
-			r.flavor = unreadFlavor(info.GetFlavor(), client.Describe(err, t.hints()))
-		} else {
-			r.flavor = &flavorSection{name: info.GetFlavor(), StatusSection: section}
+	if p, ok := pluginOf[flavor.Plugin](info.GetFlavor()); ok {
+		if s, ok := p.Flavor().(sdkflavor.Status); ok {
+			r.flavor = readFlavor(ctx, t, conn, p, s)
 		}
 	}
 	r.options = statusview.Options{
@@ -117,7 +116,7 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 			if r.flavor == nil {
 				return nil
 			}
-			return r.flavor.Write(w)
+			return r.flavor.write(w)
 		},
 	}
 	r.problems = statusview.Problems(st, r.options)
@@ -127,15 +126,33 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 	return r, nil
 }
 
+// readFlavor reads the section of the plugin p's flavor through its SDK flavor s, which the
+// plugin writes when it is a flavor.StatusWriter.
+func readFlavor(ctx context.Context, t *target, conn *client.Conn, p flavor.Plugin, s sdkflavor.Status) *flavorSection {
+	name := p.Flavor().Name()
+	section, err := s.ReadStatus(ctx, conn)
+	if err != nil {
+		// A flavor's section the node could not answer shows in its place, as chalkd's own do.
+		return unreadFlavor(name, client.Describe(err, t.hints()))
+	}
+	write := func(io.Writer) error { return nil }
+	if w, ok := p.(flavor.StatusWriter); ok {
+		write = func(out io.Writer) error { return w.WriteStatus(out, section) }
+	}
+	return &flavorSection{name: name, Section: section, write: write}
+}
+
 // unreadFlavor is the section of the flavor called name, whose status could not be read for err.
 func unreadFlavor(name string, err error) *flavorSection {
-	return &flavorSection{name: name, err: err, StatusSection: flavor.StatusSection{
-		Write: func(w io.Writer) error {
+	return &flavorSection{
+		name:    name,
+		err:     err,
+		Section: sdkflavor.Section{Problems: []string{name + " unknown"}},
+		write: func(w io.Writer) error {
 			_, werr := fmt.Fprintln(w, statusview.SectionErrorLine(name, err.Error()))
 			return werr
 		},
-		Problems: []string{name + " unknown"},
-	}}
+	}
 }
 
 // statusJSON is a node's status as status -o json prints it.
