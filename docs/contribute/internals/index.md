@@ -21,7 +21,7 @@ chalkos works page that explains the mechanism, and covers only the code.
 
     ---
 
-    The Go plugins of a flavor in chalkd, chalkctl, the console and the status view, and the hooks each one implements
+    The flavor contract in pkg/sdk/flavor, the adapters of chalkd, chalkctl, the console and the status view, and the hooks each one implements
 
 -   __[Config redaction in code](redaction.md)__
 
