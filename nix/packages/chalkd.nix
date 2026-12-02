@@ -37,7 +37,7 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/kubernetes
-    ../../pkg/layers
+    ../../pkg/flavor
     ../../pkg/modulepolicy
     ../../pkg/nodeconfig
     ../../pkg/ociimage
