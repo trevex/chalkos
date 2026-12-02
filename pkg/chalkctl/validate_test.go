@@ -15,13 +15,16 @@ import (
 	"github.com/trevex/chalkos/pkg/refusals"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkrouter "github.com/trevex/chalkos/pkg/sdk/flavors/router"
 )
 
 // reservedPlugin is a flavor that links the validator reserved, which an image with Network
 // documents runs: it refuses a Network address of 10.0.0.99, and records what it read.
 type reservedPlugin struct{ read *[]byte }
 
-func (reservedPlugin) Name() string { return "reserved" }
+func (p reservedPlugin) Flavor() sdkflavor.Flavor { return p }
+func (reservedPlugin) Name() string               { return "reserved" }
 
 func (p reservedPlugin) Validators(s *schema.Schemas) []outputs.LinkedValidator {
 	if !slices.ContainsFunc(s.Kinds(), func(k schema.Kind) bool { return k.Kind == "Network" }) {
@@ -91,8 +94,20 @@ type recordingRouter struct {
 	read *[][]byte
 }
 
-func (p recordingRouter) Validators(s *schema.Schemas) []outputs.LinkedValidator {
-	linked := p.Plugin.Validators(s)
+// Flavor is the SDK's router flavor with the recording validators.
+func (p recordingRouter) Flavor() sdkflavor.Flavor {
+	return recordingSDKRouter{sdkrouter.Flavor{}, p.read}
+}
+
+// recordingSDKRouter is the SDK's router flavor whose linked validators record the documents
+// they read before they run.
+type recordingSDKRouter struct {
+	sdkrouter.Flavor
+	read *[][]byte
+}
+
+func (p recordingSDKRouter) Validators(s *schema.Schemas) []outputs.LinkedValidator {
+	linked := p.Flavor.Validators(s)
 	for i, l := range linked {
 		linked[i].Validate = func(stdin []byte) ([]refusals.Refusal, error) {
 			*p.read = append(*p.read, stdin)

@@ -25,7 +25,7 @@ func compiled[T any]() []T {
 // a flavor chalkctl lacks and a plugin without the hook.
 func pluginOf[T any](name string) (T, bool) {
 	for _, p := range plugins {
-		if p.Name() == name {
+		if p.Flavor().Name() == name {
 			h, ok := p.(T)
 			return h, ok
 		}
@@ -38,9 +38,7 @@ func pluginOf[T any](name string) (T, bool) {
 func sdkFlavors() sdkflavor.Set {
 	var s sdkflavor.Set
 	for _, p := range plugins {
-		if f, ok := p.(sdkflavor.Flavor); ok {
-			s = append(s, f)
-		}
+		s = append(s, p.Flavor())
 	}
 	return s
 }

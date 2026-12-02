@@ -23,7 +23,7 @@ func revocationFlavors() []revocationFlavor {
 	var list []revocationFlavor
 	for _, p := range plugins {
 		if r, ok := p.(flavor.Revocations); ok {
-			list = append(list, revocationFlavor{p.Name(), r})
+			list = append(list, revocationFlavor{p.Flavor().Name(), r})
 		}
 	}
 	return list

@@ -10,25 +10,22 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // Plugin is chalkctl's Kubernetes flavor.
-type Plugin struct{ sdkkubernetes.Flavor }
+type Plugin struct{}
+
+// Flavor is the SDK's Kubernetes flavor.
+func (*Plugin) Flavor() sdkflavor.Flavor { return sdkkubernetes.Flavor{} }
 
 var (
 	_ flavor.Plugin         = (*Plugin)(nil)
 	_ flavor.Commands       = (*Plugin)(nil)
 	_ flavor.Status         = (*Plugin)(nil)
-	_ sdkflavor.ImageFacts  = (*Plugin)(nil)
-	_ sdkflavor.Documents   = (*Plugin)(nil)
-	_ sdkflavor.Payloads    = (*Plugin)(nil)
 	_ flavor.Delivery       = (*Plugin)(nil)
 	_ flavor.Upgrade        = (*Plugin)(nil)
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)
 	_ flavor.Coordinators   = (*Plugin)(nil)
-	_ sdkrotation.Rotations = (*Plugin)(nil)
-	_ sdkrotation.Revoking  = (*Plugin)(nil)
 	_ flavor.RotationAdvice = (*Plugin)(nil)
 	_ flavor.Rollout        = (*Plugin)(nil)
 	_ flavor.Inventory      = (*Plugin)(nil)

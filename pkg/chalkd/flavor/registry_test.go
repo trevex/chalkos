@@ -9,14 +9,19 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
+
+type sdkFlavor string
+
+func (f sdkFlavor) Name() string { return string(f) }
 
 type fake struct {
 	name    string
 	actions map[string]func(context.Context) error
 }
 
-func (f fake) Name() string                                    { return f.name }
+func (f fake) Flavor() sdkflavor.Flavor                        { return sdkFlavor(f.name) }
 func (f fake) Register(*connect.Server)                        {}
 func (f fake) Permissions() map[string]rpc.Permission          { return nil }
 func (f fake) Start(context.Context) error                     { return nil }
@@ -29,7 +34,7 @@ func (issuer) IssueNodeCertificate(context.Context, []byte) (string, error) { re
 func names(plugins []Plugin) []string {
 	var n []string
 	for _, p := range plugins {
-		n = append(n, p.Name())
+		n = append(n, p.Flavor().Name())
 	}
 	return n
 }
@@ -43,7 +48,7 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 	if got := names(r.Compiled()); !slices.Equal(got, []string{"kubernetes", "router"}) {
 		t.Errorf("compiled %v", got)
 	}
-	if r.Active() == nil || r.Active().Name() != "router" || r.Flavor() != "router" {
+	if r.Active() == nil || r.Active().Flavor().Name() != "router" || r.Flavor() != "router" {
 		t.Errorf("active %v, flavor %q", r.Active(), r.Flavor())
 	}
 	plain, err := NewRegistry("", fake{name: "router"})
@@ -56,7 +61,18 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 	}
 }
 
-// The registry refuses a flavor no plugin serves and a flavor two plugins serve.
+// The registry's SDK flavors are the compiled plugins'.
+func TestRegistryFlavors(t *testing.T) {
+	r, err := NewRegistry("router", fake{name: "router"}, fake{name: "kubernetes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Flavors(); len(got) != 2 || got[0].Name() != "kubernetes" || got[1].Name() != "router" {
+		t.Errorf("Flavors = %v", got)
+	}
+}
+
+// The registry refuses a flavor no plugin serves and two plugins of one flavor.
 func TestRegistryRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		image   string
@@ -64,7 +80,7 @@ func TestRegistryRefuses(t *testing.T) {
 		want    string
 	}{
 		"unserved": {"router", []Plugin{fake{name: "kubernetes"}}, "the image carries the router flavor, which this chalkd has no plugin for"},
-		"twice":    {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two plugins serve the router flavor"},
+		"twice":    {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two flavors are called router"},
 	} {
 		if _, err := NewRegistry(tc.image, tc.plugins...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)

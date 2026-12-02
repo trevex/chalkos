@@ -63,7 +63,7 @@ func (s *Server) runningTarget() (config.Target, *schema.Schemas, error) {
 	// The facts the image's flavor builds its config from at boot, so the config is checked
 	// against exactly those; an image whose flavor has none carries none. They are the image's
 	// own, so a fault in them is not the client's.
-	facts, err := imageFacts(flavor.ActiveHooks[flavor.ImageFacts](s.Plugins), flavor.ImageFacts.RunningFacts)
+	facts, err := imageFacts(flavor.ActiveHooks[flavor.Plugin](s.Plugins), flavor.NodeFacts.RunningFacts)
 	if err != nil {
 		return config.Target{}, nil, fmt.Errorf("the image's flavor facts: %w", err)
 	}
@@ -218,30 +218,33 @@ func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageCon
 }
 
 // target adds to t the translators of the flavor whose facts these are, through the compiled
-// plugin that claims them; facts no compiled plugin claims are refused, and nil facts add none.
+// plugin's SDK flavor that claims them; facts no compiled plugin claims are refused, and nil facts
+// add none.
 func (s *Server) target(facts *anypb.Any, t *config.Target) error {
 	if facts == nil {
 		return nil
 	}
-	for _, h := range flavor.Compiled[flavor.ImageFacts](s.Plugins) {
-		ok, err := h.Target(facts, t)
-		if err != nil {
-			return err
-		}
-		if ok {
-			return nil
-		}
+	switch claimed, err := s.Plugins.Flavors().Target(facts, t); {
+	case err != nil:
+		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
+	case !claimed:
+		return rpc.Errorf(connect.CodeInvalidArgument, "the image's contract carries facts of type %s, which this chalkd does not know", facts.GetTypeUrl())
 	}
-	return rpc.Errorf(connect.CodeInvalidArgument, "the image's contract carries facts of type %s, which this chalkd does not know", facts.GetTypeUrl())
+	return nil
 }
 
-// imageFacts are the facts read reads of the first of hooks that gives some: an image carries one
-// flavor, so at most one gives facts; nil for none. The facts are the image's own, so a plugin
-// that fails to read them is a failure of the node, whatever code it gives.
-func imageFacts(hooks []flavor.ImageFacts, read func(flavor.ImageFacts) (*anypb.Any, error)) (*anypb.Any, error) {
+// imageFacts are the facts read gives of the first of the plugins that implement
+// flavor.NodeFacts and give some: an image carries one flavor, so at most one gives facts; nil for
+// none. The facts are the image's own, so a plugin that fails to read them is a failure of the
+// node, whatever code it gives.
+func imageFacts(plugins []flavor.Plugin, read func(flavor.NodeFacts) (*anypb.Any, error)) (*anypb.Any, error) {
 	var found *anypb.Any
-	var first flavor.ImageFacts
-	for _, h := range hooks {
+	var first flavor.Plugin
+	for _, p := range plugins {
+		h, ok := p.(flavor.NodeFacts)
+		if !ok {
+			continue
+		}
 		f, err := read(h)
 		if err != nil {
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
@@ -250,20 +253,11 @@ func imageFacts(hooks []flavor.ImageFacts, read func(flavor.ImageFacts) (*anypb.
 			continue
 		}
 		if found != nil {
-			return nil, rpc.Errorf(connect.CodeInternal, "the image carries facts of the %s and %s flavors", factsFlavor(first, found), factsFlavor(h, f))
+			return nil, rpc.Errorf(connect.CodeInternal, "the image carries facts of the %s and %s flavors", first.Flavor().Name(), p.Flavor().Name())
 		}
-		found, first = f, h
+		found, first = f, p
 	}
 	return found, nil
-}
-
-// factsFlavor names the flavor whose hook h gave the facts f: the plugin's name, else the facts'
-// type.
-func factsFlavor(h flavor.ImageFacts, f *anypb.Any) string {
-	if p, ok := h.(flavor.Plugin); ok {
-		return p.Name()
-	}
-	return f.GetTypeUrl()
 }
 
 // runningVersion is the running image's config slot on STATE and the version of the config it

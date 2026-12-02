@@ -1,4 +1,4 @@
-package kubernetes
+package kubernetes_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
+	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
 // imageRef pushes a chalkos image of the header and the contract to a fresh registry and returns
@@ -32,7 +33,7 @@ func TestImageOfReadsTheKubeletRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, ok, err := ImageOf(art.Contract)
+	img, ok, err := sdkkubernetes.ImageOf(art.Contract)
 	if err != nil || !ok {
 		t.Fatalf("ImageOf: %v, %v", ok, err)
 	}
@@ -51,7 +52,7 @@ func TestImageOfRefusesAnImageWithoutKubernetes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok, err := ImageOf(art.Contract); err != nil || ok {
+		if _, ok, err := sdkkubernetes.ImageOf(art.Contract); err != nil || ok {
 			t.Errorf("%s: ImageOf = ok %v, err %v; want ok false, err nil", name, ok, err)
 		}
 	}

@@ -1766,7 +1766,7 @@ func TestImageContractReadsFlavorFacts(t *testing.T) {
 		t.Fatalf("contract = %+v, %v", c, err)
 	}
 	writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), `{"version": ""}`)
-	if _, err := imageContract(dir); err == nil || !strings.Contains(err.Error(), "facts/kubernetes.json") {
+	if _, err := imageContract(dir); err == nil || !strings.Contains(err.Error(), "the image's Kubernetes facts") {
 		t.Fatalf("broken facts: err = %v", err)
 	}
 }

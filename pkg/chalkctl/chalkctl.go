@@ -103,8 +103,8 @@ func newCommand(a *app) *cobra.Command {
 		for group, cmds := range c.Commands(host{a}) {
 			if group == "" {
 				// A flavor's commands at the root form a group of their own, titled by the flavor.
-				root.AddGroup(&cobra.Group{ID: p.Name(), Title: c.Title() + ":"})
-				inGroup(root, p.Name(), cmds...)
+				root.AddGroup(&cobra.Group{ID: p.Flavor().Name(), Title: c.Title() + ":"})
+				inGroup(root, p.Flavor().Name(), cmds...)
 				continue
 			}
 			groups[group].AddCommand(cmds...)

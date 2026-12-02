@@ -110,7 +110,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
 	for _, p := range plugins {
 		if u, ok := p.(flavor.UpgradeFlags); ok {
-			f.flavors[p.Name()] = u.UpgradeFlags(fs)
+			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
 		}
 	}
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")

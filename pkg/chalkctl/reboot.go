@@ -482,7 +482,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
 	for _, p := range plugins {
 		if u, ok := p.(flavor.UpgradeFlags); ok {
-			f.flavors[p.Name()] = u.UpgradeFlags(fs)
+			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
 		}
 	}
 	return cmd

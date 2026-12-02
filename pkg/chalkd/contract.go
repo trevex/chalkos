@@ -26,7 +26,7 @@ func (s *Server) Contract(_ context.Context, _ *nodev1.ContractRequest) (*nodev1
 		Flavor:   s.Plugins.Flavor(),
 	}
 	var err error
-	if resp.FlavorFacts, err = imageFacts(flavor.ActiveHooks[flavor.ImageFacts](s.Plugins), flavor.ImageFacts.RunningFacts); err != nil {
+	if resp.FlavorFacts, err = imageFacts(flavor.ActiveHooks[flavor.Plugin](s.Plugins), flavor.NodeFacts.RunningFacts); err != nil {
 		return nil, err
 	}
 	return resp, nil

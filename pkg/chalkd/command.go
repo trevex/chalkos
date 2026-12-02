@@ -26,7 +26,7 @@ func NewCommand(reg *flavor.Registry, cmds ...*cobra.Command) *cobra.Command {
 		if !ok {
 			continue
 		}
-		group := cli.Group(&cobra.Command{Use: p.Name(), Short: "Commands of the " + p.Name() + " flavor"})
+		group := cli.Group(&cobra.Command{Use: p.Flavor().Name(), Short: "Commands of the " + p.Flavor().Name() + " flavor"})
 		group.AddCommand(c.Commands()...)
 		root.AddCommand(group)
 	}

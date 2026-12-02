@@ -1,9 +1,9 @@
 // Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds
 // to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
 // nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
-// plugin of the flavor a node's Info names. A plugin that is also an sdkflavor.Flavor adds the
-// SDK's hooks too: image facts, linked validators, the filter of a node's documents and the
-// payloads of a delivery. chalkctl passes the SDK every compiled plugin.
+// plugin of the flavor a node's Info names. A plugin's Flavor is its SDK flavor, whose optional
+// parts of pkg/sdk/flavor chalkctl passes the SDK: image facts, linked validators, the filter of
+// a node's documents and the payloads of a delivery.
 package flavor
 
 import (
@@ -25,10 +25,11 @@ import (
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// Plugin is a flavor of chalkctl.
+// Plugin is what chalkctl adds for a flavor.
 type Plugin interface {
-	// Name is the flavor, as a node's Info names it.
-	Name() string
+	// Flavor is the flavor's part shared by every program; its Name is the flavor, as a node's
+	// Info names it.
+	Flavor() sdkflavor.Flavor
 }
 
 // Commands is a plugin that adds commands. chalkctl adds those of every compiled plugin.
@@ -78,10 +79,9 @@ type InventoryWarnings interface {
 }
 
 // Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets
-// file, and which admits a node to them. chalkctl asks every compiled plugin.
+// file, and which admits a node to them; its SDK flavor issues them as an sdkflavor.Payloads.
+// chalkctl asks every compiled plugin.
 type Delivery interface {
-	// Payloads issues the flavor's payloads.
-	sdkflavor.Payloads
 	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
 	// registers --ignore-revoked, which delivers them without Admit and then refreshes the
 	// revocations through Revocations.

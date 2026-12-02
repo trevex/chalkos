@@ -15,6 +15,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // apiServerTag reads the API server's version from a config's text.
@@ -598,7 +599,8 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 // coordinate.
 type otherFlavor struct{ flavor.Upgrade }
 
-func (otherFlavor) Name() string { return "other" }
+func (o otherFlavor) Flavor() sdkflavor.Flavor { return o }
+func (otherFlavor) Name() string               { return "other" }
 
 // A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
 // orders the run, not in another flavor's.

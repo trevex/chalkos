@@ -22,15 +22,16 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/tool"
 )
 
-// Plugin is a flavor of chalkd.
+// Plugin is what chalkd serves for a flavor.
 type Plugin interface {
-	// Name is the flavor, as /etc/chalkos/flavor names it.
-	Name() string
+	// Flavor is the flavor's part shared by every program; its Name is the flavor, as
+	// /etc/chalkos/flavor names it.
+	Flavor() sdkflavor.Flavor
 	// Register registers the flavor's API on server, as connect's generated Register…Handler does.
 	// chalkd registers that of every compiled plugin, so that it answers for a flavor the image
 	// lacks.
@@ -108,8 +109,10 @@ type Issuer interface {
 	IssueNodeCertificate(ctx context.Context, request []byte) (string, error)
 }
 
-// ImageFacts is a plugin whose flavor's images carry facts config is translated with.
-type ImageFacts interface {
+// NodeFacts is a plugin whose flavor's images carry facts config is translated with: what
+// chalkd reads from the node's own files. The facts of a contract, and the translation they
+// give, are the SDK flavor's sdkflavor.ImageFacts.
+type NodeFacts interface {
 	// RunningFacts are the running image's facts; nil for an image without them. chalkd asks the
 	// active plugin.
 	RunningFacts() (*anypb.Any, error)
@@ -117,13 +120,6 @@ type ImageFacts interface {
 	// system. chalkd check asks every compiled plugin, for the image it checks config for, whose
 	// system is not the one the sandbox runs.
 	SystemFacts(read func(path string) ([]byte, error)) (*anypb.Any, error)
-	// ContractFacts reads the facts of an image's contract: read takes a file name within the
-	// image's directory, as its contract layer holds it. chalkd asks every compiled plugin.
-	ContractFacts(read func(name string) ([]byte, error)) (*anypb.Any, error)
-	// Target adds to t's translators the flavor's translation of an image with the facts; claimed
-	// is false for facts of another flavor. chalkd asks every compiled plugin, as the facts may be
-	// another image's.
-	Target(facts *anypb.Any, t *config.Target) (claimed bool, err error)
 }
 
 // Commands is a plugin that adds chalkd subcommands, run as chalkd <flavor> <name>. chalkd adds

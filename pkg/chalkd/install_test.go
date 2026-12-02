@@ -523,7 +523,7 @@ func TestInstallRefusesConfig(t *testing.T) {
 		"from the installer with an invalid image.json": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
 			contractOf(h).FlavorFacts = factsPayload(t, `{"version": "1.37.1"`)
-		}, "image.json"},
+		}, "the image's Kubernetes facts"},
 		"from the installer with a schema outside schemas/": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
 			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)

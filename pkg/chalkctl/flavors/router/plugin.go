@@ -12,13 +12,15 @@ import (
 )
 
 // Plugin is chalkctl's router flavor.
-type Plugin struct{ sdkrouter.Flavor }
+type Plugin struct{}
+
+// Flavor is the SDK's router flavor.
+func (*Plugin) Flavor() sdkflavor.Flavor { return sdkrouter.Flavor{} }
 
 var (
-	_ flavor.Plugin        = (*Plugin)(nil)
-	_ flavor.Commands      = (*Plugin)(nil)
-	_ flavor.Status        = (*Plugin)(nil)
-	_ sdkflavor.Validators = (*Plugin)(nil)
+	_ flavor.Plugin   = (*Plugin)(nil)
+	_ flavor.Commands = (*Plugin)(nil)
+	_ flavor.Status   = (*Plugin)(nil)
 )
 
 // Title is the router flavor's, which titles its commands in chalkctl's help.

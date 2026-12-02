@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
@@ -312,11 +311,9 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 	}
 	contract := &nodev1.ImageContract{Schemas: c.Schemas, SystemDefinitions: make(map[string]string, len(c.Definitions))}
 	// The pulled image is not the one that runs, so every compiled plugin reads its facts.
-	if contract.FlavorFacts, err = imageFacts(flavor.Compiled[flavor.ImageFacts](s.Plugins), func(h flavor.ImageFacts) (*anypb.Any, error) {
-		return h.ContractFacts(c.ReadFile)
-	}); err != nil {
+	if contract.FlavorFacts, err = s.Plugins.Flavors().ContractFacts(c.ReadFile); err != nil {
 		pull.Close()
-		return nil, nil, fmt.Errorf("install: %w", err)
+		return nil, nil, rpc.Errorf(connect.CodeInternal, "install: %w", err)
 	}
 	for name, data := range c.Definitions {
 		contract.SystemDefinitions[name] = string(data)

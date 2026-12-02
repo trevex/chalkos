@@ -19,6 +19,7 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -270,6 +271,7 @@ func TestParseTrackingReadsTheLeapStatusField(t *testing.T) {
 // certificatesFlavor is a flavor that reports a certificate and a CA of its own.
 type certificatesFlavor struct{}
 
+func (f certificatesFlavor) Flavor() sdkflavor.Flavor             { return f }
 func (certificatesFlavor) Name() string                           { return "example" }
 func (certificatesFlavor) Register(*connect.Server)               {}
 func (certificatesFlavor) Permissions() map[string]rpc.Permission { return nil }

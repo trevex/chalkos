@@ -58,7 +58,7 @@ func (Flavor) ContractFacts(read func(name string) ([]byte, error)) (*anypb.Any,
 func (Flavor) Target(f *anypb.Any, t *config.Target) (bool, error) {
 	claimed, err := translate.Target(f, t)
 	if err != nil {
-		return true, fmt.Errorf("%s: %w", k8s.ContractFactsFile, err)
+		return true, fmt.Errorf("the image's Kubernetes facts: %w", err)
 	}
 	return claimed, nil
 }
