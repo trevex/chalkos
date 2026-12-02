@@ -21,8 +21,8 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
 ## Layout
 
 - New Go packages go in `pkg/`. A helper that several packages share, but that is not an API of
-  its own, goes in `pkg/internal/`, as `pkg/internal/cli`, `pkg/internal/golden` and
-  `pkg/internal/testwait` do.
+  its own, goes in `pkg/internal/`, as `pkg/internal/golden` and `pkg/internal/netnstest` do.
+  Helpers a flavor outside the repository needs, such as `pkg/cli` and `pkg/testwait`, are public.
 - `cmd/` holds the mains, which wire packages up. Logic worth a test lives in `pkg/`.
 - Every directory of Go code needs a row in [Packages and programs](packages.md). A directory that
   loses its Go code loses its row. The `docs` check fails otherwise.

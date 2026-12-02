@@ -103,12 +103,12 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/router/derive/derivetest` | a router's documents as its outputs and validator take them, and the scenarios both test | `cmd/chalkos-render`, `pkg/router` |
 | `pkg/console/consoletest` | the console's node: a fake client, the nodes it shows, and a terminal of 80 by 25 to compare its screen | `pkg/console` |
 | `pkg/askpassword/askpasswordtest` | systemd's password requests: an `ask.*` file and the socket that records the answers | `pkg/askpassword`, `pkg/console` |
-| `pkg/internal/cli/clitest` | checks of a program's cobra command tree | `pkg/chalkctl`, `pkg/chalkbuild` |
+| `pkg/cli/clitest` | checks of a program's cobra command tree | `pkg/chalkctl`, `pkg/chalkbuild` |
 | `pkg/internal/netnstest` | the host's network: runs the test in a user and network namespace of its own | `pkg/kubernetes/vip`, `pkg/router` |
 | `pkg/internal/golden` | expected output kept in `testdata/`, as [Compare output with a golden file](#compare-output-with-a-golden-file) describes | `pkg/statusview`, `pkg/kubernetes/manifests` |
-| `pkg/internal/testwait` | waits on time or on I/O, as [Wait in tests](#wait-in-tests) describes | `pkg/chalkd` |
+| `pkg/testwait` | waits on time or on I/O, as [Wait in tests](#wait-in-tests) describes | `pkg/chalkd` |
 
-The `ci-tiers` check fails when `pkg/internal/golden`, `pkg/internal/testwait` or a package of `pkg/`
+The `ci-tiers` check fails when `pkg/internal/golden`, `pkg/testwait` or a package of `pkg/`
 whose name ends in `test` has no row here.
 
 A test of chalkd's server in `pkg/chalkd` starts from one of its fixtures, each built on the one
@@ -125,7 +125,7 @@ firmware in Setup Mode or not. Each returns the server and its `tooltest.Runner`
 ## Wait in tests
 
 A test waits for an event: no test calls `time.Sleep` to let something happen.
-`pkg/internal/testwait` gives the two ways to wait:
+`pkg/testwait` gives the two ways to wait:
 
 | Wait | Use it for | How it works |
 | --- | --- | --- |

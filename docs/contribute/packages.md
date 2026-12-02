@@ -22,7 +22,7 @@ returns the root command, and `Execute(ctx, root)`, which runs it and returns th
 Another program can add their trees to its own, and tests run commands in-process with their
 output captured.
 
-These four and chalkd share `pkg/internal/cli`. Its `Execute` prints a command's error and sets
+These four and chalkd share `pkg/cli`. Its `Execute` prints a command's error and sets
 the exit status:
 
 - 2, with the command's usage, after a usage error, such as a wrong number of arguments, an
@@ -53,7 +53,6 @@ which have no logins, so it has no `completion` command.
 | `chalklab` | The chalklab command tree. |
 | `chalkbuild` | The chalkbuild command tree. |
 | `chalkcfg` | The chalkcfg command tree: reads the documents below `/run/chalkos/config` and the kinds the image's schemas name, and prints them. |
-| `internal/cli` | What the command trees of chalkctl, chalkd, chalklab, chalkbuild and chalkcfg share: usage errors and their exit status, errors that carry an exit status of their own, the root and group commands, positional argument checks and flags that take one of a set of values. |
 | `version` | chalkos's version and the git revision of the build, which the linker sets from `version.nix` and, in the flake's chalkctl and chalkbuild alone, from the flake's revision, and the `version` command of chalkctl and chalkbuild that prints them. |
 | `inventory` | Reads chalkctl's inventory: the cluster's nodes, the address chalkctl reaches each at, the image each runs and the config files each gets. It passes each node's documents through the filters its caller gives, which chalkctl takes from its layers, and names no layer. |
 | `sdk` | What chalkctl and other clients, such as a Cluster API provider, share to reach, check and install chalkos nodes: admin credentials from a cluster's secrets, connections to nodes in maintenance mode and in normal mode, the contract of an image, the check of a node's config against it, the install in place, and when the secrets' CAs expire. |
@@ -211,8 +210,9 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `internal/poll` | Checks a condition again and again until it passes, a timeout passes or the context ends, keeping the last check's error. |
-| `internal/strs` | Joins values into the lists of messages and flags: by their `String`, or names as prose, such as "a, b and c". |
+| `cli` | What the command trees of chalkctl, chalkd, chalklab, chalkbuild and chalkcfg share: usage errors and their exit status, errors that carry an exit status of their own, the root and group commands, positional argument checks and flags that take one of a set of values. |
+| `poll` | Checks a condition again and again until it passes, a timeout passes or the context ends, keeping the last check's error. |
+| `strs` | Joins values into the lists of messages and flags: by their `String`, or names as prose, such as "a, b and c". |
 
 ## Test helpers
 
@@ -225,12 +225,11 @@ Test helpers live in packages of their own:
 | `chalkd/layer/layertest` | Checks of a layer's API against its plugin's permissions. |
 | `chalkd/layers/kubernetes/kubernetestest` | A node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd. |
 | `chalkd/renewal/renewaltest` | Runs a renewal in a synctest bubble and hands the test each check. |
+| `cli/clitest` | Checks of the programs' cobra command trees. |
 | `console/consoletest` | A fake client and test nodes for the console, and helpers that run it on a terminal of 80 columns and 25 lines and compare its screen. |
 | `image/imagetest` | Small disk images, db signers, signed EFI binaries and reads and writes of a test image's ESP. |
-| `internal/cli/clitest` | Checks of the programs' cobra command trees. |
 | `internal/golden` | Compares a test's output with a golden file, which `go test -update` rewrites. |
 | `internal/netnstest` | Runs a test in a user and network namespace of its own. |
-| `internal/testwait` | `Eventually` waits in real time for a condition, and `Bubble` runs a test in a synctest bubble with a fake clock. |
 | `kubernetes/etcd/etcdtest` | In-process etcd members. |
 | `kubernetes/kubetest` | A cluster and its images, a node, and the Cluster and Node documents that describe them. |
 | `ociimage/ocitest` | In-memory OCI registries and small chalkos images. |
@@ -244,6 +243,7 @@ Test helpers live in packages of their own:
 | `secureboot/secureboottest` | TPM event logs as firmware writes them. |
 | `storage/hostops/hostopstest` | A fake host that keeps its mounts and device-mapper volumes in maps. |
 | `storage/storagetest` | The sysfs, udev and `/dev` trees of a host's disks. |
+| `testwait` | `Eventually` waits in real time for a condition, and `Bubble` runs a test in a synctest bubble with a fake clock. |
 | `tool/tooltest` | A fake tool runner that records commands and answers them by prefix. |
 | `uki/ukitest` | Small UKIs. |
 | `upgrade/upgradetest` | A small image that a UKI boots, and a partition of a disk image as a file. |
