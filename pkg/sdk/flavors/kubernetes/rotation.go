@@ -73,7 +73,7 @@ func workers(r *rotation.Run) []string       { return nodesOfKind(r.Nodes(), k8s
 
 // statusVia reads the nodes' Kubernetes state through the run.
 func statusVia(ctx context.Context, r *rotation.Run) StatusFunc {
-	return StatusVia(func(name string, fn func(conn *client.Conn) error) error { return r.Call(ctx, name, fn) })
+	return StatusVia(r.Call)
 }
 
 // CheckStart refuses a rotation without a control-plane node, through which every step of the
@@ -591,7 +591,8 @@ func rotationThroughControlPlane(ctx context.Context, r *rotation.Run, fn func(c
 	if len(names) == 0 {
 		return errors.New("the cluster has no control-plane node to ask")
 	}
-	return r.ViaFirst(ctx, names, TryNextControlPlane, func(conn *client.Conn) error { return fn(ctx, conn) })
+	_, err := r.ViaFirst(ctx, names, TryNextControlPlane, func(conn *client.Conn) error { return fn(ctx, conn) })
+	return err
 }
 
 // encryptedCounts runs a rotation step that counts the objects etcd holds and returns them by key

@@ -20,7 +20,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -106,13 +105,13 @@ type Revocations interface {
 	// only once its node is installed is returned with Later set. The error says why the list
 	// cannot be read; chalkctl then has the plugin read it again for each name once they were
 	// handed what they got.
-	RevokedAmong(ctx context.Context, nodes Nodes, names []string, install bool) ([]Revocation, error)
+	RevokedAmong(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) ([]Revocation, error)
 	// RefreshRevoked lists the revocations as revoked now, through nodes, and returns a line saying
 	// so for each. A Listed one that is no longer listed it revokes again, as it may have been
 	// pruned in between; of the others it refreshes those it lists. It returns the revocations it
 	// did not refresh, Listed when it read that they are revoked, and an error that names them
 	// and what to run for them.
-	RefreshRevoked(ctx context.Context, nodes Nodes, rs []Revocation) (lines []string, failed []Revocation, err error)
+	RefreshRevoked(ctx context.Context, nodes sdkflavor.Nodes, rs []Revocation) (lines []string, failed []Revocation, err error)
 }
 
 // Revocation is a node whose revocation a flavor is to refresh once it was handed certificates or
@@ -197,7 +196,7 @@ type Upgrading interface {
 	// ViaCoordinators calls fn on a coordinator: prefer first when it is one, then the others,
 	// moving on past those whose error next accepts. It fails with ErrNoCoordinator while there
 	// is none.
-	ViaCoordinators(prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
+	ViaCoordinators(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
 	// Flags is what the flavor's UpgradeFlags returned for the run's command, by the flavor's name;
 	// nil for a flavor without flags.
 	Flags(flavor string) any
@@ -232,7 +231,7 @@ type Host interface {
 	// Nodes reaches the cluster's nodes with the flags' credentials, each at the address --address
 	// gives for it or else at the inventory's. A bare --address ADDR is via's; without via, Nodes
 	// refuses one.
-	Nodes(ctx context.Context, f NodeFlags, via string) (Nodes, error)
+	Nodes(ctx context.Context, f NodeFlags, via string) (sdkflavor.Nodes, error)
 	// Secrets reads the secrets file the flags name.
 	Secrets(ctx context.Context, f SecretsFlags) (clustersecrets.Secrets, error)
 	// ClientTLS is the TLS config of the flags' credentials, the client file or the secrets file,
@@ -243,7 +242,7 @@ type Host interface {
 	// nodes, the revocations of the flavor that the secrets file records as not refreshed, only
 	// node's when node is set, and records which are left. Its error names those left. Without
 	// the secrets file, as with a client file, it does nothing.
-	RetryRefresh(ctx context.Context, f NodeFlags, nodes Nodes, flavor, node string) error
+	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, flavor, node string) error
 	// Unrevoked drops the revocation of node by the flavor called flavor from those the secrets
 	// file records as not refreshed, once the node was unrevoked. Its error says why the record
 	// may still hold it, as when the secrets file comes from standard input. Without the secrets
@@ -251,22 +250,14 @@ type Host interface {
 	Unrevoked(ctx context.Context, f NodeFlags, flavor, node string) error
 }
 
-// Cluster is what chalkctl knows of the cluster from its inventory.
+// Cluster is what chalkctl knows of the cluster from its inventory. Its Documents are the node's
+// as the inventory gives them, after every compiled flavor's sdkflavor.Documents filter.
 type Cluster interface {
-	// Name is the cluster's name in messages.
-	Name() string
+	sdkflavor.Cluster
 	// InventoryName is the inventory's metadata.name.
 	InventoryName() string
-	// Partial reports whether the cluster comes without an inventory.
-	Partial() bool
 	// RequireNodes refuses a partial cluster for the command, which needs the nodes' config.
 	RequireNodes(command string) error
-	// NodeNames are the inventory's nodes in name order; none on a partial cluster.
-	NodeNames() []string
-	// Documents are the node's config documents as the inventory gives them, after every
-	// compiled flavor's sdkflavor.Documents filter; none on a partial cluster. They are the inventory's
-	// own, which callers read and never change.
-	Documents(name string) ([]config.Document, error)
 }
 
 // Target is a node of the cluster with the credentials chalkctl reaches it with.
@@ -280,31 +271,8 @@ type Target interface {
 	Call(fn func(conn *client.Conn) error) error
 	// Nodes reaches the cluster's nodes with the target's credentials, each at the address
 	// --address gave for it or else at the inventory's.
-	Nodes() Nodes
+	Nodes() sdkflavor.Nodes
 	// Unrefreshed are the nodes whose revocations by the flavor called flavor the secrets file
 	// records as not refreshed; none with a client file.
 	Unrefreshed(flavor string) []string
-}
-
-// Nodes reaches the nodes of a cluster with one set of credentials.
-type Nodes interface {
-	Cluster() Cluster
-	// Call runs fn on a connection to the installed node; fn's error carries the node's name in
-	// place of <node>.
-	Call(name string, fn func(conn *client.Conn) error) error
-	// ViaFirst calls fn on the first of names that answers, moving on past those whose error next
-	// accepts; the error names the node that gave it.
-	ViaFirst(names []string, next func(error) bool, fn func(conn *client.Conn) error) error
-}
-
-// Fetch returns a callback for Call and its kin that runs rpc and keeps its response's message in
-// *msg.
-func Fetch[T any](msg **T, rpc func(conn *client.Conn) (*T, error)) func(conn *client.Conn) error {
-	return func(conn *client.Conn) error {
-		res, err := rpc(conn)
-		if err == nil {
-			*msg = res
-		}
-		return err
-	}
 }

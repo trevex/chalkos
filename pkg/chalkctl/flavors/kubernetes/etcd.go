@@ -14,6 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
@@ -53,7 +54,8 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 		return err
 	}
 	if f.via != "" {
-		return nodes.ViaFirst([]string{f.via}, func(error) bool { return false }, call)
+		_, err := nodes.ViaFirst(ctx, []string{f.via}, func(error) bool { return false }, call)
+		return err
 	}
 	c := nodes.Cluster()
 	if c.Partial() {
@@ -67,7 +69,8 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 	if len(names) == 0 {
 		return errors.New("the cluster has no other control-plane node to ask")
 	}
-	return nodes.ViaFirst(names, sdkkubernetes.TryNextControlPlane, call)
+	_, err = nodes.ViaFirst(ctx, names, sdkkubernetes.TryNextControlPlane, call)
+	return err
 }
 
 // viaFlags are the flags of the commands that act through a control plane: the etcd commands,
@@ -106,7 +109,7 @@ func etcdMembersCommand(h flavor.Host) *cobra.Command {
 
 func etcdMembers(h flavor.Host, ctx context.Context, f viaFlags, output flavor.Output) error {
 	var resp *kubernetesv1.EtcdMembersResponse
-	err := throughControlPlane(h, ctx, f, "", flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
+	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
 		return sdkkubernetes.Client(conn).EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
 	}))
 	if err != nil {
@@ -152,7 +155,7 @@ func etcdRemoveMemberCommand(h flavor.Host) *cobra.Command {
 
 func etcdRemoveMember(h flavor.Host, ctx context.Context, f viaFlags, pos []string) error {
 	var resp *kubernetesv1.EtcdRemoveMemberResponse
-	err := throughControlPlane(h, ctx, f, pos[0], flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
+	err := throughControlPlane(h, ctx, f, pos[0], sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
 		return sdkkubernetes.EtcdRemoveMember(ctx, conn, pos[0], f.override, "")
 	}))
 	if err != nil {

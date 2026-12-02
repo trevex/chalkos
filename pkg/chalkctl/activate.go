@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -66,7 +67,7 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 	}
 	image := statusview.ImageName(root, revision, tag)
 	var resp *nodev1.ActivateImageResponse
-	if err := callNode(t, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+	if err := callNode(t, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
 		return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: root})
 	})); err != nil {
 		return err

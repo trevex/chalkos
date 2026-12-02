@@ -144,7 +144,7 @@ func (b *rebooter) reboot(ctx context.Context, n *rebootNode, t bootTarget, hold
 			return err
 		}
 	}
-	if err := b.reach.Call(n.name, func(conn *client.Conn) error {
+	if err := b.reach.Call(ctx, n.name, func(conn *client.Conn) error {
 		_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
 		return err
 	}); err != nil {
@@ -224,7 +224,7 @@ func (b *rebooter) waitHealthy(ctx context.Context, n *rebootNode, t bootTarget)
 	look := func(ctx context.Context) error {
 		var st *nodev1.StatusResponse
 		var notReady error
-		err := b.reach.Call(n.name, func(conn *client.Conn) error {
+		err := b.reach.Call(ctx, n.name, func(conn *client.Conn) error {
 			status := func() error {
 				s, err := conn.Status(ctx, &nodev1.StatusRequest{CheckHealth: checkHealth})
 				if err == nil {
@@ -374,7 +374,7 @@ func (b *rebooter) probe(ctx context.Context, name string) (*nodev1.InfoResponse
 	var info *nodev1.InfoResponse
 	var st *nodev1.StatusResponse
 	var role *upgradeRole
-	err := b.reach.Call(name, func(conn *client.Conn) error {
+	err := b.reach.Call(ctx, name, func(conn *client.Conn) error {
 		i, err := conn.Info(ctx, &nodev1.InfoRequest{})
 		if err != nil {
 			return err
@@ -445,7 +445,7 @@ func (b *rebooter) Poll() time.Duration         { return b.poll }
 
 // ViaCoordinators calls fn on a coordinator: the node itself first when it is one, then the
 // others, moving on past those whose error next accepts.
-func (b *rebooter) ViaCoordinators(prefer string, next func(error) bool, fn func(conn *client.Conn) error) error {
+func (b *rebooter) ViaCoordinators(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error {
 	names := slices.Clone(b.coordinators)
 	if i := slices.Index(names, prefer); i > 0 {
 		names = append([]string{prefer}, slices.Delete(names, i, i+1)...)
@@ -453,7 +453,8 @@ func (b *rebooter) ViaCoordinators(prefer string, next func(error) bool, fn func
 	if len(names) == 0 {
 		return flavor.ErrNoCoordinator
 	}
-	return b.reach.ViaFirst(names, next, fn)
+	_, err := b.reach.ViaFirst(ctx, names, next, fn)
+	return err
 }
 
 type nodeRebootFlags struct {

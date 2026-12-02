@@ -220,23 +220,23 @@ func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 }
 
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
-// error next accepts. The error names the node that gave it.
-func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) error {
+// error next accepts. It returns the node that answered; the error names the node that gave it.
+func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
 	if len(names) == 0 {
-		return errors.New("no node to ask")
+		return "", errors.New("no node to ask")
 	}
 	var last error
 	for _, name := range names {
 		err := r.Call(ctx, name, fn)
 		if err == nil {
-			return nil
+			return name, nil
 		}
 		last = sdk.Named(name, err)
 		if !next(err) {
-			return last
+			return "", last
 		}
 	}
-	return fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
+	return "", fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
 }
 
 // NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA, in

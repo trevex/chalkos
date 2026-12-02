@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 )
@@ -58,7 +59,7 @@ func nodeRevoke(h flavor.Host, ctx context.Context, f revokeFlags, pos []string)
 	}
 	var resp *kubernetesv1.RevokeNodeResponse
 	// A control plane is not asked to revoke itself.
-	err := throughControlPlane(h, ctx, f.viaFlags, name, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
+	err := throughControlPlane(h, ctx, f.viaFlags, name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
 		r, err := sdkkubernetes.RevokeNode(ctx, conn, name, f.override)
 		return r, revocationRefusal(name, err)
 	}))
@@ -87,7 +88,7 @@ func nodeRefresh(h flavor.Host, ctx context.Context, f viaFlags, name string) er
 		return h.RetryRefresh(ctx, f.node, nodes, imageflavor.Kubernetes, name)
 	}
 	var resp *kubernetesv1.RevokeNodeResponse
-	err = throughControlPlaneLast(h, ctx, f, name, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
+	err = throughControlPlaneLast(h, ctx, f, name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
 		return sdkkubernetes.RefreshRevocation(ctx, conn, name)
 	}))
 	if err != nil {
@@ -225,7 +226,7 @@ func nodeUnrevoke(h flavor.Host, ctx context.Context, f viaFlags, pos []string) 
 		return err
 	}
 	var resp *kubernetesv1.UnrevokeNodeResponse
-	err := throughControlPlane(h, ctx, f, "", flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UnrevokeNodeResponse, error) {
+	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UnrevokeNodeResponse, error) {
 		return sdkkubernetes.Client(conn).UnrevokeNode(ctx, &kubernetesv1.UnrevokeNodeRequest{Node: name, Force: f.override})
 	}))
 	if sdkkubernetes.NotRevoked(err) {
@@ -301,7 +302,7 @@ func nodePruneRevoked(h flavor.Host, ctx context.Context, f viaFlags) error {
 		return err
 	}
 	var resp *kubernetesv1.PruneRevokedResponse
-	err := throughControlPlane(h, ctx, f, "", flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.PruneRevokedResponse, error) {
+	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.PruneRevokedResponse, error) {
 		return sdkkubernetes.PruneRevoked(ctx, conn)
 	}))
 	if err != nil {

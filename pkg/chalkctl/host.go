@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // host is chalkctl's environment as its flavor plugins use it.
@@ -50,7 +51,7 @@ func (h host) Target(ctx context.Context, f flavor.NodeFlags, name string) (flav
 }
 
 // Nodes reaches the nodes with the secrets file or a client file.
-func (h host) Nodes(ctx context.Context, f flavor.NodeFlags, via string) (flavor.Nodes, error) {
+func (h host) Nodes(ctx context.Context, f flavor.NodeFlags, via string) (sdkflavor.Nodes, error) {
 	return h.a.reach(ctx, nodeFlags{NodeFlags: f}, via, true)
 }
 
@@ -73,9 +74,9 @@ func (h host) ClientTLS(ctx context.Context, f flavor.NodeFlags) (*tls.Config, p
 
 // The methods below make a cluster, a target and a nodeSet what plugins see of them.
 var (
-	_ flavor.Cluster = (*cluster)(nil)
-	_ flavor.Target  = (*target)(nil)
-	_ flavor.Nodes   = nodeSet{}
+	_ flavor.Cluster  = (*cluster)(nil)
+	_ flavor.Target   = (*target)(nil)
+	_ sdkflavor.Nodes = nodeSet{}
 )
 
 func (c *cluster) Name() string { return c.name }
@@ -104,7 +105,7 @@ func (t *target) Name() string                                { return t.name }
 func (t *target) Cluster() flavor.Cluster                     { return t.cluster }
 func (t *target) Dial() (*client.Conn, error)                 { return dialInstalled(t) }
 func (t *target) Call(fn func(conn *client.Conn) error) error { return callNode(t, fn) }
-func (t *target) Nodes() flavor.Nodes                         { return t.nodes }
+func (t *target) Nodes() sdkflavor.Nodes                      { return t.nodes }
 func (t *target) Unrefreshed(flavor string) []string          { return t.secrets.UnrefreshedOf(flavor) }
 
-func (s nodeSet) Cluster() flavor.Cluster { return s.cluster }
+func (s nodeSet) Cluster() sdkflavor.Cluster { return s.cluster }

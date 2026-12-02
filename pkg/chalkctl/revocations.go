@@ -9,6 +9,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
@@ -56,7 +57,7 @@ func (rs refreshes) with(more refreshes) refreshes {
 // revokedBefore reads, before a command run with --ignore-revoked hands names anything, which of
 // them each flavor lists as revoked; install is set for nodes about to be installed. A flavor that
 // cannot say reads its list again for each name once they were handed what they got.
-func revokedBefore(ctx context.Context, nodes flavor.Nodes, names []string, install bool) refreshes {
+func revokedBefore(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) refreshes {
 	rs := refreshes{}
 	for _, f := range revocationFlavors() {
 		listed, err := f.RevokedAmong(ctx, nodes, names, install)
@@ -96,7 +97,7 @@ func (rs refreshes) withRecorded(recorded []clustersecrets.Unrefreshed) refreshe
 // without a try, with a warning. It returns the revocations tried, each with the time recorded
 // gives it, and those left, as the secrets file records them, and the flavors' errors, which say
 // what to run.
-func (a *app) refreshRevocations(ctx context.Context, nodes flavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) (tried, left []clustersecrets.Unrefreshed, err error) {
+func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) (tried, left []clustersecrets.Unrefreshed, err error) {
 	rs = rs.withRecorded(recorded)
 	var errs []error
 	for _, f := range revocationFlavors() {
@@ -133,7 +134,7 @@ func (a *app) refreshRevocations(ctx context.Context, nodes flavor.Nodes, rs ref
 
 // refreshAndRecord refreshes rs and the revocations recorded as not refreshed, through nodes,
 // and records in the secrets file sf names which are left. It fails while one is left.
-func (a *app) refreshAndRecord(ctx context.Context, sf flavor.SecretsFlags, nodes flavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) error {
+func (a *app) refreshAndRecord(ctx context.Context, sf flavor.SecretsFlags, nodes sdkflavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) error {
 	tried, left, err := a.refreshRevocations(ctx, nodes, rs, recorded)
 	if len(recorded) == 0 && len(left) == 0 {
 		return err
@@ -198,7 +199,7 @@ func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, tried
 
 // RetryRefresh refreshes the flavor's revocations the secrets file records as not refreshed, only
 // node's when node is set.
-func (h host) RetryRefresh(ctx context.Context, f flavor.NodeFlags, nodes flavor.Nodes, name, node string) error {
+func (h host) RetryRefresh(ctx context.Context, f flavor.NodeFlags, nodes sdkflavor.Nodes, name, node string) error {
 	recorded, err := h.recorded(ctx, f, func(u clustersecrets.Unrefreshed) bool { return u.Flavor == name && (node == "" || u.Node == node) })
 	if err != nil || len(recorded) == 0 {
 		return err

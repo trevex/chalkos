@@ -148,7 +148,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 	probed := map[string]bool{}
 	for _, name := range names {
 		n := r.nodes[name]
-		if err := r.reach.Call(name, func(conn *client.Conn) (err error) {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) (err error) {
 			n.role, err = readRole(ctx, conn, n.flavor)
 			return err
 		}); err != nil {
@@ -235,7 +235,7 @@ func (b *rebooter) readVersions(ctx context.Context, f flavor.Rollout) flavor.Re
 		var all []flavor.NodeVersions
 		for _, name := range names {
 			var v *flavor.NodeVersions
-			err := b.reach.Call(name, func(conn *client.Conn) error {
+			err := b.reach.Call(ctx, name, func(conn *client.Conn) error {
 				info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 				if err != nil {
 					return err
@@ -375,7 +375,7 @@ func (r *upgradeRun) checkChanges(ctx context.Context) error {
 		}
 		var running config.Redacted
 		denied := false
-		if err := r.reach.Call(name, func(conn *client.Conn) error {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 			var err error
 			running, err = slotConfig(ctx, conn, false)
 			if connect.CodeOf(err) == connect.CodePermissionDenied {

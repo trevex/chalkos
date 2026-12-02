@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -47,7 +48,7 @@ func (p *Plugin) AdmitInstall(ctx context.Context, t flavor.Target) error {
 func (p *Plugin) Admit(ctx context.Context, t flavor.Target, does string) error {
 	status := sdkkubernetes.StatusVia(t.Nodes().Call)
 	// The target is reached where the command reaches it, the others where the inventory says.
-	target := sdkkubernetes.StatusVia(func(_ string, fn func(conn *client.Conn) error) error { return t.Call(fn) })
+	target := sdkkubernetes.StatusVia(func(_ context.Context, _ string, fn func(conn *client.Conn) error) error { return t.Call(fn) })
 	return admit(ctx, t, "", func(ctx context.Context, name string) (*kubernetesv1.StatusResponse, error) {
 		if name == t.Name() {
 			return target(ctx, name)
@@ -85,7 +86,7 @@ func admit(ctx context.Context, t flavor.Target, skip string, status sdkkubernet
 // with install as AdmitInstall does. Without another control plane bootstrapped, a control plane
 // being installed may hold the list itself, so its name is read again once it is back. A cluster
 // without control planes keeps no revoked nodes.
-func (p *Plugin) RevokedAmong(ctx context.Context, nodes flavor.Nodes, names []string, install bool) ([]flavor.Revocation, error) {
+func (p *Plugin) RevokedAmong(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) ([]flavor.Revocation, error) {
 	controlPlanes, err := controlPlanesOf(nodes)
 	if err != nil || len(controlPlanes) == 0 {
 		return nil, err
@@ -116,7 +117,7 @@ func (p *Plugin) RevokedAmong(ctx context.Context, nodes flavor.Nodes, names []s
 // Listed node no longer listed may have been dropped from the list since, so it is revoked again;
 // it was revoked already, so being a control plane does not keep it from that. A cluster without
 // control planes keeps no revoked nodes.
-func (p *Plugin) RefreshRevoked(ctx context.Context, nodes flavor.Nodes, rs []flavor.Revocation) ([]string, []flavor.Revocation, error) {
+func (p *Plugin) RefreshRevoked(ctx context.Context, nodes sdkflavor.Nodes, rs []flavor.Revocation) ([]string, []flavor.Revocation, error) {
 	controlPlanes, err := controlPlanesOf(nodes)
 	switch {
 	case err != nil:
@@ -165,7 +166,7 @@ func (p *Plugin) RefreshRevoked(ctx context.Context, nodes flavor.Nodes, rs []fl
 }
 
 // controlPlanesOf are the control planes of the inventory nodes reach the cluster with.
-func controlPlanesOf(nodes flavor.Nodes) ([]string, error) {
+func controlPlanesOf(nodes sdkflavor.Nodes) ([]string, error) {
 	c := nodes.Cluster()
 	if c.Partial() {
 		return nil, errors.New("an inventory names the control planes that list the revoked nodes; pass --inventory")
@@ -176,9 +177,9 @@ func controlPlanesOf(nodes flavor.Nodes) ([]string, error) {
 // refreshRevocation refreshes the revocation of the node called name through the first of via
 // that answers, or revokes it again when it is no longer listed, and returns the line that says
 // so.
-func refreshRevocation(ctx context.Context, nodes flavor.Nodes, via []string, name string) (string, error) {
+func refreshRevocation(ctx context.Context, nodes sdkflavor.Nodes, via []string, name string) (string, error) {
 	var resp *kubernetesv1.RevokeNodeResponse
-	err := nodes.ViaFirst(via, sdkkubernetes.TryNextControlPlane, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
+	_, err := nodes.ViaFirst(ctx, via, sdkkubernetes.TryNextControlPlane, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
 		return sdkkubernetes.RefreshRevocation(ctx, conn, name)
 	}))
 	if !sdkkubernetes.NotRevoked(err) {
@@ -187,7 +188,7 @@ func refreshRevocation(ctx context.Context, nodes flavor.Nodes, via []string, na
 		}
 		return refreshedLine(name, resp), nil
 	}
-	err = nodes.ViaFirst(via, sdkkubernetes.TryNextControlPlane, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
+	_, err = nodes.ViaFirst(ctx, via, sdkkubernetes.TryNextControlPlane, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
 		return sdkkubernetes.RevokeNode(ctx, conn, name, true)
 	}))
 	if err != nil {

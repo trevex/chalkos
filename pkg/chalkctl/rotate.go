@@ -456,12 +456,12 @@ func (r *rotation) nodeSet(s clustersecrets.Secrets) (nodeSet, error) {
 // call is the driver's call of a node: through chalkctl's node set, so --address, the errors'
 // hints and the release check apply. It is safe for concurrent use: each call gets a node set of
 // its own, and the cluster's configs were read before the rotation started.
-func (r *rotation) call(_ context.Context, s clustersecrets.Secrets, n sdkrotation.Node, fn func(conn *client.Conn) error) error {
+func (r *rotation) call(ctx context.Context, s clustersecrets.Secrets, n sdkrotation.Node, fn func(conn *client.Conn) error) error {
 	nodes, err := r.nodeSet(s)
 	if err != nil {
 		return err
 	}
-	return nodes.Call(n.Name, fn)
+	return nodes.Call(ctx, n.Name, fn)
 }
 
 // beforePhase reads, with --ignore-revoked, which of the nodes that take part the flavors list as

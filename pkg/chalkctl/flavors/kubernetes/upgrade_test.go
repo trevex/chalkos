@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -19,7 +20,7 @@ type fakeUpgrading struct {
 
 func (u fakeUpgrading) Flags(string) any { return u.flags }
 
-func (u fakeUpgrading) ViaCoordinators(string, func(error) bool, func(*client.Conn) error) error {
+func (u fakeUpgrading) ViaCoordinators(context.Context, string, func(error) bool, func(*client.Conn) error) error {
 	return u.err
 }
 
@@ -27,7 +28,7 @@ func (u fakeUpgrading) ViaCoordinators(string, func(error) bool, func(*client.Co
 // other error on as it is.
 func TestViaControlPlanes(t *testing.T) {
 	call := func(err error) error {
-		return viaControlPlanes(fakeUpgrading{err: err}, "w1", sdkkubernetes.TryNextControlPlane, func(*client.Conn) error { return nil })
+		return viaControlPlanes(context.Background(), fakeUpgrading{err: err}, "w1", sdkkubernetes.TryNextControlPlane, func(*client.Conn) error { return nil })
 	}
 	none := fmt.Errorf("drain w1: %w", flavor.ErrNoCoordinator)
 	if err := call(none); err == nil || err.Error() != "the cluster has no control-plane node to ask; pass --inventory" {

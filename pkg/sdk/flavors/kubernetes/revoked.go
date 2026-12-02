@@ -16,10 +16,11 @@ import (
 // StatusFunc reads the state of a node's Kubernetes.
 type StatusFunc func(ctx context.Context, name string) (*kubernetesv1.StatusResponse, error)
 
-// StatusVia reads the state of an installed node's Kubernetes through call, as NodeStatus does.
-func StatusVia(call func(name string, fn func(conn *client.Conn) error) error) StatusFunc {
+// StatusVia reads the state of an installed node's Kubernetes through call, such as
+// flavor.Nodes.Call, as NodeStatus does.
+func StatusVia(call func(ctx context.Context, name string, fn func(conn *client.Conn) error) error) StatusFunc {
 	return func(ctx context.Context, name string) (st *kubernetesv1.StatusResponse, err error) {
-		err = call(name, func(conn *client.Conn) error {
+		err = call(ctx, name, func(conn *client.Conn) error {
 			st, err = NodeStatus(ctx, conn)
 			return err
 		})
