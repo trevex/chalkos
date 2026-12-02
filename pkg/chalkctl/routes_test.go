@@ -14,9 +14,9 @@ import (
 	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	routerplugin "github.com/trevex/chalkos/pkg/chalkd/layers/router"
+	routerplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/router"
+	"github.com/trevex/chalkos/pkg/flavor"
 	frrstatus "github.com/trevex/chalkos/pkg/frr/status"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/router"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -53,7 +53,7 @@ func routerNode(t *testing.T, ta *testApp) string {
 	if err := os.Symlink(filepath.Join(t.TempDir(), "frr.conf"), frrConf); err != nil {
 		t.Fatal(err)
 	}
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Router), routerplugin.New(runsWith{s, r}, routerplugin.Options{FRRConfig: frrConf, VRFDir: vrfs, KernelRoutes: func(f router.Filter, _ int) ([]*router.KernelRoute, error) {
+	s.Plugins = chalkdtest.Plugins(t, s, flavor.Router, routerplugin.New(runsWith{s, r}, routerplugin.Options{FRRConfig: frrConf, VRFDir: vrfs, KernelRoutes: func(f router.Filter, _ int) ([]*router.KernelRoute, error) {
 		hops := func() []*router.NextHop {
 			return []*router.NextHop{
 				{Gateway: "fe80::e06b:dcff:fe54:f465", Interface: "eth2", Weight: 1}, {Gateway: "fe80::b817:4cff:fe8b:9cf", Interface: "eth1", Weight: 1}}
@@ -91,13 +91,13 @@ func TestNodeRoutes(t *testing.T) {
 	}
 }
 
-// A node of an image without the router layer says so.
-func TestNodeRoutesWithoutTheLayer(t *testing.T) {
+// A node of an image without the router flavor says so.
+func TestNodeRoutesWithoutTheFlavor(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
 	err := ta.run(context.Background(), ta.args([]string{"node", "routes", "n1"}, addr))
-	if connect.CodeOf(err) != connect.CodeUnimplemented || !strings.Contains(err.Error(), "the router layer is not in this image") {
+	if connect.CodeOf(err) != connect.CodeUnimplemented || !strings.Contains(err.Error(), "the router flavor is not in this image") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -110,7 +110,7 @@ type runsWith struct {
 
 func (n runsWith) Runner() tool.Runner { return n.r }
 
-// withoutVRFs answers Routes as the router layer of an image without VRFs does: it ignores the
+// withoutVRFs answers Routes as the router flavor of an image without VRFs does: it ignores the
 // request's VRF, lists the main table and the default instance's paths, and names no VRF.
 type withoutVRFs struct{ *routerplugin.Plugin }
 
@@ -133,7 +133,7 @@ func TestNodeRoutesOfAVRFWithoutVRFs(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "vtysh", Out: "{}"}}}
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Router), withoutVRFs{routerplugin.New(runsWith{s, r}, routerplugin.Options{
+	s.Plugins = chalkdtest.Plugins(t, s, flavor.Router, withoutVRFs{routerplugin.New(runsWith{s, r}, routerplugin.Options{
 		KernelRoutes: func(router.Filter, int) ([]*router.KernelRoute, error) { return nil, nil },
 	})})
 	addr := ta.startNode(t, s)

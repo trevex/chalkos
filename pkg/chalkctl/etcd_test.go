@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/chalkd"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"

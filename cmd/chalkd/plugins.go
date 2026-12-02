@@ -1,23 +1,23 @@
 package main
 
 import (
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/router"
-	"github.com/trevex/chalkos/pkg/layers"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/router"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 )
 
-// plugins are the layers compiled into this chalkd, bound to node.
-func plugins(node layer.Node) []layer.Plugin {
-	return []layer.Plugin{kubernetes.New(node, kubernetes.Options{}), router.New(node, router.Options{})}
+// plugins are the flavors compiled into this chalkd, bound to node.
+func plugins(node flavor.Node) []flavor.Plugin {
+	return []flavor.Plugin{kubernetes.New(node, kubernetes.Options{}), router.New(node, router.Options{})}
 }
 
-// registry is the registry of the layers this chalkd serves, bound to node, for an image of the
-// layers whose markers it carries.
-func registry(node layer.Node) (*layer.Registry, error) {
-	l, err := layers.Read(layers.Dir)
+// registry is the registry of the flavors this chalkd serves, bound to node, for an image of the
+// flavor its flavor file names.
+func registry(node flavor.Node) (*flavor.Registry, error) {
+	f, err := imageflavor.Read(imageflavor.File)
 	if err != nil {
 		return nil, err
 	}
-	return layer.NewRegistry(l, plugins(node)...)
+	return flavor.NewRegistry(f, plugins(node)...)
 }

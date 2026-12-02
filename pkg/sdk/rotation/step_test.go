@@ -232,7 +232,7 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 	}
 }
 
-// A Step refuses a kind no layer passed rotates and a rotation of another kind than the one
+// A Step refuses a kind no flavor passed rotates and a rotation of another kind than the one
 // recorded, and continues none unless asked to begin one.
 func TestStepRefuses(t *testing.T) {
 	c, store, d := newLab(t, "a")
@@ -242,7 +242,7 @@ func TestStepRefuses(t *testing.T) {
 	}
 	_, err := d.Step(ctx, store, nodes, rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || store.Secrets().Rotation != nil {
-		t.Errorf("err = %v, want a kind no layer passed rotates refused and no rotation begun", err)
+		t.Errorf("err = %v, want a kind no flavor passed rotates refused and no rotation begun", err)
 	}
 	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
 		t.Fatal(err)
@@ -253,29 +253,29 @@ func TestStepRefuses(t *testing.T) {
 	}
 }
 
-// revokingLayer lists revoked nodes, or fails to with err, and holds no node CA.
-type revokingLayer struct {
+// revokingFlavor lists revoked nodes, or fails to with err, and holds no node CA.
+type revokingFlavor struct {
 	revoked map[string]string
 	err     *error
 }
 
-func (revokingLayer) Name() string { return "revoking" }
-func (l revokingLayer) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
-	if l.err != nil && *l.err != nil {
-		return nil, *l.err
+func (revokingFlavor) Name() string { return "revoking" }
+func (f revokingFlavor) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
+	if f.err != nil && *f.err != nil {
+		return nil, *f.err
 	}
-	return l.revoked, nil
+	return f.revoked, nil
 }
-func (revokingLayer) NodeCAHolders([]rotation.Node) []string { return nil }
-func (revokingLayer) PruneRevoked(context.Context, *rotation.Run, clustersecrets.RotationKind) (string, error) {
+func (revokingFlavor) NodeCAHolders([]rotation.Node) []string { return nil }
+func (revokingFlavor) PruneRevoked(context.Context, *rotation.Run, clustersecrets.RotationKind) (string, error) {
 	return "", nil
 }
 
-// A node a layer lists as revoked takes no part and is named once.
+// A node a flavor lists as revoked takes no part and is named once.
 func TestStepSkipsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
-	d.Layers = []sdk.Layer{revokingLayer{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z", "gone": "since then"}}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z", "gone": "since then"}}}
 	sayInto(d, &said)
 	for range 3 {
 		if _, err := d.Step(t.Context(), store, c.RotationNodes("a", "b"), beginOSCA); err != nil {
@@ -295,7 +295,7 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 func TestStepSkipsARevokedNodeAddedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
-	d.Layers = []sdk.Layer{revokingLayer{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z"}}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z"}}}
 	sayInto(d, &said)
 	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestStepSkipsANodeRevokedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoked := map[string]string{}
 	var said []string
-	d.Layers = []sdk.Layer{revokingLayer{revoked: revoked}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: revoked}}
 	sayInto(d, &said)
 	nodes := c.RotationNodes("a", "b")
 	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
@@ -348,16 +348,16 @@ func TestStepSkipsANodeRevokedMidPhase(t *testing.T) {
 	}
 }
 
-// Without a layer's list of revoked nodes no phase runs: the first read's error is the Step's, and
+// Without a flavor's list of revoked nodes no phase runs: the first read's error is the Step's, and
 // a Driver that has not read the list in the rotation yet, as after a restart, fails the Step as
 // one that did not start, also in a phase applied. IgnoreRevoked runs without the list.
 func TestStepNeedsTheRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	readErr := errors.New("no control plane answered")
-	d.Layers = []sdk.Layer{revokingLayer{err: &readErr}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{err: &readErr}}
 	nodes := c.RotationNodes("a")
 	_, err := d.Step(t.Context(), store, nodes, beginOSCA)
-	if e, ok := errors.AsType[*rotation.RevokedError](err); !ok || e.Layer != "revoking" || store.Secrets().Rotation != nil {
+	if e, ok := errors.AsType[*rotation.RevokedError](err); !ok || e.Flavor != "revoking" || store.Secrets().Rotation != nil {
 		t.Fatalf("err = %v, want a RevokedError and no rotation begun", err)
 	}
 	readErr = nil
@@ -365,7 +365,7 @@ func TestStepNeedsTheRevokedNodes(t *testing.T) {
 	readErr = errors.New("no control plane answered")
 	req := beginOSCA
 	req.Proceed = rotation.ProceedSwitch
-	d = &rotation.Driver{Client: d.Client, Layers: d.Layers}
+	d = &rotation.Driver{Client: d.Client, Flavors: d.Flavors}
 	_, err = d.Step(t.Context(), store, nodes, req)
 	if e, ok := errors.AsType[*rotation.PhaseError](err); !ok || e.Started || e.Rotation.Phase != clustersecrets.PhaseAccept || !errors.As(err, new(*rotation.RevokedError)) {
 		t.Fatalf("err = %v, want the Step in the accept phase not started", err)
@@ -379,7 +379,7 @@ func TestStepNeedsTheRevokedNodes(t *testing.T) {
 	}
 }
 
-// Kinds names the OS CA's and the node CA's rotations without a layer.
+// Kinds names the OS CA's and the node CA's rotations without a flavor.
 func TestKinds(t *testing.T) {
 	if got := rotation.Kinds(nil); !slices.Equal(got, []clustersecrets.RotationKind{clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA}) {
 		t.Errorf("Kinds(nil) = %v", got)
@@ -446,7 +446,7 @@ func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 // With IgnoreRevoked, a node an earlier Step skipped as revoked takes part.
 func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	d.Layers = []sdk.Layer{revokingLayer{revoked: map[string]string{"b": "since then"}}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since then"}}}
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	if osCAs(c.Nodes["b"]) != 1 {
@@ -517,7 +517,7 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, store, d := newLab(t, "a", "b")
 			revoked := map[string]string{"b": "since then"}
-			d.Layers = []sdk.Layer{revokingLayer{revoked: revoked}}
+			d.Flavors = []sdk.Flavor{revokingFlavor{revoked: revoked}}
 			nodes := c.RotationNodes("a", "b")
 			stepUntil(t, d, store, nodes, beginNodeCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 			beginOutOfBand(t, store, tc.kind, tc.applied)
@@ -605,7 +605,7 @@ func TestStepBeforePhaseForANodeAddedLater(t *testing.T) {
 func TestStepGoesOnWhileTheRevokedNodesCannotBeRead(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	readErr := error(nil)
-	d.Layers = []sdk.Layer{revokingLayer{revoked: map[string]string{"b": "since then"}, err: &readErr}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since then"}, err: &readErr}}
 	var said []string
 	sayInto(d, &said)
 	nodes := c.RotationNodes("a", "b")
@@ -630,7 +630,7 @@ func TestStepGoesOnWhileTheRevokedNodesCannotBeRead(t *testing.T) {
 func TestStepHoldsANodeNoReadChecked(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	readErr := error(nil)
-	d.Layers = []sdk.Layer{revokingLayer{revoked: map[string]string{}, err: &readErr}}
+	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{}, err: &readErr}}
 	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
 		t.Fatal(err)
 	}

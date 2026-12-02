@@ -14,7 +14,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 )
 
 // apiServerTag reads the API server's version from a config's text.
@@ -190,7 +190,7 @@ func TestApplyConfigToSeveralNodes(t *testing.T) {
 
 // A config that keeps the API server asks no node's Kubernetes side anything, so it reaches nodes
 // whose Kubernetes side does not answer, as a delivery that mends them does.
-func TestApplyConfigWithoutAVersionChangeAsksNoLayer(t *testing.T) {
+func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
 	l := newRolloutLab(t)
 	l.kubernetesFails = map[string]bool{"cp1": true, "cp2": true, "w1": true}
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
@@ -227,7 +227,7 @@ func TestApplyConfigRollsOutTheAPIServer(t *testing.T) {
 	if kept, next := strings.Index(out, "cp1 keeps config "), strings.Index(out, "cp2: delivering config "); kept < 0 || next < 0 || kept > next {
 		t.Errorf("cp2 got the config before cp1 kept it:\n%s", out)
 	}
-	if !strings.Contains(out, "cp1: waiting for its layers to serve with the config\n") {
+	if !strings.Contains(out, "cp1: waiting for its flavor to serve with the config\n") {
 		t.Errorf("stdout = %s", out)
 	}
 	for name, n := range l.nodes {
@@ -403,9 +403,9 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	}
 }
 
-// config confirm waits for the node's layers before it confirms, and rolls the trial back at once
+// config confirm waits for the node's flavors before it confirms, and rolls the trial back at once
 // when they do not find the node serving with the config.
-func TestApplyConfigConfirmWaitsForTheLayers(t *testing.T) {
+func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
 	l := newRolloutLab(t)
@@ -437,9 +437,9 @@ func TestApplyConfigTrialWaitsForTheNodeToAnswer(t *testing.T) {
 	}
 }
 
-// A layer whose check does not answer holds a trial no longer than its deadline: the trial is
+// A flavor whose check does not answer holds a trial no longer than its deadline: the trial is
 // rolled back then.
-func TestApplyConfigTrialEndsAtALayerThatDoesNotAnswer(t *testing.T) {
+func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
 	l := newRolloutLab(t)
@@ -452,14 +452,14 @@ func TestApplyConfigTrialEndsAtALayerThatDoesNotAnswer(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("config apply still waits for the layer after the trial's deadline")
+		t.Fatal("config apply still waits for the flavor after the trial's deadline")
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false", "w1 rollback"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 }
 
-// A delivery that changes the API server goes without the layers' payloads.
+// A delivery that changes the API server goes without the flavors' payloads.
 func TestApplyConfigRolloutRefusesPayloads(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -594,22 +594,22 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	}
 }
 
-// otherLayer is a layer whose cluster a node may coordinate besides the one an ordered run
+// otherFlavor is a flavor whose cluster a node may coordinate besides the one an ordered run
 // orders.
-type otherLayer struct{ layer.Upgrade }
+type otherFlavor struct{ flavor.Upgrade }
 
-func (otherLayer) Name() string { return "other" }
+func (otherFlavor) Name() string { return "other" }
 
-// A node goes first in an ordered run when it acts for the others in the cluster of a layer that
-// orders the run, not in another layer's.
-func TestRolloutCoordinatorOfTheOrderedLayer(t *testing.T) {
-	k := compiled[layer.Rollout]()[0]
-	r := &configRollout{ordered: []layer.Rollout{k}, nodes: map[string]*rolloutNode{}}
-	ordering := k.(layer.Upgrade)
+// A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
+// orders the run, not in another flavor's.
+func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
+	k := compiled[flavor.Rollout]()[0]
+	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
+	ordering := k.(flavor.Upgrade)
 	for name, roles := range map[string]upgradeRoles{
-		"a":  {{otherLayer{}, layer.UpgradeRole{Coordinator: true}}, {ordering, layer.UpgradeRole{Member: true}}},
-		"b":  {{ordering, layer.UpgradeRole{Coordinator: true}}},
-		"c0": {{otherLayer{}, layer.UpgradeRole{Coordinator: true}}},
+		"a":  {{otherFlavor{}, flavor.UpgradeRole{Coordinator: true}}, {ordering, flavor.UpgradeRole{Member: true}}},
+		"b":  {{ordering, flavor.UpgradeRole{Coordinator: true}}},
+		"c0": {{otherFlavor{}, flavor.UpgradeRole{Coordinator: true}}},
 	} {
 		n := &rolloutNode{}
 		n.name, n.roles = name, roles

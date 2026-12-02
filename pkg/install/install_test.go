@@ -622,26 +622,26 @@ func TestBootLoader(t *testing.T) {
 	}
 }
 
-// The layers write their payloads to STATE once the identity is written.
-func TestInPlaceWritesTheLayersPayloads(t *testing.T) {
+// The flavors write their payloads to STATE once the identity is written.
+func TestInPlaceWritesTheFlavorsPayloads(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
 	r.add(inPlaceRules(i)...)
 	req := testRequest(t, testSection(storage.EncryptionTPM2, "recovery-key", "/dev/vda"))
 	var identityWritten bool
-	req.Layers = []func(string) error{func(stateDir string) error {
+	req.Flavors = []func(string) error{func(stateDir string) error {
 		_, err := os.Stat(slot.Dir(filepath.Join(stateDir, "config"), runningHash))
 		identityWritten = err == nil
-		return os.WriteFile(filepath.Join(stateDir, "layer"), []byte("payload"), 0o600)
+		return os.WriteFile(filepath.Join(stateDir, "flavor"), []byte("payload"), 0o600)
 	}}
 	if err := i.InPlace(context.Background(), req, runningHash); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(filepath.Join(i.StateDir, "layer")); err != nil || string(got) != "payload" {
-		t.Errorf("the layer's payload = %q, %v", got, err)
+	if got, err := os.ReadFile(filepath.Join(i.StateDir, "flavor")); err != nil || string(got) != "payload" {
+		t.Errorf("the flavor's payload = %q, %v", got, err)
 	}
 	if !identityWritten {
-		t.Error("the layer wrote its payload before the identity")
+		t.Error("the flavor wrote its payload before the identity")
 	}
 }
 
@@ -826,7 +826,7 @@ func TestInPlaceTakesThePlacedImagesConfig(t *testing.T) {
 			if len(r.Calls) != 0 {
 				t.Errorf("placed the image after %v", r.Calls)
 			}
-			return Checked{Config: checked, Layers: []func(string) error{func(string) error { wrote = true; return nil }}}, nil
+			return Checked{Config: checked, Flavors: []func(string) error{func(string) error { wrote = true; return nil }}}, nil
 		}
 		if err := i.InPlace(context.Background(), req, placed); err != nil {
 			t.Fatal(err)

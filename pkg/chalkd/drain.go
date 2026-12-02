@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 )
 
 // changeWait is how long Reboot and Shutdown wait for a change of the node to end before they
@@ -83,11 +83,11 @@ func (s *Server) afterChanges(ctx context.Context, force bool, verb string, f fu
 	unlock, err := s.lockChanges(wait)
 	switch {
 	case errors.Is(err, errGoingDown):
-		return layer.Errorf(connect.CodeAborted, "the node goes down already")
+		return rpc.Errorf(connect.CodeAborted, "the node goes down already")
 	case err != nil && ctx.Err() != nil:
 		return ctx.Err()
 	case err != nil:
-		return layer.Errorf(connect.CodeAborted, "%s is running; %s once it ended", s.runningChange(), verb)
+		return rpc.Errorf(connect.CodeAborted, "%s is running; %s once it ended", s.runningChange(), verb)
 	}
 	s.afterResponse(func() {
 		if goDown(verb, f) != nil {
@@ -109,7 +109,7 @@ func goDown(verb string, f func() error) error {
 }
 
 // Drain waits, until ctx ends, for the changes of the node that run. chalkd drains once it serves
-// no more calls, so what may start a change then, the trial's deadline and the layers' loops, ends
+// no more calls, so what may start a change then, the trial's deadline and the flavors' loops, ends
 // with chalkd's context; holding the locks would keep the loops from ending. Once the node goes
 // down, a reboot or shutdown holds the locks and no change runs.
 func (s *Server) Drain(ctx context.Context) error {

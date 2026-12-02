@@ -237,7 +237,7 @@ func FromNode(err error) bool {
 	return ok && ce.IsRemote()
 }
 
-// RPC reaches the node's other services, such as a layer's, over the connections and checks of
+// RPC reaches the node's other services, such as a flavor's, over the connections and checks of
 // this client: connect's generated New…Client takes it.
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 

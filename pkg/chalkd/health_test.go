@@ -18,8 +18,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 	"github.com/trevex/chalkos/pkg/uki/ukitest"
@@ -63,7 +63,7 @@ func TestHealthWithoutKubernetes(t *testing.T) {
 	}
 }
 
-// healthHook is a layer's health check with a fixed verdict.
+// healthHook is a flavor's health check with a fixed verdict.
 type healthHook struct {
 	checked bool
 	err     error
@@ -71,24 +71,25 @@ type healthHook struct {
 
 func (h healthHook) Health(context.Context) (bool, error) { return h.checked, h.err }
 
-// The first layer that checked decides; while none did, the common checks decide.
-func TestHealthAsksTheLayers(t *testing.T) {
+// The flavor decides once it checked; until then, and on a plain image, the common checks decide.
+func TestHealthAsksTheFlavor(t *testing.T) {
 	addr, cert := kubernetestest.ChalkdServing(t)
 	notApplied := tooltest.Rule{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}
 	for _, tc := range []struct {
 		name   string
-		layers []layer.Health
+		flavor flavor.Health
 		want   string
 		// common is whether the common checks run.
 		common bool
 	}{
-		{"the second decides", []layer.Health{healthHook{}, healthHook{true, errors.New("the service is not ready")}, healthHook{true, nil}}, "the service is not ready", false},
-		{"none decides", []layer.Health{healthHook{}, healthHook{}}, "the config was not applied", true},
-		{"a layer is healthy", []layer.Health{healthHook{true, nil}}, "", false},
+		{"the flavor decides", healthHook{true, errors.New("the service is not ready")}, "the service is not ready", false},
+		{"the flavor does not decide", healthHook{}, "the config was not applied", true},
+		{"the flavor is healthy", healthHook{true, nil}, "", false},
+		{"a plain image", nil, "the config was not applied", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &tooltest.Runner{Rules: []tooltest.Rule{notApplied}}
-			checkHealth(t, &Health{Run: r, Layers: tc.layers, Chalkd: addr, NodeCertificate: cert}, tc.want)
+			checkHealth(t, &Health{Run: r, Flavor: tc.flavor, Chalkd: addr, NodeCertificate: cert}, tc.want)
 			if common := len(r.Calls) > 0; common != tc.common {
 				t.Errorf("common checks ran: %v, want %v (%q)", common, tc.common, r.Calls)
 			}

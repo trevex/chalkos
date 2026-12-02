@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config/slot"
 )
 
@@ -125,15 +125,15 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 // A refusal of a node's config is one, also wrapped further or within another error about the
 // node, and no other error about the node is.
 func TestRefusesConfig(t *testing.T) {
-	refusal := &layer.NodeError{Node: "r1", Err: errors.New("the config of r1: x"), Named: true, Refused: true}
+	refusal := &flavor.NodeError{Node: "r1", Err: errors.New("the config of r1: x"), Named: true, Refused: true}
 	for _, tc := range []struct {
 		err  error
 		want bool
 	}{
 		{refusal, true},
 		{fmt.Errorf("wrapped: %w", refusal), true},
-		{&layer.NodeError{Node: "r1", Err: refusal}, true},
-		{layer.Named("r1", errors.New("dial tcp: no route")), false},
+		{&flavor.NodeError{Node: "r1", Err: refusal}, true},
+		{flavor.Named("r1", errors.New("dial tcp: no route")), false},
 		{errors.New("r1 is not in the inventory"), false},
 	} {
 		if got := refusesConfig(tc.err); got != tc.want {

@@ -31,10 +31,10 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
 	"github.com/trevex/chalkos/pkg/internal/golden"
 	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -105,8 +105,8 @@ type upgradeFake struct {
 	name, imageName, platform string
 	// kind is the node's Kubernetes kind, "" without Kubernetes.
 	kind string
-	// layers are the layers of the image the node runs, as Info reports them.
-	layers []string
+	// flavor is the flavor of the image the node runs, as Info reports it.
+	flavor string
 
 	mu                    sync.Mutex
 	image, staged, failed string
@@ -316,7 +316,7 @@ func (n *upgradeFake) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoRe
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return &nodev1.InfoResponse{RootHash: n.root, ImageId: "chalkos", Image: n.imageName, Platform: n.platform, Layers: n.layers}, nil
+	return &nodev1.InfoResponse{RootHash: n.root, ImageId: "chalkos", Image: n.imageName, Platform: n.platform, Flavor: n.flavor}, nil
 }
 
 func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
@@ -391,7 +391,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	return st, nil
 }
 
-// upgradeKubernetes is an upgradeFake's Kubernetes layer.
+// upgradeKubernetes is an upgradeFake's Kubernetes flavor.
 type upgradeKubernetes struct {
 	*upgradeFake
 	kubernetesv1connect.UnimplementedKubernetesServiceHandler
@@ -747,7 +747,7 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 		name := node.name
 		n := &upgradeFake{lab: l, name: name, imageName: node.image, platform: "metal", kind: node.kind, image: "0.1.0", root: bytes.Repeat([]byte{1}, 32), generation: 1}
 		if node.kind != "" {
-			n.layers = []string{layers.Kubernetes}
+			n.flavor = flavor.Kubernetes
 		}
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		cert, err := pki.IssueNode(ta.secrets.NodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
@@ -1849,10 +1849,10 @@ func TestUpgradeDrainsAsAsked(t *testing.T) {
 }
 
 // TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer neither drains nor uncordons a node without the
-// Kubernetes layer.
+// Kubernetes flavor.
 func TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer(t *testing.T) {
 	l := newUpgradeLab(t, 3)
-	l.nodes["w1"].layers = []string{"router"}
+	l.nodes["w1"].flavor = "router"
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -1866,7 +1866,7 @@ func TestUpgradeDrainsOnlyNodesWithTheKubernetesLayer(t *testing.T) {
 }
 
 // TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer drains through an --address control plane
-// only when it has the Kubernetes layer.
+// only when it has the Kubernetes flavor.
 func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
@@ -1874,11 +1874,11 @@ func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesLayer(t *testing.T) {
 		args := []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "w1"}
 		return l.ta.run(context.Background(), append(args, l.addressArgs("cp1", "w1")...))
 	}
-	l.nodes["cp1"].layers = []string{"router"}
+	l.nodes["cp1"].flavor = "router"
 	if err := upgrade(); err == nil || !strings.Contains(err.Error(), "give a control plane's address with --address") {
 		t.Errorf("upgrade through a node without the Kubernetes layer = %v", err)
 	}
-	l.nodes["cp1"].layers = []string{layers.Kubernetes}
+	l.nodes["cp1"].flavor = flavor.Kubernetes
 	if err := upgrade(); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -2209,7 +2209,7 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 		if err != nil {
 			return nil, err
 		}
-		resp.LayerFacts = append(resp.LayerFacts, facts)
+		resp.FlavorFacts = facts
 	}
 	return resp, nil
 }

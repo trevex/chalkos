@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The Kubernetes layer's BGP, which the output bgp renders from the BGPSpeaker, BGPPeer and Node
+// The Kubernetes flavor's BGP, which the output bgp renders from the BGPSpeaker, BGPPeer and Node
 // documents into FRR's config.
 const (
 	// bgpGroupPrefix starts a BGPPeer's peer group, peer-<name>, whose password line frr.service's
@@ -115,7 +115,7 @@ var bgpInterface = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 // with the same characters.
 var bgpPeerName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 
-// bgpInternalf is the error of a guard of what the Kubernetes layer's schemas and rules refuse
+// bgpInternalf is the error of a guard of what the Kubernetes flavor's schemas and rules refuse
 // before chalkd renders.
 func bgpInternalf(format string, args ...any) error {
 	return fmt.Errorf("internal error: "+format+"; chalkd checks the config against the schemas and the rules before it renders", args...)

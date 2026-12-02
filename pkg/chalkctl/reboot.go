@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -22,10 +22,10 @@ import (
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// rebooter reboots nodes one at a time for upgrade and node reboot: the node's layers hold it
+// rebooter reboots nodes one at a time for upgrade and node reboot: the node's flavors hold it
 // (Kubernetes keeps etcd's quorum and drains it), it reboots, chalkctl waits for a healthy boot of
-// the image it boots next, and the layers release it once it serves their clusters (Kubernetes
-// uncordons it once its Node is Ready). The layers act through the cluster's coordinators, such as
+// the image it boots next, and the flavors release it once it serves their clusters (Kubernetes
+// uncordons it once its Node is Ready). The flavors act through the cluster's coordinators, such as
 // Kubernetes control planes.
 type rebooter struct {
 	a       *app
@@ -33,11 +33,11 @@ type rebooter struct {
 	// reach reaches the nodes with the run's credentials, at the addresses --address gives.
 	reach nodeSet
 	rebootOptions
-	// coordinators are the cluster's nodes that act for the others, which the layers drain and
+	// coordinators are the cluster's nodes that act for the others, which the flavors drain and
 	// release nodes through.
 	coordinators []string
-	// skipLayers recovers nodes through their core API without querying their layer services.
-	skipLayers bool
+	// skipFlavors recovers nodes through their core API without querying their flavor services.
+	skipFlavors bool
 	// fellBack builds the error for a node that fell back from its image, with what its boots
 	// logged; nil uses the default message.
 	fellBack func(n *rebootNode, boot *nodev1.BootStatus) error
@@ -46,52 +46,52 @@ type rebooter struct {
 
 // rebootOptions are how a run holds and waits for the nodes it reboots, as its flags give it.
 type rebootOptions struct {
-	// layerFlags are the values of the layers' flags, by layer, as their UpgradeFlags returned them.
-	layerFlags                              map[string]any
+	// flavorFlags are the values of the flavors' flags, by flavor, as their UpgradeFlags returned them.
+	flavorFlags                             map[string]any
 	timeout, drainTimeout, poll, quorumWait time.Duration
 	// grace is how long a node's boot may stay unhealthy after it settled before the wait for it
-	// stops: a check of the layers, such as etcd's or the kubelet's, may fail once while the
+	// stops: a check of the flavors, such as etcd's or the kubelet's, may fail once while the
 	// node serves.
 	grace time.Duration
 }
 
 // rebootOptions are the options of a run whose wait for each node and each drain take timeout
 // at most.
-func (a *app) rebootOptions(layerFlags map[string]any, timeout time.Duration) rebootOptions {
+func (a *app) rebootOptions(flavorFlags map[string]any, timeout time.Duration) rebootOptions {
 	grace := time.Minute
 	if a.unhealthyGrace > 0 {
 		grace = a.unhealthyGrace
 	}
-	return rebootOptions{layerFlags: layerFlags, timeout: timeout, drainTimeout: timeout, poll: a.poll(), quorumWait: min(timeout, time.Minute), grace: grace}
+	return rebootOptions{flavorFlags: flavorFlags, timeout: timeout, drainTimeout: timeout, poll: a.poll(), quorumWait: min(timeout, time.Minute), grace: grace}
 }
 
-// rebootNode is a node the reboot step reboots, by its roles in the clusters of its layers.
+// rebootNode is a node the reboot step reboots, by its roles in the clusters of its flavors.
 type rebootNode struct {
 	name  string
 	roles upgradeRoles
 	// uncounted is set once a rollback staged its image on the node without tries, so systemd-boot
 	// does not count its boots and none is found healthy.
 	uncounted bool
-	// held is set once the node's layers held it before its reboot, so a node that falls back stays
+	// held is set once the node's flavors held it before its reboot, so a node that falls back stays
 	// held.
 	held bool
 }
 
-// upgradeRole is a node's role in the cluster of one of its layers, with the layer's hooks.
+// upgradeRole is a node's role in the cluster of one of its flavors, with the flavor's hooks.
 type upgradeRole struct {
-	u    layer.Upgrade
-	role layer.UpgradeRole
+	u    flavor.Upgrade
+	role flavor.UpgradeRole
 }
 
-// upgradeRoles are a node's roles in the clusters of its layers.
+// upgradeRoles are a node's roles in the clusters of its flavors.
 type upgradeRoles []upgradeRole
 
-// coordinator reports whether the node acts for the others in one of its layers.
+// coordinator reports whether the node acts for the others in one of its flavors.
 func (rs upgradeRoles) coordinator() bool {
 	return slices.ContainsFunc(rs, func(r upgradeRole) bool { return r.role.Coordinator })
 }
 
-// member reports whether the node serves the cluster of one of its layers.
+// member reports whether the node serves the cluster of one of its flavors.
 func (rs upgradeRoles) member() bool {
 	return slices.ContainsFunc(rs, func(r upgradeRole) bool { return r.role.Member })
 }
@@ -127,7 +127,7 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 func (b *rebooter) reboot(ctx context.Context, n *rebootNode, t bootTarget, hold bool, activate func() error) error {
 	if hold {
 		n.held = true
-		if err := b.hooks(ctx, n, layer.Upgrade.BeforeReboot); err != nil {
+		if err := b.hooks(ctx, n, flavor.Upgrade.BeforeReboot); err != nil {
 			return err
 		}
 	}
@@ -142,7 +142,7 @@ func (b *rebooter) reboot(ctx context.Context, n *rebootNode, t bootTarget, hold
 			if err := b.heldForActivation(ctx, n, t, err); err != nil {
 				return err
 			}
-			if rerr := b.hooks(ctx, n, layer.Upgrade.After); rerr != nil {
+			if rerr := b.hooks(ctx, n, flavor.Upgrade.After); rerr != nil {
 				return n.stillHeld(fmt.Errorf("%w; releasing it failed: %w", err, rerr))
 			}
 			n.held = false
@@ -178,7 +178,7 @@ func (b *rebooter) heldForActivation(ctx context.Context, n *rebootNode, t bootT
 }
 
 // release waits until the node runs the target's image in another boot than the one before, its
-// boot was found healthy, and it serves the clusters of its layers again, then has its layers
+// boot was found healthy, and it serves the clusters of its flavors again, then has its flavors
 // release it, unless held is false. While the node is held, each error notes that it stays held.
 func (b *rebooter) release(ctx context.Context, n *rebootNode, t bootTarget, held bool) error {
 	n.held = held
@@ -188,32 +188,32 @@ func (b *rebooter) release(ctx context.Context, n *rebootNode, t bootTarget, hel
 	if !held {
 		return nil
 	}
-	if err := b.hooks(ctx, n, layer.Upgrade.After); err != nil {
+	if err := b.hooks(ctx, n, flavor.Upgrade.After); err != nil {
 		return n.stillHeld(err)
 	}
 	return nil
 }
 
-// heldNote says that a node stays held after an error, in the words of the layers that hold it,
-// such as "it stays cordoned", or as held by its layers when one of them gives none.
+// heldNote says that a node stays held after an error, in the words of the flavors that hold it,
+// such as "it stays cordoned", or as held by its flavors when one of them gives none.
 func (rs upgradeRoles) heldNote() string {
 	var words []string
 	for _, r := range rs {
 		switch {
 		case !r.role.Member:
 		case r.role.Held == "":
-			return "it stays held by its layers"
+			return "it stays held by its flavors"
 		case !slices.Contains(words, r.role.Held):
 			words = append(words, r.role.Held)
 		}
 	}
 	if len(words) == 0 {
-		return "it stays held by its layers"
+		return "it stays held by its flavors"
 	}
 	return "it stays " + strs.And(words)
 }
 
-// stillHeld adds to err, when the node's layers hold it, that it stays held and that the command
+// stillHeld adds to err, when the node's flavors hold it, that it stays held and that the command
 // run again waits for it and releases it.
 func (n *rebootNode) stillHeld(err error) error {
 	if n.held && n.roles.member() {
@@ -223,13 +223,13 @@ func (n *rebootNode) stillHeld(err error) error {
 }
 
 // waitHealthy waits for a healthy boot of t, other than the one before, that serves the node's
-// layers. It fails early when the node fell back or stayed settled and unhealthy for the grace
+// flavors. It fails early when the node fell back or stayed settled and unhealthy for the grace
 // period; without t.before only the timeout ends the wait, since the previous boot's chalkd may
 // still answer.
 func (b *rebooter) waitHealthy(ctx context.Context, n *rebootNode, t bootTarget) error {
 	var fellBack, unhealthy error
 	// checkHealth is set once a look found the boot the wait is for; only then is the node asked
-	// to check its health, which runs the checks of its layers.
+	// to check its health, which runs the checks of its flavors.
 	var checkHealth bool
 	// unhealthyFor is the boot found settled and unhealthy for the grace period. A look that
 	// reached no node changes nothing.
@@ -285,8 +285,8 @@ func (b *rebooter) waitHealthy(ctx context.Context, n *rebootNode, t bootTarget)
 		case health == nil:
 			return errors.New("it reports no health of its boot")
 		case !health.GetHealthy() && health.GetSettled():
-			// The boot loader counts a boot that settled no more, and the node gave its layers the
-			// time a counted boot has, so waiting changes little. A check of a layer may still fail
+			// The boot loader counts a boot that settled no more, and the node gave its flavor the
+			// time a counted boot has, so waiting changes little. A check of a flavor may still fail
 			// once, as when etcd answers late, so the boot must stay unhealthy for the grace
 			// period. A boot that may be the one before ends no wait.
 			if unhealthyFor.Holds() && t.before != "" {
@@ -323,7 +323,7 @@ func (b *rebooter) waitHealthy(ctx context.Context, n *rebootNode, t bootTarget)
 }
 
 // failed is the error of a node that fell back from the image it rebooted into, as fellBack says
-// it, with what its boots logged. A node its layers held stays held, for an operator to look at.
+// it, with what its boots logged. A node its flavors held stays held, for an operator to look at.
 func (b *rebooter) failed(n *rebootNode, boot *nodev1.BootStatus) error {
 	if b.fellBack != nil {
 		return b.fellBack(n, boot)
@@ -349,17 +349,17 @@ func fellBackError(n *rebootNode, msg string, boot *nodev1.BootStatus) error {
 	return errors.New(msg)
 }
 
-// ready checks, on conn, that the node serves the cluster of each of its layers again.
+// ready checks, on conn, that the node serves the cluster of each of its flavors again.
 func (n *rebootNode) ready(ctx context.Context, conn *client.Conn) error {
 	for _, r := range n.roles {
 		if err := r.u.Ready(ctx, conn, r.role); err != nil {
-			return layer.Named(n.name, err)
+			return flavor.Named(n.name, err)
 		}
 	}
 	return nil
 }
 
-// noCoordinator is the error of the first of the node's layers that needs a coordinator for it,
+// noCoordinator is the error of the first of the node's flavors that needs a coordinator for it,
 // a member; nil when none does.
 func (n *rebootNode) noCoordinator() error {
 	for _, r := range n.roles {
@@ -370,8 +370,8 @@ func (n *rebootNode) noCoordinator() error {
 	return nil
 }
 
-// hooks runs a hook of each of the node's layers, in their order.
-func (b *rebooter) hooks(ctx context.Context, n *rebootNode, hook func(layer.Upgrade, context.Context, layer.Upgrading, string, layer.UpgradeRole) error) error {
+// hooks runs a hook of each of the node's flavors, in their order.
+func (b *rebooter) hooks(ctx context.Context, n *rebootNode, hook func(flavor.Upgrade, context.Context, flavor.Upgrading, string, flavor.UpgradeRole) error) error {
 	for _, role := range n.roles {
 		if err := hook(role.u, ctx, b, n.name, role.role); err != nil {
 			return err
@@ -387,7 +387,7 @@ func (b *rebooter) Say(format string, args ...any) {
 	fmt.Fprintf(b.a.stdout, format+"\n", args...)
 }
 
-// probe reads what a node runs, its status and its roles in the clusters of its layers.
+// probe reads what a node runs, its status and its roles in the clusters of its flavors.
 func (b *rebooter) probe(ctx context.Context, name string) (*nodev1.InfoResponse, *nodev1.StatusResponse, upgradeRoles, error) {
 	var info *nodev1.InfoResponse
 	var st *nodev1.StatusResponse
@@ -401,8 +401,8 @@ func (b *rebooter) probe(ctx context.Context, name string) (*nodev1.InfoResponse
 		if err != nil {
 			return err
 		}
-		if !b.skipLayers {
-			if roles, err = readRoles(ctx, conn, i.Layers); err != nil {
+		if !b.skipFlavors {
+			if roles, err = readRoles(ctx, conn, i.GetFlavor()); err != nil {
 				return err
 			}
 		}
@@ -425,7 +425,7 @@ func (b *rebooter) nodeNames() []string {
 // node's role is read, also of nodes the run leaves alone. Loading the inventory read every node's
 // files already, so a node whose files are broken stops every command, and this adds only a node
 // whose files hold the same document twice. Without an inventory, the --address nodes the run
-// leaves alone are probed too. With no coordinator, a held node that its layers hold through one
+// leaves alone are probed too. With no coordinator, a held node that its flavors hold through one
 // stops the run.
 func (b *rebooter) findCoordinators(ctx context.Context, probed map[string]bool, held []*rebootNode) error {
 	for _, name := range b.nodeNames() {
@@ -454,9 +454,9 @@ func (b *rebooter) findCoordinators(ctx context.Context, probed map[string]bool,
 	return nil
 }
 
-var _ layer.Upgrading = (*rebooter)(nil)
+var _ flavor.Upgrading = (*rebooter)(nil)
 
-func (b *rebooter) Flags(layer string) any      { return b.layerFlags[layer] }
+func (b *rebooter) Flags(flavor string) any     { return b.flavorFlags[flavor] }
 func (b *rebooter) DrainTimeout() time.Duration { return b.drainTimeout }
 func (b *rebooter) QuorumWait() time.Duration   { return b.quorumWait }
 func (b *rebooter) Poll() time.Duration         { return b.poll }
@@ -469,7 +469,7 @@ func (b *rebooter) ViaCoordinators(prefer string, next func(error) bool, fn func
 		names = append([]string{prefer}, slices.Delete(names, i, i+1)...)
 	}
 	if len(names) == 0 {
-		return layer.ErrNoCoordinator
+		return flavor.ErrNoCoordinator
 	}
 	return b.reach.ViaFirst(names, next, fn)
 }
@@ -478,29 +478,29 @@ type nodeRebootFlags struct {
 	node    nodeFlags
 	pin     pinFlags
 	noDrain bool
-	layers  map[string]any
+	flavors map[string]any
 	timeout time.Duration
 }
 
 func (a *app) nodeRebootCommand() *cobra.Command {
-	f := nodeRebootFlags{layers: map[string]any{}}
+	f := nodeRebootFlags{flavors: map[string]any{}}
 	cmd := a.command(&cobra.Command{
 		Use:         "reboot <node>",
-		Short:       "Reboot a node, held by its layers, and wait until it is healthy again",
+		Short:       "Reboot a node, held by its flavors, and wait until it is healthy again",
 		Long:        nodeRebootLong,
 		Example:     nodeRebootExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.Operator}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Operator}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeReboot(ctx, f, pos[0]) })
 	cli.Details(cmd, nodeRebootDetails)
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
 	f.pin.register(fs)
-	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its layers holding it before and releasing it after, such as without draining a Kubernetes node")
+	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavors holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
 	for _, p := range plugins {
-		if u, ok := p.(layer.UpgradeFlags); ok {
-			f.layers[p.Name()] = u.UpgradeFlags(fs)
+		if u, ok := p.(flavor.UpgradeFlags); ok {
+			f.flavors[p.Name()] = u.UpgradeFlags(fs)
 		}
 	}
 	return cmd
@@ -535,7 +535,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	}
 	c := s.cluster
 	// Below the operator role the node refuses the drain or the reboot, naming the role.
-	b := &rebooter{a: a, cluster: c, reach: s, rebootOptions: a.rebootOptions(f.layers, f.timeout)}
+	b := &rebooter{a: a, cluster: c, reach: s, rebootOptions: a.rebootOptions(f.flavors, f.timeout)}
 	if err := c.node(name); err != nil {
 		return err
 	}
@@ -560,17 +560,18 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	return b.reboot(ctx, n, bootOf(statusview.BootImageName(next), next.GetRootHash(), st), !f.noDrain, nil)
 }
 
-// readRoles reads the node's roles in the clusters of its Upgrade layers among layers.
-func readRoles(ctx context.Context, conn *client.Conn, layers []string) (upgradeRoles, error) {
-	var roles upgradeRoles
-	for _, u := range pluginsOf[layer.Upgrade](layers) {
-		role, err := u.UpgradeRole(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		roles = append(roles, upgradeRole{u, role})
+// readRoles reads the node's role in the cluster of its flavor, the one named, when it is an
+// Upgrade flavor.
+func readRoles(ctx context.Context, conn *client.Conn, name string) (upgradeRoles, error) {
+	u, ok := pluginOf[flavor.Upgrade](name)
+	if !ok {
+		return nil, nil
 	}
-	return roles, nil
+	role, err := u.UpgradeRole(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	return upgradeRoles{{u, role}}, nil
 }
 
 // unreachable is the error of a look at a node that did not reach it.
@@ -591,7 +592,7 @@ func (b *rebooter) sayState(name string, err error, state *string) {
 	now := line
 	if u, ok := errors.AsType[unreachable](err); ok {
 		now = "unreachable"
-		line = "unreachable: " + layer.Unnamed(name, u.err).Error()
+		line = "unreachable: " + flavor.Unnamed(name, u.err).Error()
 	}
 	if now == *state {
 		return

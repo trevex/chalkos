@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -41,14 +41,14 @@ func (a *app) confirmTrial(ctx context.Context, t *target, version, previous str
 	if late {
 		until = time.Now().Add(trialEnd)
 	}
-	// The layers find first that the node serves their clusters with the config, as a control
+	// The flavors find first that the node serves their clusters with the config, as a control
 	// plane's components run the images it names. A config they do not find so is rolled back now,
 	// as the node would roll it back at the deadline.
 	if err := a.waitDelivered(ctx, t, until); err != nil {
-		failure := &layer.NodeError{Node: t.name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, layer.Unnamed(t.name, err))}
+		failure := &flavor.NodeError{Node: t.name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, flavor.Unnamed(t.name, err))}
 		switch {
 		case ctx.Err() != nil:
-			return &layer.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, t.name, version, endTrialHint(t.name)), Named: true}
+			return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, t.name, version, endTrialHint(t.name)), Named: true}
 		case late:
 			return failure
 		}
@@ -85,11 +85,11 @@ func (a *app) confirmTrial(ctx context.Context, t *target, version, previous str
 		return nil
 	// Interrupted, chalkctl leaves the trial open.
 	case ctx.Err() != nil && late:
-		return &layer.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, t.name, version, endTrialHint(t.name)), Named: true}
+		return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, t.name, version, endTrialHint(t.name)), Named: true}
 	case ctx.Err() != nil:
-		return &layer.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial until %s; %s", err, t.name, version, deadline.UTC().Format(time.RFC3339), endTrialHint(t.name)), Named: true}
+		return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%w; %s runs config %s on trial until %s; %s", err, t.name, version, deadline.UTC().Format(time.RFC3339), endTrialHint(t.name)), Named: true}
 	}
-	failure := &layer.NodeError{Node: t.name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, cmp.Or(last, err))}
+	failure := &flavor.NodeError{Node: t.name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, cmp.Or(last, err))}
 	switch {
 	// A record the node cannot read names its remedy, which neither the deadline nor a
 	// confirmation changes.
@@ -190,7 +190,7 @@ func (a *app) confirmConfigCommand() *cobra.Command {
 		Long:        confirmConfigLong,
 		Example:     confirmConfigExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.confirmConfig(ctx, n, pos[0]) })
 	n.Register(cmd.Flags())
 	return cmd
@@ -235,12 +235,12 @@ func trialHold(st *nodev1.StatusResponse) (tr *nodev1.ConfigTrial, unreadable bo
 func trialOpen(name string, st *nodev1.StatusResponse) error {
 	tr, unreadable := trialHold(st)
 	if unreadable {
-		return &layer.NodeError{Node: name, Err: fmt.Errorf("%s: the record of a config's trial cannot be read: %s; other changes are refused until chalkctl config rollback %s restores the previous config", name, st.GetTrialError(), name), Named: true}
+		return &flavor.NodeError{Node: name, Err: fmt.Errorf("%s: the record of a config's trial cannot be read: %s; other changes are refused until chalkctl config rollback %s restores the previous config", name, st.GetTrialError(), name), Named: true}
 	}
 	if tr == nil {
 		return nil
 	}
-	return &layer.NodeError{Node: name, Err: fmt.Errorf("%s runs config %s on trial until %s; confirm it with chalkctl config confirm %s, or roll it back with chalkctl config rollback %s, first",
+	return &flavor.NodeError{Node: name, Err: fmt.Errorf("%s runs config %s on trial until %s; confirm it with chalkctl config confirm %s, or roll it back with chalkctl config rollback %s, first",
 		name, tr.Version, statusview.DeadlineOf(tr), name, name), Named: true}
 }
 

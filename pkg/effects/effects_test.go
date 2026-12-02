@@ -37,7 +37,7 @@ func TestRead(t *testing.T) {
 }
 
 // Read refuses an effect chalkd could not carry out: one nothing triggers, one that does
-// nothing, a unit that is no unit name, a chalkd action that names no layer's action, a hint
+// nothing, a unit that is no unit name, a chalkd action that names no flavor's action, a hint
 // without text or with a relative file, and a command that names no program it can run, since
 // chalkd splits the command on spaces and runs the first word, from its PATH or the image's store.
 func TestReadRefuses(t *testing.T) {
@@ -45,7 +45,7 @@ func TestReadRefuses(t *testing.T) {
 		"no trigger":             {`{"reload": ["a.service"]}`, "effect e: it has none of outputs, kinds and when"},
 		"no action":              {`{"when": "true"}`, "effect e: it restarts, reloads and runs nothing"},
 		"a unit without suffix":  {`{"when": "true", "restart": ["kubelet"]}`, `"kubelet" is no unit name`},
-		"a chalkd action":        {`{"when": "true", "chalkd": "stop"}`, `chalkd is "stop", not <layer>:<action>`},
+		"a chalkd action":        {`{"when": "true", "chalkd": "stop"}`, `chalkd is "stop", not <flavor>:<action>`},
 		"a hint without text":    {`{"when": "true", "restart": ["a.service"], "hint": {"text": ""}}`, "effect e: its hint has no text"},
 		"a hint's relative file": {`{"when": "true", "restart": ["a.service"], "hint": {"text": "x", "file": "rel"}}`, `its hint's file "rel" is no absolute path`},
 		"an empty program":       {`{"when": "true", "run": [""]}`, "effect e: the command to run names no program"},

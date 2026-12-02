@@ -31,7 +31,7 @@ type Hint struct {
 
 // Definition is an effect of /etc/chalkos/effects.json: when one of Outputs or Kinds changed, or
 // the CEL rule When holds, chalkd reloads Reload, runs Run, restarts Restart, starting those of
-// Start too, and runs the layer action Chalkd names.
+// Start too, and runs the flavor action Chalkd names.
 type Definition struct {
 	Outputs []string `json:"outputs"`
 	Kinds   []string `json:"kinds"`
@@ -40,7 +40,7 @@ type Definition struct {
 	Reload  []string `json:"reload"`
 	Run     []string `json:"run"`
 	Start   bool     `json:"start"`
-	// Chalkd names a layer's action, <layer>:<action>; "" for none.
+	// Chalkd names a flavor's action, <flavor>:<action>; "" for none.
 	Chalkd  string     `json:"chalkd"`
 	Hint    *Hint      `json:"hint"`
 	After   []string   `json:"after,omitempty"`
@@ -97,11 +97,11 @@ func Read(path string) (map[string]Definition, error) {
 	return effects, nil
 }
 
-// layerAction is what Chalkd names: <layer>:<action>.
-var layerAction = regexp.MustCompile(`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`)
+// flavorAction is what Chalkd names: <flavor>:<action>.
+var flavorAction = regexp.MustCompile(`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`)
 
 // Check refuses an effect chalkd could not carry out as declared: one nothing triggers or that does
-// nothing, a unit that is no unit name, a Chalkd that names no layer's action, a hint without text
+// nothing, a unit that is no unit name, a Chalkd that names no flavor's action, a hint without text
 // or with a relative file, or a Run whose program is neither a bare program name nor one of the
 // image's store.
 func (d Definition) Check() error {
@@ -116,8 +116,8 @@ func (d Definition) Check() error {
 			return fmt.Errorf("%q is no unit name, such as bird.service", unit)
 		}
 	}
-	if d.Chalkd != "" && !layerAction.MatchString(d.Chalkd) {
-		return fmt.Errorf("chalkd is %q, not <layer>:<action>", d.Chalkd)
+	if d.Chalkd != "" && !flavorAction.MatchString(d.Chalkd) {
+		return fmt.Errorf("chalkd is %q, not <flavor>:<action>", d.Chalkd)
 	}
 	if d.Hint != nil {
 		switch {

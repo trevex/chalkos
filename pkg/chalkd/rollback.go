@@ -16,7 +16,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/uki"
 )
@@ -30,12 +30,12 @@ import (
 func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
 	version := req.Version
 	if version == "" {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request names no version to roll back to")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no version to roll back to")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.upgrading.TryLock() {
-		return nil, layer.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; roll back once it ended")
+		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; roll back once it ended")
 	}
 	defer s.upgrading.Unlock()
 	defer s.muBy.hold("a config rollback")()
@@ -61,7 +61,7 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 		return rollbackResponse(resp), nil
 	}
 	if version != r.Previous {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "config %s is on trial, so a rollback delivers config %s from before it, not %s", r.Version, r.Previous, version)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "config %s is on trial, so a rollback delivers config %s from before it, not %s", r.Version, r.Previous, version)
 	}
 	var resp *nodev1.ApplyConfigResponse
 	if _, st, serr := r.state(s.Loader.Slots); serr == nil && st == trialEnded {
@@ -108,7 +108,7 @@ func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigRe
 // rollbackConfig delivers the previous config of the running image's slot, which must be of
 // version, through the whole pipeline of a delivery, translated again against the running image;
 // the config it replaces becomes the slot's previous one. Only the documents return: the OS CAs,
-// the node certificate and the layers' payloads are the node's, not the slot's. changed reports
+// the node certificate and the flavors' payloads are the node's, not the slot's. changed reports
 // whether a failed rollback had begun to change the node. The caller holds s.mu and s.upgrading.
 func (s *Server) rollbackConfig(ctx context.Context, version string) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	dir, err := s.Loader.Slot()
@@ -120,9 +120,9 @@ func (s *Server) rollbackConfig(ctx context.Context, version string) (resp *node
 	case err != nil:
 		return nil, false, fmt.Errorf("read the previous config: %w", err)
 	case !found:
-		return nil, false, layer.Errorf(connect.CodeFailedPrecondition, "the node keeps no previous config of the running image: it keeps one once a delivery replaced the config the image was installed or upgraded with")
+		return nil, false, rpc.Errorf(connect.CodeFailedPrecondition, "the node keeps no previous config of the running image: it keeps one once a delivery replaced the config the image was installed or upgraded with")
 	case prev.Version != version:
-		return nil, false, layer.Errorf(connect.CodeFailedPrecondition, "the node's previous config is %s, not %s", prev.Version, version)
+		return nil, false, rpc.Errorf(connect.CodeFailedPrecondition, "the node's previous config is %s, not %s", prev.Version, version)
 	}
 	log.Printf("rolling back to the previous config %s", version)
 	return s.deliverStored(ctx, prev, "the previous config")
@@ -138,7 +138,7 @@ func (s *Server) redeliver(ctx context.Context) (*nodev1.ApplyConfigResponse, er
 		return nil, err
 	}
 	if !found {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "STATE holds no config of the running image")
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config of the running image")
 	}
 	resp, _, err := s.deliverStored(ctx, running, "the running config")
 	return resp, err
@@ -159,7 +159,7 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 	}
 	next, err := translateSlot(name, stored.Delivered, schemas, t)
 	if err != nil {
-		return nil, false, layer.Errorf(connect.CodeFailedPrecondition, "%s no longer suits the running image: %w", what, err)
+		return nil, false, rpc.Errorf(connect.CodeFailedPrecondition, "%s no longer suits the running image: %w", what, err)
 	}
 	d, err := s.planDelivery(ctx, applyRequest{identity: string(next.Identity), next: next, msg: &nodev1.ApplyConfigRequest{}})
 	if err != nil {
@@ -180,7 +180,7 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 // keeps is refused first: it would boot without config, fail its health check and fall back.
 func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
 	if len(m.RootHash) == 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request names no image to roll back to")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to roll back to")
 	}
 	unlock, err := s.lockSlots("an image rollback")
 	if err != nil {
@@ -196,7 +196,7 @@ func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageReque
 		kept := s.keepsSlot(m.RootHash)
 		s.mu.Unlock()
 		if !kept {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "STATE holds no config for the image %x, so it would boot without config", m.RootHash)
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config for the image %x, so it would boot without config", m.RootHash)
 		}
 	}
 	// The record is written once the rollback's checks passed, before the rename that stages the

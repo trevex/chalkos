@@ -19,12 +19,12 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -308,7 +308,7 @@ func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 
 // TestInstallFromPartsSendsTheImageContract sends the installer the schemas and image.json
 // of the image it installs, which it translates the config for, and the share, which the
-// installer's compiled Kubernetes layer checks once the image checked the config.
+// installer's compiled Kubernetes flavor checks once the image checked the config.
 func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	ta := newTestApp(t)
 	withKind(t, ta, kubernetes.KindWorker)
@@ -318,8 +318,8 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	s := sdktest.Maintenance()
 	s.Installer = true
-	// The installer's image carries no layer; its compiled plugins read the sent image's facts.
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of())
+	// The installer's image carries no flavor; its compiled plugins read the sent image's facts.
+	s.Plugins = chalkdtest.Plugins(t, s, flavor.None)
 	// The installer's own image has no schemas: the config checks against those sent alone.
 	none := t.TempDir()
 	if err := os.Mkdir(filepath.Join(none, imagecontract.SchemasDir), 0o755); err != nil {
@@ -343,8 +343,8 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if k, _, _ := kubernetes.NodeIdentityOf(id); checked.Config.Version == "" || k.NodeName != "n1" {
 		t.Errorf("checked config = %+v, kubernetes = %+v; want both translated for the image sent", checked.Config, k)
 	}
-	// The installer's compiled Kubernetes layer writes the share for the node.
-	share, err := kpki.ParseShare(shareOf(t, install.Request{Layers: checked.Layers}))
+	// The installer's compiled Kubernetes flavor writes the share for the node.
+	share, err := kpki.ParseShare(shareOf(t, install.Request{Flavors: checked.Flavors}))
 	if err != nil || share.Node() != "n1" {
 		t.Errorf("the share the install writes: %v, for %q", err, share.Node())
 	}

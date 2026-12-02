@@ -2,8 +2,8 @@
 //
 // Source: chalkos/kubernetes/v1/kubernetes.proto
 
-// The API of chalkd's Kubernetes layer, which chalkd serves beside the node API on images with
-// the Kubernetes layer, on the same port and with the same certificates and roles.
+// The API of chalkd's Kubernetes flavor, which chalkd serves beside the node API on images with
+// the Kubernetes flavor, on the same port and with the same certificates and roles.
 package kubernetesv1connect
 
 import (
@@ -164,41 +164,41 @@ var (
 type KubernetesServiceClient interface {
 	// Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
 	// its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
-	// mode to readers, on images with the Kubernetes layer. The console may call it.
+	// mode to readers, on images with the Kubernetes flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in
-	// normal mode to readers, on images with the Kubernetes layer. The console may call it.
+	// normal mode to readers, on images with the Kubernetes flavor. The console may call it.
 	BGPStatus(context.Context, *v1.BGPStatusRequest) (*v1.BGPStatusResponse, error)
 	// Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
 	// chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
 	// is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-	// normal mode to admins, on images with the Kubernetes layer.
+	// normal mode to admins, on images with the Kubernetes flavor.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
 	// EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
 	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-	// images with the Kubernetes layer.
+	// images with the Kubernetes flavor.
 	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
 	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
 	// leadership to another healthy voter first, the one the request names when it can. It is
 	// refused when the voters left would have fewer healthy members than their quorum, unless
 	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-	// admins, on images with the Kubernetes layer.
+	// admins, on images with the Kubernetes flavor.
 	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
 	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
 	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
 	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
 	// first, the one the request names when it can. The node joins the cluster again only once it
 	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-	// Available in normal mode to admins, on images with the Kubernetes layer.
+	// Available in normal mode to admins, on images with the Kubernetes flavor.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes
 	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-	// layer.
+	// flavor.
 	RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error)
 	// RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error)
 	// DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
 	// eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
@@ -208,13 +208,13 @@ type KubernetesServiceClient interface {
 	// returns only once they and the pods it evicted have stopped. A node that was cordoned already
 	// stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
 	// answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-	// with the Kubernetes layer. An eviction refused for good, or one a PodDisruptionBudget holds
+	// with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
 	// back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
 	// time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
 	DrainNode(context.Context, *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error)
 	// UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
 	// a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-	// in normal mode to operators, on images with the Kubernetes layer.
+	// in normal mode to operators, on images with the Kubernetes flavor.
 	UncordonNode(context.Context, *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error)
 	// RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
 	// kube-system/chalkos-revoked-nodes, applies the API server's admission policy
@@ -225,7 +225,7 @@ type KubernetesServiceClient interface {
 	// FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
 	// would grow too long for the API server to compile with it; PruneRevoked makes room. It
 	// answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-	// with the Kubernetes layer.
+	// with the Kubernetes flavor.
 	RevokeNode(context.Context, *v1.RevokeNodeRequest) (*v1.RevokeNodeResponse, error)
 	// UnrevokeNode removes a node from the revoked nodes and applies the admission policy without
 	// it, so a node of that name may join again. The old node's certificates work again too, unless
@@ -233,7 +233,7 @@ type KubernetesServiceClient interface {
 	// FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
 	// that fails after removing the node says so; calling again applies the policy. It answers on
 	// bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	UnrevokeNode(context.Context, *v1.UnrevokeNodeRequest) (*v1.UnrevokeNodeResponse, error)
 	// PruneRevoked drops from the revoked nodes those nothing lets back in: the nodes whose
 	// certificates have all expired, and those revoked before every OS CA and Kubernetes CA the
@@ -242,7 +242,7 @@ type KubernetesServiceClient interface {
 	// one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
 	// once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
 	// on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	PruneRevoked(context.Context, *v1.PruneRevokedRequest) (*v1.PruneRevokedResponse, error)
 }
 
@@ -257,41 +257,41 @@ func NewKubernetesServiceClient(client *connect.Client) KubernetesServiceClient 
 type KubernetesServiceHandler interface {
 	// Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
 	// its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
-	// mode to readers, on images with the Kubernetes layer. The console may call it.
+	// mode to readers, on images with the Kubernetes flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in
-	// normal mode to readers, on images with the Kubernetes layer. The console may call it.
+	// normal mode to readers, on images with the Kubernetes flavor. The console may call it.
 	BGPStatus(context.Context, *v1.BGPStatusRequest) (*v1.BGPStatusResponse, error)
 	// Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
 	// chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
 	// is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-	// normal mode to admins, on images with the Kubernetes layer.
+	// normal mode to admins, on images with the Kubernetes flavor.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
 	// EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
 	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-	// images with the Kubernetes layer.
+	// images with the Kubernetes flavor.
 	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
 	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
 	// leadership to another healthy voter first, the one the request names when it can. It is
 	// refused when the voters left would have fewer healthy members than their quorum, unless
 	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-	// admins, on images with the Kubernetes layer.
+	// admins, on images with the Kubernetes flavor.
 	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
 	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
 	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
 	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
 	// first, the one the request names when it can. The node joins the cluster again only once it
 	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-	// Available in normal mode to admins, on images with the Kubernetes layer.
+	// Available in normal mode to admins, on images with the Kubernetes flavor.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes
 	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-	// layer.
+	// flavor.
 	RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error)
 	// RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error)
 	// DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
 	// eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
@@ -301,13 +301,13 @@ type KubernetesServiceHandler interface {
 	// returns only once they and the pods it evicted have stopped. A node that was cordoned already
 	// stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
 	// answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-	// with the Kubernetes layer. An eviction refused for good, or one a PodDisruptionBudget holds
+	// with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
 	// back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
 	// time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
 	DrainNode(context.Context, *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error)
 	// UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
 	// a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-	// in normal mode to operators, on images with the Kubernetes layer.
+	// in normal mode to operators, on images with the Kubernetes flavor.
 	UncordonNode(context.Context, *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error)
 	// RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
 	// kube-system/chalkos-revoked-nodes, applies the API server's admission policy
@@ -318,7 +318,7 @@ type KubernetesServiceHandler interface {
 	// FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
 	// would grow too long for the API server to compile with it; PruneRevoked makes room. It
 	// answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-	// with the Kubernetes layer.
+	// with the Kubernetes flavor.
 	RevokeNode(context.Context, *v1.RevokeNodeRequest) (*v1.RevokeNodeResponse, error)
 	// UnrevokeNode removes a node from the revoked nodes and applies the admission policy without
 	// it, so a node of that name may join again. The old node's certificates work again too, unless
@@ -326,7 +326,7 @@ type KubernetesServiceHandler interface {
 	// FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
 	// that fails after removing the node says so; calling again applies the policy. It answers on
 	// bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	UnrevokeNode(context.Context, *v1.UnrevokeNodeRequest) (*v1.UnrevokeNodeResponse, error)
 	// PruneRevoked drops from the revoked nodes those nothing lets back in: the nodes whose
 	// certificates have all expired, and those revoked before every OS CA and Kubernetes CA the
@@ -335,7 +335,7 @@ type KubernetesServiceHandler interface {
 	// one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
 	// once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
 	// on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-	// Kubernetes layer.
+	// Kubernetes flavor.
 	PruneRevoked(context.Context, *v1.PruneRevokedRequest) (*v1.PruneRevokedResponse, error)
 }
 

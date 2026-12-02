@@ -22,7 +22,7 @@ import (
 
 const (
 	// policyMarkMask are the bits of the packet mark that say a packet's target; Kubernetes,
-	// which never shares an image with the router layer, takes single bits outside them.
+	// which never shares an image with the router flavor, takes single bits outside them.
 	policyMarkMask = 0x00ff0000
 	// policyMarkShift places a target's number in the mask.
 	policyMarkShift = 16

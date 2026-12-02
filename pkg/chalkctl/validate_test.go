@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
-	routerlayer "github.com/trevex/chalkos/pkg/chalkctl/layers/router"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	routerflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/router"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/refusals"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 )
 
-// reservedPlugin is a layer that links the validator reserved, which an image with Network
+// reservedPlugin is a flavor that links the validator reserved, which an image with Network
 // documents runs: it refuses a Network address of 10.0.0.99, and records what it read.
 type reservedPlugin struct{ read *[]byte }
 
@@ -52,14 +52,14 @@ func (p reservedPlugin) Validators(s *schema.Schemas) []outputs.LinkedValidator 
 	}}}
 }
 
-// withPlugin compiles p into chalkctl for the test, beside its layers.
-func withPlugin(t *testing.T, p layer.Plugin) {
+// withPlugin compiles p into chalkctl for the test, beside its flavors.
+func withPlugin(t *testing.T, p flavor.Plugin) {
 	saved := plugins
 	plugins = append(slices.Clone(plugins), p)
 	t.Cleanup(func() { plugins = saved })
 }
 
-// chalkctl validate runs the validators its layers link on each node's config, as the node would.
+// chalkctl validate runs the validators its flavors link on each node's config, as the node would.
 func TestValidateRunsLinkedValidators(t *testing.T) {
 	var read []byte
 	withPlugin(t, reservedPlugin{&read})
@@ -84,10 +84,10 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 	}
 }
 
-// recordingRouter is chalkctl's router layer whose linked validators record the documents they
+// recordingRouter is chalkctl's router flavor whose linked validators record the documents they
 // read before they run.
 type recordingRouter struct {
-	*routerlayer.Plugin
+	*routerflavor.Plugin
 	read *[][]byte
 }
 
@@ -109,7 +109,7 @@ func TestValidateRunsTheRouterValidator(t *testing.T) {
 	saved := plugins
 	plugins = slices.Clone(plugins)
 	for i, p := range plugins {
-		if r, ok := p.(*routerlayer.Plugin); ok {
+		if r, ok := p.(*routerflavor.Plugin); ok {
 			plugins[i] = recordingRouter{r, &read}
 		}
 	}

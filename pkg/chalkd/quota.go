@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -40,20 +40,20 @@ func (q *quota) take(ctx context.Context, l limits) (release func(), err error) 
 	defer q.mu.Unlock()
 	if onConsole(ctx) {
 		if q.console >= l.console {
-			return nil, layer.Errorf(connect.CodeResourceExhausted, "%d %s on the console already; %s", q.console, l.what, l.remedy)
+			return nil, rpc.Errorf(connect.CodeResourceExhausted, "%d %s on the console already; %s", q.console, l.what, l.remedy)
 		}
 		q.console++
 		return sync.OnceFunc(func() { q.release(&q.console, "") }), nil
 	}
 	if q.network >= l.network {
-		return nil, layer.Errorf(connect.CodeResourceExhausted, "%d %s already; %s", q.network, l.what, l.remedy)
+		return nil, rpc.Errorf(connect.CodeResourceExhausted, "%d %s already; %s", q.network, l.what, l.remedy)
 	}
 	// A call without a certificate, as with AnyClient, has no slots of its own.
 	peer := ""
-	if cert := layer.Peer(ctx); cert != nil {
+	if cert := rpc.Peer(ctx); cert != nil {
 		peer = pki.Fingerprint(cert.Raw)
 		if q.byPeer[peer] >= max(l.network/2, 1) {
-			return nil, layer.Errorf(connect.CodeResourceExhausted, "%d %s for this client certificate already, as many as one client may have; %s", q.byPeer[peer], l.what, l.remedy)
+			return nil, rpc.Errorf(connect.CodeResourceExhausted, "%d %s for this client certificate already, as many as one client may have; %s", q.byPeer[peer], l.what, l.remedy)
 		}
 		if q.byPeer == nil {
 			q.byPeer = map[string]int{}

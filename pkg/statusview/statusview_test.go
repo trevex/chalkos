@@ -78,8 +78,8 @@ func richStatus() *nodev1.StatusResponse {
 
 func TestWrite(t *testing.T) {
 	var b bytes.Buffer
-	err := Write(&b, richStatus(), Options{Node: "n1", Inventory: fakeInventory{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Layers: func(w io.Writer) error {
-		_, err := fmt.Fprintln(w, "layer section")
+	err := Write(&b, richStatus(), Options{Node: "n1", Inventory: fakeInventory{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Flavor: func(w io.Writer) error {
+		_, err := fmt.Fprintln(w, "flavor section")
 		return err
 	}})
 	if err != nil {

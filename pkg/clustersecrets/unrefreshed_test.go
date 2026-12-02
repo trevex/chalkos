@@ -17,20 +17,20 @@ var (
 // recorded now, and keeps the others, which another command recorded.
 func TestRecordRefreshes(t *testing.T) {
 	s := Secrets{Unrefreshed: []Unrefreshed{
-		{Layer: "kubernetes", Node: "w1", Listed: true, Recorded: readAt},
-		{Layer: "kubernetes", Node: "w2", Recorded: readAt},
-		{Layer: "other", Node: "w1", Recorded: readAt},
+		{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: readAt},
+		{Flavor: "kubernetes", Node: "w2", Recorded: readAt},
+		{Flavor: "other", Node: "w1", Recorded: readAt},
 	}}
 	before := slices.Clone(s.Unrefreshed)
 	changed := s.RecordRefreshes(
-		[]Unrefreshed{{Layer: "kubernetes", Node: "w1", Recorded: readAt}, {Layer: "kubernetes", Node: "w2", Recorded: readAt}, {Layer: "kubernetes", Node: "w3"}},
-		[]Unrefreshed{{Layer: "kubernetes", Node: "w2", Listed: true}, {Layer: "kubernetes", Node: "w3"}},
+		[]Unrefreshed{{Flavor: "kubernetes", Node: "w1", Recorded: readAt}, {Flavor: "kubernetes", Node: "w2", Recorded: readAt}, {Flavor: "kubernetes", Node: "w3"}},
+		[]Unrefreshed{{Flavor: "kubernetes", Node: "w2", Listed: true}, {Flavor: "kubernetes", Node: "w3"}},
 		recordAt,
 	)
 	want := []Unrefreshed{
-		{Layer: "kubernetes", Node: "w2", Listed: true, Recorded: recordAt},
-		{Layer: "kubernetes", Node: "w3", Recorded: recordAt},
-		{Layer: "other", Node: "w1", Recorded: readAt},
+		{Flavor: "kubernetes", Node: "w2", Listed: true, Recorded: recordAt},
+		{Flavor: "kubernetes", Node: "w3", Recorded: recordAt},
+		{Flavor: "other", Node: "w1", Recorded: readAt},
 	}
 	if !changed || !slices.Equal(s.Unrefreshed, want) {
 		t.Errorf("changed %v, recorded %v; want true and %v", changed, s.Unrefreshed, want)
@@ -52,12 +52,12 @@ func TestRecordRefreshes(t *testing.T) {
 // tried what the node had been handed before, not what it was handed since.
 func TestRecordRefreshesKeepsALaterFailure(t *testing.T) {
 	later := []Unrefreshed{
-		{Layer: "kubernetes", Node: "w1", Recorded: laterAt},
-		{Layer: "kubernetes", Node: "w2", Listed: true, Recorded: laterAt},
+		{Flavor: "kubernetes", Node: "w1", Recorded: laterAt},
+		{Flavor: "kubernetes", Node: "w2", Listed: true, Recorded: laterAt},
 	}
 	s := Secrets{Unrefreshed: slices.Clone(later)}
 	// w1 was recorded when the refresh read the record, w2 was not.
-	if s.RecordRefreshes([]Unrefreshed{{Layer: "kubernetes", Node: "w1", Recorded: readAt}, {Layer: "kubernetes", Node: "w2"}}, nil, recordAt) {
+	if s.RecordRefreshes([]Unrefreshed{{Flavor: "kubernetes", Node: "w1", Recorded: readAt}, {Flavor: "kubernetes", Node: "w2"}}, nil, recordAt) {
 		t.Errorf("recorded %v, want %v kept", s.Unrefreshed, later)
 	}
 }
@@ -65,9 +65,9 @@ func TestRecordRefreshesKeepsALaterFailure(t *testing.T) {
 // TestRecordRefreshesKeepsListed keeps a revocation marked listed when a refresh that failed
 // records it again without the mark.
 func TestRecordRefreshesKeepsListed(t *testing.T) {
-	s := Secrets{Unrefreshed: []Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true, Recorded: laterAt}}}
-	s.RecordRefreshes([]Unrefreshed{{Layer: "kubernetes", Node: "w1"}}, []Unrefreshed{{Layer: "kubernetes", Node: "w1"}}, recordAt)
-	if want := []Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true, Recorded: recordAt}}; !slices.Equal(s.Unrefreshed, want) {
+	s := Secrets{Unrefreshed: []Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: laterAt}}}
+	s.RecordRefreshes([]Unrefreshed{{Flavor: "kubernetes", Node: "w1"}}, []Unrefreshed{{Flavor: "kubernetes", Node: "w1"}}, recordAt)
+	if want := []Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: recordAt}}; !slices.Equal(s.Unrefreshed, want) {
 		t.Errorf("recorded %v, want %v", s.Unrefreshed, want)
 	}
 }
@@ -83,7 +83,7 @@ func TestUnrefreshedRoundTrip(t *testing.T) {
 	if strings.Contains(string(data), "unrefreshedRevocations") {
 		t.Error("an empty record is written")
 	}
-	s.Unrefreshed = []Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true, Recorded: readAt}}
+	s.Unrefreshed = []Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: readAt}}
 	if data, err = s.Encode(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestUnrefreshedRoundTrip(t *testing.T) {
 }
 
 func TestUnrefreshedOf(t *testing.T) {
-	s := Secrets{Unrefreshed: []Unrefreshed{{Layer: "kubernetes", Node: "w1"}, {Layer: "kubernetes", Node: "w2"}, {Layer: "router", Node: "r1"}}}
+	s := Secrets{Unrefreshed: []Unrefreshed{{Flavor: "kubernetes", Node: "w1"}, {Flavor: "kubernetes", Node: "w2"}, {Flavor: "router", Node: "r1"}}}
 	if got := s.UnrefreshedOf("kubernetes"); !slices.Equal(got, []string{"w1", "w2"}) {
 		t.Errorf("kubernetes: %v, want w1 and w2", got)
 	}

@@ -8,17 +8,17 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// host is chalkctl's environment as its layer plugins use it.
+// host is chalkctl's environment as its flavor plugins use it.
 type host struct{ a *app }
 
-var _ layer.Host = host{}
+var _ flavor.Host = host{}
 
 func (h host) Stdout() io.Writer        { return h.a.stdout }
 func (h host) Stderr() io.Writer        { return h.a.stderr }
@@ -28,11 +28,11 @@ func (h host) Confirm(ctx context.Context, what, typed string) error {
 	return h.a.confirm(ctx, what, typed)
 }
 
-func (h host) Command(cmd *cobra.Command, run func(layer.Host, context.Context, []string) error) *cobra.Command {
+func (h host) Command(cmd *cobra.Command, run func(flavor.Host, context.Context, []string) error) *cobra.Command {
 	return h.a.command(cmd, func(a *app, ctx context.Context, args []string) error { return run(host{a}, ctx, args) })
 }
 
-func (h host) Cluster(ctx context.Context, f layer.ClusterFlags) (layer.Cluster, error) {
+func (h host) Cluster(ctx context.Context, f flavor.ClusterFlags) (flavor.Cluster, error) {
 	c, err := loadCluster(ctx, f)
 	if err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func (h host) Cluster(ctx context.Context, f layer.ClusterFlags) (layer.Cluster,
 }
 
 // Target addresses the node with the secrets file or a client file.
-func (h host) Target(ctx context.Context, f layer.NodeFlags, name string) (layer.Target, error) {
+func (h host) Target(ctx context.Context, f flavor.NodeFlags, name string) (flavor.Target, error) {
 	t, err := h.a.clientTarget(ctx, nodeFlags{NodeFlags: f}, name)
 	if err != nil {
 		return nil, err
@@ -50,16 +50,16 @@ func (h host) Target(ctx context.Context, f layer.NodeFlags, name string) (layer
 }
 
 // Nodes reaches the nodes with the secrets file or a client file.
-func (h host) Nodes(ctx context.Context, f layer.NodeFlags, via string) (layer.Nodes, error) {
+func (h host) Nodes(ctx context.Context, f flavor.NodeFlags, via string) (flavor.Nodes, error) {
 	return h.a.reach(ctx, nodeFlags{NodeFlags: f}, via, true)
 }
 
-func (h host) Secrets(ctx context.Context, f layer.SecretsFlags) (clustersecrets.Secrets, error) {
+func (h host) Secrets(ctx context.Context, f flavor.SecretsFlags) (clustersecrets.Secrets, error) {
 	return h.a.loadSecrets(ctx, f)
 }
 
 // ClientTLS is the TLS config of the secrets file or a client file.
-func (h host) ClientTLS(ctx context.Context, f layer.NodeFlags) (*tls.Config, pki.Role, error) {
+func (h host) ClientTLS(ctx context.Context, f flavor.NodeFlags) (*tls.Config, pki.Role, error) {
 	c, err := h.a.loadCredentials(ctx, f.Secrets, f.Config)
 	if err != nil {
 		return nil, "", err
@@ -73,9 +73,9 @@ func (h host) ClientTLS(ctx context.Context, f layer.NodeFlags) (*tls.Config, pk
 
 // The methods below make a cluster, a target and a nodeSet what plugins see of them.
 var (
-	_ layer.Cluster = (*cluster)(nil)
-	_ layer.Target  = (*target)(nil)
-	_ layer.Nodes   = nodeSet{}
+	_ flavor.Cluster = (*cluster)(nil)
+	_ flavor.Target  = (*target)(nil)
+	_ flavor.Nodes   = nodeSet{}
 )
 
 func (c *cluster) Name() string { return c.name }
@@ -101,10 +101,10 @@ func (c *cluster) Documents(name string) ([]config.Document, error) {
 }
 
 func (t *target) Name() string                                { return t.name }
-func (t *target) Cluster() layer.Cluster                      { return t.cluster }
+func (t *target) Cluster() flavor.Cluster                     { return t.cluster }
 func (t *target) Dial() (*client.Conn, error)                 { return dialInstalled(t) }
 func (t *target) Call(fn func(conn *client.Conn) error) error { return callNode(t, fn) }
-func (t *target) Nodes() layer.Nodes                          { return t.nodes }
-func (t *target) Unrefreshed(layer string) []string           { return t.secrets.UnrefreshedOf(layer) }
+func (t *target) Nodes() flavor.Nodes                         { return t.nodes }
+func (t *target) Unrefreshed(flavor string) []string          { return t.secrets.UnrefreshedOf(flavor) }
 
-func (s nodeSet) Cluster() layer.Cluster { return s.cluster }
+func (s nodeSet) Cluster() flavor.Cluster { return s.cluster }

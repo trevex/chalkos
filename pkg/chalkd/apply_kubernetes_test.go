@@ -21,16 +21,16 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/effects"
+	"github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/addons"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -64,22 +64,22 @@ func withClusterSpec(spec string) string {
 		`spec: {endpoint: "https://192.168.100.11:6443", `+strings.TrimSuffix(strings.TrimPrefix(spec, "{"), "}")+", ", 1)
 }
 
-// loops records the layer actions deliveries run.
+// loops records the flavor actions deliveries run.
 func loops(s *Server) *[]string {
 	var acted []string
 	s.actedOnSelf = func(name string) { acted = append(acted, name) }
 	return &acted
 }
 
-// Every layer action of the Kubernetes image's effects is one the Kubernetes layer has, which the
-// tests that filter the effects by their layers rely on.
+// Every flavor action of the Kubernetes image's effects is one the Kubernetes flavor has, which the
+// tests that filter the effects by their flavors rely on.
 func TestFixtureEffectsActionsResolve(t *testing.T) {
 	defs, err := effects.Read("../../test/fixtures/kinds/effects.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s, _ := newTestServer(t, normal, vda)
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes))
+	s.Plugins = chalkdtest.Plugins(t, s, flavor.Kubernetes)
 	for name, d := range defs {
 		if d.Chalkd == "" {
 			continue
@@ -98,7 +98,7 @@ func TestApplyConfigDeliversShare(t *testing.T) {
 	if err := json.Indent(&delivered, share, "", "  "); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, delivered.Bytes())})
+	resp, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, delivered.Bytes())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 		"no node name":               {worker, identityWith(section("", "")), kubernetestest.Share(t, k8s.KindWorker, "n1"), connect.CodeInvalidArgument},
 		"a node CA of another OS CA": {controlPlane, kubernetesIdentity("n1"), foreignNodeCA, connect.CodeInvalidArgument},
 	} {
-		_, err := deliver(context.Background(), tc.s, tc.identity, &nodev1.ApplyConfigRequest{Layers: shareLayers(t, tc.share)})
+		_, err := deliver(context.Background(), tc.s, tc.identity, &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, tc.share)})
 		if codeOf(err) != tc.code {
 			t.Errorf("%s: %v, want %v", name, err, tc.code)
 		}
@@ -167,7 +167,7 @@ func TestApplyConfigRefusesShareOfAnotherKind(t *testing.T) {
 	for image, share := range map[string]string{k8s.KindWorker: k8s.KindControlPlane, k8s.KindControlPlane: k8s.KindWorker} {
 		s, r := kubernetesServer(t, image, false)
 		before, _ := readIdentity(s)
-		_, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, kubernetestest.Share(t, share, "n1"))})
+		_, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, kubernetestest.Share(t, share, "n1"))})
 		if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), share) {
 			t.Errorf("%s share on a %s image: %v", share, image, err)
 		}
@@ -285,7 +285,7 @@ func TestApplyConfigRestartsControlPlaneLoopWithNewShare(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, replaced)}); err != nil {
+		if _, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, replaced)}); err != nil {
 			t.Fatal(err)
 		}
 		// No time passes, so the loop starts again because of a reload, not after a failure.
@@ -367,12 +367,12 @@ func TestApplyConfigRefusesInvalidAddressSettings(t *testing.T) {
 	}
 }
 
-// An identity's Kubernetes part is checked on an image without the Kubernetes layer too, as the
+// An identity's Kubernetes part is checked on an image without the Kubernetes flavor too, as the
 // config slots of other images, which an upgrade writes, may hold one.
-func TestApplyConfigRefusesInvalidAddressSettingsWithoutTheLayer(t *testing.T) {
+func TestApplyConfigRefusesInvalidAddressSettingsWithoutTheFlavor(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
-	if s.Plugins.Layers().Has(layers.Kubernetes) {
-		t.Fatal("the server's image has the Kubernetes layer")
+	if s.Plugins.Flavor() == flavor.Kubernetes {
+		t.Fatal("the server's image has the Kubernetes flavor")
 	}
 	identity := strings.Replace(kubernetesIdentity("n1"), `"nodeIPs": ["192.168.100.11"]`, `"nodeIPs": ["192.168.100"]`, 1)
 	if _, err := apply(s, identity, ""); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "nodeIPs") {
@@ -396,7 +396,7 @@ func TestApplyConfigRecordsNodeCAWithoutRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, data)}); err != nil {
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, data)}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := p.ReadShare(); err != nil || *got.NodeCA != nodeCA {
@@ -408,7 +408,7 @@ func TestApplyConfigRecordsNodeCAWithoutRestarts(t *testing.T) {
 
 	// Any other change prepares the node's files again.
 	other := kubernetestest.Share(t, k8s.KindControlPlane, "n1")
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, other)}); err != nil {
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, other)}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(r.Calls, "systemctl restart chalkos-kubernetes.service kubelet.service") {
@@ -426,7 +426,7 @@ func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	share := []byte(readFile(t, filepath.Join(s.Paths.StateDir, "kubernetes", "share.json")))
 	acted := loops(s)
 	r.Calls = nil
-	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, share)})
+	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestApplyConfigNodeCAWithConfig(t *testing.T) {
 		{"a Demo", strings.NewReplacer("nodeIP: {addresses: [192.168.100.21]}}", "nodeIP: {addresses: [192.168.100.21], validSubnets: [192.168.100.0/24]}}", "name: first", "name: second").Replace(controlPlane), []string{"demo.service"}},
 	} {
 		r.Calls, *acted = nil, nil
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: step.config, Layers: shareLayers(t, withNodeCA())})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: step.config, FlavorPayloads: sharePayloads(t, withNodeCA())})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -554,7 +554,7 @@ func TestApplyConfigRetriesAShareWhoseSlotFailed(t *testing.T) {
 	acted := loops(s)
 	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Layers: shareLayers(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, FlavorPayloads: sharePayloads(t, share)})
 		if err != nil {
 			return nil, err
 		}
@@ -598,7 +598,7 @@ func TestApplyConfigRetriesAShareWhoseRestartFailed(t *testing.T) {
 	}
 	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
 		if err != nil {
 			return nil, err
 		}
@@ -728,7 +728,7 @@ func TestApplyConfigWritesTheGrantedConfigForAShareAfterAFailure(t *testing.T) {
 	}
 	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Layers: shareLayers(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
 		if err != nil {
 			return nil, err
 		}
@@ -850,7 +850,7 @@ func TestApplyConfigRefusesAnotherNodeType(t *testing.T) {
 				}
 			}
 			r.Calls = nil
-			_, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: controlPlane, Layers: shareLayers(t, tc.delivered)})
+			_, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: controlPlane, FlavorPayloads: sharePayloads(t, tc.delivered)})
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -1098,8 +1098,8 @@ spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
 	}
 }
 
-// shareLayers are the layer payloads that deliver a share; none for no share.
-func shareLayers(t *testing.T, share []byte) []*anypb.Any {
+// sharePayloads are the flavor payloads that deliver a share; none for no share.
+func sharePayloads(t *testing.T, share []byte) []*anypb.Any {
 	t.Helper()
 	if len(share) == 0 {
 		return nil
@@ -1111,17 +1111,17 @@ func shareLayers(t *testing.T, share []byte) []*anypb.Any {
 	return []*anypb.Any{p}
 }
 
-// factsLayers are the layer facts of an image.json.
-func factsLayers(t *testing.T, imageJSON string) []*anypb.Any {
+// factsPayload are the flavor facts of an image.json.
+func factsPayload(t *testing.T, imageJSON string) *anypb.Any {
 	t.Helper()
 	p, err := k8s.FactsPayload([]byte(imageJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return []*anypb.Any{p}
+	return p
 }
 
-// A delivery is refused with a payload no layer takes and with two shares.
+// A delivery is refused with a payload no flavor takes and with two shares.
 func TestApplyConfigRefusesPayloads(t *testing.T) {
 	worker, _ := kubernetesServer(t, k8s.KindWorker, true)
 	other, err := anypb.New(&nodev1.InfoRequest{})
@@ -1130,13 +1130,13 @@ func TestApplyConfigRefusesPayloads(t *testing.T) {
 	}
 	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
 	for name, tc := range map[string]struct {
-		layers []*anypb.Any
-		want   string
+		flavors []*anypb.Any
+		want    string
 	}{
-		"another type": {[]*anypb.Any{other}, "which no layer of this image takes"},
-		"two shares":   {append(shareLayers(t, share), shareLayers(t, share)...), "two shares"},
+		"another type": {[]*anypb.Any{other}, "which no flavor of this image takes"},
+		"two shares":   {append(sharePayloads(t, share), sharePayloads(t, share)...), "two shares"},
 	} {
-		_, err := deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Layers: tc.layers})
+		_, err := deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: tc.flavors})
 		if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}

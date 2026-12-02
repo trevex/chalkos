@@ -18,7 +18,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/identity"
@@ -165,7 +165,7 @@ func TestApplyConfigStagedRefuses(t *testing.T) {
 		"an unknown kind":       {withoutDemo, &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true}, connect.CodeInvalidArgument, `does not accept kind "Demo"`},
 		"a VAR of another size": {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), Staged: true}, connect.CodeFailedPrecondition, "only a reinstall of"},
 		"no config":             {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Staged: true}, connect.CodeInvalidArgument, "delivers config alone"},
-		"a share":               {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true, Layers: shareLayers(t, []byte("{}"))}, connect.CodeInvalidArgument, "delivers config alone"},
+		"a share":               {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true, FlavorPayloads: sharePayloads(t, []byte("{}"))}, connect.CodeInvalidArgument, "delivers config alone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, r := stagedServer(t, tc.schemas)
@@ -274,7 +274,7 @@ func TestApplyConfigRefusedByEitherImage(t *testing.T) {
 // does not carry, config apply --staged, which sends it for the staged image's storage.
 func TestStagedRefusalNamesTheFallbackSecret(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
-	refusal := layer.Reasonf(connect.CodeInvalidArgument, nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET, "volume extra is encrypted and the node's fallback is recovery-key, but %s", storage.NoFallbackSecret)
+	refusal := rpc.Reasonf(connect.CodeInvalidArgument, nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET, "volume extra is encrypted and the node's fallback is recovery-key, but %s", storage.NoFallbackSecret)
 	err := s.stagedRefusal(stagedImage, refusal, "")
 	want := "the image 333333333333 staged in the inactive slot: volume extra is encrypted and the node's fallback is recovery-key, but no fallback secret was sent; the staged image's storage enrolls the fallback secret on a volume the running image's does not, and chalkctl sends the secret for the running image's storage alone: chalkctl config apply --staged n1 --secrets FILE delivers the config to the staged image with the secret"
 	if codeOf(err) != connect.CodeInvalidArgument || !strings.HasSuffix(err.Error(), want) {
@@ -285,9 +285,9 @@ func TestStagedRefusalNamesTheFallbackSecret(t *testing.T) {
 		secret string
 	}{
 		"with a secret": {refusal, secret},
-		"other":         {layer.Errorf(connect.CodeFailedPrecondition, "the config does not suit the image"), ""},
+		"other":         {rpc.Errorf(connect.CodeFailedPrecondition, "the config does not suit the image"), ""},
 		// The reason tells the refusal apart, not its words.
-		"the words alone": {layer.Errorf(connect.CodeInvalidArgument, "volume extra is encrypted, but %s", storage.NoFallbackSecret), ""},
+		"the words alone": {rpc.Errorf(connect.CodeInvalidArgument, "volume extra is encrypted, but %s", storage.NoFallbackSecret), ""},
 	} {
 		err := s.stagedRefusal(stagedImage, tc.err, tc.secret)
 		if codeOf(err) != codeOf(tc.err) || strings.Contains(err.Error(), "--staged") || !strings.Contains(err.Error(), "the image 333333333333 staged in the inactive slot: ") {

@@ -7,9 +7,9 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/layers"
 )
 
 // Node is this node as its identity describes it.
@@ -35,7 +35,7 @@ type Node struct {
 	Taints     []Taint
 }
 
-// NodeIdentity is what the node is in Kubernetes: the Kubernetes layer's part of its identity.
+// NodeIdentity is what the node is in Kubernetes: the Kubernetes flavor's part of its identity.
 type NodeIdentity struct {
 	// NodeName is the node's name in the cluster, which its Node object and kubelet
 	// certificates carry.
@@ -60,11 +60,11 @@ type Taint struct {
 	Effect string `json:"effect"`
 }
 
-// NodeIdentityOf reads the Kubernetes layer's part of the identity id and tells whether it has
+// NodeIdentityOf reads the Kubernetes flavor's part of the identity id and tells whether it has
 // one, which an identity on an image without Kubernetes does not.
 func NodeIdentityOf(id identity.Identity) (NodeIdentity, bool, error) {
 	var n NodeIdentity
-	ok, err := id.Layer(layers.Kubernetes, &n)
+	ok, err := id.Flavor(flavor.Kubernetes, &n)
 	return n, ok, err
 }
 

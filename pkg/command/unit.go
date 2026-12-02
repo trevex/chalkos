@@ -27,7 +27,7 @@ var StoreOnly = []string{"--property=NoExecPaths=/", "--property=ExecPaths=/nix/
 //     check's unshare --map-root-user --net takes. Mounts, module loading, the clock, raw I/O,
 //     reboot, swap, tracing, BPF and seccomp are not. A filtered call fails with EPERM, so a
 //     program that tries one fails with an error rather than a signal.
-//   - /run/chalkos is an empty read-only tmpfs: what chalkd and the layers keep below it, the
+//   - /run/chalkos is an empty read-only tmpfs: what chalkd and the flavors keep below it, the
 //     config, credentials and keys, is hidden whatever its path, and a sandbox binds back what it
 //     needs, such as a renderer's $OUT. It is a tmpfs because systemd cannot bind a path below
 //     an InaccessiblePaths= path. The units' credentials below /run/credentials are hidden too.

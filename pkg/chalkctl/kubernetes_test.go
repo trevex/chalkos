@@ -19,16 +19,16 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -55,12 +55,12 @@ func installShare(t *testing.T, ta *testApp) (install.Request, error) {
 	return got, err
 }
 
-// shareOf is the share an install request has its layers write to STATE; nil when they write
+// shareOf is the share an install request has its flavors write to STATE; nil when they write
 // none.
 func shareOf(t *testing.T, req install.Request) []byte {
 	t.Helper()
 	state := t.TempDir()
-	for _, write := range req.Layers {
+	for _, write := range req.Flavors {
 		if err := write(state); err != nil {
 			t.Fatal(err)
 		}
@@ -144,12 +144,12 @@ func kubernetesNodeWith(t *testing.T, ta *testApp, o kubernetesplugin.Options) (
 	o.ImageFile = imageJSON(t)
 	o.ClusterFile = o.Paths.Cluster
 	k := kubernetesplugin.New(s, o)
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes), k)
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	writeEffects(t, s)
 	// The loops a test started would run on against its removed files until the test binary ends.
 	t.Cleanup(k.Stop)
-	// The loader has the Kubernetes layer write the cluster file.
-	s.Loader.Layers = layer.Active[nodeconfig.Layer](s.Plugins)
+	// The loader has the Kubernetes flavor write the cluster file.
+	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
 	// The cluster file chalkd writes from the node's config.
 	writeFile(t, kubernetesState(s).Cluster, clusterFile(t, "worker"))
 	// The facts the kubelet's restart rules read, as the image declares them.
@@ -330,11 +330,11 @@ func TestBootstrapNeedsControlPlane(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"bootstrap", "n1"}, addr)); err == nil || !strings.Contains(err.Error(), "not a control-plane node") {
 		t.Errorf("err = %v, want a refusal for a worker", err)
 	}
-	// A control-plane node whose image lacks the Kubernetes layer: the node refuses.
+	// A control-plane node whose image lacks the Kubernetes flavor: the node refuses.
 	withKind(t, ta, k8s.KindControlPlane)
 	plain, _ := installedNode(t, ta, []byte(`{}`))
 	addr = ta.startNode(t, plain)
-	if err := ta.run(context.Background(), ta.args([]string{"bootstrap", "n1"}, addr)); err == nil || !strings.Contains(err.Error(), "the kubernetes layer is not in this image") {
+	if err := ta.run(context.Background(), ta.args([]string{"bootstrap", "n1"}, addr)); err == nil || !strings.Contains(err.Error(), "the kubernetes flavor is not in this image") {
 		t.Errorf("err = %v, want the node's refusal", err)
 	}
 }

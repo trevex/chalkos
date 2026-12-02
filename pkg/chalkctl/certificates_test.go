@@ -105,7 +105,7 @@ func controlPlaneNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, s
 }
 
 // TestRotateNodeCAOnAControlPlane rotates the node CA of a cluster of one control plane, a chalkd
-// with the Kubernetes layer: its share holds the new node CA, it serves a certificate of it, and
+// with the Kubernetes flavor: its share holds the new node CA, it serves a certificate of it, and
 // nothing restarts.
 func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	ta := newTestApp(t)

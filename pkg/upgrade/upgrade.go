@@ -552,7 +552,7 @@ func (n *Node) receiveUKI(h Header, stream io.Reader) (string, error) {
 }
 
 // ExpectEnd checks that the stream ends after its last part, named last. A stream that goes on,
-// or fails at its end, such as a pull whose last layer is longer than the header says, is refused.
+// or fails at its end, such as a pull whose last flavor is longer than the header says, is refused.
 func ExpectEnd(stream io.Reader, last string) error {
 	extra, err := io.Copy(io.Discard, io.LimitReader(stream, 1))
 	if err != nil {

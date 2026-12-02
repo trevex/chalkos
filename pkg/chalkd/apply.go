@@ -10,7 +10,8 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -35,8 +36,8 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 	defer s.mu.Unlock()
 	defer s.muBy.hold("a config delivery")()
 	if req.IgnoreReadiness && (req.Config == "" || req.Staged || req.DiscardPending ||
-		len(req.Layers) != 0 || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "ignore_readiness requires a config-only delivery to the running image")
+		len(req.FlavorPayloads) != 0 || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "ignore_readiness requires a config-only delivery to the running image")
 	}
 	// A config on trial is confirmed or rolled back before the node takes another delivery.
 	if err := s.refuseOnTrial("another delivery", false); err != nil {
@@ -51,7 +52,7 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 	// deadlocking.
 	if req.Config != "" || req.DiscardPending {
 		if !s.upgrading.TryLock() {
-			return nil, layer.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; apply the config once it ended")
+			return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; apply the config once it ended")
 		}
 		defer s.upgrading.Unlock()
 		defer s.upgradingBy.hold("a config delivery")()
@@ -171,8 +172,8 @@ type delivery struct {
 	identity delivered
 	// osCA is the OS CAs the node trusts once the delivery is applied.
 	osCA string
-	// commits are what the image's layers change, as they planned the delivery.
-	commits []layer.Commit
+	// commits are what the image's flavors change, as they planned the delivery.
+	commits []flavor.Commit
 	// held is set for a delivery of the config the slot runs already, which writes the slot no
 	// more: it applies the config and takes the effects, as the end of a trial's rollback does.
 	held bool
@@ -191,14 +192,14 @@ type delivery struct {
 // refused request changes nothing. The caller discards the staged outputs of the delivery.
 func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, error) {
 	m := r.msg
-	// Without config the node keeps its own, which the layers' payloads are checked against.
+	// Without config the node keeps its own, which the flavors' payloads are checked against.
 	d := &delivery{s: s, msg: m, keep: r.identity == ""}
-	if d.keep && len(m.Layers) == 0 && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request delivers no config, layer payload, node certificate or OS CAs")
+	if d.keep && len(m.FlavorPayloads) == 0 && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, flavor payload, node certificate or OS CAs")
 	}
 	// A node certificate is checked against the OS CAs the node trusts when it arrives.
 	if len(m.Trust) > 0 && len(m.NodeCertificate) > 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "deliver the OS CAs and a node certificate one after the other")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "deliver the OS CAs and a node certificate one after the other")
 	}
 	var err error
 	if d.osCA, err = s.trustFor(ctx, m.Trust); err != nil {
@@ -211,7 +212,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	data := r.identity
 	if d.keep {
 		if !found {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "STATE holds no config for the running image, so the node has no identity to keep; deliver config with chalkctl config apply")
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config for the running image, so the node has no identity to keep; deliver config with chalkctl config apply")
 		}
 		data = string(prev.Identity)
 	} else {
@@ -225,12 +226,12 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if err != nil {
 		return nil, err
 	}
-	// The layers check their payloads and what the config gives them before the rules.
+	// The flavors check their payloads and what the config gives them before the rules.
 	var docs config.Documents
 	if !d.keep {
 		docs = r.next.Documents
 	}
-	if d.commits, err = layer.Plan(ctx, layer.Active[layer.Delivery](s.Plugins), m.Layers, layer.Planned{
+	if d.commits, err = flavor.Plan(ctx, flavor.Hooks[flavor.Delivery](s.Plugins.Active()), m.FlavorPayloads, flavor.Planned{
 		Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: len(m.Trust) > 0,
 		ForceRenewals: s.RenewOnApplyConfig,
 	}); err != nil {
@@ -294,9 +295,9 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 }
 
 // commit applies a planned delivery. The changes come in this order:
-//  1. the OS CAs, which the layers checked against what they keep;
-//  2. the machine's storage, the identity and what the layers derive from the config;
-//  3. the node certificate and the layers' payloads;
+//  1. the OS CAs, which the flavors checked against what they keep;
+//  2. the machine's storage, the identity and what the flavors derive from the config;
+//  3. the node certificate and the flavors' payloads;
 //  4. the running slot, last, which keeps the config it replaces as the image's previous one;
 //  5. the effects.
 //
@@ -350,10 +351,10 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			if c.Config == nil {
 				continue
 			}
-			activation.step("apply layer config")
+			activation.step("apply flavor config")
 			if err := c.Config(); err != nil {
 				s.failedPartWay(ctx, d.fx, m.FallbackSecret)
-				return nil, layer.Errorf(connect.CodeInternal, "%w", err)
+				return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 			}
 		}
 	}
@@ -361,7 +362,7 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		activation.step("replace node certificate")
 		if err := s.Certificate.Replace(string(m.NodeCertificate), string(m.NodeKey), time.Now()); err != nil {
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "%w", err)
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 		}
 		log.Printf("serving a delivered node certificate; it expires %s", s.Certificate.Current().Leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
@@ -369,10 +370,10 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		if c.Payloads == nil {
 			continue
 		}
-		activation.step("apply layer payloads")
+		activation.step("apply flavor payloads")
 		if err := c.Payloads(s.Paths.StateDir); err != nil {
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
-			return nil, layer.Errorf(connect.CodeInternal, "%w", err)
+			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
 	}
 	// From the slot's write on, the client going away no longer stops the delivery.
@@ -393,7 +394,7 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	}
 	// A delivery without config, as a rotation's, renews nothing: forced renewals would restart
 	// services on top of the restarts the rotation waits for. Renewals come after the loops started
-	// again, which would end a renewal under way. The layers plan their own renewals alike.
+	// again, which would end a renewal under way. The flavors plan their own renewals alike.
 	if s.RenewOnApplyConfig && !d.keep && s.Renewal != nil && s.Renewal.Renew != nil {
 		log.Print("renewing the node certificate, as this test image does after each config")
 		s.Renewal.Force()

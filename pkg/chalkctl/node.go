@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -20,14 +20,14 @@ import (
 
 func (a *app) disksCommand() *cobra.Command {
 	var f nodePinFlags
-	var output layer.Output
+	var output flavor.Output
 	cmd := a.command(&cobra.Command{
 		Use:         "disks [<node>]",
 		Short:       "List a node's disks",
 		Long:        disksLong,
 		Example:     disksExample,
 		Args:        cli.RangeArgs(0, 1),
-		Annotations: layer.Meta{Credentials: layer.Reader}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.disks(ctx, f, output, pos) })
 	f.node.RegisterClient(cmd.Flags())
 	f.pin.register(cmd.Flags())
@@ -35,7 +35,7 @@ func (a *app) disksCommand() *cobra.Command {
 	return cmd
 }
 
-func (a *app) disks(ctx context.Context, f nodePinFlags, output layer.Output, pos []string) error {
+func (a *app) disks(ctx context.Context, f nodePinFlags, output flavor.Output, pos []string) error {
 	n, p := f.node, f.pin
 	var conn *client.Conn
 	var err error
@@ -76,7 +76,7 @@ func (a *app) disks(ctx context.Context, f nodePinFlags, output layer.Output, po
 		fmt.Fprintf(a.stderr, "chalkctl: the node's certificate fingerprint is %s\n", conn.Fingerprint())
 	}
 	if output.JSON() {
-		return layer.WriteJSON(a.stdout, resp)
+		return flavor.WriteJSON(a.stdout, resp)
 	}
 	return statusview.WriteDisks(a.stdout, resp.Disks)
 }
@@ -101,7 +101,7 @@ func (a *app) logsCommand() *cobra.Command {
 		Long:        logsLong,
 		Example:     logsExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.Reader}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.logs(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)

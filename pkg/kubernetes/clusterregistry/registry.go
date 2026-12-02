@@ -1,4 +1,4 @@
-// Package clusterregistry is the Kubernetes layer's cluster registry: the ClusterRegistry kind as
+// Package clusterregistry is the Kubernetes flavor's cluster registry: the ClusterRegistry kind as
 // Go reads it and the endpoints containerd pulls its hosts' images from. It takes the standard
 // library alone, so that chalkos-render can link it.
 package clusterregistry

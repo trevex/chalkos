@@ -6,15 +6,16 @@ import (
 	"time"
 )
 
-// Unrefreshed is the revocation of a node, which a layer lists as revoked, that a command run with
+// Unrefreshed is the revocation of a node, which a flavor lists as revoked, that a command run with
 // --ignore-revoked did not refresh after it handed the node certificates or CA material. Until a
-// refresh succeeds, pruning the layer's revoked nodes may drop the node while what it got is still
-// valid, so chalkctl prunes nothing for the layer and retries the refresh first.
+// refresh succeeds, pruning the flavor's revoked nodes may drop the node while what it got is still
+// valid, so chalkctl prunes nothing for the flavor and retries the refresh first.
 type Unrefreshed struct {
-	// Layer is the name of the layer that lists the node as revoked.
-	Layer string `json:"layer"`
-	Node  string `json:"node"`
-	// Listed is set when the layer listed the node as revoked before it was handed what it got,
+	// Flavor is the name of the flavor that lists the node as revoked. The JSON key stays layer
+	// until the secrets file's next format.
+	Flavor string `json:"layer"`
+	Node   string `json:"node"`
+	// Listed is set when the flavor listed the node as revoked before it was handed what it got,
 	// so a refresh that finds it dropped from the list since revokes it again. Otherwise whether
 	// it was revoked was unknown, and a refresh first reads whether it is.
 	Listed bool `json:"listed,omitempty"`
@@ -28,12 +29,12 @@ type Unrefreshed struct {
 // left were not refreshed. Each of tried carries the time the record held it with when the
 // refresh read the record, the zero time if it held none. RecordRefreshes drops an entry of
 // tried unless it is left or another command recorded it again since, at another time; it lists
-// each of left once, recorded at now, in place of an entry for the same layer and node, and
+// each of left once, recorded at now, in place of an entry for the same flavor and node, and
 // listed if either is; it keeps every other entry. It reports whether the record changed. The
 // slice it replaces is left as it was.
 func (s *Secrets) RecordRefreshes(tried, left []Unrefreshed, now time.Time) bool {
 	same := func(a Unrefreshed) func(Unrefreshed) bool {
-		return func(b Unrefreshed) bool { return a.Layer == b.Layer && a.Node == b.Node }
+		return func(b Unrefreshed) bool { return a.Flavor == b.Flavor && a.Node == b.Node }
 	}
 	left = slices.Clone(left)
 	var record []Unrefreshed
@@ -54,8 +55,8 @@ func (s *Secrets) RecordRefreshes(tried, left []Unrefreshed, now time.Time) bool
 		}
 	}
 	slices.SortFunc(record, func(a, b Unrefreshed) int {
-		if a.Layer != b.Layer {
-			return strings.Compare(a.Layer, b.Layer)
+		if a.Flavor != b.Flavor {
+			return strings.Compare(a.Flavor, b.Flavor)
 		}
 		return strings.Compare(a.Node, b.Node)
 	})
@@ -68,12 +69,12 @@ func (s *Secrets) RecordRefreshes(tried, left []Unrefreshed, now time.Time) bool
 	return true
 }
 
-// UnrefreshedOf are the nodes whose revocations by the layer called layer Unrefreshed records, in
+// UnrefreshedOf are the nodes whose revocations by the flavor called flavor Unrefreshed records, in
 // name order.
-func (s Secrets) UnrefreshedOf(layer string) []string {
+func (s Secrets) UnrefreshedOf(flavor string) []string {
 	var names []string
 	for _, u := range s.Unrefreshed {
-		if u.Layer == layer {
+		if u.Flavor == flavor {
 			names = append(names, u.Node)
 		}
 	}

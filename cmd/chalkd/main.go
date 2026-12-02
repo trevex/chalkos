@@ -28,12 +28,12 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/units"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/contract"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -53,28 +53,28 @@ func main() {
 	os.Exit(chalkd.Execute(root))
 }
 
-// linkedCommand is the command line of chalkd run through a link named chalkd-<layer>-<command>,
+// linkedCommand is the command line of chalkd run through a link named chalkd-<flavor>-<command>,
 // for a program that runs a path with arguments of its own alone, such as Kea's run_script hook:
-// chalkd <layer> <command> and the link's arguments.
+// chalkd <flavor> <command> and the link's arguments.
 func linkedCommand(argv []string) ([]string, bool) {
 	rest, ok := strings.CutPrefix(filepath.Base(argv[0]), "chalkd-")
 	if !ok {
 		return nil, false
 	}
-	layer, command, ok := strings.Cut(rest, "-")
+	flavor, command, ok := strings.Cut(rest, "-")
 	if !ok {
 		return nil, false
 	}
-	return append([]string{layer, command}, argv[1:]...), true
+	return append([]string{flavor, command}, argv[1:]...), true
 }
 
-// newCommand is chalkd's command tree: its own commands, and those of each compiled layer below
-// the layer's name, as the units of the layer's own module run them. modules/node/runtime/effects.nix
+// newCommand is chalkd's command tree: its own commands, and those of each compiled flavor below
+// the flavor's name, as the units of the flavor's own module run them. modules/node/runtime/effects.nix
 // lists the names of chalkd's own commands, which an effect's run of chalkd may use without naming
-// a layer.
+// a flavor.
 func newCommand() (*cobra.Command, error) {
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	reg, err := layer.NewRegistry(layers.Set{}, plugins(node)...)
+	reg, err := flavor.NewRegistry(imageflavor.None, plugins(node)...)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func checkCommand() *cobra.Command {
 
 // checkConfig is chalkd check: the image whose NixOS system is system checks the config on stdin
 // for itself, as the chalkd of another image runs it in a sandbox before the image boots, and
-// writes the result to stdout. Only the compiled layers are asked, for what the image's layer
+// writes the result to stdout. Only the compiled flavors are asked, for what the image's flavor
 // facts give config's translation: the sandbox's /etc is the running system's, not this image's.
 func checkConfig(system, socket string, stdin io.Reader, stdout io.Writer) error {
 	dir, err := os.MkdirTemp("", "chalkos-check-")
@@ -133,7 +133,7 @@ func checkConfig(system, socket string, stdin io.Reader, stdout io.Writer) error
 	}
 	defer os.RemoveAll(dir)
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	if node.Plugins, err = layer.NewRegistry(layers.Set{}, plugins(node)...); err != nil {
+	if node.Plugins, err = flavor.NewRegistry(imageflavor.None, plugins(node)...); err != nil {
 		return err
 	}
 	return node.Check(context.Background(), system, socket, dir, stdin, stdout)
@@ -183,12 +183,12 @@ func (s *seconds) Set(v string) error {
 	return nil
 }
 
-// loadConfig applies the config recorded on STATE, with the image's layers writing what they
+// loadConfig applies the config recorded on STATE, with the image's flavors writing what they
 // derive from it. A config's trial that is still open ends first: the slot runs the config from
 // before it again. A trial that cannot be ended is logged, and its record takes a deadline that
 // passed, so chalkd rolls it back at once as it starts.
 func loadConfig() error {
-	// Only the layers' config is asked for.
+	// Only the flavors' config is asked for.
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	loader := nodeconfig.Default()
 	if err := chalkd.RestoreTrialAtBoot(node.Paths.StateDir, loader.Slots); err != nil {
@@ -201,7 +201,7 @@ func loadConfig() error {
 	if loader.Contract, err = contract.Load(contract.DefaultDir, contract.RenderRoot(loader.Render.Root)); err != nil {
 		return err
 	}
-	loader.Layers = layer.Active[nodeconfig.Layer](reg)
+	loader.Writer, _ = flavor.Active[nodeconfig.Writer](reg)
 	return loader.Load()
 }
 
@@ -209,13 +209,14 @@ func loadConfig() error {
 // a.stopped it handles the end of a wait that did not decide, which systemd describes in
 // $SERVICE_RESULT and $EXIT_STATUS.
 func health(a healthArgs) error {
-	// Only the layers' health hooks are asked.
+	// Only the flavors' health hooks are asked.
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	reg, err := registry(node)
 	if err != nil {
 		return err
 	}
-	h := chalkd.DefaultHealth(layer.Active[layer.Health](reg))
+	f, _ := flavor.Active[flavor.Health](reg)
+	h := chalkd.DefaultHealth(f)
 	h.IgnoreUnits = a.ignore
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -409,7 +410,7 @@ func serve() error {
 	if srv.Plugins, err = registry(srv); err != nil {
 		return err
 	}
-	srv.Loader.Layers = layer.Active[nodeconfig.Layer](srv.Plugins)
+	srv.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](srv.Plugins)
 
 	switch {
 	case creds.mode == nodev1.Mode_MODE_NORMAL:
@@ -421,7 +422,7 @@ func serve() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	// The active layers' loops run until chalkd stops. On every way out, a signal or a server that
+	// The active flavor's loops run until chalkd stops. On every way out, a signal or a server that
 	// failed, ctx ends and chalkd waits for them, so the node releases the VIPs first.
 	var loops sync.WaitGroup
 	defer func() {
@@ -435,20 +436,21 @@ func serve() error {
 	if creds.mode == nodev1.Mode_MODE_NORMAL {
 		// A config's trial is confirmed only on a node the boot's health check would find
 		// healthy, ignoring the units it ignores (CHALKD_HEALTH_IGNORE_UNITS, separated by spaces).
-		h := chalkd.DefaultHealth(layer.Active[layer.Health](srv.Plugins))
+		f, _ := flavor.Active[flavor.Health](srv.Plugins)
+		h := chalkd.DefaultHealth(f)
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
 		srv.Healthy = h.CheckIgnoring
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}
-		for _, p := range srv.Plugins.Active() {
+		if p := srv.Plugins.Active(); p != nil {
 			loops.Go(func() {
 				if err := p.Start(ctx); err != nil {
 					log.Printf("%s: %v", p.Name(), err)
 				}
 			})
 		}
-		// The issuer of the image's layer renews the node certificate. Without one, the renewal
+		// The issuer of the image's flavor renews the node certificate. Without one, the renewal
 		// only logs once it is due, and Status names chalkctl node renew.
 		var issue func(context.Context, []byte) (string, error)
 		if is := srv.Plugins.Issuer(); is != nil {
@@ -456,7 +458,7 @@ func serve() error {
 		}
 		srv.Renewal = chalkd.NewNodeRenewal(creds.node, issue)
 		go srv.Renewal.Run(ctx)
-		// A trial recorded before chalkd started reads srv.Renewal and the layers, so it resumes
+		// A trial recorded before chalkd started reads srv.Renewal and the flavors, so it resumes
 		// once they run and once chalkd listens, which keeps the node reachable meanwhile. It ends
 		// with ctx, and chalkd waits for it as for the loops.
 		loops.Go(func() { srv.ResumeTrial(ctx) })

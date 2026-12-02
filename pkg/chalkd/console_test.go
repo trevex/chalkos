@@ -75,7 +75,7 @@ func with(codes, more map[string]connect.Code) map[string]connect.Code {
 
 // TestConsoleAuthorisation serves the API on the console's socket with the console role: what
 // each procedure's permission grants the console, its actions only while the image allows them,
-// and nothing else. The modes and the layers are checked first, as for every client.
+// and nothing else. The modes and the flavors are checked first, as for every client.
 func TestConsoleAuthorisation(t *testing.T) {
 	reads := map[string]connect.Code{
 		"Info": 0, "Disks": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound,

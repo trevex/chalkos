@@ -1,6 +1,6 @@
 // Package console is the console on a machine's screen: a live view of the node, which chalkd
 // serves to it on its console socket, with a header of the node's identity and health, tabs for
-// its status, network, storage and logs, the tabs of the image's layers, and actions for a node
+// its status, network, storage and logs, the tabs of the image's flavors, and actions for a node
 // that chalkctl cannot reach.
 package console
 
@@ -22,7 +22,7 @@ import (
 // Tab is one tab of the console.
 type Tab interface {
 	Title() string
-	// Applies tells whether the tab shows for the node's Info, such as its layers.
+	// Applies tells whether the tab shows for the node's Info, such as its flavors.
 	Applies(info *nodev1.InfoResponse) bool
 	Init(c Client) tea.Cmd
 	Update(msg tea.Msg) (Tab, tea.Cmd)
@@ -34,7 +34,7 @@ type Capturer interface {
 	Capturing() bool
 }
 
-// PowerWarner is a tab whose layer warns before the console reboots or shuts the node down, or
+// PowerWarner is a tab whose flavor warns before the console reboots or shuts the node down, or
 // rolls back its image, which reboots it.
 type PowerWarner interface {
 	// PowerWarning says what a reboot, a shutdown or a rollback of the image from the console leaves
@@ -99,9 +99,9 @@ type TickMsg struct {
 
 // Options set up a Model. Zero fields mean the node's own.
 type Options struct {
-	// Tabs are the layers' tabs, shown after the built-in ones while they apply.
+	// Tabs are the flavors' tabs, shown after the built-in ones while they apply.
 	Tabs []Tab
-	// NetworkBGP reads a layer's local BGP status for the Network tab. Nil status hides it.
+	// NetworkBGP reads a flavor's local BGP status for the Network tab. Nil status hides it.
 	NetworkBGP func(context.Context, *nodev1.InfoResponse) (*nodev1.BGPStatus, error)
 	// Actions says whether the image allows the console's actions.
 	Actions bool
@@ -164,7 +164,7 @@ type Model struct {
 	c             Client
 	o             Options
 	width, height int
-	// tabs are the built-in tabs, then the layers'; shown indexes those that apply, and active
+	// tabs are the built-in tabs, then the flavors'; shown indexes those that apply, and active
 	// is the shown tab on screen.
 	tabs   []Tab
 	shown  []int

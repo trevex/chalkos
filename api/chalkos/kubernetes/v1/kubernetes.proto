@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-// The API of chalkd's Kubernetes layer, which chalkd serves beside the node API on images with
-// the Kubernetes layer, on the same port and with the same certificates and roles.
+// The API of chalkd's Kubernetes flavor, which chalkd serves beside the node API on images with
+// the Kubernetes flavor, on the same port and with the same certificates and roles.
 package chalkos.kubernetes.v1;
 
 option go_package = "github.com/trevex/chalkos/pkg/api/kubernetes/v1;kubernetesv1";
@@ -12,45 +12,45 @@ import "chalkos/node/v1/node.proto";
 // KubernetesService is the API of the node's Kubernetes side. Each method's comment names the
 // modes it is available in and the least role a client certificate needs, as on NodeService.
 // Only nodes call RenewNodeCertificate, with the node role. On an image without the Kubernetes
-// layer every method fails with UNIMPLEMENTED, before the mode and the role are checked.
+// flavor every method fails with UNIMPLEMENTED, before the mode and the role are checked.
 service KubernetesService {
   // Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
   // its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
-  // mode to readers, on images with the Kubernetes layer. The console may call it.
+  // mode to readers, on images with the Kubernetes flavor. The console may call it.
   rpc Status(StatusRequest) returns (StatusResponse);
   // BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in
-  // normal mode to readers, on images with the Kubernetes layer. The console may call it.
+  // normal mode to readers, on images with the Kubernetes flavor. The console may call it.
   rpc BGPStatus(BGPStatusRequest) returns (BGPStatusResponse);
   // Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
   // chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
   // is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-  // normal mode to admins, on images with the Kubernetes layer.
+  // normal mode to admins, on images with the Kubernetes flavor.
   rpc Bootstrap(BootstrapRequest) returns (BootstrapResponse);
   // EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
   // answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-  // images with the Kubernetes layer.
+  // images with the Kubernetes flavor.
   rpc EtcdMembers(EtcdMembersRequest) returns (EtcdMembersResponse);
   // EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
   // leadership to another healthy voter first, the one the request names when it can. It is
   // refused when the voters left would have fewer healthy members than their quorum, unless
   // forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-  // admins, on images with the Kubernetes layer.
+  // admins, on images with the Kubernetes flavor.
   rpc EtcdRemoveMember(EtcdRemoveMemberRequest) returns (EtcdRemoveMemberResponse);
   // EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
   // still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
   // unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
   // first, the one the request names when it can. The node joins the cluster again only once it
   // is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-  // Available in normal mode to admins, on images with the Kubernetes layer.
+  // Available in normal mode to admins, on images with the Kubernetes flavor.
   rpc EtcdLeave(EtcdLeaveRequest) returns (EtcdLeaveResponse);
   // RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
   // the names of the node certificate it authenticated with. It answers on control-plane nodes
   // and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-  // layer.
+  // flavor.
   rpc RenewNodeCertificate(RenewNodeCertificateRequest) returns (RenewNodeCertificateResponse);
   // RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
   // out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-  // Kubernetes layer.
+  // Kubernetes flavor.
   rpc RotationStep(RotationStepRequest) returns (RotationStepResponse);
   // DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
   // eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
@@ -60,13 +60,13 @@ service KubernetesService {
   // returns only once they and the pods it evicted have stopped. A node that was cordoned already
   // stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
   // answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-  // with the Kubernetes layer. An eviction refused for good, or one a PodDisruptionBudget holds
+  // with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
   // back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
   // time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
   rpc DrainNode(DrainNodeRequest) returns (DrainNodeResponse);
   // UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
   // a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-  // in normal mode to operators, on images with the Kubernetes layer.
+  // in normal mode to operators, on images with the Kubernetes flavor.
   rpc UncordonNode(UncordonNodeRequest) returns (UncordonNodeResponse);
   // RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
   // kube-system/chalkos-revoked-nodes, applies the API server's admission policy
@@ -77,7 +77,7 @@ service KubernetesService {
   // FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
   // would grow too long for the API server to compile with it; PruneRevoked makes room. It
   // answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-  // with the Kubernetes layer.
+  // with the Kubernetes flavor.
   rpc RevokeNode(RevokeNodeRequest) returns (RevokeNodeResponse);
   // UnrevokeNode removes a node from the revoked nodes and applies the admission policy without
   // it, so a node of that name may join again. The old node's certificates work again too, unless
@@ -85,7 +85,7 @@ service KubernetesService {
   // FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
   // that fails after removing the node says so; calling again applies the policy. It answers on
   // bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-  // Kubernetes layer.
+  // Kubernetes flavor.
   rpc UnrevokeNode(UnrevokeNodeRequest) returns (UnrevokeNodeResponse);
   // PruneRevoked drops from the revoked nodes those nothing lets back in: the nodes whose
   // certificates have all expired, and those revoked before every OS CA and Kubernetes CA the
@@ -94,7 +94,7 @@ service KubernetesService {
   // one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
   // once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
   // on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-  // Kubernetes layer.
+  // Kubernetes flavor.
   rpc PruneRevoked(PruneRevokedRequest) returns (PruneRevokedResponse);
 }
 
@@ -505,14 +505,14 @@ message PruneRevokedResponse {
   uint32 list_capacity = 3;
 }
 
-// A node's Kubernetes share, as ApplyConfig and Install deliver it in their layers.
+// A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
 message Share {
   // The share (JSON): the CAs and keys for a control-plane node, the CA certificate and a kubelet
   // client certificate for a worker.
   bytes share = 1;
 }
 
-// The Kubernetes facts of an image, as its contract carries them in its layer facts.
+// The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 message ImageFacts {
   // The image's Kubernetes facts: the release of the image's kubelet and the pod network it ships.
   bytes image_json = 1;

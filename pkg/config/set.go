@@ -16,8 +16,8 @@ type Set struct {
 	refs map[ID][]Ref
 }
 
-// NewSet checks docs as a node's whole config against the image's schemas. A layer's Translator
-// checks the documents its layer requires.
+// NewSet checks docs as a node's whole config against the image's schemas. A flavor's Translator
+// checks the documents its flavor requires.
 func NewSet(docs []Document, s *schema.Schemas) (*Set, error) {
 	return newSet(docs, s, true)
 }

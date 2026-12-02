@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
@@ -19,8 +19,8 @@ import (
 )
 
 type validateFlags struct {
-	cluster layer.ClusterFlags
-	output  layer.Output
+	cluster flavor.ClusterFlags
+	output  flavor.Output
 }
 
 func (a *app) validateCommand() *cobra.Command {
@@ -31,7 +31,7 @@ func (a *app) validateCommand() *cobra.Command {
 		Long:        validateLong,
 		Example:     validateExample,
 		Args:        cobra.ArbitraryArgs,
-		Annotations: layer.Meta{Credentials: layer.NoCredentials}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.validate(ctx, f, pos) })
 	cmd.Flags().StringVar(&f.cluster.Inventory, "inventory", "", "inventory naming the nodes and their config files (default $"+inventory.Env+", else "+inventory.DefaultFile+" in the current directory)")
 	f.output.Register(cmd.Flags())
@@ -39,9 +39,9 @@ func (a *app) validateCommand() *cobra.Command {
 }
 
 // validate checks the config of the nodes named, or of every node, and names each invalid one. The
-// compiled layers check the nodes together first, as every command does on loading the inventory. A
-// config that leaves the node's secrets unencrypted draws a warning, and so does what a compiled
-// layer warns about the nodes together. A valid node is refused too when its config disagrees with
+// compiled flavors check the nodes together first, as every command does on loading the inventory.
+// A config that leaves the node's secrets unencrypted draws a warning, and so does what a compiled
+// flavor warns about the nodes together. A valid node is refused too when its config disagrees with
 // another valid node of the inventory, or one not checked, on a field either node's image marks as
 // held alike by every node of a cluster; each pair of nodes is named once.
 func (a *app) validate(ctx context.Context, f validateFlags, names []string) error {
@@ -93,11 +93,11 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 		}
 	}
 	out.Disagreements, out.Warnings = disagreements(c, nodes, contracts, invalid)
-	for _, p := range compiled[layer.InventoryWarnings]() {
+	for _, p := range compiled[flavor.InventoryWarnings]() {
 		out.Warnings = append(out.Warnings, p.InventoryWarnings(c)...)
 	}
 	if f.output.JSON() {
-		if err := layer.WriteJSON(a.stdout, out); err != nil {
+		if err := flavor.WriteJSON(a.stdout, out); err != nil {
 			return err
 		}
 	} else {
@@ -195,7 +195,7 @@ func (f failures) String() string {
 type validation struct {
 	// Nodes are the nodes checked, in the order checked.
 	Nodes []nodeValidation `json:"nodes"`
-	// Warnings are what the layers warn of the nodes' config together, and the nodes compared
+	// Warnings are what the flavors warn of the nodes' config together, and the nodes compared
 	// with another node whose image cannot be read.
 	Warnings []string `json:"warnings"`
 	// Disagreements are the errors of the pairs of nodes whose config disagrees on a field every

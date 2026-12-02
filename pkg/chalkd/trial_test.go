@@ -762,7 +762,7 @@ func TestTrialRefusals(t *testing.T) {
 		{"staged", &nodev1.ApplyConfigRequest{Config: nextConfig, Staged: true, Try: try}, connect.CodeInvalidArgument, "a trial delivers config to the running image"},
 		{"no config", &nodev1.ApplyConfigRequest{Trust: []byte("x"), Try: try}, connect.CodeInvalidArgument, "a trial delivers config to the running image"},
 		{"OS CAs", &nodev1.ApplyConfigRequest{Config: nextConfig, Trust: []byte("x"), Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
-		{"payload", &nodev1.ApplyConfigRequest{Config: nextConfig, Layers: []*anypb.Any{{TypeUrl: "type.googleapis.com/x"}}, Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
+		{"payload", &nodev1.ApplyConfigRequest{Config: nextConfig, FlavorPayloads: []*anypb.Any{{TypeUrl: "type.googleapis.com/x"}}, Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
 		{"zero", &nodev1.ApplyConfigRequest{Config: nextConfig, Try: durationpb.New(0)}, connect.CodeInvalidArgument, "a trial lasts more than 0s and at most 24h0m0s, not 0s"},
 		{"a day and more", &nodev1.ApplyConfigRequest{Config: nextConfig, Try: durationpb.New(25 * time.Hour)}, connect.CodeInvalidArgument, "not 25h0m0s"},
 		{"ignored units without a trial", &nodev1.ApplyConfigRequest{Config: nextConfig, IgnoreUnits: []string{"late.service"}}, connect.CodeInvalidArgument, "ignore_units goes with try"},

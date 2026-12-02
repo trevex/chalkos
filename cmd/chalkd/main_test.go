@@ -12,7 +12,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/layer/layertest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -305,14 +305,15 @@ func TestCallSites(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd, rest, err := root.Find(args)
-		if err != nil || cmd.HasSubCommands() || layertest.Refused(cmd, rest) {
+		if err != nil || cmd.HasSubCommands() || flavortest.Refused(cmd, rest) {
 			t.Errorf("chalkd %q is refused as %s, %v", args, cmd.CommandPath(), err)
 		}
 	}
 }
 
-// A link chalkd-<layer>-<command> runs chalkd <layer> <command> with the link's arguments, as Kea's
-// run_script hook runs chalkd-router-dhcp6-pd; chalkd and other names run chalkd's own command line.
+// A link chalkd-<flavor>-<command> runs chalkd <flavor> <command> with the link's arguments, as
+// Kea's run_script hook runs chalkd-router-dhcp6-pd; chalkd and other names run chalkd's own
+// command line.
 func TestLinkedCommand(t *testing.T) {
 	args, ok := linkedCommand([]string{"/nix/store/x-chalkos-dhcp6-pd/bin/chalkd-router-dhcp6-pd", "leases6_committed"})
 	if want := []string{"router", "dhcp6-pd", "leases6_committed"}; !ok || !slices.Equal(args, want) {
@@ -322,7 +323,7 @@ func TestLinkedCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd, rest, err := root.Find(args); err != nil || cmd.CommandPath() != "chalkd router dhcp6-pd" || layertest.Refused(cmd, rest) {
+	if cmd, rest, err := root.Find(args); err != nil || cmd.CommandPath() != "chalkd router dhcp6-pd" || flavortest.Refused(cmd, rest) {
 		t.Errorf("chalkd %q is refused as %s, %v", args, cmd.CommandPath(), err)
 	}
 	for _, argv0 := range []string{"/nix/store/x-chalkd/bin/chalkd", "chalkd", "chalkd-router"} {

@@ -116,7 +116,7 @@ func TestSandboxArgs(t *testing.T) {
 			t.Errorf("the sandbox lacks %s", p)
 		}
 	}
-	// No property names a directory of a layer: command.Hardened hides /run/chalkos whole.
+	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole.
 	for _, p := range sandbox {
 		if strings.Contains(p, "/run/chalkos/") {
 			t.Errorf("the sandbox names %s", p)

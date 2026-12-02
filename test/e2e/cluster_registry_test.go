@@ -56,7 +56,7 @@ var freedRE = regexp.MustCompile(`(?m)^192\.168\.100\.11: freed [0-9.]+ [KMG]iB$
 // clusterRegistry gives cp1 and w1 a ClusterRegistry served by cp1, pushes busybox to it from an
 // OCI archive through cp1's forwarded port, lists it as alike on every endpoint and in cp1's
 // catalog, and runs it in a pod on w1, while the registry logs no request it served. It then
-// deletes the image and collects the garbage, which frees its layers. It needs the offline
+// deletes the image and collects the garbage, which frees its flavors. It needs the offline
 // images, which the online mode does not serve.
 func clusterRegistry(t *testing.T, ctx context.Context, cs kubernetes.Interface, nodes map[string]*node, port int, online bool) {
 	t.Helper()

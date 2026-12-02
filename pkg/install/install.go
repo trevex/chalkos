@@ -105,7 +105,7 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 		if err := json.Unmarshal(checked.Config.Identity, &id); err != nil {
 			return fmt.Errorf("parse the identity the image's checker gave: %w", err)
 		}
-		req.Section, req.Config, req.Layers = id.Storage, checked.Config, checked.Layers
+		req.Section, req.Config, req.Flavors = id.Storage, checked.Config, checked.Flavors
 		// The placed image's checker may translate the storage otherwise than chalkd did.
 		if boot, err = i.checkInPlace(req, rootHash); err != nil {
 			return err

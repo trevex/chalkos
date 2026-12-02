@@ -39,8 +39,8 @@ type Options struct {
 	Node string
 	// Inventory compares the node with the inventory; nil compares nothing.
 	Inventory Inventory
-	// Layers writes the sections of the image's layers, after the outputs; nil writes none.
-	Layers func(w io.Writer) error
+	// Flavor writes the section of the image's flavor, after the outputs; nil writes none.
+	Flavor func(w io.Writer) error
 	// ModulePolicy is the module policy's state, which Info reports; nil writes no line, as on
 	// the console, whose header shows it.
 	ModulePolicy *nodev1.ModulePolicyStatus
@@ -138,8 +138,8 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 			return err
 		}
 	}
-	if o.Layers != nil {
-		if err := o.Layers(w); err != nil {
+	if o.Flavor != nil {
+		if err := o.Flavor(w); err != nil {
 			return err
 		}
 	}

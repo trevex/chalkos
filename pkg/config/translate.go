@@ -9,8 +9,8 @@ import (
 	"github.com/trevex/chalkos/pkg/schema"
 )
 
-// Translator translates the set into what a layer of the image adds to the identity id of the node
-// called name, and refuses a set the layer's services could not run with. Translate runs it once
+// Translator translates the set into what a flavor of the image adds to the identity id of the node
+// called name, and refuses a set the flavor's services could not run with. Translate runs it once
 // the identity holds what every image gives the node.
 type Translator func(s *Set, name string, id *identity.Identity) error
 
@@ -18,13 +18,13 @@ type Translator func(s *Set, name string, id *identity.Identity) error
 type Target struct {
 	// Platform is the image's, as its os-release names it.
 	Platform string
-	// Translators are the translations of the image's layers, which run in this order; none on an
-	// image whose layers translate nothing.
+	// Translators are the translations of the image's flavors, which run in this order; none on an
+	// image whose flavors translate nothing.
 	Translators []Translator
 }
 
 // Translate checks docs as the set of the node called name and translates them into its identity
-// on the image t describes, the image's layers' translators last. chalkctl and chalkd both call it,
+// on the image t describes, the image's flavors' translators last. chalkctl and chalkd both call it,
 // so they accept the same configs.
 func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) (*Set, identity.Identity, error) {
 	set, err := checkSet(docs, schemas, true)
@@ -75,7 +75,7 @@ func (s *Set) Identity(name, platform string) (identity.Identity, error) {
 		Platform: platform,
 		Network:  NetworkMap(networkDocs),
 		Storage:  sec,
-		Layers:   map[string]json.RawMessage{},
+		Flavors:  map[string]json.RawMessage{},
 	}
 	if hostDoc, ok := s.One("Host"); ok {
 		var host hostSpec

@@ -21,25 +21,25 @@ import (
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
-	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
+	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -90,8 +90,8 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Addon %s", d.Name)
 		}
 	}
-	if len(got.Layers) != 1 {
-		t.Errorf("%d layer payloads, want the Kubernetes share", len(got.Layers))
+	if len(got.Flavors) != 1 {
+		t.Errorf("%d flavor payloads, want the Kubernetes share", len(got.Flavors))
 	}
 }
 
@@ -198,7 +198,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Documents: docs, Secrets: secrets,
-		Layers: []sdk.Layer{sdkkubernetes.Layer{}},
+		Flavors: []sdk.Flavor{sdkkubernetes.Flavor{}},
 	}
 }
 
@@ -229,8 +229,8 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 		ImageFile:   file,
 		ClusterFile: filepath.Join(root, "cluster.json"),
 	})
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes), k)
-	s.Loader.Layers = layer.Active[nodeconfig.Layer](s.Plugins)
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
+	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
 }
 
 // TestInstallFromAnOCIImageSendsTheSource installs in place from an image in a registry: the

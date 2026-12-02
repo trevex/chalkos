@@ -26,7 +26,7 @@ func main() {
 	conn := client.DialSocket(socket)
 	defer conn.Close()
 	m := console.New(console.NewClient(conn), console.Options{
-		Tabs:       layerTabs(conn),
+		Tabs:       flavorTabs(conn),
 		NetworkBGP: networkBGP(conn),
 		Actions:    os.Getenv("CHALKOS_CONSOLE_ACTIONS") == "1",
 	})

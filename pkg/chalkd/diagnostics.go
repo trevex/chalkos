@@ -14,7 +14,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/diagnostics"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -62,14 +62,14 @@ func (s *Server) runDiagnostic(ctx context.Context, req *nodev1.RunDiagnosticReq
 	name := req.Name
 	d, ok := s.Loader.Contract.Diagnostics[name]
 	if !ok {
-		return layer.Errorf(connect.CodeNotFound, "the image declares no diagnostic %q; chalkctl node diag lists those it does", name)
+		return rpc.Errorf(connect.CodeNotFound, "the image declares no diagnostic %q; chalkctl node diag lists those it does", name)
 	}
 	if !s.diagnosticAllowed(ctx, pki.Role(d.Role)) {
-		return layer.Errorf(connect.CodePermissionDenied, "the diagnostic %s needs the %s role", name, d.Role)
+		return rpc.Errorf(connect.CodePermissionDenied, "the diagnostic %s needs the %s role", name, d.Role)
 	}
 	argv, ns, err := d.Call(req.Arguments)
 	if err != nil {
-		return layer.Errorf(connect.CodeInvalidArgument, "diagnostic %s: %w", name, err)
+		return rpc.Errorf(connect.CodeInvalidArgument, "diagnostic %s: %w", name, err)
 	}
 	// The run's slot is free once its unit ended: a client that stops reading blocks the stream's
 	// last sends, but holds no slot.
@@ -209,7 +209,7 @@ func (o *diagnosticOutput) finish(ctx context.Context, name, ns string, exit dia
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, diagnostics.ErrNoNamespace):
-		return layer.Errorf(connect.CodeFailedPrecondition, "diagnostic %s: the network namespace %s does not exist", name, ns)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "diagnostic %s: the network namespace %s does not exist", name, ns)
 	case err != nil:
 		return fmt.Errorf("run the diagnostic %s: %w", name, err)
 	}

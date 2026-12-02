@@ -1,0 +1,116 @@
+package flavor
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+)
+
+type fake struct {
+	name    string
+	actions map[string]func(context.Context) error
+}
+
+func (f fake) Name() string                                    { return f.name }
+func (f fake) Register(*connect.Server)                        {}
+func (f fake) Permissions() map[string]rpc.Permission          { return nil }
+func (f fake) Start(context.Context) error                     { return nil }
+func (f fake) Actions() map[string]func(context.Context) error { return f.actions }
+
+type issuer struct{ fake }
+
+func (issuer) IssueNodeCertificate(context.Context, []byte) (string, error) { return "", nil }
+
+func names(plugins []Plugin) []string {
+	var n []string
+	for _, p := range plugins {
+		n = append(n, p.Name())
+	}
+	return n
+}
+
+// The plugin of the image's flavor is active; every compiled one is listed, in name order.
+func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
+	r, err := NewRegistry("router", fake{name: "router"}, fake{name: "kubernetes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(r.Compiled()); !slices.Equal(got, []string{"kubernetes", "router"}) {
+		t.Errorf("compiled %v", got)
+	}
+	if r.Active() == nil || r.Active().Name() != "router" || r.Flavor() != "router" {
+		t.Errorf("active %v, flavor %q", r.Active(), r.Flavor())
+	}
+	plain, err := NewRegistry("", fake{name: "router"})
+	if err != nil || plain.Active() != nil || plain.Flavor() != "" || len(plain.Compiled()) != 1 {
+		t.Errorf("a plain image's registry: %v, %v", plain, err)
+	}
+	var none *Registry
+	if none.Flavor() != "" || none.Active() != nil || none.Issuer() != nil {
+		t.Error("a nil registry has a flavor")
+	}
+}
+
+// The registry refuses a flavor no plugin serves and a flavor two plugins serve.
+func TestRegistryRefuses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		image   string
+		plugins []Plugin
+		want    string
+	}{
+		"unserved": {"router", []Plugin{fake{name: "kubernetes"}}, "the image carries the router flavor, which this chalkd has no plugin for"},
+		"twice":    {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two plugins serve the router flavor"},
+	} {
+		if _, err := NewRegistry(tc.image, tc.plugins...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+// An action is the active plugin's, by <flavor>:<action>; another flavor's or an unknown one is refused.
+func TestRegistryAction(t *testing.T) {
+	ran := ""
+	act := func(name string) func(context.Context) error {
+		return func(context.Context) error { ran = name; return nil }
+	}
+	r, err := NewRegistry("kubernetes",
+		fake{name: "kubernetes", actions: map[string]func(context.Context) error{"restart": act("restart")}},
+		fake{name: "router", actions: map[string]func(context.Context) error{"reload": act("reload")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := r.Action("kubernetes:restart")
+	if err != nil || run(context.Background()) != nil || ran != "restart" {
+		t.Errorf("kubernetes:restart: %v, ran %q", err, ran)
+	}
+	for _, name := range []string{"router:reload", "kubernetes:reload", "restart"} {
+		if _, err := r.Action(name); err == nil {
+			t.Errorf("%s was found", name)
+		}
+	}
+}
+
+// Active and Hooks find a hook of the active plugin; none on a plain image.
+func TestRegistryHooks(t *testing.T) {
+	r, err := NewRegistry("a", issuer{fake{name: "a"}}, fake{name: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Active[Issuer](r); !ok || r.Issuer() == nil {
+		t.Error("the active plugin's Issuer is not found")
+	}
+	if got := Hooks[Issuer](r.Active()); len(got) != 1 {
+		t.Errorf("Hooks of the active plugin: %v", got)
+	}
+	if got := Hooks[Issuer](nil); len(got) != 0 {
+		t.Errorf("Hooks of no plugin: %v", got)
+	}
+	if got := Compiled[Actions](r); len(got) != 2 {
+		t.Errorf("compiled actions: %v", got)
+	}
+}

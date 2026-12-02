@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
@@ -64,7 +64,7 @@ const (
 	untilStage upgradeStep = "stage"
 	// untilActivate stops once the image boots next.
 	untilActivate upgradeStep = "activate"
-	// untilReboot reboots the node into the image, held by its layers, and waits until it is
+	// untilReboot reboots the node into the image, held by its flavors, and waits until it is
 	// healthy.
 	untilReboot upgradeStep = "reboot"
 )
@@ -72,7 +72,7 @@ const (
 // upgradeOptions are how a run upgrades, as its flags give it.
 type upgradeOptions struct {
 	until upgradeStep
-	// recovery recovers named nodes without cluster rollout checks or layer coordination.
+	// recovery recovers named nodes without cluster rollout checks or flavor coordination.
 	recovery bool
 	// retryFailed installs the image again on nodes that fell back from it; each node is upgraded
 	// once per run, so a second fall back stops the run.
@@ -88,19 +88,19 @@ type upgradeFlags struct {
 	node           nodeFlags
 	image          string
 	diff, rollback bool
-	layers         map[string]any
+	flavors        map[string]any
 	timeout        time.Duration
 }
 
 func (a *app) upgradeCommand() *cobra.Command {
-	f := upgradeFlags{upgradeOptions: upgradeOptions{until: untilReboot}, layers: map[string]any{}}
+	f := upgradeFlags{upgradeOptions: upgradeOptions{until: untilReboot}, flavors: map[string]any{}}
 	cmd := a.command(&cobra.Command{
 		Use:         "upgrade [<node>...]",
 		Short:       "Install new images on the cluster's nodes, or boot their previous ones again",
 		Long:        upgradeLong,
 		Example:     upgradeExample,
 		Args:        cobra.ArbitraryArgs,
-		Annotations: layer.Meta{Credentials: layer.Operator, Confirms: upgradeConfirms}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Operator, Confirms: upgradeConfirms}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.upgrade(ctx, f, pos) })
 	cli.Details(cmd, upgradeDetails)
 	fs := cmd.Flags()
@@ -109,8 +109,8 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the directory of each node's image in the inventory)")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
 	for _, p := range plugins {
-		if u, ok := p.(layer.UpgradeFlags); ok {
-			f.layers[p.Name()] = u.UpgradeFlags(fs)
+		if u, ok := p.(flavor.UpgradeFlags); ok {
+			f.flavors[p.Name()] = u.UpgradeFlags(fs)
 		}
 	}
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
@@ -166,8 +166,8 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	r := &upgradeRun{
 		rebooter: &rebooter{
 			a: a, cluster: c, reach: s,
-			rebootOptions: a.rebootOptions(f.layers, f.timeout),
-			skipLayers:    f.recovery,
+			rebootOptions: a.rebootOptions(f.flavors, f.timeout),
+			skipFlavors:   f.recovery,
 		},
 		upgradeOptions: f.upgradeOptions, role: creds.role(),
 		rollback: f.rollback,
@@ -175,7 +175,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	}
 	r.fellBack = r.rolledBack
 	if f.recovery {
-		r.Say("recover: skipping cluster version checks and layer coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
+		r.Say("recover: skipping cluster version checks and flavor coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
 	}
 	if f.rollback {
 		if err := r.planRollback(ctx, named); err != nil {
@@ -428,7 +428,7 @@ func (r *upgradeRun) run(ctx context.Context) error {
 
 // node takes one node as far as --until says, resuming where an earlier run stopped: a node that
 // runs the image and was found healthy is released once it serves its clusters again, one that
-// booted it is waited for, and the image staged or active already is not sent again. Its layers
+// booted it is waited for, and the image staged or active already is not sent again. Its flavors
 // hold it before the reboot and release it after. Images are compared by their store's root hash.
 func (r *upgradeRun) node(ctx context.Context, n *upgradeNode) error {
 	image, target := r.target(n)
@@ -468,7 +468,7 @@ func (r *upgradeRun) node(ctx context.Context, n *upgradeNode) error {
 		case untilActivate:
 			return activate()
 		}
-		// A coordinated run makes the image boot next only once the node's layers hold it.
+		// A coordinated run makes the image boot next only once the node's flavors hold it.
 		return r.reboot(ctx, &n.rebootNode, bootOf(image, target, st), !r.recovery, activate)
 	}
 	return r.release(ctx, &n.rebootNode, bootTarget{image: image, root: target}, !r.recovery)
@@ -503,7 +503,7 @@ func (r *upgradeRun) activate(ctx context.Context, n *upgradeNode, st *nodev1.St
 	}
 	if !r.rollback {
 		var resp *nodev1.ActivateImageResponse
-		if err := r.reach.Call(n.name, layer.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+		if err := r.reach.Call(n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
 			return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
 		})); err != nil {
 			return err
@@ -669,7 +669,7 @@ func (r *upgradeRun) reactivate(ctx context.Context, n *upgradeNode) error {
 	image, root := r.target(n)
 	r.Say("%s: rolling back to %s", n.name, image)
 	var resp *nodev1.RollbackImageResponse
-	if err := r.reach.Call(n.name, layer.Fetch(&resp, func(conn *client.Conn) (*nodev1.RollbackImageResponse, error) {
+	if err := r.reach.Call(n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.RollbackImageResponse, error) {
 		return conn.RollbackImage(client.Unbounded(ctx), &nodev1.RollbackImageRequest{RootHash: root})
 	})); err != nil {
 		return err

@@ -129,7 +129,7 @@ func TestTranslateRunsTheTranslatorsInOrder(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return id.SetLayer(name, name)
+			return id.SetFlavor(name, name)
 		}
 	}
 	docs := mustParse(t, minimal)
@@ -139,8 +139,8 @@ func TestTranslateRunsTheTranslatorsInOrder(t *testing.T) {
 	if err != nil || set == nil {
 		t.Fatalf("Translate = %v, %v", set, err)
 	}
-	if strings.Join(ran, ",") != "a,b" || string(id.Layers["a"]) != `"a"` || string(id.Layers["b"]) != `"b"` {
-		t.Errorf("ran %v, layers %s, want a then b and the part of each", ran, id.Layers)
+	if strings.Join(ran, ",") != "a,b" || string(id.Flavors["a"]) != `"a"` || string(id.Flavors["b"]) != `"b"` {
+		t.Errorf("ran %v, flavors %s, want a then b and the part of each", ran, id.Flavors)
 	}
 
 	ran = nil
@@ -158,8 +158,8 @@ func TestTranslateRunsTheTranslatorsInOrder(t *testing.T) {
 	}
 }
 
-// TestIdentityOfAnImageWithoutTranslators gives a node whose image's layers translate nothing
-// an empty layers section.
+// TestIdentityOfAnImageWithoutTranslators gives a node whose image's flavors translate nothing
+// an empty flavors section.
 func TestIdentityOfAnImageWithoutTranslators(t *testing.T) {
 	_, id, err := Translate("n1", mustParse(t, minimal), allSchemas(t), Target{Platform: "kvm"})
 	if err != nil {
@@ -170,6 +170,6 @@ func TestIdentityOfAnImageWithoutTranslators(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), `"layers":{}`) {
-		t.Errorf("identity = %s, want empty layers", data)
+		t.Errorf("identity = %s, want empty flavors", data)
 	}
 }

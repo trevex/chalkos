@@ -9,13 +9,13 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// casLayer reports one CA of its own.
-type casLayer struct{ e Expiry }
+// casFlavor reports one CA of its own.
+type casFlavor struct{ e Expiry }
 
-func (casLayer) Name() string                                   { return "cas" }
-func (l casLayer) CAs(clustersecrets.Secrets) ([]Expiry, error) { return []Expiry{l.e}, nil }
+func (casFlavor) Name() string                                   { return "cas" }
+func (f casFlavor) CAs(clustersecrets.Secrets) ([]Expiry, error) { return []Expiry{f.e}, nil }
 
-// Expiries reports the OS CA and the node CA with their windows and rotations, then the layers'
+// Expiries reports the OS CA and the node CA with their windows and rotations, then the flavors'
 // CAs.
 func TestExpiries(t *testing.T) {
 	s, err := clustersecrets.Generate(time.Now())
@@ -24,15 +24,15 @@ func TestExpiries(t *testing.T) {
 	}
 	osCA, _ := pki.ParseCertificate([]byte(s.OSCA.Certificate))
 	nodeCA, _ := pki.ParseCertificate([]byte(s.NodeCA.Certificate))
-	layer := Expiry{Name: "layer CA", Kind: "layer-ca"}
-	got, err := Expiries([]Layer{casLayer{layer}}, s)
+	flavor := Expiry{Name: "flavor CA", Kind: "flavor-ca"}
+	got, err := Expiries([]Flavor{casFlavor{flavor}}, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []Expiry{
 		{Name: client.NameOSCA, Kind: clustersecrets.RotateOSCA, NotAfter: osCA.NotAfter, WarnAt: osCA.NotAfter.Add(-pki.CAWarning)},
 		{Name: client.NameNodeCA, Kind: clustersecrets.RotateNodeCA, NotAfter: nodeCA.NotAfter, WarnAt: nodeCA.NotAfter.Add(-pki.NodeCAWarning)},
-		layer,
+		flavor,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("Expiries = %v, want %v", got, want)

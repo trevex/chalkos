@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/sdk"
@@ -19,7 +19,7 @@ import (
 // nodeFlags are the flags of a command that reaches a cluster's nodes, with what the command
 // needs of the cluster.
 type nodeFlags struct {
-	layer.NodeFlags
+	flavor.NodeFlags
 	// needs names a command that needs the nodes' config. Only an inventory gives that config, so
 	// without one the command is refused before any credentials are read.
 	needs string
@@ -201,7 +201,7 @@ const nodeAddressesUsage = "address of a node's chalkd as NODE=ADDR, or as ADDR 
 const namedAddressesUsage = "address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated (default each node's address in the inventory)"
 
 // namedAddresses is --address of a command that takes NODE=ADDR only, which help shows as such.
-type namedAddresses struct{ *layer.Addresses }
+type namedAddresses struct{ *flavor.Addresses }
 
 func (namedAddresses) Type() string { return "NODE=ADDR" }
 
@@ -242,14 +242,14 @@ func (s nodeSet) Call(name string, fn func(conn *client.Conn) error) error {
 }
 
 // callNode runs fn on a connection to an installed node and closes the connection. Its error,
-// the connection's or fn's, as client.Describe words it, names the node, as layer.NodeError does.
+// the connection's or fn's, as client.Describe words it, names the node, as flavor.NodeError does.
 func callNode(t *target, fn func(conn *client.Conn) error) error {
 	conn, err := dialInstalled(t)
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	defer conn.Close()
-	return layer.Named(t.name, client.Describe(fn(conn), t.hints()))
+	return flavor.Named(t.name, client.Describe(fn(conn), t.hints()))
 }
 
 // hints are what client.Describe adds to the errors of calls to t: the role its credentials grant
@@ -277,7 +277,7 @@ func (s nodeSet) status(ctx context.Context, name string) (*nodev1.StatusRespons
 // nodeStatus reads an installed node's status.
 func nodeStatus(ctx context.Context, t *target) (*nodev1.StatusResponse, error) {
 	var st *nodev1.StatusResponse
-	err := callNode(t, layer.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+	err := callNode(t, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
 		return conn.Status(ctx, &nodev1.StatusRequest{})
 	}))
 	return st, err
@@ -295,7 +295,7 @@ func (s nodeSet) ViaFirst(names []string, next func(error) bool, fn func(conn *c
 		if err == nil {
 			return nil
 		}
-		last = layer.Named(name, err)
+		last = flavor.Named(name, err)
 		if !next(err) {
 			return last
 		}

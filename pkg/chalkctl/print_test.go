@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,15 +20,13 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
-	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/internal/golden"
-	"github.com/trevex/chalkos/pkg/layers"
 )
 
 // cannedNode answers Status and Disks with fixed responses, and Info as the node s does, with the
-// Kubernetes and router layers.
+// Kubernetes flavor.
 type cannedNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	s *chalkd.Server
@@ -40,7 +37,7 @@ type cannedNode struct {
 func (n cannedNode) Info(ctx context.Context, req *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	resp, err := n.s.Info(ctx, req)
 	if err == nil {
-		resp.Layers = []string{layers.Kubernetes, layers.Router}
+		resp.Flavor = flavor.Kubernetes
 		resp.ModulePolicy = &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}
 		resp.ChalkosVersion = cmp.Or(n.release, resp.ChalkosVersion)
 		// What differs from one test node to the next.
@@ -76,31 +73,6 @@ func (kubernetesStatus) Status(context.Context, *kubernetesv1.StatusRequest) (*k
 			{Name: "n7", RevokedAt: timestamppb.New(time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC))},
 			{Name: "old-worker"},
 		},
-	}, nil
-}
-
-// routerStatus is the canned RouterService.Status.
-type routerStatus struct {
-	routerv1connect.UnimplementedRouterServiceHandler
-}
-
-func (routerStatus) Status(context.Context, *routerv1.StatusRequest) (*routerv1.StatusResponse, error) {
-	return &routerv1.StatusResponse{
-		Peers: []*nodev1.BGPPeerStatus{
-			{Name: "fabric", Neighbor: "eth1", State: "Established", UptimeSeconds: 3723, PrefixesReceived: 1, PrefixesSent: 2, Bfd: "up"},
-			{Vrf: "tenant", Name: "transit", Neighbor: "203.0.113.254", State: "Active"},
-		},
-		Nat64:    []*routerv1.NAT64Status{{Name: "edge", Sessions: 3, Bindings: 2, Pools: []*routerv1.NAT64PoolStatus{{Protocol: "tcp", Size: 4535}, {Protocol: "udp", Size: 4535}, {Protocol: "icmp"}}}},
-		Resolver: &routerv1.ResolverStatus{Running: true},
-		VrfResolvers: []*routerv1.ResolverStatus{
-			{Vrf: "guest", Error: "unbound@guest.service is inactive"},
-		},
-		Dhcp: []*routerv1.DHCPServerStatus{
-			{Vrf: "default", Family: "ipv4", Running: true, Subnets: []*routerv1.DHCPSubnetStatus{{Name: "office", Subnet: "192.0.2.0/24", Leased: 2, Pool: 100}}},
-			{Vrf: "default", Family: "ipv6", Running: true, Subnets: []*routerv1.DHCPSubnetStatus{{Name: "office6", Subnet: "2001:db8:1::/64", Leased: 1, Pool: math.MaxUint64, Delegated: 1, Delegable: 256}}},
-			{Vrf: "guest", Family: "ipv4", Error: "dial unix /run/kea/dhcp4-guest.sock: connect: no such file or directory"},
-		},
-		DhcpRelays: []*routerv1.DHCPRelayStatus{{Vrf: "default", Running: true}, {Vrf: "guest", Error: "dhcrelay@guest.service is failed"}},
 	}, nil
 }
 
@@ -167,7 +139,6 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 	server := connect.NewServer()
 	nodev1connect.RegisterNodeServiceHandler(server, n)
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, kubernetesStatus{})
-	routerv1connect.RegisterRouterServiceHandler(server, routerStatus{})
 	connecthttp.Mount(mux, server)
 
 	canned := map[string]bool{
@@ -175,7 +146,6 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 		nodev1connect.NodeServiceStatusProcedure:             true,
 		nodev1connect.NodeServiceDisksProcedure:              true,
 		kubernetesv1connect.KubernetesServiceStatusProcedure: true,
-		routerv1connect.RouterServiceStatusProcedure:         true,
 	}
 	ta.setWrap(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +159,7 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 	return addr
 }
 
-// TestStatusPrints holds what chalkctl status prints of a node, the layers' sections and the
+// TestStatusPrints holds what chalkctl status prints of a node, the flavors' sections and the
 // inventory's comparisons included.
 func TestStatusPrints(t *testing.T) {
 	ta := newTestApp(t)
@@ -211,7 +181,7 @@ func TestDisksPrints(t *testing.T) {
 }
 
 // TestStatusJSON holds what chalkctl status -o json prints of a node: the summary's problems, the
-// inventory's comparisons, and the node's and its layers' answers in protojson.
+// inventory's comparisons, and the node's and its flavors' answers in protojson.
 func TestStatusJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -251,7 +221,7 @@ func TestClusterStatus(t *testing.T) {
 	if err := json.Unmarshal(ta.stdout.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || len(out.Nodes[0].Problems) != 18 || out.Nodes[0].Status == nil ||
+	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || len(out.Nodes[0].Problems) != 14 || out.Nodes[0].Status == nil ||
 		out.Nodes[1].Node != "n2" || out.Nodes[1].Error == "" || out.Nodes[1].Healthy || out.Nodes[1].Status != nil {
 		t.Errorf("status -o json =\n%s", ta.stdout)
 	}

@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -72,7 +72,7 @@ func (s *Server) checkWithImage(ctx context.Context, st imageStore, system, plat
 	}
 	version, err := config.Hash(c.delivered)
 	if err != nil {
-		return slot.Stored{}, nil, layer.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
+		return slot.Stored{}, nil, rpc.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
 	}
 	return slot.Stored{Delivered: c.delivered, Documents: docs, Version: version, Identity: []byte(res.GetIdentity())}, res.GetWarnings(), nil
 }
@@ -90,7 +90,7 @@ func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platf
 	}
 	in := &checkv1.Input{Node: name, Platform: platform}
 	if in.Delivered, err = imagecheck.Encode(config.Redact(c.delivered)); err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "encode the config: %w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "encode the config: %w", err)
 	}
 	if in.Old, err = imagecheck.Encode(config.Redact(c.old)); err != nil {
 		return nil, fmt.Errorf("encode the running config: %w", err)
@@ -104,7 +104,7 @@ func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platf
 		return nil, fmt.Errorf("run the image's checker: %w", err)
 	}
 	if e := res.GetError(); e != "" {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "the image cannot check config: %s", e)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the image cannot check config: %s", e)
 	}
 	return res, nil
 }
@@ -138,7 +138,7 @@ func (s *Server) stagedFacts(ctx context.Context, st imageStore, system string, 
 		return nil, fmt.Errorf("read the image's facts: %w", err)
 	default:
 		if defs, err = facts.Parse(path, data); err != nil {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "the image's facts: %w", err)
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the image's facts: %w", err)
 		}
 	}
 	run := s.Facts

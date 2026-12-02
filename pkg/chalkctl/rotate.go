@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
@@ -35,7 +35,7 @@ func (a *app) rotateCommand() *cobra.Command {
 		Long:        rotateLong,
 		Example:     rotateExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.rotate(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.Register(fs)
@@ -45,7 +45,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
 	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
 	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the kind asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch")
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the inventory, revoked ones included, as while no layer can say which are revoked, and refresh the revoked ones' revocations after each phase")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the inventory, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
 }
@@ -65,7 +65,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		return cli.Usagef("unknown kind %q; rotate one of %s", kind, kindList(rotationKinds(), ", "))
 	}
 	if !slices.Contains(rotationKinds(), kind) {
-		return cli.Usagef("no layer of chalkctl rotates the %s", kind.Name())
+		return cli.Usagef("no flavor of chalkctl rotates the %s", kind.Name())
 	}
 	c, err := f.node.loadCluster(ctx)
 	if err != nil {
@@ -132,7 +132,7 @@ func (r *rotation) Say(format string, args ...any) {
 }
 
 // rotationKinds are the kinds chalkctl rotate runs, in the order it names them.
-func rotationKinds() []clustersecrets.RotationKind { return sdkrotation.Kinds(sdkLayers()) }
+func rotationKinds() []clustersecrets.RotationKind { return sdkrotation.Kinds(sdkFlavors()) }
 
 // kindList names kinds as chalkctl rotate takes them, separated by commas and the last by last,
 // such as " or ".
@@ -199,7 +199,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	if err != nil {
 		return err
 	}
-	d := &sdkrotation.Driver{Layers: sdkLayers(), Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
+	d := &sdkrotation.Driver{Flavors: sdkFlavors(), Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
 	err = r.steps(ctx, d, nodes, req)
 	// A run that ends while a phase waits, as on Ctrl-C, handed out what the phase delivered too;
 	// a refresh that fails, as with ctx ended, records the revocations as not refreshed.
@@ -266,7 +266,7 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	if f.Kind == clustersecrets.RotateOSCA {
 		advice = strings.TrimSuffix(advice, ".") + " with chalkctl client new."
 	}
-	for _, a := range compiled[layer.RotationAdvice]() {
+	for _, a := range compiled[flavor.RotationAdvice]() {
 		advice = a.FinishAdvice(f.Kind, advice)
 	}
 	if advice != "" {
@@ -276,7 +276,7 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 		fmt.Fprintf(r.a.stderr, "chalkctl: warning: %s; once that is fixed, prune them with chalkctl node prune-revoked\n", w)
 	}
 	for _, line := range f.Pruned {
-		for _, a := range compiled[layer.RotationAdvice]() {
+		for _, a := range compiled[flavor.RotationAdvice]() {
 			line = a.PrunedLine(line)
 		}
 		r.Say("%s", line)
@@ -292,7 +292,7 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 	case g.Kind == clustersecrets.RotateOSCA:
 		return append([]string{fmt.Sprintf("Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from %s; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate %s --finish.", r.publicFile(), g.Kind)}, g.Notes...)
 	}
-	for _, a := range compiled[layer.RotationAdvice]() {
+	for _, a := range compiled[flavor.RotationAdvice]() {
 		if lines := a.PauseLines(g, rot, nodes); lines != nil {
 			return lines
 		}
@@ -307,7 +307,7 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 // guardError refuses the finish a guard holds back, saying how to finish once it passes, as the
 // plugin of its kind words it.
 func guardError(g sdkrotation.Guard) error {
-	for _, a := range compiled[layer.RotationAdvice]() {
+	for _, a := range compiled[flavor.RotationAdvice]() {
 		if err := a.GuardError(g); err != nil {
 			return err
 		}
@@ -339,7 +339,7 @@ func advised(err error, again string) error {
 	if re, ok := errors.AsType[*sdkrotation.RevokedError](err); ok {
 		err = fmt.Errorf("%w; rotate runs only once one does, so it never hands a certificate to a revoked node, or with --ignore-revoked", re.Err)
 	}
-	for _, a := range compiled[layer.RotationAdvice]() {
+	for _, a := range compiled[flavor.RotationAdvice]() {
 		err = a.StepError(err, again)
 	}
 	return err
@@ -420,7 +420,7 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 
 // rotationNodes are the inventory's nodes as the driver takes them: coordinators first, each with
 // its documents. call finds a node's address only when the driver calls the node, so a node the
-// layers list as revoked, which the driver leaves out, needs none.
+// flavors list as revoked, which the driver leaves out, needs none.
 func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 	var nodes []sdkrotation.Node
 	for _, name := range r.allNodes() {
@@ -464,7 +464,7 @@ func (r *rotation) call(_ context.Context, s clustersecrets.Secrets, n sdkrotati
 	return nodes.Call(n.Name, fn)
 }
 
-// beforePhase reads, with --ignore-revoked, which of the nodes that take part the layers list as
+// beforePhase reads, with --ignore-revoked, which of the nodes that take part the flavors list as
 // revoked, before a phase hands them what it delivers. It adds to those pending, which the refresh
 // after the phase applied covers: an applied phase that hands a node added late something reads
 // them again before it.

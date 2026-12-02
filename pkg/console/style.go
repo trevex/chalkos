@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The console's styles use the 16 colours of the Linux console alone. The layers' tabs use the
+// The console's styles use the 16 colours of the Linux console alone. The flavors' tabs use the
 // exported ones.
 var (
 	// TitleStyle marks the hostname and headings.

@@ -6,14 +6,14 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
 )
 
-// imageContract reads the contract of an image directory: its schemas/ and its layers' facts.
+// imageContract reads the contract of an image directory: its schemas/ and its flavors' facts.
 func imageContract(dir string) (sdk.Contract, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
 	if err != nil {
@@ -26,11 +26,11 @@ func imageContract(dir string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	facts, err := sdk.ContractFacts(sdkLayers(), func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+	facts, err := sdk.ContractFacts(sdkFlavors(), func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
 	if err != nil {
 		return sdk.Contract{}, err
 	}
-	c, err := sdk.NewContract(sdkLayers(), image, facts)
+	c, err := sdk.NewContract(sdkFlavors(), image, facts)
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -52,7 +52,7 @@ func (c *cluster) deliveryFor(ctx context.Context, name string, ct sdk.Contract)
 	}
 	d, err := sdk.Check(ctx, ct, nc.Name, nc.Documents)
 	if err != nil {
-		return sdk.Delivery{}, nil, &layer.NodeError{Node: name, Err: fmt.Errorf("the config of %s: %w", name, err), Named: true, Refused: true}
+		return sdk.Delivery{}, nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("the config of %s: %w", name, err), Named: true, Refused: true}
 	}
 	return d, nc.Documents, nil
 }
@@ -94,7 +94,7 @@ func registryContract(nc *inventory.NodeConfig) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, err
 	}
-	return sdk.ArtifactContract(sdkLayers(), a)
+	return sdk.ArtifactContract(sdkFlavors(), a)
 }
 
 // warnUnpinned prints the image references of the node's config that name a tag but no digest,

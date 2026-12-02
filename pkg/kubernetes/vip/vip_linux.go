@@ -128,7 +128,7 @@ func neighbourAdvertisement(mac net.HardwareAddr, ip netip.Addr) []byte {
 	b[4] = 0x20 // override
 	ip16 := ip.As16()
 	copy(b[8:], ip16[:])
-	b[24], b[25] = 2, 1 // target link-layer address, 8 bytes
+	b[24], b[25] = 2, 1 // target link-flavor address, 8 bytes
 	copy(b[26:], mac)
 	return b
 }

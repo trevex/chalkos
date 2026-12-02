@@ -35,8 +35,8 @@ const builtinsIntro = "# Built-ins\n\n" +
 
 // builtinsSources closes the page of built-ins.
 const builtinsSources = "\nSources: the schemas, `facts.json`, `validators.json`, `outputs.json`, `effects.json` and\n" +
-	"`diagnostics.json` that an image holds in `/etc/chalkos`, of an image with the Kubernetes layer,\n" +
-	"of one without a layer and of a router image, which the node modules in `modules/node/`\n" +
+	"`diagnostics.json` that an image holds in `/etc/chalkos`, of an image with the Kubernetes flavor,\n" +
+	"of one without a flavor and of a router image, which the node modules in `modules/node/`\n" +
 	"declare.\n"
 
 // The openings of the page's sections.
@@ -45,7 +45,7 @@ const (
 		"after the change rules and before the outputs render. [Validate config with a\n" +
 		"program](../build/validate-config.md) describes them. Each table gives the kinds a validator\n" +
 		"reads and the command chalkd runs it as. `chalkctl validate` runs the validators it links, the\n" +
-		"router layer's `router`, whose refusals the pages of [Run a router](../router/index.md) list.\n"
+		"router flavor's `router`, whose refusals the pages of [Run a router](../router/index.md) list.\n"
 	rulesIntro = "A change rule refuses a config that breaks it before the node applies any of it.\n" +
 		"[Guard changes with rules and facts](../build/guard-changes.md) describes how rules are written\n" +
 		"and where they run. Each table holds a kind's rules: the field a field rule sits on, or `—` for\n" +
@@ -98,8 +98,8 @@ type builtinImage struct {
 }
 
 // writeBuiltins writes the built-ins page from three rules images, as
-// system.build.chalkosRulesImage lays them out: one with the Kubernetes layer at def, one without
-// a layer at plain and a router image's at router. The plain image's built-ins are every
+// system.build.chalkosRulesImage lays them out: one with the Kubernetes flavor at def, one without
+// a flavor at plain and a router image's at router. The plain image's built-ins are every
 // image's; the rest belong to images with Kubernetes or router images, and one of every image that
 // the router image declares otherwise is listed again with router images.
 func writeBuiltins(page, def, plain, router string) error {
@@ -166,10 +166,10 @@ func writePart[T any](b *strings.Builder, sort, heading, intro, verb string, d, 
 	fmt.Fprintf(b, "\n## %s { #%s }\n\n%s", heading, plural, intro)
 	write(b, plural+"-every-image", "The "+plural+" every image "+verb+".", every, nil, d)
 	write(b, plural+"-kubernetes", "The "+plural+" images with Kubernetes add.", kube, nil, d)
-	// A built-in that both layers' images add, such as FRR's diagnostics, takes the router
+	// A built-in that both flavors' images add, such as FRR's diagnostics, takes the router
 	// section's anchor there, as its row with images with Kubernetes keeps the plain one.
 	both := slices.DeleteFunc(slices.Clone(router), func(n string) bool { return !slices.Contains(kube, n) })
-	write(b, plural+"-router-images", layerIntro("The "+plural+" router images add", sort, "router images", changed), sortedUnion(router, changed), sortedUnion(changed, both), r)
+	write(b, plural+"-router-images", flavorIntro("The "+plural+" router images add", sort, "router images", changed), sortedUnion(router, changed), sortedUnion(changed, both), r)
 	return nil
 }
 
@@ -220,7 +220,7 @@ func compareKinds(a, b schema.Kind) int {
 }
 
 // splitRules splits the rules of the kinds of def, the image named image, into those of every
-// image, which the plain image has as well, and those its layer adds. A rule of the plain image
+// image, which the plain image has as well, and those its flavor adds. A rule of the plain image
 // that def lacks fails it.
 func splitRules(def, plain []kindRules, image string) (every, added []kindRules, err error) {
 	inDefault := map[string][]builtinRule{}
@@ -256,7 +256,7 @@ func splitRules(def, plain []kindRules, image string) (every, added []kindRules,
 }
 
 // split splits the built-ins of a sort of def, the image named image, into those of every image,
-// which the plain image has alike, those its layer adds, and those of every image that its layer
+// which the plain image has alike, those its flavor adds, and those of every image that its flavor
 // declares otherwise, such as an output it renders with another renderer, each by name. A
 // built-in of the plain image that def lacks fails it.
 func split[T any](sort, image string, def, plain map[string]T) (every, added, changed []string, err error) {
@@ -290,9 +290,9 @@ func splitEvery[T any](sort string, def, plain map[string]T) (every, added []str
 	return every, added, err
 }
 
-// layerIntro is the opening of a layer's section, intro without its full stop, which names the
-// built-ins of every image that the layer's images declare otherwise.
-func layerIntro(intro, sort, images string, changed []string) string {
+// flavorIntro is the opening of a flavor's section, intro without its full stop, which names the
+// built-ins of every image that the flavor's images declare otherwise.
+func flavorIntro(intro, sort, images string, changed []string) string {
 	switch len(changed) {
 	case 0:
 		return intro + "."
@@ -310,7 +310,7 @@ func sortedUnion(a, b []string) []string {
 // rowAnchor is the anchor of a built-in's row: <prefix>-<name>, or, for one of anchored, the
 // section's anchor and the name, such as #outputs-router-images-networkd. anchored are the
 // built-ins whose rows take the section's anchor: those of every image the section's images
-// declare otherwise, and those another layer's section lists too.
+// declare otherwise, and those another flavor's section lists too.
 func rowAnchor(prefix, section, name string, anchored []string) string {
 	if slices.Contains(anchored, name) {
 		return section + "-" + name
@@ -335,7 +335,7 @@ func textBlock(s string) string {
 
 // writeRulesSection writes a section of change rules: a heading and a table per kind. A kind's
 // anchor is #rules-<kind>, or #<anchor>-<kind>, such as #rules-kubernetes-<kind>, for the rules a
-// layer adds to a kind whose anchor is in taken already. A kind whose name another group's kind
+// flavor adds to a kind whose anchor is in taken already. A kind whose name another group's kind
 // carries takes the group in its anchor, as on the page of config kinds.
 func writeRulesSection(b *strings.Builder, anchor, intro string, kinds []kindRules, taken, shared map[string]bool) {
 	fmt.Fprintf(b, "\n### %s { #%s }\n\n", sectionHeading(anchor), anchor)
@@ -706,7 +706,7 @@ func parameterCell(name string, p diagnostics.Parameter) string {
 }
 
 // sectionHeadings are the headings of a part's sections, by their anchors less the part's name:
-// the built-ins of every image, and those images with a layer add.
+// the built-ins of every image, and those images with a flavor add.
 var sectionHeadings = map[string]string{
 	"every-image":   "Every image",
 	"kubernetes":    "Images with Kubernetes",
@@ -720,7 +720,7 @@ func sectionHeading(anchor string) string {
 }
 
 // writeSubsection writes the heading of a section's built-ins of every image, or of the images
-// with a layer, and its opening.
+// with a flavor, and its opening.
 func writeSubsection(b *strings.Builder, anchor, intro string, n int) {
 	fmt.Fprintf(b, "\n### %s { #%s }\n\n", sectionHeading(anchor), anchor)
 	if n == 0 {

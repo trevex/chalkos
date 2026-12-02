@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/diagnostics"
@@ -16,14 +16,14 @@ import (
 
 func (a *app) nodeDiagCommand() *cobra.Command {
 	var f nodePinFlags
-	var output layer.Output
+	var output flavor.Output
 	cmd := a.command(&cobra.Command{
 		Use:         "diag <node> [<diagnostic> [<parameter>=<value>...]]",
 		Short:       "List or run a node's diagnostics",
 		Long:        nodeDiagLong,
 		Example:     nodeDiagExample,
 		Args:        cli.MinimumNArgs(1),
-		Annotations: layer.Meta{Credentials: layer.Reader}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeDiag(ctx, f, output, pos) })
 	f.node.RegisterClient(cmd.Flags())
 	f.pin.register(cmd.Flags())
@@ -32,7 +32,7 @@ func (a *app) nodeDiagCommand() *cobra.Command {
 	return cmd
 }
 
-func (a *app) nodeDiag(ctx context.Context, f nodePinFlags, output layer.Output, pos []string) error {
+func (a *app) nodeDiag(ctx context.Context, f nodePinFlags, output flavor.Output, pos []string) error {
 	if output.JSON() && len(pos) > 1 {
 		return cli.Usagef("-o json lists the diagnostics; a diagnostic that runs prints what its command prints")
 	}
@@ -74,13 +74,13 @@ func diagnosticArguments(words []string) (map[string]string, error) {
 	return args, nil
 }
 
-func (a *app) listDiagnostics(ctx context.Context, conn *client.Conn, output layer.Output) error {
+func (a *app) listDiagnostics(ctx context.Context, conn *client.Conn, output flavor.Output) error {
 	resp, err := conn.Diagnostics(ctx, &nodev1.DiagnosticsRequest{})
 	if err != nil {
 		return err
 	}
 	if output.JSON() {
-		return layer.WriteJSON(a.stdout, resp)
+		return flavor.WriteJSON(a.stdout, resp)
 	}
 	w := a.table()
 	fmt.Fprintln(w, "DIAGNOSTIC\tROLE\tDESCRIPTION")

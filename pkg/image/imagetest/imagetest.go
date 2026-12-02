@@ -172,7 +172,7 @@ func WriteDir(t testing.TB, dir string, img Image) []byte {
 
 // WriteContract writes the contract files of an image directory into dir: metadata.json of the
 // image's name and platform and the root hash, built from the revision abc123 and the tag v1,
-// which its annotations name too, one schema, one repart definition and the facts of a layer
+// which its annotations name too, one schema, one repart definition and the facts of a flavor
 // named test.
 func WriteContract(t testing.TB, dir string, img Image, root []byte) {
 	t.Helper()

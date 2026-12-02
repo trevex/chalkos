@@ -89,7 +89,7 @@ func TestIdentityMatchesTheGoldenIdentity(t *testing.T) {
 			if g, w := macsOf(got), macsOf(want); !reflect.DeepEqual(g, w) {
 				t.Errorf("matched MAC addresses = %v, want %v", g, w)
 			}
-			// The layers' parts compare as JSON, which json.Marshal compacts.
+			// The flavors' parts compare as JSON, which json.Marshal compacts.
 			got.Network, want.Network = nil, nil
 			g, err := json.Marshal(got)
 			if err != nil {

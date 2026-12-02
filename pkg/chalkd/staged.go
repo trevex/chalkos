@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -100,18 +100,18 @@ func (s *Server) keepsKnownGood(rootHash []byte, text string) (bool, error) {
 	}
 	docs, err := config.Parse(strings.NewReader(text))
 	if err != nil {
-		return true, layer.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
+		return true, rpc.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
 	}
 	version, err := config.Hash(docs)
 	if err != nil {
-		return true, layer.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
+		return true, rpc.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
 	}
 	held, err := slot.Version(slot.Dir(s.Loader.Slots, rootHash))
 	if err != nil {
 		return true, fmt.Errorf("read the staged image's config slot: %w", err)
 	}
 	if version != held {
-		return true, layer.Errorf(connect.CodeFailedPrecondition, "the image %x staged to boot next is the one the node falls back to while the boot of %s is not found healthy; its config stays as it last ran until that boot is found healthy", rootHash, sl.booted.File)
+		return true, rpc.Errorf(connect.CodeFailedPrecondition, "the image %x staged to boot next is the one the node falls back to while the boot of %s is not found healthy; its config stays as it last ran until that boot is found healthy", rootHash, sl.booted.File)
 	}
 	return true, nil
 }
@@ -123,12 +123,12 @@ func (s *Server) keepsKnownGood(rootHash []byte, text string) (bool, error) {
 // held pending for the next upgrade; with one, a pending config stays as it is. The caller holds
 // s.mu.
 func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
-	if m.Config == "" || len(m.Layers) > 0 || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "a request for the staged image delivers config alone, with the fallback secret: the share, the certificates and the OS CAs are the node's")
+	if m.Config == "" || len(m.FlavorPayloads) > 0 || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "a request for the staged image delivers config alone, with the fallback secret: the share, the certificates and the OS CAs are the node's")
 	}
 	docs, err := config.Parse(strings.NewReader(m.Config))
 	if err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
 	}
 	staged, err := s.stagedImage()
 	if err != nil {

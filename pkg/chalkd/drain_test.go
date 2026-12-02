@@ -16,7 +16,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/diagnostics"
 	"github.com/trevex/chalkos/pkg/install"
@@ -317,7 +317,7 @@ func TestIdleBoundClearsTheDeadlineBetweenReads(t *testing.T) {
 // An install or an upgrade whose client stops sending its image fails with the idle bound's
 // DEADLINE_EXCEEDED, not as a refusal.
 func TestIdleImageStreamsEndWithTheDeadline(t *testing.T) {
-	idle := layer.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for 2m0s")
+	idle := rpc.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for 2m0s")
 	t.Run("install", func(t *testing.T) {
 		s, _ := newTestServer(t, maintenance, vda)
 		s.Installer = true

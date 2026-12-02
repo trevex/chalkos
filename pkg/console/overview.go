@@ -11,7 +11,7 @@ import (
 )
 
 // overview is the Overview tab: what chalkctl status prints, without the inventory's comparisons,
-// which the console has no inventory for, and without the layers' sections, which their own tabs
+// which the console has no inventory for, and without the flavors' sections, which their own tabs
 // show.
 type overview struct {
 	info   Source[*nodev1.InfoResponse]

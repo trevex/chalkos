@@ -45,13 +45,13 @@ type InstallRequest struct {
 	// their values and no sources: the SDK resolves no sources.
 	Documents []config.Document
 	// Secrets are the cluster's secrets, which issue the node's certificate, its recovery key and
-	// the layers' payloads.
+	// the flavor's payloads.
 	Secrets clustersecrets.Secrets
-	// Layers are the layers the client knows, which check the config and issue payloads.
-	Layers []Layer
+	// Flavors are the flavors the client knows, which check the config and issue payloads.
+	Flavors []Flavor
 	// Password is the fallback secret of a config whose storage falls back to a password.
 	Password string
-	// Now is when the node's certificate and the layers' payloads are issued; the zero time is
+	// Now is when the node's certificate and the flavor's payloads are issued; the zero time is
 	// time.Now().
 	Now time.Time
 	// Image, when set, is the image the node installs in place of the one it runs: its reference
@@ -64,7 +64,7 @@ type InstallRequest struct {
 	// host among Documents, writes the image into its inactive slot, has the image's own checker
 	// check the config there and boots the image once it is installed. The node keeps the disk
 	// layout of the image it booted from, and its chalkd translates the config with the image's
-	// schemas only to plan the layers' payloads: the image's checker decides. Empty installs the
+	// schemas only to plan the flavor's payloads: the image's checker decides. Empty installs the
 	// image the node runs.
 	//
 	// Two failures are left to the caller. When the image's first boot is never found healthy, the
@@ -79,7 +79,7 @@ type InstallRequest struct {
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
-// node's certificate, the OS CA bundle, the fallback secret and the layers' payloads. d is what
+// node's certificate, the OS CA bundle, the fallback secret and the flavor's payloads. d is what
 // Check returned for r.Documents. The caller sets the target and the image; NewInstallHeader
 // ignores r.Image and r.Keychain, and takes r.Documents as they are, without NodeDocuments.
 func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, error) {
@@ -95,7 +95,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if err != nil {
 		return nil, err
 	}
-	payloads, err := PayloadsOf(r.Layers, r.Secrets, r.Node, r.Documents, now)
+	payloads, err := PayloadsOf(r.Flavors, r.Secrets, r.Node, r.Documents, now)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 		NodeCertificate: []byte(cert.Certificate),
 		NodeKey:         []byte(cert.Key),
 		FallbackSecret:  fallback,
-		Layers:          payloads,
+		FlavorPayloads:  payloads,
 	}, nil
 }
 
@@ -130,7 +130,7 @@ func fallbackSecret(r InstallRequest, fallback string) (string, error) {
 // or with r.Image. A config the image refuses, as Install checks it first or as the node checks
 // it, is Refused. An install that failed continues when it is run again.
 func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
-	r.Documents = NodeDocuments(r.Layers, r.Documents)
+	r.Documents = NodeDocuments(r.Flavors, r.Documents)
 	var (
 		c   Contract
 		img *nodev1.ImageHeader
@@ -138,7 +138,7 @@ func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 		err error
 	)
 	if r.Image == "" {
-		c, err = NodeContract(ctx, conn, r.Layers, r.Node)
+		c, err = NodeContract(ctx, conn, r.Flavors, r.Node)
 	} else {
 		c, img, ref, err = registryImage(ctx, r)
 	}
@@ -196,7 +196,7 @@ func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.Ima
 	if err := CheckImageOSCA(a.Metadata, r.Secrets); err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s with %s: %w", r.Node, a.Reference, err)
 	}
-	c, err := ArtifactContract(r.Layers, a)
+	c, err := ArtifactContract(r.Flavors, a)
 	if err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: %w", r.Node, err)
 	}

@@ -4,8 +4,8 @@
 // 	protoc        (unknown)
 // source: chalkos/router/v1/router.proto
 
-// The API of chalkd's router layer, which chalkd serves beside the node API on images with the
-// router layer, on the same port and with the same certificates and roles.
+// The API of chalkd's router flavor, which chalkd serves beside the node API on images with the
+// router flavor, on the same port and with the same certificates and roles.
 
 package routerv1
 

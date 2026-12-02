@@ -11,7 +11,8 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -27,7 +28,7 @@ import (
 func configure(name, text string, schemas *schema.Schemas, t config.Target) (slot.Stored, error) {
 	docs, err := config.Parse(strings.NewReader(text))
 	if err != nil {
-		return slot.Stored{}, layer.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
+		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
 	}
 	c, err := translateSlot(name, docs, schemas, t)
 	if err != nil {
@@ -42,7 +43,7 @@ func configure(name, text string, schemas *schema.Schemas, t config.Target) (slo
 func translateSlot(name string, docs []config.Document, schemas *schema.Schemas, t config.Target) (slot.Stored, error) {
 	version, err := config.Hash(docs)
 	if err != nil {
-		return slot.Stored{}, layer.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
+		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
 	}
 	tr, err := check.Image{Schemas: schemas, Target: t}.Translate(name, docs)
 	if err != nil {
@@ -50,7 +51,7 @@ func translateSlot(name string, docs []config.Document, schemas *schema.Schemas,
 	}
 	id, err := tr.IdentityJSON()
 	if err != nil {
-		return slot.Stored{}, layer.Errorf(connect.CodeInvalidArgument, "encode the config's identity: %w", err)
+		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "encode the config's identity: %w", err)
 	}
 	return slot.Stored{Delivered: docs, Documents: tr.Documents, Version: version, Identity: id}, nil
 }
@@ -59,15 +60,15 @@ func translateSlot(name string, docs []config.Document, schemas *schema.Schemas,
 func (s *Server) runningTarget() (config.Target, *schema.Schemas, error) {
 	release := readOSRelease(s.Paths.OSRelease)
 	t := config.Target{Platform: release["CHALKOS_PLATFORM"]}
-	// The facts the image's layers build their config from at boot, so the config is checked
-	// against exactly those; an image whose layers have none carries none. They are the image's
+	// The facts the image's flavor builds its config from at boot, so the config is checked
+	// against exactly those; an image whose flavor has none carries none. They are the image's
 	// own, so a fault in them is not the client's.
-	facts, err := imageFacts(layer.Active[layer.ImageFacts](s.Plugins), layer.ImageFacts.RunningFacts)
+	facts, err := imageFacts(flavor.Hooks[flavor.ImageFacts](s.Plugins.Active()), flavor.ImageFacts.RunningFacts)
 	if err != nil {
-		return config.Target{}, nil, fmt.Errorf("the image's layer facts: %w", err)
+		return config.Target{}, nil, fmt.Errorf("the image's flavor facts: %w", err)
 	}
 	if err := s.target(facts, &t); err != nil {
-		return config.Target{}, nil, layer.Errorf(connect.CodeInternal, "the image's layer facts: %w", err)
+		return config.Target{}, nil, rpc.Errorf(connect.CodeInternal, "the image's flavor facts: %w", err)
 	}
 	return t, s.Loader.Contract.Schemas, nil
 }
@@ -149,7 +150,7 @@ func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, nam
 	case byImage:
 		t, schemas, err = s.headerTarget(h, contract)
 	case contract != nil:
-		err = layer.Errorf(connect.CodeInvalidArgument, "an install in place checks the config against the running image; the header must carry no schemas or layer facts")
+		err = rpc.Errorf(connect.CodeInvalidArgument, "an install in place checks the config against the running image; the header must carry no schemas or flavor facts")
 	default:
 		t, schemas, err = s.runningTarget()
 	}
@@ -190,10 +191,10 @@ func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, nam
 func headerName(h *nodev1.InstallHeader) (string, error) {
 	cert, err := pki.ParseCertificate(h.NodeCertificate)
 	if err != nil {
-		return "", layer.Errorf(connect.CodeInvalidArgument, "the header's node certificate: %w", err)
+		return "", rpc.Errorf(connect.CodeInvalidArgument, "the header's node certificate: %w", err)
 	}
 	if cert.Subject.CommonName == "" {
-		return "", layer.Errorf(connect.CodeInvalidArgument, "the header's node certificate names no node")
+		return "", rpc.Errorf(connect.CodeInvalidArgument, "the header's node certificate names no node")
 	}
 	return cert.Subject.CommonName, nil
 }
@@ -203,54 +204,56 @@ func headerName(h *nodev1.InstallHeader) (string, error) {
 // that image checks it, as the installer lays the target disk out by it.
 func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageContract) (config.Target, *schema.Schemas, error) {
 	if len(contract.GetSchemas()) == 0 {
-		return config.Target{}, nil, layer.Errorf(connect.CodeInvalidArgument, "the header carries config but not the schemas of the image it installs")
+		return config.Target{}, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header carries config but not the schemas of the image it installs")
 	}
 	schemas, err := schema.LoadFiles(contract.GetSchemas())
 	if err != nil {
-		return config.Target{}, nil, layer.Errorf(connect.CodeInvalidArgument, "the image's schemas: %w", err)
+		return config.Target{}, nil, rpc.Errorf(connect.CodeInvalidArgument, "the image's schemas: %w", err)
 	}
 	t := config.Target{Platform: h.Image.GetPlatform()}
-	if err := s.target(contract.GetLayerFacts(), &t); err != nil {
+	if err := s.target(contract.GetFlavorFacts(), &t); err != nil {
 		return config.Target{}, nil, err
 	}
 	return t, schemas, nil
 }
 
-// target adds to t the translators of the layers whose facts these are, through the compiled
-// plugin that claims each; facts no compiled plugin claims are refused.
-func (s *Server) target(facts []*anypb.Any, t *config.Target) error {
-	for _, f := range facts {
-		claimed := false
-		for _, h := range layer.Compiled[layer.ImageFacts](s.Plugins) {
-			ok, err := h.Target(f, t)
-			if err != nil {
-				return err
-			}
-			if claimed = ok; ok {
-				break
-			}
+// target adds to t the translators of the flavor whose facts these are, through the compiled
+// plugin that claims them; facts no compiled plugin claims are refused, and nil facts add none.
+func (s *Server) target(facts *anypb.Any, t *config.Target) error {
+	if facts == nil {
+		return nil
+	}
+	for _, h := range flavor.Compiled[flavor.ImageFacts](s.Plugins) {
+		ok, err := h.Target(facts, t)
+		if err != nil {
+			return err
 		}
-		if !claimed {
-			return layer.Errorf(connect.CodeInvalidArgument, "the image's contract carries facts of type %s, which this chalkd does not know", f.GetTypeUrl())
+		if ok {
+			return nil
 		}
 	}
-	return nil
+	return rpc.Errorf(connect.CodeInvalidArgument, "the image's contract carries facts of type %s, which this chalkd does not know", facts.GetTypeUrl())
 }
 
-// imageFacts collects the facts each plugin reads, nil ones left out. The facts are the image's
-// own, so a plugin that fails to read them is a failure of the node, whatever code it gives.
-func imageFacts(hooks []layer.ImageFacts, read func(layer.ImageFacts) (*anypb.Any, error)) ([]*anypb.Any, error) {
-	var list []*anypb.Any
+// imageFacts are the facts read reads of the first of hooks that gives some: an image carries one
+// flavor, so at most one gives facts; nil for none. The facts are the image's own, so a plugin
+// that fails to read them is a failure of the node, whatever code it gives.
+func imageFacts(hooks []flavor.ImageFacts, read func(flavor.ImageFacts) (*anypb.Any, error)) (*anypb.Any, error) {
+	var found *anypb.Any
 	for _, h := range hooks {
 		f, err := read(h)
 		if err != nil {
-			return nil, layer.Errorf(connect.CodeInternal, "%w", err)
+			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
-		if f != nil {
-			list = append(list, f)
+		if f == nil {
+			continue
 		}
+		if found != nil {
+			return nil, rpc.Errorf(connect.CodeInternal, "the image holds facts of two flavors, %s and %s", found.GetTypeUrl(), f.GetTypeUrl())
+		}
+		found = f
 	}
-	return list, nil
+	return found, nil
 }
 
 // runningVersion is the running image's config slot on STATE and the version of the config it
@@ -292,7 +295,7 @@ func (s *Server) GetConfig(ctx context.Context, req *nodev1.GetConfigRequest) (*
 	read, pending := slot.Read, false
 	switch {
 	case req.Staged && req.Previous:
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "ask for the staged image's config or the running image's previous one, not both")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "ask for the staged image's config or the running image's previous one, not both")
 	case req.Staged:
 		staged, err := s.stagedImage()
 		if err != nil {
@@ -313,11 +316,11 @@ func (s *Server) GetConfig(ctx context.Context, req *nodev1.GetConfigRequest) (*
 	}
 	switch {
 	case !found && req.Previous:
-		return nil, layer.Errorf(connect.CodeNotFound, "the node keeps no previous config of the running image")
+		return nil, rpc.Errorf(connect.CodeNotFound, "the node keeps no previous config of the running image")
 	case !found && pending:
-		return nil, layer.Errorf(connect.CodeNotFound, "no image is staged, and the node holds no pending config")
+		return nil, rpc.Errorf(connect.CodeNotFound, "no image is staged, and the node holds no pending config")
 	case !found:
-		return nil, layer.Errorf(connect.CodeNotFound, "STATE holds no config for the image")
+		return nil, rpc.Errorf(connect.CodeNotFound, "STATE holds no config for the image")
 	}
 	e, err := config.Encode(config.Redact(stored.Delivered).Documents())
 	if err != nil {

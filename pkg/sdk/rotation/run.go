@@ -20,7 +20,7 @@ import (
 // parallel is how many nodes Converge brings to a convergence at a time.
 const parallel = 8
 
-// Run is a Step as a layer's rotation sees it: the secrets as the Step loaded them, the nodes that
+// Run is a Step as a flavor's rotation sees it: the secrets as the Step loaded them, the nodes that
 // take part, and calls to them with the secrets' credentials. Its methods may be called from
 // several goroutines, as Converge calls a Convergence's functions.
 type Run struct {
@@ -93,7 +93,7 @@ func (r *Run) names() []string {
 // Timeout bounds each call to a node and each step a control plane runs.
 func (r *Run) Timeout() time.Duration { return r.d.timeout() }
 
-// LookTimeout bounds a look at a node, as its status, the Info of a dial or what a layer asks a
+// LookTimeout bounds a look at a node, as its status, the Info of a dial or what a flavor asks a
 // node before it sends it anything: a node that does not answer one within client.CallTimeout is
 // not answering, however long Timeout allows a delivery.
 func (r *Run) LookTimeout() time.Duration { return min(r.Timeout(), client.CallTimeout) }
@@ -130,7 +130,7 @@ func (r *Run) Done(what string) {
 }
 
 // Last is when Done last recorded what in the rotation; zero when it did not on this Driver, as
-// after the Driver was replaced. A layer bounds how often it does something costly with it, as a
+// after the Driver was replaced. A flavor bounds how often it does something costly with it, as a
 // guard that does what it waits for again on every Step.
 func (r *Run) Last(what string) time.Time {
 	r.mu.Lock()
@@ -206,17 +206,17 @@ func (r *Run) Deliver(ctx context.Context, name string, req *nodev1.ApplyConfigR
 	})
 }
 
-// DeliverPayloads sends a node the payloads its layers issue it from the secrets as they are now.
+// DeliverPayloads sends a node the payloads its flavors issue it from the secrets as they are now.
 func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 	n, err := r.node(name)
 	if err != nil {
 		return err
 	}
-	payloads, err := sdk.PayloadsOf(r.d.Layers, r.s, name, n.Documents, time.Now())
+	payloads, err := sdk.PayloadsOf(r.d.Flavors, r.s, name, n.Documents, time.Now())
 	if err != nil {
 		return err
 	}
-	return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Layers: payloads})
+	return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{FlavorPayloads: payloads})
 }
 
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
@@ -239,11 +239,11 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 	return fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
 }
 
-// NodeCAHolders are the nodes that take part that a layer names as holders of the node CA, in
-// the layers' order and each once.
+// NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA, in
+// the flavors' order and each once.
 func (r *Run) NodeCAHolders() []string {
 	var names []string
-	for _, l := range r.d.Layers {
+	for _, l := range r.d.Flavors {
 		rl, ok := l.(Revoking)
 		if !ok {
 			continue
@@ -268,7 +268,7 @@ type Convergence struct {
 	// Deliver sends the node what it is to confirm. Converge calls Deliver and Check for up to
 	// eight nodes at once, so both must be safe for concurrent use.
 	Deliver func(ctx context.Context, name string) error
-	// Check passes once the node's status confirms it; it may call the node, as for its layers'
+	// Check passes once the node's status confirms it; it may call the node, as for its flavors'
 	// state.
 	Check func(ctx context.Context, name string, st *nodev1.StatusResponse) error
 	// Switches is set when the delivery is the switch, sent to a node that missed it, in the

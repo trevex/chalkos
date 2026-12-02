@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
-// upgradeNode is a node to upgrade, by its roles in the clusters of its layers; the image it gets;
+// upgradeNode is a node to upgrade, by its roles in the clusters of its flavors; the image it gets;
 // and the config it gets for the image, the inventory's, checked against the image; nil on a
 // partial cluster, where the node gives the image its pending config, else carries its own over.
 type upgradeNode struct {

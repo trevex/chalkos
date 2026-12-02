@@ -41,7 +41,7 @@ type Metadata struct {
 	// installed.
 	OSCA string `json:"osCA,omitempty"`
 	// Annotations are the annotations of the image's OCI manifest, such as its git revision and
-	// tag and its layer's version, as chalkos.imageDirectory.annotations names them.
+	// tag and its flavor's version, as chalkos.imageDirectory.annotations names them.
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
@@ -52,7 +52,7 @@ type Kind struct {
 	// Multiple tells whether a node's config may hold more than one document of the kind.
 	Multiple bool `json:"multiple"`
 	// Withheld tells whether the node keeps the kind's documents for chalkd alone: no unit,
-	// renderer, validator or effect reads them. A layer declares it for a kind whose documents
+	// renderer, validator or effect reads them. A flavor declares it for a kind whose documents
 	// carry secrets of their own.
 	Withheld bool `json:"withheld,omitempty"`
 }

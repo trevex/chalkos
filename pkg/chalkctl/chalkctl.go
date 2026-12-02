@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/version"
@@ -96,13 +96,13 @@ func newCommand(a *app) *cobra.Command {
 	root.AddCommand(versionCommand())
 	groups := map[string]*cobra.Command{"": root, "node": node}
 	for _, p := range plugins {
-		c, ok := p.(layer.Commands)
+		c, ok := p.(flavor.Commands)
 		if !ok {
 			continue
 		}
 		for group, cmds := range c.Commands(host{a}) {
 			if group == "" {
-				// A layer's commands at the root form a group of their own, titled by the layer.
+				// A flavor's commands at the root form a group of their own, titled by the flavor.
 				root.AddGroup(&cobra.Group{ID: p.Name(), Title: c.Title() + ":"})
 				inGroup(root, p.Name(), cmds...)
 				continue
@@ -114,7 +114,7 @@ func newCommand(a *app) *cobra.Command {
 	return root
 }
 
-// The groups of the root's commands in its help, besides one per layer.
+// The groups of the root's commands in its help, besides one per flavor.
 const (
 	setUpGroup   = "setup"
 	operateGroup = "operate"
@@ -170,6 +170,6 @@ func (a *app) table() *tabwriter.Writer {
 // versionCommand is chalkctl version, which needs no credentials.
 func versionCommand() *cobra.Command {
 	cmd := version.Command("chalkctl")
-	cmd.Annotations = layer.Meta{Credentials: layer.NoCredentials}.Annotations()
+	cmd.Annotations = flavor.Meta{Credentials: flavor.NoCredentials}.Annotations()
 	return cmd
 }

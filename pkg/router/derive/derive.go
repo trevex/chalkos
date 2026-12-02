@@ -1,4 +1,4 @@
-// Package derive is the router's model of a node's config: the router layer's documents and
+// Package derive is the router's model of a node's config: the router flavor's documents and
 // networkd's Network, decoded with their schema defaults, and what follows from them together,
 // such as the links, the .network units in networkd's order, each link's VRF, the NAT64 instances
 // and the policy routing tables.
@@ -21,10 +21,10 @@ import (
 	"github.com/trevex/chalkos/pkg/refusals"
 )
 
-// API is the apiVersion of the router layer's kinds.
+// API is the apiVersion of the router flavor's kinds.
 var API = constants.APIVersion("router")
 
-// Kinds returns the kinds whose documents Build reads: the router layer's and networkd's
+// Kinds returns the kinds whose documents Build reads: the router flavor's and networkd's
 // Network. An image declares those of its router features; the validator router reads the
 // documents of the kinds of Kinds that the image declares, on the node as in chalkctl.
 func Kinds() []string {
@@ -35,7 +35,7 @@ func Kinds() []string {
 	return append(names, "Network")
 }
 
-// routerKind is a router layer kind: its name, its spec's Go type, and how Build decodes its
+// routerKind is a router flavor kind: its name, its spec's Go type, and how Build decodes its
 // documents into the model.
 type routerKind struct {
 	name   string
@@ -51,7 +51,7 @@ func kindOf[T any](name string, field func(*Model) *[]Named[T]) routerKind {
 	}}
 }
 
-// routerKinds are the router layer's kinds, in the order Build decodes them.
+// routerKinds are the router flavor's kinds, in the order Build decodes them.
 var routerKinds = []routerKind{
 	kindOf("Router", func(m *Model) *[]Named[RouterSpec] { return &m.Routers }),
 	kindOf("FirewallZone", func(m *Model) *[]Named[ZoneSpec] { return &m.Zones }),
