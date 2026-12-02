@@ -48,6 +48,10 @@ buildGoProgram {
     ../../pkg/rules
     ../../pkg/networkdschema
     ../../pkg/schema
+    # The flavors' part shared by every program, which chalkd's flavor plugins return, and the
+    # status views those import.
+    ../../pkg/sdk
+    ../../pkg/statusview
     ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage
