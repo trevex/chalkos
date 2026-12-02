@@ -8,15 +8,15 @@ import (
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/router/derive"
 	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Flavor is the router flavor.
 type Flavor struct{}
 
 var (
-	_ sdk.Flavor     = Flavor{}
-	_ sdk.Validators = Flavor{}
+	_ sdkflavor.Flavor     = Flavor{}
+	_ sdkflavor.Validators = Flavor{}
 )
 
 // Name is the router flavor's.

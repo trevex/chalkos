@@ -1,9 +1,9 @@
 // Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds
 // to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
 // nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
-// plugin of the flavor a node's Info names. A plugin that is also an sdk.Flavor adds the SDK's
-// hooks too: image facts, linked validators, the filter of a node's documents and the payloads of a
-// delivery. chalkctl passes the SDK every compiled plugin.
+// plugin of the flavor a node's Info names. A plugin that is also an sdkflavor.Flavor adds the
+// SDK's hooks too: image facts, linked validators, the filter of a node's documents and the
+// payloads of a delivery. chalkctl passes the SDK every compiled plugin.
 package flavor
 
 import (
@@ -22,7 +22,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Plugin is a flavor of chalkctl.
@@ -81,7 +81,7 @@ type InventoryWarnings interface {
 // file, and which admits a node to them. chalkctl asks every compiled plugin.
 type Delivery interface {
 	// Payloads issues the flavor's payloads.
-	sdk.Payloads
+	sdkflavor.Payloads
 	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
 	// registers --ignore-revoked, which delivers them without Admit and then refreshes the
 	// revocations through Revocations.
@@ -264,7 +264,7 @@ type Cluster interface {
 	// NodeNames are the inventory's nodes in name order; none on a partial cluster.
 	NodeNames() []string
 	// Documents are the node's config documents as the inventory gives them, after every
-	// compiled flavor's sdk.Documents filter; none on a partial cluster. They are the inventory's
+	// compiled flavor's sdkflavor.Documents filter; none on a partial cluster. They are the inventory's
 	// own, which callers read and never change.
 	Documents(name string) ([]config.Document, error)
 }

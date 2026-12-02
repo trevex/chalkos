@@ -12,7 +12,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -275,7 +275,7 @@ func (revokingFlavor) PruneRevoked(context.Context, *rotation.Run, clustersecret
 func TestStepSkipsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z", "gone": "since then"}}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z", "gone": "since then"}}}
 	sayInto(d, &said)
 	for range 3 {
 		if _, err := d.Step(t.Context(), store, c.RotationNodes("a", "b"), beginOSCA); err != nil {
@@ -295,7 +295,7 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 func TestStepSkipsARevokedNodeAddedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z"}}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]string{"b": "since 2026-10-23T12:00:00Z"}}}
 	sayInto(d, &said)
 	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestStepSkipsANodeRevokedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoked := map[string]string{}
 	var said []string
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: revoked}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: revoked}}
 	sayInto(d, &said)
 	nodes := c.RotationNodes("a", "b")
 	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
@@ -354,7 +354,7 @@ func TestStepSkipsANodeRevokedMidPhase(t *testing.T) {
 func TestStepNeedsTheRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	readErr := errors.New("no control plane answered")
-	d.Flavors = []sdk.Flavor{revokingFlavor{err: &readErr}}
+	d.Flavors = flavor.Set{revokingFlavor{err: &readErr}}
 	nodes := c.RotationNodes("a")
 	_, err := d.Step(t.Context(), store, nodes, beginOSCA)
 	if e, ok := errors.AsType[*rotation.RevokedError](err); !ok || e.Flavor != "revoking" || store.Secrets().Rotation != nil {
@@ -446,7 +446,7 @@ func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 // With IgnoreRevoked, a node an earlier Step skipped as revoked takes part.
 func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since then"}}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]string{"b": "since then"}}}
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	if osCAs(c.Nodes["b"]) != 1 {
@@ -517,7 +517,7 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, store, d := newLab(t, "a", "b")
 			revoked := map[string]string{"b": "since then"}
-			d.Flavors = []sdk.Flavor{revokingFlavor{revoked: revoked}}
+			d.Flavors = flavor.Set{revokingFlavor{revoked: revoked}}
 			nodes := c.RotationNodes("a", "b")
 			stepUntil(t, d, store, nodes, beginNodeCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 			beginOutOfBand(t, store, tc.kind, tc.applied)
@@ -605,7 +605,7 @@ func TestStepBeforePhaseForANodeAddedLater(t *testing.T) {
 func TestStepGoesOnWhileTheRevokedNodesCannotBeRead(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	readErr := error(nil)
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{"b": "since then"}, err: &readErr}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]string{"b": "since then"}, err: &readErr}}
 	var said []string
 	sayInto(d, &said)
 	nodes := c.RotationNodes("a", "b")
@@ -630,7 +630,7 @@ func TestStepGoesOnWhileTheRevokedNodesCannotBeRead(t *testing.T) {
 func TestStepHoldsANodeNoReadChecked(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	readErr := error(nil)
-	d.Flavors = []sdk.Flavor{revokingFlavor{revoked: map[string]string{}, err: &readErr}}
+	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]string{}, err: &readErr}}
 	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Rotations is a flavor that runs kinds of rotation. The driver asks every flavor passed.
@@ -42,7 +42,7 @@ type Rotations interface {
 // Revoking is a flavor that lists revoked nodes, which every rotation leaves out, and names the
 // nodes that hold the node CA. The driver asks every flavor passed.
 type Revoking interface {
-	sdk.Flavor
+	flavor.Flavor
 	// RevokedNodes are the nodes the flavor lists as revoked, each with when it was, as
 	// "since <time>"; r.Nodes() are every node passed.
 	RevokedNodes(ctx context.Context, r *Run) (map[string]string, error)
@@ -55,19 +55,13 @@ type Revoking interface {
 
 // rotators are what runs each kind with the flavors: the driver's own for the OS CA and the node
 // CA, then every flavor that runs kinds, in the flavors' order.
-func rotators(flavors []sdk.Flavor) []Rotations {
-	list := []Rotations{caRotations{}}
-	for _, f := range flavors {
-		if r, ok := f.(Rotations); ok {
-			list = append(list, r)
-		}
-	}
-	return list
+func rotators(flavors flavor.Set) []Rotations {
+	return append([]Rotations{caRotations{}}, flavor.Hooks[Rotations](flavors)...)
 }
 
 // Kinds are the kinds of rotation the driver runs with the flavors: the OS CA's and the node CA's,
 // then each flavor's, in the flavors' order.
-func Kinds(flavors []sdk.Flavor) []clustersecrets.RotationKind {
+func Kinds(flavors flavor.Set) []clustersecrets.RotationKind {
 	var kinds []clustersecrets.RotationKind
 	for _, r := range rotators(flavors) {
 		kinds = append(kinds, r.Kinds()...)
@@ -76,7 +70,7 @@ func Kinds(flavors []sdk.Flavor) []clustersecrets.RotationKind {
 }
 
 // rotatorOf is what runs kind with the flavors; nil when nothing does.
-func rotatorOf(flavors []sdk.Flavor, kind clustersecrets.RotationKind) Rotations {
+func rotatorOf(flavors flavor.Set, kind clustersecrets.RotationKind) Rotations {
 	for _, r := range rotators(flavors) {
 		if slices.Contains(r.Kinds(), kind) {
 			return r

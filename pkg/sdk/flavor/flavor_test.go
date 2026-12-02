@@ -142,3 +142,13 @@ func TestSetDocumentsAndPayloads(t *testing.T) {
 		t.Errorf("Hooks[Documents] = %v", got)
 	}
 }
+
+// Expiring reports whether an expiry's window has begun at now, as chalkd does: not yet at
+// WarnAt itself.
+func TestExpiring(t *testing.T) {
+	now := time.Now()
+	e := flavor.Expiry{NotAfter: now.Add(48 * time.Hour), WarnAt: now.Add(24 * time.Hour)}
+	if e.Expiring(now) || e.Expiring(e.WarnAt) || !e.Expiring(now.Add(25*time.Hour)) {
+		t.Error("Expiring does not follow WarnAt")
+	}
+}

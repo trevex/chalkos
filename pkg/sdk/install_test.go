@@ -39,6 +39,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
@@ -198,7 +199,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Documents: docs, Secrets: secrets,
-		Flavors: []sdk.Flavor{sdkkubernetes.Flavor{}},
+		Flavors: sdkflavor.Set{sdkkubernetes.Flavor{}},
 	}
 }
 

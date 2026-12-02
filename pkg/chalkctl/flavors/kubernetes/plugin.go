@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
@@ -20,9 +20,9 @@ var (
 	_ flavor.Plugin         = (*Plugin)(nil)
 	_ flavor.Commands       = (*Plugin)(nil)
 	_ flavor.Status         = (*Plugin)(nil)
-	_ sdk.ImageFacts        = (*Plugin)(nil)
-	_ sdk.Documents         = (*Plugin)(nil)
-	_ sdk.Payloads          = (*Plugin)(nil)
+	_ sdkflavor.ImageFacts  = (*Plugin)(nil)
+	_ sdkflavor.Documents   = (*Plugin)(nil)
+	_ sdkflavor.Payloads    = (*Plugin)(nil)
 	_ flavor.Delivery       = (*Plugin)(nil)
 	_ flavor.Upgrade        = (*Plugin)(nil)
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)

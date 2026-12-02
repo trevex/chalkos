@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Contract is what an image accepts as config: the platform it was built for, the schemas of its
@@ -30,26 +31,15 @@ type Contract struct {
 	// target is what the facts give config's translation, without the platform.
 	target config.Target
 	// flavors are the flavors NewContract was given, which link their validators to the checks.
-	flavors []Flavor
+	flavors flavor.Set
 }
 
 // NewContract is the contract of the image with the facts of its flavor, which one of the flavors
 // must claim when they are not nil. The contract keeps the flavors for its checks.
-func NewContract(flavors []Flavor, image *imagecontract.Contract, facts *anypb.Any) (Contract, error) {
+func NewContract(flavors flavor.Set, image *imagecontract.Contract, facts *anypb.Any) (Contract, error) {
 	c := Contract{Image: image, Facts: facts, flavors: flavors}
 	if facts != nil {
-		claimed := false
-		var err error
-		for _, f := range flavors {
-			p, ok := f.(ImageFacts)
-			if !ok {
-				continue
-			}
-			if claimed, err = p.Target(facts, &c.target); claimed || err != nil {
-				break
-			}
-		}
-		switch {
+		switch claimed, err := flavors.Target(facts, &c.target); {
 		case err != nil:
 			return Contract{}, err
 		case !claimed:
@@ -62,34 +52,8 @@ func NewContract(flavors []Flavor, image *imagecontract.Contract, facts *anypb.A
 	return c, nil
 }
 
-// ContractFacts are the facts of the flavor of an image's contract, whose files read reads by
-// their names in the image's directory; nil for an image whose flavor has none. An image carries
-// one flavor, so the facts of two are refused.
-func ContractFacts(flavors []Flavor, read func(name string) ([]byte, error)) (*anypb.Any, error) {
-	var facts *anypb.Any
-	var first Flavor
-	for _, f := range flavors {
-		p, ok := f.(ImageFacts)
-		if !ok {
-			continue
-		}
-		got, err := p.ContractFacts(read)
-		if err != nil {
-			return nil, err
-		}
-		if got == nil {
-			continue
-		}
-		if facts != nil {
-			return nil, fmt.Errorf("the image's contract carries facts of the %s and %s flavors", first.Name(), f.Name())
-		}
-		facts, first = got, f
-	}
-	return facts, nil
-}
-
 // SchemaContract is the contract of an image of the schemas and the facts of its flavor.
-func SchemaContract(flavors []Flavor, schemas map[string][]byte, facts *anypb.Any) (Contract, error) {
+func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts *anypb.Any) (Contract, error) {
 	image, err := imagecontract.FromSchemas(schemas)
 	if err != nil {
 		return Contract{}, err
@@ -99,7 +63,7 @@ func SchemaContract(flavors []Flavor, schemas map[string][]byte, facts *anypb.An
 
 // NodeContract asks the node conn reaches for the contract of the image it runs; name is how its
 // errors call the node.
-func NodeContract(ctx context.Context, conn *client.Conn, flavors []Flavor, name string) (Contract, error) {
+func NodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string) (Contract, error) {
 	resp, err := conn.Contract(ctx, &nodev1.ContractRequest{})
 	if err != nil {
 		return Contract{}, fmt.Errorf("ask %s for the schemas of its image: %w", name, err)
@@ -123,18 +87,16 @@ func (c Contract) Checker() (check.Image, error) {
 	t := c.target
 	t.Platform = c.Platform
 	var linked check.Linked
-	for _, f := range c.flavors {
-		if p, ok := f.(Validators); ok {
-			linked = append(linked, p.Validators(c.Image.Schemas)...)
-		}
+	for _, p := range flavor.Hooks[flavor.Validators](c.flavors) {
+		linked = append(linked, p.Validators(c.Image.Schemas)...)
 	}
 	return check.Image{Schemas: c.Image.Schemas, Target: t, ChangeRules: set, Validators: linked}, nil
 }
 
 // ArtifactContract is the contract of the contract layer of an image in a registry, built for the
 // platform its header names.
-func ArtifactContract(flavors []Flavor, a *ociimage.Artifact) (Contract, error) {
-	facts, err := ContractFacts(flavors, a.Contract.ReadFile)
+func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error) {
+	facts, err := flavors.ContractFacts(a.Contract.ReadFile)
 	if err != nil {
 		return Contract{}, err
 	}

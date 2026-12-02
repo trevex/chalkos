@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrouter "github.com/trevex/chalkos/pkg/sdk/flavors/router"
 )
 
@@ -15,10 +15,10 @@ import (
 type Plugin struct{ sdkrouter.Flavor }
 
 var (
-	_ flavor.Plugin   = (*Plugin)(nil)
-	_ flavor.Commands = (*Plugin)(nil)
-	_ flavor.Status   = (*Plugin)(nil)
-	_ sdk.Validators  = (*Plugin)(nil)
+	_ flavor.Plugin        = (*Plugin)(nil)
+	_ flavor.Commands      = (*Plugin)(nil)
+	_ flavor.Status        = (*Plugin)(nil)
+	_ sdkflavor.Validators = (*Plugin)(nil)
 )
 
 // Title is the router flavor's, which titles its commands in chalkctl's help.

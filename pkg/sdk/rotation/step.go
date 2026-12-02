@@ -11,7 +11,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // DefaultTimeout bounds each call of a Step to a node when Driver.Timeout is zero.
@@ -216,7 +216,7 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 type Driver struct {
 	// Flavors are the flavors the caller knows: they run the kinds besides the OS CA's and the node
 	// CA's, issue the nodes' payloads and say which nodes are revoked and hold the node CA.
-	Flavors []sdk.Flavor
+	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
 	Client string

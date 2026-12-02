@@ -64,8 +64,7 @@ func loadInventory(ctx context.Context, path string) (*cluster, error) {
 // readInventory reads the inventory at path, each node's documents filtered by the compiled
 // flavors, without checking it.
 func readInventory(ctx context.Context, path string) (*cluster, error) {
-	ls := sdkFlavors()
-	inv, err := inventory.Load(path, func(docs []config.Document) []config.Document { return sdk.NodeDocuments(ls, docs) })
+	inv, err := inventory.Load(path, sdkFlavors().NodeDocuments)
 	if err != nil {
 		return nil, err
 	}

@@ -4,7 +4,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	kubernetesflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/kubernetes"
 	routerflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/router"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // plugins are chalkctl's flavors, in the order of their names.
@@ -34,8 +34,16 @@ func pluginOf[T any](name string) (T, bool) {
 	return none, false
 }
 
-// sdkFlavors are the compiled plugins as the SDK takes them.
-func sdkFlavors() []sdk.Flavor { return compiled[sdk.Flavor]() }
+// sdkFlavors are the compiled plugins' SDK flavors, as the SDK takes them.
+func sdkFlavors() sdkflavor.Set {
+	var s sdkflavor.Set
+	for _, p := range plugins {
+		if f, ok := p.(sdkflavor.Flavor); ok {
+			s = append(s, f)
+		}
+	}
+	return s
+}
 
 // listedCoordinator reports whether the inventory makes the node a coordinator of one of the
 // flavors chalkctl knows.

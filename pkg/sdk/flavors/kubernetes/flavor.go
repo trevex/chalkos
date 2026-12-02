@@ -19,7 +19,7 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
@@ -27,11 +27,11 @@ import (
 type Flavor struct{}
 
 var (
-	_ sdk.Flavor     = Flavor{}
-	_ sdk.ImageFacts = Flavor{}
-	_ sdk.Documents  = Flavor{}
-	_ sdk.Payloads   = Flavor{}
-	_ sdk.CAs        = Flavor{}
+	_ sdkflavor.Flavor     = Flavor{}
+	_ sdkflavor.ImageFacts = Flavor{}
+	_ sdkflavor.Documents  = Flavor{}
+	_ sdkflavor.Payloads   = Flavor{}
+	_ sdkflavor.CAs        = Flavor{}
 
 	_ rotation.Rotations = Flavor{}
 	_ rotation.Revoking  = Flavor{}

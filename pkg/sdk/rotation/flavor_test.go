@@ -12,7 +12,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -122,7 +122,7 @@ func TestConvergeInTurn(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn = true
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	nodes := c.RotationNodes("a", "b", "c")
 	var said []string
 	sayInto(d, &said)
@@ -159,7 +159,7 @@ func TestConvergeInTurnStopsAtANodeNotReady(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn, f.notReady["b"] = true, true
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	nodes := c.RotationNodes("a", "b", "c")
 	for range 3 {
 		if _, err := d.Step(t.Context(), store, nodes, beginKey); err != nil {
@@ -209,7 +209,7 @@ func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	nodes := c.RotationNodes(names...)
 	if _, err := d.Step(ctx, store, nodes, beginKey); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestStepWaitsForAGuard(t *testing.T) {
 	f := newFakeFlavor(c)
 	until := time.Now().Add(time.Hour)
 	f.guard = &rotation.Guard{Reason: "tokens of the old key are renewed until then", Until: until, Overridable: true}
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	nodes := c.RotationNodes("a")
 	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
 	if g := p.WaitingFor.Proceed; g.Phase != clustersecrets.PhaseRefresh || g.Next != rotation.ProceedFinish || !slices.Equal(g.Notes, []string{"recreate the Secret s"}) {
@@ -267,7 +267,7 @@ func TestConvergeInTurnInAnAppliedPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn = true
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginKey, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	c.TakeEvents()
 	p, err := d.Step(t.Context(), store, c.RotationNodes("a", "b", "c"), beginKey)
@@ -304,7 +304,7 @@ func TestConvergeKeepsADeliveryThatTimedOut(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	f := newFakeFlavor(c)
 	f.deliverErr = fmt.Errorf("apply: %w", context.DeadlineExceeded)
-	d.Flavors = []sdk.Flavor{f}
+	d.Flavors = flavor.Set{f}
 	nodes := c.RotationNodes("a")
 	if _, err := d.Step(t.Context(), store, nodes, beginKey); err != nil {
 		t.Fatal(err)

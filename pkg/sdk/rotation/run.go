@@ -212,7 +212,7 @@ func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	payloads, err := sdk.PayloadsOf(r.d.Flavors, r.s, name, n.Documents, time.Now())
+	payloads, err := r.d.Flavors.Payloads(r.s, name, n.Documents, time.Now())
 	if err != nil {
 		return err
 	}

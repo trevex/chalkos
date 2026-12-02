@@ -5,15 +5,16 @@ import (
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // CAs are the Kubernetes CAs, which the rotation of the Kubernetes CAs replaces together. Each is
 // the CA presently issuing in its slot, not a certificate the rotation accepts besides it: that
 // one is the CA the rotation is switching away from or has not switched every node to yet, which
 // never outlives the rotation.
-func (Flavor) CAs(s clustersecrets.Secrets) ([]sdk.Expiry, error) {
+func (Flavor) CAs(s clustersecrets.Secrets) ([]sdkflavor.Expiry, error) {
 	k := s.Kubernetes
-	var list []sdk.Expiry
+	var list []sdkflavor.Expiry
 	for _, ca := range []struct{ name, cert string }{
 		{kpki.NameKubernetesCA, k.CA.Certificate},
 		{kpki.NameFrontProxyCA, k.FrontProxyCA.Certificate},

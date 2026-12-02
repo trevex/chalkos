@@ -3,10 +3,10 @@
 package flavors
 
 import (
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/flavors/router"
 )
 
 // All are the SDK's flavors, in the order of their names.
-func All() []sdk.Flavor { return []sdk.Flavor{kubernetes.Flavor{}, router.Flavor{}} }
+func All() sdkflavor.Set { return sdkflavor.Set{kubernetes.Flavor{}, router.Flavor{}} }
