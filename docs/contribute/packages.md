@@ -48,16 +48,16 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `chalkctl` | The chalkctl command tree, and the list of its layer plugins in `layers.go`. |
-| `chalkctl/layer` | The interfaces of chalkctl's layer plugins: the plugin, its optional hooks and the `Host` through which a plugin reaches the cluster and its nodes. |
+| `chalkctl` | The chalkctl command tree, and the list of its flavor plugins in `flavors.go`. |
+| `chalkctl/flavor` | The interfaces of chalkctl's flavor plugins: the plugin, its optional hooks and the `Host` through which a plugin reaches the cluster and its nodes. |
 | `chalklab` | The chalklab command tree. |
 | `chalkbuild` | The chalkbuild command tree. |
 | `chalkcfg` | The chalkcfg command tree: reads the documents below `/run/chalkos/config` and the kinds the image's schemas name, and prints them. |
 | `version` | chalkos's version and the git revision of the build, which the linker sets from `version.nix` and, in the flake's chalkctl and chalkbuild alone, from the flake's revision, and the `version` command of chalkctl and chalkbuild that prints them. |
-| `inventory` | Reads chalkctl's inventory: the cluster's nodes, the address chalkctl reaches each at, the image each runs and the config files each gets. It passes each node's documents through the filters its caller gives, which chalkctl takes from its layers, and names no layer. |
+| `inventory` | Reads chalkctl's inventory: the cluster's nodes, the address chalkctl reaches each at, the image each runs and the config files each gets. It passes each node's documents through the filters its caller gives, which chalkctl takes from its flavors, and names no flavor. |
 | `sdk` | What chalkctl and other clients, such as a Cluster API provider, share to reach, check and install chalkos nodes: admin credentials from a cluster's secrets, connections to nodes in maintenance mode and in normal mode, the contract of an image, the check of a node's config against it, the install in place, and when the secrets' CAs expire. |
-| `sdk/layers` | Every layer's part in the SDK, for a client that knows them all, such as a Cluster API provider. |
-| `sdk/rotation` | The rotation driver of chalkctl and the Cluster API provider: a rotation of the secrets' CAs and keys, run one bounded step per call and saved through a store that refuses a save of a version that moved on. It runs the OS CA's and the node CA's rotations itself and the layers' kinds through their hooks, and prunes the revoked nodes when a rotation ends. |
+| `sdk/flavors` | Every flavor's part in the SDK, for a client that knows them all, such as a Cluster API provider. |
+| `sdk/rotation` | The rotation driver of chalkctl and the Cluster API provider: a rotation of the secrets' CAs and keys, run one bounded step per call and saved through a store that refuses a save of a version that moved on. It runs the OS CA's and the node CA's rotations itself and the flavors' kinds through their hooks, and prunes the revoked nodes when a rotation ends. |
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values. |
 | `clustersecrets` | The secrets file: the OS CA and node CA with their keys, the Kubernetes secrets, the recovery secret, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
 | `lab` | QEMU VMs, swtpm, the lab switch and console and the lab's supervisor, for chalklab and the end-to-end tests. |
@@ -67,18 +67,19 @@ which have no logins, so it has no `completion` command.
 
 | Program | What its main does |
 | --- | --- |
-| `cmd/chalkd` | Builds chalkd's cobra command tree with `chalkd.NewCommand` and runs it with `chalkd.Execute`: `serve` (chalkd.service), `load-config` (chalkos-config.service), `health` (chalkos-health.service), `check` (an image's checker, which another image's chalkd runs), the commands of `chalkd/units` and each layer's commands as `chalkd <layer> <command>`, such as `chalkd kubernetes prepare` (chalkos-kubernetes.service). Lists the layer plugins compiled into chalkd in `plugins.go`, and loads the credentials `serve` starts with. |
+| `cmd/chalkd` | Builds chalkd's cobra command tree with `chalkd.NewCommand` and runs it with `chalkd.Execute`: `serve` (chalkd.service), `load-config` (chalkos-config.service), `health` (chalkos-health.service), `check` (an image's checker, which another image's chalkd runs), the commands of `chalkd/units` and each flavor's commands as `chalkd <flavor> <command>`, such as `chalkd kubernetes prepare` (chalkos-kubernetes.service). Lists the flavor plugins compiled into chalkd in `plugins.go`, and loads the credentials `serve` starts with. |
 | `cmd/chalkos-registry` | `serve` serves `pkg/registry` on a port of every address, with the node certificate and OS CAs from its systemd credentials, and tells systemd once it listens; `catalog PORT` prints the repositories of the registry on this node, for a diagnostic. |
 | `cmd/chalkos-module-policy` | `load` loads and activates the image's signed module policy in the initrd, before switch-root, and records the outcome for chalkd. |
 
 | Package | What it does |
 | --- | --- |
 | `api/node/v1`, `api/node/v1/nodev1connect` | The messages and Connect client and server of the node API, generated by `buf generate`. |
-| `chalkd` | The node API server, with the permissions of each NodeService method; the registry of layer plugins it mounts, starts and asks for hooks; and chalkd's work at boot: the node certificate's renewal and the health check. |
-| `chalkd/layer` | The interfaces of chalkd's layer plugins, their optional hooks and the registry of the compiled and active plugins. |
-| `chalkd/renewal` | Renews a certificate, or a set of them, once it is due, for the node certificate and a layer's own; without anything to renew it with, it logs once that the certificate is due. |
+| `chalkd` | The node API server, with the permissions of each NodeService method; the registry of flavor plugins it mounts, starts and asks for hooks; and chalkd's work at boot: the node certificate's renewal and the health check. |
+| `chalkd/flavor` | The interfaces of chalkd's flavor plugins, their optional hooks and the registry of the compiled plugins and the active one. |
+| `chalkd/rpc` | What chalkd's own handlers and its flavor plugins' handlers share to serve RPCs: the permission of a procedure, with its modes, least role and console access; errors with codes and reasons; and the verified peer of a call. |
+| `chalkd/renewal` | Renews a certificate, or a set of them, once it is due, for the node certificate and a flavor's own; without anything to renew it with, it logs once that the certificate is due. |
 | `chalkd/units` | The commands that the units and diagnostics of the common modules run as `chalkd <command>` in place of shell scripts: `apply-links` (chalkos-links.service), `chrony-dhcp` (chalkos-chrony-dhcp.service), `chrony-reload-sources` (chrony's effect), `frr-credentials` (frr.service, through `pkg/frr/credentials`) and `tcp-connect` (the diagnostic). |
-| `layers` | Reads the layers an image carries from their markers in `/etc/chalkos/layers`, for the plugins chalkd activates and the `layers` of Info and Contract. |
+| `flavor` | Reads the flavor an image carries from `/etc/chalkos/flavor`, for the plugin chalkd activates and the `flavor` of Info and Contract. |
 | `pki` | The OS CA and node CA and how long before their expiry a CA is warned of, client and node certificates and their checks, client roles, PEM keys and certificate bundles. |
 | `registry` | An OCI registry: distribution's registry handlers with the filesystem storage driver alone, over TLS with the node certificate, which it reads once: its unit restarts it when chalkd replaces the certificate. A certificate of the OS CA reads, a node's or a client's of any role, and an `Authorization` header on a read is ignored; writes, deletes and garbage collection take a client certificate of the admin role, which no certificate of the node CA has. Both are verified again for every request. A Unix socket on the node serves reads without a certificate, for the catalog diagnostic. Garbage collection runs on an admin's request alone and refuses writes while it runs. |
 | `diagnostics` | Reads the image's `diagnostics.json`, checks a call's arguments against their parameters' types, builds the command line, and runs it as a transient systemd unit with a sandbox of its own. |
@@ -132,20 +133,20 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `config` | Config documents: parsing, the rules of a set, defaults, the redacted form that programs read, the hash, and the translation into the identity the node applies, which runs the translators of the image's layers after the common part. |
+| `config` | Config documents: parsing, the rules of a set, defaults, the redacted form that programs read, the hash, and the translation into the identity the node applies, which runs the translator of the image's flavor after the common part. |
 | `config/slot` | Keeps a node's config on STATE, a slot per image with its identity, and writes it for the node's units: the documents below `/run/chalkos/config` and the secrets the granted units load as credentials. |
 | `constants` | The values chalkos's Nix library and its Go code share, from `constants.json`, which `lib/kinds/api.nix` reads too: the API groups and their version, networkd's kinds, the patterns of document and output names and the normalisers of uniqueness declarations. |
-| `identity` | The node's identity, the form its config translates to, which the node applies at boot: the hostname, platform, network and storage every image has, and a part for each layer that adds one, by the layer's name. The package does not interpret the layers' parts. |
+| `identity` | The node's identity, the form its config translates to, which the node applies at boot: the hostname, platform, network and storage every image has, and a part for each flavor that adds one, by the flavor's name. The package does not interpret the flavors' parts. |
 | `schema` | Reads an image's `metadata.json` and the JSON Schemas of its kinds, checks documents against them and fills in their defaults. |
 | `frr` | Reloads FRR: parses `frr.conf` and the running config into contexts, works out the commands that turn one into the other, and applies them with `vtysh -f`, then reads the running config again. It knows the commands the router and Kubernetes renderers write and refuses a config that holds another. |
 | `contract` | Loads an image's contract from one directory, `/etc/chalkos` on a node or the directory `chalkos-rules` checks: the schemas, the facts, effects, services, outputs, validators and diagnostics they declare, each definition checked as chalkd needs it. It compiles the change rules and the effects' rules once, when they are first asked for. |
 | `jsonfile` | Reads a JSON file an image may leave out, such as `facts.json`, `effects.json` or `outputs.json`, with each definition by name checked, and decodes JSON that must hold one value of known fields. |
 | `rules` | Compiles the change rules of an image's schemas, with chalkos's CEL functions, and evaluates them against a config, the config it replaces and the node's facts. |
 | `facts` | Loads the facts change rules read: files, and commands of the image's store run in a sandbox. |
-| `check` | Checks a node's config as an image does, in four stages, the methods of `check.Image`: `Translate`, `Rules`, `Validate` and `Render`. Each returns a `*check.Refusal` for a config it refuses. `Run` runs them in order and plans the effects, for `chalkd check` and an install in place. A delivery runs them between chalkd's checks of the machine, and the SDK runs the first three without the node's facts and with the validators its layers link. |
+| `check` | Checks a node's config as an image does, in four stages, the methods of `check.Image`: `Translate`, `Rules`, `Validate` and `Render`. Each returns a `*check.Refusal` for a config it refuses. `Run` runs them in order and plans the effects, for `chalkd check` and an install in place. A delivery runs them between chalkd's checks of the machine, and the SDK runs the first three without the node's facts and with the validators its flavors link. |
 | `api/check/v1`, `api/check/v1/checkv1connect` | What chalkd and an image's checker exchange: the `Input` chalkd writes to `chalkd check`, the `Result` it reads back, and FactsService, which serves the checker the node's facts. Generated by `buf generate`. |
 | `imagecheck` | Runs an image's `chalkd check` from the image's own store in a sandboxed transient unit, with the image's store over `/nix/store`, and serves it the node's facts over a Unix socket. |
-| `outputs` | Runs the programs of an image that read a node's config, renderers and validators, on one input and with one runner: in a sandbox of their own, as an unprivileged user, with their reports of refusals read alike. It swaps rendered outputs in by a symlink rename and records their hashes and failures, and runs the validators the SDK's layers link in-process on the same input. |
+| `outputs` | Runs the programs of an image that read a node's config, renderers and validators, on one input and with one runner: in a sandbox of their own, as an unprivileged user, with their reports of refusals read alike. It swaps rendered outputs in by a symlink rename and records their hashes and failures, and runs the validators the SDK's flavors link in-process on the same input. |
 | `refusals` | The format in which an output's renderer or a validator reports what it refuses of a node's documents: one JSON object on standard output, each refusal naming a document's kind and name and a field's path. |
 | `effects` | Reads the image's `services.json`, the units granted config kinds, and `effects.json`, what a delivery does to those units and to chalkd, and refuses an effect chalkd could not carry out. Carries out the due effects on the units: the reloads, the commands and the restarts, in the units' order. |
 | `nodeconfig` | Applies the running image's config slot, chosen by `usrhash=`, at boot (`chalkd load-config`) and after every apply: the hostname and `/run/chalkos/node.json`; writes the config's documents and secrets for the granted units, and renders the outputs at boot, networkd's units and chrony's servers among them. |
@@ -155,12 +156,12 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `api/kubernetes/v1`, `api/kubernetes/v1/kubernetesv1connect` | The messages and Connect client and server of the Kubernetes layer's API, generated by `buf generate`. |
-| `chalkd/layers/kubernetes` | chalkd's Kubernetes layer: KubernetesService, the node's Kubernetes loops, the control plane's, the join and the VIP election, the issuer of node certificates, and the `chalkd kubernetes` commands and actions. |
-| `chalkctl/layers/kubernetes` | chalkctl's Kubernetes layer: the commands that run Kubernetes and etcd and revoke nodes, the Kubernetes section of a node's status, the flag that delivers a new share, the inventory checks, the quorum checks, drains and uncordons of the reboot step that `upgrade` and `node reboot` share, and what `rotate` prints at the pauses and the finish of the rotations of the Kubernetes secrets. |
-| `sdk/layers/kubernetes` | The Kubernetes layer's part in the SDK: its hooks, bootstrap, status, etcd membership, revocation and the list of revoked nodes, kubeconfigs, image facts, the rotations of the Kubernetes CAs, the service-account key and the encryption key, and the expiry of the Kubernetes CAs. |
+| `api/kubernetes/v1`, `api/kubernetes/v1/kubernetesv1connect` | The messages and Connect client and server of the Kubernetes flavor's API, generated by `buf generate`. |
+| `chalkd/flavors/kubernetes` | chalkd's Kubernetes flavor: KubernetesService, the node's Kubernetes loops, the control plane's, the join and the VIP election, the issuer of node certificates, and the `chalkd kubernetes` commands and actions. |
+| `chalkctl/flavors/kubernetes` | chalkctl's Kubernetes flavor: the commands that run Kubernetes and etcd and revoke nodes, the Kubernetes section of a node's status, the flag that delivers a new share, the inventory checks, the quorum checks, drains and uncordons of the reboot step that `upgrade` and `node reboot` share, and what `rotate` prints at the pauses and the finish of the rotations of the Kubernetes secrets. |
+| `sdk/flavors/kubernetes` | The Kubernetes flavor's part in the SDK: its hooks, bootstrap, status, etcd membership, revocation and the list of revoked nodes, kubeconfigs, image facts, the rotations of the Kubernetes CAs, the service-account key and the encryption key, and the expiry of the Kubernetes CAs. |
 | `kubernetes` | The node's Kubernetes cluster as `kubernetes/translate` builds it from the config and the image's facts, its flags and address ranges, the node as the Kubernetes part of its identity (`NodeIdentity`) names it, the kinds of Kubernetes nodes (control plane and worker), and the control plane's ports and paths on a node. |
-| `kubernetes/translate` | The Kubernetes layer's part of a config's translation: builds the cluster from the Node, Cluster and Flannel documents and the image's facts, adds the node's Kubernetes settings to its identity, and reads the sandbox image and the Addon objects. For chalkctl and chalklab it reads a node's type, leaves the Addon documents to control planes, and checks that an inventory's nodes hold the same Cluster, Flannel and ClusterRegistry specs, whose endpoint it returns. Reads the ClusterRegistry for chalkd and chalkctl. |
+| `kubernetes/translate` | The Kubernetes flavor's part of a config's translation: builds the cluster from the Node, Cluster and Flannel documents and the image's facts, adds the node's Kubernetes settings to its identity, and reads the sandbox image and the Addon objects. For chalkctl and chalklab it reads a node's type, leaves the Addon documents to control planes, and checks that an inventory's nodes hold the same Cluster, Flannel and ClusterRegistry specs, whose endpoint it returns. Reads the ClusterRegistry for chalkd and chalkctl. |
 | `kubernetes/addons` | Renders the objects chalkos applies to every cluster before its own manifests: RBAC for chalkos's identities, kube-proxy, flannel and CoreDNS. |
 | `kubernetes/apply` | Server-side apply of manifests, approval of kubelet serving certificates and the `node-role.kubernetes.io/control-plane` label on control planes' Nodes. |
 | `kubernetes/clusterregistry` | The cluster registry as Go reads the ClusterRegistry kind: the mirrored hosts as repository path prefixes, the endpoints in the order a node pulls from them, and the URLs containerd pulls a host's images from. Standard library alone, so that chalkos-render can link it. |
@@ -179,14 +180,14 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `api/router/v1`, `api/router/v1/routerv1connect` | The messages and Connect client and server of the router layer's API, generated by `buf generate`. |
-| `chalkd/layers/router` | chalkd's router layer: RouterService, with the state of the node's FRR, Jool and Unbound and the kernel's routes. |
-| `chalkctl/layers/router` | chalkctl's router layer: `chalkctl node routes` and the router's section of a node's status. |
-| `sdk/layers/router` | The router layer's part in the SDK: the validator router, which it links. |
+| `api/router/v1`, `api/router/v1/routerv1connect` | The messages and Connect client and server of the router flavor's API, generated by `buf generate`. |
+| `chalkd/flavors/router` | chalkd's router flavor: RouterService, with the state of the node's FRR, Jool and Unbound and the kernel's routes. |
+| `chalkctl/flavors/router` | chalkctl's router flavor: `chalkctl node routes` and the router's section of a node's status. |
+| `sdk/flavors/router` | The router flavor's part in the SDK: the validator router, which it links. |
 | `frr/credentials` | Writes `frr.conf` with the placeholder of each peer group's password line replaced by the unit's credential of that name, refusing a password FRR would not take. |
 | `frr/status` | Queries local FRR with a bounded wait and reads its BGP sessions from vtysh's JSON. |
 | `router` | Reads a router's state: its BGP paths of each VRF from vtysh's JSON, its NAT64 instances, counters and pools from jool's CSV, the kernel's routes from netlink, and the filter of a `Routes` call. |
-| `router/derive` | The router's model of a node's config: the router kinds' documents and what the Network and VRF documents say together, such as each link's VRF, the .network units in networkd's order, the NAT64 instances and the tables of policy routing. The router's outputs render from it. It holds the checks of the validator router, `Validate`, which refuses what the outputs would apply otherwise than the documents say and reports every fault it finds, each once, the VRFs' links first and what reads them once those pass. `chalkos-render validate router` runs it, and the SDK's router layer links it. It takes the standard library and the package `refusals` alone. |
+| `router/derive` | The router's model of a node's config: the router kinds' documents and what the Network and VRF documents say together, such as each link's VRF, the .network units in networkd's order, the NAT64 instances and the tables of policy routing. The router's outputs render from it. It holds the checks of the validator router, `Validate`, which refuses what the outputs would apply otherwise than the documents say and reports every fault it finds, each once, the VRFs' links first and what reads them once those pass. `chalkos-render validate router` runs it, and the SDK's router flavor links it. It takes the standard library and the package `refusals` alone. |
 | `router/keaconf` | The part of Kea's DHCPv4 and DHCPv6 configs that the output `kea` writes: the renderer marshals these types, and chalkd reads the rendered files back into them. |
 | `router/services` | The names of the files, units and runtime directories of the router's services that run once per VRF: Kea, Unbound and dnsmasq's DHCP relay. The renderer, the router modules and chalkd share them. |
 | `dns` | The syntax of the DNS names and record data of a `Resolver`'s local zones, which the rules' `isDNSName()` and `isRecordData()` check and the output `unbound` guards with, so the two cannot drift apart. |
@@ -195,16 +196,16 @@ which have no logins, so it has no `completion` command.
 
 | Program | What its main does |
 | --- | --- |
-| `cmd/chalkos-console` | Runs the console on tty1, in place of a login prompt, and lists the layer tabs compiled into it in `layers.go`. `CHALKOS_CONSOLE_ACTIONS=1` in its unit's environment offers the actions. |
+| `cmd/chalkos-console` | Runs the console on tty1, in place of a login prompt, and lists the flavor tabs compiled into it in `flavors.go`. `CHALKOS_CONSOLE_ACTIONS=1` in its unit's environment offers the actions. |
 
 | Package | What it does |
 | --- | --- |
-| `console` | The console on a machine's screen: a live view of the node that chalkd serves on its console socket, with a header of the node's identity and health, tabs for its status, network, storage and logs, the tabs of the image's layers, and actions for a node that chalkctl cannot reach. |
-| `console/layers/kubernetes` | The console's Kubernetes tab: the layer's section of the node's status, and the warning before a reboot, a shutdown or a rollback, which skip chalkctl's drain. |
-| `console/layers/router` | The console's Router tab: the router layer's section of the node's status, and the DHCP leases and WireGuard peers that the image's diagnostics show. |
+| `console` | The console on a machine's screen: a live view of the node that chalkd serves on its console socket, with a header of the node's identity and health, tabs for its status, network, storage and logs, the tab of the image's flavor, and actions for a node that chalkctl cannot reach. |
+| `console/flavors/kubernetes` | The console's Kubernetes tab: the flavor's section of the node's status, and the warning before a reboot, a shutdown or a rollback, which skip chalkctl's drain. |
+| `console/flavors/router` | The console's Router tab: the router flavor's section of the node's status, and the DHCP leases and WireGuard peers that the image's diagnostics show. |
 | `statusview` | Writes a node's status as people read it: what `chalkctl status` prints and the console shows, and the disks of `chalkctl disks`. |
-| `statusview/layers/kubernetes` | Writes the Kubernetes layer's section of a node's status, for `chalkctl status` and the console's Kubernetes tab. |
-| `statusview/layers/router` | Writes the router layer's section of a node's status, for `chalkctl status` and the console's Router tab. |
+| `statusview/flavors/kubernetes` | Writes the Kubernetes flavor's section of a node's status, for `chalkctl status` and the console's Kubernetes tab. |
+| `statusview/flavors/router` | Writes the router flavor's section of a node's status, for `chalkctl status` and the console's Router tab. |
 
 ## Shared helpers
 
@@ -221,9 +222,9 @@ Test helpers live in packages of their own:
 | Package | What it provides |
 | --- | --- |
 | `askpassword/askpasswordtest` | Password requests made as systemd makes them, which record the answers. |
-| `chalkd/chalkdtest` | The layers chalkd compiles in and the Kubernetes image's effects, for the tests that run chalkd's server. |
-| `chalkd/layer/layertest` | Checks of a layer's API against its plugin's permissions. |
-| `chalkd/layers/kubernetes/kubernetestest` | A node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd. |
+| `chalkd/chalkdtest` | The flavors chalkd compiles in and the Kubernetes image's effects, for the tests that run chalkd's server. |
+| `chalkd/flavor/flavortest` | Checks of a flavor's API against its plugin's permissions. |
+| `chalkd/flavors/kubernetes/kubernetestest` | A node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd. |
 | `chalkd/renewal/renewaltest` | Runs a renewal in a synctest bubble and hands the test each check. |
 | `cli/clitest` | Checks of the programs' cobra command trees. |
 | `console/consoletest` | A fake client and test nodes for the console, and helpers that run it on a terminal of 80 columns and 25 lines and compare its screen. |
@@ -237,7 +238,7 @@ Test helpers live in packages of their own:
 | `registry/registrytest` | `pkg/registry` served on loopback with a node certificate of the test's OS CA. |
 | `router/derive/derivetest` | A router's documents by kind, and the scenarios that the router outputs and the validator router both test. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
-| `sdk/layers/kubernetes/kuberotationtest` | A rotationtest node's Kubernetes share and kubelet certificates, and the Kubernetes API a control plane answers. |
+| `sdk/flavors/kubernetes/kuberotationtest` | A rotationtest node's Kubernetes share and kubelet certificates, and the Kubernetes API a control plane answers. |
 | `sdk/rotation/rotationtest` | Fake chalkd nodes that answer a rotation: their trust, certificate and status, and an in-memory `rotation.Store`. |
 | `sdk/sdktest` | In-process chalkd nodes served over TLS, for the tests that dial them. |
 | `secureboot/secureboottest` | TPM event logs as firmware writes them. |

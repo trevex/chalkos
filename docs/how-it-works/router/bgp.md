@@ -364,7 +364,7 @@ reads the kernel's routes of the prefix's family alone and asks for the paths wi
 answers it at once. The call lists at most 10,000 kernel routes and 10,000 paths and sets
 `truncated` when it leaves some out. A route of several next hops lists each with its weight, and
 an IPv4 route over an IPv6 next hop names it.
-`chalkctl node routes` prints both. A node of another image answers that the router layer is not
+`chalkctl node routes` prints both. A node of another image answers that the router flavor is not
 in its image.
 
 The diagnostics `bgp-summary`, `bgp-neighbor`, `bgp-route` and `bfd-peers` run vtysh as a member
@@ -397,7 +397,7 @@ of `frrvty`, the group of FRR's sockets, and need a reader.
 ## Related pages
 
 - [Route with BGP](../../router/bgp.md) configures BGP.
-- [How a router works](overview.md): the layer's outputs and the boot order.
+- [How a router works](overview.md): the flavor's outputs and the boot order.
 - [VRFs on a router](vrfs.md): an instance per VRF and imported routes.
 - [Config kinds](../../reference/kinds.md#router-chalkos-dev) for every field of the BGP kinds.
 - [Built-ins](../../reference/builtins.md#outputs-router-images) for the output, its effect, the

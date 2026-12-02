@@ -91,7 +91,7 @@ unit runs:
 - under a dynamic user, without new privileges;
 - with only the `capabilities` given, as its bounding and ambient sets, and the `groups` given;
 - on a read-only file system with a private `/tmp`, without home directories, devices, STATE,
-  `/var/lib`, anything chalkd and the layers keep below `/run/chalkos`, or the services'
+  `/var/lib`, anything chalkd and the flavors keep below `/run/chalkos`, or the services'
   credentials;
 - in the node's network, or in the network namespace that `networkNamespace` names, with Unix,
   IPv4, IPv6 and netlink sockets alone;

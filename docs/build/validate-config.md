@@ -169,7 +169,7 @@ node's refusal after `the config is refused:`. The node changed nothing.
 `chalkctl config apply --dry-run` prints the same refusal without a delivery.
 
 `chalkctl validate` accepts such a config: chalkctl runs only the validators it links, the router
-layer's `router` on router images, and an image's own validator runs on the node alone.
+flavor's `router` on router images, and an image's own validator runs on the node alone.
 
 ## If it fails
 

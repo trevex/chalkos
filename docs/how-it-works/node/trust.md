@@ -96,7 +96,7 @@ on a control plane, the keys of the CAs that issue node certificates and Kuberne
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
 | OS CA key and the Kubernetes CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
-| Node CA key and, with the Kubernetes layer, the Kubernetes CA keys | STATE of each control plane | The LUKS encryption of STATE. |
+| Node CA key and, with the Kubernetes flavor, the Kubernetes CA keys | STATE of each control plane | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |
 | Disk keys of STATE, VAR and encrypted volumes | The LUKS2 header, sealed by the TPM | The TPM and PCR 7. |

@@ -13,7 +13,7 @@ explains how to view, edit and export the deck.
 
 | Deck | Talk | README |
 | --- | --- | --- |
-| [chalkos: build your own API-driven, immutable Linux](../slides/chalkos-intro/index.html) | A short technical talk on the motivation, a node's anatomy and trust chain, config kinds, config delivery, upgrades, layers and tests, with an air-gapped home lab demo. | [docs/slides/chalkos-intro/README.md](https://github.com/trevex/chalkos/blob/main/docs/slides/chalkos-intro/README.md) |
+| [chalkos: build your own API-driven, immutable Linux](../slides/chalkos-intro/index.html) | A short technical talk on the motivation, a node's anatomy and trust chain, config kinds, config delivery, upgrades, flavors and tests, with an air-gapped home lab demo. | [docs/slides/chalkos-intro/README.md](https://github.com/trevex/chalkos/blob/main/docs/slides/chalkos-intro/README.md) |
 
 ## Add a deck
 

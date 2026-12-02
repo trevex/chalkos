@@ -40,10 +40,10 @@ The call sets three arguments:
 - `revision` is the commit the images are built from. chalkctl shows it beside an image's root
   hash.
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
-  `node-metal` is for bare metal and lists the Kubernetes layer, `chalkos.nixosModules.kubernetes`.
+  `node-metal` is for bare metal and lists the Kubernetes flavor, `chalkos.nixosModules.kubernetes`.
 
-A layer is a predefined set of NixOS modules that chalkos ships, listed like any other module.
-An image lists one layer at most, and an image without one runs chalkos's base alone.
+A flavor is a predefined set of NixOS modules that chalkos ships, listed like any other module.
+An image lists one flavor at most, and an image without one runs chalkos's base alone.
 
 `mkImages` returns each image by its name, such as `images.node-metal`, and the installer as
 `images.installer`. The flake exposes them as packages of the same names. `chalkos.lib.testsOf`
@@ -138,9 +138,9 @@ The build writes six entries:
 - `metadata.json` names the image's root hash, name and platform, the revision and tag it was
   built from, the OS CA it carries and the kinds it accepts.
 - `schemas` holds the JSON Schema of each kind the image accepts.
-- `facts` holds a `<layer>.json` for each of the image's layers that has facts. On an image with
+- `facts` holds `<flavor>.json` when the image's flavor has facts. On an image with
   Kubernetes, `facts/kubernetes.json` records what the image fixes about Kubernetes: the release of
-  its kubelet and its pod network. On an image without such layers, `facts` is empty.
+  its kubelet and its pod network. On an image without such a flavor, `facts` is empty.
 
 chalkctl reads `metadata.json`, `schemas` and `facts` when it validates, installs or upgrades
 a node whose image in the inventory is this directory.
@@ -176,7 +176,7 @@ The diagram shows the flake and its modules passing through `mkImages` into each
 installer. The image directory is what the inventory names; the OCI layout goes to a registry.
 
 - `images.node-metal` is the image directory. Its `name` and `platform` are the entry's, and its
-  `layer` is `"kubernetes"`, `"router"` or null.
+  `flavor` is `"kubernetes"`, `"router"` or null.
 - `images.node-metal.oci` is the same image as an OCI image layout, as `chalkbuild oci` writes
   it. [Publish images to a registry](publish-images.md) pushes it.
 - `images.node-metal.nixos` is the evaluated NixOS system. It reads the image's options, such as
@@ -192,11 +192,11 @@ installer. The image directory is what the inventory names; the OCI layout goes 
 
 `chalkos.lib` has helpers that map over the images and leave the installer out. `ociOf`,
 `nixosOf` and `testsOf` return each image's `oci`, `nixos` and `tests` by its name.
-`selectImages` picks the images whose `platform` or `layer` match, so a flake can expose every
+`selectImages` picks the images whose `platform` or `flavor` match, so a flake can expose every
 Kubernetes image as a package:
 
 ```nix
-packages.x86_64-linux = chalkos.lib.selectImages { layer = "kubernetes"; } images;
+packages.x86_64-linux = chalkos.lib.selectImages { flavor = "kubernetes"; } images;
 ```
 
 `chalkos.lib` is the library a flake calls, with `mkImages` and these helpers. Image modules get

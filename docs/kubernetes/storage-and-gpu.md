@@ -9,14 +9,14 @@ This page shows what Kubernetes images carry for workloads that need kernel modu
 host or programs of the host, such as Ceph CSI, KubeVirt, Longhorn and NVIDIA's GPU operator,
 and how to run them. A node's kernel loads modules only from its image, and no container can load
 one, so the image must carry the modules these workloads use. Each workload has a feature of the
-Kubernetes layer that adds them. `ceph` and `kubevirt` are on by default; `longhorn` and `nvidia`
+Kubernetes flavor that adds them. `ceph` and `kubevirt` are on by default; `longhorn` and `nvidia`
 are off.
 
 ## Before you begin
 
 You need:
 
-- nodes installed with an image with the Kubernetes layer, as
+- nodes installed with an image with the Kubernetes flavor, as
   [Bootstrap a cluster](bootstrap.md) sets them up;
 - Helm, and the charts of the workloads you run.
 
@@ -189,9 +189,9 @@ run no virtual machines smaller.
 ## What next
 
 - [Choose Kubernetes features](../build/images-and-platforms.md#choose-kubernetes-features) lists
-  every feature of the Kubernetes layer and what it carries.
+  every feature of the Kubernetes flavor and what it carries.
 - [Security model](../how-it-works/node/security.md#kernel-modules-load-from-the-image-alone)
   explains why pods cannot load modules.
 - [How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md) describes
   `/lib/modules`, the host tools and containerd's runtime handlers.
-- [Image options](../reference/image-options.md) lists every option of the Kubernetes layer.
+- [Image options](../reference/image-options.md) lists every option of the Kubernetes flavor.

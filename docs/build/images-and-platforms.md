@@ -56,7 +56,7 @@ An entry of `images` sets three things:
 
 - `name`, which names the image in the flake, in its os-release and in `chalkctl upgrade`.
 - `platform`, the kind of machine it runs on.
-- `modules`, the NixOS modules of the image: a layer, a monitoring agent, a storage daemon, more
+- `modules`, the NixOS modules of the image: a flavor, a monitoring agent, a storage daemon, more
   kernel module groups or an extension's kinds and services.
 
 A name is lower-case letters, digits and dashes, and starts with a letter or digit. It becomes
@@ -67,25 +67,25 @@ above end in their platform only by convention; `platform` alone sets the platfo
 `chalkctl upgrade --image` without node names installs the image on the nodes that run an image
 of the same name. A renamed image matches no running node, so its first upgrade names the nodes.
 
-## Add a layer
+## Add a flavor
 
-A layer is a predefined set of NixOS modules that chalkos ships. An image lists it in its
-`modules` like any other module, and it enables chalkos's own modules for the layer:
+A flavor is a predefined set of NixOS modules that chalkos ships. An image lists it in its
+`modules` like any other module, and it enables chalkos's own modules for the flavor:
 
-- `chalkos.nixosModules.kubernetes` enables the Kubernetes layer. Its images run containerd and
+- `chalkos.nixosModules.kubernetes` enables the Kubernetes flavor. Its images run containerd and
   the kubelet, with etcd on control planes, and accept the kinds of `kubernetes.chalkos.dev`:
-  `Node`, `Cluster`, `Flannel` and `Addon`. They also run FRR, the layer's BGP speaker, and accept
+  `Node`, `Cluster`, `Flannel` and `Addon`. They also run FRR, the flavor's BGP speaker, and accept
   its kinds `BGPSpeaker` and `BGPPeer`, unless the image's modules set
   [`chalkos.kubernetes.bgp.enable`](../reference/image-options.md#chalkoskubernetesbgpenable) to
   `false`.
-- `chalkos.nixosModules.router` enables the router layer. Its images forward IPv4 and IPv6
+- `chalkos.nixosModules.router` enables the router flavor. Its images forward IPv4 and IPv6
   packets between their interfaces, accept the kinds of `router.chalkos.dev`, filter with the
   router's own firewall in place of NixOS's and run FRR for BGP, Jool for NAT64, Unbound and Kea,
   unless the image [leaves router features out](#leave-router-features-out).
-  [How a router works](../how-it-works/router/overview.md) describes the layer.
+  [How a router works](../how-it-works/router/overview.md) describes the flavor.
 
-An image lists one layer at most, and the build refuses an image with both. An image without a
-layer, such as `storage-metal` above, runs chalkos's base alone: chalkd, config, storage,
+An image lists one flavor at most, and the build refuses an image with both. An image without a
+flavor, such as `storage-metal` above, runs chalkos's base alone: chalkd, config, storage,
 networking and upgrades, with no kubelet, etcd or containerd.
 
 ## Leave router features out
@@ -111,7 +111,7 @@ feature's software, kinds, outputs, units and diagnostics out of the image:
 }
 ```
 
-The router layer has these features:
+The router flavor has these features:
 
 --8<-- "docs/includes/features-router.md"
 
@@ -129,7 +129,7 @@ them to the new image. `chalkctl status` prints no line of a feature the image l
 
 ## Choose Kubernetes features
 
-The Kubernetes layer has features of its own. `bgp`, `registry`, `ceph` and `kubevirt` are on by
+The Kubernetes flavor has features of its own. `bgp`, `registry`, `ceph` and `kubevirt` are on by
 default; `longhorn` and `nvidia` are off, as only clusters that run Longhorn or NVIDIA's GPU
 operator need what they add. This image leaves KubeVirt's modules out and adds what Longhorn
 needs on the host:
@@ -150,7 +150,7 @@ needs on the host:
 }
 ```
 
-The Kubernetes layer has these features:
+The Kubernetes flavor has these features:
 
 --8<-- "docs/includes/features-kubernetes.md"
 
@@ -257,7 +257,7 @@ spec:
 ```
 
 The control planes get the files of `cluster/` through the group `kubernetes`, not through
-`spec.all`, because `storage-metal` carries no Kubernetes layer and refuses the `Cluster`
+`spec.all`, because `storage-metal` carries no Kubernetes flavor and refuses the `Cluster`
 document.
 
 A node's own `imageName` wins, then the `imageName` of its groups, then `spec.all.imageName`.
@@ -399,7 +399,7 @@ which copies a flake's tracked files.
 | Failure | Cause and fix |
 | --- | --- |
 | `mkImages` refuses an entry | Two entries share a name, or one is named `installer`. Rename it, as [List the images](#list-the-images) describes. |
-| The build refuses an image with both layers | An image lists one layer at most. Put each layer in an image of its own. |
+| The build refuses an image with both flavors | An image lists one flavor at most. Put each flavor in an image of its own. |
 | `does not accept kind "BGP"` | The image leaves the feature out. Remove its documents first, as [Leave router features out](#leave-router-features-out) describes. |
 | chalkctl refuses the inventory | A node is in two groups that name different images, or has no image. See [Give each node its image](#give-each-node-its-image). |
 | The build names `chalkos.kubernetes.version` and `chalkos.kubernetes.package` | Both are set, to different minors. Set one of them. |

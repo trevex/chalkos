@@ -71,7 +71,7 @@ HTTP boot, and compressed images for distribution.
 
 ### More router protocols
 
-Today the router layer routes dynamically with BGP alone, through FRR, and routers share no
+Today the router flavor routes dynamically with BGP alone, through FRR, and routers share no
 address. The plan adds these protocols, each as a feature an image can leave out:
 
 | Item | What it adds |
@@ -112,7 +112,7 @@ These limits hold in the current code, grouped by area.
   compares bare metal and virtual machines.
 - Single certificates are not revoked. A client file stays valid until it expires or the OS CA is
   rotated with [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md), which retires every
-  client file of the old OS CA. With the Kubernetes layer,
+  client file of the old OS CA. With the Kubernetes flavor,
   [`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) shuts out one node by name.
   Rotations run when an admin starts them, not on a schedule.
 - chalkos writes no Secure Boot variable on an installed node: it applies no dbx updates and
@@ -143,7 +143,7 @@ These limits hold in the current code, grouped by area.
   must not use them.
 - The endpoints of the cluster registry do not replicate. Each holds what was pushed to it, and
   `chalkctl registry list` shows where they differ.
-- The Kubernetes layer's BGP speaker announces the addresses of interfaces alone, such as the
+- The Kubernetes flavor's BGP speaker announces the addresses of interfaces alone, such as the
   node's address and a routed VIP: no pod ranges and no LoadBalancer addresses.
 
 [Ports and firewall](../reference/ports-and-firewall.md) lists the rules and

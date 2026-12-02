@@ -6,7 +6,7 @@ description: "Plan and run Kubernetes clusters on chalkos nodes"
 # Run Kubernetes
 
 These pages are for operators who run a Kubernetes cluster on nodes whose image lists the Kubernetes
-layer. They build on [Operate nodes](../operate/index.md): they assume a workstation with the
+flavor. They build on [Operate nodes](../operate/index.md): they assume a workstation with the
 secrets file, and nodes installed as [Install a node](../operate/install.md) describes. Plan the
 cluster before you install its nodes, because a few of its settings are fixed once it runs.
 
@@ -60,7 +60,7 @@ that need kernel modules from the host.
 
     ---
 
-    Announce a Kubernetes node's addresses and the routed VIP with the layer's BGP speaker
+    Announce a Kubernetes node's addresses and the routed VIP with the flavor's BGP speaker
 
 -   __[Storage and GPU workloads](storage-and-gpu.md)__
 

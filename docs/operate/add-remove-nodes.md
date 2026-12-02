@@ -74,7 +74,7 @@ w1: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9)
 
 Adding a node changes no other node's config, so the other nodes need no `config apply`.
 
-With the Kubernetes layer, the `Node` document sets the node's type. `type: worker` makes `w1` a
+With the Kubernetes flavor, the `Node` document sets the node's type. `type: worker` makes `w1` a
 worker. A node with `type: controlplane` joins etcd and the control plane. Grow the control planes
 to an odd number, as [Add a control plane](../kubernetes/ha-control-plane.md#add-a-control-plane)
 explains.
@@ -97,7 +97,7 @@ chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fin
 
 `<address>` and `<fingerprint>` are the ones the console shows.
 
-!!! note "With the Kubernetes layer, the new node joins on its own"
+!!! note "With the Kubernetes flavor, the new node joins on its own"
 
     The cluster runs already, so the new node needs no bootstrap. A worker registers with the
     cluster endpoint with the kubelet certificate chalkctl gave it. A control plane joins etcd
@@ -110,7 +110,7 @@ node's config in the inventory's files. Everything on its disks is lost. chalkct
 that wipes or resets a whole node. An installed node runs no maintenance mode, so chalkctl
 cannot reach it for an install until it boots the installer again.
 
-!!! note "With the Kubernetes layer, take the node out of Kubernetes before step 1"
+!!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
 
     Drain a worker with `kubectl drain w1`, and uncordon it with `kubectl uncordon w1` once it is
     `Ready` again. Its kubelet registers its Node again. Take a control plane out of etcd with
@@ -139,10 +139,10 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 
 ## Remove a node from the cluster
 
-Removing a node takes it out of the inventory and the repository. With the Kubernetes layer, it also
+Removing a node takes it out of the inventory and the repository. With the Kubernetes flavor, it also
 revokes the node, so the machine cannot come back with the certificates it still holds.
 
-!!! note "With the Kubernetes layer, take the node out of Kubernetes before step 1"
+!!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
 
     Drain a worker with `kubectl drain w1`. Take a control plane out of etcd with
     `chalkctl etcd leave`, which refuses when the remaining voters would lose their quorum.
@@ -153,7 +153,7 @@ revokes the node, so the machine cannot come back with the certificates it still
 
 To remove `w1`:
 
-1. With the Kubernetes layer, revoke the node with `chalkctl node revoke w1`, as
+1. With the Kubernetes flavor, revoke the node with `chalkctl node revoke w1`, as
    [Revoke a removed node](#revoke-a-removed-node) describes.
 2. Power the machine off.
 3. Delete its entry from `spec.nodes` in `chalkos.yaml`.
@@ -185,7 +185,7 @@ new node CA. [Choose what to rotate](access.md#choose-what-to-rotate) describes 
 
 ## Revoke a removed node
 
-With the Kubernetes layer, a removed node can still renew its node certificate through a control
+With the Kubernetes flavor, a removed node can still renew its node certificate through a control
 plane, and its kubelet client certificate stays valid for up to a year. With them, the machine
 could register its Node again. `chalkctl node revoke` cuts the node off by name, at once and
 without a rotation:
@@ -265,9 +265,9 @@ then rotate `os-ca` and `kubernetes-ca` with `chalkctl rotate`, as
 [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describe.
 `--allow-control-plane` revokes an etcd member all the same.
 
-Revocation needs the Kubernetes layer. A node whose image lacks it answers
+Revocation needs the Kubernetes flavor. A node whose image lacks it answers
 `chalkctl node revoke` and `chalkctl node unrevoke` with `UNIMPLEMENTED` and
-`the kubernetes layer is not in this image`, so a `--via` that names such a node fails. A cluster
+`the kubernetes flavor is not in this image`, so a `--via` that names such a node fails. A cluster
 without Kubernetes keeps no revoked nodes. There, a removed node loses its access when nobody
 renews its node certificate, within a year, or at once with `chalkctl rotate os-ca`, as
 [Remove a node from the cluster](#remove-a-node-from-the-cluster) describes.
@@ -371,4 +371,4 @@ removed again, `validate` lists the other three alone.
 - [Install a node](install.md) covers maintenance mode, the system disk and `--wipe-disk`.
 - [Recover a node](recover-node.md) helps a node that no longer unlocks, boots or rejoins.
 - [Run a highly available control plane](../kubernetes/ha-control-plane.md) adds and removes
-  control planes with the Kubernetes layer.
+  control planes with the Kubernetes flavor.

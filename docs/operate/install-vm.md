@@ -353,4 +353,4 @@ show.
 - [Add and remove nodes](add-remove-nodes.md) grows or shrinks the cluster later.
 - [Upgrade nodes](upgrade.md) installs a new build of the `kvm` image.
 
-With the Kubernetes layer, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).
+With the Kubernetes flavor, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).

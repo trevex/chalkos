@@ -46,7 +46,7 @@ the documents can send traffic to 255 tables at most, and the renderer refuses m
 The statement `meta mark set meta mark & 0xff00ffff | 0x00010000` sets these bits and keeps every
 other bit of the mark. `nft list ruleset` prints it as `meta mark & 0xff01ffff | 0x00010000`,
 which sets the same bits. Kubernetes uses single bits outside `0x00ff0000`, and an image carries
-the router layer or the Kubernetes layer, never both.
+the router flavor or the Kubernetes flavor, never both.
 
 ## The chain follows the reverse-path filter
 

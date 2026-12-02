@@ -216,7 +216,7 @@ image that does not run. Each unit adds its own user, capabilities, devices and 
 limits, which all of them share:
 
 - The file system is read-only, and only programs of the store run. No program gains privileges.
-- `/run/chalkos`, where chalkd and the layers keep the node's config, credentials and keys, is an
+- `/run/chalkos`, where chalkd and the flavors keep the node's config, credentials and keys, is an
   empty read-only directory. A unit gets back the one path below it that it needs, such as a
   renderer's `$OUT`. The credentials of the node's services below `/run/credentials` are hidden
   too. A program cannot read a secret even by its path.

@@ -51,7 +51,7 @@ expires, or until the nodes no longer trust the OS CA it chains to. To take acce
   before the rotation stops working. Issue new files at the rotation's first pause to everyone who
   keeps access.
 
-!!! note "With the Kubernetes layer, kubeconfigs are revoked with the Kubernetes CA"
+!!! note "With the Kubernetes flavor, kubeconfigs are revoked with the Kubernetes CA"
 
     A kubeconfig chains to the Kubernetes CA, which an OS CA rotation does not touch.
     [Revoke Kubernetes access](../kubernetes/rotate-kubernetes-cas.md#revoke-kubernetes-access)
@@ -62,7 +62,7 @@ expires, or until the nodes no longer trust the OS CA it chains to. To take acce
 Each node serves a node certificate, which chalkctl verifies. It is valid for a year, and never
 beyond the node CA that issued it.
 
-With the Kubernetes layer, a node renews its own certificate. chalkd checks about every hour.
+With the Kubernetes flavor, a node renews its own certificate. chalkd checks about every hour.
 Once two thirds of the certificate's lifetime have passed, it creates a new key and asks a
 control plane at the cluster endpoint for a certificate. A control plane signs its own with the
 node CA it holds. A failed attempt keeps the current certificate and retries later. Nothing needs
@@ -100,7 +100,7 @@ in the node's network path could receive the new certificate. Renewing before ex
 
 ## Rotate the node CA before it expires
 
-The node CA issues every node certificate, and with the Kubernetes layer the control planes hold it
+The node CA issues every node certificate, and with the Kubernetes flavor the control planes hold it
 to renew them. It is valid for five years. No node certificate outlives it, so control planes warn
 once less than 18 months remain, with `node CA expires <date>; run chalkctl rotate node-ca`.
 
@@ -142,7 +142,7 @@ chain to.
 ## Choose what to rotate
 
 `chalkctl rotate` replaces one of five kinds of value across the cluster. Three of them exist only
-on the Kubernetes layer:
+on the Kubernetes flavor:
 
 | Kind | What it replaces | What it revokes |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ Kubernetes kinds.
 
 ## Choose between revocation and a rotation
 
-With the Kubernetes layer, `chalkctl node revoke` cuts off one node by name, at once. The cluster
+With the Kubernetes flavor, `chalkctl node revoke` cuts off one node by name, at once. The cluster
 keeps running as it is, and no CA changes. A rotation replaces a CA and with it every certificate
 it issued, so it cuts off everyone who holds an old one. Choose by what was lost:
 
@@ -263,7 +263,7 @@ Every node serves a certificate of the new node CA and trusts the old and the ne
 ```
 
 The switch gives the new node CA to the nodes that renew node certificates: with the Kubernetes
-layer, the control planes. The refresh gives every node a certificate of it. A node renewed earlier
+flavor, the control planes. The refresh gives every node a certificate of it. A node renewed earlier
 shows `serves a certificate of the new node CA already`.
 
 Commit the new `secrets.pub.json`, and have the installer and the images you keep for installs built
@@ -276,7 +276,7 @@ chalkctl rotate os-ca --finish --secrets=secrets.age
 
 The finish ends with
 `the rotation of the OS CA is finished: every node trusts the new value alone`, followed by where
-the files went and the reminder to issue the client files again. With the Kubernetes layer, a
+the files went and the reminder to issue the client files again. With the Kubernetes flavor, a
 control plane then drops the revoked nodes that nothing lets back in, and chalkctl names them, as
 [Reuse a removed node's name](add-remove-nodes.md#reuse-a-removed-nodes-name) shows.
 

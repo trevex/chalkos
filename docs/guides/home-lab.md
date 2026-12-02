@@ -24,8 +24,8 @@ the two paths.
 
 !!! info "An advanced IPv6 and BGP setup"
 
-    The lab's BGP fabric, IPv6-only nodes, NAT64 and WireGuard tunnel show the router layer and
-    the Kubernetes layer's BGP speaker together; a home network does not need them. This guide
+    The lab's BGP fabric, IPv6-only nodes, NAT64 and WireGuard tunnel show the router flavor and
+    the Kubernetes flavor's BGP speaker together; a home network does not need them. This guide
     covers what differs from
     [Build a cluster on real machines](cluster-on-machines.md), which has one network, IPv4 and no
     router of chalkos. That guide explains the steps this one shares with it in more depth.
@@ -240,7 +240,7 @@ $ ls installer/
 chalkos-installer.iso  chalkos-installer.iso.json  chalkos-installer.raw  metadata.json  repart-output.json
 ```
 
-The first build takes a while. The router's image carries the router layer and no Kubernetes; the
+The first build takes a while. The router's image carries the router flavor and no Kubernetes; the
 nodes' image carries Kubernetes and its BGP speaker, FRR. The installer holds no config of a node:
 it takes addresses on every Ethernet port, by DHCP and from router advertisements, and keeps the
 kernel's names for the ports. `vm/vm.sh` plugs its raw image, `chalkos-installer.raw`, into a VM

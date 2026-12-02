@@ -20,10 +20,10 @@ protection stops. For the whole model on one page first, read
 
 ## The node OS
 
-These pages describe the operating system of a node: the base that every image carries. A layer, a
+These pages describe the operating system of a node: the base that every image carries. A flavor, a
 predefined set of NixOS modules that chalkos ships and an image lists in its modules, adds one role
-on top of the base, and an image carries one layer at most. The Kubernetes layer and the router
-layer below describe what chalkos adds to run Kubernetes on it, or to route between networks.
+on top of the base, and an image carries one flavor at most. The Kubernetes flavor and the router
+flavor below describe what chalkos adds to run Kubernetes on it, or to route between networks.
 
 <!-- docgen cards: node/overview.md node/architecture.md node/image.md node/boot-and-rollback.md node/config.md node/config-pipeline.md node/storage.md node/networking.md node/trust.md node/security.md node/certificates.md node/upgrades.md -->
 <div class="grid cards" markdown>
@@ -103,10 +103,10 @@ layer below describe what chalkos adds to run Kubernetes on it, or to route betw
 </div>
 <!-- end docgen cards -->
 
-## Kubernetes layer
+## Kubernetes flavor
 
 These pages describe what chalkos adds to a node to run Kubernetes on images with the
-Kubernetes layer.
+Kubernetes flavor.
 
 <!-- docgen cards: kubernetes/overview.md kubernetes/control-plane.md kubernetes/networking.md kubernetes/certificates.md kubernetes/upgrades.md -->
 <div class="grid cards" markdown>
@@ -144,7 +144,7 @@ Kubernetes layer.
 </div>
 <!-- end docgen cards -->
 
-## Router layer
+## Router flavor
 
 These pages describe what chalkos adds to a node of a router image to forward between its
 networks and filter what passes.
@@ -156,7 +156,7 @@ networks and filter what passes.
 
     ---
 
-    What the router layer adds to a node: the router kinds, forwarding set by a Router document, the firewall, policy routing, BGP, NAT64, the resolver, the boot order and the management guard
+    What the router flavor adds to a node: the router kinds, forwarding set by a Router document, the firewall, policy routing, BGP, NAT64, the resolver, the boot order and the management guard
 
 -   __[The router's firewall](router/firewall.md)__
 

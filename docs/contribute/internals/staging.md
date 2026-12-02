@@ -52,7 +52,7 @@ it removed the record. Every other end of the trial removes the copy with the re
 ## chalkctl runs the same calls
 
 `pkg/chalkctl/upgrade.go` stages each node's image with `stage_only`. It then hands the node to
-the reboot step in `pkg/chalkctl/reboot.go`. The reboot step holds the node through its layers,
+the reboot step in `pkg/chalkctl/reboot.go`. The reboot step holds the node through its flavor,
 activates the image, reboots the node, waits for a new boot ID and a healthy boot, and releases
 the node. `chalkctl node reboot` runs the same reboot step without an activation, and
 `chalkctl node activate` calls `ActivateImage`.

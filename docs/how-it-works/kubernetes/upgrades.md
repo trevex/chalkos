@@ -164,7 +164,7 @@ control plane always needs the flag.
 
 ## A control plane's chalkd drains each node
 
-Drains run on a control plane's chalkd, through the Kubernetes layer's
+Drains run on a control plane's chalkd, through the Kubernetes flavor's
 [DrainNode](../../reference/api.md#kubernetes-method-drainnode) method, because an operator's
 client file carries no Kubernetes credentials. chalkd cordons the node, marks it with the
 annotation `chalkos.dev/upgrade-cordon` and evicts its pods through the eviction API, so
@@ -181,7 +181,7 @@ the node does not reboot, chalkctl uncordons it, and the run stops. `--until sta
 `--until activate` drain no node.
 `chalkctl node reboot` drains a node the same way, and `--no-drain` skips the drain. For recovery
 when the cluster cannot serve an upgrade, `chalkctl upgrade <node> --recover` also skips
-cluster version checks, layer status queries and quorum checks. It does not drain or uncordon
+cluster version checks, flavor status queries and quorum checks. It does not drain or uncordon
 nodes, and still waits for the new boot's health checks. [Recover a node whose cluster is unavailable](../../operate/upgrade.md#recover-a-node-whose-cluster-is-unavailable)
 explains the recovery path.
 

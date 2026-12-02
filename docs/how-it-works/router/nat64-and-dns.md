@@ -490,7 +490,7 @@ sessions show who connects where.
 - [VRFs on a router](vrfs.md): the VRFs the NAT64s and resolvers join.
 - [The router's firewall](firewall.md): the chains the NAT64s' lines sit in.
 - [BGP on a router](bgp.md): announcing the prefix.
-- [How a router works](overview.md): the layer's outputs and the boot order.
+- [How a router works](overview.md): the flavor's outputs and the boot order.
 - [Built-ins](../../reference/builtins.md#outputs-router-images) for the outputs, their effects,
   the rules, the diagnostics and
   [the validator `router`](../../reference/builtins.md#validator-router).

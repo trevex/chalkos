@@ -22,9 +22,9 @@ exported; a new shell needs them exported again.
 
 ## Change the image
 
-The published image holds the Kubernetes layer as chalkos ships it. A package, an extension or an
+The published image holds the Kubernetes flavor as chalkos ships it. A package, an extension or an
 option of your own takes an image of your own, built with Nix from the template's flake. Its image,
-`node-kvm`, starts from the same Kubernetes layer and carries the cluster's OS CA from
+`node-kvm`, starts from the same Kubernetes flavor and carries the cluster's OS CA from
 `secrets.pub.json`.
 
 Any change to an image's modules makes a new image, which its store's root hash tells apart from

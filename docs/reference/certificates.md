@@ -17,7 +17,7 @@ and backdated by one hour. No two CAs of a secrets file may share a key: the fil
 ## CAs and keys
 
 `chalkctl gen secrets` generates each of these once, into the secrets file. The last five exist
-on the Kubernetes layer.
+on the Kubernetes flavor.
 
 | CA or key | Lifetime | Issues or does | Held by | Status warns |
 | --- | --- | --- | --- | --- |
@@ -77,6 +77,6 @@ The clock's line is `time: synchronised to <source>, offset <seconds> s`, or
 `time: not synchronised; certificates are checked against this clock`.
 
 Sources: `pkg/pki`, `pkg/clustersecrets/kubernetes.go`, `pkg/kubernetes/pki`, `pkg/chalkd/renew.go`,
-`pkg/chalkd/renewal`, `pkg/chalkd/certstatus.go`, `pkg/chalkd/layers/kubernetes/issuer.go`,
-`pkg/chalkd/layers/kubernetes/certificates.go`, `pkg/chalkctl/credentials.go` and
+`pkg/chalkd/renewal`, `pkg/chalkd/certstatus.go`, `pkg/chalkd/flavors/kubernetes/issuer.go`,
+`pkg/chalkd/flavors/kubernetes/certificates.go`, `pkg/chalkctl/credentials.go` and
 `pkg/chalkctl/node.go`.

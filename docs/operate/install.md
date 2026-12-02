@@ -248,12 +248,12 @@ chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fi
 
 When reading the console is impractical, `--insecure` accepts any certificate and prints
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console
-afterwards. chalkctl sends the node its config, certificates and secrets, with the Kubernetes layer
+afterwards. chalkctl sends the node its config, certificates and secrets, with the Kubernetes flavor
 its [Kubernetes share](../how-it-works/kubernetes/overview.md#the-kubernetes-share-holds-the-secrets-of-a-node)
 too. It refuses a node that is installed already, with
 `cp1 at <address> is installed already`.
 
-!!! note "With the Kubernetes layer, a revoked name is refused"
+!!! note "With the Kubernetes flavor, a revoked name is refused"
 
     chalkctl asks the other control planes of the inventory for the revoked nodes, and refuses a
     name that `chalkctl node revoke` revoked, with
@@ -365,7 +365,7 @@ covers the prompt.
 Install the remaining nodes the same way. Boot each into maintenance mode, note the address and
 the fingerprint, choose the disk and run `chalkctl install`.
 
-!!! note "With the Kubernetes layer, only the first control plane needs a bootstrap"
+!!! note "With the Kubernetes flavor, only the first control plane needs a bootstrap"
 
     Once `cp1` is back up in normal mode, [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md)
     starts the cluster on it. The other nodes need no bootstrap. Workers join at the cluster
@@ -425,4 +425,4 @@ covers a node that does not come up after the reboot.
 - [Sign images for Secure Boot](../build/sign-images.md) covers the key's life and why it must
   not change for an installed node.
 
-With the Kubernetes layer, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).
+With the Kubernetes flavor, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).

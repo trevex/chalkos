@@ -96,7 +96,7 @@ kubernetes worker: preparation failed: no ipv4 node address matches validSubnets
 ## A routing daemon can provide the node's addresses
 
 A node's addresses do not have to come from networkd. A routing daemon, such as the Kubernetes
-layer's BGP speaker or one an extension adds to an image, can announce an address on a loopback or
+flavor's BGP speaker or one an extension adds to an image, can announce an address on a loopback or
 dummy interface. Such a unit orders itself before `chalkos-node-addresses.target`, which every
 image defines, and is wanted by it. The preparation starts after the target and still waits up to
 `nodeIP.timeout` for the addresses. `frr.service`, the BGP speaker's unit, is ordered this way, and
@@ -201,7 +201,7 @@ a worker, which never holds the VIP.
 
 In the `routed` mode, set with `vip: {addresses: [...], mode: routed}`, the holder adds the VIPs the
 same way but sends no gratuitous ARP and no neighbour advertisements. A routing daemon on the node,
-the Kubernetes layer's BGP speaker or one an extension adds to an image, announces the addresses
+the Kubernetes flavor's BGP speaker or one an extension adds to an image, announces the addresses
 of the interface instead, and withdraws them when the holder removes them. Every control plane
 names that interface in
 `vip.interface`, usually a dummy interface the routing daemon announces, and chalkctl and chalkd
@@ -212,7 +212,7 @@ dynamic, so networkd may otherwise remove the VIP when it configures the link ag
 planes then need no shared L2 network, and clients reach the VIP through the routers that learn
 the route. A failover takes the election's time plus the time the routing daemons need to
 withdraw the route on the old holder, announce it from the new one and pass the change through
-their peers. The homelab example works this way: FRR, the Kubernetes layer's BGP speaker, on each
+their peers. The homelab example works this way: FRR, the Kubernetes flavor's BGP speaker, on each
 control plane announces the addresses of its dummy interface `node0`, the node's own and the VIP
 while it holds it, to the router over BGP. [Announce addresses with BGP](../../kubernetes/bgp.md)
 sets it up.

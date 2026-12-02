@@ -91,15 +91,15 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/secureboot/secureboottest` | TPM event logs as firmware writes them | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/pki/pkitest` | the cluster's CAs | `pkg/kubernetes/pki` |
 | `pkg/schema/schematest` | the fixture schemas of `test/fixtures`, loaded or copied | `pkg/chalkctl`, `cmd/chalkos-rules` |
-| `pkg/chalkd/chalkdtest` | the layers chalkd compiles in and the Kubernetes image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd` |
-| `pkg/chalkd/layer/layertest` | a layer's API checked against its plugin's permissions, and the arguments its commands refuse | `cmd/chalkd`, the layers of `pkg/chalkd/layers` |
-| `pkg/chalkd/layers/kubernetes/kubernetestest` | a node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd | `pkg/chalkd`, `pkg/chalkctl` |
+| `pkg/chalkd/chalkdtest` | the flavors chalkd compiles in and the Kubernetes image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd` |
+| `pkg/chalkd/flavor/flavortest` | a flavor's API checked against its plugin's permissions, and the arguments its commands refuse | `cmd/chalkd`, the flavors of `pkg/chalkd/flavors` |
+| `pkg/chalkd/flavors/kubernetes/kubernetestest` | a node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/chalkd/renewal/renewaltest` | the waits of a `Renewal`, run in the test's synctest bubble, which hands the test each check | `pkg/chalkd` |
 | `pkg/sdk/sdktest` | a chalkd node served over TLS, in maintenance mode or normal mode with a node certificate, for the tests that dial it | `pkg/sdk`, `pkg/chalkctl` |
-| `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and layer payload it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
-| `pkg/sdk/layers/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes layer: the share it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the revoked nodes and the rotation steps | `pkg/sdk/layers/kubernetes`, `pkg/chalkctl` |
+| `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and flavor payload it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
+| `pkg/sdk/flavors/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes flavor: the share it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the revoked nodes and the rotation steps | `pkg/sdk/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/kubernetes/kubetest` | a cluster and its images, a node, and the `Cluster` and `Node` documents that describe them | `pkg/chalkd`, `pkg/chalkctl` |
-| `pkg/kubernetes/etcd/etcdtest` | etcd members in the test's process, with mutual TLS from a test CA | `pkg/chalkd/layers/kubernetes`, `pkg/chalkctl` |
+| `pkg/kubernetes/etcd/etcdtest` | etcd members in the test's process, with mutual TLS from a test CA | `pkg/chalkd/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/router/derive/derivetest` | a router's documents as its outputs and validator take them, and the scenarios both test | `cmd/chalkos-render`, `pkg/router` |
 | `pkg/console/consoletest` | the console's node: a fake client, the nodes it shows, and a terminal of 80 by 25 to compare its screen | `pkg/console` |
 | `pkg/askpassword/askpasswordtest` | systemd's password requests: an `ask.*` file and the socket that records the answers | `pkg/askpassword`, `pkg/console` |
@@ -118,7 +118,7 @@ its storage section, and `configServer` one that runs the base config with a dem
 effect. `trialServer` is `configServer` whose trial deadlines stop with the test, and
 `stagedServer` is `configServer` after an upgrade without a reboot. `clusterServer` builds on
 `configServer` with a Kubernetes share, and `kubernetesServer` and `routerServer` build on
-`installedServer` with the files of their layer. `enrolServer` is a maintenance server with
+`installedServer` with the files of their flavor. `enrolServer` is a maintenance server with
 firmware in Setup Mode or not. Each returns the server and its `tooltest.Runner`, except
 `trialServer` and `enrolServer`.
 
@@ -305,10 +305,10 @@ chalkos's own modules carry image tests:
   `modules/node/examples/networkd` and `modules/node/examples/chrony` into a test that the
   image accepts it, renders every output and passes their checks, through
   `chalkosLib.internal.exampleTests`.
-- The Kubernetes layer's BGP speaker carries the tests `kubernetes-bgp-<name>` of
+- The Kubernetes flavor's BGP speaker carries the tests `kubernetes-bgp-<name>` of
   `modules/node/kubernetes/bgp/tests.nix`: the `frr.conf` each config of its `tests` directory
   renders, the refusals of its kinds' rules, and the reload that a new password takes.
-- The router layer turns each file `<name>.yaml` of `modules/node/examples/router` into the test
+- The router flavor turns each file `<name>.yaml` of `modules/node/examples/router` into the test
   `router-<name>`, which runs as the node `r1`. On an image with every router feature it compares
   each router output with the golden files of `modules/node/router/tests/<name>/<output>`. A
   missing directory stands for an output that renders no files, as git keeps no empty directory.
@@ -486,7 +486,7 @@ Every check builds with `nix build`, and a change runs the checks of the parts i
 | The firewall or VXLAN rule | `vxlan-rule`, `go-unit`, `e2e-kubernetes` |
 | The router's kinds, outputs or firewall | `router-firewall`, `rules`, `image-tests`, `eval`, `eval-kinds`, `go-unit` |
 | The router's BGP: its kinds, `frr` output, FRR's units, `pkg/router` | `rules`, `image-tests`, `frr-credentials`, `frr-reload`, `eval`, `eval-kinds`, `go-unit`, `e2e-router` |
-| The Kubernetes layer's BGP: its kinds, `bgp` output and renderer, `modules/node/kubernetes/bgp`, `modules/node/frr` | `rules`, `image-tests`, `frr-credentials`, `frr-reload`, `eval`, `eval-kinds`, `go-unit`, `image-size`, `example-homelab`, `e2e-router`, `e2e-kubernetes` |
+| The Kubernetes flavor's BGP: its kinds, `bgp` output and renderer, `modules/node/kubernetes/bgp`, `modules/node/frr` | `rules`, `image-tests`, `frr-credentials`, `frr-reload`, `eval`, `eval-kinds`, `go-unit`, `image-size`, `example-homelab`, `e2e-router`, `e2e-kubernetes` |
 | FRR's package or reload: `nix/packages/frr.nix`, `pkg/frr`, `cmd/chalkos-frr-reload` | `frr-credentials`, `frr-reload`, `go-unit`, `image-size`, `e2e-router` |
 | The router's NAT64 and resolvers: their kinds, the `jool` and `unbound` outputs, their units, `pkg/router` | `router-nat64`, `router-firewall`, `rules`, `image-tests`, `eval`, `eval-kinds`, `go-unit`, `image-size`, `e2e-router` |
 | The router's VRFs: the `VRF` kind, `router-networkd`, `chalkos-vrf` | `rules`, `image-tests`, `eval`, `eval-kinds`, `go-unit`, `router-vrf`, `router-firewall`, `e2e-router` |
@@ -494,11 +494,11 @@ Every check builds with `nix build`, and a change runs the checks of the parts i
 | The router's DHCP and relays: the `DHCPSubnet` and `DHCPRelay` kinds, the `kea` and `dhcp-relay` outputs, their units, `pkg/router` | `router-dhcp`, `router-dhcp6`, `router-dhcp-relay`, `router-firewall`, `rules`, `image-tests`, `eval`, `eval-kinds`, `go-unit`, `e2e-router` |
 | The router's time server: the `TimeServer` kind, the `chrony-server` output, `modules/node/router/ntp` | `rules`, `image-tests`, `eval`, `eval-kinds`, `go-unit`, `e2e-router` |
 | An image's checker: `pkg/imagecheck`, `chalkd check` | `image-checker`, `go-unit`, `go-lint`, `e2e-upgrade` |
-| containerd or registries: `modules/node/kubernetes/containerd.nix`, `registries.nix`, `pkg/chalkd/layers/kubernetes/units.go` | `containerd-config`, `registry-mirrors`, `go-unit`, `eval`, `image-tests`, `e2e-kubernetes` |
+| containerd or registries: `modules/node/kubernetes/containerd.nix`, `registries.nix`, `pkg/chalkd/flavors/kubernetes/units.go` | `containerd-config`, `registry-mirrors`, `go-unit`, `eval`, `image-tests`, `e2e-kubernetes` |
 | The node's clock: `modules/node/time.nix`, the `TimeSync` kind | `chrony-dhcp`, `eval`, `eval-kinds`, `image-tests` |
 | OCI images: `pkg/ociimage`, `pkg/chalkbuild` | `go-unit`, `go-lint`, `image-oci`, `e2e-installer`, `e2e-upgrade` |
 | The console: `pkg/console`, `cmd/chalkos-console` | `go-unit`, `go-lint`, `e2e-image` |
-| Status: `pkg/statusview` and its `layers/<layer>` | `go-unit`, `go-lint`, and its golden files in `testdata/` |
+| Status: `pkg/statusview` and its `flavors/<flavor>` | `go-unit`, `go-lint`, and its golden files in `testdata/` |
 | A new or removed directory of Go code in `cmd/` or `pkg/` | `docs`, which wants a row in `docs/contribute/packages.md` for each directory of Go code and none for another |
 | `templates/lab` | `template-lab` |
 | `templates/router-lab` | `template-router-lab` |

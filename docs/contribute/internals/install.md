@@ -39,7 +39,7 @@ sequenceDiagram
     participant disk as Target disk and TPM
     participant fw as Firmware
     chalkd-->>chalkd: console shows fingerprint and addresses
-    chalkctl->>chalkd: Install header: config, the image's schemas and layer facts, node certificate, OS CA, fallback secret, Kubernetes share, image header, repart definitions
+    chalkctl->>chalkd: Install header: config, the image's schemas and flavor facts, node certificate, OS CA, fallback secret, Kubernetes share, image header, repart definitions
     chalkd->>disk: check the disk is empty or an unfinished install
     chalkd->>disk: lay out ESP, slot A, slot B and STATE with systemd-repart, STATE sealed to PCR 7
     chalkctl->>chalkd: store and hash tree
@@ -55,7 +55,7 @@ sequenceDiagram
 ```
 
 When the inventory names the image in a registry, the header carries the image's reference by
-digest. It replaces the schemas, layer facts and repart definitions, and no parts follow it. The
+digest. It replaces the schemas, flavor facts and repart definitions, and no parts follow it. The
 installer reads those from the artifact's contract layer before it touches the disk. It pulls the
 store, hash tree, UKI and boot loader from the registry in the steps where the sequence receives
 them from chalkctl.
@@ -70,7 +70,7 @@ Before anything is written, the installer does three things:
 - It translates the config with its own code and the image's schemas, for the storage section it
   lays the disk out by.
 - It checks that the image is built for the machine's architecture.
-- It plans the layers' payloads against that translation's identity. A payload no layer takes, or
+- It plans the flavor payloads against that translation's identity. A payload no flavor takes, or
   a Kubernetes share for another node, is refused with the disk untouched.
 
 With Secure Boot enforced, it checks the UKI's and the boot loader's signatures against the
@@ -87,7 +87,7 @@ describes, with the facts of the installer's machine, which the node runs on.
 
 The identity the checker returns must have the storage section the disk was laid out by, or the
 install is refused (`sectionDifference`). STATE gets the config slot the checker returned. The
-layers' payloads are planned again against its identity, and STATE records them with it. A
+flavor payloads are planned again against its identity, and STATE records them with it. A
 refusal comes before STATE, the boot loader and the boot entry, so the disk boots nothing. An
 install continues on that disk, of the same image or another.
 

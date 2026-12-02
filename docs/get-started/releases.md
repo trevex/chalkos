@@ -25,8 +25,8 @@ and for each `kvm` image the same image as a disk for KubeVirt:
 
 | Image | Holds |
 | --- | --- |
-| `ghcr.io/trevex/chalkos/kubernetes-<minor>-<platform>:<tag>` | The Kubernetes layer with the kubelet of the minor, such as `kubernetes-1.37-metal`. |
-| `ghcr.io/trevex/chalkos/router-<platform>:<tag>` | The router layer. |
+| `ghcr.io/trevex/chalkos/kubernetes-<minor>-<platform>:<tag>` | The Kubernetes flavor with the kubelet of the minor, such as `kubernetes-1.37-metal`. |
+| `ghcr.io/trevex/chalkos/router-<platform>:<tag>` | The router flavor. |
 | `ghcr.io/trevex/chalkos/<image>-disk:<tag>` | The disk of a `kvm` image as a KubeVirt containerDisk, such as `kubernetes-1.37-kvm-disk`, as [Run an image in KubeVirt](#run-an-image-in-kubevirt) describes. |
 
 `<platform>` is `metal` for physical machines or `kvm` for virtual machines, as
@@ -55,7 +55,7 @@ The release notes end with the reference of each image by its digest, such as
 ## Use the release's images or your own
 
 The release's images are generic. They carry no OS CA and no Secure Boot signature, and they hold
-the layers as chalkos ships them, with no extension, package or option of a cluster's own. The
+the flavor as chalkos ships it, with no extension, package or option of a cluster's own. The
 release's installer has no OS CA either. They suit a lab, and a cluster that needs nothing of its
 own. The `lab` and `router-lab` templates run the release's `kvm` images.
 [Published images or your own](decisions.md#published-images-or-your-own) weighs the two paths.

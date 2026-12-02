@@ -21,7 +21,7 @@ role its Organization names. A certificate whose chain passes through the node C
 | reader | a client certificate with the Organization `reader` | the methods that need reader |
 | operator | a client certificate with the Organization `operator` | the methods that need reader or operator |
 | admin | a client certificate with the Organization `admin`, or the certificate chalkctl issues itself from the secrets file | every method that needs reader, operator or admin |
-| `node` | a node certificate, which chains through the node CA | RenewNodeCertificate of the Kubernetes layer alone |
+| `node` | a node certificate, which chains through the node CA | RenewNodeCertificate of the Kubernetes flavor alone |
 
 No other role allows a method that needs `node`, and `node` allows no other method. A node in
 maintenance mode whose image was built without an OS CA treats every client as an admin, so a
@@ -29,18 +29,18 @@ caller without a certificate may install it and run every diagnostic.
 
 ## Methods
 
-chalkd checks the image's layers first, then the mode, then the certificate, then the role. A
-method of a layer the image lacks fails with `UNIMPLEMENTED` and
-`the kubernetes layer is not in this image`. A method called in a mode it is not served in fails
+chalkd checks the image's flavor first, then the mode, then the certificate, then the role. A
+method of a flavor the image lacks fails with `UNIMPLEMENTED` and
+`the kubernetes flavor is not in this image`. A method called in a mode it is not served in fails
 with `the node is in maintenance mode; install it first` or `the node is installed`. A
 certificate that does not chain to an OS CA the node trusts at that moment fails with
 `the client certificate does not verify against the OS CAs the node trusts: ...`. A call whose
 role is too low fails with a message that names the role it needs, such as
 `/chalkos.node.v1.NodeService/Reboot needs the operator role`.
 
-chalkd serves NodeService on every image and the API of each layer beside it:
-KubernetesService on images with the `kubernetes` layer, and RouterService on images with the
-`router` layer.
+chalkd serves NodeService on every image and the API of each flavor beside it:
+KubernetesService on images with the `kubernetes` flavor, and RouterService on images with the
+`router` flavor.
 
 The Console column says whether [the console](#the-console) may call the method: `yes`, or
 `action` while the image allows the console's actions.
@@ -92,7 +92,7 @@ reader who runs `ping` fails with `the diagnostic ping needs the operator role`.
 [The console on the machine's screen](../operate/console.md) reaches chalkd through the socket
 `/run/chalkd/console.sock`, without TLS. The socket's directory has mode 0700 and the socket mode
 0600, both owned by root. A call on the socket has no certificate and no role. chalkd checks the
-image's layers and the mode as for any call, then the Console column in place of the role:
+image's flavor and the mode as for any call, then the Console column in place of the role:
 
 - A method with an empty Console column fails with `PERMISSION_DENIED` and
   `the console may not call <method>`, such as
@@ -152,5 +152,5 @@ chalkctl refuses a client file whose certificate expired, with
 during the certificate's last 30 days.
 
 Sources: `pkg/chalkd/server.go`, `pkg/chalkd/console.go`, `pkg/chalkd/diagnostics.go`,
-`pkg/chalkd/layers/kubernetes/plugin.go`, `pkg/chalkd/layers/router/router.go`,
+`pkg/chalkd/flavors/kubernetes/plugin.go`, `pkg/chalkd/flavors/router/router.go`,
 `pkg/chalkd/upgrade.go`, `pkg/pki/roles.go` and `pkg/chalkctl/credentials.go`.

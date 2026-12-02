@@ -101,7 +101,7 @@ evaluation fails. `start` changes what `restart` does, and `hint` what a failed 
 | `restart` | Restarts the units, by their full names. A unit that does not run stays stopped. |
 | `start` | With `restart`, starts the units that do not run too. |
 | `run` | Runs one command after the reloads and before the restarts. |
-| `chalkd` | Runs a layer's action on what chalkd itself holds, named `<layer>:<action>`, such as `kubernetes:restart`. The image must carry the layer; the note below covers the actions. |
+| `chalkd` | Runs a flavor's action on what chalkd itself holds, named `<flavor>:<action>`, such as `kubernetes:restart`. The image must carry the flavor; the note below covers the actions. |
 | `hint` | Why the effect's units may fail to restart: `text`, and a `file` whose content follows it, which the delivery's error adds to systemctl's. |
 
 `start` is for a unit that only the delivery lets start, such as a unit whose condition the
@@ -114,9 +114,9 @@ absolute path, or a bare name on chalkd's `PATH`. A module adds a program to tha
 or not any unit runs. A command that fails fails the delivery, so a command that talks to a
 service that may be stopped first checks that the service runs.
 
-A layer adds subcommands to chalkd, run as `chalkd <layer> <command>`, such as
+A flavor adds subcommands to chalkd, run as `chalkd <flavor> <command>`, such as
 `chalkd kubernetes registry-credentials`. The image's units run them, and an effect's `run` may
-too. The evaluation fails on a `run` of `chalkd <layer> ...` or a `chalkd` action whose layer the
+too. The evaluation fails on a `run` of `chalkd <flavor> ...` or a `chalkd` action whose flavor the
 image does not carry.
 
 `hint` is for a unit whose failure systemctl explains badly, such as a oneshot unit that writes
@@ -130,7 +130,7 @@ the evaluation on one whose `outputs` names no output.
 
 chalkd takes the actions of every due effect together, every reload before any restart.
 [chalkd takes the due effects in one order](../how-it-works/node/config-pipeline.md#chalkd-takes-the-due-effects-in-one-order)
-gives the order, and what the Kubernetes layer's `chalkd` actions do.
+gives the order, and what the Kubernetes flavor's `chalkd` actions do.
 
 A oneshot unit that should run again on a change sets `RemainAfterExit = true`, so it stays
 active and `try-restart` runs it again. `hardware-info` and the rack unit both do.
