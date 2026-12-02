@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // declare completes the commands of the tree below root from the Meta each declares: the

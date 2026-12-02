@@ -32,9 +32,9 @@ buildGoProgram {
     ../../pkg/imagepart
     ../../pkg/imagecheck
     ../../pkg/install
-    ../../pkg/internal/cli
-    ../../pkg/internal/poll
-    ../../pkg/internal/strs
+    ../../pkg/cli
+    ../../pkg/poll
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/kubernetes
     ../../pkg/layers

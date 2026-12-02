@@ -16,9 +16,9 @@ buildGoProgram {
     ../../pkg/image
     ../../pkg/imagepart
     ../../pkg/imagesign
-    ../../pkg/internal/cli
+    ../../pkg/cli
     ../../pkg/internal/filecopy
-    ../../pkg/internal/strs
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/modulepolicy
     ../../pkg/ociimage

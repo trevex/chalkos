@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/storage/hostops"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // Units are the generator's output: unit files by name, the volume each unit belongs to, and

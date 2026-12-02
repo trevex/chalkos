@@ -8,9 +8,9 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // caRotations runs the rotations every node takes part in, whatever its layers: the OS CA's and

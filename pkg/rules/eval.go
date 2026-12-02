@@ -15,9 +15,9 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/refusals"
 	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // Facts gives the node's facts by name; nil when it has none, as on a node that does not declare

@@ -18,10 +18,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // writeKubeletFiles installs the kubelet's client certificate cert and writes the cluster's CA,

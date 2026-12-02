@@ -20,9 +20,9 @@ import (
 	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/layer"
 	frrstatus "github.com/trevex/chalkos/pkg/frr/status"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	routing "github.com/trevex/chalkos/pkg/router"
 	"github.com/trevex/chalkos/pkg/router/services"
+	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 )

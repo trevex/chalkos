@@ -13,7 +13,6 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
@@ -21,6 +20,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/layers/kubernetes"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // ClockSkew is how far the clocks of the control planes and of the caller may differ: the finish

@@ -12,7 +12,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // A check that fails, as before the preparation wrote the control plane's certificates at boot,

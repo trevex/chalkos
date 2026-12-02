@@ -6,8 +6,8 @@ buildGoProgram {
     ../../cmd/chalkos-storage
     ../../pkg/atomicfile
     ../../pkg/constants
-    ../../pkg/internal/poll
-    ../../pkg/internal/strs
+    ../../pkg/poll
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/storage
     ../../pkg/tool

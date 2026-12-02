@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // prune has every layer drop the revoked nodes the finished rotation of kind left nothing to let

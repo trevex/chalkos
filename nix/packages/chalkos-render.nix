@@ -14,7 +14,7 @@ buildGoProgram {
     ../../pkg/identity
     ../../pkg/storage
     ../../pkg/atomicfile
-    ../../pkg/internal/strs
+    ../../pkg/strs
     ../../pkg/jsonfile
     # The cluster registry's endpoints, port and firewall table.
     ../../pkg/kubernetes/clusterregistry

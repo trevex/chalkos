@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trevex/chalkos/pkg/cli/clitest"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/internal/cli/clitest"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 )

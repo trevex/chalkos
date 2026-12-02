@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // joinAsLearner adds the node as a learner unless one of the members is its own, as a control

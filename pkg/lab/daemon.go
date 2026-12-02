@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
+	"github.com/trevex/chalkos/pkg/poll"
 )
 
 // daemon is a helper process this process started, such as swtpm or the switch.

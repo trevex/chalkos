@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/testwait"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // testLab writes the state of a lab of two nodes to a new state directory.

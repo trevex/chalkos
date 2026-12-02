@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // enterGuard is how long a prompt ignores Enter after it comes on screen, so an Enter meant for

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
+	"github.com/trevex/chalkos/pkg/poll"
 )
 
 // The test binary stands in for QEMU, swtpm and vde_switch when it runs under their names, as

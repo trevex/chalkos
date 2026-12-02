@@ -7,8 +7,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/imagepull"
-	"github.com/trevex/chalkos/pkg/internal/cli"
 )
 
 func (a *app) imagePullCommand() *cobra.Command {
