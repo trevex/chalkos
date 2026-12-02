@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // cluster is the inventory chalkctl operates on, named as the inventory. Without one it is partial
@@ -74,8 +75,8 @@ func readInventory(ctx context.Context, path string) (*cluster, error) {
 
 // check refuses the inventory's nodes when a compiled flavor refuses them together.
 func (c *cluster) check() error {
-	for _, p := range compiled[flavor.Inventory]() {
-		if err := p.CheckInventory(c); err != nil {
+	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](sdkFlavors()) {
+		if err := cc.CheckCluster(c); err != nil {
 			return err
 		}
 	}

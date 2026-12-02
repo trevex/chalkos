@@ -2,8 +2,8 @@
 // to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
 // nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
 // plugin of the flavor a node's Info names. A plugin's Flavor is its SDK flavor, whose optional
-// parts of pkg/sdk/flavor chalkctl passes the SDK: image facts, linked validators, the filter of
-// a node's documents and the payloads of a delivery.
+// parts of pkg/sdk/flavor chalkctl calls itself or passes the SDK: image facts, linked validators,
+// the filter of a node's documents, the payloads of a delivery, roles and cluster checks.
 package flavor
 
 import (
@@ -45,22 +45,6 @@ type Commands interface {
 type StatusWriter interface {
 	// WriteStatus writes the section as chalkctl status prints it.
 	WriteStatus(w io.Writer, s sdkflavor.Section) error
-}
-
-// Inventory is a plugin whose flavor checks an inventory's nodes together. chalkctl asks every
-// compiled plugin.
-type Inventory interface {
-	// CheckInventory refuses the cluster's nodes when their documents do not go together, such as
-	// nodes of one cluster that describe it differently. chalkctl checks every inventory it loads.
-	CheckInventory(c Cluster) error
-}
-
-// InventoryWarnings is a plugin whose flavor warns about an inventory's valid config. chalkctl
-// validate asks every compiled plugin.
-type InventoryWarnings interface {
-	// InventoryWarnings are what the documents of the cluster's nodes together warrant a warning
-	// for, such as a setting whose default leaves the cluster open.
-	InventoryWarnings(c Cluster) []string
 }
 
 // Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets

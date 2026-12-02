@@ -70,7 +70,7 @@ func kubeconfig(h flavor.Host, ctx context.Context, f kubeconfigFlags) error {
 	case !f.contextSet:
 		contextName = c.InventoryName()
 	}
-	server, err := endpoint(c)
+	server, err := sdkkubernetes.Endpoint(c)
 	if err != nil {
 		return err
 	}

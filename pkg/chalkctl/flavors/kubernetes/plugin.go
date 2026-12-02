@@ -1,7 +1,7 @@
 // Package kubernetes is chalkctl's Kubernetes flavor: the bootstrap, kubeconfig, etcd, cluster
-// registry and node revocation commands, and the Kubernetes hooks of status, inventory checks,
-// delivery, upgrade, rollout and rotation advice, and the SDK flavor's rotations. Its Rollout hooks
-// hold the cluster to Kubernetes's version skew policy.
+// registry and node revocation commands, and the Kubernetes hooks of status, delivery, upgrade,
+// rollout and rotation advice, and the SDK flavor's rotations. Its Rollout hooks hold the cluster
+// to Kubernetes's version skew policy.
 package kubernetes
 
 import (
@@ -26,7 +26,6 @@ var (
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)
 	_ flavor.RotationAdvice = (*Plugin)(nil)
 	_ flavor.Rollout        = (*Plugin)(nil)
-	_ flavor.Inventory      = (*Plugin)(nil)
 )
 
 // Title is the Kubernetes flavor's, which titles its commands in chalkctl's help.
