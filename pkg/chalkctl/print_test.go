@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,24 +21,28 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
+	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/internal/golden"
 )
 
 // cannedNode answers Status and Disks with fixed responses, and Info as the node s does, with the
-// Kubernetes flavor.
+// flavor it names.
 type cannedNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	s *chalkd.Server
 	// release is the chalkos release Info names; empty keeps the node's.
 	release string
+	// flavor is the flavor Info names; empty for a plain image, which carries none.
+	flavor string
 }
 
 func (n cannedNode) Info(ctx context.Context, req *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	resp, err := n.s.Info(ctx, req)
 	if err == nil {
-		resp.Flavor = flavor.Kubernetes
+		resp.Flavor = n.flavor
 		resp.ModulePolicy = &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}
 		resp.ChalkosVersion = cmp.Or(n.release, resp.ChalkosVersion)
 		// What differs from one test node to the next.
@@ -73,6 +78,31 @@ func (kubernetesStatus) Status(context.Context, *kubernetesv1.StatusRequest) (*k
 			{Name: "n7", RevokedAt: timestamppb.New(time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC))},
 			{Name: "old-worker"},
 		},
+	}, nil
+}
+
+// routerStatus is the canned RouterService.Status.
+type routerStatus struct {
+	routerv1connect.UnimplementedRouterServiceHandler
+}
+
+func (routerStatus) Status(context.Context, *routerv1.StatusRequest) (*routerv1.StatusResponse, error) {
+	return &routerv1.StatusResponse{
+		Peers: []*nodev1.BGPPeerStatus{
+			{Name: "fabric", Neighbor: "eth1", State: "Established", UptimeSeconds: 3723, PrefixesReceived: 1, PrefixesSent: 2, Bfd: "up"},
+			{Vrf: "tenant", Name: "transit", Neighbor: "203.0.113.254", State: "Active"},
+		},
+		Nat64:    []*routerv1.NAT64Status{{Name: "edge", Sessions: 3, Bindings: 2, Pools: []*routerv1.NAT64PoolStatus{{Protocol: "tcp", Size: 4535}, {Protocol: "udp", Size: 4535}, {Protocol: "icmp"}}}},
+		Resolver: &routerv1.ResolverStatus{Running: true},
+		VrfResolvers: []*routerv1.ResolverStatus{
+			{Vrf: "guest", Error: "unbound@guest.service is inactive"},
+		},
+		Dhcp: []*routerv1.DHCPServerStatus{
+			{Vrf: "default", Family: "ipv4", Running: true, Subnets: []*routerv1.DHCPSubnetStatus{{Name: "office", Subnet: "192.0.2.0/24", Leased: 2, Pool: 100}}},
+			{Vrf: "default", Family: "ipv6", Running: true, Subnets: []*routerv1.DHCPSubnetStatus{{Name: "office6", Subnet: "2001:db8:1::/64", Leased: 1, Pool: math.MaxUint64, Delegated: 1, Delegable: 256}}},
+			{Vrf: "guest", Family: "ipv4", Error: "dial unix /run/kea/dhcp4-guest.sock: connect: no such file or directory"},
+		},
+		DhcpRelays: []*routerv1.DHCPRelayStatus{{Vrf: "default", Running: true}, {Vrf: "guest", Error: "dhcrelay@guest.service is failed"}},
 	}, nil
 }
 
@@ -125,20 +155,27 @@ func cannedStatus() *nodev1.StatusResponse {
 // cannedNodeAt serves n1 with the canned answers and returns its address.
 func cannedNodeAt(t *testing.T, ta *testApp) string {
 	t.Helper()
-	return cannedReleaseAt(t, ta, "")
+	return cannedAt(t, ta, cannedNode{flavor: flavor.Kubernetes})
 }
 
 // cannedReleaseAt serves n1 with the canned answers, its chalkd of the release, and returns its
 // address.
 func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 	t.Helper()
+	return cannedAt(t, ta, cannedNode{release: release, flavor: flavor.Kubernetes})
+}
+
+// cannedAt serves n1 with the canned answers, its Info as n names it, and returns its address.
+func cannedAt(t *testing.T, ta *testApp, n cannedNode) string {
+	t.Helper()
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
 	mux := http.NewServeMux()
-	n := cannedNode{s: s, release: release}
+	n.s = s
 	server := connect.NewServer()
 	nodev1connect.RegisterNodeServiceHandler(server, n)
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, kubernetesStatus{})
+	routerv1connect.RegisterRouterServiceHandler(server, routerStatus{})
 	connecthttp.Mount(mux, server)
 
 	canned := map[string]bool{
@@ -146,6 +183,7 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 		nodev1connect.NodeServiceStatusProcedure:             true,
 		nodev1connect.NodeServiceDisksProcedure:              true,
 		kubernetesv1connect.KubernetesServiceStatusProcedure: true,
+		routerv1connect.RouterServiceStatusProcedure:         true,
 	}
 	ta.setWrap(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +197,7 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 	return addr
 }
 
-// TestStatusPrints holds what chalkctl status prints of a node, the flavors' sections and the
+// TestStatusPrints holds what chalkctl status prints of a node, its flavor's section and the
 // inventory's comparisons included.
 func TestStatusPrints(t *testing.T) {
 	ta := newTestApp(t)
@@ -168,6 +206,38 @@ func TestStatusPrints(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.Check(t, "testdata/status.golden", ta.stdout.String())
+}
+
+// TestStatusPrintsRouter holds what chalkctl status prints of a router node's section, as text
+// and in -o json.
+func TestStatusPrintsRouter(t *testing.T) {
+	ta := newTestApp(t)
+	addr := cannedAt(t, ta, cannedNode{flavor: flavor.Router})
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	golden.Check(t, "testdata/status-router.golden", ta.stdout.String())
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "-o", "json"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	golden.Check(t, "testdata/status-router.json.golden", ta.stdout.String())
+}
+
+// TestStatusPrintsPlain holds that chalkctl status prints no flavor's section of a node of a plain
+// image, as text and in -o json.
+func TestStatusPrintsPlain(t *testing.T) {
+	ta := newTestApp(t)
+	addr := cannedAt(t, ta, cannedNode{})
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	golden.Check(t, "testdata/status-plain.golden", ta.stdout.String())
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "-o", "json"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	golden.Check(t, "testdata/status-plain.json.golden", ta.stdout.String())
 }
 
 // TestDisksPrints holds what chalkctl disks prints of a node's disks.
