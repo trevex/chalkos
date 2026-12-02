@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/cli"
+	"github.com/trevex/chalkos/pkg/cli"
 )
 
 // dialer opens a connection, as net.Dialer.DialContext does; tests replace it.

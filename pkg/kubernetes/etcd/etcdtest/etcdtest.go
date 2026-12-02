@@ -26,8 +26,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // NewCA returns a CA for the members and their clients.

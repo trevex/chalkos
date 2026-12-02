@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // Address is an address an interface of the node holds.

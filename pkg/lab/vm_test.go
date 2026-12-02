@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/internal/testwait"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 func hasPair(args []string, flag, value string) bool {

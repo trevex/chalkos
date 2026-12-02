@@ -16,7 +16,7 @@ buildGoProgram {
     ../../pkg/effects
     ../../pkg/facts
     ../../pkg/identity
-    ../../pkg/internal/strs
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/outputs
     ../../pkg/refusals

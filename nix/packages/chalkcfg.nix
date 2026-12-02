@@ -11,8 +11,8 @@ buildGoProgram {
     ../../pkg/config
     ../../pkg/identity
     ../../pkg/imageref
-    ../../pkg/internal/cli
-    ../../pkg/internal/strs
+    ../../pkg/cli
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/networkdschema
     ../../pkg/schema

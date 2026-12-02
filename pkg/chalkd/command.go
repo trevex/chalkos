@@ -6,7 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	"github.com/trevex/chalkos/pkg/internal/cli"
+	"github.com/trevex/chalkos/pkg/cli"
 )
 
 // NewCommand returns chalkd's command tree: its own commands cmds, and below a command named after
@@ -39,10 +39,3 @@ func NewCommand(reg *layer.Registry, cmds ...*cobra.Command) *cobra.Command {
 func Execute(root *cobra.Command) int {
 	return cli.Execute(context.Background(), root, cli.Options{SplitJoined: true})
 }
-
-// NoArgs and Usagef are cli's positional argument check and usage error, for chalkd's own
-// commands in cmd/chalkd, which cannot import pkg/internal/cli.
-var (
-	NoArgs = cli.NoArgs
-	Usagef = cli.Usagef
-)

@@ -8,9 +8,9 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/sdk"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/layers/kubernetes"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // StatusFunc reads the state of a node's Kubernetes.

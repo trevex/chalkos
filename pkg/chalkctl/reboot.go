@@ -15,11 +15,11 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/internal/cli"
-	"github.com/trevex/chalkos/pkg/internal/poll"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/statusview"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // rebooter reboots nodes one at a time for upgrade and node reboot: the node's layers hold it

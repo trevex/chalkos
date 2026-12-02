@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trevex/chalkos/pkg/cli/clitest"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/internal/cli/clitest"
 	"github.com/trevex/chalkos/pkg/jsonfile"
 )
 

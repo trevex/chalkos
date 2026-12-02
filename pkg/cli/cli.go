@@ -1,6 +1,7 @@
 // Package cli holds what chalkctl, chalkd, chalklab, chalkbuild and chalkcfg share around their
 // cobra command trees: usage errors, the root and group commands, positional argument checks,
 // enum flags and Execute, which prints a command's error and returns its exit status.
+// Flavors outside chalkos use it so their commands behave as chalkos's do.
 package cli
 
 import (
@@ -14,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // ErrUsage is the error of a command line the command tree does not take. Execute prints the

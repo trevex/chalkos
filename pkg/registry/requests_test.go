@@ -11,7 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
-	"github.com/trevex/chalkos/pkg/internal/testwait"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // send sends one request as who with body and returns the answer, its body read and closed.

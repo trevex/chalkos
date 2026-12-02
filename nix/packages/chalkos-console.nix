@@ -9,7 +9,7 @@ buildGoProgram {
     ../../pkg/askpassword
     ../../pkg/client
     ../../pkg/console
-    ../../pkg/internal/strs
+    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/layers
     ../../pkg/pki

@@ -5,6 +5,8 @@
 // Bubble runs a test in a synctest bubble with a fake clock. It suits tests whose waits are all
 // in-process (timers, channels, polling loops): there a sleep stands for time passing and costs no
 // wall time, and synctest.Wait waits until every other goroutine of the bubble is blocked.
+//
+// Flavors outside chalkos use it so their tests wait on events as chalkos's do.
 package testwait
 
 import (

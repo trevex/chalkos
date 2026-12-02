@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
+	"github.com/trevex/chalkos/pkg/poll"
 )
 
 // QMP is a client for the QEMU Machine Protocol.

@@ -12,7 +12,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/console"
 	"github.com/trevex/chalkos/pkg/console/consoletest"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // The Logs tab follows the journal of the boot and marks the errors.

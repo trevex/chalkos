@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // The VIPs go on the interface the cluster names, or else on the one with the node's address of

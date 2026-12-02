@@ -12,8 +12,8 @@ import (
 	"go.yaml.in/yaml/v4"
 	"k8s.io/client-go/util/jsonpath"
 
+	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/internal/cli"
 	"github.com/trevex/chalkos/pkg/schema"
 )
 

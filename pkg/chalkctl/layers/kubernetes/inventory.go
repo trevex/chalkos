@@ -3,8 +3,8 @@ package kubernetes
 import (
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // CheckInventory refuses nodes that hold different Cluster, Flannel or ClusterRegistry specs, or a

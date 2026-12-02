@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // TestLoopGroupStop ends the group's context, waits for the loops that end and gives up on those

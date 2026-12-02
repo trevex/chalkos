@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/chalkd/layer/layertest"
-	"github.com/trevex/chalkos/pkg/internal/testwait"
 	"github.com/trevex/chalkos/pkg/router/services"
+	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
 )
 

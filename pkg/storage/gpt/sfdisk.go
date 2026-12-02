@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/poll"
+	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/tool"
 )
 

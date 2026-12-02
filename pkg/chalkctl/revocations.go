@@ -9,7 +9,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/layer"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/strs"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // revocationLayer is a compiled plugin whose layer lists revoked nodes, with the layer's name.

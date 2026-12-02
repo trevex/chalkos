@@ -23,9 +23,9 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/internal/strs"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 type secretSource struct {

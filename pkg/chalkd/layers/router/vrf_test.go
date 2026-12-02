@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/internal/cli"
+	"github.com/trevex/chalkos/pkg/cli"
 	routing "github.com/trevex/chalkos/pkg/router"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 )
