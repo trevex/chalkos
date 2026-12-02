@@ -22,7 +22,10 @@ You need:
 - a lab directory made from the `lab` template, as the quick start makes it up to
   [Generate the cluster's secrets](../get-started/quick-start-kubernetes.md#generate-the-clusters-secrets):
   under git, with `flake.lock` and `secrets.json`;
-- no lab named `lab` that still runs. If the quick start's lab runs, `chalklab destroy` removes it;
+- no lab named `lab` that still runs, and none of its files still exported. If the quick start's
+  lab runs, remove it and clear the variables that name its files, as
+  [Remove the lab](../get-started/quick-start-kubernetes.md#remove-the-lab) describes: chalkctl
+  reads the inventory `$CHALKOSINVENTORY` names before the lab directory's `chalkos.yaml`;
 - some Nix: NixOS modules and their options.
 
 Run every command of this page in the lab directory, in the shell `nix develop` opens.
@@ -363,6 +366,13 @@ Remove the lab with [`chalklab destroy`](../reference/cli/chalklab_destroy.md) w
 ```console
 $ chalklab destroy
 removed the lab in /home/alice/.local/state/chalklab/lab
+```
+
+The exported variables still name the removed lab's files, so clear them before chalkctl reads
+another inventory:
+
+```sh
+unset CHALKOSCONFIG CHALKOSINVENTORY
 ```
 
 ## What next
