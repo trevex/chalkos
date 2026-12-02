@@ -609,9 +609,9 @@ func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
 	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
 	ordering := k.(flavor.Upgrade)
 	for name, role := range map[string]*upgradeRole{
-		"a":  {ordering, flavor.UpgradeRole{Member: true}},
-		"b":  {ordering, flavor.UpgradeRole{Coordinator: true}},
-		"c0": {otherFlavor{}, flavor.UpgradeRole{Coordinator: true}},
+		"a":  {ordering, sdkflavor.Role{Member: true}},
+		"b":  {ordering, sdkflavor.Role{Coordinator: true}},
+		"c0": {otherFlavor{}, sdkflavor.Role{Coordinator: true}},
 	} {
 		n := &rolloutNode{}
 		n.name, n.role = name, role

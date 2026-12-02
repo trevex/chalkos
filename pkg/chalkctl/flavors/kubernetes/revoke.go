@@ -132,7 +132,7 @@ func controlPlanesRead(h flavor.Host, ctx context.Context, f viaFlags, name stri
 	}
 	controlPlanes := []string{f.via}
 	if !c.Partial() {
-		if controlPlanes, err = nodesOf(c, k8s.KindControlPlane, name); err != nil {
+		if controlPlanes, err = sdkkubernetes.NodesOf(c, k8s.KindControlPlane, name); err != nil {
 			return err
 		}
 	}
@@ -193,7 +193,7 @@ func keepsRevokedNodes(h flavor.Host, ctx context.Context, f viaFlags) error {
 	if err != nil || c.Partial() {
 		return err
 	}
-	switch names, err := nodesOf(c, k8s.KindControlPlane, ""); {
+	switch names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, ""); {
 	case err != nil:
 		return err
 	case len(names) == 0:

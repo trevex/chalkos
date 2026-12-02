@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/poll"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -82,7 +83,7 @@ type rebootNode struct {
 // upgradeRole is a node's role in the cluster of its flavor, with the flavor's hooks.
 type upgradeRole struct {
 	u    flavor.Upgrade
-	role flavor.UpgradeRole
+	role sdkflavor.Role
 }
 
 // coordinator reports whether the node acts for the others in its flavor; false for no role.
@@ -355,7 +356,7 @@ func (n *rebootNode) noCoordinator() error {
 }
 
 // hooks runs a hook of the node's flavor, when it has Upgrade hooks.
-func (b *rebooter) hooks(ctx context.Context, n *rebootNode, hook func(flavor.Upgrade, context.Context, flavor.Upgrading, string, flavor.UpgradeRole) error) error {
+func (b *rebooter) hooks(ctx context.Context, n *rebootNode, hook func(flavor.Upgrade, context.Context, flavor.Upgrading, string, sdkflavor.Role) error) error {
 	if n.role == nil {
 		return nil
 	}
@@ -418,7 +419,7 @@ func (b *rebooter) findCoordinators(ctx context.Context, probed map[string]bool,
 			}
 			probed[name] = role.coordinator()
 		}
-		listed, err := listedCoordinator(b.cluster, name)
+		listed, err := declaredCoordinator(b.cluster, name)
 		if err != nil {
 			return err
 		}
@@ -543,14 +544,20 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	return b.reboot(ctx, n, bootOf(statusview.BootImageName(next), next.GetRootHash(), st), !f.noDrain, nil)
 }
 
-// readRole reads the node's role in the cluster of its flavor, the one named; nil when the flavor
-// has no Upgrade hooks.
+// readRole reads the node's role in the cluster of its flavor, the one named, as its SDK flavor
+// observes it; nil when the flavor has no Upgrade hooks, the zero role when its SDK flavor has no
+// Roles.
 func readRole(ctx context.Context, conn *client.Conn, name string) (*upgradeRole, error) {
-	u, ok := pluginOf[flavor.Upgrade](name)
+	p, _ := pluginOf[flavor.Plugin](name)
+	u, ok := p.(flavor.Upgrade)
 	if !ok {
 		return nil, nil
 	}
-	role, err := u.UpgradeRole(ctx, conn)
+	r, ok := p.Flavor().(sdkflavor.Roles)
+	if !ok {
+		return &upgradeRole{u: u}, nil
+	}
+	role, err := r.ObservedRole(ctx, conn)
 	if err != nil {
 		return nil, err
 	}

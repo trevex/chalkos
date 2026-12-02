@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // rolloutTrial is how long an ordered delivery keeps a coordinator's config on trial without
@@ -350,9 +351,9 @@ func (r *configRollout) coordinator(n *rolloutNode) bool {
 
 // roleIn is the node's role in the cluster of the flavor f, as the flavor's Upgrade hooks read it;
 // none when the node runs another flavor or its flavor reads no role.
-func (n *rolloutNode) roleIn(f flavor.Rollout) flavor.UpgradeRole {
+func (n *rolloutNode) roleIn(f flavor.Rollout) sdkflavor.Role {
 	if n.role == nil || any(n.role.u) != any(f) {
-		return flavor.UpgradeRole{}
+		return sdkflavor.Role{}
 	}
 	return n.role.role
 }

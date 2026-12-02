@@ -62,7 +62,7 @@ func (p *Plugin) Admit(ctx context.Context, t flavor.Target, does string) error 
 // records the target's revocation as not refreshed: the list may have dropped it by its expiry
 // since, while what it was handed is valid.
 func admit(ctx context.Context, t flavor.Target, skip string, status sdkkubernetes.StatusFunc, does string) error {
-	controlPlanes, err := nodesOf(t.Cluster(), k8s.KindControlPlane, skip)
+	controlPlanes, err := sdkkubernetes.NodesOf(t.Cluster(), k8s.KindControlPlane, skip)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func controlPlanesOf(nodes sdkflavor.Nodes) ([]string, error) {
 	if c.Partial() {
 		return nil, errors.New("an inventory names the control planes that list the revoked nodes; pass --inventory")
 	}
-	return nodesOf(c, k8s.KindControlPlane, "")
+	return sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 }
 
 // refreshRevocation refreshes the revocation of the node called name through the first of via

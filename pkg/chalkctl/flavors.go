@@ -43,18 +43,18 @@ func sdkFlavors() sdkflavor.Set {
 	return s
 }
 
-// listedCoordinator reports whether the inventory makes the node a coordinator of one of the
-// flavors chalkctl knows.
-func listedCoordinator(c *cluster, name string) (bool, error) {
-	listed := false
-	for _, co := range compiled[flavor.Coordinators]() {
-		ok, err := co.ListedCoordinator(c, name)
+// declaredCoordinator reports whether a flavor chalkctl knows declares the node a coordinator in
+// the cluster's documents.
+func declaredCoordinator(c sdkflavor.Cluster, name string) (bool, error) {
+	declared := false
+	for _, r := range sdkflavor.Hooks[sdkflavor.Roles](sdkFlavors()) {
+		role, err := r.DeclaredRole(c, name)
 		if err != nil {
 			return false, err
 		}
-		listed = listed || ok
+		declared = declared || role.Coordinator
 	}
-	return listed, nil
+	return declared, nil
 }
 
 // coordinatorsFirst is names with the coordinators first, each part in the order of names.

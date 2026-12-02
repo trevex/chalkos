@@ -24,7 +24,6 @@ var (
 	_ flavor.Delivery       = (*Plugin)(nil)
 	_ flavor.Upgrade        = (*Plugin)(nil)
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)
-	_ flavor.Coordinators   = (*Plugin)(nil)
 	_ flavor.RotationAdvice = (*Plugin)(nil)
 	_ flavor.Rollout        = (*Plugin)(nil)
 	_ flavor.Inventory      = (*Plugin)(nil)

@@ -14,28 +14,11 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/poll"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
 )
-
-// UpgradeRole reads the node's part in its cluster: a control plane coordinates, and a node that
-// is part of the cluster, so its Node exists, is a member.
-func (p *Plugin) UpgradeRole(ctx context.Context, conn *client.Conn) (flavor.UpgradeRole, error) {
-	k, err := sdkkubernetes.Status(ctx, conn)
-	if err != nil {
-		return flavor.UpgradeRole{}, err
-	}
-	return flavor.UpgradeRole{Coordinator: k.Kind == k8s.KindControlPlane, Member: inCluster(k), Held: "cordoned"}, nil
-}
-
-// ListedCoordinator reports whether the inventory lists the node as a control plane.
-func (p *Plugin) ListedCoordinator(c flavor.Cluster, name string) (bool, error) {
-	kind, err := kindOf(c, name)
-	return kind == k8s.KindControlPlane, err
-}
 
 // NoCoordinator says that the node is drained through a control plane, which the cluster lacks.
 func (p *Plugin) NoCoordinator(name string) error {
@@ -77,7 +60,7 @@ func flagsOf[T any](u flavor.Upgrading) T {
 
 // BeforeReboot waits for etcd to keep its quorum while a control plane reboots, then drains a node
 // of the cluster.
-func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name string, role flavor.UpgradeRole) error {
+func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
 	if role.Coordinator {
 		if err := quorum(ctx, u, flagsOf[upgradeFlags](u).allowDowntime, name, true); err != nil {
 			return err
@@ -90,7 +73,7 @@ func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name stri
 }
 
 // Ready checks that the Node of a node of the cluster is Ready.
-func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role flavor.UpgradeRole) error {
+func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role sdkflavor.Role) error {
 	if !role.Member {
 		return nil
 	}
@@ -105,7 +88,7 @@ func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role flavor.Upgra
 }
 
 // After uncordons a node of the cluster, when the upgrade cordoned it.
-func (p *Plugin) After(ctx context.Context, u flavor.Upgrading, name string, role flavor.UpgradeRole) error {
+func (p *Plugin) After(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
 	if !role.Member {
 		return nil
 	}
@@ -204,13 +187,4 @@ func uncordon(ctx context.Context, u flavor.Upgrading, name string) error {
 		u.Say("%s: uncordoned", name)
 	}
 	return nil
-}
-
-// inCluster reports whether a node is part of a cluster, so its Node exists.
-func inCluster(k *kubernetesv1.StatusResponse) bool {
-	switch k.GetPhase() {
-	case kubernetesv1.Phase_PHASE_BOOTSTRAPPED, kubernetesv1.Phase_PHASE_JOINED:
-		return true
-	}
-	return false
 }

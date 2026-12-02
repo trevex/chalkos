@@ -8,6 +8,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Rollout is a plugin whose cluster bounds how far apart its nodes' versions may be, as
@@ -42,7 +43,7 @@ type Rollout interface {
 	CheckImages(c Cluster, images map[string]*anypb.Any, read ReadVersions) error
 	// BeforeDelivery holds a coordinator before an ordered delivery changes what it runs, as
 	// Kubernetes waits for etcd to keep its quorum.
-	BeforeDelivery(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
+	BeforeDelivery(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
 	// Delivered checks, from the flavor's service on conn, that the node serves the flavor's
 	// cluster with the config it runs, as a control plane's components run the images its config
 	// names. chalkctl confirms a config's trial only once it passes, and asks again until then.

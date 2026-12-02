@@ -438,7 +438,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 func (r *rotation) allNodes() []string {
 	return coordinatorsFirst(r.cluster.NodeNames(), func(name string) bool {
 		// rotate read every node's config before it started, so no error is left to report.
-		ok, _ := listedCoordinator(r.cluster, name)
+		ok, _ := declaredCoordinator(r.cluster, name)
 		return ok
 	})
 }

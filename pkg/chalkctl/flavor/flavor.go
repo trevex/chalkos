@@ -127,19 +127,19 @@ type ApplyFlags interface {
 }
 
 // Upgrade is a plugin whose flavor takes part in the reboot of a node that chalkctl upgrade and
-// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names.
+// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names,
+// and passes the hooks the role its SDK flavor's sdkflavor.Roles observes; the zero Role for a
+// flavor without Roles.
 type Upgrade interface {
-	// UpgradeRole reads the node's part in the flavor's cluster from its service on conn.
-	UpgradeRole(ctx context.Context, conn *client.Conn) (UpgradeRole, error)
 	// NoCoordinator is the error of a run that must reach the flavor's coordinators for the node,
 	// a member, while the cluster has none to ask.
 	NoCoordinator(name string) error
 	// BeforeReboot holds the node before it reboots, as into the image an upgrade activated.
-	BeforeReboot(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
+	BeforeReboot(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
 	// Ready checks, from the flavor's service on conn, that the node serves its cluster again.
-	Ready(ctx context.Context, conn *client.Conn, role UpgradeRole) error
+	Ready(ctx context.Context, conn *client.Conn, role sdkflavor.Role) error
 	// After releases the node once it runs its image, found healthy.
-	After(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
+	After(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
 }
 
 // UpgradeFlags is a plugin that adds flags to chalkctl upgrade and chalkctl node reboot, which its
@@ -150,30 +150,8 @@ type UpgradeFlags interface {
 	UpgradeFlags(fs *pflag.FlagSet) any
 }
 
-// Coordinators is a plugin whose flavor has nodes that act for the others, such as the nodes that
-// drain the others. chalkctl asks every compiled plugin; upgrade and rotate take those nodes
-// first.
-type Coordinators interface {
-	// ListedCoordinator reports whether the inventory lists the node as one that acts for the
-	// others.
-	ListedCoordinator(c Cluster, name string) (bool, error)
-}
-
 // ErrNoCoordinator is ViaCoordinators' error while the cluster has no coordinator to ask.
 var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --inventory")
-
-// UpgradeRole is a node's part in a flavor's cluster, as an upgrade treats it.
-type UpgradeRole struct {
-	// Coordinator is set for a node that acts for the others; coordinators upgrade one at a time,
-	// before the others.
-	Coordinator bool
-	// Member is set for a node that serves the cluster, which an upgrade releases only once it
-	// does again, and which stays held after it fell back.
-	Member bool
-	// Held is how the flavor holds a member, completing "it stays", such as cordoned; empty says it
-	// stays held by its flavor.
-	Held string
-}
 
 // Upgrading is a run of chalkctl upgrade or chalkctl node reboot, as a plugin's hooks use it.
 type Upgrading interface {

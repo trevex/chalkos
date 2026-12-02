@@ -61,7 +61,7 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 	if c.Partial() {
 		return errors.New("an inventory names the control planes; name one with --via, or pass --inventory")
 	}
-	names, err := nodesOf(c, k8s.KindControlPlane, "")
+	names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 	if err != nil {
 		return err
 	}
