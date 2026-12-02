@@ -149,12 +149,11 @@ func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 	return errUsage
 }
 
-// validators are the validators chalkos-render runs, by name: each takes what a validator reads
-// on standard input and returns its refusals, as the outputs.ValidateFunc that chalkctl links
-// does; chalkos-render takes the standard library alone and so names no such type.
-var validators = map[string]func(documents []byte) ([]refusals.Refusal, error){
-	"router": derive.Validate,
-}
+// validators are the validators chalkos-render runs, by name, from the router's table, which the
+// router flavor links for chalkctl too: each takes what a validator reads on standard input and
+// returns its refusals, as the outputs.ValidateFunc that chalkctl links does; chalkos-render takes
+// the standard library alone and so names no such type.
+var validators = derive.Validators()
 
 // validate runs the validator name on the input on stdin and prints its report on stdout,
 // one of no refusals for a config it accepts, with the runes of each message that
