@@ -113,7 +113,7 @@ The options within each, by their path below `chalkos.kernel.groups`:
 Type: list of string · Default: `[ ]` · Declared in: [modules/node/kernel.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kernel.nix)
 
 Groups of `chalkos.kernel.groups` whose modules the image carries. Every image carries
-`storage`, `network`, `virtualisation`, `filesystems`, `platform` and `firewall`; the layer an image runs adds the groups it
+`storage`, `network`, `virtualisation`, `filesystems`, `platform` and `firewall`; the flavor an image runs adds the groups it
 needs, and an image's modules add to them, for example `[ "gpu" ]`; `lib.mkForce`
 replaces them. A name that `chalkos.kernel.groups` does not declare fails the
 evaluation. Modules from `boot.extraModulePackages` are always included whole, with the
@@ -139,13 +139,13 @@ Whether an image runs Kubernetes, the packages and images it runs it with, and i
 
 Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/bgp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/bgp/default.nix)
 
-Whether Kubernetes images carry FRR, which runs BGP and BFD, and accept the kinds `BGPPeer` and `BGPSpeaker`. Only with the Kubernetes layer; set it false in an image's modules to leave the feature out of it.
+Whether Kubernetes images carry FRR, which runs BGP and BFD, and accept the kinds `BGPPeer` and `BGPSpeaker`. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.kubernetes.ceph.enable` { #chalkoskubernetescephenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/ceph.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/ceph.nix)
 
-Whether Kubernetes images carry the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs. Only with the Kubernetes layer; set it false in an image's modules to leave the feature out of it.
+Whether Kubernetes images carry the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.kubernetes.containerd.allowMacAdmin` { #chalkoskubernetescontainerdallowmacadmin }
 
@@ -181,7 +181,7 @@ The options within each, by their path below `chalkos.kubernetes.containerd.runt
 Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/default.nix)
 
 Whether the image runs Kubernetes: containerd, the kubelet and the preparation of the
-node's Kubernetes configuration. An image's modules set it by listing the Kubernetes layer,
+node's Kubernetes configuration. An image's modules set it by listing the Kubernetes flavor,
 `chalkos.nixosModules.kubernetes`; the installer runs none.
 
 ### `chalkos.kubernetes.hostTools` { #chalkoskuberneteshosttools }
@@ -202,7 +202,7 @@ Example:
 
 Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/kubevirt.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/kubevirt.nix)
 
-Whether Kubernetes images carry the kernel modules of KubeVirt's virtual machines, KVM, vhost, VFIO and UIO, loaded on demand. Only with the Kubernetes layer; set it false in an image's modules to leave the feature out of it.
+Whether Kubernetes images carry the kernel modules of KubeVirt's virtual machines, KVM, vhost, VFIO and UIO, loaded on demand. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.kubernetes.kubevirt.iommu` { #chalkoskuberneteskubevirtiommu }
 
@@ -217,13 +217,13 @@ the kernel's command line turns it off; this adds `intel_iommu=on iommu=pt`. Onl
 
 Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/longhorn.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/longhorn.nix)
 
-Whether Kubernetes images carry what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`. Only with the Kubernetes layer; set it true in an image's modules to add the feature to it.
+Whether Kubernetes images carry what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`. Only with the Kubernetes flavor; set it true in an image's modules to add the feature to it.
 
 ### `chalkos.kubernetes.nvidia.enable` { #chalkoskubernetesnvidiaenable }
 
 Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/nvidia.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/nvidia.nix)
 
-Whether Kubernetes images carry NVIDIA's GPU driver, loaded at boot, with its firmware, containerd's runtime handler `nvidia`, a CDI specification of the node's GPUs written at boot and the driver's programs and libraries in `/usr/local/nvidia`, for NVIDIA's GPU operator with the driver and the toolkit on the host. The driver is unfree: the image's nixpkgs must allow it. Only with the Kubernetes layer; set it true in an image's modules to add the feature to it.
+Whether Kubernetes images carry NVIDIA's GPU driver, loaded at boot, with its firmware, containerd's runtime handler `nvidia`, a CDI specification of the node's GPUs written at boot and the driver's programs and libraries in `/usr/local/nvidia`, for NVIDIA's GPU operator with the driver and the toolkit on the host. The driver is unfree: the image's nixpkgs must allow it. Only with the Kubernetes flavor; set it true in an image's modules to add the feature to it.
 
 ### `chalkos.kubernetes.nvidia.kernelModuleType` { #chalkoskubernetesnvidiakernelmoduletype }
 
@@ -255,7 +255,7 @@ that sets both names one minor in both.
 
 Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/registry/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/registry/default.nix)
 
-Whether Kubernetes images carry chalkos-registry, the cluster registry, and accept the kind `ClusterRegistry`. Only with the Kubernetes layer; set it false in an image's modules to leave the feature out of it.
+Whether Kubernetes images carry chalkos-registry, the cluster registry, and accept the kind `ClusterRegistry`. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.kubernetes.version` { #chalkoskubernetesversion }
 
@@ -292,65 +292,65 @@ clusters whose Addon documents bring their own, and ships every CNI reference pl
 
 ## Router and forwarding { #router-and-forwarding }
 
-Whether an image carries the router layer, and whether its node forwards packets between its interfaces.
+Whether an image carries the router flavor, and whether its node forwards packets between its interfaces.
 
 ### `chalkos.router.bgp.enable` { #chalkosrouterbgpenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/bgp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/bgp/default.nix)
 
-Whether router images carry FRR, which runs BGP and BFD, and accept the kinds `BGP`, `BGPPeer`, `CommunityList`, `PrefixList` and `RoutingPolicy`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry FRR, which runs BGP and BFD, and accept the kinds `BGP`, `BGPPeer`, `CommunityList`, `PrefixList` and `RoutingPolicy`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.dhcp.enable` { #chalkosrouterdhcpenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/dhcp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/dhcp/default.nix)
 
-Whether router images carry the DHCP server, Kea, which chalkos builds from source, and accept the kind `DHCPSubnet`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry the DHCP server, Kea, which chalkos builds from source, and accept the kind `DHCPSubnet`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.dhcpRelay.enable` { #chalkosrouterdhcprelayenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/dhcp-relay/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/dhcp-relay/default.nix)
 
-Whether router images carry the DHCP relay, dnsmasq, and accept the kind `DHCPRelay`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry the DHCP relay, dnsmasq, and accept the kind `DHCPRelay`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.enable` { #chalkosrouterenable }
 
 Type: boolean · Default: `false` · Declared in: [modules/node/router/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/default.nix)
 
-Whether the image carries the router layer, which forwards IPv4 and IPv6 packets between
+Whether the image carries the router flavor, which forwards IPv4 and IPv6 packets between
 the node's interfaces and accepts the kinds of `router.chalkos.dev`. An image's modules set
-it by listing the router layer, `chalkos.nixosModules.router`; an image carries one layer at
+it by listing the router flavor, `chalkos.nixosModules.router`; an image carries one flavor at
 most, the installer none.
 
 ### `chalkos.router.nat64.enable` { #chalkosrouternat64enable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/nat64/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/nat64/default.nix)
 
-Whether router images carry Jool, the kernel module and tool of the NAT64 instances, and accept the kind `NAT64`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry Jool, the kernel module and tool of the NAT64 instances, and accept the kind `NAT64`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.ntp.enable` { #chalkosrouterntpenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/ntp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/ntp/default.nix)
 
-Whether router images carry an NTP server, the node's chrony, and accept the kind `TimeServer`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry an NTP server, the node's chrony, and accept the kind `TimeServer`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.resolver.enable` { #chalkosrouterresolverenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/resolver/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/resolver/default.nix)
 
-Whether router images carry Unbound, the DNS resolvers of the router's VRFs, and accept the kind `Resolver`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry Unbound, the DNS resolvers of the router's VRFs, and accept the kind `Resolver`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.router.wireguard.enable` { #chalkosrouterwireguardenable }
 
 Type: boolean · Default: `true` · Declared in: [modules/node/router/wireguard/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/wireguard/default.nix)
 
-Whether router images carry WireGuard, whose interfaces networkd runs, with wg from wireguard-tools for its diagnostic, and accept the kinds `WireGuard` and `WireGuardPeer`. Only with the router layer; set it false in an image's modules to leave the feature out of it.
+Whether router images carry WireGuard, whose interfaces networkd runs, with wg from wireguard-tools for its diagnostic, and accept the kinds `WireGuard` and `WireGuardPeer`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
 
 ### `chalkos.forwarding.enable` { #chalkosforwardingenable }
 
 Type: boolean · Default: `false` · Declared in: [modules/node/network.nix](https://github.com/trevex/chalkos/blob/main/modules/node/network.nix)
 
 Whether the node forwards IPv4 and IPv6 packets between its interfaces, as a Kubernetes node
-does for its pods and a router for its networks. The Kubernetes and the router layer turn it
+does for its pods and a router for its networks. The Kubernetes and the router flavor turn it
 on.
 
 ## Upgrade and health { #upgrade-and-health }

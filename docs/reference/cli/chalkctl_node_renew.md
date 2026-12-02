@@ -15,7 +15,7 @@ start, so chalkctl trusts the node's old key: someone holding a leaked, expired 
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
 
-A node revoked with chalkctl node revoke is refused, as is any node while a layer cannot say
+A node revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say
 which nodes are revoked: in a Kubernetes cluster the control planes are asked first, and one
 whose own certificate expired cannot answer. --ignore-revoked renews without asking whether to:
 it reads which nodes are revoked beforehand, and after the delivery, also a failed one, has a

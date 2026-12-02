@@ -484,6 +484,25 @@
     "readOnly": false,
     "type": "attribute set of path"
   },
+  "chalkos.flavor": {
+    "declarations": [
+      {
+        "name": "modules/node/flavor.nix",
+        "url": "https://example.org/modules/node/flavor.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "null"
+    },
+    "description": "The flavor.",
+    "loc": [
+      "chalkos",
+      "flavor"
+    ],
+    "readOnly": false,
+    "type": "null or string"
+  },
   "chalkos.storage.execPaths": {
     "declarations": [
       {

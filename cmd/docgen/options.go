@@ -67,6 +67,7 @@ var imagePages = []optionPage{
 			{"Diagnostics", "diagnostics", "The read-only commands a client of the node API runs on a node with chalkctl node diag.", []string{"chalkos.diagnostics"}},
 			{"Tests", "tests", "The configs an image's tests give it and what the image should make of them, which nix flake check runs.", []string{"chalkos.tests", "chalkos.testsOnBuild"}},
 			{"Image directory", "image-directory", "The files a flavor adds to its image's directory, which chalkctl reads with the schemas.", []string{"chalkos.imageDirectory"}},
+			{"Flavor", "flavor", "The flavor an image carries, which its flavor module sets.", []string{"chalkos.flavor"}},
 		},
 		sources: "Sources: the option declarations of the node modules in `modules/node/`, through\nnixosOptionsDoc, and `lib/chalkos.nix`.\n",
 	},
