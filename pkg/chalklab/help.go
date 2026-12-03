@@ -4,13 +4,13 @@ package chalklab
 // reference pages show.
 
 const rootLong = `chalklab runs the nodes of a chalkos cluster as QEMU virtual machines on this machine, each with
-Secure Boot and a TPM. A lab file (chalklab.yaml) names the cluster's inventory and the nodes the
-lab runs, each with the MAC address of its NIC on a private network between the VMs. Each node's
+Secure Boot and a TPM. A lab file (chalklab.yaml) names the fleet documents and the nodes the lab
+runs, each with the MAC address of its NIC on a private network between the VMs. Each node's
 chalkd and each control plane's API server are forwarded to a port on 127.0.0.1. A supervisor
 process keeps the VMs running in the background.
 
 A lab's state (its disks, keys, the images it pulled, console logs, kubeconfig, client file and
-the inventory that reaches the nodes at their forwarded ports) lives in
+the fleet documents that reach the nodes at their forwarded ports) lives in
 $XDG_STATE_HOME/chalklab/<name>, by default ~/.local/state/chalklab/<name>, after the lab file's
 metadata.name; two labs on one machine need two names, and --name chooses among them.
 
@@ -23,11 +23,11 @@ const rootExample = `  # In a directory made from the lab template.
   chalklab destroy`
 
 const createLong = `Creates the lab of a lab file and brings the cluster up. chalklab reads the lab file
-(chalklab.yaml, or --lab) and the inventory it names; each node the lab file names runs the kvm
-image the inventory names for it, from an image directory or from a registry. An image from a
+(chalklab.yaml, or --lab) and the fleet documents it names; each node the lab file names runs the
+kvm image its pool names, from an image directory or from a registry. An image from a
 registry is pulled by the digest its tag resolves to when create starts, once per image, into
-images/sha256-<hex> in the lab's state directory; the lab's inventory names the image by that
-digest. Registry credentials come from the Docker config, as for chalkctl. chalklab creates the
+images/sha256-<hex> in the lab's state directory; the lab's fleet documents name the image by
+that digest. Registry credentials come from the Docker config, as for chalkctl. chalklab creates the
 lab's Secure Boot keys and enrolls them in the VMs' firmware, copies each node's image and signs
 the copy with them, gives each node a disk backed by it and the empty disks the lab file adds,
 and starts the supervisor, which runs a TPM and a VM per node. Each VM's NIC on the lab network gets the MAC address the lab file gives it,
@@ -39,10 +39,11 @@ chalklab first writes an admin client file. Each node boots its image in mainten
 chalklab reads chalkd's certificate fingerprint from the console and installs the node in place
 with chalkctl install --fingerprint. When the lab has a control plane, chalklab bootstraps the
 first one and writes a kubeconfig that reaches its API server through the forwarded port.
-chalkctl reads the lab's inventory, chalkos.yaml in the lab's state directory: the lab file's
-inventory with its nodes at their forwarded ports. It names no secrets file: chalklab passes
+chalkctl reads the lab's fleet documents, chalkos.yaml in the lab's state directory: the lab
+file's fleet documents with the lab's nodes at their forwarded ports, and of their pools and
+clusters those that hold the lab's nodes. It names no secrets file: chalklab passes
 chalkctl --secrets. The closing output exports the client file as $CHALKOSCONFIG and the
-inventory as $CHALKOSINVENTORY. chalkctl reads the first when a command names no --config or
+fleet documents as $CHALKOSINVENTORY. chalkctl reads the first when a command names no --config or
 --secrets, and the second when it names no --inventory, so the commands it prints name none of
 them.
 
@@ -56,7 +57,7 @@ const createExample = `  chalklab create --secrets secrets.age
 
 const statusLong = `Shows the lab's supervisor, each VM with its node's type, whether it runs, the forwarded ports
 of its chalkd and API server, the further ports its lab file forwards, as GUEST=HOST, and its
-console log, and the paths of the lab's kubeconfig, inventory, client file and Secure Boot db key
+console log, and the paths of the lab's kubeconfig, fleet documents, client file and Secure Boot db key
 and certificate. The command needs no secrets file or client file.`
 
 const statusExample = `  chalklab status`
@@ -96,8 +97,8 @@ const signExample = `  # Sign a copy of an image in the Nix store and upgrade th
   chalklab sign node-kvm-v2`
 
 const destroyLong = `Stops the lab's supervisor, VMs, TPMs and network switch and removes its state: disks,
-firmware variables, TPM state, keys, the images it pulled, console logs, kubeconfig, inventory and
-client file. The state is kept when anything of the lab is still running. The command needs no
+firmware variables, TPM state, keys, the images it pulled, console logs, kubeconfig, fleet documents
+and client file. The state is kept when anything of the lab is still running. The command needs no
 secrets file or client file.`
 
 const destroyExample = `  chalklab destroy --name lab`
