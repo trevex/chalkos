@@ -248,7 +248,10 @@ An upgrade that stopped continues when you run the same command again. chalkctl 
 that run the new image, and does not send an image again to a node that holds it with the
 inventory's config.
 [Running the command again continues](../how-it-works/node/upgrades.md#running-the-command-again-continues)
-lists what it does with each node.
+lists what it does with each node. A run that failed names its run record on its last line, and
+`chalkctl upgrade --resume` continues that run with the images and config it recorded. It continues
+only while the nodes' images and config still match what the run recorded, and refuses otherwise;
+[Runs, fencing and resuming](runs.md) covers the record, `--resume` and Ctrl-C.
 
 ## Upgrade step by step
 

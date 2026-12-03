@@ -1,0 +1,289 @@
+---
+title: "Runs, fencing and resuming"
+description: "Find the record of an upgrade, node reboot or config apply, continue a run that stopped with --resume, and read what fencing tokens tell"
+---
+
+# Runs, fencing and resuming
+
+This page is for an operator whose upgrade, node reboot or config delivery stopped part way, or
+who shares a cluster with other operators and tools. A run is one `chalkctl upgrade`,
+`chalkctl node reboot` or `chalkctl config apply` of several nodes. chalkctl records each run in
+a file, so a run that failed or was stopped can be continued with its recorded inputs, and takes a
+fencing token for it, so that of two runs on one cluster the newer one wins. Fencing works per
+node: a newer run raises each node to its token as it reaches the node, and until then an older run
+can still change a node that has not refused it.
+
+In short:
+
+```sh
+chalkctl status
+chalkctl runs describe --secrets=secrets.age
+chalkctl upgrade --resume --secrets=secrets.age
+```
+
+## Where are the run files?
+
+Each cluster has three run files in the run directory, named after the inventory's cluster:
+
+- `<cluster>.json` is the record of the cluster's last run.
+- `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
+  JSON object per line.
+- `<cluster>.lock` is the run lock, which a command holds while it changes the cluster's nodes.
+
+The run directory is `--runs-dir`, else `$CHALKOSRUNSDIR`, else `runs/` beside the secrets file.
+With a client file, or a secrets file read from standard input or a provider URI, it is
+`$XDG_STATE_HOME/chalkos/runs`, by default `~/.local/state/chalkos/runs`. Where chalkctl may not
+write `runs/` beside the secrets file, as on a read-only file system, and neither `--runs-dir` nor
+`$CHALKOSRUNSDIR` is set, it uses `$XDG_STATE_HOME/chalkos/runs` instead. Run every command for one
+cluster with the same run directory, so that each sees the others' lock and record. Without an
+inventory, the files are named `default`.
+
+## What does a run record hold?
+
+The record holds the run's ID, the command that ran it, its inputs, its plan and where each node
+stands. The ID is the cluster, the day and the fencing token's generation, as `lab-20261203-43`.
+A shortened record of an upgrade that failed on its second worker:
+
+```json
+{
+  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "id": "lab-20261203-43",
+  "cluster": "lab",
+  "kind": "upgrade",
+  "executor": "chalkctl/alice@x1#3f9a",
+  "fence": {"cluster": "lab", "generation": 43, "executor": "chalkctl/alice@x1#3f9a"},
+  "state": "Failed",
+  "inputs": {
+    "command": "chalkctl upgrade --max-unavailable 1",
+    "until": "reboot", "maxUnavailable": 1, "timeout": "30m0s",
+    "images": {"c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)": {"nodes": ["cp1", "w1", "w2"], "to": "c3e8d1…"}},
+    "documents": {"cp1": "5b2d…", "w1": "e1c2…", "w2": "e1c2…"}
+  },
+  "plan": [{
+    "stage": "upgrade", "delivery": "reboot", "state": "Failed",
+    "waves": [["cp1"], ["w1"], ["w2"]],
+    "nodes": {
+      "cp1": {"role": "coordinator", "state": "Done"},
+      "w1": {"role": "member", "state": "Done"},
+      "w2": {"role": "member", "state": "Failed", "step": "ensure-booted", "held": true,
+             "error": "w2: its boot of c3e8d1a0b2f4 settled and is not healthy: ..."}
+    }
+  }],
+  "trail": {"last": "w2: its boot is not healthy yet: units failed: kubelet.service", "entries": 41},
+  "open": ["w2: cordoned"]
+}
+```
+
+A run's state is `Running`, `Stopped`, `Failed`, `Fenced` or `Succeeded`. `Running` also marks a
+run whose process ended without recording why, as after a crash. `Stopped` has a reason:
+`until` for a run that reached its `--until`, `requested` for one stopped with Ctrl-C. A node's
+state and step say which of the
+[ensure steps](../how-it-works/node/upgrades.md#runs-and-ensure-steps) it reached. `open` lists
+what a failed or interrupted run left on its nodes: a node its flavor still holds, an image staged
+that no reboot booted, a config trial still open.
+
+The record stays until the cluster's next run replaces it, and the trail is replaced with it.
+
+## How is a failed run named?
+
+A run that fails ends with a line that names its record and the node and step it stopped at:
+
+```text
+chalkctl: w2: its boot of c3e8d1a0b2f4 settled and is not healthy: units failed: kubelet.service; it stays cordoned; run the command again to wait for it and release it
+chalkctl: run lab-20261203-43 failed at w2: ensure-booted; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster lab --secrets secrets.age shows its trail
+```
+
+`chalkctl status` without a node names the run too, after the table of nodes:
+
+```text
+NODE  IMAGE                                BOOT     CONFIG       FENCE   PROBLEMS
+cp1   c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  inventory's  lab/43  0
+w1    c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  inventory's  lab/43  0
+w2    81bd02c4a9e1 (v1.4.0, 0f1e2d3c4b5a)  healthy  inventory's  lab/43  1
+run lab-20261203-43 (chalkctl/alice@x1#3f9a, fence lab/43): failed at w2: ensure-booted; resume with --resume
+```
+
+The `FENCE` column is the fencing token each node holds, `-` for a node that holds none. A run
+that succeeded, or stopped where `--until` asked it to, gets no line. `chalkctl status -o json`
+carries each node's token in its status's `fence`.
+
+## How does runs describe show a run?
+
+`chalkctl runs describe` prints the record of the inventory's cluster: a line on the run, its
+times, the command, a line per node and the trail. `--cluster` names another cluster, and
+`-o json` prints the record and the trail as stored, as `{"record": {...}, "trail": [...]}`.
+
+```console
+$ chalkctl runs describe --secrets=secrets.age
+run lab-20261203-43 (upgrade by chalkctl/alice@x1#3f9a, fence lab/43): failed at w2: ensure-booted
+started 2026-12-03T10:41:07Z, updated 2026-12-03T10:58:31Z
+command: chalkctl upgrade --max-unavailable 1 --secrets=secrets.age
+open on w2: cordoned
+NODE  ROLE         STATE   STEP
+cp1   coordinator  Done    -
+w1    member       Done    -
+w2    member       Failed  ensure-booted
+w2: its boot of c3e8d1a0b2f4 settled and is not healthy: units failed: kubelet.service; ...
+trail:
+  2026-12-03T10:41:09Z  cp1: c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6) is installed already
+  ...
+  2026-12-03T10:58:30Z  w2: its boot is not healthy yet: units failed: kubelet.service
+```
+
+`runs describe` reads files alone, so it needs no credentials, only the run directory: the
+secrets file's path or `--runs-dir`.
+
+## Should a stopped run be run again or resumed?
+
+Running the same command again is the usual way on. A rerun plans afresh from the inventory and
+from what the nodes report, so it skips nodes that are done and continues the others, as
+[Running the command again continues](../how-it-works/node/upgrades.md#running-the-command-again-continues)
+describes. It replaces the unfinished record and names it:
+
+```text
+chalkctl: replacing run lab-20261203-43 (upgrade, failed at w2: ensure-booted)
+```
+
+`--resume` continues the recorded run itself. It runs with the inputs the run recorded: its
+nodes, images, config versions, flavor options, `--until` and `--max-unavailable`, and for a
+delivery `--try` and `--no-confirm`. `--timeout` may change. A resume keeps the run's ID, takes a
+new fencing token and adds an entry to the record's `resumes`. The nodes a run's hooks chose, such
+as the control plane a drain went through, are chosen again. `upgrade`, `node reboot` and
+`config apply` take `--resume`:
+
+```sh
+chalkctl upgrade --resume --secrets=secrets.age
+chalkctl node reboot w2 --resume --secrets=secrets.age
+chalkctl config apply cp1 cp2 cp3 w1 --resume --secrets=secrets.age
+```
+
+`node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
+
+`--resume` continues only while the nodes' images and config still match what the run recorded,
+and refuses otherwise, before any node is changed. These stop it: a node that would get another
+image or config than the run recorded, or no config where the run recorded one; a node the run did
+not plan, as one an upgrade of every node finds in the inventory now; and a node the run did not
+finish that the plan now leaves out. An upgrade that withheld config, as an operator's does,
+withholds it again when resumed, whatever the credentials. A run that stopped at its `--until` went as far as it was asked to, so
+`--resume` refuses it too: `chalkctl config confirm` keeps a trial it left open, and the command
+without `--resume` takes the nodes on.
+
+```text
+$ chalkctl upgrade --resume
+chalkctl: no unfinished run of lab in runs/lab.json; the last one, lab-20261203-43, succeeded
+$ chalkctl upgrade --resume --image images/node-next
+chalkctl: --resume continues lab-20261203-43 with the image it recorded (c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)); --image goes without it
+$ chalkctl upgrade --resume
+chalkctl: w2 gets config 7a41… now, and run lab-20261203-43 recorded config e1c2…; rerun without --resume to plan afresh
+```
+
+`--resume` refuses the flags that change inputs: `--image`, `--until`, `--max-unavailable`,
+`--recover`, `--retry-failed`, `--rollback`, `--no-drain`, `--try`, `--no-confirm`, the flavors'
+option flags, payload flags, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
+
+The record keeps no value of a payload flag, which may carry a secret, nor of `--ignore-unit`,
+`--ignore-readiness` and `--ignore-revoked`. It names those a delivery was given, and `--resume`
+refuses such a run: `run lab-20261203-43 used --ignore-readiness; rerun it without --resume`.
+
+A resume sends nothing again that the run sent. Before the waves continue, chalkctl reads each node
+the run delivered a config trial to, or sent a reboot:
+
+- A trial still open is confirmed once the flavor finds the node serving with the config, also one
+  whose delivery the run sent without recording the node's answer.
+- A trial the node rolled back by itself is reported as
+  `w1: config 5b2d… was rolled back by the node before the run confirmed it`, and the node gets
+  the config again.
+- A trial the run had started rolling back is rolled back, or recorded rolled back once the node
+  runs the previous config, and never confirmed. The trial's failure stands, so the resume ends
+  with it, as the run would have.
+- A node that took the reboot the run sent, or answered it and has not gone down yet, is not held
+  or rebooted again. chalkctl waits for its boot to be found healthy and releases it, as
+  `w2: was sent its reboot before the run was resumed; waiting for it to boot c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)`
+  says.
+- A node the reboot recorded done, as when chalkctl ended before it recorded the run's end, is not
+  rebooted again: `w2: rebooted before the run was resumed`.
+
+The ensure steps find a blessed boot, or a node that fell back, by themselves.
+
+## What does Ctrl-C do to a run?
+
+The first Ctrl-C stops the run at its next safe point. The nodes of the wave that runs finish:
+each is released, as Kubernetes uncordons a drained node, and a trial ends. The run then stops
+before the next wave and says how to continue it:
+
+```text
+^C
+chalkctl: stopping at the next safe point (press Ctrl-C again to stop now)
+w1: runs c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6), found healthy
+w1: uncordoned
+chalkctl: stopped lab-20261203-43 after w1; resume with: chalkctl upgrade --resume --secrets secrets.age
+```
+
+The command it names carries the `--inventory`, `--secrets`, `--config` and `--runs-dir` the run
+was given, so it finds the run's record.
+
+A second Ctrl-C stops the run at once. The release of a node the run holds still runs, as it does
+after any stop, and the run names what it left open:
+
+```text
+^C^C
+chalkctl: w2: ... context canceled
+chalkctl: stopped now; open on w2: staged c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)
+chalkctl: run lab-20261203-43 stopped at w2: ensure-staged; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster lab --secrets secrets.age shows its trail
+```
+
+A third Ctrl-C ends chalkctl without waiting. Before the run starts, while chalkctl plans or asks
+for a confirmation, the first Ctrl-C ends the command. SIGTERM, as a service manager or `timeout`
+sends it, stops the run at once, as a second Ctrl-C does: it waits for no safe point.
+
+## What are fencing tokens?
+
+A fencing token is the cluster's name and a generation, such as `lab/43`. Every chalkctl command
+that changes nodes takes a generation above every token the nodes hold and above the record's,
+and sends it with each call. A node keeps the newest token it accepted and refuses calls with an
+older one, so of two runs on a cluster, the older one stops at its next call to a node the newer
+one reached. A run raises every node of the cluster to its token before it starts; a one-off
+command, such as `config confirm`, raises only the nodes it changes.
+
+The run lock keeps two commands on one machine apart; tokens do the same across machines, run
+directories and copies of the secrets file, one node at a time: the older run changes a node until
+the newer one raises it. In the example below, Alice upgrades `lab` from her
+laptop and closes it during the workers' wave. Bob, with his own copy of the secrets file, runs the
+upgrade again. A node holds a token his run directory does not know, so chalkctl names it before
+the run starts:
+
+```text
+bob$ chalkctl upgrade --max-unavailable 2
+chalkctl: w1 accepted fence lab/43 from chalkctl/alice@x1#3f9a at 10:52:02; this run takes lab/44
+w1: runs c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6), found healthy
+w1: uncordoned
+...
+upgraded 2 nodes to c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)
+```
+
+Alice's laptop wakes, and her run sends its next call. The node refuses it, and her command ends
+with exit status 75:
+
+```text
+alice$ chalkctl upgrade --max-unavailable 2
+...
+chalkctl: w2: fence lab/43 is older than lab/44, which w2 accepted at 2026-12-03T11:02:14Z
+chalkctl: another run took over this cluster (fence lab/44); this run sent nothing else.
+  chalkctl runs describe --cluster lab shows what it did
+alice$ echo $?
+75
+```
+
+Her record ends `Fenced`, with the newer token as its reason. Her run releases no node after the
+refusal: the newer run owns them. A one-off command, such as `config confirm`, keeps no record, so it
+ends without the `runs describe` line. The node's refusal carries the reason `STALE_FENCE`.
+
+A client that takes no token, such as a script that calls the node API directly, is refused with
+the reason `FENCE_REQUIRED` once the node accepted a token:
+
+```text
+w2 accepted fence lab/44 at 2026-12-03T11:02:14Z; a change needs a fence of lab/44 or newer, which chalkctl takes for every command and other clients take with NodeService.Fence
+```
+
+Such a client calls `NodeService.Fence` with a newer token first, as chalkctl does; the
+[node API](../reference/api.md) describes the call and the headers that carry the token.

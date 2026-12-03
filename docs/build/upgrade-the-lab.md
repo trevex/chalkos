@@ -119,7 +119,16 @@ boot counting. Once its
 health check passes, the boot is
 blessed, which removes the counter, and chalkctl
 uncordons the node. A node whose new image is not found healthy within its three tries boots the
-image before again, and chalkctl stops there and shows what the failed boot logged.
+image before again, and chalkctl stops there and shows what the failed boot logged. Its last line
+names the run's record, as
+`run lab-20261203-4 failed at w1: ensure-booted; chalkctl upgrade --resume continues it, chalkctl runs describe --cluster lab shows its trail`.
+After a fallback, neither the same command nor `chalkctl upgrade --resume` gets past w1: each stops
+at the image w1 fell back from, and `--resume` refuses `--retry-failed` and `--image`. If the cause
+was outside the image, such as a node that came up too slowly, run the upgrade again with
+`--retry-failed`, which installs the image once more. If the image is at fault, run the upgrade
+again with a corrected `--image`. After a failure without a fallback, `chalkctl upgrade --resume`
+continues the run with the image it recorded.
+[Runs, fencing and resuming](../operate/runs.md) explains both.
 
 ## Check that it worked
 
