@@ -74,6 +74,12 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 		f:        f,
 		nodes:    map[string]*rolloutNode{},
 	}
+	// The plan reads the nodes' versions, runs and trials under the run lock.
+	ctx, fz, err := a.runFence(ctx, s, f.node.NodeFlags, "config apply")
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	if err := r.plan(ctx, names); err != nil {
 		return err
 	}

@@ -476,9 +476,11 @@ func TestApplyConfigRolloutRefusesPayloads(t *testing.T) {
 // --address gives one node's address bare, several nodes' as NODE=ADDR.
 func TestApplyConfigAddresses(t *testing.T) {
 	l := newRolloutLab(t)
+	// The other nodes' addresses spare the run's fence waiting for the inventory's.
+	others := l.otherAddresses("cp1", "w1")
 	run := func(args ...string) error {
 		l.ta.stdout.Reset()
-		return l.ta.run(context.Background(), append(append([]string{"config", "apply"}, args...), "--inventory", l.inventory))
+		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--inventory", l.inventory))
 	}
 	if err := run("cp1", "w1", "--address", l.addrs["cp1"]); err == nil || !strings.Contains(err.Error(), "with several nodes, give each node's address as NODE=ADDR") {
 		t.Errorf("a bare address: %v", err)
@@ -489,7 +491,7 @@ func TestApplyConfigAddresses(t *testing.T) {
 	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false", "w1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
-	if err := run("w1", "--address", l.addrs["w1"]); err != nil {
+	if err := run("w1", "--address", l.addrs["w1"], "--address", "cp1="+l.addrs["cp1"]); err != nil {
 		t.Fatalf("one node, a bare address: %v\n%s", err, l.ta.stdout)
 	}
 }

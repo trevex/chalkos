@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/storage"
 )
 
@@ -38,6 +39,7 @@ func (a *app) installCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.install(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.Register(fs)
+	f.node.RegisterRuns(fs)
 	f.pin.register(fs)
 	fs.StringVar(&f.image, "image", "", "image to install when the node runs the installer: a raw image with repart-output.json and repart.d next to it, or an image directory, which chalkctl sends (default the node's image in the inventory: from its directory, or from a registry, which the installer pulls)")
 	fs.BoolVar(&f.wipeDisk, "wipe-disk", false, "let the installer replace whatever the target disk holds, including an installed node; without it, the installer continues an earlier install of the node or takes a disk on which blkid finds no signature, which counts as empty even when it holds data")
@@ -47,15 +49,37 @@ func (a *app) installCommand() *cobra.Command {
 }
 
 func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
-	p := f.pin
 	t, err := a.target(ctx, f.node, pos[0])
 	if err != nil {
 		return err
 	}
-	cert := t.creds.cert
-	if err := p.validate(); err != nil {
+	if err := f.pin.validate(); err != nil {
 		return err
 	}
+	if f.ignoreRevoked {
+		// The revocations are refreshed through the control planes, which changes them: take
+		// the run lock and a token, which the installed node starts with too.
+		ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "install --ignore-revoked", t.nodes.names()...)
+		if err != nil {
+			return err
+		}
+		defer fz.Close()
+		return a.installNode(ctx, f, t)
+	}
+	// The installed node starts with the fence the cluster's last command took, so it refuses
+	// older executors from its first boot. Installs take no run lock, so a cluster's nodes are
+	// installed side by side.
+	rec, err := a.readRecord(f.node.NodeFlags, runsName(t.cluster))
+	if err != nil {
+		return err
+	}
+	return a.installNode(engine.Seed(ctx, rec, a.executor), f, t)
+}
+
+// installNode installs the node t with the flags f; ctx carries the fence it seeds the node with.
+func (a *app) installNode(ctx context.Context, f installFlags, t *target) error {
+	p := f.pin
+	cert := t.creds.cert
 	trust := sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source}
 	conn, info, fp, err := sdk.DialMaintenance(ctx, t.addr, trust, cert)
 	if p.insecure && fp != "" {

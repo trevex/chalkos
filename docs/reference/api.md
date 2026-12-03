@@ -40,7 +40,11 @@ Calls that change a node in normal mode carry a fencing token in the chalkos-fen
 "lab/43": the cluster an executor runs and the token's generation, higher being newer, with the
 executor in the chalkos-executor header. The node keeps the newest token it accepted on STATE and
 refuses older tokens with the reason chalkos.dev/STALE_FENCE, and, once it holds one, calls
-without a token with chalkos.dev/FENCE_REQUIRED. A newer token is stored before the call runs.
+without a token with chalkos.dev/FENCE_REQUIRED. A token equal to the node's passes only from the
+executor the node stored with it: from another executor, or from a call without the
+chalkos-executor header, it is refused with chalkos.dev/STALE_FENCE too, so two executors that
+took the same generation do not both run. A newer token is stored before the call runs. An
+ApplyConfig dry run changes nothing and is not fenced.
 Only generations order tokens: the cluster is kept for messages, and a newer token of another
 cluster replaces it. A call's token is checked when the call is admitted and again before the
 call changes anything, as a newer token may arrive while it waits for another change to end;
@@ -214,7 +218,7 @@ Without staged, the config is for the running image and for the image staged in 
 | `flavor_payloads` | list of google.protobuf.Any | Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's payloads. |
 | `try` | google.protobuf.Duration | How long the config is on trial: the node rolls it back by itself, as RollbackConfig does, unless ConfirmConfig confirms it within the duration, and a boot before that restores the config from before it. A trial takes config for the running image alone, without staged, flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot undo, for the config it runs already and on a node without config. Unset applies the config for good. |
 | `ignore_units` | list of string | With try, systemd units the health check that ConfirmConfig waits for leaves out, besides those the image ignores, such as demo.service: a unit that failed before the trial and is not the trial's concern. Each must be a unit name. The node keeps them with the trial. |
-| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate or effect. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
+| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate, effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
 | `discard_pending` | bool | Whether chalkd drops the node's pending config, which staged without an image staged keeps. It goes with staged alone, without config. The response names the config dropped. |
 | `ignore_readiness` | bool | For a config delivery to the running image, ignore failed runtime readiness probes: an ignored readiness failure is a warning, and its effect continues. Validation, prerequisite actions and the trial's confirmation still apply, and a later rollback runs its readiness probes as usual. |
 
@@ -724,11 +728,11 @@ Fence raises the node's fence to the request's chalkos-fence header, as every ca
 changes the node does, and returns the fence the node holds then; unset when the request
 carries no token and the node holds none. An executor that takes a token calls it on the nodes
 it does not otherwise change, so their older executors stop. Refused with
-chalkos.dev/STALE_FENCE for an older token. With clear, which only the console sends, it
-removes the node's fence, also one the node cannot read, so calls without a token are
-admitted again: the break-glass way out of a fence no executor holds any more. Available in
-normal mode to operators. The console may call it while the image allows the console's
-actions.
+chalkos.dev/STALE_FENCE for an older token, and for the same token of another executor. With
+clear, which only the console sends, it removes the node's fence, also one the node cannot
+read, so calls without a token are admitted again: the break-glass way out of a fence no
+executor holds any more. Available in normal mode to operators. The console may call it while
+the image allows the console's actions.
 
 Request: FenceRequest. Response: FenceResponse.
 
@@ -956,7 +960,7 @@ The newest fencing token a node accepted: calls that change it with an older one
 | `cluster` | string | The cluster the token's executor runs, such as "lab"; for messages. Generations alone order tokens, so a newer token of another cluster replaces it. |
 | `generation` | uint64 | The token's generation; higher is newer. |
 | `accepted` | google.protobuf.Timestamp | When the node first accepted the token. |
-| `executor` | string | Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1"; for messages. |
+| `executor` | string | Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1#3f9a". A call with the same generation passes only from this executor. |
 
 ### ImageChunk { #message-imagechunk }
 
@@ -1140,7 +1144,7 @@ the error. Clients match on domain and reason, never on the message. The node's 
     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
     the installed image.
   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
-    accepted. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+    accepted, or the same token from another executor or without a chalkos-executor header. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
     3339). The code is FAILED_PRECONDITION.
   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
     while the node holds a token. Metadata: accepted and acceptedAt. The code is

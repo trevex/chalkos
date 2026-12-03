@@ -146,3 +146,28 @@ func TestExecuteSplitJoined(t *testing.T) {
 		}
 	}
 }
+
+// An Exit ends with its own status and prints each error it joins on a line of its own, unless
+// the command was interrupted.
+func TestExecuteExit(t *testing.T) {
+	for _, c := range []struct {
+		interrupted bool
+		want        int
+	}{{false, 75}, {true, 130}} {
+		var stderr bytes.Buffer
+		root := tree(&stderr)
+		root.AddCommand(&cobra.Command{Use: "exit", RunE: func(*cobra.Command, []string) error {
+			return fmt.Errorf("wrapped: %w", &Exit{Status: 75, Err: errors.Join(errors.New("first"), errors.New("second"))})
+		}})
+		root.SetArgs([]string{"exit"})
+		ctx, cancel := context.WithCancel(context.Background())
+		if c.interrupted {
+			cancel()
+		}
+		got := Execute(ctx, root, Options{Interruptible: true})
+		cancel()
+		if got != c.want || stderr.String() != "tool: first\ntool: second\n" {
+			t.Errorf("interrupted %v: status %d, stderr %q", c.interrupted, got, stderr.String())
+		}
+	}
+}

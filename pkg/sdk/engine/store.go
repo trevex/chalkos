@@ -1,0 +1,226 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/atomicfile"
+)
+
+// Store keeps a cluster's run record with a version that moves on with every save, as
+// rotation.Store does for secrets, and appends to the run's trail.
+type Store interface {
+	// Load returns the record and its version; nil and "" without one.
+	Load(ctx context.Context) (rec *Record, version string, err error)
+	// Save stores rec unless the stored version moved on from version, and returns the new
+	// version; an error that wraps ErrConflict when it moved on.
+	Save(ctx context.Context, rec *Record, version string) (string, error)
+	// Trail appends e to the run's trail.
+	Trail(ctx context.Context, e TrailEntry) error
+}
+
+// ErrConflict is Save's error when the record changed since it was loaded.
+var ErrConflict = errors.New("the run record changed since it was loaded")
+
+// TrailEntry is a line of a run's trail.
+type TrailEntry struct {
+	Time time.Time `json:"time"`
+	Node string    `json:"node,omitempty"`
+	Step string    `json:"step,omitempty"`
+	Line string    `json:"line"`
+}
+
+// LockedError is OpenFileStore's error while another process holds the cluster's run lock.
+type LockedError struct {
+	// Path is the lock file, and Holder what its holder wrote in it, as "chalkctl upgrade
+	// lab-20261202-43 (pid 41377)".
+	Path, Holder string
+}
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("another command holds %s: %s; wait for it to end", e.Path, e.Holder)
+}
+
+// FileStore is a Store in a directory of run files: <cluster>.json, the record, and
+// <cluster>.trail.jsonl, its trail. It holds <cluster>.lock from OpenFileStore until Close, so two
+// commands on one cluster from one machine refuse each other, and writes the record with
+// atomicfile.
+type FileStore struct {
+	dir, cluster string
+	lock         *os.File
+}
+
+// OpenFileStore opens the run files of cluster in dir, which it creates, and takes the cluster's
+// run lock, writing holder in the lock file for a command that finds it held: a *LockedError then.
+func OpenFileStore(dir, cluster, holder string) (*FileStore, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("the run directory: %w", err)
+	}
+	path := filepath.Join(dir, cluster+".lock")
+	lock, err := atomicfile.Lock(path, 0o600, false)
+	if errors.Is(err, atomicfile.ErrLocked) {
+		data, _ := os.ReadFile(path)
+		return nil, &LockedError{Path: path, Holder: strings.TrimSpace(string(data))}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the run lock: %w", err)
+	}
+	s := &FileStore{dir: dir, cluster: cluster, lock: lock}
+	if err := s.SetHolder(holder); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// SetHolder replaces what the lock file says of its holder, as once the run's ID is known. It
+// writes over the old text and then cuts what is left of it, so a command that finds the lock
+// held never reads the file empty.
+func (s *FileStore) SetHolder(holder string) error {
+	data := []byte(holder + "\n")
+	if _, err := s.lock.WriteAt(data, 0); err != nil {
+		return err
+	}
+	if err := s.lock.Truncate(int64(len(data))); err != nil {
+		return err
+	}
+	return s.lock.Sync()
+}
+
+// Close releases the run lock. The lock file stays, unlocked.
+func (s *FileStore) Close() error { return s.lock.Close() }
+
+// Dir is the directory of the run files.
+func (s *FileStore) Dir() string { return s.dir }
+
+func (s *FileStore) recordPath() string { return filepath.Join(s.dir, s.cluster+".json") }
+func (s *FileStore) trailPath() string  { return filepath.Join(s.dir, s.cluster+".trail.jsonl") }
+
+// version is the version of a record's content, a hash of it.
+func version(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// readRecordFile reads the record at path and its version; nil and "" without one.
+func readRecordFile(path string) (*Record, string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	var rec Record
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil, "", fmt.Errorf("the run record %s: %w", path, err)
+	}
+	return &rec, version(data), nil
+}
+
+// Load reads the record.
+func (s *FileStore) Load(context.Context) (*Record, string, error) {
+	return readRecordFile(s.recordPath())
+}
+
+// Save replaces the record whole, synced, unless it moved on from version.
+func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, error) {
+	_, current, err := readRecordFile(s.recordPath())
+	if err != nil {
+		return "", err
+	}
+	if current != v {
+		return "", ErrConflict
+	}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	data = append(data, '\n')
+	if err := atomicfile.WriteFile(s.recordPath(), data, 0o600); err != nil {
+		return "", fmt.Errorf("the run record: %w", err)
+	}
+	return version(data), nil
+}
+
+// Trail appends e to the trail file, synced.
+func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.trailPath(), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// ReadRecord reads the record of cluster in dir without the run lock, for a command that only
+// shows it; nil without one.
+func ReadRecord(dir, cluster string) (*Record, error) {
+	rec, _, err := readRecordFile(filepath.Join(dir, cluster+".json"))
+	return rec, err
+}
+
+// MemoryStore is a Store in memory, for a run whose record nothing reads later, and for tests.
+type MemoryStore struct {
+	mu      sync.Mutex
+	rec     []byte
+	version int
+	// Trails are the trail's entries, in order.
+	Trails []TrailEntry
+}
+
+func (m *MemoryStore) Load(context.Context) (*Record, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.rec == nil {
+		return nil, "", nil
+	}
+	var rec Record
+	if err := json.Unmarshal(m.rec, &rec); err != nil {
+		return nil, "", err
+	}
+	return &rec, fmt.Sprint(m.version), nil
+}
+
+func (m *MemoryStore) Save(_ context.Context, rec *Record, version string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current := ""
+	if m.rec != nil {
+		current = fmt.Sprint(m.version)
+	}
+	if current != version {
+		return "", ErrConflict
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return "", err
+	}
+	m.rec = data
+	m.version++
+	return fmt.Sprint(m.version), nil
+}
+
+func (m *MemoryStore) Trail(_ context.Context, e TrailEntry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Trails = append(m.Trails, e)
+	return nil
+}

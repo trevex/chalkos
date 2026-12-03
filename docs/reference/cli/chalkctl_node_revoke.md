@@ -46,6 +46,7 @@ The command needs an admin client file or the secrets file.
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
 | `--refresh`{ #flag-refresh } | boolean | `false` | List the node, revoked already, as revoked now, as after it was handed certificates while revoked, so its entry lasts until they expire too. |
+| `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--skip-read-check`{ #flag-skip-read-check } | boolean | `false` | Revoke the node although a control plane does not answer or cannot read the revoked nodes. |
 | `--via`{ #flag-via } | string | the first other one that answers | Control plane that revokes the node, which a bare --address reaches. |

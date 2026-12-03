@@ -39,6 +39,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.rotate(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.Register(fs)
+	f.node.RegisterRuns(fs)
 	f.change.register(fs)
 	address := fs.Lookup("address")
 	address.Value, address.Usage = namedAddresses{&f.node.Address}, namedAddressesUsage
@@ -92,13 +93,26 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the inventory "+
 			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the inventory first")
 	}
-	// What an earlier run did not refresh is refreshed first, so the finish prunes after it.
-	if err := r.refreshRevoked(ctx, nil); err != nil {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: %v\n", err)
-	}
+	// The secrets file, locked since it was opened, permits the request before any node's fence is
+	// raised.
 	req, err := r.request(kind, f)
 	if err != nil {
 		return err
+	}
+	// The token reaches the nodes with the credentials the secrets file holds now; the driver's
+	// calls, whatever credentials their phase takes, carry it.
+	s, err := r.nodeSet(file.secrets)
+	if err != nil {
+		return err
+	}
+	ctx, fz, err := a.runFence(ctx, s, f.node.NodeFlags, "rotate "+string(kind))
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
+	// What an earlier run did not refresh is refreshed first, so the finish prunes after it.
+	if err := r.refreshRevoked(ctx, nil); err != nil {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %v\n", err)
 	}
 	return r.run(ctx, req)
 }

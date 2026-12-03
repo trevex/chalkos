@@ -1,0 +1,120 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A second store of one cluster is refused while the first is open and names its holder; it
+// opens once the first closed.
+func TestFileStoreLock(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "runs")
+	first, err := OpenFileStore(dir, "lab", "chalkctl upgrade (pid 41377)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.SetHolder("chalkctl upgrade lab-20261202-43 (pid 41377)"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = OpenFileStore(dir, "lab", "chalkctl config apply (pid 2)")
+	var locked *LockedError
+	if !errors.As(err, &locked) || err.Error() != "another command holds "+filepath.Join(dir, "lab.lock")+": chalkctl upgrade lab-20261202-43 (pid 41377); wait for it to end" {
+		t.Errorf("second open: %v", err)
+	}
+	if other, err := OpenFileStore(dir, "prod", "x"); err != nil {
+		t.Errorf("another cluster's store: %v", err)
+	} else {
+		other.Close()
+	}
+	first.Close()
+	second, err := OpenFileStore(dir, "lab", "chalkctl config apply (pid 2)")
+	if err != nil {
+		t.Fatalf("after the first closed: %v", err)
+	}
+	second.Close()
+}
+
+// Save writes the record whole and moves the version on; a save with a stale version is refused
+// with ErrConflict and changes nothing.
+func TestFileStoreSave(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenFileStore(t.TempDir(), "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rec, version, err := s.Load(ctx)
+	if rec != nil || version != "" || err != nil {
+		t.Fatalf("an empty store loads %v, %q, %v", rec, version, err)
+	}
+	first := &Record{APIVersion: APIVersion, Cluster: "lab", Fence: RecordFence{Cluster: "lab", Generation: 1}}
+	v1, err := s.Save(ctx, first, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := *first
+	second.Fence.Generation = 2
+	v2, err := s.Save(ctx, &second, v1)
+	if err != nil || v2 == v1 {
+		t.Fatalf("second save: %q, %v", v2, err)
+	}
+	if _, err := s.Save(ctx, first, v1); !errors.Is(err, ErrConflict) {
+		t.Errorf("a save with a stale version: %v", err)
+	}
+	got, version, err := s.Load(ctx)
+	if err != nil || got.Fence.Generation != 2 || version != v2 {
+		t.Errorf("load %+v, %q, %v", got, version, err)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(s.recordPath()))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			t.Errorf("a temporary file is left: %s", e.Name())
+		}
+	}
+	if read, err := ReadRecord(filepath.Dir(s.recordPath()), "lab"); err != nil || read.Fence.Generation != 2 {
+		t.Errorf("ReadRecord: %+v, %v", read, err)
+	}
+}
+
+// The trail appends one JSON object per line.
+func TestFileStoreTrail(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenFileStore(t.TempDir(), "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Date(2026, 12, 2, 10, 41, 7, 0, time.UTC)
+	for _, line := range []string{"w1 reboot dispatched", "w1 runs c3e8d1, found healthy"} {
+		if err := s.Trail(ctx, TrailEntry{Time: at, Node: "w1", Line: line}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(s.trailPath())
+	want := `{"time":"2026-12-02T10:41:07Z","node":"w1","line":"w1 reboot dispatched"}` + "\n" +
+		`{"time":"2026-12-02T10:41:07Z","node":"w1","line":"w1 runs c3e8d1, found healthy"}` + "\n"
+	if err != nil || string(data) != want {
+		t.Errorf("trail %q, %v", data, err)
+	}
+}
+
+// A MemoryStore refuses a save with a stale version, as a FileStore does.
+func TestMemoryStoreSave(t *testing.T) {
+	ctx := context.Background()
+	m := &MemoryStore{}
+	v1, err := m.Save(ctx, &Record{APIVersion: APIVersion, Fence: RecordFence{Cluster: "lab", Generation: 1}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(ctx, &Record{}, ""); !errors.Is(err, ErrConflict) {
+		t.Errorf("a save with a stale version: %v", err)
+	}
+	if rec, v, err := m.Load(ctx); err != nil || v != v1 || rec.Fence.Generation != 1 {
+		t.Errorf("load %+v, %q, %v", rec, v, err)
+	}
+}

@@ -8,8 +8,10 @@ images/
 installer
 installer-signed/
 # What the guide's commands write and must stay out of git: the Secure Boot private keys, the
-# admin kubeconfig, and the files chalkctl rotate leaves beside the secrets file.
+# admin kubeconfig, the files chalkctl rotate leaves beside the secrets file, and the run lock and
+# record every command that changes nodes keeps in runs/.
 *.key
 kubeconfig
 secrets.age.prev
 secrets.age.lock
+runs/

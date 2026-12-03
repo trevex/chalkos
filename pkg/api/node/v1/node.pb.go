@@ -2076,8 +2076,8 @@ type ApplyConfigRequest struct {
 	// Whether the node only checks the request: it runs every check a delivery runs, the image's
 	// renderers and their checks among them, refuses the request as the delivery would, and
 	// otherwise answers with the delivery's plan and storage changes. With try, it checks the
-	// trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate or
-	// effect. With staged, the staged image checks the config; without an image staged, the
+	// trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate,
+	// effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the
 	// response names the config it would hold pending, and nothing is kept. Without staged, the
 	// staged image checks the config too, and the response names its slot as the delivery would
 	// write it, or the pending config the delivery would replace.
@@ -5965,7 +5965,8 @@ type Fence struct {
 	Generation uint64 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
 	// When the node first accepted the token.
 	Accepted *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	// Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1"; for messages.
+	// Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1#3f9a". A call with
+	// the same generation passes only from this executor.
 	Executor      string `protobuf:"bytes,4,opt,name=executor,proto3" json:"executor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6374,7 +6375,7 @@ func (x *SectionError) GetMessage() string {
 //     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
 //     the installed image.
 //   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
-//     accepted. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+//     accepted, or the same token from another executor or without a chalkos-executor header. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
 //     3339). The code is FAILED_PRECONDITION.
 //   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
 //     while the node holds a token. Metadata: accepted and acceptedAt. The code is

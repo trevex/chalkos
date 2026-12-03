@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -158,8 +157,8 @@ func TestApplyConfigAsksForPasswordOnlyForNewEncryptedVolumes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("err = %v, want the typo noticed", err)
 	}
-	if len(ta.prompts) != 2 || !reflect.DeepEqual(r.calls, []string{"systemctl list-units --state=failed --plain --no-legend --no-pager", "chronyc -n -c tracking"}) {
-		t.Errorf("prompts = %q, node ran %v", ta.prompts, r.calls)
+	if len(ta.prompts) != 2 || len(r.changes()) != 0 {
+		t.Errorf("prompts = %q, node ran %v", ta.prompts, r.changes())
 	}
 }
 
@@ -204,8 +203,8 @@ func TestApplyConfigRefusesAnotherPlatform(t *testing.T) {
 			t.Errorf("%s = %v, want %q", cmd[0], err, want)
 		}
 	}
-	if len(r.calls) != 0 {
-		t.Errorf("node ran %v for refused config", r.calls)
+	if len(r.changes()) != 0 {
+		t.Errorf("node ran %v for refused config", r.changes())
 	}
 }
 
@@ -243,8 +242,8 @@ func TestApplyConfigStopsOnAFailingCheck(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the config of n1") {
 		t.Fatalf("config apply = %v, want the check's refusal", err)
 	}
-	if len(r.calls) != 0 {
-		t.Errorf("node ran %v", r.calls)
+	if len(r.changes()) != 0 {
+		t.Errorf("node ran %v", r.changes())
 	}
 	if got, _, _ := slot.Read(slotOf(t, s)); string(got.Identity) != `{"hostname": "old"}` {
 		t.Errorf("identity on the node = %s", got)

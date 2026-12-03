@@ -41,6 +41,17 @@ type Status int
 
 func (s Status) Error() string { return "exit status " + strconv.Itoa(int(s)) }
 
+// Exit is the error of a command that ends with a status of its own, as chalkctl's 75 when another
+// run took over its cluster. Execute prints Err as it prints any error, each error Err joins on a
+// line of its own, and exits with Status, or 130 when the command was interrupted.
+type Exit struct {
+	Status int
+	Err    error
+}
+
+func (e *Exit) Error() string { return e.Err.Error() }
+func (e *Exit) Unwrap() error { return e.Err }
+
 // Root makes root a Group at the root of a tree that Execute runs. Every flag error is a usage
 // error, and cobra prints nothing, since Execute prints errors and the usage.
 func Root(root *cobra.Command) *cobra.Command {
@@ -109,7 +120,8 @@ type Options struct {
 
 // Execute runs the command tree of root with ctx, prints its error and returns the exit status:
 // 0 after success, a Status's own without a word, 2 and the command's usage after a usage error,
-// 1 after another error, and with opts.Interruptible 130 after an error once ctx ended.
+// an Exit's own status, 1 after another error, and with opts.Interruptible 130 after an error once
+// ctx ended.
 func Execute(ctx context.Context, root *cobra.Command, opts Options) int {
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
@@ -122,6 +134,7 @@ func Execute(ctx context.Context, root *cobra.Command, opts Options) int {
 		err = usage(err)
 	}
 	status := 1
+	exit, isExit := errors.AsType[*Exit](err)
 	switch {
 	// A command Ctrl-C ended exits as after SIGINT, also where its error does not say so, as
 	// age's error for an SSH key's passphrase does not.
@@ -129,9 +142,15 @@ func Execute(ctx context.Context, root *cobra.Command, opts Options) int {
 		status = 130
 	case errors.Is(err, ErrUsage):
 		status = 2
+	case isExit:
+		status = exit.Status
 	}
 	if err != ErrUsage {
-		for _, e := range lines(err, opts.SplitJoined && status != 2) {
+		printed, split := err, opts.SplitJoined && status != 2
+		if isExit {
+			printed, split = exit.Err, true
+		}
+		for _, e := range lines(printed, split) {
 			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", root.Name(), e)
 		}
 	}

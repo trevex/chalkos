@@ -155,6 +155,13 @@ type Host interface {
 	// gives for it or else at the inventory's. A bare --address ADDR is via's; without via, Nodes
 	// refuses one.
 	Nodes(ctx context.Context, f NodeFlags, via string) (sdkflavor.Nodes, error)
+	// Fence takes the run lock of the cluster the flags name and a fencing token newer than the
+	// fences the nodes of read hold, the nodes the command calls, for a command that changes the
+	// cluster: every call made with the returned context carries the token. Nil read reads every
+	// node the flags reach. one is the node a bare --address reaches, as Nodes's via; what names
+	// the command in the lock, such as "node revoke". done releases the lock once the command
+	// ended.
+	Fence(ctx context.Context, f NodeFlags, one, what string, read []string) (_ context.Context, done func(), err error)
 	// Secrets reads the secrets file the flags name.
 	Secrets(ctx context.Context, f SecretsFlags) (clustersecrets.Secrets, error)
 	// ClientTLS is the TLS config of the flags' credentials, the client file or the secrets file,

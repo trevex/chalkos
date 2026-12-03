@@ -1,0 +1,219 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
+)
+
+// TakeRequest says how a command takes its token.
+type TakeRequest struct {
+	// Cluster names the token's cluster, the inventory's name; empty takes the name of the newest
+	// fence the nodes hold, else the record's, else "default".
+	Cluster string
+	// Executor names who takes it, as "chalkctl/alice@x1#3f9a": a node admits the same generation
+	// only from the executor that sent it first, so each command names itself apart.
+	Executor string
+	// Read are the nodes whose fences the token must exceed: every node of the cluster for a run,
+	// those a one-off changes otherwise. Raise are the nodes Take raises to the token with
+	// NodeService.Fence, so their older executors stop: a run's, none for a one-off, whose own
+	// calls raise the nodes they change.
+	Read, Raise []string
+}
+
+// Observed is a node's fence as Take read it.
+type Observed struct {
+	Node  string
+	Fence *nodev1.Fence
+}
+
+// Taken is the token a command took.
+type Taken struct {
+	Fence client.Fence
+	// Read are the fences Take read, and Newer those newer than the record's, which another
+	// executor raised, in name order.
+	Read, Newer []Observed
+	// Unread are the nodes of TakeRequest.Read whose fence Take could not read although they
+	// answered, as when the credentials may not read it, with why. Take leaves them out as it does
+	// nodes that do not answer.
+	Unread map[string]error
+	// Record is the record as saved with the token, and Version its version.
+	Record  *Record
+	Version string
+}
+
+// Take takes the next fencing token of a cluster's command: one above the record's fence and every
+// fence the nodes of req.Read hold. It saves it as the record's fence, raises the nodes of
+// req.Raise to it, and returns ctx carrying it, so every call the command makes sends it. Nodes
+// that do not answer are left out, and those of req.Read that did not answer are not raised: their
+// first call raises or refuses the token. A node that holds a newer fence by the time Take raises
+// it, or the same generation from another executor, fails Take with its STALE_FENCE refusal: of
+// two executors that read the same fences, the first to raise a node proceeds. A node that answers
+// but cannot take the token fails Take with its error.
+func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest) (context.Context, Taken, error) {
+	rec, version, err := store.Load(ctx)
+	if err != nil {
+		return ctx, Taken{}, err
+	}
+	if rec == nil {
+		rec = &Record{APIVersion: APIVersion}
+	}
+	var t Taken
+	generation, cluster, holder := rec.Fence.Generation, "", "the run record"
+	var down map[string]bool
+	t.Read, down, t.Unread = readFences(ctx, nodes, req.Read)
+	for _, o := range t.Read {
+		g := o.Fence.GetGeneration()
+		if g > rec.Fence.Generation {
+			t.Newer = append(t.Newer, o)
+		}
+		if g > generation {
+			generation, cluster, holder = g, o.Fence.GetCluster(), o.Node
+		}
+	}
+	if generation == math.MaxUint64 {
+		return ctx, Taken{}, fmt.Errorf("%s holds fence %s, the last generation, so no newer token is left to take; clear the fence with the console's \"Clear the fence\" action on every node that holds it",
+			holder, client.Fence{Cluster: cmp.Or(cluster, rec.Fence.Cluster), Generation: generation})
+	}
+	cluster = cmp.Or(req.Cluster, cluster, rec.Fence.Cluster, "default")
+	t.Fence = client.Fence{Cluster: cluster, Generation: generation + 1, Executor: req.Executor}
+	rec.Cluster = cmp.Or(rec.Cluster, cluster)
+	rec.Fence = RecordFence{Cluster: cluster, Generation: t.Fence.Generation, Executor: req.Executor}
+	if t.Version, err = store.Save(ctx, rec, version); err != nil {
+		return ctx, Taken{}, err
+	}
+	t.Record = rec
+	ctx = client.WithFence(ctx, t.Fence)
+	raise := slices.DeleteFunc(slices.Clone(req.Raise), func(name string) bool { return down[name] })
+	if err := raiseFences(ctx, nodes, raise); err != nil {
+		return ctx, Taken{}, err
+	}
+	return ctx, t, nil
+}
+
+// Seed is ctx carrying the fence of rec without a new generation, for an install, which seeds the
+// new node with the cluster's current token and the executor that took it, executor when the
+// record names none; ctx as it is without a record or its fence. It takes no run lock, so installs
+// of a cluster's nodes run side by side.
+func Seed(ctx context.Context, rec *Record, executor string) context.Context {
+	if rec == nil || rec.Fence.Generation == 0 {
+		return ctx
+	}
+	return client.WithFence(ctx, client.Fence{Cluster: rec.Fence.Cluster, Generation: rec.Fence.Generation, Executor: cmp.Or(rec.Fence.Executor, executor)})
+}
+
+// fenceCallTimeout bounds each call that reads or raises a node's fence, so a node that accepts
+// connections but does not answer holds a command up briefly, not for client.CallTimeout.
+const fenceCallTimeout = 10 * time.Second
+
+// readFences reads the fence of each node of names, side by side, in name order; nodes that do
+// not answer, or hold none, are left out. down are the nodes that did not answer or whose read
+// failed, and unread those of them that failed for another reason than not answering, with it,
+// such as a node whose Status names its fence section unreadable.
+func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []Observed, down map[string]bool, unread map[string]error) {
+	found := make([]*nodev1.Fence, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, fenceCallTimeout)
+			defer cancel()
+			errs[i] = nodes.Call(ctx, name, func(conn *client.Conn) error {
+				st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+				if err != nil {
+					return err
+				}
+				for _, e := range st.GetErrors() {
+					if e.GetSection() == "fence" {
+						return fmt.Errorf("reading the fence: %s", e.GetMessage())
+					}
+				}
+				found[i] = st.GetFence()
+				return nil
+			})
+		})
+	}
+	wg.Wait()
+	down = map[string]bool{}
+	for i, name := range names {
+		if errs[i] != nil {
+			down[name] = true
+			if answered(errs[i]) {
+				if unread == nil {
+					unread = map[string]error{}
+				}
+				unread[name] = errs[i]
+			}
+		}
+		if found[i] != nil {
+			all = append(all, Observed{Node: name, Fence: found[i]})
+		}
+	}
+	slices.SortFunc(all, func(a, b Observed) int { return cmp.Compare(a.Node, b.Node) })
+	return all, down, unread
+}
+
+// answered reports whether err is not a node that could not be reached or did not answer in
+// time: a refusal, as of the credentials, or a node chalkctl could not address.
+func answered(err error) bool {
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeCanceled:
+		return false
+	}
+	return true
+}
+
+// raiseFences raises each node of names to ctx's fence with NodeService.Fence, side by side. A
+// node that holds a newer fence, or the same one from another executor, fails it with its
+// STALE_FENCE refusal, which it returns first; a node that answers but fails otherwise fails it
+// too, as it would keep admitting the previous executor. Nodes that do not answer are left out.
+func raiseFences(ctx context.Context, nodes flavor.Nodes, names []string) error {
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, fenceCallTimeout)
+			defer cancel()
+			err := nodes.Call(ctx, name, func(conn *client.Conn) error {
+				_, err := conn.Fence(ctx, &nodev1.FenceRequest{})
+				return err
+			})
+			if err != nil && answered(err) {
+				errs[i] = err
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if client.IsReason(err, reason.StaleFence) {
+			return err
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ErrFenced is the error of a run a newer executor's fence stopped; the error that carries it
+// wraps the node's STALE_FENCE refusal too.
+var ErrFenced = errors.New("another run took over the cluster")
+
+// Fenced reports whether err is, or wraps, a node's STALE_FENCE refusal, and the token the node
+// accepted, as "lab/44".
+func Fenced(err error) (accepted string, ok bool) {
+	r, md := client.ReasonOf(err)
+	if r != reason.StaleFence {
+		return "", false
+	}
+	return md["accepted"], true
+}

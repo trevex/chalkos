@@ -195,6 +195,7 @@ func TestFenceStill(t *testing.T) {
 		t.Errorf("admitted without a token, then lab/5: %v %v", r, md)
 	}
 	five, _ := client.ParseFence("lab/5")
+	five.Executor = "x"
 	if err := s.fenceStill(five); err != nil {
 		t.Errorf("admitted with lab/5, which the node holds: %v", err)
 	}
@@ -403,5 +404,92 @@ func TestInstallRefusesAMalformedTokenFirst(t *testing.T) {
 	_, err = sendAll(t, stream, &nodev1.InstallRequest{Message: &nodev1.InstallRequest_Header{Header: header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})}})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), client.FenceHeader) {
 		t.Errorf("an install with a malformed token: %v", err)
+	}
+}
+
+// ctxAs is a context whose calls carry the token, sent by executor; none without one.
+func ctxAs(token, executor string) context.Context {
+	f, err := client.ParseFence(token)
+	if err != nil {
+		panic(err)
+	}
+	f.Executor = executor
+	return client.WithFence(context.Background(), f)
+}
+
+// A token equal to the node's passes from the executor that sent it first and is refused as stale
+// from another executor, or from a call that names none, so two executors that took the same
+// generation do not both run.
+func TestFenceRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
+	s, conn := fencedNode(t)
+	if err := fence(ctxAs("lab/41", "chalkctl/alice@x1#3f9a"), conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := fence(ctxAs("lab/41", "chalkctl/alice@x1#3f9a"), conn); err != nil {
+		t.Errorf("the same executor again: %v", err)
+	}
+	err := fence(ctxAs("lab/41", "chalkctl/bob@y2#77c1"), conn)
+	r, md := client.ReasonOf(err)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || r != reason.StaleFence || md["fence"] != "lab/41" || md["accepted"] != "lab/41" || md["acceptedAt"] == "" {
+		t.Errorf("another executor's equal token: %v, %v %v", err, r, md)
+	}
+	if err == nil || !strings.Contains(err.Error(), "fence lab/41 is held by chalkctl/alice@x1#3f9a, which ") || !strings.Contains(err.Error(), "; take a newer one") {
+		t.Errorf("the message: %v", err)
+	}
+	if err := fence(ctxAs("lab/41", ""), conn); !client.IsReason(err, reason.StaleFence) {
+		t.Errorf("an equal token without an executor: %v", err)
+	}
+	if f := readStoredFence(t, s); f.Executor != "chalkctl/alice@x1#3f9a" {
+		t.Errorf("the refusals changed the fence to %+v", f)
+	}
+}
+
+// The check of a call admitted with a token refuses it once another executor holds the same
+// generation, as after the console cleared the fence and that executor raised it again.
+func TestFenceStillRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
+	s, _ := fencedNode(t)
+	alice, err := s.admitFence("lab/41", "chalkctl/alice@x1#3f9a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.fenceStill(alice); err != nil {
+		t.Fatalf("while alice holds it: %v", err)
+	}
+	if err := s.clearFence(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.admitFence("lab/41", "chalkctl/bob@y2#77c1"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := client.ReasonOf(rpc.Codes(nil).Error(s.fenceStill(alice))); r != reason.StaleFence {
+		t.Errorf("alice's call once bob holds lab/41: %v", r)
+	}
+}
+
+// A dry run of ApplyConfig changes nothing, so it is not fenced: it passes without a token and with
+// an older one, and a newer one leaves the node's fence as it was. A delivery still needs one.
+func TestFenceSkipsADryRun(t *testing.T) {
+	s, _ := configServer(t)
+	c := newCreds(t)
+	conn := dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleAdmin])
+	if err := fence(fencedCtx("lab/43"), conn); err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
+	for name, ctx := range map[string]context.Context{
+		"no token":            context.Background(),
+		"an older token":      fencedCtx("lab/1"),
+		"a newer token":       fencedCtx("lab/99"),
+		"another's equal one": ctxAs("lab/43", "chalkctl/bob@y2#77c1"),
+	} {
+		if _, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: next, DryRun: true}); err != nil {
+			t.Errorf("a dry run with %s: %v", name, err)
+		}
+	}
+	if f := readStoredFence(t, s); f.Generation != 43 || f.Executor != "chalkctl/test@host" {
+		t.Errorf("the dry runs changed the fence to %+v", f)
+	}
+	if _, err := conn.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: next}); !client.IsReason(err, reason.FenceRequired) {
+		t.Errorf("a delivery without a token: %v", err)
 	}
 }

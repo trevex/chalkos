@@ -86,6 +86,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	a.command(cmd, func(a *app, ctx context.Context, pos []string) error { return a.applyConfig(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.Register(fs)
+	f.node.RegisterRuns(fs)
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
 	var payloadFlags, payloadNames []string
@@ -171,13 +172,27 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		if err != nil {
 			return err
 		}
+		// --diff sends nothing, so it takes no token; --ignore-revoked refreshes revocations
+		// through the other nodes too.
+		if f.staged && !f.diff {
+			read := []string{t.name}
+			if f.ignoreRevoked {
+				read = t.nodes.names()
+			}
+			var fz *fencing
+			if ctx, fz, err = a.oneOff(ctx, t.nodes, f.node.NodeFlags, "config apply --staged", read...); err != nil {
+				return err
+			}
+			defer fz.Close()
+		}
 		return a.deliverConfig(ctx, f, t)
 	}
 	return a.deliverToNodes(ctx, f, pos)
 }
 
 // dryRunConfig has each node of names check the inventory's config as its delivery, in turn, and
-// prints what each delivery would change. A refusing node does not stop the others.
+// prints what each delivery would change. A refusing node does not stop the others. It changes
+// nothing, so it takes neither the run lock nor a token, and the nodes do not fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
@@ -535,6 +550,7 @@ func (a *app) rollbackConfigCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.rollbackConfig(ctx, f, pos[0]) })
 	f.node.Register(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().BoolVar(&f.diff, "diff", false, "print what the rollback changes in the node's config, document by document and field by field, and change nothing")
 	return cmd
 }
@@ -595,6 +611,11 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 		changes.writeRemoved(a.stdout, "in the running config, not in the previous one")
 		return nil
 	}
+	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "config rollback", t.name)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	resp, err := conn.RollbackConfig(client.Unbounded(ctx), &nodev1.RollbackConfigRequest{Version: version})
 	if err != nil {
 		return flavor.Named(t.name, err)
@@ -645,6 +666,7 @@ func (a *app) resetVolumeCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin, Confirms: resetVolumeConfirms}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.resetVolume(ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	registerPasswordFile(cmd.Flags(), &f.passwordFile)
 	return cmd
 }
@@ -654,6 +676,12 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 	if err != nil {
 		return err
 	}
+	// The contract and the delivery are read, and the reset confirmed, under the run lock.
+	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "storage reset", t.name)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	conn, err := dialInstalled(t)
 	if err != nil {
 		return err
@@ -700,6 +728,7 @@ func (a *app) discardPendingCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.discardPending(ctx, n, pos[0]) })
 	n.Register(cmd.Flags())
+	n.RegisterRuns(cmd.Flags())
 	return cmd
 }
 
@@ -709,6 +738,11 @@ func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) erro
 	if err != nil {
 		return err
 	}
+	ctx, fz, err := a.oneOff(ctx, t.nodes, n.NodeFlags, "config discard", t.name)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	conn, err := dialInstalled(t)
 	if err != nil {
 		return err

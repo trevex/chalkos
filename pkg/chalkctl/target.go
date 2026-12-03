@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/spf13/pflag"
 
@@ -287,6 +289,14 @@ func nodeStatus(ctx context.Context, t *target) (*nodev1.StatusResponse, error) 
 // error next accepts. It returns the node that answered; the error names the node that gave it.
 func (s nodeSet) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
 	return sdkflavor.ViaFirst(ctx, s.Call, names, next, fn)
+}
+
+// names are the cluster's nodes: the inventory's, or without one those --address names.
+func (s nodeSet) names() []string {
+	if s.cluster.Partial() {
+		return slices.Sorted(maps.Keys(s.addresses))
+	}
+	return s.cluster.NodeNames()
 }
 
 // soleNode is the node of names that a bare --address ADDR reaches: the one node named, or none

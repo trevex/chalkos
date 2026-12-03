@@ -34,6 +34,7 @@ func (a *app) nodeActivateCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeActivate(ctx, f, pos[0]) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.image, "image", "", "image to activate, as upgrade --image staged it: a raw image with repart-output.json next to it, or an image directory (default the node's image in the inventory)")
 	return cmd
 }
@@ -66,6 +67,11 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 		revision, tag = md.Revision, md.Tag
 	}
 	image := statusview.ImageName(root, revision, tag)
+	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "node activate", name)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	var resp *nodev1.ActivateImageResponse
 	if err := callNode(t, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
 		return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: root})

@@ -6,3 +6,5 @@ secrets.json
 result*
 images/
 *-image/
+# The run lock and record every command that changes nodes keeps beside the secrets file.
+runs/
