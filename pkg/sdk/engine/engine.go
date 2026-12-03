@@ -72,6 +72,10 @@ type Request struct {
 	// DefaultTimeout.
 	Timeout time.Duration
 	Options Options
+	// Resume is the unfinished run a resume continues, which Engine.Resume starts in place of
+	// Start. Plan then reads the version of the config each node of a delivery gets, and leaves
+	// alone a trial the run left open, which Resume settles.
+	Resume *Record
 	// RefuseOrdered, when set, is Plan's error for a delivery that must go in order, as one that
 	// carries payloads, which a trial does not take.
 	RefuseOrdered error
@@ -460,27 +464,32 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	}
 	now := time.Now().UTC()
 	rec.Fence, rec.Cluster = taken.Record.Fence, taken.Record.Cluster
-	// The front end decides the config after Plan: record what Start found.
-	rec.Inputs.ConfigWithheld = e.Withheld()
-	for name, n := range e.nodes {
-		if d := e.Delivery(name); d != nil {
-			if rec.Inputs.Documents == nil {
-				rec.Inputs.Documents = map[string]string{}
-			}
-			rec.Inputs.Documents[name] = d.Version
-		} else if n.version != "" {
-			if rec.Inputs.Documents == nil {
-				rec.Inputs.Documents = map[string]string{}
-			}
-			rec.Inputs.Documents[name] = n.version
-		}
-	}
+	e.decidedInputs(rec)
 	rec.ID = fmt.Sprintf("%s-%s-%d", rec.Cluster, now.Format("20060102"), rec.Fence.Generation)
 	rec.State, rec.Started, rec.Updated = Running, now, now
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
 	e.mu.Unlock()
 	return ctx, taken, e.save(ctx)
+}
+
+// decidedInputs records in rec's inputs what the front end decided after Plan: whether the run
+// withholds config, and the version of the config each node gets.
+func (e *Engine) decidedInputs(rec *Record) {
+	rec.Inputs.ConfigWithheld = e.Withheld()
+	for name, n := range e.nodes {
+		version := n.version
+		if d := e.Delivery(name); d != nil {
+			version = d.Version
+		}
+		if version == "" {
+			continue
+		}
+		if rec.Inputs.Documents == nil {
+			rec.Inputs.Documents = map[string]string{}
+		}
+		rec.Inputs.Documents[name] = version
+	}
 }
 
 // save saves the record.
@@ -691,7 +700,14 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				err = e.upgradeNode(ctx, n)
 			}
 			if err == nil {
-				err = e.mark(ctx, n, Done, "")
+				// A trial the delivery leaves open keeps the node on trial.
+				state, step := Done, ""
+				e.mu.Lock()
+				if r := e.nodeRecord(name); r != nil && r.State == Trial {
+					state, step = Trial, r.Step
+				}
+				e.mu.Unlock()
+				err = e.mark(ctx, n, state, step)
 			} else {
 				e.markFailed(ctx, n, err)
 			}

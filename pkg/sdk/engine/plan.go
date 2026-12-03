@@ -399,13 +399,13 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 			}
 			n.flavor = info.GetFlavor()
 			// Several nodes are checked before the first gets anything; one node is checked by its
-			// delivery.
-			if len(names) > 1 {
+			// delivery, unless a resume reads what it runs again.
+			if len(names) > 1 || e.req.Resume != nil {
 				st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 				if err != nil {
 					return err
 				}
-				if err := TrialOpen(name, st); err != nil {
+				if err := e.trialOpen(name, st); err != nil {
 					return err
 				}
 				if n.version, err = e.FrontEnd.Version(ctx, conn, name); err != nil {
