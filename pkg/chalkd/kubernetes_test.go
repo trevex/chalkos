@@ -80,7 +80,7 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 
 // kubernetesOf is the Kubernetes flavor of s.
 func kubernetesOf(s *Server) *kubernetesplugin.Plugin {
-	for _, p := range s.Plugins.Compiled() {
+	for _, p := range s.Plugins.All() {
 		if k, ok := p.(*kubernetesplugin.Plugin); ok {
 			return k
 		}

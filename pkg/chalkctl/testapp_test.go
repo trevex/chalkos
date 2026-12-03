@@ -308,7 +308,7 @@ func writeEffects(t *testing.T, s *chalkd.Server) {
 
 // kubernetesState is the state the Kubernetes flavor of s reads and writes.
 func kubernetesState(s *chalkd.Server) knode.State {
-	for _, p := range s.Plugins.Compiled() {
+	for _, p := range s.Plugins.All() {
 		if k, ok := p.(*kubernetesplugin.Plugin); ok {
 			return knode.State{Paths: k.Paths()}
 		}

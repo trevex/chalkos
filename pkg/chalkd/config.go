@@ -217,9 +217,9 @@ func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageCon
 	return t, schemas, nil
 }
 
-// target adds to t the translators of the flavor whose facts these are, through the compiled
-// plugin's SDK flavor that claims them; facts no compiled plugin claims are refused, and nil facts
-// add none.
+// target adds to t the translators of the flavor whose facts these are, through the SDK flavor of
+// the plugin that claims them; facts no plugin of chalkd claims are refused, and nil facts add
+// none.
 func (s *Server) target(facts *anypb.Any, t *config.Target) error {
 	if facts == nil {
 		return nil

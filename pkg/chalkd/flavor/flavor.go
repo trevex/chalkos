@@ -1,10 +1,10 @@
-// Package flavor is what chalkd's flavors plug in with. A flavor is a Plugin compiled into chalkd
-// that serves its own API beside the node API and implements the optional hook interfaces below,
-// which chalkd finds by type assertion. chalkd mounts every compiled plugin's API and starts the
-// active plugin, the one of the flavor the image carries; each hook says which plugins chalkd
-// asks. A flavor that writes what it derives from the running config implements
-// nodeconfig.Writer, which the config loader asks of the active plugin at boot and after each
-// delivery.
+// Package flavor is what chalkd's flavors plug in with. A flavor is a Plugin, which daemon.Main
+// builds from the flavor's Factory, that serves its own API beside the node API and implements the
+// optional hook interfaces below, which chalkd finds by type assertion. chalkd mounts the API of
+// every plugin it was built with and starts the active plugin, the one of the flavor the image
+// carries; each hook says which plugins chalkd asks. A flavor that writes what it derives from the
+// running config implements nodeconfig.Writer, which the config loader asks of the active plugin at
+// boot and after each delivery.
 //
 // An image carries one flavor at most, which modules/node/flavor.nix enforces, so at most one
 // plugin is active.
@@ -33,16 +33,19 @@ type Plugin interface {
 	// /etc/chalkos/flavor names it.
 	Flavor() sdkflavor.Flavor
 	// Register registers the flavor's API on server, as connect's generated Register…Handler does.
-	// chalkd registers that of every compiled plugin, so that it answers for a flavor the image
-	// lacks.
+	// chalkd registers that of every plugin, so that it answers for a flavor the image lacks.
 	Register(server *connect.Server)
 	// Permissions are the modes, least role and console access of each of the flavor's procedures;
-	// chalkd asks every compiled plugin.
+	// chalkd asks every plugin.
 	Permissions() map[string]rpc.Permission
 	// Start runs the flavor's background loops until ctx ends and returns once they stopped. chalkd
 	// starts the active plugin, in normal mode alone.
 	Start(ctx context.Context) error
 }
+
+// Factory builds a flavor's plugin bound to the node chalkd runs, as daemon.Main calls it for
+// each flavor it is built with.
+type Factory func(node Node) Plugin
 
 // Node is what the common chalkd gives its plugins.
 type Node interface {
@@ -92,12 +95,12 @@ type Delivery interface {
 	// to Plan.
 	Accepts(payload *anypb.Any) bool
 	// CheckIdentity checks the flavor's part of an identity, as config translates to it, before a
-	// slot keeps it. chalkd asks every compiled plugin: the identity may be for another image, as
+	// slot keeps it. chalkd asks every plugin: the identity may be for another image, as
 	// an upgrade's slot is, so the check passes without the flavor's part.
 	CheckIdentity(identity []byte) error
 	// Plan checks a delivery before the node changes and returns what applying it does; it changes
 	// nothing itself, since a dry run calls it too and drops the Commit it returns. chalkd asks the
-	// active plugin, and the installer, whose image carries no flavor, every compiled plugin.
+	// active plugin, and the installer, whose image carries no flavor, every plugin.
 	Plan(ctx context.Context, d Planned) (Commit, error)
 }
 
@@ -117,13 +120,13 @@ type NodeFacts interface {
 	// active plugin.
 	RunningFacts() (*anypb.Any, error)
 	// SystemFacts reads an image's facts from its NixOS system: read takes a path within that
-	// system. chalkd check asks every compiled plugin, for the image it checks config for, whose
+	// system. chalkd check asks every plugin, for the image it checks config for, whose
 	// system is not the one the sandbox runs.
 	SystemFacts(read func(path string) ([]byte, error)) (*anypb.Any, error)
 }
 
 // Commands is a plugin that adds chalkd subcommands, run as chalkd <flavor> <name>. chalkd adds
-// those of every compiled plugin below a command named after the flavor.
+// those of every plugin below a command named after the flavor.
 type Commands interface {
 	Commands() []*cobra.Command
 }

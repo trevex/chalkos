@@ -1,5 +1,5 @@
-// Package chalkdtest holds the fixtures of the tests that run chalkd's server: the flavors chalkd
-// compiles in and the Kubernetes image's effects. It does not import chalkd, so chalkd's own tests
+// Package chalkdtest holds the fixtures of the tests that run chalkd's server: chalkd's built-in
+// flavors and the Kubernetes image's effects. It does not import chalkd, so chalkd's own tests
 // share it.
 package chalkdtest
 
@@ -25,7 +25,7 @@ import (
 // build with -trimpath, as Nix's, does not record.
 const effectsFixture = "../../test/fixtures/kinds/effects.json"
 
-// Plugins compiles the Kubernetes and router flavors into node, on an image of the flavor given:
+// Plugins binds the Kubernetes and router flavors to node, on an image of the flavor given:
 // the plugins given, and for a flavor none of them is, one built with chalkd's own options.
 func Plugins(t testing.TB, node flavor.Node, image string, plugins ...flavor.Plugin) *flavor.Registry {
 	t.Helper()

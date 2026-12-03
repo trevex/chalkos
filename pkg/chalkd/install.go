@@ -132,7 +132,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		if placing {
 			// The payloads are planned against chalkd's own translation before anything changes,
 			// as from the installer.
-			if _, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
+			if _, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 				return nil, err
 			}
 			log.Printf("installing in place %q with the root hash %x, pulled from %s", h.Image.GetImageId(), h.Image.GetRootHash(), h.GetSource().GetOci().GetReference())
@@ -152,7 +152,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		// changes, so one no flavor takes, or a share for another node or kind, is refused with the
 		// disk untouched. installCheck plans them again against the identity the image's checker
 		// gives, which STATE records them with.
-		if _, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
+		if _, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 			return nil, err
 		}
 		img := imageHeader(h.Image)
@@ -194,7 +194,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 // inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
 // read null; its hardware is the node's. In place every fact reads null, as the running image
 // reads them there. It returns the image's config slot, Secret values restored, and the header's
-// payloads, checked against the checker's identity by the flavors compiled into chalkd, as the
+// payloads, checked against the checker's identity by the flavors chalkd is built with, as the
 // image's flavor need not run. Install holds s.mu.
 func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
@@ -203,7 +203,7 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 		return install.Checked{}, err
 	}
 	logWarnings(root, warnings)
-	payloads, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, next.Identity)
+	payloads, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, next.Identity)
 	if err != nil {
 		return install.Checked{}, err
 	}
@@ -310,7 +310,7 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 		return nil, nil, rpc.Errorf(connect.CodeFailedPrecondition, "install: %w", err)
 	}
 	contract := &nodev1.ImageContract{Schemas: c.Schemas, SystemDefinitions: make(map[string]string, len(c.Definitions))}
-	// The pulled image is not the one that runs, so every compiled plugin reads its facts.
+	// The pulled image is not the one that runs, so every plugin reads its facts.
 	if contract.FlavorFacts, err = s.Plugins.Flavors().ContractFacts(c.ReadFile); err != nil {
 		pull.Close()
 		return nil, nil, rpc.Errorf(connect.CodeInternal, "install: %w", err)
