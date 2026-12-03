@@ -250,7 +250,7 @@ The status summary counts it as the problem `revoked nodes list 83% full`, and
 `chalkctl node revoke` prints `the revoked nodes fill 83% of their room;` with the same advice
 after the revocation. Run `chalkctl node prune-revoked` to make room, and rotate the OS CA and the
 Kubernetes CA when that is not enough. A control plane refuses a revocation that would overfill
-the list, with the same advice and the reason `REVOKED_LIST_FULL`.
+the list, with the same advice and the reason `kubernetes.chalkos.dev/REVOKED_LIST_FULL`.
 
 The revoked node keeps its certificates until they expire, and the API server still answers its
 kubelet's reads. [What revoking a node cuts off](../how-it-works/kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals)

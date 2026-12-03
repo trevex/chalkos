@@ -267,7 +267,7 @@ func (s *Server) planSecond(ctx context.Context, d *delivery) (secondWrite, erro
 // NO_FALLBACK_SECRET of the staged image's refusal tells this refusal apart.
 func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 	var hint string
-	if secret == "" && client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET {
+	if secret == "" && client.IsReason(err, storage.ReasonNoFallbackSecret) {
 		hint = fmt.Sprintf("; the staged image's storage enrolls the fallback secret on a volume the running image's does not, and chalkctl sends the secret for the running image's storage alone: chalkctl config apply --staged %s --secrets FILE delivers the config to the staged image with the secret", s.nodeName())
 	}
 	return fmt.Errorf("the image %x staged in the inactive slot: %w%s", staged[:6], err, hint)

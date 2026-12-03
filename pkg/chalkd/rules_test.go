@@ -25,7 +25,7 @@ func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
 	write(t, kubernetesState(s).Share(), "{")
 	r.Calls = nil
 	_, err := sendConfig(s, workerConfig)
-	if codeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED || !strings.Contains(err.Error(), "cannot check: fact share: ") || !strings.Contains(err.Error(), "share.json is not JSON") {
+	if codeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "cannot check: fact share: ") || !strings.Contains(err.Error(), "share.json is not JSON") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(r.Calls) != 0 {

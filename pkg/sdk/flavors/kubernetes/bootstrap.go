@@ -4,8 +4,8 @@ import (
 	"context"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
 // Bootstrap initialises the cluster on the control-plane node over conn and returns once the
@@ -20,5 +20,5 @@ func Bootstrap(ctx context.Context, conn *client.Conn) (*kubernetesv1.BootstrapR
 // member of a cluster already, by the reason BOOTSTRAPPED_ALREADY: it bootstrapped the cluster or
 // joined it. A caller that bootstraps the first control plane once treats it as done.
 func BootstrappedAlready(err error) bool {
-	return client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_BOOTSTRAPPED_ALREADY
+	return client.IsReason(err, k8s.ReasonBootstrappedAlready)
 }

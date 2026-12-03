@@ -198,11 +198,14 @@ type Refusal struct {
 	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	// The change rules the config does not meet, each as a refusal names it, for the stage rules.
 	Failures []string `protobuf:"bytes,3,rep,name=failures,proto3" json:"failures,omitempty"`
-	// The reason the refusal carries to the client, as the node API's ErrorReason names it without
-	// its ERROR_REASON_ prefix: the reason the failed rule names, as constants.RuleReasons in
-	// pkg/constants names it, such as NO_FALLBACK_SECRET, or else CONFIG_REFUSED for a refusal that
-	// stands until the config or the image changes; empty for any other refusal.
-	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The reason the refusal carries to the client: the reason the failed rule names, or else
+	// CONFIG_REFUSED for a refusal that stands until the config or the image changes; empty for any
+	// other refusal.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The reason's domain, as ReasonDetail.domain: the API group of the kind whose rule names it
+	// without one, chalkos.dev for CONFIG_REFUSED. The refusal carries no metadata: chalkd, which
+	// receives it, gives every refusal with a reason the metadata configRefused "true".
+	Domain        string `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -261,6 +264,13 @@ func (x *Refusal) GetFailures() []string {
 func (x *Refusal) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *Refusal) GetDomain() string {
+	if x != nil {
+		return x.Domain
 	}
 	return ""
 }
@@ -379,12 +389,13 @@ const file_chalkos_check_v1_check_proto_rawDesc = "" +
 	"\tdocuments\x18\x02 \x03(\tR\tdocuments\x12\x1a\n" +
 	"\bidentity\x18\x03 \x01(\tR\bidentity\x12\x1a\n" +
 	"\bwarnings\x18\x04 \x03(\tR\bwarnings\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"m\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\x85\x01\n" +
 	"\aRefusal\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
 	"\bfailures\x18\x03 \x03(\tR\bfailures\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"7\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06domain\x18\x05 \x01(\tR\x06domain\"7\n" +
 	"\vFactRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05input\x18\x02 \x01(\tR\x05input\"$\n" +

@@ -13,5 +13,6 @@
   "documentName": "[a-z0-9]([-a-z0-9.]*[a-z0-9])?",
   "plainName": "[a-z0-9]([-a-z0-9]*[a-z0-9])?",
   "normalisers": ["cidr", "host", "ip", "lower"],
-  "ruleReasons": ["NO_FALLBACK_SECRET"]
+  "reason": "(([a-z0-9]([-a-z0-9.]*[a-z0-9])?)/)?([A-Z][A-Z0-9_]*)",
+  "reasonForm": "write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE"
 }

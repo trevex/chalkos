@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/storage"
 )
@@ -176,7 +177,7 @@ func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 // reboots into it, by the reason INSTALLED_AND_REBOOTS. A caller waits until the node answers from
 // the installed image.
 func InstalledAndReboots(err error) bool {
-	return client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS
+	return client.IsReason(err, reason.InstalledAndReboots)
 }
 
 // registryImage reads the image in a registry r.Image names, by digest: its contract, the header

@@ -287,8 +287,12 @@ let
       ]
     then
       "${at}.takes: ${builtins.toJSON takes} is none of refuse, reset and reinstall"
-    else if reason != null && !lib.elem reason api.ruleReasons then
-      "${at}.reason: ${builtins.toJSON reason} is none of ${lib.concatStringsSep ", " api.ruleReasons}"
+    else if reason != null && builtins.match api.reason reason == null then
+      "${at}.reason: ${builtins.toJSON reason} is no reason: ${api.reasonForm}"
+    # chalkos.dev holds the node's own reasons: a rule's refusal with INSTALLED_AND_REBOOTS would
+    # read as an install the node accepted.
+    else if reason != null && lib.hasPrefix "${api.groups.core}/" reason then
+      "${at}.reason: ${builtins.toJSON reason} is in ${api.groups.core}, the domain of the node's own reasons: write NAME, in the API group of the rule's kind, or domain/NAME in a domain of your own"
     else
       null;
 

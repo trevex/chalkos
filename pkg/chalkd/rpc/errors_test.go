@@ -10,8 +10,8 @@ import (
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/reason"
 )
 
 type domainError struct{ error }
@@ -81,32 +81,30 @@ func (detailedError) Code() connect.Code { return connect.CodeFailedPrecondition
 
 func (e detailedError) Details() []*connect.ErrorDetail { return []*connect.ErrorDetail{e.detail} }
 
-// A reason travels with the error to the client, also from a reason-giving error wrapped below an
-// error of another code, and survives the client's reading.
+// A reason and its metadata travel with the error to the client, also from a reason-giving error
+// wrapped below an error of another code, and survive the client's reading.
 func TestErrorCarriesTheReason(t *testing.T) {
-	trial := nodev1.ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE
+	trial := reason.TrialRecordUnreadable
 	for name, err := range map[string]error{
-		"Reasonf": Reasonf(connect.CodeFailedPrecondition, trial, "read the record"),
-		"wrapped": Errorf(connect.CodeInvalidArgument, "deliver: %w", Reasonf(connect.CodeFailedPrecondition, trial, "read the record")),
+		"Reasonf":        Reasonf(connect.CodeFailedPrecondition, trial, "read the record"),
+		"ConfigRefusedf": ConfigRefusedf(connect.CodeFailedPrecondition, trial, "read the record"),
+		"wrapped":        Errorf(connect.CodeInvalidArgument, "deliver: %w", ConfigRefusedf(connect.CodeFailedPrecondition, trial, "read the record")),
 	} {
 		ce := Codes(nil).Error(err)
-		if got := client.Reason(ce); got != trial {
+		got, gotMD := client.ReasonOf(ce)
+		if got != trial {
 			t.Errorf("%s: reason %v, want %v", name, got, trial)
 		}
-		// The client gets the details alone, without the error they came from.
-		var detail nodev1.ErrorReason
-		for _, d := range ce.Details() {
-			if v, err := connectproto.UnmarshalErrorDetail(d); err == nil {
-				if r, ok := v.(*nodev1.ReasonDetail); ok {
-					detail = r.GetReason()
-				}
-			}
+		if reason.IsConfigRefused(gotMD) != (name != "Reasonf") {
+			t.Errorf("%s: metadata %v", name, gotMD)
 		}
-		if detail != trial {
-			t.Errorf("%s: detail's reason %v, want %v", name, detail, trial)
+		// The client gets the details alone, without the error they came from.
+		remote := withDetails(connect.NewError(ce.Code(), ce.Message()), ce.Details())
+		if r, rmd := client.ReasonOf(remote); r != trial || reason.IsConfigRefused(rmd) != (name != "Reasonf") {
+			t.Errorf("%s: the details alone give %v, %v", name, r, rmd)
 		}
 	}
-	if got := client.Reason(Codes(nil).Error(Errorf(connect.CodeInternal, "no reason"))); got != nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED {
-		t.Errorf("an error without a reason gives %v", got)
+	if r, _ := client.ReasonOf(Codes(nil).Error(Errorf(connect.CodeInternal, "no reason"))); !r.IsZero() {
+		t.Errorf("an error without a reason gives %v", r)
 	}
 }

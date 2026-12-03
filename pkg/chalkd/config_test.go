@@ -28,6 +28,7 @@ import (
 	"github.com/trevex/chalkos/pkg/identity"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/outputs"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -1387,10 +1388,10 @@ func TestApplyConfigRefusesAsTheChecker(t *testing.T) {
 	for name, tc := range map[string]struct {
 		next   string
 		stage  check.Stage
-		reason nodev1.ErrorReason
+		reason reason.Reason
 	}{
-		"an invalid set": {baseConfig + "---\napiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: one}\nspec: {name: twice}\n", check.StageConfig, nodev1.ErrorReason_ERROR_REASON_CONFIG_REFUSED},
-		"a renderer":     {strings.Replace(baseConfig, "name: first", "name: second", 1), check.StageOutputs, nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED},
+		"an invalid set": {baseConfig + "---\napiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: one}\nspec: {name: twice}\n", check.StageConfig, reason.ConfigRefused},
+		"a renderer":     {strings.Replace(baseConfig, "name: first", "name: second", 1), check.StageOutputs, reason.Reason{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := configServer(t)
@@ -1413,7 +1414,8 @@ func TestApplyConfigRefusesAsTheChecker(t *testing.T) {
 			}
 			// The checker's refusal reads as the running image's refusal of the same config, with
 			// its reason, which a renderer that fails does not have.
-			want := s.imageRefusal(&checkv1.Refusal{Stage: string(r.Stage), Message: r.Message, Reason: r.ErrorReason()}, "", nil)
+			rr, _ := r.ReasonDetail()
+			want := s.imageRefusal(&checkv1.Refusal{Stage: string(r.Stage), Message: r.Message, Reason: rr.Name, Domain: rr.Domain}, "", nil)
 			if ce.Message() != want.Error() || ce.Code() != codeOf(want) || reasonOf(delivered) != tc.reason || reasonOf(want) != tc.reason {
 				t.Errorf("the delivery is refused with %v, the checker's refusal reads %v", ce, want)
 			}

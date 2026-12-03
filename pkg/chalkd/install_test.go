@@ -34,7 +34,6 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
@@ -47,6 +46,7 @@ import (
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/storeslot"
 	"github.com/trevex/chalkos/pkg/upgrade"
@@ -121,7 +121,7 @@ func TestInstallInPlace(t *testing.T) {
 		t.Fatal("the node did not reboot after installing")
 	}
 	err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil)
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || client.Reason(err) != nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS {
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != reason.InstalledAndReboots {
 		t.Errorf("second install: %v, want FailedPrecondition with the reason INSTALLED_AND_REBOOTS", err)
 	}
 }

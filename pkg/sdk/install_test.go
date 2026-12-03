@@ -37,6 +37,7 @@ import (
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -328,10 +329,10 @@ func TestInstalledAndReboots(t *testing.T) {
 		err  error
 		want bool
 	}{
-		"the reason":       {nodeError(t, connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS), true},
-		"wrapped":          {fmt.Errorf("install n1: %w", nodeError(t, connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS)), true},
+		"the reason":       {nodeError(t, connect.CodeFailedPrecondition, reason.InstalledAndReboots, nil), true},
+		"wrapped":          {fmt.Errorf("install n1: %w", nodeError(t, connect.CodeFailedPrecondition, reason.InstalledAndReboots, nil)), true},
 		"the message only": {connect.NewError(connect.CodeFailedPrecondition, "the node is installed and reboots"), false},
-		"another reason":   {nodeError(t, connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_CONFIG_REFUSED), false},
+		"another reason":   {nodeError(t, connect.CodeFailedPrecondition, reason.ConfigRefused, configRefused), false},
 		"none":             {nil, false},
 	} {
 		if got := sdk.InstalledAndReboots(tc.err); got != tc.want {

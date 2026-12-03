@@ -61,7 +61,7 @@ service NodeService {
   // rollback at a trial's deadline holds the lock that delivery needs, the change is refused with
   // ABORTED. A trial whose node runs neither config ends, and the change goes ahead. A trial
   // record the node cannot read refuses the change with FAILED_PRECONDITION and the reason
-  // ERROR_REASON_TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
+  // chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
   // Config for the running image goes to the image staged in the inactive slot too, or replaces
   // the pending config, as ApplyConfigRequest.config describes. Available in normal mode to
   // admins.
@@ -168,7 +168,7 @@ service NodeService {
   // confirmation ends the trial and the rollback's retries. Once such a rollback failed after it
   // changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
   // the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
-  // answers FAILED_PRECONDITION with the reason ERROR_REASON_TRIAL_RECORD_UNREADABLE when the node
+  // answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
   // cannot read the trial's record, which RollbackConfig removes.
   // A confirmation also writes what the trial's delivery held back until then: the config slot of
   // the image staged in the inactive slot, or the pending config the config on trial replaces.
@@ -1384,43 +1384,42 @@ message SectionError {
   string message = 2;
 }
 
-// Why the node refused a request, where a client acts on more than the code: chalkd attaches it to
-// the error as a ReasonDetail. Clients match on the reason, never on the message.
-enum ErrorReason {
-  // No reason given.
-  ERROR_REASON_UNSPECIFIED = 0;
-  // The record of the config's trial cannot be read. The node refuses other changes until
-  // RollbackConfig restores the previous config, which removes the record. The code is
-  // FAILED_PRECONDITION.
-  ERROR_REASON_TRIAL_RECORD_UNREADABLE = 1;
-  // A new TPM2-encrypted volume needs the fallback secret, and the request sent none.
-  ERROR_REASON_NO_FALLBACK_SECRET = 2;
-  // The image refused the config itself, and the request fails the same way until the config or
-  // the image changes: the image's schemas or translation do not accept the set, its change rules,
-  // the storage change rules among them, are not met, or one of its validators or outputs reports
-  // refusals of the documents. A rule that cannot be evaluated, a fact that cannot be loaded and a
-  // program that fails without saying what it refuses refuse with no reason. A refusal by a change
-  // rule that names a reason of its own, such as NO_FALLBACK_SECRET, carries that reason instead.
-  // The code is INVALID_ARGUMENT for a set the schemas or translation refuse and
-  // FAILED_PRECONDITION otherwise.
-  ERROR_REASON_CONFIG_REFUSED = 3;
-  // The revoked nodes' list has no room for another node: the admission policy's map of revoked
-  // nodes would grow longer than the API server compiles. RevokeNode refuses so with
-  // FAILED_PRECONDITION. The Kubernetes flavor's PruneRevoked, which chalkctl node prune-revoked
-  // calls, makes room: it drops the nodes whose certificates have all expired, and those revoked
-  // before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the
-  // OS CA and the Kubernetes CA leaves.
-  ERROR_REASON_REVOKED_LIST_FULL = 4;
-  // The node is an etcd member of a cluster already: it bootstrapped the cluster or joined it.
-  // Bootstrap refuses so with FAILED_PRECONDITION; a caller that bootstraps the first control
-  // plane once treats the refusal as done.
-  ERROR_REASON_BOOTSTRAPPED_ALREADY = 5;
-  // The node accepted an install and reboots into it. Install and EnrollSecureBoot refuse so with
-  // FAILED_PRECONDITION until the node answers from the installed image.
-  ERROR_REASON_INSTALLED_AND_REBOOTS = 6;
-}
-
-// ReasonDetail is an error detail that gives the reason of a refusal.
+// Why the node refused a request, where a client acts on more than the code. chalkd attaches it to
+// the error. Clients match on domain and reason, never on the message. The node's own reasons:
+//
+//   - chalkos.dev/TRIAL_RECORD_UNREADABLE: the record of the config's trial cannot be read. The
+//     node refuses other changes until RollbackConfig restores the previous config, which removes
+//     the record. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/CONFIG_REFUSED: the image refused the config itself, and the request fails the
+//     same way until the config or the image changes: the image's schemas or translation do not
+//     accept the set, its change rules are not met, or one of its validators or outputs reports
+//     refusals of the documents. The code is INVALID_ARGUMENT for a set the schemas or translation
+//     refuse and FAILED_PRECONDITION otherwise.
+//   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it.
+//     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
+//     the installed image.
+//   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
+//     secret, and the request sent none.
+//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
+//     node: the admission policy's map of revoked nodes would grow longer than the API server
+//     compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's
+//     PruneRevoked, which chalkctl node prune-revoked calls, makes room.
+//   - kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY: the node is an etcd member of a cluster
+//     already: it bootstrapped the cluster or joined it. Bootstrap refuses so with
+//     FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the
+//     refusal as done.
+//
+// Every refusal by an image's own checks, and by chalkd's own check that a new encrypted volume
+// has the fallback secret, carries the metadata configRefused "true": its reason is CONFIG_REFUSED
+// or the one its failed change rule names, such as storage.chalkos.dev/NO_FALLBACK_SECRET. A rule
+// that cannot be evaluated, a fact that cannot be loaded and a program that fails without saying
+// what it refuses carry no reason.
 message ReasonDetail {
-  ErrorReason reason = 1;
+  // chalkos.dev for the node's own reasons, a flavor's API group for its reasons, such as
+  // kubernetes.chalkos.dev, and a kind's API group for the reasons of its change rules.
+  string domain = 1;
+  // UPPER_SNAKE_CASE, unique within the domain, such as TRIAL_RECORD_UNREADABLE.
+  string reason = 2;
+  // Facts a client may print or act on, such as configRefused. Keys are camelCase.
+  map<string, string> metadata = 3;
 }

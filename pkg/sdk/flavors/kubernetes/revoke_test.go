@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connectproto"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
@@ -69,7 +69,7 @@ func TestRevokedListFull(t *testing.T) {
 	if sdkkubernetes.RevokedListFull(full) || sdkkubernetes.RevokedListFull(nil) {
 		t.Error("a refusal without the reason is RevokedListFull")
 	}
-	detail, err := connectproto.NewErrorDetail(&nodev1.ReasonDetail{Reason: nodev1.ErrorReason_ERROR_REASON_REVOKED_LIST_FULL})
+	detail, err := client.NewReasonDetail(k8s.ReasonRevokedListFull, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

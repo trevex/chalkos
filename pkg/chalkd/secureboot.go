@@ -22,6 +22,7 @@ import (
 	"github.com/trevex/chalkos/pkg/arch"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/esp"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/uki"
 	"github.com/trevex/chalkos/pkg/upgrade"
@@ -54,7 +55,7 @@ func (s *Server) EnrollSecureBoot(ctx context.Context, req *nodev1.EnrollSecureB
 	defer s.mu.Unlock()
 	defer s.muBy.hold("a Secure Boot enrolment")()
 	if s.installed {
-		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
+		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, reason.InstalledAndReboots, "the node is installed and reboots")
 	}
 	setup, err := secureboot.ReadVariable(s.Paths.EFIVars, "SetupMode", secureboot.GlobalVendor)
 	if err != nil {

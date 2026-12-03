@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/constants"
 	"github.com/trevex/chalkos/pkg/jsonfile"
 	"github.com/trevex/chalkos/pkg/networkdschema"
+	"github.com/trevex/chalkos/pkg/reason"
 )
 
 // The x-chalkos-* keywords a kind's schema may hold. compile decodes them strictly and refuses a
@@ -119,8 +120,8 @@ type Rule struct {
 	MessageExpression string `json:"messageExpression,omitempty"`
 	// Takes is Refuse where the schema leaves it out.
 	Takes Takes `json:"takes,omitempty"`
-	// Reason is one of constants.RuleReasons, which a refusal by the rule carries to the client, for
-	// a refusal that chalkd or chalkctl acts on, such as NO_FALLBACK_SECRET; empty for none.
+	// Reason is NAME or domain/NAME, which a refusal by the rule carries to the client; a bare NAME
+	// is in the API group of the rule's kind. Empty for none.
 	Reason string `json:"reason,omitempty"`
 	// Description says what the rule guards, for the reference pages and the errors that name the
 	// rule; the rule never reads it.
@@ -321,8 +322,10 @@ func decodeRules(v any) ([]Rule, error) {
 // takes out.
 func takesOf(rules []Rule) error {
 	for i := range rules {
-		if r := rules[i].Reason; r != "" && !slices.Contains(constants.RuleReasons, r) {
-			return fmt.Errorf("reason %q is none of %s", r, strings.Join(constants.RuleReasons, ", "))
+		if r := rules[i].Reason; r != "" {
+			if _, err := reason.ParseRule(r); err != nil {
+				return err
+			}
 		}
 		switch rules[i].Takes {
 		case "":

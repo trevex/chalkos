@@ -26,7 +26,6 @@ import (
 	"k8s.io/client-go/rest"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
@@ -69,7 +68,7 @@ func TestBootstrap(t *testing.T) {
 	}
 	_, err = kubernetestest.Bootstrap(context.Background(), s)
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "bootstrapped already") ||
-		client.Reason(err) != nodev1.ErrorReason_ERROR_REASON_BOOTSTRAPPED_ALREADY {
+		!client.IsReason(err, k8s.ReasonBootstrappedAlready) {
 		t.Errorf("second bootstrap: %v, want FailedPrecondition with the reason BOOTSTRAPPED_ALREADY", err)
 	}
 }

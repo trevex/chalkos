@@ -14,7 +14,7 @@ the options that declare them, and the Build pages, from
 ## Rule attributes { #rule-attributes }
 
 A change rule, in the `rules` of `chalkosLib.mkOption` or in a kind's `rules` or `specRules`, has
-five attributes:
+six attributes:
 
 | Attribute | Meaning |
 | --- | --- |
@@ -22,6 +22,7 @@ five attributes:
 | `message` | What the node says when the rule is false: why, and what to do instead. |
 | `messageExpression` | CEL that yields the message. When it fails, the node says `message`, or names the rule and its kind or field without one. |
 | `takes` | What the refused change needs instead: `refuse`, the default, `reset` or `reinstall`. |
+| `reason` | The reason the refusal carries to the client, for a program that acts on it: `NAME` in the API group of the rule's kind, or `domain/NAME`, with `NAME` in upper case and underscores. [Name a reason that programs match](../build/guard-changes.md#name-a-reason-that-programs-match) shows one. |
 | `description` | One sentence on what the rule guards. The reference pages show it, and errors and refusals without a message name the rule by it. The rule never reads it. |
 
 A rule without either message names the rule and the kind or field that declares it, such as

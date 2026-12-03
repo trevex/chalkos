@@ -388,93 +388,6 @@ func (ActivationState) EnumDescriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{5}
 }
 
-// Why the node refused a request, where a client acts on more than the code: chalkd attaches it to
-// the error as a ReasonDetail. Clients match on the reason, never on the message.
-type ErrorReason int32
-
-const (
-	// No reason given.
-	ErrorReason_ERROR_REASON_UNSPECIFIED ErrorReason = 0
-	// The record of the config's trial cannot be read. The node refuses other changes until
-	// RollbackConfig restores the previous config, which removes the record. The code is
-	// FAILED_PRECONDITION.
-	ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE ErrorReason = 1
-	// A new TPM2-encrypted volume needs the fallback secret, and the request sent none.
-	ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET ErrorReason = 2
-	// The image refused the config itself, and the request fails the same way until the config or
-	// the image changes: the image's schemas or translation do not accept the set, its change rules,
-	// the storage change rules among them, are not met, or one of its validators or outputs reports
-	// refusals of the documents. A rule that cannot be evaluated, a fact that cannot be loaded and a
-	// program that fails without saying what it refuses refuse with no reason. A refusal by a change
-	// rule that names a reason of its own, such as NO_FALLBACK_SECRET, carries that reason instead.
-	// The code is INVALID_ARGUMENT for a set the schemas or translation refuse and
-	// FAILED_PRECONDITION otherwise.
-	ErrorReason_ERROR_REASON_CONFIG_REFUSED ErrorReason = 3
-	// The revoked nodes' list has no room for another node: the admission policy's map of revoked
-	// nodes would grow longer than the API server compiles. RevokeNode refuses so with
-	// FAILED_PRECONDITION. The Kubernetes flavor's PruneRevoked, which chalkctl node prune-revoked
-	// calls, makes room: it drops the nodes whose certificates have all expired, and those revoked
-	// before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the
-	// OS CA and the Kubernetes CA leaves.
-	ErrorReason_ERROR_REASON_REVOKED_LIST_FULL ErrorReason = 4
-	// The node is an etcd member of a cluster already: it bootstrapped the cluster or joined it.
-	// Bootstrap refuses so with FAILED_PRECONDITION; a caller that bootstraps the first control
-	// plane once treats the refusal as done.
-	ErrorReason_ERROR_REASON_BOOTSTRAPPED_ALREADY ErrorReason = 5
-	// The node accepted an install and reboots into it. Install and EnrollSecureBoot refuse so with
-	// FAILED_PRECONDITION until the node answers from the installed image.
-	ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS ErrorReason = 6
-)
-
-// Enum value maps for ErrorReason.
-var (
-	ErrorReason_name = map[int32]string{
-		0: "ERROR_REASON_UNSPECIFIED",
-		1: "ERROR_REASON_TRIAL_RECORD_UNREADABLE",
-		2: "ERROR_REASON_NO_FALLBACK_SECRET",
-		3: "ERROR_REASON_CONFIG_REFUSED",
-		4: "ERROR_REASON_REVOKED_LIST_FULL",
-		5: "ERROR_REASON_BOOTSTRAPPED_ALREADY",
-		6: "ERROR_REASON_INSTALLED_AND_REBOOTS",
-	}
-	ErrorReason_value = map[string]int32{
-		"ERROR_REASON_UNSPECIFIED":             0,
-		"ERROR_REASON_TRIAL_RECORD_UNREADABLE": 1,
-		"ERROR_REASON_NO_FALLBACK_SECRET":      2,
-		"ERROR_REASON_CONFIG_REFUSED":          3,
-		"ERROR_REASON_REVOKED_LIST_FULL":       4,
-		"ERROR_REASON_BOOTSTRAPPED_ALREADY":    5,
-		"ERROR_REASON_INSTALLED_AND_REBOOTS":   6,
-	}
-)
-
-func (x ErrorReason) Enum() *ErrorReason {
-	p := new(ErrorReason)
-	*p = x
-	return p
-}
-
-func (x ErrorReason) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ErrorReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_chalkos_node_v1_node_proto_enumTypes[6].Descriptor()
-}
-
-func (ErrorReason) Type() protoreflect.EnumType {
-	return &file_chalkos_node_v1_node_proto_enumTypes[6]
-}
-
-func (x ErrorReason) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ErrorReason.Descriptor instead.
-func (ErrorReason) EnumDescriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{6}
-}
-
 // The request of Info.
 type InfoRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -6271,10 +6184,45 @@ func (x *SectionError) GetMessage() string {
 	return ""
 }
 
-// ReasonDetail is an error detail that gives the reason of a refusal.
+// Why the node refused a request, where a client acts on more than the code. chalkd attaches it to
+// the error. Clients match on domain and reason, never on the message. The node's own reasons:
+//
+//   - chalkos.dev/TRIAL_RECORD_UNREADABLE: the record of the config's trial cannot be read. The
+//     node refuses other changes until RollbackConfig restores the previous config, which removes
+//     the record. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/CONFIG_REFUSED: the image refused the config itself, and the request fails the
+//     same way until the config or the image changes: the image's schemas or translation do not
+//     accept the set, its change rules are not met, or one of its validators or outputs reports
+//     refusals of the documents. The code is INVALID_ARGUMENT for a set the schemas or translation
+//     refuse and FAILED_PRECONDITION otherwise.
+//   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it.
+//     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
+//     the installed image.
+//   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
+//     secret, and the request sent none.
+//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
+//     node: the admission policy's map of revoked nodes would grow longer than the API server
+//     compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's
+//     PruneRevoked, which chalkctl node prune-revoked calls, makes room.
+//   - kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY: the node is an etcd member of a cluster
+//     already: it bootstrapped the cluster or joined it. Bootstrap refuses so with
+//     FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the
+//     refusal as done.
+//
+// Every refusal by an image's own checks, and by chalkd's own check that a new encrypted volume
+// has the fallback secret, carries the metadata configRefused "true": its reason is CONFIG_REFUSED
+// or the one its failed change rule names, such as storage.chalkos.dev/NO_FALLBACK_SECRET. A rule
+// that cannot be evaluated, a fact that cannot be loaded and a program that fails without saying
+// what it refuses carry no reason.
 type ReasonDetail struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Reason        ErrorReason            `protobuf:"varint,1,opt,name=reason,proto3,enum=chalkos.node.v1.ErrorReason" json:"reason,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// chalkos.dev for the node's own reasons, a flavor's API group for its reasons, such as
+	// kubernetes.chalkos.dev, and a kind's API group for the reasons of its change rules.
+	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
+	// UPPER_SNAKE_CASE, unique within the domain, such as TRIAL_RECORD_UNREADABLE.
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Facts a client may print or act on, such as configRefused. Keys are camelCase.
+	Metadata      map[string]string `protobuf:"bytes,3,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6309,11 +6257,25 @@ func (*ReasonDetail) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{77}
 }
 
-func (x *ReasonDetail) GetReason() ErrorReason {
+func (x *ReasonDetail) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *ReasonDetail) GetReason() string {
 	if x != nil {
 		return x.Reason
 	}
-	return ErrorReason_ERROR_REASON_UNSPECIFIED
+	return ""
+}
+
+func (x *ReasonDetail) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
 }
 
 var File_chalkos_node_v1_node_proto protoreflect.FileDescriptor
@@ -6732,9 +6694,14 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\tunwritten\x18\b \x01(\bR\tunwritten\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"D\n" +
-	"\fReasonDetail\x124\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x1c.chalkos.node.v1.ErrorReasonR\x06reason*C\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xc4\x01\n" +
+	"\fReasonDetail\x12\x16\n" +
+	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12G\n" +
+	"\bmetadata\x18\x03 \x03(\v2+.chalkos.node.v1.ReasonDetail.MetadataEntryR\bmetadata\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*C\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MODE_MAINTENANCE\x10\x01\x12\x0f\n" +
@@ -6768,15 +6735,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x1cACTIVATION_STATE_IN_PROGRESS\x10\x03\x12 \n" +
 	"\x1cACTIVATION_STATE_INTERRUPTED\x10\x04\x12\x1b\n" +
 	"\x17ACTIVATION_STATE_FAILED\x10\x05\x12\x1d\n" +
-	"\x19ACTIVATION_STATE_COMPLETE\x10\x06*\x8e\x02\n" +
-	"\vErrorReason\x12\x1c\n" +
-	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12(\n" +
-	"$ERROR_REASON_TRIAL_RECORD_UNREADABLE\x10\x01\x12#\n" +
-	"\x1fERROR_REASON_NO_FALLBACK_SECRET\x10\x02\x12\x1f\n" +
-	"\x1bERROR_REASON_CONFIG_REFUSED\x10\x03\x12\"\n" +
-	"\x1eERROR_REASON_REVOKED_LIST_FULL\x10\x04\x12%\n" +
-	"!ERROR_REASON_BOOTSTRAPPED_ALREADY\x10\x05\x12&\n" +
-	"\"ERROR_REASON_INSTALLED_AND_REBOOTS\x10\x062\xd5\r\n" +
+	"\x19ACTIVATION_STATE_COMPLETE\x10\x062\xd5\r\n" +
 	"\vNodeService\x12C\n" +
 	"\x04Info\x12\x1c.chalkos.node.v1.InfoRequest\x1a\x1d.chalkos.node.v1.InfoResponse\x12F\n" +
 	"\x05Disks\x12\x1d.chalkos.node.v1.DisksRequest\x1a\x1e.chalkos.node.v1.DisksResponse\x12O\n" +
@@ -6811,8 +6770,8 @@ func file_chalkos_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_chalkos_node_v1_node_proto_rawDescData
 }
 
-var file_chalkos_node_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_chalkos_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 82)
+var file_chalkos_node_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_chalkos_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
 var file_chalkos_node_v1_node_proto_goTypes = []any{
 	(Mode)(0),                         // 0: chalkos.node.v1.Mode
 	(SecureBoot)(0),                   // 1: chalkos.node.v1.SecureBoot
@@ -6820,89 +6779,89 @@ var file_chalkos_node_v1_node_proto_goTypes = []any{
 	(SlotState)(0),                    // 3: chalkos.node.v1.SlotState
 	(PendingFate)(0),                  // 4: chalkos.node.v1.PendingFate
 	(ActivationState)(0),              // 5: chalkos.node.v1.ActivationState
-	(ErrorReason)(0),                  // 6: chalkos.node.v1.ErrorReason
-	(*InfoRequest)(nil),               // 7: chalkos.node.v1.InfoRequest
-	(*InfoResponse)(nil),              // 8: chalkos.node.v1.InfoResponse
-	(*ModulePolicyStatus)(nil),        // 9: chalkos.node.v1.ModulePolicyStatus
-	(*DisksRequest)(nil),              // 10: chalkos.node.v1.DisksRequest
-	(*DisksResponse)(nil),             // 11: chalkos.node.v1.DisksResponse
-	(*Disk)(nil),                      // 12: chalkos.node.v1.Disk
-	(*Partition)(nil),                 // 13: chalkos.node.v1.Partition
-	(*ContractRequest)(nil),           // 14: chalkos.node.v1.ContractRequest
-	(*ContractResponse)(nil),          // 15: chalkos.node.v1.ContractResponse
-	(*InstallRequest)(nil),            // 16: chalkos.node.v1.InstallRequest
-	(*InstallHeader)(nil),             // 17: chalkos.node.v1.InstallHeader
-	(*ImageContract)(nil),             // 18: chalkos.node.v1.ImageContract
-	(*InPlace)(nil),                   // 19: chalkos.node.v1.InPlace
-	(*DiskReference)(nil),             // 20: chalkos.node.v1.DiskReference
-	(*ImageHeader)(nil),               // 21: chalkos.node.v1.ImageHeader
-	(*ImagePart)(nil),                 // 22: chalkos.node.v1.ImagePart
-	(*ImageSource)(nil),               // 23: chalkos.node.v1.ImageSource
-	(*RegistryImage)(nil),             // 24: chalkos.node.v1.RegistryImage
-	(*ImageChunk)(nil),                // 25: chalkos.node.v1.ImageChunk
-	(*InstallResponse)(nil),           // 26: chalkos.node.v1.InstallResponse
-	(*ApplyConfigRequest)(nil),        // 27: chalkos.node.v1.ApplyConfigRequest
-	(*GetConfigRequest)(nil),          // 28: chalkos.node.v1.GetConfigRequest
-	(*GetConfigResponse)(nil),         // 29: chalkos.node.v1.GetConfigResponse
-	(*ApplyConfigResponse)(nil),       // 30: chalkos.node.v1.ApplyConfigResponse
-	(*StagedSlot)(nil),                // 31: chalkos.node.v1.StagedSlot
-	(*PendingConfig)(nil),             // 32: chalkos.node.v1.PendingConfig
-	(*Plan)(nil),                      // 33: chalkos.node.v1.Plan
-	(*PlannedEffect)(nil),             // 34: chalkos.node.v1.PlannedEffect
-	(*StorageChange)(nil),             // 35: chalkos.node.v1.StorageChange
-	(*ResetVolumeRequest)(nil),        // 36: chalkos.node.v1.ResetVolumeRequest
-	(*ResetVolumeResponse)(nil),       // 37: chalkos.node.v1.ResetVolumeResponse
-	(*RollbackConfigRequest)(nil),     // 38: chalkos.node.v1.RollbackConfigRequest
-	(*RollbackConfigResponse)(nil),    // 39: chalkos.node.v1.RollbackConfigResponse
-	(*RollbackImageRequest)(nil),      // 40: chalkos.node.v1.RollbackImageRequest
-	(*RollbackImageResponse)(nil),     // 41: chalkos.node.v1.RollbackImageResponse
-	(*ActivateImageRequest)(nil),      // 42: chalkos.node.v1.ActivateImageRequest
-	(*ActivateImageResponse)(nil),     // 43: chalkos.node.v1.ActivateImageResponse
-	(*ConfirmConfigRequest)(nil),      // 44: chalkos.node.v1.ConfirmConfigRequest
-	(*ConfirmConfigResponse)(nil),     // 45: chalkos.node.v1.ConfirmConfigResponse
-	(*StatusRequest)(nil),             // 46: chalkos.node.v1.StatusRequest
-	(*StatusResponse)(nil),            // 47: chalkos.node.v1.StatusResponse
-	(*ConfigTrial)(nil),               // 48: chalkos.node.v1.ConfigTrial
-	(*OutputStatus)(nil),              // 49: chalkos.node.v1.OutputStatus
-	(*BootStatus)(nil),                // 50: chalkos.node.v1.BootStatus
-	(*BootHealth)(nil),                // 51: chalkos.node.v1.BootHealth
-	(*BootImage)(nil),                 // 52: chalkos.node.v1.BootImage
-	(*TrustStatus)(nil),               // 53: chalkos.node.v1.TrustStatus
-	(*CertificateStatus)(nil),         // 54: chalkos.node.v1.CertificateStatus
-	(*TimeStatus)(nil),                // 55: chalkos.node.v1.TimeStatus
-	(*DiskStatus)(nil),                // 56: chalkos.node.v1.DiskStatus
-	(*VolumeStatus)(nil),              // 57: chalkos.node.v1.VolumeStatus
-	(*LogsRequest)(nil),               // 58: chalkos.node.v1.LogsRequest
-	(*LogsResponse)(nil),              // 59: chalkos.node.v1.LogsResponse
-	(*RebootRequest)(nil),             // 60: chalkos.node.v1.RebootRequest
-	(*RebootResponse)(nil),            // 61: chalkos.node.v1.RebootResponse
-	(*UpgradeRequest)(nil),            // 62: chalkos.node.v1.UpgradeRequest
-	(*UpgradeHeader)(nil),             // 63: chalkos.node.v1.UpgradeHeader
-	(*UpgradeResponse)(nil),           // 64: chalkos.node.v1.UpgradeResponse
-	(*PendingOutcome)(nil),            // 65: chalkos.node.v1.PendingOutcome
-	(*DiagnosticsRequest)(nil),        // 66: chalkos.node.v1.DiagnosticsRequest
-	(*DiagnosticsResponse)(nil),       // 67: chalkos.node.v1.DiagnosticsResponse
-	(*Diagnostic)(nil),                // 68: chalkos.node.v1.Diagnostic
-	(*DiagnosticParameter)(nil),       // 69: chalkos.node.v1.DiagnosticParameter
-	(*RunDiagnosticRequest)(nil),      // 70: chalkos.node.v1.RunDiagnosticRequest
-	(*RunDiagnosticResponse)(nil),     // 71: chalkos.node.v1.RunDiagnosticResponse
-	(*DiagnosticExit)(nil),            // 72: chalkos.node.v1.DiagnosticExit
-	(*EnrollSecureBootRequest)(nil),   // 73: chalkos.node.v1.EnrollSecureBootRequest
-	(*EnrollSecureBootResponse)(nil),  // 74: chalkos.node.v1.EnrollSecureBootResponse
-	(*SecureBootDriversRequest)(nil),  // 75: chalkos.node.v1.SecureBootDriversRequest
-	(*SecureBootDriversResponse)(nil), // 76: chalkos.node.v1.SecureBootDriversResponse
-	(*SecureBootDriver)(nil),          // 77: chalkos.node.v1.SecureBootDriver
-	(*ShutdownRequest)(nil),           // 78: chalkos.node.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),          // 79: chalkos.node.v1.ShutdownResponse
-	(*BGPPeerStatus)(nil),             // 80: chalkos.node.v1.BGPPeerStatus
-	(*BGPStatus)(nil),                 // 81: chalkos.node.v1.BGPStatus
-	(*ConfigActivation)(nil),          // 82: chalkos.node.v1.ConfigActivation
-	(*SectionError)(nil),              // 83: chalkos.node.v1.SectionError
-	(*ReasonDetail)(nil),              // 84: chalkos.node.v1.ReasonDetail
-	nil,                               // 85: chalkos.node.v1.ContractResponse.SchemasEntry
-	nil,                               // 86: chalkos.node.v1.ImageContract.SystemDefinitionsEntry
-	nil,                               // 87: chalkos.node.v1.ImageContract.SchemasEntry
-	nil,                               // 88: chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
+	(*InfoRequest)(nil),               // 6: chalkos.node.v1.InfoRequest
+	(*InfoResponse)(nil),              // 7: chalkos.node.v1.InfoResponse
+	(*ModulePolicyStatus)(nil),        // 8: chalkos.node.v1.ModulePolicyStatus
+	(*DisksRequest)(nil),              // 9: chalkos.node.v1.DisksRequest
+	(*DisksResponse)(nil),             // 10: chalkos.node.v1.DisksResponse
+	(*Disk)(nil),                      // 11: chalkos.node.v1.Disk
+	(*Partition)(nil),                 // 12: chalkos.node.v1.Partition
+	(*ContractRequest)(nil),           // 13: chalkos.node.v1.ContractRequest
+	(*ContractResponse)(nil),          // 14: chalkos.node.v1.ContractResponse
+	(*InstallRequest)(nil),            // 15: chalkos.node.v1.InstallRequest
+	(*InstallHeader)(nil),             // 16: chalkos.node.v1.InstallHeader
+	(*ImageContract)(nil),             // 17: chalkos.node.v1.ImageContract
+	(*InPlace)(nil),                   // 18: chalkos.node.v1.InPlace
+	(*DiskReference)(nil),             // 19: chalkos.node.v1.DiskReference
+	(*ImageHeader)(nil),               // 20: chalkos.node.v1.ImageHeader
+	(*ImagePart)(nil),                 // 21: chalkos.node.v1.ImagePart
+	(*ImageSource)(nil),               // 22: chalkos.node.v1.ImageSource
+	(*RegistryImage)(nil),             // 23: chalkos.node.v1.RegistryImage
+	(*ImageChunk)(nil),                // 24: chalkos.node.v1.ImageChunk
+	(*InstallResponse)(nil),           // 25: chalkos.node.v1.InstallResponse
+	(*ApplyConfigRequest)(nil),        // 26: chalkos.node.v1.ApplyConfigRequest
+	(*GetConfigRequest)(nil),          // 27: chalkos.node.v1.GetConfigRequest
+	(*GetConfigResponse)(nil),         // 28: chalkos.node.v1.GetConfigResponse
+	(*ApplyConfigResponse)(nil),       // 29: chalkos.node.v1.ApplyConfigResponse
+	(*StagedSlot)(nil),                // 30: chalkos.node.v1.StagedSlot
+	(*PendingConfig)(nil),             // 31: chalkos.node.v1.PendingConfig
+	(*Plan)(nil),                      // 32: chalkos.node.v1.Plan
+	(*PlannedEffect)(nil),             // 33: chalkos.node.v1.PlannedEffect
+	(*StorageChange)(nil),             // 34: chalkos.node.v1.StorageChange
+	(*ResetVolumeRequest)(nil),        // 35: chalkos.node.v1.ResetVolumeRequest
+	(*ResetVolumeResponse)(nil),       // 36: chalkos.node.v1.ResetVolumeResponse
+	(*RollbackConfigRequest)(nil),     // 37: chalkos.node.v1.RollbackConfigRequest
+	(*RollbackConfigResponse)(nil),    // 38: chalkos.node.v1.RollbackConfigResponse
+	(*RollbackImageRequest)(nil),      // 39: chalkos.node.v1.RollbackImageRequest
+	(*RollbackImageResponse)(nil),     // 40: chalkos.node.v1.RollbackImageResponse
+	(*ActivateImageRequest)(nil),      // 41: chalkos.node.v1.ActivateImageRequest
+	(*ActivateImageResponse)(nil),     // 42: chalkos.node.v1.ActivateImageResponse
+	(*ConfirmConfigRequest)(nil),      // 43: chalkos.node.v1.ConfirmConfigRequest
+	(*ConfirmConfigResponse)(nil),     // 44: chalkos.node.v1.ConfirmConfigResponse
+	(*StatusRequest)(nil),             // 45: chalkos.node.v1.StatusRequest
+	(*StatusResponse)(nil),            // 46: chalkos.node.v1.StatusResponse
+	(*ConfigTrial)(nil),               // 47: chalkos.node.v1.ConfigTrial
+	(*OutputStatus)(nil),              // 48: chalkos.node.v1.OutputStatus
+	(*BootStatus)(nil),                // 49: chalkos.node.v1.BootStatus
+	(*BootHealth)(nil),                // 50: chalkos.node.v1.BootHealth
+	(*BootImage)(nil),                 // 51: chalkos.node.v1.BootImage
+	(*TrustStatus)(nil),               // 52: chalkos.node.v1.TrustStatus
+	(*CertificateStatus)(nil),         // 53: chalkos.node.v1.CertificateStatus
+	(*TimeStatus)(nil),                // 54: chalkos.node.v1.TimeStatus
+	(*DiskStatus)(nil),                // 55: chalkos.node.v1.DiskStatus
+	(*VolumeStatus)(nil),              // 56: chalkos.node.v1.VolumeStatus
+	(*LogsRequest)(nil),               // 57: chalkos.node.v1.LogsRequest
+	(*LogsResponse)(nil),              // 58: chalkos.node.v1.LogsResponse
+	(*RebootRequest)(nil),             // 59: chalkos.node.v1.RebootRequest
+	(*RebootResponse)(nil),            // 60: chalkos.node.v1.RebootResponse
+	(*UpgradeRequest)(nil),            // 61: chalkos.node.v1.UpgradeRequest
+	(*UpgradeHeader)(nil),             // 62: chalkos.node.v1.UpgradeHeader
+	(*UpgradeResponse)(nil),           // 63: chalkos.node.v1.UpgradeResponse
+	(*PendingOutcome)(nil),            // 64: chalkos.node.v1.PendingOutcome
+	(*DiagnosticsRequest)(nil),        // 65: chalkos.node.v1.DiagnosticsRequest
+	(*DiagnosticsResponse)(nil),       // 66: chalkos.node.v1.DiagnosticsResponse
+	(*Diagnostic)(nil),                // 67: chalkos.node.v1.Diagnostic
+	(*DiagnosticParameter)(nil),       // 68: chalkos.node.v1.DiagnosticParameter
+	(*RunDiagnosticRequest)(nil),      // 69: chalkos.node.v1.RunDiagnosticRequest
+	(*RunDiagnosticResponse)(nil),     // 70: chalkos.node.v1.RunDiagnosticResponse
+	(*DiagnosticExit)(nil),            // 71: chalkos.node.v1.DiagnosticExit
+	(*EnrollSecureBootRequest)(nil),   // 72: chalkos.node.v1.EnrollSecureBootRequest
+	(*EnrollSecureBootResponse)(nil),  // 73: chalkos.node.v1.EnrollSecureBootResponse
+	(*SecureBootDriversRequest)(nil),  // 74: chalkos.node.v1.SecureBootDriversRequest
+	(*SecureBootDriversResponse)(nil), // 75: chalkos.node.v1.SecureBootDriversResponse
+	(*SecureBootDriver)(nil),          // 76: chalkos.node.v1.SecureBootDriver
+	(*ShutdownRequest)(nil),           // 77: chalkos.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),          // 78: chalkos.node.v1.ShutdownResponse
+	(*BGPPeerStatus)(nil),             // 79: chalkos.node.v1.BGPPeerStatus
+	(*BGPStatus)(nil),                 // 80: chalkos.node.v1.BGPStatus
+	(*ConfigActivation)(nil),          // 81: chalkos.node.v1.ConfigActivation
+	(*SectionError)(nil),              // 82: chalkos.node.v1.SectionError
+	(*ReasonDetail)(nil),              // 83: chalkos.node.v1.ReasonDetail
+	nil,                               // 84: chalkos.node.v1.ContractResponse.SchemasEntry
+	nil,                               // 85: chalkos.node.v1.ImageContract.SystemDefinitionsEntry
+	nil,                               // 86: chalkos.node.v1.ImageContract.SchemasEntry
+	nil,                               // 87: chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
+	nil,                               // 88: chalkos.node.v1.ReasonDetail.MetadataEntry
 	(*anypb.Any)(nil),                 // 89: google.protobuf.Any
 	(*durationpb.Duration)(nil),       // 90: google.protobuf.Duration
 	(*timestamppb.Timestamp)(nil),     // 91: google.protobuf.Timestamp
@@ -6910,111 +6869,111 @@ var file_chalkos_node_v1_node_proto_goTypes = []any{
 var file_chalkos_node_v1_node_proto_depIdxs = []int32{
 	0,  // 0: chalkos.node.v1.InfoResponse.mode:type_name -> chalkos.node.v1.Mode
 	1,  // 1: chalkos.node.v1.InfoResponse.secure_boot:type_name -> chalkos.node.v1.SecureBoot
-	9,  // 2: chalkos.node.v1.InfoResponse.module_policy:type_name -> chalkos.node.v1.ModulePolicyStatus
+	8,  // 2: chalkos.node.v1.InfoResponse.module_policy:type_name -> chalkos.node.v1.ModulePolicyStatus
 	2,  // 3: chalkos.node.v1.ModulePolicyStatus.state:type_name -> chalkos.node.v1.ModulePolicyState
-	12, // 4: chalkos.node.v1.DisksResponse.disks:type_name -> chalkos.node.v1.Disk
-	13, // 5: chalkos.node.v1.Disk.partitions:type_name -> chalkos.node.v1.Partition
-	85, // 6: chalkos.node.v1.ContractResponse.schemas:type_name -> chalkos.node.v1.ContractResponse.SchemasEntry
+	11, // 4: chalkos.node.v1.DisksResponse.disks:type_name -> chalkos.node.v1.Disk
+	12, // 5: chalkos.node.v1.Disk.partitions:type_name -> chalkos.node.v1.Partition
+	84, // 6: chalkos.node.v1.ContractResponse.schemas:type_name -> chalkos.node.v1.ContractResponse.SchemasEntry
 	89, // 7: chalkos.node.v1.ContractResponse.flavor_facts:type_name -> google.protobuf.Any
-	17, // 8: chalkos.node.v1.InstallRequest.header:type_name -> chalkos.node.v1.InstallHeader
-	25, // 9: chalkos.node.v1.InstallRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
-	19, // 10: chalkos.node.v1.InstallHeader.in_place:type_name -> chalkos.node.v1.InPlace
-	20, // 11: chalkos.node.v1.InstallHeader.disk:type_name -> chalkos.node.v1.DiskReference
-	21, // 12: chalkos.node.v1.InstallHeader.image:type_name -> chalkos.node.v1.ImageHeader
-	18, // 13: chalkos.node.v1.InstallHeader.contract:type_name -> chalkos.node.v1.ImageContract
-	23, // 14: chalkos.node.v1.InstallHeader.source:type_name -> chalkos.node.v1.ImageSource
+	16, // 8: chalkos.node.v1.InstallRequest.header:type_name -> chalkos.node.v1.InstallHeader
+	24, // 9: chalkos.node.v1.InstallRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
+	18, // 10: chalkos.node.v1.InstallHeader.in_place:type_name -> chalkos.node.v1.InPlace
+	19, // 11: chalkos.node.v1.InstallHeader.disk:type_name -> chalkos.node.v1.DiskReference
+	20, // 12: chalkos.node.v1.InstallHeader.image:type_name -> chalkos.node.v1.ImageHeader
+	17, // 13: chalkos.node.v1.InstallHeader.contract:type_name -> chalkos.node.v1.ImageContract
+	22, // 14: chalkos.node.v1.InstallHeader.source:type_name -> chalkos.node.v1.ImageSource
 	89, // 15: chalkos.node.v1.InstallHeader.flavor_payloads:type_name -> google.protobuf.Any
-	86, // 16: chalkos.node.v1.ImageContract.system_definitions:type_name -> chalkos.node.v1.ImageContract.SystemDefinitionsEntry
-	87, // 17: chalkos.node.v1.ImageContract.schemas:type_name -> chalkos.node.v1.ImageContract.SchemasEntry
+	85, // 16: chalkos.node.v1.ImageContract.system_definitions:type_name -> chalkos.node.v1.ImageContract.SystemDefinitionsEntry
+	86, // 17: chalkos.node.v1.ImageContract.schemas:type_name -> chalkos.node.v1.ImageContract.SchemasEntry
 	89, // 18: chalkos.node.v1.ImageContract.flavor_facts:type_name -> google.protobuf.Any
-	22, // 19: chalkos.node.v1.ImageHeader.store:type_name -> chalkos.node.v1.ImagePart
-	22, // 20: chalkos.node.v1.ImageHeader.hash_tree:type_name -> chalkos.node.v1.ImagePart
-	22, // 21: chalkos.node.v1.ImageHeader.uki:type_name -> chalkos.node.v1.ImagePart
-	22, // 22: chalkos.node.v1.ImageHeader.boot_loader:type_name -> chalkos.node.v1.ImagePart
-	24, // 23: chalkos.node.v1.ImageSource.oci:type_name -> chalkos.node.v1.RegistryImage
+	21, // 19: chalkos.node.v1.ImageHeader.store:type_name -> chalkos.node.v1.ImagePart
+	21, // 20: chalkos.node.v1.ImageHeader.hash_tree:type_name -> chalkos.node.v1.ImagePart
+	21, // 21: chalkos.node.v1.ImageHeader.uki:type_name -> chalkos.node.v1.ImagePart
+	21, // 22: chalkos.node.v1.ImageHeader.boot_loader:type_name -> chalkos.node.v1.ImagePart
+	23, // 23: chalkos.node.v1.ImageSource.oci:type_name -> chalkos.node.v1.RegistryImage
 	89, // 24: chalkos.node.v1.ApplyConfigRequest.flavor_payloads:type_name -> google.protobuf.Any
 	90, // 25: chalkos.node.v1.ApplyConfigRequest.try:type_name -> google.protobuf.Duration
-	35, // 26: chalkos.node.v1.ApplyConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
-	33, // 27: chalkos.node.v1.ApplyConfigResponse.plan:type_name -> chalkos.node.v1.Plan
-	32, // 28: chalkos.node.v1.ApplyConfigResponse.pending:type_name -> chalkos.node.v1.PendingConfig
-	31, // 29: chalkos.node.v1.ApplyConfigResponse.staged:type_name -> chalkos.node.v1.StagedSlot
+	34, // 26: chalkos.node.v1.ApplyConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
+	32, // 27: chalkos.node.v1.ApplyConfigResponse.plan:type_name -> chalkos.node.v1.Plan
+	31, // 28: chalkos.node.v1.ApplyConfigResponse.pending:type_name -> chalkos.node.v1.PendingConfig
+	30, // 29: chalkos.node.v1.ApplyConfigResponse.staged:type_name -> chalkos.node.v1.StagedSlot
 	91, // 30: chalkos.node.v1.PendingConfig.since:type_name -> google.protobuf.Timestamp
-	34, // 31: chalkos.node.v1.Plan.effects:type_name -> chalkos.node.v1.PlannedEffect
-	35, // 32: chalkos.node.v1.RollbackConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
-	56, // 33: chalkos.node.v1.StatusResponse.disks:type_name -> chalkos.node.v1.DiskStatus
-	57, // 34: chalkos.node.v1.StatusResponse.volumes:type_name -> chalkos.node.v1.VolumeStatus
-	54, // 35: chalkos.node.v1.StatusResponse.certificates:type_name -> chalkos.node.v1.CertificateStatus
-	55, // 36: chalkos.node.v1.StatusResponse.time:type_name -> chalkos.node.v1.TimeStatus
-	53, // 37: chalkos.node.v1.StatusResponse.trust:type_name -> chalkos.node.v1.TrustStatus
-	50, // 38: chalkos.node.v1.StatusResponse.boot:type_name -> chalkos.node.v1.BootStatus
-	49, // 39: chalkos.node.v1.StatusResponse.outputs:type_name -> chalkos.node.v1.OutputStatus
-	48, // 40: chalkos.node.v1.StatusResponse.trial:type_name -> chalkos.node.v1.ConfigTrial
-	32, // 41: chalkos.node.v1.StatusResponse.pending_config:type_name -> chalkos.node.v1.PendingConfig
-	82, // 42: chalkos.node.v1.StatusResponse.config_activation:type_name -> chalkos.node.v1.ConfigActivation
-	83, // 43: chalkos.node.v1.StatusResponse.errors:type_name -> chalkos.node.v1.SectionError
+	33, // 31: chalkos.node.v1.Plan.effects:type_name -> chalkos.node.v1.PlannedEffect
+	34, // 32: chalkos.node.v1.RollbackConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
+	55, // 33: chalkos.node.v1.StatusResponse.disks:type_name -> chalkos.node.v1.DiskStatus
+	56, // 34: chalkos.node.v1.StatusResponse.volumes:type_name -> chalkos.node.v1.VolumeStatus
+	53, // 35: chalkos.node.v1.StatusResponse.certificates:type_name -> chalkos.node.v1.CertificateStatus
+	54, // 36: chalkos.node.v1.StatusResponse.time:type_name -> chalkos.node.v1.TimeStatus
+	52, // 37: chalkos.node.v1.StatusResponse.trust:type_name -> chalkos.node.v1.TrustStatus
+	49, // 38: chalkos.node.v1.StatusResponse.boot:type_name -> chalkos.node.v1.BootStatus
+	48, // 39: chalkos.node.v1.StatusResponse.outputs:type_name -> chalkos.node.v1.OutputStatus
+	47, // 40: chalkos.node.v1.StatusResponse.trial:type_name -> chalkos.node.v1.ConfigTrial
+	31, // 41: chalkos.node.v1.StatusResponse.pending_config:type_name -> chalkos.node.v1.PendingConfig
+	81, // 42: chalkos.node.v1.StatusResponse.config_activation:type_name -> chalkos.node.v1.ConfigActivation
+	82, // 43: chalkos.node.v1.StatusResponse.errors:type_name -> chalkos.node.v1.SectionError
 	91, // 44: chalkos.node.v1.ConfigTrial.deadline:type_name -> google.protobuf.Timestamp
-	52, // 45: chalkos.node.v1.BootStatus.running:type_name -> chalkos.node.v1.BootImage
-	52, // 46: chalkos.node.v1.BootStatus.staged:type_name -> chalkos.node.v1.BootImage
-	52, // 47: chalkos.node.v1.BootStatus.failed:type_name -> chalkos.node.v1.BootImage
-	52, // 48: chalkos.node.v1.BootStatus.previous:type_name -> chalkos.node.v1.BootImage
-	52, // 49: chalkos.node.v1.BootStatus.rollback:type_name -> chalkos.node.v1.BootImage
+	51, // 45: chalkos.node.v1.BootStatus.running:type_name -> chalkos.node.v1.BootImage
+	51, // 46: chalkos.node.v1.BootStatus.staged:type_name -> chalkos.node.v1.BootImage
+	51, // 47: chalkos.node.v1.BootStatus.failed:type_name -> chalkos.node.v1.BootImage
+	51, // 48: chalkos.node.v1.BootStatus.previous:type_name -> chalkos.node.v1.BootImage
+	51, // 49: chalkos.node.v1.BootStatus.rollback:type_name -> chalkos.node.v1.BootImage
 	3,  // 50: chalkos.node.v1.BootStatus.staged_state:type_name -> chalkos.node.v1.SlotState
-	51, // 51: chalkos.node.v1.BootStatus.health:type_name -> chalkos.node.v1.BootHealth
+	50, // 51: chalkos.node.v1.BootStatus.health:type_name -> chalkos.node.v1.BootHealth
 	91, // 52: chalkos.node.v1.CertificateStatus.not_after:type_name -> google.protobuf.Timestamp
-	63, // 53: chalkos.node.v1.UpgradeRequest.header:type_name -> chalkos.node.v1.UpgradeHeader
-	25, // 54: chalkos.node.v1.UpgradeRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
-	21, // 55: chalkos.node.v1.UpgradeHeader.image:type_name -> chalkos.node.v1.ImageHeader
-	23, // 56: chalkos.node.v1.UpgradeHeader.source:type_name -> chalkos.node.v1.ImageSource
-	65, // 57: chalkos.node.v1.UpgradeResponse.pending:type_name -> chalkos.node.v1.PendingOutcome
+	62, // 53: chalkos.node.v1.UpgradeRequest.header:type_name -> chalkos.node.v1.UpgradeHeader
+	24, // 54: chalkos.node.v1.UpgradeRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
+	20, // 55: chalkos.node.v1.UpgradeHeader.image:type_name -> chalkos.node.v1.ImageHeader
+	22, // 56: chalkos.node.v1.UpgradeHeader.source:type_name -> chalkos.node.v1.ImageSource
+	64, // 57: chalkos.node.v1.UpgradeResponse.pending:type_name -> chalkos.node.v1.PendingOutcome
 	4,  // 58: chalkos.node.v1.PendingOutcome.fate:type_name -> chalkos.node.v1.PendingFate
-	68, // 59: chalkos.node.v1.DiagnosticsResponse.diagnostics:type_name -> chalkos.node.v1.Diagnostic
-	69, // 60: chalkos.node.v1.Diagnostic.parameters:type_name -> chalkos.node.v1.DiagnosticParameter
-	88, // 61: chalkos.node.v1.RunDiagnosticRequest.arguments:type_name -> chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
-	72, // 62: chalkos.node.v1.RunDiagnosticResponse.exit:type_name -> chalkos.node.v1.DiagnosticExit
-	77, // 63: chalkos.node.v1.SecureBootDriversResponse.drivers:type_name -> chalkos.node.v1.SecureBootDriver
-	80, // 64: chalkos.node.v1.BGPStatus.peers:type_name -> chalkos.node.v1.BGPPeerStatus
+	67, // 59: chalkos.node.v1.DiagnosticsResponse.diagnostics:type_name -> chalkos.node.v1.Diagnostic
+	68, // 60: chalkos.node.v1.Diagnostic.parameters:type_name -> chalkos.node.v1.DiagnosticParameter
+	87, // 61: chalkos.node.v1.RunDiagnosticRequest.arguments:type_name -> chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
+	71, // 62: chalkos.node.v1.RunDiagnosticResponse.exit:type_name -> chalkos.node.v1.DiagnosticExit
+	76, // 63: chalkos.node.v1.SecureBootDriversResponse.drivers:type_name -> chalkos.node.v1.SecureBootDriver
+	79, // 64: chalkos.node.v1.BGPStatus.peers:type_name -> chalkos.node.v1.BGPPeerStatus
 	5,  // 65: chalkos.node.v1.ConfigActivation.state:type_name -> chalkos.node.v1.ActivationState
-	6,  // 66: chalkos.node.v1.ReasonDetail.reason:type_name -> chalkos.node.v1.ErrorReason
-	7,  // 67: chalkos.node.v1.NodeService.Info:input_type -> chalkos.node.v1.InfoRequest
-	10, // 68: chalkos.node.v1.NodeService.Disks:input_type -> chalkos.node.v1.DisksRequest
-	14, // 69: chalkos.node.v1.NodeService.Contract:input_type -> chalkos.node.v1.ContractRequest
-	16, // 70: chalkos.node.v1.NodeService.Install:input_type -> chalkos.node.v1.InstallRequest
-	27, // 71: chalkos.node.v1.NodeService.ApplyConfig:input_type -> chalkos.node.v1.ApplyConfigRequest
-	28, // 72: chalkos.node.v1.NodeService.GetConfig:input_type -> chalkos.node.v1.GetConfigRequest
-	36, // 73: chalkos.node.v1.NodeService.ResetVolume:input_type -> chalkos.node.v1.ResetVolumeRequest
-	46, // 74: chalkos.node.v1.NodeService.Status:input_type -> chalkos.node.v1.StatusRequest
-	58, // 75: chalkos.node.v1.NodeService.Logs:input_type -> chalkos.node.v1.LogsRequest
-	60, // 76: chalkos.node.v1.NodeService.Reboot:input_type -> chalkos.node.v1.RebootRequest
-	62, // 77: chalkos.node.v1.NodeService.Upgrade:input_type -> chalkos.node.v1.UpgradeRequest
-	42, // 78: chalkos.node.v1.NodeService.ActivateImage:input_type -> chalkos.node.v1.ActivateImageRequest
-	66, // 79: chalkos.node.v1.NodeService.Diagnostics:input_type -> chalkos.node.v1.DiagnosticsRequest
-	70, // 80: chalkos.node.v1.NodeService.RunDiagnostic:input_type -> chalkos.node.v1.RunDiagnosticRequest
-	38, // 81: chalkos.node.v1.NodeService.RollbackConfig:input_type -> chalkos.node.v1.RollbackConfigRequest
-	40, // 82: chalkos.node.v1.NodeService.RollbackImage:input_type -> chalkos.node.v1.RollbackImageRequest
-	44, // 83: chalkos.node.v1.NodeService.ConfirmConfig:input_type -> chalkos.node.v1.ConfirmConfigRequest
-	73, // 84: chalkos.node.v1.NodeService.EnrollSecureBoot:input_type -> chalkos.node.v1.EnrollSecureBootRequest
-	75, // 85: chalkos.node.v1.NodeService.SecureBootDrivers:input_type -> chalkos.node.v1.SecureBootDriversRequest
-	78, // 86: chalkos.node.v1.NodeService.Shutdown:input_type -> chalkos.node.v1.ShutdownRequest
-	8,  // 87: chalkos.node.v1.NodeService.Info:output_type -> chalkos.node.v1.InfoResponse
-	11, // 88: chalkos.node.v1.NodeService.Disks:output_type -> chalkos.node.v1.DisksResponse
-	15, // 89: chalkos.node.v1.NodeService.Contract:output_type -> chalkos.node.v1.ContractResponse
-	26, // 90: chalkos.node.v1.NodeService.Install:output_type -> chalkos.node.v1.InstallResponse
-	30, // 91: chalkos.node.v1.NodeService.ApplyConfig:output_type -> chalkos.node.v1.ApplyConfigResponse
-	29, // 92: chalkos.node.v1.NodeService.GetConfig:output_type -> chalkos.node.v1.GetConfigResponse
-	37, // 93: chalkos.node.v1.NodeService.ResetVolume:output_type -> chalkos.node.v1.ResetVolumeResponse
-	47, // 94: chalkos.node.v1.NodeService.Status:output_type -> chalkos.node.v1.StatusResponse
-	59, // 95: chalkos.node.v1.NodeService.Logs:output_type -> chalkos.node.v1.LogsResponse
-	61, // 96: chalkos.node.v1.NodeService.Reboot:output_type -> chalkos.node.v1.RebootResponse
-	64, // 97: chalkos.node.v1.NodeService.Upgrade:output_type -> chalkos.node.v1.UpgradeResponse
-	43, // 98: chalkos.node.v1.NodeService.ActivateImage:output_type -> chalkos.node.v1.ActivateImageResponse
-	67, // 99: chalkos.node.v1.NodeService.Diagnostics:output_type -> chalkos.node.v1.DiagnosticsResponse
-	71, // 100: chalkos.node.v1.NodeService.RunDiagnostic:output_type -> chalkos.node.v1.RunDiagnosticResponse
-	39, // 101: chalkos.node.v1.NodeService.RollbackConfig:output_type -> chalkos.node.v1.RollbackConfigResponse
-	41, // 102: chalkos.node.v1.NodeService.RollbackImage:output_type -> chalkos.node.v1.RollbackImageResponse
-	45, // 103: chalkos.node.v1.NodeService.ConfirmConfig:output_type -> chalkos.node.v1.ConfirmConfigResponse
-	74, // 104: chalkos.node.v1.NodeService.EnrollSecureBoot:output_type -> chalkos.node.v1.EnrollSecureBootResponse
-	76, // 105: chalkos.node.v1.NodeService.SecureBootDrivers:output_type -> chalkos.node.v1.SecureBootDriversResponse
-	79, // 106: chalkos.node.v1.NodeService.Shutdown:output_type -> chalkos.node.v1.ShutdownResponse
+	88, // 66: chalkos.node.v1.ReasonDetail.metadata:type_name -> chalkos.node.v1.ReasonDetail.MetadataEntry
+	6,  // 67: chalkos.node.v1.NodeService.Info:input_type -> chalkos.node.v1.InfoRequest
+	9,  // 68: chalkos.node.v1.NodeService.Disks:input_type -> chalkos.node.v1.DisksRequest
+	13, // 69: chalkos.node.v1.NodeService.Contract:input_type -> chalkos.node.v1.ContractRequest
+	15, // 70: chalkos.node.v1.NodeService.Install:input_type -> chalkos.node.v1.InstallRequest
+	26, // 71: chalkos.node.v1.NodeService.ApplyConfig:input_type -> chalkos.node.v1.ApplyConfigRequest
+	27, // 72: chalkos.node.v1.NodeService.GetConfig:input_type -> chalkos.node.v1.GetConfigRequest
+	35, // 73: chalkos.node.v1.NodeService.ResetVolume:input_type -> chalkos.node.v1.ResetVolumeRequest
+	45, // 74: chalkos.node.v1.NodeService.Status:input_type -> chalkos.node.v1.StatusRequest
+	57, // 75: chalkos.node.v1.NodeService.Logs:input_type -> chalkos.node.v1.LogsRequest
+	59, // 76: chalkos.node.v1.NodeService.Reboot:input_type -> chalkos.node.v1.RebootRequest
+	61, // 77: chalkos.node.v1.NodeService.Upgrade:input_type -> chalkos.node.v1.UpgradeRequest
+	41, // 78: chalkos.node.v1.NodeService.ActivateImage:input_type -> chalkos.node.v1.ActivateImageRequest
+	65, // 79: chalkos.node.v1.NodeService.Diagnostics:input_type -> chalkos.node.v1.DiagnosticsRequest
+	69, // 80: chalkos.node.v1.NodeService.RunDiagnostic:input_type -> chalkos.node.v1.RunDiagnosticRequest
+	37, // 81: chalkos.node.v1.NodeService.RollbackConfig:input_type -> chalkos.node.v1.RollbackConfigRequest
+	39, // 82: chalkos.node.v1.NodeService.RollbackImage:input_type -> chalkos.node.v1.RollbackImageRequest
+	43, // 83: chalkos.node.v1.NodeService.ConfirmConfig:input_type -> chalkos.node.v1.ConfirmConfigRequest
+	72, // 84: chalkos.node.v1.NodeService.EnrollSecureBoot:input_type -> chalkos.node.v1.EnrollSecureBootRequest
+	74, // 85: chalkos.node.v1.NodeService.SecureBootDrivers:input_type -> chalkos.node.v1.SecureBootDriversRequest
+	77, // 86: chalkos.node.v1.NodeService.Shutdown:input_type -> chalkos.node.v1.ShutdownRequest
+	7,  // 87: chalkos.node.v1.NodeService.Info:output_type -> chalkos.node.v1.InfoResponse
+	10, // 88: chalkos.node.v1.NodeService.Disks:output_type -> chalkos.node.v1.DisksResponse
+	14, // 89: chalkos.node.v1.NodeService.Contract:output_type -> chalkos.node.v1.ContractResponse
+	25, // 90: chalkos.node.v1.NodeService.Install:output_type -> chalkos.node.v1.InstallResponse
+	29, // 91: chalkos.node.v1.NodeService.ApplyConfig:output_type -> chalkos.node.v1.ApplyConfigResponse
+	28, // 92: chalkos.node.v1.NodeService.GetConfig:output_type -> chalkos.node.v1.GetConfigResponse
+	36, // 93: chalkos.node.v1.NodeService.ResetVolume:output_type -> chalkos.node.v1.ResetVolumeResponse
+	46, // 94: chalkos.node.v1.NodeService.Status:output_type -> chalkos.node.v1.StatusResponse
+	58, // 95: chalkos.node.v1.NodeService.Logs:output_type -> chalkos.node.v1.LogsResponse
+	60, // 96: chalkos.node.v1.NodeService.Reboot:output_type -> chalkos.node.v1.RebootResponse
+	63, // 97: chalkos.node.v1.NodeService.Upgrade:output_type -> chalkos.node.v1.UpgradeResponse
+	42, // 98: chalkos.node.v1.NodeService.ActivateImage:output_type -> chalkos.node.v1.ActivateImageResponse
+	66, // 99: chalkos.node.v1.NodeService.Diagnostics:output_type -> chalkos.node.v1.DiagnosticsResponse
+	70, // 100: chalkos.node.v1.NodeService.RunDiagnostic:output_type -> chalkos.node.v1.RunDiagnosticResponse
+	38, // 101: chalkos.node.v1.NodeService.RollbackConfig:output_type -> chalkos.node.v1.RollbackConfigResponse
+	40, // 102: chalkos.node.v1.NodeService.RollbackImage:output_type -> chalkos.node.v1.RollbackImageResponse
+	44, // 103: chalkos.node.v1.NodeService.ConfirmConfig:output_type -> chalkos.node.v1.ConfirmConfigResponse
+	73, // 104: chalkos.node.v1.NodeService.EnrollSecureBoot:output_type -> chalkos.node.v1.EnrollSecureBootResponse
+	75, // 105: chalkos.node.v1.NodeService.SecureBootDrivers:output_type -> chalkos.node.v1.SecureBootDriversResponse
+	78, // 106: chalkos.node.v1.NodeService.Shutdown:output_type -> chalkos.node.v1.ShutdownResponse
 	87, // [87:107] is the sub-list for method output_type
 	67, // [67:87] is the sub-list for method input_type
 	67, // [67:67] is the sub-list for extension type_name
@@ -7055,8 +7014,8 @@ func file_chalkos_node_v1_node_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_node_v1_node_proto_rawDesc), len(file_chalkos_node_v1_node_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   82,
+			NumEnums:      6,
+			NumMessages:   83,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

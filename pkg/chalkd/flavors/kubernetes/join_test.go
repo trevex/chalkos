@@ -18,7 +18,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
@@ -134,7 +133,7 @@ func TestJoin(t *testing.T) {
 	// The node is a member now; it is never bootstrapped.
 	_, err = kubernetestest.Bootstrap(context.Background(), s)
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "bootstrapped already") ||
-		client.Reason(err) != nodev1.ErrorReason_ERROR_REASON_BOOTSTRAPPED_ALREADY {
+		!client.IsReason(err, k8s.ReasonBootstrappedAlready) {
 		t.Errorf("bootstrap after the join: %v, want FailedPrecondition with the reason BOOTSTRAPPED_ALREADY", err)
 	}
 }

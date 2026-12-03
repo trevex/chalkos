@@ -49,6 +49,7 @@ import (
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/storage/storagetest"
@@ -1016,11 +1017,12 @@ var testOSCA = kubernetestest.OSCA
 func codeOf(err error) connect.Code { return domainCodes.Of(err) }
 
 // reasonOf is the reason a handler's err answers an RPC with, as the client reads it.
-func reasonOf(err error) nodev1.ErrorReason {
+func reasonOf(err error) reason.Reason {
 	if err == nil {
-		return nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED
+		return reason.Reason{}
 	}
-	return client.Reason(domainCodes.Error(err))
+	r, _ := client.ReasonOf(domainCodes.Error(err))
+	return r
 }
 
 // rpcErr is err as the node answers it, through errorCodes; false for no error.

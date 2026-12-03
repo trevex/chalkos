@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -104,7 +105,7 @@ func (a *app) confirmTrial(ctx context.Context, t *target, version, previous str
 // unreadableTrial reports whether err is the node's refusal of a trial whose record it cannot
 // read.
 func unreadableTrial(err error) bool {
-	return client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE
+	return client.IsReason(err, reason.TrialRecordUnreadable)
 }
 
 // confirmOnce asks the node to confirm the trial over a new connection, for at most timeout, and
