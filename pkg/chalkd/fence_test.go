@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/fencefile"
+	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -294,5 +295,53 @@ func TestFenceRefusesAMalformedToken(t *testing.T) {
 	ctx := client.WithFence(context.Background(), client.Fence{Cluster: "", Generation: 3})
 	if err := fence(ctx, conn); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("a token without a cluster: %v", err)
+	}
+}
+
+// An install takes the token of the installing call into the request, which writes it to the new
+// STATE; an install without one writes none.
+func TestInstallSeedsTheFence(t *testing.T) {
+	for _, tc := range []struct {
+		ctx  context.Context
+		want uint64
+	}{{fencedCtx("lab/12"), 12}, {context.Background(), 0}} {
+		s, _ := newTestServer(t, maintenance, vda)
+		var got install.Request
+		s.InPlace = func(_ context.Context, req install.Request, _ []byte) error { got = req; return nil }
+		c := newCreds(t)
+		conn := dial(t, serve(t, s, c, nil), nil)
+		stream, err := conn.Install(tc.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sendAll(t, stream, &nodev1.InstallRequest{Message: &nodev1.InstallRequest_Header{Header: header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})}}); err != nil {
+			t.Fatal(err)
+		}
+		if tc.want == 0 {
+			if got.Fence != nil {
+				t.Errorf("an install without a token seeds %+v", got.Fence)
+			}
+			continue
+		}
+		if f := got.Fence; f == nil || f.Generation != tc.want || f.Cluster != "lab" || f.Executor != "chalkctl/test@host" || f.Accepted.IsZero() {
+			t.Errorf("seeded %+v", f)
+		}
+	}
+}
+
+// An install refuses a malformed token before it takes the install's lock or checks the config.
+func TestInstallRefusesAMalformedTokenFirst(t *testing.T) {
+	s, _ := newTestServer(t, maintenance, vda)
+	s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed"); return nil }
+	conn := dial(t, serve(t, s, newCreds(t), nil), nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stream, err := conn.Install(client.WithFence(context.Background(), client.Fence{Cluster: "", Generation: 3}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sendAll(t, stream, &nodev1.InstallRequest{Message: &nodev1.InstallRequest_Header{Header: header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})}})
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), client.FenceHeader) {
+		t.Errorf("an install with a malformed token: %v", err)
 	}
 }

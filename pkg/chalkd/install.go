@@ -75,6 +75,10 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	if h.Config == "" {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the header delivers no config")
 	}
+	fence, err := installFence(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if !s.mu.TryLock() {
 		return nil, rpc.Errorf(connect.CodeAborted, "another install is running")
 	}
@@ -127,6 +131,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		NodeKey:         h.NodeKey,
 		CA:              h.CaCertificate,
 		FallbackSecret:  h.FallbackSecret,
+		Fence:           fence,
 	}
 	switch target := h.Target.(type) {
 	case *nodev1.InstallHeader_InPlace:
