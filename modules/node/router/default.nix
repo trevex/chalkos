@@ -26,7 +26,7 @@ let
   # Whether the image carries every feature of the router.
   allFeatures = lib.all (feature: config.chalkos.router.${feature}.enable) routerLib.features;
   # The tests of the router's examples, router-<name> of each file <name>.yaml.
-  exampleTests = chalkosLib.internal.exampleTests "router" config.chalkos.router.examples;
+  exampleTests = chalkosLib.exampleTests "router" config.chalkos.router.examples;
   # The VRF example with the strict reverse-path filter in its Router, in place of the default
   # loose one, the config of the test router-vrf-strict.
   vrfStrict =

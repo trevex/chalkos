@@ -18,7 +18,7 @@ let
   inherit (chalkosLib.internal) builtin;
   inherit (chalkosLib.internal.api) groups apiVersions;
   inherit (routerLib.types) interface interfaceText matchNames;
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
 
   # The documents of a router kind in the delivered config, by name.
   delivered = kind: cel.documents "config" apiVersions.router kind;

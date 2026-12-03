@@ -15,7 +15,7 @@ let
   inherit (lib) mkOption types;
   inherit (chalkosLib.internal) builtin;
   inherit (chalkosLib.internal.api) groups apiVersions;
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.types) portRange;
   inherit (routerLib.types)
     prefix

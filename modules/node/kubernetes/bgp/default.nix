@@ -12,7 +12,7 @@
   ...
 }:
 let
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.internal.api) apiVersions;
   kinds = import ./kinds.nix { inherit chalkosLib lib; };
   render = lib.getExe pkgs.chalkos.chalkos-render;

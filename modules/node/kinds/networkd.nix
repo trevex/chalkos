@@ -79,7 +79,7 @@ in
     dir = "/run/systemd/network";
     replace = true;
   };
-  chalkos.tests = chalkosLib.internal.exampleTests "networkd" ../examples/networkd;
+  chalkos.tests = chalkosLib.exampleTests "networkd" ../examples/networkd;
   # networkd reloads on systemctl reload as on networkctl reload. Its reload reads the .netdev and
   # .network units alone.
   chalkos.effects.networkd = {

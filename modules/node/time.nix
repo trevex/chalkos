@@ -15,7 +15,7 @@ let
   sources = config.chalkos.outputs.chrony.dir;
   dhcpSources = "/run/chalkos/chrony-dhcp";
   inherit (config.services.chrony) package;
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.sandbox) noExec;
   inherit (chalkosLib.internal.api) apiVersions;
   # A server as a line of chrony's sources file.
@@ -83,7 +83,7 @@ in
   systemd.services.chalkos-chrony-dhcp-links = {
     description = "Pass the time servers DHCP announced to chrony after a link changed";
     startLimitIntervalSec = 0;
-    serviceConfig = chalkosLib.internal.rootNoCaps // {
+    serviceConfig = chalkosLib.sandbox.rootNoCaps // {
       Type = "oneshot";
       ExecStart = "${config.systemd.package}/bin/systemctl restart chalkos-chrony-dhcp.service";
     };
@@ -124,7 +124,7 @@ in
     render = chalkosLib.render.template template;
     check = "${lib.getExe pkgs.chalkos.chalkos-render} check chrony ${package}/bin/chronyd";
   };
-  chalkos.tests = chalkosLib.internal.exampleTests "chrony" ./examples/chrony;
+  chalkos.tests = chalkosLib.exampleTests "chrony" ./examples/chrony;
   # chrony reads the sources again when they change; whether the servers DHCP announces count is
   # chalkos-chrony-dhcp's. The effect tells the chronyd every node runs, while it runs.
   chalkos.effects.chrony = {

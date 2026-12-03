@@ -6,7 +6,7 @@ let
   inherit (lib) mkOption types;
   inherit (chalkosLib.types) portRange prefix ref;
   inherit (chalkosLib.internal.api) apiVersions;
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   # The documents of a router kind in the delivered config, by name.
   delivered = kind: cel.documents "config" apiVersions.router kind;
   family = types.enum [
