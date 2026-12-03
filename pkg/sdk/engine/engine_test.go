@@ -1269,6 +1269,27 @@ func TestDeliveryHoldsACoordinatorBeforeResuming(t *testing.T) {
 	}
 }
 
+// A delivery hold that runs gates alone holds nothing, so a delivery the front end then refuses
+// leaves no hold in the node's record; one whose action ran records it.
+func TestDeliveryRecordsAHoldOnlyAnActionMade(t *testing.T) {
+	for _, gate := range []bool{true, false} {
+		l := newLab(t, "cp1", "w1")
+		var named []string
+		l.constraints = []Constraint{changeConstraint{named: &named}}
+		l.deliveryGate = gate
+		l.refuseDelivery = errors.New("no config for cp1")
+		var out lines
+		rec, err := l.deliver(&out, Request{Nodes: []string{"w1", "cp1"}, Until: UntilConfirm})
+		if err == nil {
+			t.Fatalf("gate %v: delivered\n%s", gate, &out)
+		}
+		got := rec.Plan[0].Nodes["cp1"]
+		if held := got.Step == "hold-delivery"; got.State != NodeFailed || held == gate {
+			t.Errorf("gate %v: cp1's record %+v", gate, got)
+		}
+	}
+}
+
 // A node that runs the config by the time the run reaches it, though the plan found it running
 // another, is skipped.
 func TestDeliverySkipsANodeThatRunsTheConfigSinceThePlan(t *testing.T) {

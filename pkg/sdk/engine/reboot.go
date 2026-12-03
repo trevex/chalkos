@@ -435,10 +435,10 @@ func (e *Engine) unhold(ctx context.Context, n *node, err error) error {
 func (h Hook) applies(role flavor.Role) bool { return h.When == nil || h.When(role) }
 
 // hold runs the phase's gates for the node, each retried until the phase's timeout, then its
-// actions, each once the run may still send something; nothing for a node without a policy. The
-// record says Holding from before the actions; the caller records the node held once hold passed.
-// Before a reboot, the node is held once one action passed, so a stop before the others releases
-// it; a node no action held is never released.
+// actions, each once the run may still send something; nothing for a node without a policy. Gates
+// alone hold nothing: the record says Holding from before the first action. Before a reboot, the
+// caller records the node held once hold passed, and the node is held once one action passed, so
+// a stop before the others releases it; a node no action held is never released.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -447,9 +447,6 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	step := "hold"
 	if p == BeforeDelivery {
 		step = "hold-delivery"
-	}
-	if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
-		return err
 	}
 	for _, h := range spec.Gates {
 		if !h.applies(n.role) {
@@ -460,11 +457,17 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 			return err
 		}
 	}
+	dispatched := false
 	for _, h := range spec.Actions {
 		if !h.applies(n.role) {
 			continue
 		}
-		if err := e.allowed(ctx); err != nil {
+		if !dispatched {
+			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
+				return err
+			}
+			dispatched = true
+		} else if err := e.allowed(ctx); err != nil {
 			return err
 		}
 		if err := e.runAction(ctx, n, p, h); err != nil {

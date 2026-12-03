@@ -40,7 +40,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		// first.
 		e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
 		if coordinator {
-			if err := e.holdDelivery(ctx, n); err != nil {
+			if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 				return false, err
 			}
 		}
@@ -60,7 +60,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		return false, nil
 	}
 	if coordinator {
-		if err := e.holdDelivery(ctx, n); err != nil {
+		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 			return false, err
 		}
 	}
@@ -69,14 +69,6 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		try = RolloutTrial
 	}
 	return true, e.deliver(ctx, n, try, e.req.NoConfirm || e.req.Until == UntilDeliver)
-}
-
-// holdDelivery holds a coordinator before a delivery changes what it runs.
-func (e *Engine) holdDelivery(ctx context.Context, n *node) error {
-	if err := e.hold(ctx, n, BeforeDelivery); err != nil {
-		return err
-	}
-	return e.mark(ctx, n, Holding, "hold-delivery")
 }
 
 // unfinished reports whether the activation a, of the node's running config, stopped part way
