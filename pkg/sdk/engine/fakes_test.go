@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -47,8 +48,28 @@ type fakeNode struct {
 	trial               *nodev1.ConfigTrial
 	calls               map[string]int
 	// stale refuses the next call that changes the node with STALE_FENCE; block makes Upgrade wait
-	// until its caller gives up.
-	stale, block bool
+	// until its caller gives up; noBoot makes Reboot answer without rebooting.
+	stale, block, noBoot bool
+	// unfenced are the calls that changed the node without a fencing token.
+	unfenced []string
+	// noBootID makes its status give no boot ID, and lateBootID makes it so from its next reboot
+	// on; bootError makes its status's boot section unknown, and loseBoot makes it so once an
+	// activation failed; activateFails fails each activation; unconfirmed
+	// fails as many confirmations as UNAVAILABLE.
+	noBootID, lateBootID, loseBoot, activateFails bool
+	bootError                                     string
+	unconfirmed                                   int
+	// bootsOnFailure makes a failed activation boot the staged image all the same, as a node that
+	// restarted before it answered; blockRollback makes RollbackConfig wait until its caller gives
+	// up.
+	bootsOnFailure, blockRollback bool
+	// activation is the live activation its status reports; a delivery completes it.
+	activation *nodev1.ConfigActivation
+	// onStatus, when set, hears each status call, whether it checks the boot's health, with the
+	// node locked; its error fails the call.
+	onStatus func(health bool) error
+	// onChange, when set, hears each call that changes the node, before the node answers it.
+	onChange func(procedure string)
 }
 
 func (f *fakeNode) count(procedure string) {
@@ -57,11 +78,17 @@ func (f *fakeNode) count(procedure string) {
 	f.calls[procedure]++
 }
 
-// changes refuses a change while stale is set.
-func (f *fakeNode) changes(procedure string) error {
+// changes refuses a change while stale is set, and notes one that carries no fencing token.
+func (f *fakeNode) changes(ctx context.Context, procedure string) error {
 	f.count(procedure)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onChange != nil {
+		f.onChange(procedure)
+	}
+	if info, ok := connect.CallInfoForServerContext(ctx); !ok || info.RequestHeader().Get(client.FenceHeader) == "" {
+		f.unfenced = append(f.unfenced, procedure)
+	}
 	if f.stale {
 		f.stale = false
 		detail, _ := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "lab/9"})
@@ -112,10 +139,18 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	f.count("Status")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onStatus != nil {
+		if err := f.onStatus(req.GetCheckHealth()); err != nil {
+			return nil, err
+		}
+	}
 	b := &nodev1.BootStatus{
-		Running: bootImage(f.running), BootId: fmt.Sprint(f.boot), Blessed: true,
+		Running: bootImage(f.running), BootId: map[bool]string{false: fmt.Sprint(f.boot)}[f.noBootID], Blessed: true, Error: f.bootError,
 		Previous: bootImage(f.previous), Rollback: bootImage(f.rollback),
-		Health: &nodev1.BootHealth{Healthy: !f.unhealthy, Settled: true, Error: map[bool]string{true: "kubelet not running"}[f.unhealthy]},
+	}
+	// As chalkd, the node checks its boot's health only when asked to.
+	if req.GetCheckHealth() {
+		b.Health = &nodev1.BootHealth{Healthy: !f.unhealthy, Settled: true, Error: map[bool]string{true: "kubelet not running"}[f.unhealthy]}
 	}
 	if f.staged != nil {
 		b.Staged, b.StagedState = bootImage(f.staged), nodev1.SlotState_SLOT_STATE_STAGED
@@ -126,7 +161,7 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	if f.failed != nil {
 		b.Failed = bootImage(f.failed)
 	}
-	return &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, Trial: f.trial, Fence: fenced.Fence}, nil
+	return &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, Trial: f.trial, ConfigActivation: f.activation, Fence: fenced.Fence}, nil
 }
 
 func (f *fakeNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
@@ -135,14 +170,14 @@ func (f *fakeNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1
 }
 
 func (f *fakeNode) Fence(ctx context.Context, req *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
-	if err := f.changes("Fence"); err != nil {
+	if err := f.changes(ctx, "Fence"); err != nil {
 		return nil, err
 	}
 	return f.fenceNode.Fence(ctx, req)
 }
 
 func (f *fakeNode) Upgrade(ctx context.Context, stream nodev1connect.NodeServiceUpgradeServerStream) (*nodev1.UpgradeResponse, error) {
-	if err := f.changes("Upgrade"); err != nil {
+	if err := f.changes(ctx, "Upgrade"); err != nil {
 		return nil, err
 	}
 	var root []byte
@@ -168,23 +203,51 @@ func (f *fakeNode) Upgrade(ctx context.Context, stream nodev1connect.NodeService
 	return &nodev1.UpgradeResponse{Entry: ".staged-chalkos_2.efi"}, nil
 }
 
-func (f *fakeNode) ActivateImage(context.Context, *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
-	if err := f.changes("ActivateImage"); err != nil {
+func (f *fakeNode) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
+	if err := f.changes(ctx, "ActivateImage"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !bytes.Equal(req.GetRootHash(), f.staged) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
+	}
+	if f.activateFails {
+		if f.loseBoot {
+			f.bootError = "the boot loader's entries cannot be read"
+		}
+		if f.bootsOnFailure {
+			f.running, f.staged = f.staged, f.running
+			f.boot++
+		}
+		return nil, connect.NewError(connect.CodeInternal, "renaming the entry failed")
+	}
 	f.active = true
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
 }
 
-func (f *fakeNode) Reboot(context.Context, *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
-	if err := f.changes("Reboot"); err != nil {
+// RollbackImage makes the image it names, its previous one, boot next.
+func (f *fakeNode) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
+	if err := f.changes(ctx, "RollbackImage"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.staged, f.active, f.rollback = req.RootHash, true, req.RootHash
+	return &nodev1.RollbackImageResponse{Entry: "chalkos_1+3.efi"}, nil
+}
+
+func (f *fakeNode) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
+	if err := f.changes(ctx, "Reboot"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noBoot {
+		return &nodev1.RebootResponse{}, nil
+	}
 	f.boot++
+	f.noBootID = f.noBootID || f.lateBootID
 	if f.active {
 		if f.fallBack {
 			f.failed = f.staged
@@ -196,12 +259,16 @@ func (f *fakeNode) Reboot(context.Context, *nodev1.RebootRequest) (*nodev1.Reboo
 	return &nodev1.RebootResponse{}, nil
 }
 
-func (f *fakeNode) ApplyConfig(_ context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
-	if err := f.changes("ApplyConfig"); err != nil {
+func (f *fakeNode) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
+	if err := f.changes(ctx, "ApplyConfig"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if req.GetTry() != nil && req.Config == f.config {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the node runs config %s already; a trial needs a config that changes it", f.config))
+	}
+	f.activation = nil
 	if req.GetTry() != nil {
 		f.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: f.config, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}
 	}
@@ -209,25 +276,38 @@ func (f *fakeNode) ApplyConfig(_ context.Context, req *nodev1.ApplyConfigRequest
 	return &nodev1.ApplyConfigResponse{}, nil
 }
 
-func (f *fakeNode) ConfirmConfig(context.Context, *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
-	if err := f.changes("ConfirmConfig"); err != nil {
+func (f *fakeNode) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
+	if err := f.changes(ctx, "ConfirmConfig"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.trial == nil || req.GetVersion() != f.trial.Version {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
+	}
+	if f.unconfirmed > 0 {
+		f.unconfirmed--
+		return nil, connect.NewError(connect.CodeUnavailable, "the node is not healthy yet")
+	}
 	f.trial = nil
 	return &nodev1.ConfirmConfigResponse{}, nil
 }
 
-func (f *fakeNode) RollbackConfig(context.Context, *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
-	if err := f.changes("RollbackConfig"); err != nil {
+func (f *fakeNode) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
+	if err := f.changes(ctx, "RollbackConfig"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.trial != nil {
-		f.config, f.trial = f.trial.PreviousVersion, nil
+	if f.blockRollback {
+		f.mu.Unlock()
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
+	defer f.mu.Unlock()
+	if f.trial == nil || req.GetVersion() != f.trial.PreviousVersion {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial rolls back to config %q", req.GetVersion()))
+	}
+	f.config, f.trial = f.trial.PreviousVersion, nil
 	return &nodev1.RollbackConfigResponse{}, nil
 }
 
@@ -236,8 +316,23 @@ type lab struct {
 	t     *testing.T
 	nodes map[string]*fakeNode
 	paths map[string]string
-	// constraints are the test policy's.
+	// constraints are the test policy's; undelivered fails its delivered gate, and servesWhen
+	// selects the nodes it runs for.
 	constraints []Constraint
+	undelivered bool
+	servesWhen  func(flavor.Role) bool
+	// onDelivered runs in the delivered gate for the node; hold2 is a second beforeReboot action,
+	// after the drain, and unpause adds an ordinary afterReboot action before the uncordon.
+	onDelivered func(node string)
+	hold2       func(ctx context.Context, node string) error
+	unpause     bool
+	// noDrain leaves the drain out of the beforeReboot actions; onUnpause runs as the unpause
+	// action starts.
+	noDrain   bool
+	onUnpause func()
+	// gate is the test policy's beforeReboot gate and ready its ready gate, for every node; none
+	// while nil.
+	gate, ready func(ctx context.Context, x Exec, node string) error
 	// events are the policy's hooks as they ran, as "drain w1".
 	mu     sync.Mutex
 	events []string
@@ -265,6 +360,16 @@ func newLab(t *testing.T, names ...string) *lab {
 		t.Cleanup(func() { srv.Close() })
 		l.nodes[name], l.paths[name] = f, path
 	}
+	// Every call that changes a node carries the run's fencing token.
+	t.Cleanup(func() {
+		for name, f := range l.nodes {
+			f.mu.Lock()
+			if len(f.unfenced) > 0 {
+				t.Errorf("%s was changed without a fencing token by %q", name, f.unfenced)
+			}
+			f.mu.Unlock()
+		}
+	})
 	return l
 }
 
@@ -346,13 +451,58 @@ func (p testPolicy) Phase(ph Phase) PhaseSpec {
 			return err
 		}}
 	}
+	gates := func(run func(ctx context.Context, x Exec, node string) error) []Hook {
+		if run == nil {
+			return nil
+		}
+		return []Hook{{Name: "gate", Run: run}}
+	}
 	switch ph {
 	case BeforeReboot:
-		return PhaseSpec{Actions: []Hook{hook("drain")}}
+		var actions []Hook
+		if !p.l.noDrain {
+			actions = append(actions, hook("drain"))
+		}
+		if p.l.hold2 != nil {
+			actions = append(actions, Hook{Name: "hold2", Run: func(ctx context.Context, _ Exec, node string) error {
+				p.l.record("hold2 %s", node)
+				return p.l.hold2(ctx, node)
+			}})
+		}
+		return PhaseSpec{Gates: gates(p.l.gate), Actions: actions}
+	case Ready:
+		return PhaseSpec{Gates: gates(p.l.ready)}
 	case AfterReboot:
 		h := hook("uncordon")
 		h.Completion = true
+		if p.l.unpause {
+			u := hook("unpause")
+			if stop := p.l.onUnpause; stop != nil {
+				run := u.Run
+				u.Run = func(ctx context.Context, x Exec, node string) error {
+					stop()
+					return run(ctx, x, node)
+				}
+			}
+			return PhaseSpec{Actions: []Hook{u, h}}
+		}
 		return PhaseSpec{Actions: []Hook{h}}
+	case BeforeDelivery:
+		return PhaseSpec{Actions: []Hook{{Name: "hold-delivery", Run: func(_ context.Context, _ Exec, node string) error {
+			p.l.record("hold-delivery %s", node)
+			return nil
+		}}}}
+	case Delivered:
+		return PhaseSpec{Gates: []Hook{{Name: "serves", When: p.l.servesWhen, Run: func(_ context.Context, _ Exec, node string) error {
+			p.l.record("delivered %s", node)
+			if p.l.onDelivered != nil {
+				p.l.onDelivered(node)
+			}
+			if p.l.undelivered {
+				return errors.New("it does not serve with the config")
+			}
+			return nil
+		}}}}
 	}
 	return PhaseSpec{}
 }
