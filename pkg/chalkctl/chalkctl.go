@@ -51,6 +51,9 @@ type app struct {
 	// setFlavors sets both.
 	flavors []flavor.Plugin
 	sdk     sdkflavor.Set
+	// executor names chalkctl's runs on the nodes, as "chalkctl/alice@x1#3f9a"; stateHome is
+	// $XDG_STATE_HOME, empty for ~/.local/state. New sets both.
+	executor, stateHome string
 }
 
 // Options are what New builds chalkctl from.
@@ -66,6 +69,7 @@ type Options struct {
 func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
 	a := &app{home: home, readSecret: ttySecret}
+	a.executor, a.stateHome = executorName(), os.Getenv("XDG_STATE_HOME")
 	a.setFlavors(opts.Flavors)
 	if err := a.sdk.Check(); err != nil {
 		panic(err)
@@ -161,14 +165,14 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		commandApp.warnedFiles = &warnedFiles{}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}
 		sources := &secretSources{ctx: ctx, app: commandApp, identities: identities}
-		return run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args)
+		return fencedOut(run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args))
 	}
 	return cmd
 }
 
 // Execute runs chalkctl's command tree with ctx, prints its error and returns the exit status:
-// 2 and the command's usage after a usage error, 130 as after SIGINT when ctx ended, 1 after
-// another error.
+// 2 and the command's usage after a usage error, 130 as after SIGINT when ctx ended, 75 when
+// another run took over the cluster, 1 after another error.
 func Execute(ctx context.Context, root *cobra.Command) int {
 	return cli.Execute(ctx, root, cli.Options{Interruptible: true})
 }

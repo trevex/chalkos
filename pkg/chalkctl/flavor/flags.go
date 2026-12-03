@@ -56,6 +56,9 @@ type NodeFlags struct {
 	Address Addresses
 	// Config is --config, the client file of a command that a client file may run.
 	Config string
+	// RunsDir is --runs-dir, where the cluster's run lock and record are, of a command that
+	// changes nodes or reads the record.
+	RunsDir string
 }
 
 // Register registers --inventory, the secrets file's flags and --address, of a command that
@@ -71,6 +74,15 @@ func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 func (f *NodeFlags) RegisterClient(fs *pflag.FlagSet) {
 	f.Register(fs)
 	fs.StringVar(&f.Config, "config", "", "client file to authenticate with instead of the secrets file (default $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given)")
+}
+
+// RunsDirEnv names the environment variable that gives --runs-dir's default.
+const RunsDirEnv = "CHALKOSRUNSDIR"
+
+// RegisterRuns registers --runs-dir, of a command that changes nodes, and so takes the cluster's
+// run lock and a fencing token, or that reads the cluster's run record.
+func (f *NodeFlags) RegisterRuns(fs *pflag.FlagSet) {
+	fs.StringVar(&f.RunsDir, "runs-dir", "", "directory of the cluster's run lock and run record (default $"+RunsDirEnv+", else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs)")
 }
 
 // Addresses are the values of --address, which may be repeated: ADDR, host or host:port, is the

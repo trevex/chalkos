@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -396,12 +395,7 @@ func (b *rebooter) probe(ctx context.Context, name string) (*nodev1.InfoResponse
 }
 
 // nodeNames are the cluster's nodes: the inventory's, or without one those --address names.
-func (b *rebooter) nodeNames() []string {
-	if b.cluster.Partial() {
-		return slices.Sorted(maps.Keys(b.reach.addresses))
-	}
-	return b.cluster.NodeNames()
-}
+func (b *rebooter) nodeNames() []string { return b.reach.names() }
 
 // findCoordinators collects the nodes that act for the others, which drain nodes and keep their
 // cluster's quorum: probed nodes that report the role and those the inventory lists, so every

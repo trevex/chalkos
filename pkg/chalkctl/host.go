@@ -55,6 +55,23 @@ func (h host) Nodes(ctx context.Context, f flavor.NodeFlags, via string) (sdkfla
 	return h.a.reach(ctx, nodeFlags{NodeFlags: f}, via, true)
 }
 
+// Fence takes the run lock and a one-off's token over the nodes of read, every node the flags
+// reach without them.
+func (h host) Fence(ctx context.Context, f flavor.NodeFlags, one, what string, read []string) (context.Context, func(), error) {
+	s, err := h.a.reach(ctx, nodeFlags{NodeFlags: f}, one, true)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if read == nil {
+		read = s.names()
+	}
+	ctx, fz, err := h.a.oneOff(ctx, s, f, what, read...)
+	if err != nil {
+		return ctx, nil, err
+	}
+	return ctx, fz.Close, nil
+}
+
 func (h host) Secrets(ctx context.Context, f flavor.SecretsFlags) (clustersecrets.Secrets, error) {
 	return h.a.loadSecrets(ctx, f)
 }
