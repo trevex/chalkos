@@ -11,7 +11,7 @@ import (
 
 func TestPasswordFileTrimsOneNewline(t *testing.T) {
 	ta := newTestApp(t)
-	tg := &target{cluster: &cluster{name: "lab"}, name: "n1", secrets: ta.secrets}
+	tg := &target{cluster: ta.partialCluster(), name: "n1", secrets: ta.secrets}
 	for content, want := range map[string]string{
 		"pw\n": "pw", "pw \n\n": "pw \n", "pw": "pw",
 		"pw\r\n": "pw", "pw\r": "pw", "pw\r\r\n": "pw\r", "pw\n\r\n": "pw\n",
@@ -26,7 +26,7 @@ func TestPasswordFileTrimsOneNewline(t *testing.T) {
 
 func TestPasswordPromptConfirms(t *testing.T) {
 	ta := newTestApp(t)
-	tg := &target{cluster: &cluster{name: "lab"}, name: "n1", secrets: ta.secrets}
+	tg := &target{cluster: ta.partialCluster(), name: "n1", secrets: ta.secrets}
 
 	ta.answers = []string{"secret one", "secret one"}
 	if got, err := ta.fallbackSecret(context.Background(), tg, "password", ""); err != nil || got != "secret one" {

@@ -41,7 +41,7 @@ func TestInstalledNodeRequiresOSCA(t *testing.T) {
 func TestAddressWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	ta.writeNode(t, n1SystemDisk, n1SystemDisk, n1Network)
-	c, err := loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadInventory(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func commands(t *testing.T) map[string]*cobra.Command {
 			walk(c)
 		}
 	}
-	walk(newCommand(&app{}))
+	walk(newCommand(builtin()))
 	return all
 }
 

@@ -1,5 +1,6 @@
 // Package chalkctl is the chalkctl command, which installs and operates chalkos clusters.
-// NewCommand returns its command tree, which programs can run or add to their own.
+// New returns its command tree with the flavors a program passes, which programs can run or add
+// to their own.
 package chalkctl
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/version"
 )
@@ -45,13 +47,30 @@ type app struct {
 	releases *releaseCheck
 	// warnedFiles are the files of private keys the command that runs warned of.
 	warnedFiles *warnedFiles
+	// flavors are the flavors chalkctl knows, in the order given, and sdk their SDK flavors;
+	// setFlavors sets both.
+	flavors []flavor.Plugin
+	sdk     sdkflavor.Set
 }
 
-// NewCommand returns chalkctl's root command, with age and SSH keys from the user's home directory
-// and secrets asked for on the terminal.
-func NewCommand() *cobra.Command {
+// Options are what New builds chalkctl from.
+type Options struct {
+	// Flavors are the flavors chalkctl knows, such as flavors.Builtin() of pkg/chalkctl/flavors
+	// with a program's own appended.
+	Flavors []flavor.Plugin
+}
+
+// New returns chalkctl's root command with the flavors of opts, age and SSH keys from the user's
+// home directory, and secrets asked for on the terminal. It panics when two flavors share a name,
+// an error of the program that builds it.
+func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
-	return newCommand(&app{home: home, readSecret: ttySecret})
+	a := &app{home: home, readSecret: ttySecret}
+	a.setFlavors(opts.Flavors)
+	if err := a.sdk.Check(); err != nil {
+		panic(err)
+	}
+	return newCommand(a)
 }
 
 // with returns the environment with the streams of cmd.
@@ -95,7 +114,7 @@ func newCommand(a *app) *cobra.Command {
 	)
 	root.AddCommand(versionCommand())
 	groups := map[string]*cobra.Command{"": root, "node": node}
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		c, ok := p.(flavor.Commands)
 		if !ok {
 			continue

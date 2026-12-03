@@ -1,6 +1,6 @@
-// Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds
+// Package flavor defines how chalkctl's flavors plug in. A Plugin is given to chalkctl.New, adds
 // to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
-// nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
+// nodes through Host. Each interface says whether chalkctl asks every plugin it knows or only the
 // plugin of the flavor a node's Info names. A plugin's Flavor is its SDK flavor, whose optional
 // parts of pkg/sdk/flavor chalkctl calls itself or passes the SDK: image facts, linked validators,
 // the filter of a node's documents, the payloads of a delivery, roles and cluster checks.
@@ -30,7 +30,7 @@ type Plugin interface {
 	Flavor() sdkflavor.Flavor
 }
 
-// Commands is a plugin that adds commands. chalkctl adds those of every compiled plugin.
+// Commands is a plugin that adds commands. chalkctl adds those of every plugin it knows.
 type Commands interface {
 	// Commands are the flavor's commands by the group they join: "" for chalkctl itself, or a
 	// group's name, such as "node".
@@ -48,7 +48,7 @@ type StatusWriter interface {
 }
 
 // Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets
-// file; its SDK flavor issues them as an sdkflavor.Payloads. chalkctl asks every compiled plugin.
+// file; its SDK flavor issues them as an sdkflavor.Payloads. chalkctl asks every plugin it knows.
 type Delivery interface {
 	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
 	// registers --ignore-revoked, which delivers them without the SDK flavor's
@@ -102,7 +102,7 @@ type Upgrade interface {
 }
 
 // UpgradeFlags is a plugin that adds flags to chalkctl upgrade and chalkctl node reboot, which its
-// Upgrade hooks read. chalkctl asks every compiled plugin.
+// Upgrade hooks read. chalkctl asks every plugin it knows.
 type UpgradeFlags interface {
 	// UpgradeFlags registers the flavor's flags of the command on fs and returns where their values
 	// go, which Upgrading.Flags gives the flavor's hooks during a run.
@@ -174,7 +174,7 @@ type Host interface {
 }
 
 // Cluster is what chalkctl knows of the cluster from its inventory. Its Documents are the node's
-// as the inventory gives them, after every compiled flavor's sdkflavor.Documents filter.
+// as the inventory gives them, after the sdkflavor.Documents filter of every flavor chalkctl knows.
 type Cluster interface {
 	sdkflavor.Cluster
 	// InventoryName is the inventory's metadata.name.

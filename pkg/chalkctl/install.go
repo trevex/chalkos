@@ -78,9 +78,9 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	t.nodes.release.check(t.name, info.GetChalkosVersion())
 	var before refreshes
 	if f.ignoreRevoked {
-		before = revokedBefore(ctx, t.nodes, []string{t.name}, true)
+		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, true)
 	} else {
-		if err := admitAll(ctx, t, "install installs "+t.name, true); err != nil {
+		if err := a.admitAll(ctx, t, "install installs "+t.name, true); err != nil {
 			return err
 		}
 	}
@@ -93,7 +93,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 		if err := t.cluster.samePlatform(t.name, info.Platform); err != nil {
 			return err
 		}
-		if c, err = sdk.NodeContract(ctx, conn, sdkFlavors(), t.name); err != nil {
+		if c, err = sdk.NodeContract(ctx, conn, t.cluster.flavors, t.name); err != nil {
 			return err
 		}
 	} else {
@@ -118,7 +118,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 		return err
 	}
 	a.warnUnpinned(t.name, d)
-	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: sdkFlavors()}
+	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors}
 	fallback := d.Identity.Storage.Fallback
 	if fallback == storage.FallbackPassword {
 		if r.Password, err = a.password(ctx, t, f.passwordFile); err != nil {
@@ -214,11 +214,11 @@ func (a *app) installerImage(ctx context.Context, t *target, path string) (*disk
 			return nil, err
 		}
 		if nc.ImageOCI != "" {
-			return ociImage(nc, true)
+			return ociImage(t.cluster.flavors, nc, true)
 		}
 		path = nc.ImageDir
 	}
-	img, err := openImage(ctx, path, true, a.stderr)
+	img, err := openImage(ctx, t.cluster.flavors, path, true, a.stderr)
 	if err != nil {
 		return nil, err
 	}

@@ -333,7 +333,7 @@ func nodeDoc(nodeType string) string {
 // inventoryVersion is the version of n1's config as the inventory at path gives it.
 func inventoryVersion(t *testing.T, path string) string {
 	t.Helper()
-	c, err := loadInventory(context.Background(), path)
+	c, err := builtin().loadInventory(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestStatusComparesWithTheInventory(t *testing.T) {
 func TestAddressFromTheInventory(t *testing.T) {
 	dir := t.TempDir()
 	path := writeInventory(t, dir)
-	c, err := loadInventory(context.Background(), path)
+	c, err := builtin().loadInventory(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestAddressFromTheInventory(t *testing.T) {
 		t.Errorf("address with --address = %q, %q, %v", addr, source, err)
 	}
 	writeFile(t, path, strings.Replace(testInventoryYAML, "address: 10.0.0.11, ", "", 1))
-	if c, err = loadInventory(context.Background(), path); err != nil {
+	if c, err = builtin().loadInventory(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := c.address("", "n1"); err == nil || !strings.Contains(err.Error(), "names no address of n1; pass --address") {
@@ -560,7 +560,7 @@ func TestCommandsThatNeedAnInventory(t *testing.T) {
 // directory cannot be read.
 func TestImageLineOfAStagedImage(t *testing.T) {
 	dir := t.TempDir()
-	c, err := loadInventory(context.Background(), writeInventory(t, dir))
+	c, err := builtin().loadInventory(context.Background(), writeInventory(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +602,7 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "images", "test-metal", "metadata.json")); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = loadInventory(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
+	if c, err = builtin().loadInventory(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running}); !strings.Contains(got, "its store is not compared with its image in the inventory: ") || !strings.Contains(got, "has no metadata.json") {
@@ -642,7 +642,7 @@ func TestInventoryFromEnvironment(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv(inventory.Env, path)
-	if c, err := loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
+	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
 		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", inventory.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err != nil {
@@ -650,13 +650,13 @@ func TestInventoryFromEnvironment(t *testing.T) {
 	}
 
 	t.Setenv(inventory.Env, missing)
-	if _, err := loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
+	if _, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
 	}
-	if c, err := loadCluster(ctx, flavor.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
+	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
 		t.Errorf("loadCluster with --inventory over $%s = %+v, %v, want the lab", inventory.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate", "--inventory", path}); err != nil {
@@ -754,7 +754,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	}
 	// config apply compares the node it delivers to with every other node of the inventory, with
 	// the same function; without an inventory it compares nothing.
-	c, err := loadInventory(context.Background(), path)
+	c, err := builtin().loadInventory(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -765,7 +765,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	if _, err := c.fixedAcross(ct, "n2", c.NodeNames()); err == nil || !strings.Contains(err.Error(), `Demo d: spec.mode is "safe" on n2 and "fast" on n1`) {
 		t.Errorf("fixedAcross = %v", err)
 	}
-	if _, err := (&cluster{}).fixedAcross(ct, "n2", nil); err != nil {
+	if _, err := builtin().partialCluster().fixedAcross(ct, "n2", nil); err != nil {
 		t.Errorf("fixedAcross on a partial cluster = %v", err)
 	}
 }
@@ -844,7 +844,7 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 				"the image of node n2 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 				"the image of node n3 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 			}
-			c, err := loadInventory(context.Background(), path)
+			c, err := builtin().loadInventory(context.Background(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -915,7 +915,7 @@ func TestFixedFieldsRefuseAKindDeclaredApart(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || err.Error() != "the nodes n1 and n2"+kind {
 		t.Errorf("validate = %v, want the nodes n1 and n2%s", err, kind)
 	}
-	c, err := loadInventory(context.Background(), path)
+	c, err := builtin().loadInventory(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

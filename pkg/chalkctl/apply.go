@@ -89,7 +89,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
 	var payloadFlags, payloadNames []string
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		d, delivers := p.(flavor.Delivery)
 		payloads, issues := p.Flavor().(sdkflavor.Payloads)
 		if !delivers || !issues {
@@ -112,7 +112,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.BoolVar(&f.noConfirm, "no-confirm", false, "with --try, leave the trial open for config confirm")
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		if r, ok := p.(flavor.Rollout); ok {
 			f.rollout[p.Flavor().Name()] = r.RolloutFlags(fs)
 		}
@@ -243,11 +243,11 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	var before refreshes
 	switch {
 	case handsOut && f.ignoreRevoked:
-		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
+		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	case !f.diff:
 		for _, fl := range f.flavors {
 			if fl.f.Requested() && !f.ignoreRevoked {
-				if err := admit(ctx, fl.p, t, fl.f.Does(), false); err != nil {
+				if err := a.admit(ctx, fl.p, t, fl.f.Does(), false); err != nil {
 					return err
 				}
 			}
@@ -264,7 +264,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	if f.staged {
 		c, err = t.cluster.imageContractOf(t.name)
 	} else {
-		c, err = sdk.NodeContract(ctx, conn, sdkFlavors(), t.name)
+		c, err = sdk.NodeContract(ctx, conn, t.cluster.flavors, t.name)
 	}
 	if err != nil {
 		return err
@@ -659,7 +659,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 		return err
 	}
 	defer conn.Close()
-	c, err := sdk.NodeContract(ctx, conn, sdkFlavors(), t.name)
+	c, err := sdk.NodeContract(ctx, conn, t.cluster.flavors, t.name)
 	if err != nil {
 		return err
 	}

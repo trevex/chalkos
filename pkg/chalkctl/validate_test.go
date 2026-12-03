@@ -55,18 +55,16 @@ func (p reservedPlugin) Validators(s *schema.Schemas) []outputs.LinkedValidator 
 	}}}
 }
 
-// withPlugin compiles p into chalkctl for the test, beside its flavors.
-func withPlugin(t *testing.T, p flavor.Plugin) {
-	saved := plugins
-	plugins = append(slices.Clone(plugins), p)
-	t.Cleanup(func() { plugins = saved })
+// withPlugin builds chalkctl with p for the test, beside its flavors.
+func (ta *testApp) withPlugin(p flavor.Plugin) {
+	ta.setFlavors(append(slices.Clone(ta.flavors), p))
 }
 
 // chalkctl validate runs the validators its flavors link on each node's config, as the node would.
 func TestValidateRunsLinkedValidators(t *testing.T) {
 	var read []byte
-	withPlugin(t, reservedPlugin{&read})
 	ta := newTestApp(t)
+	ta.withPlugin(reservedPlugin{&read})
 	ta.withoutSecrets(t)
 	path := writeInventory(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
@@ -121,15 +119,14 @@ func (p recordingSDKRouter) Validators(s *schema.Schemas) []outputs.LinkedValida
 // kinds, and refuses what it refuses.
 func TestValidateRunsTheRouterValidator(t *testing.T) {
 	var read [][]byte
-	saved := plugins
-	plugins = slices.Clone(plugins)
+	ta := newTestApp(t)
+	plugins := slices.Clone(ta.flavors)
 	for i, p := range plugins {
 		if r, ok := p.(*routerflavor.Plugin); ok {
 			plugins[i] = recordingRouter{r, &read}
 		}
 	}
-	t.Cleanup(func() { plugins = saved })
-	ta := newTestApp(t)
+	ta.setFlavors(plugins)
 	ta.withoutSecrets(t)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", writeInventory(t, ta.dir)}); err != nil || len(read) != 0 {
 		t.Fatalf("validate without the router kinds = %v, the validator read %q", err, read)

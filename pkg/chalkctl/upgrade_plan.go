@@ -65,7 +65,7 @@ func (r *upgradeRun) plan(ctx context.Context, named []string, img *diskImage) e
 	for _, g := range r.groups {
 		if g.image == nil {
 			var err error
-			if g.image, err = openImage(ctx, g.dir, false, r.a.stderr); err != nil {
+			if g.image, err = openImage(ctx, r.cluster.flavors, g.dir, false, r.a.stderr); err != nil {
 				return err
 			}
 			if err := r.cluster.sameBuild(g.nodes[0], g.image); err != nil {
@@ -305,7 +305,7 @@ func (r *upgradeRun) groupOf(name string, img *diskImage) (*upgradeGroup, error)
 		return nil, err
 	}
 	if nc.ImageOCI != "" {
-		img, err := ociImage(nc, false)
+		img, err := ociImage(r.cluster.flavors, nc, false)
 		if err != nil {
 			return nil, err
 		}

@@ -217,7 +217,7 @@ func (a *app) recoveryKeyCommand() *cobra.Command {
 }
 
 func (a *app) recoveryKey(ctx context.Context, f recoveryKeyFlags, pos []string) error {
-	c, err := loadCluster(ctx, f.cluster)
+	c, err := a.loadCluster(ctx, f.cluster)
 	if err != nil {
 		return err
 	}

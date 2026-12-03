@@ -46,9 +46,9 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 	}
 	var before refreshes
 	if f.ignoreRevoked {
-		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
+		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	} else {
-		if err := admitAll(ctx, t, "node renew issues it a node certificate", false); err != nil {
+		if err := a.admitAll(ctx, t, "node renew issues it a node certificate", false); err != nil {
 			return err
 		}
 	}

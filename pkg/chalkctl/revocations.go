@@ -14,7 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// revocationFlavor is a compiled plugin whose SDK flavor lists revoked nodes, with the flavor's
+// revocationFlavor is a plugin chalkctl knows whose SDK flavor lists revoked nodes, with the flavor's
 // name and the plugin's wording of its errors.
 type revocationFlavor struct {
 	name string
@@ -33,11 +33,10 @@ func revocationOf(p flavor.Plugin) (revocationFlavor, bool) {
 	return revocationFlavor{p.Flavor().Name(), r, adv}, true
 }
 
-// revocationFlavors are the compiled plugins whose SDK flavors implement Revocation, in the
-// plugins' order.
-func revocationFlavors() []revocationFlavor {
+// revocationFlavors are the plugins whose SDK flavors implement Revocation, in the plugins' order.
+func (a *app) revocationFlavors() []revocationFlavor {
 	var list []revocationFlavor
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		if f, ok := revocationOf(p); ok {
 			list = append(list, f)
 		}
@@ -76,7 +75,7 @@ func (f revocationFlavor) refreshedLine(r sdkflavor.Refreshed) string {
 // flavor as not refreshed: the list may have dropped it by its expiry since, while what it was
 // handed is valid. With install, t is about to be installed. A flavor without Revocation admits
 // every node.
-func admit(ctx context.Context, p flavor.Plugin, t *target, does string, install bool) error {
+func (a *app) admit(ctx context.Context, p flavor.Plugin, t *target, does string, install bool) error {
 	f, ok := revocationOf(p)
 	if !ok {
 		return nil
@@ -98,10 +97,10 @@ func admit(ctx context.Context, p flavor.Plugin, t *target, does string, install
 	return fmt.Errorf("the secrets file records the revocation of %s by the %s flavor as not refreshed; %s only once it is refreshed", t.name, f.name, does)
 }
 
-// admitAll is admit by every compiled plugin.
-func admitAll(ctx context.Context, t *target, does string, install bool) error {
-	for _, p := range plugins {
-		if err := admit(ctx, p, t, does, install); err != nil {
+// admitAll is admit by every plugin.
+func (a *app) admitAll(ctx context.Context, t *target, does string, install bool) error {
+	for _, p := range a.flavors {
+		if err := a.admit(ctx, p, t, does, install); err != nil {
 			return err
 		}
 	}
@@ -152,9 +151,9 @@ func (rs refreshes) with(more refreshes) refreshes {
 // revokedBefore reads, before a command run with --ignore-revoked hands names anything, which of
 // them each flavor lists as revoked; install is set for nodes about to be installed. A flavor that
 // cannot say reads its list again for each name once they were handed what they got.
-func revokedBefore(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) refreshes {
+func (a *app) revokedBefore(ctx context.Context, nodes sdkflavor.Nodes, names []string, install bool) refreshes {
 	rs := refreshes{}
-	for _, f := range revocationFlavors() {
+	for _, f := range a.revocationFlavors() {
 		listed, err := f.Revoked(ctx, nodes, names, install)
 		if err != nil {
 			listed = nil
@@ -195,7 +194,7 @@ func (rs refreshes) withRecorded(recorded []clustersecrets.Unrefreshed) refreshe
 func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) (tried, left []clustersecrets.Unrefreshed, err error) {
 	rs = rs.withRecorded(recorded)
 	var errs []error
-	for _, f := range revocationFlavors() {
+	for _, f := range a.revocationFlavors() {
 		var now []sdkflavor.Revoked
 		for _, r := range rs[f.name] {
 			u := clustersecrets.Unrefreshed{Flavor: f.name, Node: r.Node, Listed: r.Listed}

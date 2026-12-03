@@ -6,7 +6,7 @@ import (
 )
 
 // RotationAdvice is a plugin whose SDK flavor runs kinds of rotation: it says what chalkctl rotate
-// prints of them where the SDK's texts name no command. chalkctl asks every compiled plugin; each
+// prints of them where the SDK's texts name no command. chalkctl asks every plugin it knows; each
 // leaves what is not of its kinds as it is.
 type RotationAdvice interface {
 	// PauseLines are the lines chalkctl rotate prints at the pause g of the rotation rot of the

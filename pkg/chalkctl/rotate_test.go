@@ -345,7 +345,7 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 // and checks that the phase stays unapplied and that --resume completes the rotation once the
 // node answers again.
 func TestRotateResumesEveryPhase(t *testing.T) {
-	for _, kind := range rotationKinds() {
+	for _, kind := range builtin().rotationKinds() {
 		for _, phase := range []clustersecrets.Phase{clustersecrets.PhaseAccept, clustersecrets.PhaseSwitch, clustersecrets.PhaseRefresh, clustersecrets.PhaseFinish} {
 			// The node CA's accept and finish reach no node, so no node can stop them.
 			if kind == clustersecrets.RotateNodeCA && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
@@ -632,13 +632,11 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	}
 }
 
-// TestRotateRefusesAKindNoFlavorRotates checks that a kind no compiled flavor rotates is refused
+// TestRotateRefusesAKindNoFlavorRotates checks that a kind no flavor of chalkctl rotates is refused
 // before anything is read or sent.
 func TestRotateRefusesAKindNoFlavorRotates(t *testing.T) {
-	saved := plugins
-	plugins = nil
-	t.Cleanup(func() { plugins = saved })
 	ta := newTestApp(t)
+	ta.setFlavors(nil)
 	err := ta.run(context.Background(), []string{"rotate", "kubernetes-ca"})
 	if err == nil || !strings.Contains(err.Error(), "no flavor of chalkctl rotates") {
 		t.Fatalf("err = %v, want the kind refused", err)
@@ -722,7 +720,7 @@ func TestRotationOrdersAllNodes(t *testing.T) {
 	path := writeNodes(t, t.TempDir(), []testNode{
 		{"w1", kubernetes.KindWorker, "w-metal"}, {"a0", "", "plain-metal"}, {"cp1", kubernetes.KindControlPlane, "cp-metal"},
 	}, nil)
-	c, err := loadInventory(context.Background(), path)
+	c, err := builtin().loadInventory(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +755,7 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Rotation: clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
 	req := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
-	if err := stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
+	if err := (&rotation{a: builtin()}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 }
@@ -771,7 +769,7 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 	pe := &sdkrotation.PhaseError{Rotation: rot, Started: true, Err: errors.New("no answer")}
-	if err := stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+	if err := (&rotation{a: builtin()}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
 	resume := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedSwitch}

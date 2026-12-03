@@ -102,7 +102,7 @@ func TestOCIImageContractAndStatus(t *testing.T) {
 	ta := newTestApp(t)
 	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	c, err := loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadInventory(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,14 +40,14 @@ func (a *app) validateCommand() *cobra.Command {
 }
 
 // validate checks the config of the nodes named, or of every node, and names each invalid one. The
-// compiled flavors check the nodes together first, as every command does on loading the inventory.
-// A config that leaves the node's secrets unencrypted draws a warning, and so does what a compiled
-// flavor warns about the nodes together. A valid node is refused too when its config disagrees with
+// flavors chalkctl knows check the nodes together first, as every command does on loading the
+// inventory. A config that leaves the node's secrets unencrypted draws a warning, and so does what
+// one of those flavors warns about the nodes together. A valid node is refused too when its config disagrees with
 // another valid node of the inventory, or one not checked, on a field either node's image marks as
 // held alike by every node of a cluster; each pair of nodes is named once.
 func (a *app) validate(ctx context.Context, f validateFlags, names []string) error {
 	path := cmp.Or(f.cluster.Path(), inventory.DefaultFile)
-	c, err := readInventory(ctx, path)
+	c, err := a.readInventory(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 		}
 	}
 	out.Disagreements, out.Warnings = disagreements(c, nodes, contracts, invalid)
-	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](sdkFlavors()) {
+	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](c.flavors) {
 		out.Warnings = append(out.Warnings, cc.ClusterWarnings(c)...)
 	}
 	if f.output.JSON() {

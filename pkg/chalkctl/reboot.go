@@ -385,7 +385,7 @@ func (b *rebooter) probe(ctx context.Context, name string) (*nodev1.InfoResponse
 			return err
 		}
 		if !b.skipFlavors {
-			if role, err = readRole(ctx, conn, i.GetFlavor()); err != nil {
+			if role, err = b.readRole(ctx, conn, i.GetFlavor()); err != nil {
 				return err
 			}
 		}
@@ -419,7 +419,7 @@ func (b *rebooter) findCoordinators(ctx context.Context, probed map[string]bool,
 			}
 			probed[name] = role.coordinator()
 		}
-		listed, err := declaredCoordinator(b.cluster, name)
+		listed, err := b.cluster.declaredCoordinator(name)
 		if err != nil {
 			return err
 		}
@@ -482,7 +482,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	f.pin.register(fs)
 	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		if u, ok := p.(flavor.UpgradeFlags); ok {
 			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
 		}
@@ -547,8 +547,8 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 // readRole reads the node's role in the cluster of its flavor, the one named, as its SDK flavor
 // observes it; nil when the flavor has no Upgrade hooks, the zero role when its SDK flavor has no
 // Roles.
-func readRole(ctx context.Context, conn *client.Conn, name string) (*upgradeRole, error) {
-	p, _ := pluginOf[flavor.Plugin](name)
+func (b *rebooter) readRole(ctx context.Context, conn *client.Conn, name string) (*upgradeRole, error) {
+	p, _ := pluginOf[flavor.Plugin](b.a.flavors, name)
 	u, ok := p.(flavor.Upgrade)
 	if !ok {
 		return nil, nil

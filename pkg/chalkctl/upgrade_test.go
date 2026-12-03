@@ -874,7 +874,7 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	if want := "n1: installing " + shortOf(t, dir) + ", which it pulls from " + pinned; !strings.Contains(l.ta.stdout.String(), want) {
 		t.Errorf("output lacks %q:\n%s", want, l.ta.stdout)
 	}
-	streamed, err := openImage(ctx, dir, false, io.Discard)
+	streamed, err := openImage(ctx, builtin().sdk, dir, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1758,15 +1758,15 @@ func TestImageContractReadsFlavorFacts(t *testing.T) {
 		}
 		return len(img.Target.Translators)
 	}
-	if c, err := imageContract(dir); err != nil || translators(c) != 0 {
+	if c, err := imageContract(builtin().sdk, dir); err != nil || translators(c) != 0 {
 		t.Fatalf("without facts/: contract = %+v, %v", c, err)
 	}
 	writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), testImageJSON)
-	if c, err := imageContract(dir); err != nil || translators(c) == 0 {
+	if c, err := imageContract(builtin().sdk, dir); err != nil || translators(c) == 0 {
 		t.Fatalf("contract = %+v, %v", c, err)
 	}
 	writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), `{"version": ""}`)
-	if _, err := imageContract(dir); err == nil || !strings.Contains(err.Error(), "the image's Kubernetes facts") {
+	if _, err := imageContract(builtin().sdk, dir); err == nil || !strings.Contains(err.Error(), "the image's Kubernetes facts") {
 		t.Fatalf("broken facts: err = %v", err)
 	}
 }
@@ -2073,7 +2073,7 @@ func versionOf(text string) string {
 // inventoryConfig is the config the inventory gives the node, as chalkctl delivers it.
 func (l *upgradeLab) inventoryConfig(name string) string {
 	l.t.Helper()
-	c, err := loadInventory(context.Background(), l.inventory)
+	c, err := builtin().loadInventory(context.Background(), l.inventory)
 	if err != nil {
 		l.t.Fatal(err)
 	}

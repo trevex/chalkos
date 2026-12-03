@@ -11,10 +11,11 @@ import (
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // imageContract reads the contract of an image directory: its schemas/ and its flavor's facts.
-func imageContract(dir string) (sdk.Contract, error) {
+func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
 	if err != nil {
 		return sdk.Contract{}, err
@@ -26,11 +27,11 @@ func imageContract(dir string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	facts, err := sdkFlavors().ContractFacts(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+	facts, err := flavors.ContractFacts(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
 	if err != nil {
 		return sdk.Contract{}, err
 	}
-	c, err := sdk.NewContract(sdkFlavors(), image, facts)
+	c, err := sdk.NewContract(flavors, image, facts)
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -66,7 +67,7 @@ func (c *cluster) imageContractOf(name string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, err
 	}
-	ct, err := inventoryContract(nc, md.Platform)
+	ct, err := inventoryContract(c.flavors, nc, md.Platform)
 	if err != nil {
 		return sdk.Contract{}, err
 	}
@@ -76,25 +77,25 @@ func (c *cluster) imageContractOf(name string) (sdk.Contract, error) {
 
 // inventoryContract is the contract of a node's image in the inventory, built for platform: that
 // of its directory, or of the contract layer of its image in a registry.
-func inventoryContract(nc *inventory.NodeConfig, platform string) (sdk.Contract, error) {
+func inventoryContract(flavors sdkflavor.Set, nc *inventory.NodeConfig, platform string) (sdk.Contract, error) {
 	var c sdk.Contract
 	var err error
 	if nc.ImageOCI == "" {
-		c, err = imageContract(nc.ImageDir)
+		c, err = imageContract(flavors, nc.ImageDir)
 	} else {
-		c, err = registryContract(nc)
+		c, err = registryContract(flavors, nc)
 	}
 	c.Platform = platform
 	return c, err
 }
 
 // registryContract is the contract of the contract layer of a node's image in a registry.
-func registryContract(nc *inventory.NodeConfig) (sdk.Contract, error) {
+func registryContract(flavors sdkflavor.Set, nc *inventory.NodeConfig) (sdk.Contract, error) {
 	a, err := nc.Artifact()
 	if err != nil {
 		return sdk.Contract{}, err
 	}
-	return sdk.ArtifactContract(sdkFlavors(), a)
+	return sdk.ArtifactContract(flavors, a)
 }
 
 // warnUnpinned prints the image references of the node's config that name a tag but no digest,

@@ -2,16 +2,11 @@ package chalkctl
 
 import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	kubernetesflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/kubernetes"
-	routerflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/router"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// plugins are chalkctl's flavors, in the order of their names.
-var plugins = []flavor.Plugin{&kubernetesflavor.Plugin{}, &routerflavor.Plugin{}}
-
-// compiled are the plugins that implement the hook T.
-func compiled[T any]() []T {
+// hooks are the plugins that implement the hook T, in their order.
+func hooks[T any](plugins []flavor.Plugin) []T {
 	var list []T
 	for _, p := range plugins {
 		if h, ok := p.(T); ok {
@@ -23,7 +18,7 @@ func compiled[T any]() []T {
 
 // pluginOf is the plugin of the flavor a node's Info names as the hook T; false for a plain image,
 // a flavor chalkctl lacks and a plugin without the hook.
-func pluginOf[T any](name string) (T, bool) {
+func pluginOf[T any](plugins []flavor.Plugin, name string) (T, bool) {
 	for _, p := range plugins {
 		if p.Flavor().Name() == name {
 			h, ok := p.(T)
@@ -34,20 +29,19 @@ func pluginOf[T any](name string) (T, bool) {
 	return none, false
 }
 
-// sdkFlavors are the compiled plugins' SDK flavors, as the SDK takes them.
-func sdkFlavors() sdkflavor.Set {
-	var s sdkflavor.Set
+// setFlavors sets the plugins chalkctl knows and their SDK flavors, as the SDK takes them.
+func (a *app) setFlavors(plugins []flavor.Plugin) {
+	a.flavors, a.sdk = plugins, nil
 	for _, p := range plugins {
-		s = append(s, p.Flavor())
+		a.sdk = append(a.sdk, p.Flavor())
 	}
-	return s
 }
 
 // declaredCoordinator reports whether a flavor chalkctl knows declares the node a coordinator in
 // the cluster's documents.
-func declaredCoordinator(c sdkflavor.Cluster, name string) (bool, error) {
+func (c *cluster) declaredCoordinator(name string) (bool, error) {
 	declared := false
-	for _, r := range sdkflavor.Hooks[sdkflavor.Roles](sdkFlavors()) {
+	for _, r := range sdkflavor.Hooks[sdkflavor.Roles](c.flavors) {
 		role, err := r.DeclaredRole(c, name)
 		if err != nil {
 			return false, err
