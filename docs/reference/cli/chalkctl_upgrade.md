@@ -94,6 +94,7 @@ $CHALKOSINVENTORY reaches another cluster: chalkctl prints the nodes of the run 
 | `--max-unavailable`{ #flag-max-unavailable } | integer | `1` | How many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
 | `--recover`{ #flag-recover } | boolean | `false` | Recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot. |
+| `--resume`{ #flag-resume } | boolean | `false` | Continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until and --max-unavailable; --timeout may change. |
 | `--retry-failed`{ #flag-retry-failed } | boolean | `false` | Install an image again, once, on nodes that fell back from it. |
 | `--rollback`{ #flag-rollback } | boolean | `false` | Boot the image the nodes ran before their last upgrade again, which their inactive slots still hold, instead of installing an image. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |

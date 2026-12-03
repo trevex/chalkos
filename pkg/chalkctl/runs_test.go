@@ -295,3 +295,43 @@ func TestResumeCommand(t *testing.T) {
 		t.Errorf("describeCommand = %q, want %q", got, want)
 	}
 }
+
+// status without a node shows the fencing token each node holds and the cluster's unfinished run.
+func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	if err := ta.runner(addr)("config", "apply", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	status := func() error {
+		ta.stdout.Reset()
+		return ta.run(context.Background(), []string{"status", "--inventory", ta.inventory, "--address", "n1=" + addr})
+	}
+	if err := status(); err != nil {
+		t.Fatal(err)
+	}
+	if out := ta.stdout.String(); !strings.Contains(out, "  FENCE  PROBLEMS\n") || !strings.Contains(out, "  lab/1  ") || strings.Contains(out, "run lab-") {
+		t.Errorf("status after a run that succeeded:\n%s", out)
+	}
+	// The run did not end, as when its process was killed while it delivered.
+	dir := filepath.Join(ta.dir, "runs")
+	rec, err := engine.ReadRecord(dir, "lab")
+	if err != nil || rec == nil {
+		t.Fatalf("the record: %+v, %v", rec, err)
+	}
+	rec.State = engine.Running
+	rec.Plan[0].Nodes["n1"].State, rec.Plan[0].Nodes["n1"].Step = engine.Delivering, "ensure-delivered"
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "lab.json"), string(data))
+	if err := status(); err != nil {
+		t.Fatal(err)
+	}
+	want := "run " + rec.ID + " (" + ta.app.executor + ", fence lab/1): running at n1: ensure-delivered; resume with --resume\n"
+	if out := ta.stdout.String(); !strings.HasSuffix(out, want) {
+		t.Errorf("status, want it to end with %q:\n%s", want, out)
+	}
+}

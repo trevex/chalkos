@@ -38,6 +38,7 @@ func (a *app) statusCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.status(ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	f.output.Register(cmd.Flags())
 	return cmd
 }
@@ -214,8 +215,8 @@ func (r *statusRead) json() (statusJSON, error) {
 const clusterStatusTimeout = 15 * time.Second
 
 // clusterStatus reads the status of every node of the inventory at once and prints a line of
-// each, or with -o json each node's status. A node that cannot be read is unreachable and fails
-// none of the others.
+// each, with the fencing token it holds, and the cluster's unfinished run, or with -o json each
+// node's status. A node that cannot be read is unreachable and fails none of the others.
 func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 	s, err := a.reach(ctx, f.node, "", true)
 	if err != nil {
@@ -263,17 +264,20 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 		return flavor.WriteJSON(a.stdout, out)
 	}
 	w := a.table()
-	fmt.Fprintln(w, "NODE\tIMAGE\tBOOT\tCONFIG\tPROBLEMS")
+	fmt.Fprintln(w, "NODE\tIMAGE\tBOOT\tCONFIG\tFENCE\tPROBLEMS")
 	for i, name := range names {
 		if errs[i] != nil {
-			fmt.Fprintf(w, "%s\t-\tunreachable\t-\t-\n", name)
+			fmt.Fprintf(w, "%s\t-\tunreachable\t-\t-\t-\n", name)
 			continue
 		}
 		r := reads[i]
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n", name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), len(r.problems))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\n", name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), fenceOf(r.status), len(r.problems))
 	}
 	if err := w.Flush(); err != nil {
 		return err
+	}
+	if rec, _, err := a.readRecord(f.node.NodeFlags, runsName(s.cluster)); err == nil && rec != nil && unfinished(rec) {
+		fmt.Fprintf(a.stdout, "run %s (%s, fence %s): %s; resume with --resume\n", rec.ID, rec.Executor, rec.Fence, standing(rec))
 	}
 	for i, err := range errs {
 		if err != nil {
@@ -281,6 +285,14 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 		}
 	}
 	return nil
+}
+
+// fenceOf is the FENCE column of a node whose status is st: the token it holds, - without one.
+func fenceOf(st *nodev1.StatusResponse) string {
+	if f := st.GetFence(); f != nil {
+		return engine.RecordFence{Cluster: f.GetCluster(), Generation: f.GetGeneration()}.String()
+	}
+	return "-"
 }
 
 // bootState is the BOOT column of a node whose boot status is b.

@@ -225,6 +225,10 @@ nav = [
           { "push" = "reference/cli/chalkctl_registry_push.md" },
         ] },
         { "rotate" = "reference/cli/chalkctl_rotate.md" },
+        { "runs" = [
+          { "Overview" = "reference/cli/chalkctl_runs.md" },
+          { "describe" = "reference/cli/chalkctl_runs_describe.md" },
+        ] },
         { "secureboot" = [
           { "Overview" = "reference/cli/chalkctl_secureboot.md" },
           { "enroll" = "reference/cli/chalkctl_secureboot_enroll.md" },
