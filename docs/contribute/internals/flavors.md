@@ -103,6 +103,7 @@ but `pkg/sdk/flavor` and the flavor packages that `nix/packages/chalkd.nix` name
 | `NodeFacts` | The facts of the running image and of an image's files; the SDK flavor's `ImageFacts` reads an image's contract and adds the translator. |
 | `Commands` | Cobra subcommands, run as `chalkd <flavor> <command>`. |
 | `Actions` | Actions on what the running chalkd holds, which effects name as `<flavor>:<action>`. |
+| `Hooks` | Built-in hooks, which `HookService.Run` runs in chalkd's process. |
 
 `daemon.Main` in `pkg/chalkd/daemon` runs chalkd with the flavors it is passed, each a
 `flavor.Factory` that binds the plugin to the node; `Builtin` in `pkg/chalkd/flavors` returns
@@ -123,6 +124,63 @@ most as well.
 
 The comment of each hook in `pkg/chalkd/flavor/flavor.go` names the plugins chalkd asks. The
 plugins live in `pkg/chalkd/flavors/kubernetes` and `pkg/chalkd/flavors/router`.
+
+### Built-in hooks
+
+A plugin that implements `flavor.Hooks` returns hooks written with `pkg/hook`, the package hook
+programs use. chalkd runs them in its own process when the image's `hooks.json` marks them
+`builtin`. A built-in hook logs through `c.Log`, whose lines go to the call's journal entries as a
+program's standard error does:
+
+```go
+type quorumArgs struct {
+	Leaving string `json:"leaving"`
+}
+
+type membersFacts struct {
+	Members []string `json:"members"`
+}
+
+func (p *Plugin) Hooks() []hook.Handler {
+	return []hook.Handler{
+		hook.Read("members", func(ctx context.Context, c hook.Call, _ hook.None) hook.Result[membersFacts] {
+			members, err := p.members(ctx)
+			c.Log.Info("listed the members", "count", len(members))
+			if err != nil {
+				return hook.Retry[membersFacts](5*time.Second, "list the members: %v", err)
+			}
+			return hook.OK(membersFacts{Members: members}, "%d members", len(members))
+		}),
+		hook.Read("quorum-safe", func(ctx context.Context, _ hook.Call, a quorumArgs) hook.Result[hook.None] {
+			if !p.quorumWithout(ctx, a.Leaving) {
+				return hook.Denied[hook.None]("acmedb.example.com/QUORUM_AT_RISK", "%s leaving loses quorum", a.Leaving)
+			}
+			return hook.OK(hook.None{}, "quorum holds without %s", a.Leaving)
+		}, hook.Reasons("acmedb.example.com/QUORUM_AT_RISK")),
+	}
+}
+```
+
+Two chalkd commands serve a flavor's built-in hooks outside the running chalkd. Both take the
+flavor with `--flavor`, because they run where `/etc/chalkos/flavor` names none. chalkd refuses a
+flavor named like one of its own commands, such as `hooks` or `check`:
+
+- `chalkd hooks describe --flavor <flavor>` prints the hooks' `Description` as JSON: their names,
+  effects, schemas and reasons.
+- `chalkd hooks run --flavor <flavor>` answers one `ProgramRequest` on standard input as a hook
+  program does. `HookService` runs a staged image's built-in hooks this way, with that image's
+  chalkd. The plugin does not start, so only hooks that read their arguments alone work there.
+
+```console
+$ chalkd hooks describe --flavor acmedb
+{
+  "apiVersions": ["hook.chalkos.dev/v1"],
+  "hooks": [
+    {"name": "members", "effect": "EFFECT_READ", "args": {"type": "object", "additionalProperties": false}, ...},
+    {"name": "quorum-safe", "effect": "EFFECT_READ", "reasons": ["acmedb.example.com/QUORUM_AT_RISK"], ...}
+  ]
+}
+```
 
 ## chalkctl's plugins
 
