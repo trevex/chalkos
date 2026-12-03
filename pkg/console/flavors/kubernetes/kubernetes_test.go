@@ -23,6 +23,10 @@ func (s statusOf) Status(context.Context, *kubernetesv1.StatusRequest) (*kuberne
 	return s.st, nil
 }
 
+func (statusOf) BGPStatus(context.Context, *kubernetesv1.BGPStatusRequest) (*kubernetesv1.BGPStatusResponse, error) {
+	return &kubernetesv1.BGPStatusResponse{Bgp: &nodev1.BGPStatus{Peers: []*nodev1.BGPPeerStatus{{Name: "tor"}}}}, nil
+}
+
 // controlPlane is a bootstrapped control plane with 23 pods that do not run, of which its status
 // lists two.
 var controlPlane = &kubernetesv1.StatusResponse{Kind: "controlplane", State: "bootstrapped", NodeReady: "True", Vip: "holder",
@@ -137,6 +141,21 @@ type statusFails struct{}
 
 func (statusFails) Status(context.Context, *kubernetesv1.StatusRequest) (*kubernetesv1.StatusResponse, error) {
 	return nil, connect.NewError(connect.CodeUnavailable, "the API server does not answer")
+}
+
+func (statusFails) BGPStatus(context.Context, *kubernetesv1.BGPStatusRequest) (*kubernetesv1.BGPStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnavailable, "the speaker does not answer")
+}
+
+// The tab reads the speaker's BGP for the Network tab, and passes on an error to read it.
+func TestKubernetesNetworkBGP(t *testing.T) {
+	bgp, err := kubernetes.New(statusOf{}).NetworkBGP(context.Background())
+	if err != nil || len(bgp.GetPeers()) != 1 || bgp.Peers[0].Name != "tor" {
+		t.Errorf("NetworkBGP = %v, %v", bgp, err)
+	}
+	if _, err := kubernetes.New(statusFails{}).NetworkBGP(context.Background()); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("NetworkBGP of a speaker that does not answer: %v", err)
+	}
 }
 
 // The power warning names etcd's quorum on a control plane and on a node whose status cannot be
