@@ -93,13 +93,14 @@ func options(values map[string]func() map[string]string) engine.Options {
 	return o
 }
 
-// registerOptions registers the flags of the flavors' engine options on fs and returns what gives
-// their values, by flavor.
-func (a *app) registerOptions(fs *pflag.FlagSet) map[string]func() map[string]string {
+// registerOptions registers on fs the flags of the flavors' engine options of a command, as
+// register registers them, such as flavor.Options.UpgradeOptions, and returns what gives their
+// values, by flavor.
+func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *pflag.FlagSet) func() map[string]string) map[string]func() map[string]string {
 	values := map[string]func() map[string]string{}
 	for _, p := range a.flavors {
 		if o, ok := p.(flavor.Options); ok {
-			values[p.Flavor().Name()] = o.UpgradeOptions(fs)
+			values[p.Flavor().Name()] = register(o, fs)
 		}
 	}
 	return values

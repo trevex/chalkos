@@ -23,6 +23,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
 // timeSync is a TimeSync document of the server given, to make n1's config another version.
@@ -94,7 +95,7 @@ func TestApplyConfigOnTrial(t *testing.T) {
 	if err := run("config", "apply", "n1", "--try", "1m", "--no-confirm"); err != nil {
 		t.Fatal(err)
 	}
-	contains(endTrialHint("n1"))
+	contains(engine.EndTrialHint("n1"))
 	if err := run("status", "n1"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +283,7 @@ func TestConfirmInterrupted(t *testing.T) {
 		})
 	})
 	err := run(ctx, "config", "apply", "n1", "--try", "1m")
-	if err == nil || !strings.Contains(err.Error(), "; n1 runs config "+second+" on trial until ") || !strings.Contains(err.Error(), "; "+endTrialHint("n1")) {
+	if err == nil || !strings.Contains(err.Error(), "; n1 runs config "+second+" on trial until ") || !strings.Contains(err.Error(), "; "+engine.EndTrialHint("n1")) {
 		t.Errorf("an interrupted confirmation = %v\n%s", err, ta.stdout)
 	}
 }
@@ -299,7 +300,7 @@ func TestConfirmRefused(t *testing.T) {
 		_, run, _, _ := trialNode(t, ta)
 		ta.setWrap(refuse("ConfirmConfig", err))
 		got := run(context.Background(), "config", "apply", "n1", "--try", "1m")
-		if got == nil || !strings.Contains(got.Error(), err.Message()+"; it rolls back at ") || !strings.Contains(got.Error(), " unless confirmed; "+endTrialHint("n1")) {
+		if got == nil || !strings.Contains(got.Error(), err.Message()+"; it rolls back at ") || !strings.Contains(got.Error(), " unless confirmed; "+engine.EndTrialHint("n1")) {
 			t.Errorf("a confirmation that fails with %v = %v\n%s", err, got, ta.stdout)
 		}
 	}
@@ -379,7 +380,7 @@ func TestTrialRollbackWaitInterrupted(t *testing.T) {
 		})
 	})
 	err := run(ctx, "config", "apply", "n1", "--try", "1m")
-	if err == nil || !strings.Contains(err.Error(), "the answer to its delivery did not come: ") || !strings.Contains(err.Error(), "; n1 may run config "+second+" on trial until ") || !strings.Contains(err.Error(), "; "+endTrialHint("n1")) {
+	if err == nil || !strings.Contains(err.Error(), "the answer to its delivery did not come: ") || !strings.Contains(err.Error(), "; n1 may run config "+second+" on trial until ") || !strings.Contains(err.Error(), "; "+engine.EndTrialHint("n1")) {
 		t.Errorf("an interrupted wait for the rollback = %v\n%s", err, ta.stdout)
 	}
 }
@@ -577,7 +578,7 @@ func TestApplyConfigOnTrialPartlyFailed(t *testing.T) {
 	second := ta.configVersion(t)
 	r.setFail("chalkos-chrony-dhcp.service")
 	err := run("config", "apply", "n1", "--try", "1m")
-	if err == nil || !strings.Contains(err.Error(), "config "+second+" stays on trial until ") || !strings.Contains(err.Error(), endTrialHint("n1")) {
+	if err == nil || !strings.Contains(err.Error(), "config "+second+" stays on trial until ") || !strings.Contains(err.Error(), engine.EndTrialHint("n1")) {
 		t.Fatalf("a delivery on trial that failed = %v\n%s", err, ta.stdout)
 	}
 	if strings.Contains(ta.stdout.String(), "waiting") {
@@ -684,7 +685,7 @@ func TestTrialOpen(t *testing.T) {
 		{&nodev1.StatusResponse{ConfigVersion: "v1", Trial: tr}, ""},
 		{&nodev1.StatusResponse{ConfigVersion: "v2", TrialError: "parse the trial record: unexpected EOF"}, "n1: the record of a config's trial cannot be read: parse the trial record: unexpected EOF; other changes are refused until chalkctl config rollback n1 restores the previous config"},
 	} {
-		err := trialOpen("n1", tc.st)
+		err := engine.TrialOpen("n1", tc.st)
 		if got := fmt.Sprint(err); tc.want == "" && err != nil || tc.want != "" && got != tc.want {
 			t.Errorf("%v: %v, want %q", tc.st, err, tc.want)
 		}

@@ -44,10 +44,10 @@ func (r *upgradeRun) closeImages() {
 // It opens the image of each group from its directory, which must hold the build its
 // metadata.json names, and returns the nodes to upgrade and what it read of every node it asked.
 func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (nodes []string, observed map[string]engine.Observation, err error) {
-	c := r.base.cluster
+	c := r.reach.cluster
 	candidates := named
 	if len(candidates) == 0 {
-		candidates = r.base.reach.names()
+		candidates = r.reach.names()
 	}
 	if len(candidates) == 0 && c.Partial() {
 		return nil, nil, errors.New("without an inventory, give each node's address with --address NODE=ADDR")
@@ -103,12 +103,12 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 		}
 		nodes = append(nodes, name)
 		if info.Image != "" && info.Image != g.name {
-			r.base.Say("%s runs the image %s; it gets %s", name, info.Image, g.name)
+			r.out.say("%s runs the image %s; it gets %s", name, info.Image, g.name)
 		}
 		g.nodes = append(g.nodes, name)
 	}
 	if len(skipped) > 0 {
-		r.base.Say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), img.Info.Platform())
+		r.out.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), img.Info.Platform())
 	}
 	if len(nodes) == 0 {
 		if img != nil {
@@ -121,10 +121,10 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 	}
 	for _, g := range r.groups {
 		if g.image == nil {
-			if g.image, err = openImage(ctx, r.base.cluster.flavors, g.dir, false, r.base.a.stderr); err != nil {
+			if g.image, err = openImage(ctx, r.reach.cluster.flavors, g.dir, false, r.a.stderr); err != nil {
 				return nil, nil, err
 			}
-			if err := r.base.cluster.sameBuild(g.nodes[0], g.image); err != nil {
+			if err := r.reach.cluster.sameBuild(g.nodes[0], g.image); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -141,12 +141,12 @@ func (r *upgradeRun) groupOf(name string, img *diskImage) (*upgradeGroup, error)
 	if img != nil {
 		return &upgradeGroup{name: img.Info.Name(), platform: img.Info.Platform(), image: img}, nil
 	}
-	nc, md, err := r.base.cluster.image(name)
+	nc, md, err := r.reach.cluster.image(name)
 	if err != nil {
 		return nil, err
 	}
 	if nc.ImageOCI != "" {
-		img, err := ociImage(r.base.cluster.flavors, nc, false)
+		img, err := ociImage(r.reach.cluster.flavors, nc, false)
 		if err != nil {
 			return nil, err
 		}

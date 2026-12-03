@@ -518,6 +518,16 @@ func (e *Engine) ConfigChanges(node string, running config.Redacted) (string, er
 	return "", nil
 }
 
+// Constrained reports whether a flavor's policy of the run bounds what config delivers.
+func (e *Engine) Constrained() bool {
+	for _, p := range e.policies {
+		if len(p.Constraints()) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // deliverySummary says which nodes run what the ordered flavors' constraints bound, once a
 // delivery stopped.
 func (e *Engine) deliverySummary(ctx context.Context) {

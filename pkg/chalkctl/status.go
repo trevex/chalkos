@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
@@ -367,11 +368,11 @@ func (i nodeInventory) slotState(version, diff string, advice func(want string) 
 	return "the inventory's"
 }
 
-// trialAdvice says what holds back every delivery to the node of the status s, as trialHold
+// trialAdvice says what holds back every delivery to the node of the status s, as engine.TrialHold
 // tells; "" when nothing does. want is the inventory's config, whose trial's confirmation writes
 // the staged slot.
 func trialAdvice(name, want string, s *nodev1.StatusResponse) string {
-	tr, unreadable := trialHold(s)
+	tr, unreadable := engine.TrialHold(s)
 	switch {
 	case unreadable:
 		return "the node takes no delivery until chalkctl config rollback " + name + " removes the record of a config's trial that cannot be read"

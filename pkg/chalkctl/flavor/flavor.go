@@ -9,10 +9,8 @@ package flavor
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -93,27 +91,9 @@ type Options interface {
 	// fs and returns a function that gives their values once parsed, by option name, such as
 	// "allowDowntime": "true".
 	UpgradeOptions(fs *pflag.FlagSet) func() map[string]string
-}
-
-// ErrNoCoordinator is ViaCoordinators' error while the cluster has no coordinator to ask.
-var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --inventory")
-
-// Upgrading is a run of chalkctl config apply, as a plugin's Rollout hooks use it.
-type Upgrading interface {
-	// Say prints a line of the run's progress.
-	Say(format string, args ...any)
-	// ViaCoordinators calls fn on a coordinator: prefer first when it is one, then the others,
-	// moving on past those whose error next accepts. It fails with ErrNoCoordinator while there
-	// is none.
-	ViaCoordinators(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
-	// Flags is what the flavor's RolloutFlags returned for the run's command, by the flavor's name;
-	// nil for a flavor without flags.
-	Flags(flavor string) any
-	// QuorumWait is how long the run waits for a cluster to keep its quorum while a node restarts
-	// its API server with the config the run applies.
-	QuorumWait() time.Duration
-	// Poll is the time between two looks at what the run waits for.
-	Poll() time.Duration
+	// ApplyOptions registers the flavor's flags of chalkctl config apply on fs and returns a
+	// function that gives their values once parsed, by option name.
+	ApplyOptions(fs *pflag.FlagSet) func() map[string]string
 }
 
 // Host is what chalkctl gives its plugins' commands.
