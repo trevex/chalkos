@@ -266,7 +266,7 @@ func TestStatusJSON(t *testing.T) {
 func TestClusterStatus(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
-	writeFile(t, ta.inventory, testInventoryYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+	writeFile(t, ta.inventory, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	data, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
 	if err != nil {
 		t.Fatal(err)

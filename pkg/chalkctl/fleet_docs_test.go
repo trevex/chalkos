@@ -18,26 +18,62 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
-// testInventoryYAML is the inventory of the test cluster lab: n1 at 10.0.0.11, of cluster.yaml
-// and nodes/n1.yaml, running the image test-metal, the directory images/test-metal.
-const testInventoryYAML = `apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+// testFleetYAML is the fleet documents of the test cluster lab: n1 at 10.0.0.11, of cluster.yaml
+// and nodes/n1.yaml, running the image test-metal, the directory images/test-metal. Its last
+// lines are the nodes of its pool lab, so a test adds a node with a line after them.
+const testFleetYAML = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: lab}
 spec:
   images:
     test-metal: {source: {directory: images/test-metal}}
-  all: {imageName: test-metal, files: [cluster.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec: {files: [cluster.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: test-metal
   nodes:
     n1: {address: 10.0.0.11, files: [nodes/n1.yaml]}
 `
+
+// flavorCluster gives the Cluster lab of the fleet documents at path, as testFleetYAML writes it,
+// the flavor.
+func flavorCluster(t *testing.T, path, flavor string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const plain = "kind: Cluster\nmetadata: {name: lab}\nspec: {files: [cluster.yaml]}\n"
+	if strings.Contains(string(data), "spec: {flavor: "+flavor+", files: [cluster.yaml]}") {
+		return
+	}
+	if !strings.Contains(string(data), plain) {
+		t.Fatalf("%s holds no Cluster lab of testFleetYAML", path)
+	}
+	writeFile(t, path, strings.Replace(string(data), plain, "kind: Cluster\nmetadata: {name: lab}\nspec: {flavor: "+flavor+", files: [cluster.yaml]}\n", 1))
+}
+
+// loadAt loads the cluster of the fleet documents at path, as a command with --inventory path
+// does.
+func (a *app) loadAt(ctx context.Context, path string) (*cluster, error) {
+	return a.loadCluster(ctx, flavor.ClusterFlags{Inventory: path})
+}
 
 // testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the endpoint
 // https://10.0.0.10:6443, which the nodes share.
@@ -73,12 +109,12 @@ var testRootHash = strings.Repeat("ab", 32)
 
 // writeInventory writes the test cluster's inventory into dir, with n1 of the documents given or
 // else of n1SystemDisk and n1Network, and returns the inventory's path.
-func writeInventory(t *testing.T, dir string, docs ...string) string {
+func writeFleet(t *testing.T, dir string, docs ...string) string {
 	t.Helper()
 	if len(docs) == 0 {
 		docs = []string{n1SystemDisk, n1Network}
 	}
-	writeFile(t, filepath.Join(dir, "chalkos.yaml"), testInventoryYAML)
+	writeFile(t, filepath.Join(dir, "chalkos.yaml"), testFleetYAML)
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), testClusterYAML)
 	writeFile(t, filepath.Join(dir, "nodes", "n1.yaml"), strings.Join(docs, "---\n"))
 	writeImageDir(t, filepath.Join(dir, "images", "test-metal"), "test-metal", "metal", testRootHash, false)
@@ -87,13 +123,17 @@ func writeInventory(t *testing.T, dir string, docs ...string) string {
 
 // writeImageDir writes what chalkctl reads of an image directory besides the image itself:
 // metadata.json of the name, platform and root hash, the fixture schemas, and with kubernetes
-// the Kubernetes facts of an image with Kubernetes.
+// the Kubernetes flavor and facts of an image with Kubernetes.
 func writeImageDir(t *testing.T, dir, name, platform, rootHash string, kubernetes bool) {
 	t.Helper()
 	if kubernetes {
 		writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), testImageJSON)
 	}
-	writeFile(t, filepath.Join(dir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "rootHash": %q, "kinds": []}`, name, platform, rootHash))
+	flavor := ""
+	if kubernetes {
+		flavor = "kubernetes"
+	}
+	writeFile(t, filepath.Join(dir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "flavor": %q, "rootHash": %q, "kinds": []}`, name, platform, flavor, rootHash))
 	schematest.Copy(t, filepath.Join(dir, "schemas"), sdktest.Schemas...)
 }
 
@@ -102,7 +142,7 @@ func writeImageDir(t *testing.T, dir, name, platform, rootHash string, kubernete
 func TestValidate(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +150,7 @@ func TestValidate(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", ta.stdout, want)
 	}
 	// n2's Network misspells a key.
-	writeFile(t, path, testInventoryYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), strings.Join([]string{
 		n1SystemDisk,
 		"apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {gatway: 10.0.0.1}}\n",
@@ -153,8 +193,8 @@ func TestValidate(t *testing.T) {
 func TestValidateUnparsableNodeFile(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
-	writeFile(t, path, testInventoryYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+	path := writeFleet(t, ta.dir)
+	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), "kind: [\n")
 	if got := ta.execute(context.Background(), "validate", "--inventory", path); got != 1 {
 		t.Errorf("validate exits with %d, want 1", got)
@@ -172,8 +212,8 @@ func TestValidateUnparsableNodeFile(t *testing.T) {
 func TestValidateNamesASharedErrorOnce(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
-	writeFile(t, path, testInventoryYAML+"    n2: {address: 10.0.0.12, files: [nodes/n1.yaml]}\n")
+	path := writeFleet(t, ta.dir)
+	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n1.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), "kind: [\n")
 	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
 	if err == nil || !strings.HasPrefix(err.Error(), "the config of 2 nodes is invalid:\nnodes n1, n2: cluster.yaml: ") || strings.Count(err.Error(), "\n") != 1 {
@@ -187,7 +227,7 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	unencrypted := strings.Replace(n1SystemDisk, "spec: {disk: {serial: chalk-target}}", "spec: {disk: {serial: chalk-target}, encryption: {mode: none}}", 1)
-	path := writeInventory(t, ta.dir, unencrypted, n1Network)
+	path := writeFleet(t, ta.dir, unencrypted, n1Network)
 	closeVXLAN(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
@@ -199,7 +239,7 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 		t.Errorf("stdout = %q, want n1 valid", ta.stdout)
 	}
 	ta.stderr.Reset()
-	path = writeInventory(t, ta.dir)
+	path = writeFleet(t, ta.dir)
 	closeVXLAN(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
@@ -214,7 +254,7 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,13 +277,13 @@ func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 // delivery does before it reaches a node.
 func TestValidateTheCluster(t *testing.T) {
 	dir := t.TempDir()
-	path := writeInventory(t, dir)
+	path := writeFleet(t, dir)
 	// cluster.yaml holds nothing; n1 and n2 each get a Cluster document of another endpoint.
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), "")
 	cluster := "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://%s:6443\", images: " + kubernetestest.Images + "}\n"
 	writeFile(t, filepath.Join(dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "10.0.0.10")}, "---\n"))
 	writeFile(t, filepath.Join(dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "10.0.0.20")}, "---\n"))
-	writeFile(t, path, testInventoryYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	ta := newTestApp(t)
 	for _, args := range [][]string{{"validate", "n1"}, {"config", "apply", "n1"}} {
 		if err := ta.run(context.Background(), append(args, "--inventory", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.10:6443" on n1, "https://10.0.0.20:6443" on n2`) {
@@ -259,7 +299,7 @@ func TestValidateRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 	ta.withoutSecrets(t)
 	secret := "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: ghcr}\nspec: {data: {\"a/b\": token}}\n"
 	registry := "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: ghcr}\nspec: {host: ghcr.io, username: bot, password: {secretRef: {name: ghcr, key: a/b}}}\n"
-	path := writeInventory(t, ta.dir, n1SystemDisk, n1Network, secret, registry)
+	path := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret, registry)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || !strings.Contains(err.Error(), `key "a/b" of Secret "ghcr" cannot name a credential`) {
 		t.Errorf("validate of a key with a slash = %v", err)
 	}
@@ -288,17 +328,19 @@ func TestValidateKubernetes(t *testing.T) {
 	}
 }
 
-// testNode is a node of a test inventory: its name, Kubernetes kind and the name of its image.
+// testNode is a node of a test cluster: its name, Kubernetes kind and the name of its image.
 type testNode struct{ name, kind, image string }
 
-// writeNodes writes an inventory of the cluster lab with the nodes, the i-th at 10.0.0.<11+i> on
-// metal with its image, whose directory images gives by name, else images/<image> below dir;
-// an image given as oci:<reference> is named by its reference in a registry. A node of a kind
-// gets a Kubernetes Node, and the nodes share testClusterYAML. It returns the inventory's path.
+// writeNodes writes the fleet documents of the cluster lab with the nodes, the i-th at
+// 10.0.0.<11+i> on metal with its image, whose directory images gives by name, else
+// images/<image> below dir; an image given as oci:<reference> is named by its reference in a
+// registry. The nodes of each image are the pool pool-<image>. A node of a kind gets a Kubernetes
+// Node, and the cluster is of the Kubernetes flavor when a node has a kind. The nodes
+// share testClusterYAML. It returns the path of the fleet documents.
 func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]string) string {
 	t.Helper()
-	done := map[string]bool{}
-	var defined, listed string
+	var defined, order []string
+	listed := map[string]string{}
 	for i, n := range nodes {
 		docs := []string{n1SystemDisk,
 			fmt.Sprintf("apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.%d/24]}}\n", 11+i)}
@@ -306,22 +348,33 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 			docs = append(docs, nodeDoc(n.kind))
 		}
 		writeFile(t, filepath.Join(dir, "nodes", n.name+".yaml"), strings.Join(docs, "---\n"))
-		listed += fmt.Sprintf("    %s: {address: 10.0.0.%d, imageName: %s, files: [nodes/%s.yaml]}\n", n.name, 11+i, n.image, n.name)
-		if !done[n.image] {
-			done[n.image] = true
+		if _, ok := listed[n.image]; !ok {
+			order = append(order, n.image)
 			image := images[n.image]
 			if image == "" {
 				image = filepath.Join(dir, "images", n.image)
 			}
 			if ref, ok := strings.CutPrefix(image, "oci:"); ok {
-				defined += fmt.Sprintf("    %s: {source: {oci: %q}}\n", n.image, ref)
+				defined = append(defined, fmt.Sprintf("    %s: {source: {oci: %q}}\n", n.image, ref))
 			} else {
-				defined += fmt.Sprintf("    %s: {source: {directory: %q}}\n", n.image, image)
+				defined = append(defined, fmt.Sprintf("    %s: {source: {directory: %q}}\n", n.image, image))
 			}
 		}
+		listed[n.image] += fmt.Sprintf("    %s: {address: 10.0.0.%d, files: [nodes/%s.yaml]}\n", n.name, 11+i, n.name)
+	}
+	clusterSpec := "{files: [cluster.yaml]}"
+	if slices.ContainsFunc(nodes, func(n testNode) bool { return n.kind != "" }) {
+		clusterSpec = "{flavor: kubernetes, files: [cluster.yaml]}"
+	}
+	docs := []string{
+		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n  images:\n" + strings.Join(defined, ""),
+		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: " + clusterSpec + "\n",
+	}
+	for _, image := range order {
+		docs = append(docs, fmt.Sprintf("apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: pool-%s}\nspec:\n  clusterRef: {name: lab}\n  imageName: %s\n  nodes:\n%s", image, image, listed[image]))
 	}
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), testClusterYAML)
-	writeFile(t, filepath.Join(dir, "chalkos.yaml"), "apiVersion: chalkctl.chalkos.dev/v1alpha1\nkind: Inventory\nmetadata: {name: lab}\nspec:\n  images:\n"+defined+"  all: {files: [cluster.yaml]}\n  nodes:\n"+listed)
+	writeFile(t, filepath.Join(dir, "chalkos.yaml"), strings.Join(docs, "---\n"))
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
@@ -333,7 +386,7 @@ func nodeDoc(nodeType string) string {
 // inventoryVersion is the version of n1's config as the inventory at path gives it.
 func inventoryVersion(t *testing.T, path string) string {
 	t.Helper()
-	c, err := builtin().loadInventory(context.Background(), path)
+	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +405,7 @@ const n1Host = "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: d
 // address.
 func TestInstallFromTheInventory(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeInventory(t, ta.dir, n1Host, n1SystemDisk, n1Network)
+	path := writeFleet(t, ta.dir, n1Host, n1SystemDisk, n1Network)
 	s := sdktest.Maintenance()
 	var got install.Request
 	s.InPlace = func(_ context.Context, req install.Request, _ []byte) error { got = req; return nil }
@@ -387,8 +440,8 @@ func TestInstallTakesItsImageFromTheInventory(t *testing.T) {
 	ta := newTestApp(t)
 	img := testUpgradeImage(t, "test-metal", "0.1.0")
 	writeFile(t, filepath.Join(img, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
-	path := writeInventory(t, ta.dir)
-	writeFile(t, path, strings.Replace(testInventoryYAML, "directory: images/test-metal", "directory: "+img, 1))
+	path := writeFleet(t, ta.dir)
+	writeFile(t, path, strings.Replace(testFleetYAML, "directory: images/test-metal", "directory: "+img, 1))
 	s := sdktest.Maintenance()
 	s.Installer = true
 	var got install.PartsRequest
@@ -414,7 +467,7 @@ func TestInstallTakesItsImageFromTheInventory(t *testing.T) {
 // platform of the node's image.
 func TestStatusComparesWithTheInventory(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	args := func(cmd ...string) []string { return append(cmd, "--inventory", path, "--address", addr) }
@@ -459,26 +512,26 @@ func TestStatusComparesWithTheInventory(t *testing.T) {
 	}
 }
 
-// TestAddressFromTheInventory reaches a node at --address, else at the inventory's address, and
+// TestAddressFromTheFleet reaches a node at --address, else at the fleet documents' address, and
 // asks for --address without either.
-func TestAddressFromTheInventory(t *testing.T) {
+func TestAddressFromTheFleet(t *testing.T) {
 	dir := t.TempDir()
-	path := writeInventory(t, dir)
-	c, err := builtin().loadInventory(context.Background(), path)
+	path := writeFleet(t, dir)
+	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if addr, source, err := c.address("", "n1"); err != nil || addr != "10.0.0.11" || source != "the inventory "+path {
+	if addr, source, err := c.address("", "n1"); err != nil || addr != "10.0.0.11" || source != "the fleet documents "+path {
 		t.Errorf("address = %q, %q, %v", addr, source, err)
 	}
 	if addr, source, err := c.address("10.9.9.9", "n1"); err != nil || addr != "10.9.9.9" || source != "--address" {
 		t.Errorf("address with --address = %q, %q, %v", addr, source, err)
 	}
-	writeFile(t, path, strings.Replace(testInventoryYAML, "address: 10.0.0.11, ", "", 1))
-	if c, err = builtin().loadInventory(context.Background(), path); err != nil {
+	writeFile(t, path, strings.Replace(testFleetYAML, "address: 10.0.0.11, ", "", 1))
+	if c, err = builtin().loadAt(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.address("", "n1"); err == nil || !strings.Contains(err.Error(), "names no address of n1; pass --address") {
+	if _, _, err := c.address("", "n1"); err == nil || !strings.Contains(err.Error(), "name no address of n1; pass --address") {
 		t.Errorf("address without one = %v", err)
 	}
 }
@@ -487,7 +540,7 @@ func TestAddressFromTheInventory(t *testing.T) {
 // and no secrets file beside the inventory.
 func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	want, _ := clustersecrets.RecoveryKey(ta.secrets.RecoverySecret, "n1")
 	recoveryKey := []string{"recovery-key", "n1", "--inventory", path}
 	// The app's own run names no secrets file of the test's.
@@ -514,7 +567,7 @@ func TestSecretsOnlyFromTheFlag(t *testing.T) {
 // when no secrets file is named, and without one names --config and --secrets.
 func TestStatusWithTheUsersClientFile(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	status := []string{"status", "n1", "--inventory", path, "--address", addr}
@@ -544,13 +597,13 @@ func TestCommandsThatNeedAnInventory(t *testing.T) {
 		{"install", "n1", "--insecure"}, {"config", "apply", "n1"}, {"storage", "reset", "n1", "var"}, {"node", "renew", "n1"},
 	} {
 		err := ta.run(context.Background(), append(args, "--address", "127.0.0.1:1"))
-		if err == nil || !strings.Contains(err.Error(), "needs an inventory") {
+		if err == nil || !strings.Contains(err.Error(), "needs fleet documents") {
 			t.Errorf("%s = %v, want a refusal naming the inventory", strings.Join(args, " "), err)
 		}
 	}
 	operator := ta.writeConfig(t, "alice", pki.RoleOperator, 24*time.Hour, time.Now())
-	if err := ta.run(context.Background(), []string{"upgrade", "--config", operator}); err == nil || !strings.Contains(err.Error(), "which needs an inventory") {
-		t.Errorf("upgrade without --image or an inventory = %v", err)
+	if err := ta.run(context.Background(), []string{"upgrade", "--config", operator}); err == nil || !strings.Contains(err.Error(), "which needs fleet documents") {
+		t.Errorf("upgrade without --image or fleet documents = %v", err)
 	}
 }
 
@@ -560,7 +613,7 @@ func TestCommandsThatNeedAnInventory(t *testing.T) {
 // directory cannot be read.
 func TestImageLineOfAStagedImage(t *testing.T) {
 	dir := t.TempDir()
-	c, err := builtin().loadInventory(context.Background(), writeInventory(t, dir))
+	c, err := builtin().loadAt(context.Background(), writeFleet(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +655,7 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "images", "test-metal", "metadata.json")); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = builtin().loadInventory(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
+	if c, err = builtin().loadAt(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running}); !strings.Contains(got, "its store is not compared with its image in the inventory: ") || !strings.Contains(got, "has no metadata.json") {
@@ -621,9 +674,9 @@ func TestPartialClusterRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"rotate", "os-ca"}, "rotate needs an inventory"},
-		{[]string{"recovery-key", "n1"}, "recovery-key needs an inventory"},
-		{[]string{"kubeconfig"}, "kubeconfig needs an inventory"},
+		{[]string{"rotate", "os-ca"}, "rotate needs fleet documents"},
+		{[]string{"recovery-key", "n1"}, "recovery-key needs fleet documents"},
+		{[]string{"kubeconfig"}, "kubeconfig needs fleet documents"},
 		{[]string{"etcd", "members"}, "--via"},
 	} {
 		if err := ta.run(context.Background(), tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -637,30 +690,30 @@ func TestPartialClusterRefusals(t *testing.T) {
 func TestInventoryFromEnvironment(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	missing := filepath.Join(ta.dir, "missing.yaml")
 	ctx := context.Background()
 
-	t.Setenv(inventory.Env, path)
+	t.Setenv(fleet.Env, path)
 	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
-		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", inventory.Env, c, err)
+		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", fleet.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err != nil {
-		t.Errorf("validate with $%s: %v", inventory.Env, err)
+		t.Errorf("validate with $%s: %v", fleet.Env, err)
 	}
 
-	t.Setenv(inventory.Env, missing)
+	t.Setenv(fleet.Env, missing)
 	if _, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
+		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
+		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
 	}
 	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
-		t.Errorf("loadCluster with --inventory over $%s = %+v, %v, want the lab", inventory.Env, c, err)
+		t.Errorf("loadCluster with --inventory over $%s = %+v, %v, want the lab", fleet.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate", "--inventory", path}); err != nil {
-		t.Errorf("validate with --inventory over $%s: %v", inventory.Env, err)
+		t.Errorf("validate with --inventory over $%s: %v", fleet.Env, err)
 	}
 }
 
@@ -729,8 +782,8 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	writeDemoNode(t, ta.dir, "n1", 0, "{name: one, mode: fast, token: {secretRef: {name: demo, key: token}}}", demoSecret)
 	writeDemoNode(t, ta.dir, "n4", 3, "{name: four, mode: slow}")
 	want := []string{
-		`the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n2; give every node of the inventory the same value`,
-		`the nodes n1 and n3 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n3; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n3; give every node of the inventory the same value`,
+		`the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n2; give every node of the cluster the same value`,
+		`the nodes n1 and n3 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n3; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n3; give every node of the cluster the same value`,
 	}
 	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
 	if err == nil || !strings.HasPrefix(err.Error(), "the config of 1 node is invalid:\nnode n4: ") || !strings.HasSuffix(err.Error(), "\n"+strings.Join(want, "\n")) || strings.Count(err.Error(), "disagree") != 2 {
@@ -754,7 +807,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	}
 	// config apply compares the node it delivers to with every other node of the inventory, with
 	// the same function; without an inventory it compares nothing.
-	c, err := builtin().loadInventory(context.Background(), path)
+	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -783,7 +836,7 @@ func TestValidateComparesWithEachNodesDefaults(t *testing.T) {
 		strings.Replace(demoSchema(t, "mode"), `"default":"safe"`, `"default":"fast"`, 1))
 	writeDemoNode(t, ta.dir, "n1", 0, "{name: one}")
 	writeDemoNode(t, ta.dir, "n2", 1, "{name: two}")
-	want := `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n1 and "fast" on n2; give every node of the inventory the same value`
+	want := `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n1 and "fast" on n2; give every node of the cluster the same value`
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || err.Error() != want {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
@@ -805,8 +858,8 @@ func TestValidateComparesByEitherNodesImage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; give every node of the inventory the same value`},
-		{[]string{"n2"}, `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1; give every node of the inventory the same value`},
+		{nil, `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; give every node of the cluster the same value`},
+		{[]string{"n2"}, `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1; give every node of the cluster the same value`},
 	} {
 		err := ta.run(context.Background(), append(append([]string{"validate"}, tc.args...), "--inventory", path))
 		if err == nil || err.Error() != tc.want {
@@ -827,7 +880,7 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 		refuse string
 	}{
 		{"unmarked", nil, ""},
-		{"marked", []string{"mode"}, `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n1 and "fast" on n2; give every node of the inventory the same value`},
+		{"marked", []string{"mode"}, `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n1 and "fast" on n2; give every node of the cluster the same value`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ta := newTestApp(t)
@@ -844,7 +897,7 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 				"the image of node n2 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 				"the image of node n3 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 			}
-			c, err := builtin().loadInventory(context.Background(), path)
+			c, err := builtin().loadAt(context.Background(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -915,7 +968,7 @@ func TestFixedFieldsRefuseAKindDeclaredApart(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || err.Error() != "the nodes n1 and n2"+kind {
 		t.Errorf("validate = %v, want the nodes n1 and n2%s", err, kind)
 	}
-	c, err := builtin().loadInventory(context.Background(), path)
+	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

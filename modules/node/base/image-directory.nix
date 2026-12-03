@@ -42,6 +42,9 @@ let
       inherit (config.chalkos.provenance) revision tag;
       name = config.chalkos.image.name;
       platform = config.chalkos.platform.name;
+      # The flavor the image carries, null for a plain image; chalkctl refuses an image whose
+      # flavor is not its cluster's.
+      inherit (config.chalkos) flavor;
       inherit (config.chalkos.imageDirectory) annotations;
     }
   );

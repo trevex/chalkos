@@ -167,18 +167,16 @@ func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
 	}
 }
 
-// A node whose fence names another cluster than the inventory is named, as its address may reach
-// another cluster's node.
-func TestFenceWarnsOfAnotherCluster(t *testing.T) {
+// A node whose fence names another cluster than the fleet documents' is refused before any node
+// is raised: its address may reach another cluster's node, or it moved without a reinstall.
+func TestFenceRefusesANodeOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	raiseAs(t, ta, addr, "staging", 40)
-	if err := ta.runner(addr)("config", "apply", "n1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := ta.stderr.String(); !strings.Contains(got, "chalkctl: n1 holds fence staging/40 of another cluster than lab; check that its address reaches lab's node\n") {
-		t.Errorf("stderr = %q", got)
+	err := ta.runner(addr)("config", "apply", "n1")
+	if err == nil || !strings.Contains(err.Error(), "n1 holds fence staging/40 of another cluster than lab; a node that moves to another cluster is reinstalled first") {
+		t.Errorf("config apply = %v, want the node of another cluster refused", err)
 	}
 }
 

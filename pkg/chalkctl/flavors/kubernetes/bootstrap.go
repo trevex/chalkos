@@ -36,6 +36,7 @@ func bootstrapCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return bootstrap(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().DurationVar(&f.timeout, "timeout", 20*time.Minute, "how long to wait for the control plane to apply its add-ons and Addon objects")
 	cmd.Flags().BoolVar(&f.ignoreMembers, "ignore-members", false, "bootstrap although another control plane of the inventory is an etcd member or is joining, as when recovering a cluster whose other control planes are lost")

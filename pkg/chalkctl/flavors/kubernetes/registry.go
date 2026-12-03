@@ -124,6 +124,8 @@ type endpointFlags struct {
 func (f *endpointFlags) register(fs *pflag.FlagSet, need pki.Role) {
 	f.node.ClusterFlags.Register(fs)
 	f.node.Secrets.Register(fs)
+	f.node.Secrets.Cluster = &f.node.ClusterFlags
+	f.node.Flavor = flavorName
 	file := "client file"
 	if need == pki.RoleAdmin {
 		file = "admin client file"

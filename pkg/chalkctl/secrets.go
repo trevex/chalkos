@@ -28,7 +28,7 @@ import (
 // loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
 // the file is encrypted.
 func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clustersecrets.Secrets, error) {
-	path, err := secretsPath(s)
+	path, err := a.secretsPath(ctx, s)
 	if err != nil {
 		return clustersecrets.Secrets{}, err
 	}
@@ -69,14 +69,26 @@ func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]a
 	return func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
 }
 
-// secretsPath is the secrets file --secrets names, - for standard input. chalkctl looks for no
-// secrets file of its own accord: the file holds every key of the cluster, so it is read only
-// where it is named.
-func secretsPath(s flavor.SecretsFlags) (string, error) {
-	if s.Path == "" {
-		return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input")
+// secretsPath is the secrets file --secrets names, - for standard input, else the one the
+// Fleet's spec.secrets.file.path names. chalkctl looks for no secrets file of its own accord: the
+// file holds every key of the cluster, so it is read only where it is named.
+func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, error) {
+	if s.Path != "" {
+		return s.Path, nil
 	}
-	return s.Path, nil
+	if s.Cluster != nil {
+		set, err := a.loadFleet(ctx, *s.Cluster)
+		if err != nil {
+			return "", err
+		}
+		if set != nil {
+			path, err := fleetSecretsPath(set)
+			if err != nil || path != "" {
+				return path, err
+			}
+		}
+	}
+	return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input, or name it in the Fleet's spec.secrets.file.path")
 }
 
 // ageIdentities parses the given identity files, which must all load, or the default ones that
@@ -212,12 +224,13 @@ func (a *app) recoveryKeyCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.recoveryKey(ctx, f, pos) })
 	f.cluster.Register(cmd.Flags())
+	f.secrets.Cluster = &f.cluster
 	f.secrets.Register(cmd.Flags())
 	return cmd
 }
 
 func (a *app) recoveryKey(ctx context.Context, f recoveryKeyFlags, pos []string) error {
-	c, err := a.loadCluster(ctx, f.cluster)
+	c, err := a.loadCluster(ctx, f.cluster, pos[0])
 	if err != nil {
 		return err
 	}
@@ -444,7 +457,7 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 // encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
 // beside the secrets file could change.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
-	path, err := secretsPath(s)
+	path, err := a.secretsPath(ctx, s)
 	if err != nil {
 		return nil, err
 	}

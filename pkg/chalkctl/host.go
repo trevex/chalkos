@@ -98,13 +98,6 @@ var (
 
 func (c *cluster) Name() string { return c.name }
 
-func (c *cluster) InventoryName() string {
-	if c.Partial() {
-		return ""
-	}
-	return c.inv.Name
-}
-
 // Documents returns the documents the cluster holds for the node, not a copy: plugins only read
 // them.
 func (c *cluster) Documents(name string) ([]config.Document, error) {

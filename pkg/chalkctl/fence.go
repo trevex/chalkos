@@ -57,14 +57,21 @@ func (a *app) stateRunsDir() string {
 }
 
 // runsDirs are where the cluster's run files may be, in the order a command tries them:
-// --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read from a local path and
-// then, should chalkctl not be allowed to write there, the state directory's; else the state
-// directory's alone, as with a client file, a secrets file from standard input or a provider URI.
+// --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read from a local path, the
+// one --secrets or else the Fleet names, and then, should chalkctl not be allowed to write there,
+// the state directory's; else the state directory's alone, as with a client file and no Fleet
+// that names a secrets file, a secrets file from standard input or a provider URI.
 func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	if dir := a.chosenRunsDir(f); dir != "" {
 		return []string{dir}
 	}
 	path := f.Secrets.Path
+	if path == "" {
+		// The command loaded its fleet documents already, and refused them were they broken.
+		if set, err := a.loadFleet(context.Background(), f.ClusterFlags); err == nil && set != nil {
+			path, _ = fleetSecretsPath(set)
+		}
+	}
 	if path != "" && path != "-" && !providerPrefix.MatchString(path) {
 		return []string{filepath.Join(filepath.Dir(path), "runs"), a.stateRunsDir()}
 	}
@@ -110,8 +117,8 @@ func unwritable(err error) bool {
 	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
 }
 
-// runsName names the run files of the cluster c: its inventory's name, "default" without one.
-func runsName(c *cluster) string { return cmp.Or(c.InventoryName(), "default") }
+// runsName names the run files of the cluster c: its name, "default" without fleet documents.
+func runsName(c *cluster) string { return cmp.Or(c.name, "default") }
 
 // fencing is a command's hold of its cluster's run lock and the token it took.
 type fencing struct {
@@ -135,14 +142,12 @@ func (a *app) fence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what str
 	if err != nil {
 		return ctx, nil, err
 	}
-	inventory := s.cluster.InventoryName()
-	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: inventory, Executor: a.executor, Read: read, Raise: raise})
+	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: read, Raise: raise})
 	if err != nil {
 		store.Close()
 		return ctx, nil, err
 	}
 	a.sayUnread(taken)
-	a.sayOtherClusters(taken, inventory)
 	a.sayNewer(taken)
 	return ctx, &fencing{store: store, taken: taken}, nil
 }
@@ -152,20 +157,6 @@ func (a *app) fence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what str
 func (a *app) sayUnread(taken engine.Taken) {
 	for _, name := range slices.Sorted(maps.Keys(taken.Unread)) {
 		fmt.Fprintf(a.stderr, "chalkctl: could not read the fence of %s, so the token may not exceed it: %v\n", name, taken.Unread[name])
-	}
-}
-
-// sayOtherClusters names the nodes whose fence another cluster than the inventory's took, as
-// their addresses may reach another cluster's nodes.
-func (a *app) sayOtherClusters(taken engine.Taken, inventory string) {
-	if inventory == "" {
-		return
-	}
-	for _, o := range taken.Read {
-		if c := o.Fence.GetCluster(); c != inventory {
-			token := engine.RecordFence{Cluster: c, Generation: o.Fence.GetGeneration()}
-			fmt.Fprintf(a.stderr, "chalkctl: %s holds fence %s of another cluster than %s; check that its address reaches %s's node\n", o.Node, token, inventory, inventory)
-		}
 	}
 }
 

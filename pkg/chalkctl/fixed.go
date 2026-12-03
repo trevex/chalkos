@@ -63,7 +63,7 @@ func (c *cluster) disagreement(ct sdk.Contract, name, other string) (warning str
 	for i, ch := range changes {
 		fields[i] = fmt.Sprintf("%s %s: %s is %s on %s and %s on %s", ch.Kind, ch.Name, ch.Path, valueText(ch.New), name, valueText(ch.Old), other)
 	}
-	return warning, fmt.Errorf("the nodes %s and %s disagree on fields every node of the cluster holds alike: %s; give every node of the inventory the same value", name, other, strings.Join(fields, "; "))
+	return warning, fmt.Errorf("the nodes %s and %s disagree on fields every node of the cluster holds alike: %s; give every node of the cluster the same value", name, other, strings.Join(fields, "; "))
 }
 
 // valueText is a config value as JSON, or unset for none.

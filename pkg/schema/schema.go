@@ -34,6 +34,8 @@ type Metadata struct {
 	Name string `json:"name"`
 	// Platform is the platform the image is built for, such as metal or kvm.
 	Platform string `json:"platform"`
+	// Flavor is the flavor the image carries, as chalkos.flavor names it; empty for a plain image.
+	Flavor string `json:"flavor,omitempty"`
 	// RootHash is the store's dm-verity root hash, in hex; it identifies the image's content.
 	RootHash string `json:"rootHash"`
 	// OSCA is the OS CA certificate the image carries, in PEM, from which chalkd in maintenance

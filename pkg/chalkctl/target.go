@@ -22,7 +22,7 @@ import (
 // needs of the cluster.
 type nodeFlags struct {
 	flavor.NodeFlags
-	// needs names a command that needs the nodes' config. Only an inventory gives that config, so
+	// needs names a command that needs the nodes' config. Only fleet documents give that config, so
 	// without one the command is refused before any credentials are read.
 	needs string
 }
@@ -64,7 +64,11 @@ func (a *app) reachOne(ctx context.Context, n nodeFlags, name string, clientFile
 // clientFile, with the secrets file or a client file. A bare --address ADDR reaches one, the
 // node the command names; one is empty for a command that reaches several nodes.
 func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile bool) (nodeSet, error) {
-	c, err := a.nodeCluster(ctx, n)
+	var named []string
+	if one != "" {
+		named = []string{one}
+	}
+	c, err := a.nodeCluster(ctx, n, named...)
 	if err != nil {
 		return nodeSet{}, err
 	}
@@ -99,10 +103,10 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 	return addresses, nil
 }
 
-// nodeCluster loads the cluster the command's flags name, and refuses a partial one when the
-// command needs the nodes' config.
-func (a *app) nodeCluster(ctx context.Context, n nodeFlags) (*cluster, error) {
-	c, err := a.loadCluster(ctx, n.ClusterFlags)
+// nodeCluster loads the cluster the command's flags and the nodes it names choose, and refuses a
+// partial one when the command needs the nodes' config.
+func (a *app) nodeCluster(ctx context.Context, n nodeFlags, nodes ...string) (*cluster, error) {
+	c, err := a.loadCluster(ctx, n.ClusterFlags, nodes...)
 	if err != nil {
 		return nil, err
 	}
@@ -197,10 +201,10 @@ func dialEither(t *target, p pinFlags) (*client.Conn, error) {
 
 // nodeAddressesUsage is the usage of --address of a command that reaches one node or several:
 // config apply and upgrade.
-const nodeAddressesUsage = "address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated (default each node's address in the inventory)"
+const nodeAddressesUsage = "address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated (default each node's address in the fleet documents)"
 
 // namedAddressesUsage is the usage of --address of rotate, which reaches every node and none alone.
-const namedAddressesUsage = "address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated (default each node's address in the inventory)"
+const namedAddressesUsage = "address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated (default each node's address in the fleet documents)"
 
 // namedAddresses is --address of a command that takes NODE=ADDR only, which help shows as such.
 type namedAddresses struct{ *flavor.Addresses }
@@ -208,7 +212,7 @@ type namedAddresses struct{ *flavor.Addresses }
 func (namedAddresses) Type() string { return "NODE=ADDR" }
 
 // nodeSet reaches the nodes of a cluster with one set of credentials: each at the address
-// --address gives for it, or else at the inventory's.
+// --address gives for it, or else at the fleet documents'.
 type nodeSet struct {
 	cluster   *cluster
 	creds     *credentials
@@ -218,7 +222,7 @@ type nodeSet struct {
 }
 
 // target addresses a node of the set, at the address --address gives for it or else at the
-// inventory's.
+// fleet documents'.
 func (s nodeSet) target(name string) (*target, error) {
 	if err := s.cluster.node(name); err != nil {
 		return nil, err
@@ -282,7 +286,7 @@ func (s nodeSet) ViaFirst(ctx context.Context, names []string, next func(error) 
 	return sdkflavor.ViaFirst(ctx, s.Call, names, next, fn)
 }
 
-// names are the cluster's nodes: the inventory's, or without one those --address names.
+// names are the cluster's nodes: the fleet documents', or without them those --address names.
 func (s nodeSet) names() []string {
 	if s.cluster.Partial() {
 		return slices.Sorted(maps.Keys(s.addresses))

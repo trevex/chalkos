@@ -47,7 +47,7 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	writeFile(t, ta.inventory, strings.Replace(testInventoryYAML, "10.0.0.11", addr, 1))
+	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
 	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n9", "n1", "--inventory", ta.inventory})
 	if err == nil || err.Error() != "the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
@@ -67,7 +67,7 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	// refuses.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
-	writeFile(t, ta.inventory, strings.Replace(testInventoryYAML, "10.0.0.11", addr, 1))
+	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
 
 	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--inventory", ta.inventory})
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {

@@ -132,7 +132,7 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 		t.Errorf("status = %q", out)
 	}
 	ctx := context.WithValue(t.Context(), secretSourcesKey{}, &secretSources{ctx: t.Context(), app: ta.app})
-	c, err := ta.loadInventory(ctx, ta.inventory)
+	c, err := ta.loadAt(ctx, ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 
 // A config the node could not read compares as unknown with the inventory's, not as differing.
 func TestCompareUnreadConfig(t *testing.T) {
-	c, err := builtin().loadInventory(t.Context(), writeInventory(t, t.TempDir()))
+	c, err := builtin().loadAt(t.Context(), writeFleet(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

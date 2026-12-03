@@ -198,7 +198,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 		}
 		defer img.Close()
 	} else if c.Partial() && !f.rollback {
-		return errors.New("without --image each node gets the image the inventory names for it, which needs an inventory; pass --image, or --inventory")
+		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --inventory")
 	}
 	out := &printer{w: a.stdout}
 	r := &upgradeRun{

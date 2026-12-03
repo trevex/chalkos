@@ -66,7 +66,7 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withPlugin(reservedPlugin{&read})
 	ta.withoutSecrets(t)
-	path := writeInventory(t, ta.dir)
+	path := writeFleet(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 		t.Errorf("the validator read %s: %v", read, err)
 	}
 	reserved := strings.Replace(n1Network, "10.0.0.11/24", "10.0.0.99/24", 1)
-	path = writeInventory(t, ta.dir, n1SystemDisk, reserved)
+	path = writeFleet(t, ta.dir, n1SystemDisk, reserved)
 	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
 	if want := "node n1: the config is refused: Network/10-uplink: spec.network.address[0]: 10.0.0.99 is the lab's reserved address"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
@@ -128,13 +128,13 @@ func TestValidateRunsTheRouterValidator(t *testing.T) {
 	}
 	ta.setFlavors(plugins)
 	ta.withoutSecrets(t)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", writeInventory(t, ta.dir)}); err != nil || len(read) != 0 {
+	if err := ta.run(context.Background(), []string{"validate", "--inventory", writeFleet(t, ta.dir)}); err != nil || len(read) != 0 {
 		t.Fatalf("validate without the router kinds = %v, the validator read %q", err, read)
 	}
 	// The uplink is a link of the default VRF, which the router kinds' rules want for the node API.
 	uplink := strings.Replace(n1Network, "spec: {", "spec: {match: {name: enp1s0}, ", 1)
 	vrf := "apiVersion: router.chalkos.dev/v1alpha1\nkind: VRF\nmetadata: {name: tenant}\nspec: {table: 100}\n"
-	path := writeInventory(t, ta.dir, n1SystemDisk, uplink, vrf)
+	path := writeFleet(t, ta.dir, n1SystemDisk, uplink, vrf)
 	schematest.Copy(t, filepath.Join(ta.dir, "images", "test-metal", "schemas"), schematest.Router)
 	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestValidateRunsTheRouterValidator(t *testing.T) {
 	}
 	// It refuses what the validator refuses, as the node would: a zone that names a VRF's device.
 	zone := "apiVersion: router.chalkos.dev/v1alpha1\nkind: FirewallZone\nmetadata: {name: lan}\nspec: {interfaces: [tenant]}\n"
-	path = writeInventory(t, ta.dir, n1SystemDisk, uplink, vrf, zone)
+	path = writeFleet(t, ta.dir, n1SystemDisk, uplink, vrf, zone)
 	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
 	if want := "FirewallZone/lan: spec.interfaces[0]: tenant matches tenant, the device of VRF tenant; name the VRF in vrfs"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)

@@ -352,7 +352,7 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	}
 
 	// The encrypted file, decrypted with the default identity.
-	inventory := writeInventory(t, out)
+	inventory := writeFleet(t, out)
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "secrets.age"), "--inventory", inventory}); err != nil {
 		t.Fatal(err)

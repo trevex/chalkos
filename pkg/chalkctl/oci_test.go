@@ -41,7 +41,7 @@ func pushTestImage(t *testing.T, dir string) (ref, pinned string) {
 // which it removes, so that whatever chalkctl reads of the image comes from the registry.
 func useOCIImage(t *testing.T, ta *testApp, ref string) {
 	t.Helper()
-	writeFile(t, ta.inventory, strings.Replace(testInventoryYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
+	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
 	if err := os.RemoveAll(filepath.Join(ta.dir, "images")); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestOCIImageContractAndStatus(t *testing.T) {
 	ta := newTestApp(t)
 	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	c, err := ta.loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadAt(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}

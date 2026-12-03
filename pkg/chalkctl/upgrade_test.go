@@ -93,11 +93,13 @@ func testImageOf(t *testing.T, imageName, platform, label string, blockSize int,
 	// The contract chalkctl checks a node's config against, and the metadata it reads the image's
 	// root hash from: the upgrade lab's images cp-*, w-* and k8s-* run Kubernetes.
 	schematest.Copy(t, filepath.Join(imgDir, "schemas"), sdktest.Schemas...)
+	flavor := ""
 	if runsKubernetes(imageName) {
+		flavor = "kubernetes"
 		writeFile(t, filepath.Join(imgDir, "facts", "kubernetes.json"), testImageJSON)
 	}
-	writeFile(t, filepath.Join(imgDir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "rootHash": %q, "kinds": []}`,
-		imageName, platform, hex.EncodeToString(root)))
+	writeFile(t, filepath.Join(imgDir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "flavor": %q, "rootHash": %q, "kinds": []}`,
+		imageName, platform, flavor, hex.EncodeToString(root)))
 	return imgDir
 }
 
@@ -2144,7 +2146,7 @@ func versionOf(text string) string {
 // inventoryConfig is the config the inventory gives the node, as chalkctl delivers it.
 func (l *upgradeLab) inventoryConfig(name string) string {
 	l.t.Helper()
-	c, err := builtin().loadInventory(context.Background(), l.inventory)
+	c, err := builtin().loadAt(context.Background(), l.inventory)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -2327,7 +2329,10 @@ func TestApplyConfigStaged(t *testing.T) {
 	if err := l.applyConfig("w1"); err != nil {
 		t.Fatal(err)
 	}
-	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.inventoryConfig("w1") || l.ta.stderr.Len() != 0 {
+	// n1's image has no Kubernetes flavor, which the lab's cluster has, so chalkctl warns of
+	// comparing w1 with it, and of nothing else.
+	stderr := strings.TrimPrefix(l.ta.stderr.String(), "chalkctl: warning: w1: the image of node n1 cannot be read, so chalkctl compared node w1 with it only on the fields w1's image marks: Cluster lab: the image plain-metal of StaticMachinePool pool-plain-metal carries the flavor none, not kubernetes; every image of a cluster carries the cluster's flavor\n")
+	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.inventoryConfig("w1") || stderr != "" {
 		t.Errorf("stdout = %q, stderr %q", out, l.ta.stderr)
 	}
 	n.stagedConfig = "{}"

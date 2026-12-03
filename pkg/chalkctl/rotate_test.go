@@ -622,8 +622,8 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 2 {
 		t.Errorf("w1 trusts %d OS CAs, want both", len(fps))
 	}
-	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the inventory receives"
-	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove revoked nodes from the inventory first") {
+	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents receives"
+	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove revoked nodes from the fleet documents first") {
 		t.Errorf("stderr = %q, want the warning once a run", got)
 	}
 	// Without it, the rotation stops and names the flag.
@@ -720,7 +720,7 @@ func TestRotationOrdersAllNodes(t *testing.T) {
 	path := writeNodes(t, t.TempDir(), []testNode{
 		{"w1", kubernetes.KindWorker, "w-metal"}, {"a0", "", "plain-metal"}, {"cp1", kubernetes.KindControlPlane, "cp-metal"},
 	}, nil)
-	c, err := builtin().loadInventory(context.Background(), path)
+	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,8 +12,8 @@ import (
 	"golang.org/x/term"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -120,7 +120,7 @@ func (img *diskImage) Close() error {
 
 // ociImage is openImage for an image in a registry, which the node pulls: the header comes from its
 // artifact's config and layers, the contract from its contract layer.
-func ociImage(flavors sdkflavor.Set, nc *inventory.NodeConfig, bootLoader bool) (*diskImage, error) {
+func ociImage(flavors sdkflavor.Set, nc *fleet.NodeConfig, bootLoader bool) (*diskImage, error) {
 	a, err := nc.Artifact()
 	if err != nil {
 		return nil, err

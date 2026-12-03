@@ -28,7 +28,7 @@ func TestInstalledNodeRequiresOSCA(t *testing.T) {
 	}
 
 	// The node's certificate names n1, so it cannot pass for n2.
-	writeFile(t, ta.inventory, testInventoryYAML+"    n2: {address: 10.0.0.11, files: [nodes/n2.yaml]}\n")
+	writeFile(t, ta.inventory, testFleetYAML+"    n2: {address: 10.0.0.11, files: [nodes/n2.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	err = ta.run(context.Background(), ta.args([]string{"status", "n2"}, addr))
 	if err == nil || !strings.Contains(err.Error(), "x509") || !strings.Contains(err.Error(), "not n2") {
@@ -41,7 +41,7 @@ func TestInstalledNodeRequiresOSCA(t *testing.T) {
 func TestAddressWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	ta.writeNode(t, n1SystemDisk, n1SystemDisk, n1Network)
-	c, err := ta.loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadAt(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}

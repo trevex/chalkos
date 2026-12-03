@@ -39,6 +39,7 @@ func withKind(t *testing.T, ta *testApp, kind string) {
 	t.Helper()
 	ta.writeNode(t, nodeDoc(kind), n1SystemDisk, n1Network)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "test-metal"), "test-metal", "metal", testRootHash, true)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	ta.kind = kind
 }
 
@@ -190,6 +191,7 @@ func TestApplyConfigDeliversShare(t *testing.T) {
 }
 func TestKubeconfig(t *testing.T) {
 	ta := newTestApp(t)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	out := filepath.Join(ta.dir, "kubeconfig")
 	args := []string{"kubeconfig", "--inventory", ta.inventory, "--out", out, "--server", "https://127.0.0.1:16443", "--ttl", "1h"}
 	if err := ta.run(context.Background(), args); err != nil {
@@ -254,6 +256,7 @@ func TestKubeconfig(t *testing.T) {
 // empty --context is refused.
 func TestKubeconfigContext(t *testing.T) {
 	ta := newTestApp(t)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	out := filepath.Join(ta.dir, "kubeconfig")
 	if err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.inventory, "--out", out, "--context", "home"}); err != nil {
 		t.Fatal(err)
@@ -271,21 +274,23 @@ func TestKubeconfigContext(t *testing.T) {
 	}
 }
 
-// TestKubeconfigNeedsAnEndpoint refuses an inventory whose nodes' Cluster documents name no
-// endpoint, as there is none to point clients at, and an inventory without nodes, whose shared
+// TestKubeconfigNeedsAnEndpoint refuses a cluster whose nodes' Cluster documents name no
+// endpoint, as there is none to point clients at, and a cluster without nodes, whose shared
 // files' Cluster document no node holds.
 func TestKubeconfigNeedsAnEndpoint(t *testing.T) {
 	ta := newTestApp(t)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), "")
 	err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.inventory, "--out", "-"})
 	if err == nil || !strings.Contains(err.Error(), "no Cluster document of the cluster lab names an endpoint") {
 		t.Errorf("kubeconfig without an endpoint = %v", err)
 	}
 	ta = newTestApp(t)
-	writeFile(t, ta.inventory, strings.SplitAfter(testInventoryYAML, "files: [cluster.yaml]}\n")[0])
+	writeFile(t, ta.inventory, strings.SplitAfter(testFleetYAML, "files: [cluster.yaml]}\n")[0])
+	flavorCluster(t, ta.inventory, "kubernetes")
 	err = ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.inventory, "--out", "-"})
 	if err == nil || !strings.Contains(err.Error(), "no Cluster document of the cluster lab names an endpoint") {
-		t.Errorf("kubeconfig of an inventory without nodes = %v", err)
+		t.Errorf("kubeconfig of a cluster without nodes = %v", err)
 	}
 }
 
@@ -345,6 +350,7 @@ func TestBootstrapNeedsControlPlane(t *testing.T) {
 // does not refuse it.
 func TestKubeconfigTrustsBothCAs(t *testing.T) {
 	ta := newTestApp(t)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	ta.beginRotation(t, clustersecrets.RotateKubernetesCA)
 	issue := func() (ca []byte, client *x509.Certificate) {
 		t.Helper()

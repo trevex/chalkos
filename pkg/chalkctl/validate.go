@@ -1,7 +1,6 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -34,42 +32,58 @@ func (a *app) validateCommand() *cobra.Command {
 		Args:        cobra.ArbitraryArgs,
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.validate(ctx, f, pos) })
-	cmd.Flags().StringVar(&f.cluster.Inventory, "inventory", "", "inventory naming the nodes and their config files (default $"+inventory.Env+", else "+inventory.DefaultFile+" in the current directory)")
+	f.cluster.Register(cmd.Flags())
 	f.output.Register(cmd.Flags())
 	return cmd
 }
 
-// validate checks the config of the nodes named, or of every node, and names each invalid one. The
-// flavors chalkctl knows check the nodes together first, as every command does on loading the
-// inventory. A config that leaves the node's secrets unencrypted draws a warning, and so does what
-// one of those flavors warns about the nodes together. A valid node is refused too when its config disagrees with
-// another valid node of the inventory, or one not checked, on a field either node's image marks as
-// held alike by every node of a cluster; each pair of nodes is named once.
+// validate checks the config of the nodes named, or of every node, and names each invalid one,
+// cluster by cluster. The flavors chalkctl knows check a cluster's nodes together first, as every
+// command does on loading the fleet documents. A config that leaves the node's secrets unencrypted
+// draws a warning, and so does what one of those flavors warns about the nodes together. A valid
+// node is refused too when its config disagrees with another valid node of its cluster, or one
+// not checked, on a field either node's image marks as held alike by every node of a cluster; each
+// pair of nodes is named once.
 func (a *app) validate(ctx context.Context, f validateFlags, names []string) error {
-	path := cmp.Or(f.cluster.Path(), inventory.DefaultFile)
-	c, err := a.readInventory(ctx, path)
+	return a.perCluster(ctx, &f.cluster, names, f.output.JSON(), func(names []string) error {
+		return a.validateCluster(ctx, f, names)
+	})
+}
+
+// validateCluster validates the nodes named of the cluster f names, or every node of it.
+func (a *app) validateCluster(ctx context.Context, f validateFlags, names []string) error {
+	set, err := a.loadFleet(ctx, f.cluster)
 	if err != nil {
 		return err
 	}
-	inv := c.inv
-	// A node named twice is checked once; a node the inventory does not have is a usage error,
+	if set == nil {
+		return errors.New("validate needs fleet documents, which give the cluster's nodes and their config; pass --inventory")
+	}
+	fc, err := chooseCluster(set, f.cluster, nil)
+	if err != nil {
+		return err
+	}
+	// The cluster is read without its check, which validate runs once it knows the nodes.
+	c := a.clusterOf(ctx, set, fc)
+	file := set.Display(fc.Path)
+	// A node named twice is checked once; a node the cluster does not have is a usage error,
 	// before any node is checked.
 	var nodes []string
 	for _, name := range names {
-		if _, ok := inv.Spec.Nodes[name]; !ok {
-			return cli.Usagef("the inventory %s has no node %s; its nodes are %s", path, name, strings.Join(inv.NodeNames(), ", "))
+		if fc.Pool(name) == nil {
+			return cli.Usagef("the cluster %s of %s has no node %s; its nodes are %s", fc.Name(), file, name, strings.Join(fc.NodeNames(), ", "))
 		}
 		if !slices.Contains(nodes, name) {
 			nodes = append(nodes, name)
 		}
 	}
 	if len(nodes) == 0 {
-		if nodes = inv.NodeNames(); len(nodes) == 0 {
-			return fmt.Errorf("the inventory %s names no node", path)
+		if nodes = fc.NodeNames(); len(nodes) == 0 {
+			return fmt.Errorf("the cluster %s of %s has no node", fc.Name(), file)
 		}
 	}
 	if err := c.check(); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	var failed failures
 	out := validation{Nodes: []nodeValidation{}, Warnings: []string{}, Disagreements: []string{}}
@@ -119,7 +133,7 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 
 // disagreements are the errors of the pairs of nodes that disagree on a field every node of a
 // cluster holds alike, each pair once: every valid node among nodes, compared with its contract,
-// and every other node of the inventory but the invalid ones, whose errors validate names already.
+// and every other node of the cluster but the invalid ones, whose errors validate names already.
 // The warnings name each node compared whose image cannot be read, as disagreement warns of it; a
 // node among nodes whose image cannot be read is invalid already.
 func disagreements(c *cluster, nodes []string, contracts map[string]sdk.Contract, invalid map[string]bool) (msgs, warnings []string) {
@@ -211,7 +225,7 @@ type nodeValidation struct {
 	Valid bool `json:"valid"`
 	// Error says why it did not; the fields after it are then left out.
 	Error string `json:"error,omitempty"`
-	// Image is the image's name in the inventory, ImageReference the manifest of an image from a
+	// Image is the image's name in the fleet documents, ImageReference the manifest of an image from a
 	// registry by its digest, and ImageName, Platform and RootHash the image's metadata.
 	Image          string `json:"image,omitempty"`
 	ImageReference string `json:"imageReference,omitempty"`
@@ -239,7 +253,7 @@ func (v nodeValidation) line() string {
 	return fmt.Sprintf("%s: valid for the image %s (%s on %s, root hash %.12s), %s", v.Node, image, v.ImageName, v.Platform, v.RootHash, version)
 }
 
-// validateNode checks a node's config against the image the inventory names for it, as the node
+// validateNode checks a node's config against the image the fleet documents name for it, as the node
 // would, with what a valid config warrants a warning for, and the contract of the image it checked
 // against. Its errors and warnings name the node.
 func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation, sdk.Contract, error) {

@@ -313,14 +313,14 @@ func TestConfigNewCreatesItsDirectoryPrivate(t *testing.T) {
 }
 
 // TestUnreachableAddressNamesItsSource names an address chalkctl cannot reach with where it
-// comes from: the inventory, or --address, which comes first.
+// comes from: the fleet documents, or --address, which comes first.
 func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	ta := newTestApp(t)
 	// Port 1 refuses the connection at once.
-	writeFile(t, ta.inventory, strings.Replace(testInventoryYAML, "address: 10.0.0.11", "address: 127.0.0.1:1", 1))
+	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: 127.0.0.1:1", 1))
 	err := ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.inventory})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the inventory "+ta.inventory+")") {
-		t.Errorf("an unreachable address of the inventory: %v, want it named with the inventory", err)
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the fleet documents "+ta.inventory+")") {
+		t.Errorf("an unreachable address of the fleet documents: %v, want it named with them", err)
 	}
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)

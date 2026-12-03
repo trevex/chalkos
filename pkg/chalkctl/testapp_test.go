@@ -99,7 +99,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	}
 	data, _ := secrets.Encode()
 	writeFile(t, filepath.Join(dir, "secrets.json"), string(data))
-	ta := &testApp{dir: dir, inventory: writeInventory(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
+	ta := &testApp{dir: dir, inventory: writeFleet(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
 	ta.app = &app{
 		stdin:  strings.NewReader(""),
 		stdout: ta.stdout,
@@ -173,7 +173,7 @@ func (ta *testApp) configVersion(t *testing.T) string {
 // identity is n1's identity as its config translates on its image in the inventory.
 func (ta *testApp) identity(t *testing.T) identity.Identity {
 	t.Helper()
-	c, err := ta.loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadAt(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}

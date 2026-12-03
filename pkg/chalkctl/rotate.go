@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/poll"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 type rotateFlags struct {
@@ -46,7 +47,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
 	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
 	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the kind asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch")
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the inventory, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the cluster, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
 }
@@ -72,6 +73,9 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
+	if (kind == clustersecrets.RotateOSCA || kind == clustersecrets.RotateNodeCA) && c.set != nil && len(c.set.Clusters) > 1 {
+		return fmt.Errorf("rotate %s changes every node of the fleet, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters %s", kind, strs.And(c.set.ClusterNames()))
+	}
 	addresses, err := f.node.addresses(c, "")
 	if err != nil {
 		return err
@@ -90,8 +94,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	defer file.Close()
 	r := &rotation{a: a, cluster: c, store: &fileStore{a: a, file: file}, addresses: addresses, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
 	if f.ignoreRevoked {
-		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the inventory "+
-			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the inventory first")
+		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents "+
+			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
 	}
 	// The secrets file, locked since it was opened, permits the request before any node's fence is
 	// raised.

@@ -123,7 +123,7 @@ func TestApplyConfigRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 		writeDemoNode(t, ta.dir, "n1", 0, "{name: one, mode: fast}")
 		r.calls = nil
 		err := ta.run(context.Background(), args)
-		want := `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; give every node of the inventory the same value`
+		want := `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; give every node of the cluster the same value`
 		if err == nil || !strings.Contains(err.Error(), want) || !refusesConfig(err) {
 			t.Errorf("config apply %v = %v, want the refusal %q", flags, err, want)
 		}

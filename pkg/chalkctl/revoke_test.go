@@ -229,6 +229,7 @@ func TestNodeRevokeRefusesAControlPlane(t *testing.T) {
 // A cluster without control planes keeps no revoked nodes.
 func TestNodeRevokeWithoutControlPlanes(t *testing.T) {
 	ta := newTestApp(t)
+	flavorCluster(t, ta.inventory, "kubernetes")
 	for _, cmd := range []string{"revoke", "unrevoke"} {
 		err := ta.run(context.Background(), []string{"node", cmd, "w1", "--inventory", ta.inventory})
 		if err == nil || !strings.Contains(err.Error(), "keeps no revoked nodes") || !strings.Contains(err.Error(), "chalkctl rotate os-ca") {

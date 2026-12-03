@@ -33,6 +33,7 @@ func nodeRevokeCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return nodeRevoke(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(cmd.Flags())
 	fs := cmd.Flags()
 	fs.StringVar(&f.via, "via", "", "control plane that revokes the node, which a bare --address reaches (default the first other one that answers)")
@@ -219,6 +220,7 @@ func nodeUnrevokeCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return nodeUnrevoke(h, ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that unrevokes the node (default the first one that answers)")
 	fs.BoolVar(&f.override, "allow-old-ca", false, "unrevoke the node although the OS CA or the Kubernetes CA predates its revocation, so its old certificates work again")
@@ -297,6 +299,7 @@ func nodePruneRevokedCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, _ []string) error { return nodePruneRevoked(h, ctx, f) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that prunes the revoked nodes (default the first one that answers)")
 	return cmd

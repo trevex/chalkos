@@ -23,7 +23,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/inventory"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -283,7 +283,7 @@ func clusterBundleJSON(data []byte) ([]byte, error) {
 
 // materialize resolves the sources of nc's Secret documents into their spec.data, decrypting
 // those of sops and age.
-func (s *secretSources) materialize(nc *inventory.NodeConfig) (*inventory.NodeConfig, error) {
+func (s *secretSources) materialize(nc *fleet.NodeConfig) (*fleet.NodeConfig, error) {
 	resolved, _, err := s.resolve(nc, false)
 	return resolved, err
 }
@@ -291,7 +291,7 @@ func (s *secretSources) materialize(nc *inventory.NodeConfig) (*inventory.NodeCo
 // resolve resolves the sources of nc's Secret documents into their spec.data. With placeholders it
 // decrypts nothing: a key from a sops or age source gets the source's URI as its value, and
 // encrypted names the keys of each Secret that hold one, as "Secret bgp keys other and password".
-func (s *secretSources) resolve(nc *inventory.NodeConfig, placeholders bool) (_ *inventory.NodeConfig, encrypted []string, _ error) {
+func (s *secretSources) resolve(nc *fleet.NodeConfig, placeholders bool) (_ *fleet.NodeConfig, encrypted []string, _ error) {
 	resolved := *nc
 	resolved.Documents = slices.Clone(nc.Documents)
 	for i, doc := range resolved.Documents {
