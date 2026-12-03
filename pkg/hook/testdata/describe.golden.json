@@ -1,0 +1,81 @@
+{
+  "apiVersions": [
+    "hook.chalkos.dev/v1"
+  ],
+  "hooks": [
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "caught-up",
+      "reasons": [
+        "LAGGING",
+        "acmedb.example/WAL_CORRUPT"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "away": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "away"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_WRITE",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "leader": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "leader"
+        ],
+        "type": "object"
+      },
+      "name": "leader-transfer",
+      "timeout": "120s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "user"
+        ],
+        "type": "object"
+      },
+      "credentials": [
+        "/args/password"
+      ],
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "login",
+      "timeout": "30s"
+    }
+  ]
+}
