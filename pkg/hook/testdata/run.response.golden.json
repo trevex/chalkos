@@ -1,0 +1,7 @@
+{
+  "run": {
+    "message": "transferring leadership from db-1",
+    "result": "RESULT_RETRY",
+    "retryAfter": "2s"
+  }
+}
