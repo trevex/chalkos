@@ -243,8 +243,8 @@ func Offline(paths Paths) *Server {
 	return &Server{Paths: paths, Run: tool.ExecRunner{}}
 }
 
-// permissions are the modes, least role and console access of each procedure of the node API. The
-// authorizer refuses a procedure without an entry.
+// permissions are the modes, least role, console access and fencing of each procedure of the node
+// API. The authorizer refuses a procedure without an entry.
 var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceInfoProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	nodev1connect.NodeServiceDisksProcedure:             {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
