@@ -215,6 +215,67 @@ With the Kubernetes flavor, the run also stops at a control plane whose reboot w
 quorum, and at a drain that does not finish.
 [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md#if-something-goes-wrong) covers those.
 
+## Another command holds the run lock
+
+A command that changes nodes stops at once with
+`another command holds runs/lab.lock: chalkctl upgrade (pid 41377); wait for it to end`. chalkctl
+takes a lock per cluster for every command that changes nodes, so two commands on one cluster from
+one machine do not interleave. The message names the command that holds the lock and its process.
+Wait for that command to end. The operating system releases the lock when the process exits, also
+after a crash, so a lock file left behind holds nothing.
+
+The lock file sits in the run directory: `--runs-dir`, else `$CHALKOSRUNSDIR`, else `runs/` beside
+the secrets file, else `$XDG_STATE_HOME/chalkos/runs`. Where chalkctl may not write `runs/` beside
+the secrets file, as on a read-only file system, it uses `$XDG_STATE_HOME/chalkos/runs` instead,
+and the message names the lock file wherever it is. Commands that use different run directories do
+not see each other's locks. The lock is an `flock`, which on NFS may not lock across machines.
+
+Run every command for one cluster with the same run directory: pass `--runs-dir`, or set
+`$CHALKOSRUNSDIR` once for the cluster. Without either, the run directory depends on where the
+secrets come from. A secrets file read from a path uses `runs/` beside it, while one read from
+standard input or a provider URI uses `$XDG_STATE_HOME/chalkos/runs`, so two such commands do not
+see each other's locks. The nodes' fences still refuse a command whose token another one
+overtook, though only at its next change, after it may have changed some nodes.
+
+`chalkctl install` takes no lock, so a cluster's nodes install side by side: it seeds the new node
+with the newest token its run directories record. With `--ignore-revoked`, which changes revocations
+through the control planes, it takes the lock and a token like any other command. A dry run,
+`config apply --dry-run`, and `config apply --staged --diff` change nothing, take no lock and send no
+token, and nodes do not fence them.
+
+## chalkctl exits with status 75
+
+Another run took over the cluster. A node accepted a newer fencing token than the command's, from
+another machine or a later command, and refused the command's next change:
+
+```text
+chalkctl: n1: failed_precondition: fence lab/41 is older than lab/100, which n1 accepted at 2026-12-03T08:58:12Z
+chalkctl: another run took over this cluster (fence lab/100)
+```
+
+A fencing token is the cluster's name and a generation, such as `lab/41`. Every command that changes
+nodes takes a generation above every token its nodes hold, and a node refuses changes with an older
+token, so a command another one overtook stops at its next call. The command changed nothing after
+the refusal. Find out which command or machine runs the cluster now before you run the command
+again.
+
+Two commands that read the same tokens take the same generation. A node holds a generation for the
+command that sent it first, named by an executor such as `chalkctl/alice@x1#3f9a` with a suffix of
+its own for each chalkctl process, and refuses the same generation from the other command:
+
+```text
+chalkctl: n1: failed_precondition: fence lab/41 is held by chalkctl/alice@x1#3f9a, which n1 accepted at 2026-12-03T08:58:12Z; take a newer one
+chalkctl: another run took over this cluster (fence lab/41)
+```
+
+Before it changes anything, a command also names each node that holds a token its own run directory
+does not know, such as
+`n1 accepted fence lab/40 from chalkctl/alice@x1#3f9a at 08:58:11; this run takes lab/41`. That
+line means another machine, or a run directory other than this one, ran a command on the cluster
+since. A node whose token names another cluster than the inventory's is named too, as its address
+may reach another cluster's node, and so is a node whose token chalkctl could not read although it
+answered, as with credentials that may not read it.
+
 ## The config line says not the inventory's
 
 `not the inventory's; chalkctl config apply w1 delivers it` means the node's files changed since
