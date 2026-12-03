@@ -72,8 +72,8 @@ refuses it in these cases:
 
 - On a node that is bootstrapped already, chalkd answers `the node is bootstrapped already`, and on
   a control plane that joined the cluster, `the node joined the cluster already`. Both refusals
-  carry the reason `BOOTSTRAPPED_ALREADY`, so a program that bootstraps a cluster's first control
-  plane can tell a bootstrap that is done from one that failed.
+  carry the reason `kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY`, so a program that bootstraps a
+  cluster's first control plane can tell a bootstrap that is done from one that failed.
 - On a node whose cluster answers at the endpoint, chalkd answers `the cluster's API server answers
   at https://192.168.1.10:6443; this node joins it on its own`.
 - On a worker, chalkctl refuses before it sends anything: `w1 is not a control-plane node;

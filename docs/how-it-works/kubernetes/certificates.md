@@ -369,9 +369,9 @@ lists for every node, it leaves these:
 - The list has a size limit. The API server compiles no expression longer than 100,000
   characters, so a control plane refuses a revocation that would make the policy's map longer
   than 90,000: about 2,000 short names, or about 300 names of the longest length Kubernetes
-  allows. The refusal carries the reason `REVOKED_LIST_FULL`. RevokeNode answers with the map's
-  length and the limit, and `chalkctl node revoke` and `chalkctl status` warn once the list is more
-  than 80% full. [Pruning drops entries that keep no node out](#pruning-drops-entries-that-keep-no-node-out)
+  allows. The refusal carries the reason `kubernetes.chalkos.dev/REVOKED_LIST_FULL`. RevokeNode
+  answers with the map's length and the limit, and `chalkctl node revoke` and `chalkctl status`
+  warn once the list is more than 80% full. [Pruning drops entries that keep no node out](#pruning-drops-entries-that-keep-no-node-out)
   describes how the list shrinks.
 - An entry's expiry follows `cluster-signing-duration` as the control plane reads it when it
   revokes or refreshes. A kubelet client certificate signed before the flag was lowered keeps its

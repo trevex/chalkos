@@ -84,6 +84,56 @@ Your own kinds mostly use `refuse`. The storage kinds use `reset` and `reinstall
 volume's new format is possible once the volume is recreated.
 [`chalkctl storage reset`](../reference/cli/chalkctl_storage_reset.md) recreates one volume.
 
+## Name a reason that programs match
+
+A program that drives nodes, such as a controller, may need to tell one refusal from another
+without parsing the message. A rule's `reason` names its refusal for such a program. Write it as
+`NAME` or `domain/NAME`, where `NAME` is upper case with underscores. A bare `NAME` belongs to the
+API group of the rule's kind. The domain `chalkos.dev` holds the node's own reasons, such as
+`chalkos.dev/INSTALLED_AND_REBOOTS`, so a rule cannot name a reason there. A flavor's group, such as
+`kubernetes.chalkos.dev`, is a domain of its own.
+
+Say a `Database` kind of the group `db.acme.example` cannot switch engines in place:
+
+```nix
+engine = chalkosLib.mkOption {
+  type = lib.types.enum [ "postgres" "mysql" ];
+  description = "Database engine the node runs.";
+  rules = [
+    {
+      description = "A Database keeps its engine.";
+      rule = "self == oldSelf";
+      message = "the engine cannot change in place; reinstall the node with the new engine";
+      takes = "reinstall";
+      reason = "ENGINE_CHANGE";
+    }
+  ];
+};
+```
+
+The node's refusal carries the reason `db.acme.example/ENGINE_CHANGE` beside its message. A Go
+client compares the domain and the name with `client.IsReason` from `pkg/client`, and builds the
+reason with `pkg/reason`:
+
+```go
+engineChange := reason.Reason{Domain: "db.acme.example", Name: "ENGINE_CHANGE"}
+if client.IsReason(err, engineChange) {
+	// Plan a reinstall of the node; a retry gets the same refusal.
+}
+```
+
+Every refusal by the image's own checks also carries the metadata `configRefused` set to `"true"`,
+with or without a reason. `sdk.Refused` reports such a refusal, which a retry does not change. The
+build refuses a reason of another shape, and one in `chalkos.dev`:
+
+```text
+error: chalkos.kinds.Database.spec.engine.rules[0].reason: "engine-change" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE
+```
+
+```text
+error: chalkos.kinds.Database.spec.engine.rules[0].reason: "chalkos.dev/ENGINE_CHANGE" is in chalkos.dev, the domain of the node's own reasons: write NAME, in the API group of the rule's kind, or domain/NAME in a domain of your own
+```
+
 ## Compare a kind's documents with a kind rule
 
 A rule over all documents of a kind goes into
