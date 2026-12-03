@@ -32,7 +32,7 @@ import it without cycles.
 | --- | --- | --- |
 | `ImageFacts` | The facts its images carry, and the translator config is translated with for an image of those facts. | `sdk.Contract` for chalkctl and other clients, and chalkd for the image an upgrade or an install writes, through `Set.ContractFacts` and `Set.Target`. |
 | `Validators` | The validators it links, which run in-process wherever config is checked against a node's image. | The SDK's check of a node's config. The router's table of validators lives in `router/derive`: chalkos-render runs it, and the router flavor's `Linked` links it. |
-| `Documents` | The filter of the documents each node of a cluster gets. | `inventory.Load`, through `Set.NodeDocuments`. |
+| `Documents` | The filter of the documents each node of a cluster gets. | `fleet.Load`, through `Set.NodeDocuments`. |
 | `Payloads` | The payloads it issues a node from the cluster's secrets, such as the Kubernetes share. | `chalkctl config apply`, which calls each requested flavor's `Payloads`; the install in place and the rotation driver, through `Set.Payloads`. |
 | `CAs` | When the CAs of its secrets expire, as `Expiry` values. | `sdk.Expiries`. |
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
@@ -186,7 +186,7 @@ $ chalkd hooks describe --flavor acmedb
 
 `pkg/chalkctl/flavor` declares chalkctl's side in the same way. A `Plugin` returns its SDK flavor
 from `Flavor`, and chalkctl passes the SDK flavors of every plugin it knows to `pkg/sdk` and
-`pkg/sdk/rotation`, and their `Documents` filter to `inventory.Load`. The plugin's optional hooks
+`pkg/sdk/rotation`, and their `Documents` filter to `fleet.Load`. The plugin's optional hooks
 add what needs chalkctl's commands or terminal:
 
 - `Commands` adds commands, titled in chalkctl's help.

@@ -24,10 +24,10 @@ each command.
     nix develop
     ```
 
-2. Run the tests of the package you change, here `pkg/inventory`:
+2. Run the tests of the package you change, here `pkg/fleet`:
 
     ```sh
-    go test ./pkg/inventory/...
+    go test ./pkg/fleet/...
     ```
 
 3. Edit the code and its test, then run the same tests again.

@@ -23,8 +23,8 @@ that Go reads. They meet in four places:
   `/etc/os-release`. `pkg/contract` loads the schemas and the definition files as one contract.
   chalkd loads the running image's contract once as it starts. For an image it checks config
   for, it loads the contract from that image's own `/etc/chalkos`.
-- A node's config. chalkctl reads the documents an inventory gives the node (`pkg/inventory`) and
-  checks them against the schemas of the image the inventory names. `pkg/config` translates them
+- A node's config. chalkctl reads the documents the fleet documents give the node (`pkg/fleet`)
+  and checks them against the schemas of the image its pool names. `pkg/config` translates them
   into the identity the node applies. Each flavor adds its part through a translator, such as
   `pkg/kubernetes/translate`, which stores it in the identity under the flavor's name.
   chalkd checks the documents again against its own image's schemas, keeps them on STATE and
@@ -41,7 +41,7 @@ The diagram follows an image and a node's YAML to a running node.
 ```mermaid
 flowchart LR
     modules["node modules<br/>modules/node"] -->|mkImages, nix build| image["image directory<br/>schemas/, facts/, metadata.json"]
-    yaml["inventory and YAML documents"] -->|reads| chalkctl["chalkctl<br/>pkg/inventory, pkg/config"]
+    yaml["fleet documents and YAML documents"] -->|reads| chalkctl["chalkctl<br/>pkg/fleet, pkg/config"]
     image -->|schemas, facts| chalkctl
     chalkctl -->|install, config over the node API| chalkd["chalkd<br/>pkg/chalkd, pkg/chalkd/flavors"]
     image -->|/etc/chalkos, os-release| chalkd
@@ -64,8 +64,8 @@ writes the flavor's name to `/etc/chalkos/flavor`.
 | Console | `pkg/console/flavors/<flavor>`: the flavor's tab | `Builtin` in `pkg/console/flavors`, which `cmd/chalkos-console` shows |
 | Status view | `pkg/statusview/flavors/<flavor>`: the flavor's section of a node's status | used by the chalkctl plugin and the console tab |
 
-Common code names no flavor. `pkg/sdk` asks the flavors its caller passes, `pkg/inventory` takes
-its filters from chalkctl's plugins through `pkg/sdk`, and `pkg/identity` keeps each flavor's part
+Common code names no flavor. `pkg/sdk` asks the flavors its caller passes, `pkg/fleet` takes its
+filters from chalkctl's plugins through `pkg/sdk`, and `pkg/identity` keeps each flavor's part
 without interpreting it.
 [Flavors](internals/flavors.md) describes the hooks.
 
