@@ -316,6 +316,8 @@ type lab struct {
 	t     *testing.T
 	nodes map[string]*fakeNode
 	paths map[string]string
+	// partial makes the lab's cluster a partial one, without an inventory.
+	partial bool
 	// constraints are the test policy's; undelivered fails its delivered gate, and servesWhen
 	// selects the nodes it runs for.
 	constraints []Constraint
@@ -390,7 +392,7 @@ func (l *lab) taken() []string {
 }
 
 // lab is a flavor.Nodes.
-func (l *lab) Cluster() flavor.Cluster { return testCluster{names: l.names()} }
+func (l *lab) Cluster() flavor.Cluster { return testCluster{names: l.names(), partial: l.partial} }
 
 func (l *lab) Call(ctx context.Context, name string, fn func(conn *client.Conn) error) error {
 	conn, err := l.dial(name)
@@ -414,13 +416,13 @@ func (l *lab) dial(name string) (*client.Conn, error) {
 }
 
 // testFlavor is the flavor "test": its nodes whose names start with "cp" coordinate, the others
-// are members, held "drained".
+// are members, held "drained". A partial cluster declares no roles, as it has no documents.
 type testFlavor struct{ l *lab }
 
 func (testFlavor) Name() string { return "test" }
 
-func (testFlavor) DeclaredRole(_ flavor.Cluster, node string) (flavor.Role, error) {
-	return flavor.Role{Coordinator: strings.HasPrefix(node, "cp")}, nil
+func (testFlavor) DeclaredRole(c flavor.Cluster, node string) (flavor.Role, error) {
+	return flavor.Role{Coordinator: !c.Partial() && strings.HasPrefix(node, "cp")}, nil
 }
 
 func (testFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (flavor.Role, error) {

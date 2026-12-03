@@ -81,6 +81,42 @@ func TestPlanNeedsACoordinatorToHold(t *testing.T) {
 	}
 }
 
+// The plan counts the coordinators among the nodes the front end read but leaves alone, as those
+// an image of another name runs, without reading them again.
+func TestPlanCountsObservedCoordinators(t *testing.T) {
+	l := newLab(t, "x1", "w1")
+	var out lines
+	e := l.engineOf(&out)
+	req := l.upgradeRequest(UntilReboot, "w1")
+	req.Observed = map[string]Observation{"x1": {Info: &nodev1.InfoResponse{Flavor: "test"}, Status: &nodev1.StatusResponse{}, Role: flavor.Role{Coordinator: true}, Roled: true}}
+	if _, err := e.Plan(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Coordinators(); !slices.Equal(got, []string{"x1"}) {
+		t.Errorf("coordinators %q", got)
+	}
+	if n := l.nodes["x1"].called("Info"); n > 0 {
+		t.Errorf("x1 was read again: %d Info calls", n)
+	}
+}
+
+// On a partial cluster, the plan probes the role of a node the front end observed without its role,
+// rather than count it as no coordinator.
+func TestPlanProbesTheRoleOfANodeObservedWithoutIt(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.partial = true
+	var out lines
+	e := l.engineOf(&out)
+	req := l.upgradeRequest(UntilReboot, "w1")
+	req.Observed = map[string]Observation{"cp1": {Info: &nodev1.InfoResponse{Flavor: "test"}, Status: &nodev1.StatusResponse{}}}
+	if _, err := e.Plan(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Coordinators(); !slices.Equal(got, []string{"cp1"}) {
+		t.Errorf("coordinators %q", got)
+	}
+}
+
 // A node of a flavor without a policy has no role: it is no coordinator and goes in a batch.
 func TestPlanWithoutAPolicy(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
