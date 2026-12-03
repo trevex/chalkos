@@ -398,5 +398,29 @@ without notice.
 | `chalkosLib.cel.matchNames`{ #chalkoslibcelmatchnames } | a config's name | CEL for the names and globs of `Name=` in the `[Match]` sections of the config's `Network` documents, as one string with a space before and after each. |
 | `chalkosLib.exampleTests`{ #chalkoslibexampletests } | a prefix, a directory | Tests for `chalkos.tests`, one per YAML or JSON file of the directory, named `<prefix>-<file name without extension>`. Each test checks that the image accepts the file as its config, renders every output from it and passes the outputs' checks. The build fails when two files give the same name, such as `a.yaml` and `a.json`. |
 
+### A flavor module { #a-flavor-module }
+
+A flavor outside chalkos uses the same helpers as chalkos's own flavors. Its NixOS module sets
+`chalkos.flavor` to the flavor's name, which the image writes to `/etc/chalkos/flavor`. An image
+carries one flavor at most. This module turns the files of `./examples` into tests and restarts
+`acmedb.service` when the specs of the `Database` documents change:
+
+```nix
+# The acmedb flavor's module.
+{ chalkosLib, ... }:
+{
+  chalkos.flavor = "acmedb";
+  chalkos.tests = chalkosLib.exampleTests "acmedb" ./examples;
+  chalkos.effects.acmedb = {
+    when = chalkosLib.cel.specsChanged "db.acme.example/v1" "Database";
+    restart = [ "acmedb.service" ];
+  };
+}
+```
+
+A node runs the flavor's API only with a chalkd built with the flavor's plugin.
+[Build programs with a flavor of your own](../contribute/internals/flavors.md#build-programs-with-a-flavor-of-your-own)
+shows how to build one and put it in the image.
+
 Sources: the option declarations of the node modules in `modules/node/`, through
 nixosOptionsDoc, and `lib/chalkos.nix`.
