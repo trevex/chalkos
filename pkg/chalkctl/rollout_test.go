@@ -14,8 +14,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
 // apiServerTag reads the API server's version from a config's text.
@@ -186,6 +185,19 @@ func TestApplyConfigToSeveralNodes(t *testing.T) {
 		if want := name + " runs config " + versionOf(l.inventoryConfig(name)) + " already\n"; !strings.Contains(l.ta.stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, l.ta.stdout)
 		}
+	}
+}
+
+// An unknown node stops config apply before it reads any node.
+func TestApplyConfigRefusesAnUnknownNode(t *testing.T) {
+	l := newRolloutLab(t)
+	l.unreachable = map[string]int{"w1": 1}
+	err := l.applyConfigTo([]string{"w1", "bogus"})
+	if err == nil || !strings.Contains(err.Error(), "has no node bogus") {
+		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
+	}
+	if l.unreachable["w1"] != 1 || len(l.takeEvents()) != 0 {
+		t.Errorf("w1 was called\n%s", l.ta.stdout)
 	}
 }
 
@@ -381,7 +393,7 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	if got, want := deliveries(l.takeEvents()), []string{"members", "cp1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
-	if !strings.Contains(l.ta.stdout.String(), endTrialHint("cp1")) {
+	if !strings.Contains(l.ta.stdout.String(), engine.EndTrialHint("cp1")) {
 		t.Errorf("stdout = %s", l.ta.stdout)
 	}
 	if err := l.applyConfigTo(all, "--until", "deliver"); err == nil || !strings.Contains(err.Error(), "cp1 runs config ") || !strings.Contains(err.Error(), " on trial until ") {
@@ -594,23 +606,6 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"n1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
-	}
-}
-
-// A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
-// orders the run, not in another flavor's.
-func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
-	k := hooks[flavor.Rollout](builtin().flavors)[0]
-	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
-	for name, role := range map[string]*rolloutRole{
-		"a":  {"kubernetes", sdkflavor.Role{Member: true}},
-		"b":  {"kubernetes", sdkflavor.Role{Coordinator: true}},
-		"c0": {"other", sdkflavor.Role{Coordinator: true}},
-	} {
-		r.nodes[name] = &rolloutNode{name: name, role: role}
-	}
-	if got, want := r.order(), []string{"b", "a", "c0"}; !slices.Equal(got, want) {
-		t.Errorf("order %q, want %q", got, want)
 	}
 }
 

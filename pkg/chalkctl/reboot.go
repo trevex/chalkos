@@ -38,7 +38,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	f.pin.register(fs)
 	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
-	f.options = a.registerOptions(fs)
+	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	return cmd
 }
 

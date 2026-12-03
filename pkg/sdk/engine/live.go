@@ -20,7 +20,7 @@ import (
 // deliverNode delivers the config to the node and reports whether it did. A node that runs it
 // already, as the plan read and the run reads again, gets nothing, but in an ordered delivery a
 // coordinator is then checked as if delivered, so a rerun continues once it serves its cluster. An
-// ordered delivery's coordinator is held and gets the config on trial.
+// ordered delivery's coordinator is held before each delivery and gets a new config on trial.
 func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	coordinator := e.goesFirst(n)
 	resume := false
@@ -36,7 +36,14 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	}
 	if resume {
 		// The node takes a config it runs again only for good: a trial needs one that changes it.
+		// The activation it resumes may restart its services all the same, so a coordinator is held
+		// first.
 		e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
+		if coordinator {
+			if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+				return false, err
+			}
+		}
 		if err := e.deliver(ctx, n, 0, true); err != nil {
 			return true, err
 		}
@@ -54,9 +61,6 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	}
 	if coordinator {
 		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
-			return false, err
-		}
-		if err := e.mark(ctx, n, Holding, "hold-delivery"); err != nil {
 			return false, err
 		}
 	}

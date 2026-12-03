@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -39,7 +40,7 @@ func nodeFence(t *testing.T, s *chalkd.Server) uint64 {
 }
 
 // Each config apply takes the next token, which the node and the record beside the secrets file
-// keep; the run lock refuses a second command meanwhile.
+// keep, the record with the delivery's run; the run lock refuses a second command meanwhile.
 func TestConfigApplyTakesAToken(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -53,7 +54,10 @@ func TestConfigApplyTakesAToken(t *testing.T) {
 		}
 		rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab")
 		if err != nil || rec == nil || rec.Fence.Generation != want {
-			t.Errorf("the record after apply %d: %+v, %v", want, rec, err)
+			t.Fatalf("the record after apply %d: %+v, %v", want, rec, err)
+		}
+		if id := fmt.Sprintf("lab-%s-%d", rec.Started.Format("20060102"), want); rec.ID != id || rec.Kind != engine.KindDeliver || rec.State != engine.Succeeded || len(rec.Plan) != 1 || rec.Plan[0].Nodes["n1"].State != engine.Done {
+			t.Errorf("the run after apply %d: %+v", want, rec)
 		}
 	}
 	held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")

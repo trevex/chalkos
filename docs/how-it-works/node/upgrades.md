@@ -345,12 +345,12 @@ like any other image.
 
 ## Runs and ensure steps
 
-`chalkctl upgrade` and `chalkctl node reboot` run on the orchestration engine in
-`pkg/sdk/engine`. chalkctl chooses the nodes and their images, decides whether the run delivers
-config and asks for passwords and the confirmation. The engine plans the run and takes each node
-through its steps. A `chalkctl node reboot` with `--fingerprint` or `--insecure`, for a node in
-maintenance mode, is the exception: it sends `Reboot` to the node directly and leaves no run
-record.
+`chalkctl upgrade`, `chalkctl node reboot` and the deliveries of `chalkctl config apply` run on
+the orchestration engine in `pkg/sdk/engine`. chalkctl chooses the nodes and their images, decides
+whether the run delivers config and asks for passwords and the confirmation. The engine plans the
+run and takes each node through its steps. A `chalkctl node reboot` with `--fingerprint` or
+`--insecure`, for a node in maintenance mode, is the exception: it sends `Reboot` to the node
+directly and leaves no run record.
 
 The plan reads the nodes the run changes before anything is sent: their images, their status and
 their roles in their flavors' clusters. It also finds the cluster's coordinators, the nodes that
@@ -384,6 +384,33 @@ stopped in.
 always reports one. A node that reports none cannot show that a reboot into the image it already
 runs, as `chalkctl node reboot` does, happened at all, so the engine waits until `--timeout` and
 fails the run.
+
+`chalkctl config apply` delivers config to the running image, so its nodes do not reboot. The
+engine takes each node through the live steps below, one node at a time, in the order the command
+names them:
+
+| Step | Done when the node reports | Otherwise |
+|---|---|---|
+| `hold-delivery` | (recorded) | the flavor's `beforeDelivery` gates, then actions, such as Kubernetes's etcd quorum |
+| `ensure-delivered` | the config version with its activation finished, or a trial of it | `ApplyConfig`, on trial for an ordered coordinator |
+| `delivered` | the flavor's `delivered` gates pass | wait until the trial's deadline, then roll back |
+| `ensure-confirmed` | no trial, the config version runs | `ConfirmConfig` over a new connection |
+
+A flavor's constraint, such as Kubernetes's version skew, bounds how far apart the versions its
+cluster's nodes run may be. When the config changes what a constraint bounds, the plan has the
+constraint check what the cluster's nodes run, and the delivery is ordered: the coordinators go
+first, one at a time, each held by `hold-delivery` and on trial until its `delivered` gates pass,
+then the other nodes. A delivery that changes nothing a constraint bounds skips `hold-delivery`
+and goes to the nodes in the order given. `--until deliver` stops after `ensure-delivered` on the
+first node that got the config and leaves its trial open. `chalkctl config confirm` runs
+`delivered` and `ensure-confirmed` for such a trial.
+
+A node can run the config version while its activation of it failed or was interrupted, as when
+chalkd restarted part way through. `ensure-delivered` does not count such a node as done: it
+delivers the config again, for good, since a trial needs a config that changes the node. The
+activation it resumes can restart services as a new config does, so an ordered delivery holds a
+coordinator by `hold-delivery` first, as for any other delivery. `hold-delivery` is recorded once
+one of the flavor's `beforeDelivery` actions runs; gates alone hold nothing.
 
 ## A rollback boots the image before again
 

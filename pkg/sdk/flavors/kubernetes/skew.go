@@ -8,31 +8,36 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spf13/pflag"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/imageref"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
-	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
-// rolloutFlags are the Kubernetes flavor's flags of chalkctl config apply.
-type rolloutFlags struct {
-	allowDowntime, allowDowngrade bool
-}
+// skew is Kubernetes's version skew policy as a constraint of the cluster's nodes: the API
+// servers within one minor of each other, no kubelet newer than an API server nor more than three
+// minors older, control planes first.
+type skew struct{ p policy }
 
-// RolloutFlags registers --allow-downtime and --allow-downgrade of config apply.
-func (p *Plugin) RolloutFlags(fs *pflag.FlagSet) any {
-	f := &rolloutFlags{}
-	fs.BoolVar(&f.allowDowntime, "allow-downtime", false, "deliver a new API server version to a control plane of a cluster with one or two, whose API may be unavailable while that control plane's API server restarts")
-	fs.BoolVar(&f.allowDowngrade, "allow-downgrade", false, "deliver an API server one minor release older than the newest the control planes run")
-	return f
+var _ engine.Constraint = skew{}
+
+func (skew) Name() string { return "version-skew" }
+
+// readVersions reads, through x, the versions the nodes named run, or with nil every node's.
+func readVersions(ctx context.Context, x engine.Exec, names []string) []engine.NodeResult {
+	return x.Each(ctx, names, func(ctx context.Context, conn *client.Conn) (any, error) {
+		k, err := Status(ctx, conn)
+		if err != nil {
+			return nil, err
+		}
+		return versionsOf(k)
+	})
 }
 
 // versions are what a node of the cluster runs that Kubernetes's version skew policy bounds: the
@@ -40,15 +45,6 @@ func (p *Plugin) RolloutFlags(fs *pflag.FlagSet) any {
 type versions struct {
 	kind               string
 	apiServer, kubelet imageref.Version
-}
-
-// Versions reads the node's kind and versions from its status.
-func (p *Plugin) Versions(ctx context.Context, conn *client.Conn) (any, error) {
-	k, err := sdkkubernetes.Status(ctx, conn)
-	if err != nil {
-		return nil, err
-	}
-	return versionsOf(k)
 }
 
 // versionsOf reads the versions of a node's Kubernetes status.
@@ -66,7 +62,7 @@ func versionsOf(k *kubernetesv1.StatusResponse) (versions, error) {
 
 // apiServerOf is the version of the API server the node's config in the inventory names; false
 // for a node whose config holds no Cluster document.
-func apiServerOf(c flavor.Cluster, name string) (imageref.Version, bool, error) {
+func apiServerOf(c sdkflavor.Cluster, name string) (imageref.Version, bool, error) {
 	docs, err := c.Documents(name)
 	if err != nil {
 		return imageref.Version{}, false, err
@@ -98,8 +94,9 @@ func apiServerIn(docs []config.Document) (imageref.Version, bool, error) {
 // running config names, patch releases included. A node without a Node document is no part of
 // the cluster, and a node whose running config names no API server, as one that joins the
 // cluster, runs none the delivery changes.
-func (p *Plugin) Changes(c flavor.Cluster, name string, running config.Redacted) (string, error) {
-	if kind, err := sdkkubernetes.KindOf(c, name); err != nil || kind == "" {
+func (skew) Changes(x engine.Exec, name string, running config.Redacted) (string, error) {
+	c := x.Cluster()
+	if kind, err := KindOf(c, name); err != nil || kind == "" {
 		return "", err
 	}
 	next, ok, err := apiServerOf(c, name)
@@ -123,11 +120,11 @@ type running map[string]versions
 // not be read refuses the check when it is of the kind needed, or of any kind when needed is "":
 // the check of a delivery's API server needs every kubelet, that of an image's kubelet only the
 // API servers.
-func runningOf(c flavor.Cluster, all []flavor.NodeVersions, needed string) (running, error) {
+func runningOf(c sdkflavor.Cluster, all []engine.NodeResult, needed string) (running, error) {
 	r := running{}
 	for _, n := range all {
 		if n.Err != nil {
-			kind, err := sdkkubernetes.KindOf(c, n.Name)
+			kind, err := KindOf(c, n.Node)
 			if err != nil {
 				return nil, err
 			}
@@ -138,10 +135,10 @@ func runningOf(c flavor.Cluster, all []flavor.NodeVersions, needed string) (runn
 			if needed == k8s.KindControlPlane {
 				what = "every control plane"
 			}
-			return nil, fmt.Errorf("the versions %s runs are unknown: %w; the version skew check needs %s", n.Name, n.Err, what)
+			return nil, fmt.Errorf("the versions %s runs are unknown: %w; the version skew check needs %s", n.Node, n.Err, what)
 		}
-		if v, ok := n.Versions.(versions); ok {
-			r[n.Name] = v
+		if v, ok := n.Value.(versions); ok {
+			r[n.Node] = v
 		}
 	}
 	return r, nil
@@ -178,12 +175,13 @@ func kubelet(v versions) imageref.Version   { return v.kubelet }
 //   - no kubelet is newer than the API server, nor more than three minors older;
 //   - every node of the run gets the same API server, and a node that is no control plane only
 //     once every control plane runs it.
-func (p *Plugin) CheckConfig(u flavor.Upgrading, c flavor.Cluster, named []string, read flavor.ReadVersions) error {
+func (s skew) CheckConfig(ctx context.Context, x engine.Exec, named []string) error {
+	c := x.Cluster()
 	nodes, err := members(c)
 	if err != nil {
 		return err
 	}
-	r, err := runningOf(c, read(nodes), "")
+	r, err := runningOf(c, readVersions(ctx, x, nodes), "")
 	if err != nil {
 		return err
 	}
@@ -217,7 +215,7 @@ func (p *Plugin) CheckConfig(u flavor.Upgrading, c flavor.Cluster, named []strin
 		switch d := r[newest].apiServer.Minors(next); {
 		case d > 1:
 			return fmt.Errorf("images.apiServer: %s is %d minors older than the API server %s that %s runs; a cluster's API servers may be at most one minor apart", next, d, r[newest].apiServer.MinorString(), newest)
-		case d > 0 && !flagsOf[rolloutFlags](u).allowDowngrade:
+		case d > 0 && !s.p.option("allowDowngrade"):
 			return fmt.Errorf("images.apiServer: %s is older than the API server %s that %s runs; pass --allow-downgrade to downgrade the control plane", next, r[newest].apiServer.MinorString(), newest)
 		}
 	}
@@ -251,10 +249,11 @@ func (p *Plugin) CheckConfig(u flavor.Upgrading, c flavor.Cluster, named []strin
 // cluster's control planes run, minor releases compared. Only the images of the cluster's nodes
 // that carry a kubelet are checked, against the control planes alone: an upgrade of nodes outside
 // the cluster reaches none of its nodes.
-func (p *Plugin) CheckImages(c flavor.Cluster, images map[string]*anypb.Any, read flavor.ReadVersions) error {
+func (skew) CheckImages(ctx context.Context, x engine.Exec, images map[string]*anypb.Any) error {
+	c := x.Cluster()
 	kubelets := map[string]imageref.Version{}
 	for _, name := range slices.Sorted(maps.Keys(images)) {
-		kind, err := sdkkubernetes.KindOf(c, name)
+		kind, err := KindOf(c, name)
 		if err != nil {
 			return err
 		}
@@ -278,13 +277,13 @@ func (p *Plugin) CheckImages(c flavor.Cluster, images map[string]*anypb.Any, rea
 	}
 	var controlPlanes []string
 	if !c.Partial() {
-		names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
+		names, err := NodesOf(c, k8s.KindControlPlane, "")
 		if err != nil || len(names) == 0 {
 			return err
 		}
 		controlPlanes = names
 	}
-	r, err := runningOf(c, read(controlPlanes), k8s.KindControlPlane)
+	r, err := runningOf(c, readVersions(ctx, x, controlPlanes), k8s.KindControlPlane)
 	if err != nil {
 		return err
 	}
@@ -307,13 +306,13 @@ func (p *Plugin) CheckImages(c flavor.Cluster, images map[string]*anypb.Any, rea
 // members are the nodes of the inventory with a Node document, whose versions the checks read;
 // nil, which reads every node chalkctl knows of, for a cluster without an inventory, whose nodes'
 // kinds are known only from what they run.
-func members(c flavor.Cluster) ([]string, error) {
+func members(c sdkflavor.Cluster) ([]string, error) {
 	if c.Partial() {
 		return nil, nil
 	}
 	names := []string{}
 	for _, name := range c.NodeNames() {
-		kind, err := sdkkubernetes.KindOf(c, name)
+		kind, err := KindOf(c, name)
 		if err != nil {
 			return nil, err
 		}
@@ -324,31 +323,13 @@ func members(c flavor.Cluster) ([]string, error) {
 	return names, nil
 }
 
-// BeforeDelivery waits for etcd to keep its quorum without a control plane whose API server
-// restarts, so the cluster's other API servers keep serving meanwhile.
-func (p *Plugin) BeforeDelivery(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
-	if !role.Coordinator {
-		return nil
-	}
-	return quorum(ctx, u, flagsOf[rolloutFlags](u).allowDowntime, name)
-}
-
-// Delivered checks that a node of the cluster has its Node Ready, or held back by its container
+// deliveredOf checks that a node of the cluster has its Node Ready, or held back by its container
 // network alone, and on a control plane that its static pods run the images its config names and
-// are Ready. A node that is no part of the cluster yet, such as a control plane waiting for the
-// bootstrap, has nothing to check. The kubelet's own health is the node's: the trial's
-// confirmation waits for it.
-func (p *Plugin) Delivered(ctx context.Context, conn *client.Conn) error {
-	k, err := sdkkubernetes.Status(ctx, conn)
-	if err != nil {
-		return err
-	}
-	return deliveredOf(k)
-}
-
-// deliveredOf is Delivered of the node's Kubernetes status.
+// are Ready, from the node's Kubernetes status. A node that is no part of the cluster yet, such as
+// a control plane waiting for the bootstrap, has nothing to check. The kubelet's own health is the
+// node's: the trial's confirmation waits for it.
 func deliveredOf(k *kubernetesv1.StatusResponse) error {
-	if !sdkkubernetes.InCluster(k) {
+	if !InCluster(k) {
 		return nil
 	}
 	switch ready := k.GetNodeReady(); {
@@ -377,20 +358,21 @@ func networkOnly(reason, message string) bool {
 }
 
 // Summary groups the cluster's nodes by the API server their running config names.
-func (p *Plugin) Summary(c flavor.Cluster, read flavor.ReadVersions) []string {
+func (skew) Summary(ctx context.Context, x engine.Exec) []string {
+	c := x.Cluster()
 	nodes, err := members(c)
 	if err != nil {
 		return []string{"the cluster's nodes: " + err.Error()}
 	}
 	by := map[string][]string{}
-	for _, n := range read(nodes) {
+	for _, n := range readVersions(ctx, x, nodes) {
 		key := "unknown"
-		if v, ok := n.Versions.(versions); ok && n.Err == nil {
+		if v, ok := n.Value.(versions); ok && n.Err == nil {
 			key = v.apiServer.Release()
 		} else if n.Err == nil {
 			continue
 		}
-		by[key] = append(by[key], n.Name)
+		by[key] = append(by[key], n.Node)
 	}
 	var lines []string
 	for _, key := range slices.Sorted(maps.Keys(by)) {

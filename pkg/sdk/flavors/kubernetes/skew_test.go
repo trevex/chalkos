@@ -1,26 +1,94 @@
 package kubernetes
 
 import (
+	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/anypb"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// fakeUpgrading is a run whose Flags are flags.
-type fakeUpgrading struct {
-	flavor.Upgrading
-	flags any
+// fakeCluster is a cluster of nodes with the Node types given; "" for a node without one.
+type fakeCluster struct {
+	sdkflavor.Cluster
+	types map[string]string
+	// apiServer is, by node, the images.apiServer of a Cluster document its config holds; none
+	// for a node it does not name.
+	apiServer map[string]string
+	// partial is set for a cluster without an inventory.
+	partial bool
 }
 
-func (u fakeUpgrading) Flags(string) any { return u.flags }
+func (c fakeCluster) Partial() bool { return c.partial }
+
+func (c fakeCluster) NodeNames() []string {
+	var names []string
+	for name := range c.types {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func (c fakeCluster) Documents(name string) ([]config.Document, error) {
+	docs := []config.Document{{APIVersion: config.CoreAPI, Kind: "Host", Object: map[string]any{"spec": map[string]any{}}}}
+	if kind := c.types[name]; kind != "" {
+		docs = append(docs, config.Document{APIVersion: translate.API, Kind: "Node", Name: "default", Object: map[string]any{"spec": map[string]any{"type": kind}}})
+	}
+	if ref, ok := c.apiServer[name]; ok {
+		docs = append(docs, config.Document{APIVersion: translate.API, Kind: "Cluster", Name: "default", Object: map[string]any{
+			"spec": map[string]any{"images": map[string]any{"apiServer": ref}},
+		}})
+	}
+	return docs, nil
+}
+
+// skewExec is an Exec of the cluster c whose Each gives the canned results of the nodes asked,
+// of every node for nil, and whose options are those given.
+type skewExec struct {
+	engine.Exec
+	c       sdkflavor.Cluster
+	all     []engine.NodeResult
+	options map[string]string
+	// t fails the test on a read when set.
+	t *testing.T
+}
+
+func (x skewExec) Cluster() sdkflavor.Cluster { return x.c }
+func (x skewExec) Option(name string) string  { return x.options[name] }
+
+func (x skewExec) Each(_ context.Context, names []string, _ func(context.Context, *client.Conn) (any, error)) []engine.NodeResult {
+	if x.t != nil {
+		x.t.Errorf("read the versions of %q", names)
+		return nil
+	}
+	if names == nil {
+		return x.all
+	}
+	var read []engine.NodeResult
+	for _, n := range x.all {
+		if slices.Contains(names, n.Node) {
+			read = append(read, n)
+		}
+	}
+	return read
+}
+
+// skewOf is the constraint with the options.
+func skewOf(options map[string]string) skew {
+	return skew{policy{engine.PolicyParams{Options: options}}}
+}
 
 // runs is a node of a test cluster: its Kubernetes kind ("" for a node without a Node document),
 // the API server and kubelet it runs, or why its versions could not be read.
@@ -30,21 +98,21 @@ type runs struct {
 }
 
 // versionsLab is the cluster of the nodes and the versions they run, as chalkctl read them.
-func versionsLab(t *testing.T, nodes ...runs) (fakeCluster, []flavor.NodeVersions) {
+func versionsLab(t *testing.T, nodes ...runs) (fakeCluster, []engine.NodeResult) {
 	t.Helper()
 	c := fakeCluster{types: map[string]string{}, apiServer: map[string]string{}}
-	var all []flavor.NodeVersions
+	var all []engine.NodeResult
 	for _, n := range nodes {
 		c.types[n.name] = n.kind
 		if n.err != nil {
-			all = append(all, flavor.NodeVersions{Name: n.name, Err: n.err})
+			all = append(all, engine.NodeResult{Node: n.name, Err: n.err})
 			continue
 		}
 		v, err := versionsOf(&kubernetesv1.StatusResponse{Kind: n.kind, ApiServerVersion: n.api, KubeletVersion: n.kubelet})
 		if err != nil {
 			t.Fatal(err)
 		}
-		all = append(all, flavor.NodeVersions{Name: n.name, Versions: v})
+		all = append(all, engine.NodeResult{Node: n.name, Value: v})
 	}
 	return c, all
 }
@@ -62,35 +130,9 @@ func threeAndOne(api, kubelet string) []runs {
 
 func apiServerRef(tag string) string { return "registry.k8s.io/kube-apiserver:" + tag }
 
-// readOf reads the versions of all, as chalkctl reads them from the nodes named, or from every
-// node with nil.
-func readOf(all []flavor.NodeVersions) flavor.ReadVersions {
-	return func(names []string) []flavor.NodeVersions {
-		if names == nil {
-			return all
-		}
-		var read []flavor.NodeVersions
-		for _, n := range all {
-			if slices.Contains(names, n.Name) {
-				read = append(read, n)
-			}
-		}
-		return read
-	}
-}
-
-// readNothing fails the test when a check reads any node's versions.
-func readNothing(t *testing.T) flavor.ReadVersions {
-	return func(names []string) []flavor.NodeVersions {
-		t.Errorf("read the versions of %q", names)
-		return nil
-	}
-}
-
 // Changes compares the API server the inventory's config names with the one the node's running
 // config names, patch releases included.
 func TestRolloutChanges(t *testing.T) {
-	p := &Plugin{}
 	runningOn := func(ref string) []config.Document {
 		docs, _ := fakeCluster{apiServer: map[string]string{"cp1": ref}}.Documents("cp1")
 		return docs
@@ -116,7 +158,7 @@ func TestRolloutChanges(t *testing.T) {
 			if _, ok := tc.config["n1"]; ok {
 				name = "n1"
 			}
-			got, err := p.Changes(c, name, config.Redact(tc.running))
+			got, err := skewOf(nil).Changes(skewExec{c: c}, name, config.Redact(tc.running))
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("err = %v, want one mentioning %q", err, tc.err)
@@ -132,7 +174,6 @@ func TestRolloutChanges(t *testing.T) {
 
 // Kubernetes's version skew policy for a delivery's API server, each rule at its boundary.
 func TestCheckConfig(t *testing.T) {
-	p := &Plugin{}
 	unknown := errors.New("connection refused")
 	with := func(nodes []runs, change func(n *runs)) []runs {
 		nodes = slices.Clone(nodes)
@@ -195,8 +236,8 @@ func TestCheckConfig(t *testing.T) {
 			for _, n := range tc.named {
 				c.apiServer[n] = apiServerRef(tc.tag)
 			}
-			u := fakeUpgrading{flags: &rolloutFlags{allowDowngrade: tc.downgrade}}
-			err := p.CheckConfig(u, c, tc.named, readOf(nodes))
+			opts := map[string]string{"allowDowngrade": strconv.FormatBool(tc.downgrade)}
+			err := skewOf(opts).CheckConfig(context.Background(), skewExec{c: c, all: nodes, options: opts}, tc.named)
 			switch {
 			case tc.want == "" && err != nil:
 				t.Fatalf("err = %v, want none", err)
@@ -209,7 +250,7 @@ func TestCheckConfig(t *testing.T) {
 	c, nodes := versionsLab(t, threeAndOne("1.37.1", "1.37.1")...)
 	c.apiServer["cp1"], c.apiServer["cp2"] = apiServerRef("v1.37.2"), apiServerRef("v1.37.3")
 	want := "the config names the API server 1.37.2 for cp1 and 1.37.3 for cp2; deliver one version at a time"
-	if err := p.CheckConfig(fakeUpgrading{}, c, []string{"cp1", "cp2"}, readOf(nodes)); err == nil || err.Error() != want {
+	if err := skewOf(nil).CheckConfig(context.Background(), skewExec{c: c, all: nodes}, []string{"cp1", "cp2"}); err == nil || err.Error() != want {
 		t.Errorf("two versions: err = %v, want %q", err, want)
 	}
 }
@@ -226,7 +267,6 @@ func imageOf(t *testing.T, kubelet string) *anypb.Any {
 
 // An image's kubelet is no newer than the oldest API server the control planes run.
 func TestCheckImages(t *testing.T) {
-	p := &Plugin{}
 	unknown := errors.New("connection refused")
 	other, err := anypb.New(&kubernetesv1.EtcdMembersRequest{})
 	if err != nil {
@@ -256,7 +296,7 @@ func TestCheckImages(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, all := versionsLab(t, tc.nodes...)
-			err := p.CheckImages(c, tc.images, readOf(all))
+			err := skewOf(nil).CheckImages(context.Background(), skewExec{c: c, all: all}, tc.images)
 			switch {
 			case tc.want == "" && err != nil:
 				t.Fatalf("err = %v, want none", err)
@@ -270,25 +310,33 @@ func TestCheckImages(t *testing.T) {
 // An upgrade whose images concern no node of the cluster reads no node's versions: neither an
 // image without a kubelet nor one for a node without a Node document.
 func TestCheckImagesOutsideTheCluster(t *testing.T) {
-	p := &Plugin{}
 	c, _ := versionsLab(t, append(threeAndOne("1.37.1", "1.37.1"), runs{"n1", "", "", "", errors.New("connection refused")})...)
-	if err := p.CheckImages(c, map[string]*anypb.Any{"n1": imageOf(t, "1.38.0")}, readNothing(t)); err != nil {
+	if err := skewOf(nil).CheckImages(context.Background(), skewExec{c: c, t: t}, map[string]*anypb.Any{"n1": imageOf(t, "1.38.0")}); err != nil {
 		t.Errorf("a node without Kubernetes: %v", err)
 	}
-	if err := p.CheckImages(c, map[string]*anypb.Any{"w1": nil}, readNothing(t)); err != nil {
+	if err := skewOf(nil).CheckImages(context.Background(), skewExec{c: c, t: t}, map[string]*anypb.Any{"w1": nil}); err != nil {
 		t.Errorf("an image without a kubelet: %v", err)
 	}
 	// The kubelet's check reads the control planes alone.
-	read := func(names []string) []flavor.NodeVersions {
-		if !slices.Equal(names, []string{"cp1", "cp2", "cp3"}) {
-			t.Errorf("read the versions of %q, want the control planes", names)
-		}
-		_, all := versionsLab(t, threeAndOne("1.37.1", "1.37.1")...)
-		return all[:3]
-	}
-	if err := p.CheckImages(c, map[string]*anypb.Any{"w1": imageOf(t, "1.37.1")}, read); err != nil {
+	_, all := versionsLab(t, threeAndOne("1.37.1", "1.37.1")...)
+	read := controlPlanesExec{skewExec{c: c, all: all[:3]}, t}
+	if err := skewOf(nil).CheckImages(context.Background(), read, map[string]*anypb.Any{"w1": imageOf(t, "1.37.1")}); err != nil {
 		t.Errorf("a worker's image: %v", err)
 	}
+}
+
+// controlPlanesExec is a skewExec that fails the test when a check reads other nodes than the
+// control planes.
+type controlPlanesExec struct {
+	skewExec
+	t *testing.T
+}
+
+func (x controlPlanesExec) Each(ctx context.Context, names []string, fn func(context.Context, *client.Conn) (any, error)) []engine.NodeResult {
+	if !slices.Equal(names, []string{"cp1", "cp2", "cp3"}) {
+		x.t.Errorf("read the versions of %q, want the control planes", names)
+	}
+	return x.skewExec.Each(ctx, names, fn)
 }
 
 // The messages the kubelet gives a Node's Ready condition of False: its container network not
@@ -357,7 +405,7 @@ func TestSummary(t *testing.T) {
 		runs{"w1", k8s.KindWorker, "1.37.1", "1.37.1", nil},
 	)
 	want := []string{"API server 1.37.1: cp2, w1", "API server 1.37.2: cp1", "API server unknown: cp3"}
-	if got := (&Plugin{}).Summary(c, readOf(all)); !slices.Equal(got, want) {
+	if got := skewOf(nil).Summary(context.Background(), skewExec{c: c, all: all}); !slices.Equal(got, want) {
 		t.Errorf("Summary = %q, want %q", got, want)
 	}
 }
