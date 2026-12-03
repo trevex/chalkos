@@ -80,9 +80,16 @@ and to the SDK otherwise.
 
 `pkg/chalkd/flavor` declares chalkd's side. A `Plugin` returns its SDK flavor from `Flavor`, which
 gives its name, and has its API's handler, the permissions of its methods and the background loops
-it starts in normal mode. Optional hooks add
-what else the flavor does. chalkd finds them by type assertion. `pkg/chalkd/rpc` holds what the
-plugins share with chalkd's own API: the permissions, the peer of a call and the RPC errors.
+it starts in normal mode. Optional hooks add what else the flavor does. chalkd finds them by type
+assertion. `pkg/chalkd/rpc` holds what the plugins share with chalkd's own API: the permissions,
+the peer of a call and the RPC errors.
+
+chalkd reads only the name and the `ImageFacts` of an SDK flavor, so a plugin may return a part of
+it that holds no more. The Kubernetes plugin returns `kubefacts.Flavor`, from
+`pkg/sdk/flavors/kubernetes/kubefacts`, which the SDK's `kubernetes.Flavor` embeds. Go links whole
+packages, and the rest of the Kubernetes SDK flavor imports `pkg/sdk` and `pkg/sdk/rotation`, so
+chalkd links neither. Keep it that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk`
+but `pkg/sdk/flavor` and the flavor packages that `nix/packages/chalkd.nix` names.
 
 | Hook | What the flavor adds |
 | --- | --- |
