@@ -1324,6 +1324,13 @@ in
           rule.message = "x";
           refusal = "${at} has no rule; set rule to the CEL expression that is true for every change the node accepts";
         }
+        {
+          rule = {
+            rule = "self == oldSelf";
+            reason = "engine-change";
+          };
+          refusal = "${at}.reason: \"engine-change\" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE";
+        }
       ];
     in
     {
@@ -1341,6 +1348,42 @@ in
         inherit (x) refusal;
       }) cases;
     };
+  # A rule's reason is any NAME or domain/NAME outside chalkos.dev, which holds the node's own
+  # reasons: the schema carries it as declared, and the build takes an outside kind's reason as
+  # readily as a built-in one.
+  testRuleReasonShapes = {
+    expr =
+      map
+        (
+          r:
+          schema.ruleRefusal "x" {
+            rule = "true";
+            reason = r;
+          }
+        )
+        [
+          "NO_FALLBACK_SECRET"
+          "ENGINE_CHANGE"
+          "db.acme.example/ENGINE_CHANGE"
+          "kubernetes.chalkos.dev/REVOKED_LIST_FULL"
+          "Engine"
+          "db.acme.example/"
+          "-/X"
+          "./X"
+          "chalkos.dev/INSTALLED_AND_REBOOTS"
+        ];
+    expected = [
+      null
+      null
+      null
+      null
+      "x.reason: \"Engine\" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE"
+      "x.reason: \"db.acme.example/\" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE"
+      "x.reason: \"-/X\" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE"
+      "x.reason: \"./X\" is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE"
+      "x.reason: \"chalkos.dev/INSTALLED_AND_REBOOTS\" is in chalkos.dev, the domain of the node's own reasons: write NAME, in the API group of the rule's kind, or domain/NAME in a domain of your own"
+    ];
+  };
   # A type where a field's option belongs, a common slip for lib.mkOption { type = ...; }, fails
   # the evaluation and says so, at the top of the spec and within a group.
   testBareTypeRefused = {
@@ -1450,7 +1493,7 @@ in
     expected = true;
   };
   # The values Nix shares with Go come from pkg/constants/constants.json, which Go embeds: the API
-  # groups, networkd's kinds, the patterns of names, the normalisers and the rules' reasons.
+  # groups, networkd's kinds, the patterns of names and the normalisers.
   testSharedConstants = {
     expr = {
       inherit (chalkosLib.internal.api)
@@ -1458,7 +1501,8 @@ in
         groups
         networkdKinds
         normalisers
-        ruleReasons
+        reason
+        reasonForm
         ;
       inherit (kindTypes) documentName;
       inherit (chalkosLib.internal) plainName;
