@@ -330,7 +330,7 @@ func (p *Plugin) BeforeDelivery(ctx context.Context, u flavor.Upgrading, name st
 	if !role.Coordinator {
 		return nil
 	}
-	return quorum(ctx, u, flagsOf[rolloutFlags](u).allowDowntime, name, false)
+	return quorum(ctx, u, flagsOf[rolloutFlags](u).allowDowntime, name)
 }
 
 // Delivered checks that a node of the cluster has its Node Ready, or held back by its container

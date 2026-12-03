@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
@@ -78,7 +79,7 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 	})); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.stdout, activatedLine(name, image, resp))
+	fmt.Fprintln(a.stdout, engine.ActivatedLine(name, image, resp))
 	if !resp.AlreadyInstalled {
 		fmt.Fprintf(a.stdout, "%s: chalkctl node reboot %s boots it\n", name, name)
 	}

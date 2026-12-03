@@ -267,15 +267,6 @@ func (t *target) hints() client.Hints {
 	return h
 }
 
-// status reads the status of the installed node name.
-func (s nodeSet) status(ctx context.Context, name string) (*nodev1.StatusResponse, error) {
-	t, err := s.target(name)
-	if err != nil {
-		return nil, err
-	}
-	return nodeStatus(ctx, t)
-}
-
 // nodeStatus reads an installed node's status.
 func nodeStatus(ctx context.Context, t *target) (*nodev1.StatusResponse, error) {
 	var st *nodev1.StatusResponse

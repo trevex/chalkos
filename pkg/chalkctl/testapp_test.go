@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
@@ -269,11 +270,21 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	root := t.TempDir()
 	r := &fakeRunner{}
 	s := &chalkd.Server{
-		Mode:       nodev1.Mode_MODE_NORMAL,
-		Paths:      chalkd.PathsUnder(root),
-		Run:        r,
-		Host:       storage.Host{SysRoot: filepath.Join(root, "sys"), UdevRoot: filepath.Join(root, "udev"), DevRoot: filepath.Join(root, "dev")},
-		RebootNode: sdktest.StayUp,
+		Mode:  nodev1.Mode_MODE_NORMAL,
+		Paths: chalkd.PathsUnder(root),
+		Run:   r,
+		Host:  storage.Host{SysRoot: filepath.Join(root, "sys"), UdevRoot: filepath.Join(root, "udev"), DevRoot: filepath.Join(root, "dev")},
+	}
+	// The node names its boot, and a reboot starts a new one, though the node stays up: the
+	// error keeps chalkd's change lock freed, as when the node fails to go down.
+	s.Paths.BootID = filepath.Join(root, "boot_id")
+	var boots atomic.Int64
+	writeFile(t, s.Paths.BootID, "boot-0\n")
+	s.RebootNode = func() error {
+		if err := os.WriteFile(s.Paths.BootID, fmt.Appendf(nil, "boot-%d\n", boots.Add(1)), 0o600); err != nil {
+			return err
+		}
+		return sdktest.StayUp()
 	}
 	s.Loader = nodeconfig.LoaderUnder(root)
 	s.Loader.Render.Run = outputs.Direct{}

@@ -85,34 +85,20 @@ type ApplyFlags interface {
 	None(name string) error
 }
 
-// Upgrade is a plugin whose flavor takes part in the reboot of a node that chalkctl upgrade and
-// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names,
-// and passes the hooks the role its SDK flavor's sdkflavor.Roles observes; the zero Role for a
-// flavor without Roles.
-type Upgrade interface {
-	// NoCoordinator is the error of a run that must reach the flavor's coordinators for the node,
-	// a member, while the cluster has none to ask.
-	NoCoordinator(name string) error
-	// BeforeReboot holds the node before it reboots, as into the image an upgrade activated.
-	BeforeReboot(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
-	// Ready checks, from the flavor's service on conn, that the node serves its cluster again.
-	Ready(ctx context.Context, conn *client.Conn, role sdkflavor.Role) error
-	// After releases the node once it runs its image, found healthy.
-	After(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
-}
-
-// UpgradeFlags is a plugin that adds flags to chalkctl upgrade and chalkctl node reboot, which its
-// Upgrade hooks read. chalkctl asks every plugin it knows.
-type UpgradeFlags interface {
-	// UpgradeFlags registers the flavor's flags of the command on fs and returns where their values
-	// go, which Upgrading.Flags gives the flavor's hooks during a run.
-	UpgradeFlags(fs *pflag.FlagSet) any
+// Options is a plugin that adds flags to the commands that run the orchestration engine, whose
+// values its SDK flavor's engine.Policy reads as the run's options. chalkctl asks every plugin it
+// knows.
+type Options interface {
+	// UpgradeOptions registers the flavor's flags of chalkctl upgrade and chalkctl node reboot on
+	// fs and returns a function that gives their values once parsed, by option name, such as
+	// "allowDowntime": "true".
+	UpgradeOptions(fs *pflag.FlagSet) func() map[string]string
 }
 
 // ErrNoCoordinator is ViaCoordinators' error while the cluster has no coordinator to ask.
 var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --inventory")
 
-// Upgrading is a run of chalkctl upgrade or chalkctl node reboot, as a plugin's hooks use it.
+// Upgrading is a run of chalkctl config apply, as a plugin's Rollout hooks use it.
 type Upgrading interface {
 	// Say prints a line of the run's progress.
 	Say(format string, args ...any)
@@ -120,12 +106,11 @@ type Upgrading interface {
 	// moving on past those whose error next accepts. It fails with ErrNoCoordinator while there
 	// is none.
 	ViaCoordinators(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
-	// Flags is what the flavor's UpgradeFlags returned for the run's command, by the flavor's name;
+	// Flags is what the flavor's RolloutFlags returned for the run's command, by the flavor's name;
 	// nil for a flavor without flags.
 	Flags(flavor string) any
-	// DrainTimeout is how long a node's drain may take.
-	DrainTimeout() time.Duration
-	// QuorumWait is how long the run waits for a cluster to keep its quorum while a node reboots.
+	// QuorumWait is how long the run waits for a cluster to keep its quorum while a node restarts
+	// its API server with the config the run applies.
 	QuorumWait() time.Duration
 	// Poll is the time between two looks at what the run waits for.
 	Poll() time.Duration

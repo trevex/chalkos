@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,7 +30,9 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
@@ -39,9 +42,11 @@ import (
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
@@ -206,6 +211,10 @@ type upgradeLab struct {
 	// activateLost makes the node fail its next activation after it made the image boot next, as
 	// when syncing the ESP after the rename fails.
 	activateLost string
+	// takeOver has another executor raise the fence of a node to the cluster's generation 100
+	// just before the node's next change of the kind named, as "w1 activate"; takenOver is the
+	// node, which then refuses every change with an older token, as chalkd does.
+	takeOver, takenOver string
 	// refuseReboot makes the node refuse its next reboot, as while a change of the node runs.
 	refuseReboot string
 	// refuseRollback makes the node refuse its next rollback, as if its UKI could not be renamed.
@@ -432,8 +441,33 @@ func (n upgradeKubernetes) Status(ctx context.Context, _ *kubernetesv1.StatusReq
 	return nil, connect.NewError(connect.CodeUnimplemented, "the kubernetes flavor is not in this image")
 }
 
+// fenced refuses the change of the node called change once another executor took it over, as
+// chalkd refuses a token older than the one it accepted; see takeOver.
+func (n *upgradeFake) fenced(ctx context.Context, change string) error {
+	n.lab.mu.Lock()
+	if n.lab.takeOver == n.name+" "+change {
+		n.lab.takeOver, n.lab.takenOver = "", n.name
+	}
+	taken := n.lab.takenOver == n.name
+	n.lab.mu.Unlock()
+	if !taken {
+		return nil
+	}
+	info, _ := connect.CallInfoForServerContext(ctx)
+	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	if err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	accepted := client.Fence{Cluster: f.Cluster, Generation: 100}
+	return rpc.Codes(nil).Error(rpc.ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence, map[string]string{"fence": f.String(), "accepted": accepted.String(), "acceptedAt": "12:00:00"},
+		"fence %s is older than %s, which %s accepted at 12:00:00", f, accepted, n.name))
+}
+
 func (n *upgradeFake) Upgrade(ctx context.Context, stream nodev1connect.NodeServiceUpgradeServerStream) (*nodev1.UpgradeResponse, error) {
 	if err := n.down(); err != nil {
+		return nil, err
+	}
+	if err := n.fenced(ctx, "upgrade"); err != nil {
 		return nil, err
 	}
 	first, err := stream.Receive()
@@ -524,8 +558,11 @@ func (n *upgradeFake) entry() string {
 }
 
 // ActivateImage makes the staged image boot next, as chalkd renames its UKI.
-func (n *upgradeFake) ActivateImage(_ context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
+func (n *upgradeFake) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
 	if err := n.down(); err != nil {
+		return nil, err
+	}
+	if err := n.fenced(ctx, "activate"); err != nil {
 		return nil, err
 	}
 	n.lab.record("%s activate", n.name)
@@ -569,8 +606,11 @@ func (n *upgradeFake) pendingOutcome(fate nodev1.PendingFate) *nodev1.PendingOut
 }
 
 // Reboot has the node boot again as it fails its second request after this one; see rebootIn.
-func (n *upgradeFake) Reboot(context.Context, *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
+func (n *upgradeFake) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
 	if err := n.down(); err != nil {
+		return nil, err
+	}
+	if err := n.fenced(ctx, "reboot"); err != nil {
 		return nil, err
 	}
 	n.lab.mu.Lock()
@@ -799,6 +839,18 @@ func (l *upgradeLab) useInventory(t *testing.T, images map[string]string) {
 // run runs chalkctl with the lab's inventory and every node's address.
 func (l *upgradeLab) run(args ...string) error {
 	return l.ta.run(context.Background(), append(append(args, "--inventory", l.inventory), l.addressArgs()...))
+}
+
+// execute runs chalkctl with the lab's inventory as its main does, and returns its exit status
+// and standard error.
+func (l *upgradeLab) execute(args ...string) (int, string) {
+	var stderr bytes.Buffer
+	l.ta.app.stderr = &stderr
+	root := newCommand(l.ta.app)
+	root.SetArgs(l.ta.withSecrets(append(append(args, "--inventory", l.inventory), l.addressArgs()...)))
+	root.SetOut(l.ta.stdout)
+	root.SetErr(&stderr)
+	return Execute(context.Background(), root), stderr.String()
 }
 
 // addressArgs are the --address flags of the nodes named, or of every node.
@@ -2724,4 +2776,80 @@ func TestNodeRebootSaysEachWaitState(t *testing.T) {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	golden.Check(t, "testdata/reboot-wait.golden", l.ta.stdout.String())
+}
+
+// An upgrade and a node reboot leave the record of their run beside the secrets file: its
+// kind, how it ended, also when it failed, each node's state and the trail's last line.
+func TestRunsLeaveTheirRecord(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	read := func() *engine.Record {
+		t.Helper()
+		rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab")
+		if err != nil || rec == nil {
+			t.Fatalf("the record: %+v, %v", rec, err)
+		}
+		return rec
+	}
+	if err := l.run("node", "reboot", "w2", "--no-drain"); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	}
+	rec := read()
+	if rec.Kind != engine.KindReboot || rec.State != engine.Succeeded || rec.ID == "" || rec.Plan[0].Nodes["w2"].State != engine.Done || rec.Trail.Last != "w2: runs 010101010101, found healthy" {
+		t.Errorf("the reboot's record: %+v", rec)
+	}
+	img := testUpgradeImage(t, "w-metal", "0.2.0")
+	if err := l.upgrade(img, "w1", "--until", "stage"); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	}
+	next := read()
+	if next.Kind != engine.KindUpgrade || next.State != engine.Stopped || next.Reason != "until" || next.Fence.Generation <= rec.Fence.Generation || next.Plan[0].Nodes["w1"].State != engine.Done {
+		t.Errorf("the upgrade's record: %+v", next)
+	}
+	// A run that fails, here as its node falls back, ends Failed.
+	l.mu.Lock()
+	l.unhealthy["0.3.0"] = true
+	l.mu.Unlock()
+	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.3.0"), "w3"); err == nil {
+		t.Fatal("the upgrade to an image that falls back passed")
+	}
+	if failed := read(); failed.Kind != engine.KindUpgrade || failed.State != engine.Failed || failed.Plan[0].State != engine.Failed || failed.Plan[0].Nodes["w3"].State != engine.FellBack {
+		t.Errorf("the failed upgrade's record: %+v", failed)
+	}
+}
+
+// A run another executor takes over ends at the node that refused it: the node's refusal is
+// printed, then one line naming the newer fence, the command exits with status 75 and the
+// record ends Fenced.
+func TestRunsEndWhenTakenOver(t *testing.T) {
+	img := testUpgradeImage(t, "w-metal", "0.2.0")
+	for _, tc := range []struct {
+		name, takeOver string
+		args           []string
+		kind           engine.Kind
+	}{
+		{"upgrade", "w1 activate", []string{"upgrade", "--image", img, "w1"}, engine.KindUpgrade},
+		{"node reboot", "w2 reboot", []string{"node", "reboot", "w2", "--no-drain"}, engine.KindReboot},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newUpgradeLab(t, 1)
+			l.mu.Lock()
+			l.takeOver = tc.takeOver
+			l.mu.Unlock()
+			status, stderr := l.execute(tc.args...)
+			if status != 75 {
+				t.Errorf("status %d, want 75:\n%s", status, stderr)
+			}
+			// The node's own refusal, then the line that names the newer fence, once.
+			node := strings.Fields(tc.takeOver)[0]
+			refusal := regexp.MustCompile(`(?m)^chalkctl: ` + node + `: fence lab/\d+ is older than lab/100, which ` + node + ` accepted at 12:00:00`)
+			took := "chalkctl: another run took over this cluster (fence lab/100)\n"
+			if !refusal.MatchString(stderr) || strings.Count(stderr, "took over") != 1 || !strings.HasSuffix(stderr, took) {
+				t.Errorf("stderr, want the node's refusal and one line naming the newer fence after it:\n%s", stderr)
+			}
+			rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab")
+			if err != nil || rec == nil || rec.Kind != tc.kind || rec.State != engine.FencedOut || rec.Reason != "lab/100" {
+				t.Errorf("the record: %+v, %v", rec, err)
+			}
+		})
+	}
 }

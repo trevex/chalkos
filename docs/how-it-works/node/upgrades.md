@@ -343,6 +343,48 @@ a failure that lay outside the image. Each node is upgraded once per run, so a s
 stops the run again. Usually the fix is a new build, which has a new root hash and is installed
 like any other image.
 
+## Runs and ensure steps
+
+`chalkctl upgrade` and `chalkctl node reboot` run on the orchestration engine in
+`pkg/sdk/engine`. chalkctl chooses the nodes and their images, decides whether the run delivers
+config and asks for passwords and the confirmation. The engine plans the run and takes each node
+through its steps. A `chalkctl node reboot` with `--fingerprint` or `--insecure`, for a node in
+maintenance mode, is the exception: it sends `Reboot` to the node directly and leaves no run
+record.
+
+The plan reads the nodes the run changes before anything is sent: their images, their status and
+their roles in their flavors' clusters. It also finds the cluster's coordinators, the nodes that
+act for the others, such as Kubernetes control planes: those the inventory declares and, without
+an inventory, those that report the role when asked. `chalkctl node reboot w2 --no-drain` reads
+only `w2`. Coordinators form a wave of their own each. The other nodes follow in waves of
+`--max-unavailable`. Before the first wave, the engine takes a fencing token over every node of
+the cluster. It then saves the run's record in the run directory, `runs/` beside the secrets file
+by default, as `<cluster>.json`, with its trail beside it.
+
+Each node goes through the ensure steps below. A step reads the node before it acts and does
+nothing when the node already reports the result, so a rerun continues from what the nodes
+report.
+
+| Step | Done when the node reports | Otherwise |
+|---|---|---|
+| `ensure-staged` | the image's root hash staged, with the run's config version | `Upgrade` with `stage_only` |
+| `hold` | (recorded) | the flavor's `beforeReboot` gates, then actions, such as Kubernetes's etcd quorum and drain |
+| `ensure-activated` | the staged image boots next, or runs | `ActivateImage`, or `RollbackImage` for a rollback |
+| `ensure-rebooted` | another boot ID | `Reboot` |
+| `ensure-booted` | the image runs, blessed and healthy | wait; a fall-back ends the run |
+| `ready` | the flavor's `ready` gates pass | wait |
+| `release` | (recorded) | the flavor's `afterReboot` actions, such as uncordon |
+
+`--until stage` stops after `ensure-staged` and `--until activate` after `ensure-activated`.
+`chalkctl node reboot` starts at `hold`, and with `--no-drain` it skips `hold` and `release`. The
+engine records each step before it sends the node anything, so the record names the step a run
+stopped in.
+
+`ensure-rebooted` and `ensure-booted` tell the new boot from the one before by its boot ID. chalkd
+always reports one. A node that reports none cannot show that a reboot into the image it already
+runs, as `chalkctl node reboot` does, happened at all, so the engine waits until `--timeout` and
+fails the run.
+
 ## A rollback boots the image before again
 
 After an upgrade, the inactive slot holds the image the node ran before, and its UKI and config

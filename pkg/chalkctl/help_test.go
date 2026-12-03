@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/internal/golden"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // TestRootHelp holds chalkctl --help: the commands in groups, set up and operate apart from each
@@ -48,25 +47,6 @@ func TestHelpFitsAScreen(t *testing.T) {
 		}
 		if usage < 0 || usage > 40 {
 			t.Errorf("chalkctl %v --help shows Usage at line %d, want within 40:\n%s", args, usage+1, ta.stdout.String())
-		}
-	}
-}
-
-// A node stays held in the words of the flavor that holds it, or by its flavor when it gives none.
-func TestHeldNote(t *testing.T) {
-	member := func(held string) *upgradeRole {
-		return &upgradeRole{role: sdkflavor.Role{Member: true, Held: held}}
-	}
-	for _, tc := range []struct {
-		role *upgradeRole
-		want string
-	}{
-		{member("cordoned"), "it stays cordoned"},
-		{member(""), "it stays held by its flavor"},
-		{nil, "it stays held by its flavor"},
-	} {
-		if got := tc.role.heldNote(); got != tc.want {
-			t.Errorf("%+v: %q, want %q", tc.role, got, tc.want)
 		}
 	}
 }

@@ -597,27 +597,17 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	}
 }
 
-// otherFlavor is a flavor other than the one an ordered run orders, whose cluster a node may
-// coordinate.
-type otherFlavor struct{ flavor.Upgrade }
-
-func (o otherFlavor) Flavor() sdkflavor.Flavor { return o }
-func (otherFlavor) Name() string               { return "other" }
-
 // A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
 // orders the run, not in another flavor's.
 func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
 	k := hooks[flavor.Rollout](builtin().flavors)[0]
 	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
-	ordering := k.(flavor.Upgrade)
-	for name, role := range map[string]*upgradeRole{
-		"a":  {ordering, sdkflavor.Role{Member: true}},
-		"b":  {ordering, sdkflavor.Role{Coordinator: true}},
-		"c0": {otherFlavor{}, sdkflavor.Role{Coordinator: true}},
+	for name, role := range map[string]*rolloutRole{
+		"a":  {"kubernetes", sdkflavor.Role{Member: true}},
+		"b":  {"kubernetes", sdkflavor.Role{Coordinator: true}},
+		"c0": {"other", sdkflavor.Role{Coordinator: true}},
 	} {
-		n := &rolloutNode{}
-		n.name, n.role = name, role
-		r.nodes[name] = n
+		r.nodes[name] = &rolloutNode{name: name, role: role}
 	}
 	if got, want := r.order(), []string{"b", "a", "c0"}; !slices.Equal(got, want) {
 		t.Errorf("order %q, want %q", got, want)

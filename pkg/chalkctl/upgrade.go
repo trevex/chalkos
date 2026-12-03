@@ -1,16 +1,12 @@
 package chalkctl
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -21,31 +17,33 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/esp"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// upgradeRun upgrades nodes to the image given, or to the images the inventory names for them:
-// each node gets its image staged, activated and booted in the steps chalkctl upgrade --until
-// stage, chalkctl node activate and chalkctl node reboot run one at a time, as far as --until
-// says.
+// upgradeRun is chalkctl upgrade's front end of an engine run: it chooses the nodes and their
+// images, decides whether the run delivers config, asks for fallback secrets and the
+// confirmation, and prints what the config changes as the engine stages each node's image.
 type upgradeRun struct {
-	// rebooter reboots each node into its image, the step chalkctl node reboot runs too.
-	*rebooter
+	noDelivery
+	// base reads the nodes' versions for the Rollout flavors' checks, and prints. It is no
+	// embedded field, so that the run is no flavor.Upgrading by accident.
+	base *rolloutBase
 	upgradeOptions
-	upgradePlan
+	flags flavor.NodeFlags
+	e     *engine.Engine
+	// images are the images the nodes get, by node, and groups the same nodes by the image.
+	images map[string]*diskImage
+	groups []*upgradeGroup
 	// role is the credentials' role. Below admin a node accepts no config with an upgrade, so the
 	// run withholds config and each node gives the image its pending config, else carries its own
 	// over. A node that refuses to show its config makes the run withhold config too, in case the
 	// role chalkctl read is wrong.
-	role         pki.Role
-	withheld     atomic.Bool
-	withholdOnce sync.Once
+	role pki.Role
 	// diffing is set for upgrade --diff, which changes nothing.
 	diffing bool
 	// rollback is set for upgrade --rollback, which boots the nodes' previous image.
@@ -53,6 +51,19 @@ type upgradeRun struct {
 	// confirm asks before the run changes the first node, as a run that names no node takes every
 	// node of the inventory.
 	confirm bool
+}
+
+var _ engine.FrontEnd = (*upgradeRun)(nil)
+
+// BeforeStage prints what the node's config changes, as configChanges does.
+func (r *upgradeRun) BeforeStage(ctx context.Context, conn *client.Conn, name string) error {
+	_, err := r.configChanges(ctx, conn, name)
+	return err
+}
+
+// Progress prints how much of an image chalkctl sent, on a terminal.
+func (r *upgradeRun) Progress(name string, total uint64) func(uint64) {
+	return r.base.a.sendProgress(r.base.Say, name, total)
 }
 
 // upgradeStep is how far a run takes each node, as --until names it.
@@ -89,12 +100,12 @@ type upgradeFlags struct {
 	node           nodeFlags
 	image          string
 	diff, rollback bool
-	flavors        map[string]any
+	options        map[string]func() map[string]string
 	timeout        time.Duration
 }
 
 func (a *app) upgradeCommand() *cobra.Command {
-	f := upgradeFlags{upgradeOptions: upgradeOptions{until: untilReboot}, flavors: map[string]any{}}
+	f := upgradeFlags{upgradeOptions: upgradeOptions{until: untilReboot}}
 	cmd := a.command(&cobra.Command{
 		Use:         "upgrade [<node>...]",
 		Short:       "Install new images on the cluster's nodes, or boot their previous ones again",
@@ -110,11 +121,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the directory of each node's image in the inventory)")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
-	for _, p := range a.flavors {
-		if u, ok := p.(flavor.UpgradeFlags); ok {
-			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
-		}
-	}
+	f.options = a.registerOptions(fs)
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
 	fs.BoolVar(&f.recovery, "recover", false, "recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot")
 	fs.BoolVar(&f.retryFailed, "retry-failed", false, "install an image again, once, on nodes that fell back from it")
@@ -165,28 +172,39 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	} else if c.Partial() && !f.rollback {
 		return errors.New("without --image each node gets the image the inventory names for it, which needs an inventory; pass --image, or --inventory")
 	}
+	out := &printer{w: a.stdout}
 	r := &upgradeRun{
-		rebooter: &rebooter{
-			a: a, cluster: c, reach: s, flags: f.node.NodeFlags,
-			rebootOptions: a.rebootOptions(f.flavors, f.timeout),
-			skipFlavors:   f.recovery,
-		},
-		upgradeOptions: f.upgradeOptions, role: creds.role(),
-		rollback: f.rollback,
-		confirm:  len(named) == 0 && !c.Partial() && f.until != untilStage,
+		base:           &rolloutBase{a: a, cluster: c, reach: s, out: out},
+		upgradeOptions: f.upgradeOptions, flags: f.node.NodeFlags,
+		images: map[string]*diskImage{}, role: creds.role(), rollback: f.rollback,
+		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
 	}
-	r.fellBack = r.rolledBack
+	r.e = a.engine(s, r, out)
 	if f.recovery {
-		r.Say("recover: skipping cluster version checks and flavor coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
+		r.base.Say("recover: skipping cluster version checks and flavor coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
+	}
+	req := engine.Request{
+		Kind: engine.KindUpgrade, Until: engine.Until(f.until), MaxUnavailable: f.maxUnavailable,
+		Recover: f.recovery, RetryFailed: f.retryFailed, Timeout: f.timeout, Options: options(f.options),
+		All: s.names(), Named: named, Image: f.image, Command: commandLine(),
 	}
 	if f.rollback {
-		if err := r.planRollback(ctx, named); err != nil {
+		req.Kind, req.Nodes = engine.KindRollback, named
+		rec, err := r.e.Plan(ctx, req)
+		if err != nil {
 			return err
 		}
-		return r.run(ctx)
+		return r.run(ctx, rec)
 	}
-	err = r.plan(ctx, named, img)
 	defer r.closeImages()
+	if req.Nodes, req.Observed, err = r.find(ctx, named, img); err != nil {
+		return err
+	}
+	req.Images = map[string]engine.Image{}
+	for name, image := range r.images {
+		req.Images[name] = image
+	}
+	rec, err := r.e.Plan(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -208,7 +226,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	if err := r.fallbacks(ctx); err != nil {
 		return err
 	}
-	return r.run(ctx)
+	return r.run(ctx, rec)
 }
 
 // chooseConfig decides whether the run delivers the inventory's config with the images, which
@@ -221,48 +239,38 @@ func (r *upgradeRun) chooseConfig(ctx context.Context, diff bool) error {
 	case !r.role.Allows(pki.RoleAdmin):
 		// A partial cluster has no inventory, so there is no config to withhold, and each node
 		// says what it gives the image.
-		if !r.cluster.Partial() {
-			r.withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", roleLabel(r.role))
+		if !r.base.cluster.Partial() {
+			r.e.Withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", roleLabel(r.role))
 		}
 		return nil
 	}
 	return r.checkConfig(ctx)
 }
 
-// withhold keeps the run's config and fallback secrets from the nodes, which accept them with an
-// upgrade only from an admin, and prints the line that says why once.
-func (r *upgradeRun) withhold(format string, args ...any) {
-	r.withholdOnce.Do(func() {
-		r.withheld.Store(true)
-		r.Say(format, args...)
-	})
-}
-
 // withholdDenied withholds the run's config after the node refused to show its config to the
 // credentials, which read as admin, so it would refuse config with the upgrade too.
 func (r *upgradeRun) withholdDenied(name string) {
-	r.withhold("%s refuses to show its config to these credentials; config not delivered, each node gives the image its pending config, else carries its own over", name)
+	r.e.Withhold("%s refuses to show its config to these credentials; config not delivered, each node gives the image its pending config, else carries its own over", name)
 }
 
 // showsConfig asks the first node to get the image for its config, before any password is asked or
 // node drained. If it refuses admin-looking credentials, the run withholds config from the start;
 // configChanges still withholds should a later node refuse.
 func (r *upgradeRun) showsConfig(ctx context.Context) error {
-	if r.withheld.Load() {
+	if r.e.Withheld() {
 		return nil
 	}
-	for _, name := range r.order() {
-		n := r.nodes[name]
-		if n.delivery == nil {
+	for _, name := range r.e.Order() {
+		if r.e.Delivery(name) == nil {
 			continue
 		}
 		var asked, denied bool
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
+		if err := r.base.reach.Call(ctx, name, func(conn *client.Conn) error {
 			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 			if err != nil {
 				return err
 			}
-			if !r.installs(n, st) {
+			if !r.e.Sends(name, st) {
 				return nil
 			}
 			asked = true
@@ -293,23 +301,14 @@ func roleLabel(role pki.Role) string {
 	return string(role)
 }
 
-// deliveryOf is the config the node gets with its image; nil when the run withholds config or has
-// no inventory.
-func (r *upgradeRun) deliveryOf(n *upgradeNode) *sdk.Delivery {
-	if r.withheld.Load() {
-		return nil
-	}
-	return n.delivery
-}
-
 // diff prints, for every node to upgrade, what its config changes against the running image's,
 // which the new image's slot replaces.
 func (r *upgradeRun) diff(ctx context.Context) error {
 	r.diffing = true
-	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
+	for _, name := range slices.Sorted(maps.Keys(r.images)) {
 		var denied bool
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-			changes, err := r.configChanges(ctx, conn, r.nodes[name])
+		if err := r.base.reach.Call(ctx, name, func(conn *client.Conn) error {
+			changes, err := r.configChanges(ctx, conn, name)
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
 				denied = true
 				return nil
@@ -317,9 +316,9 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 			if err != nil || changes == nil {
 				return err
 			}
-			r.out.Lock()
-			defer r.out.Unlock()
-			changes.write(r.a.stdout)
+			r.base.out.mu.Lock()
+			defer r.base.out.mu.Unlock()
+			changes.write(r.base.out.w)
 			return nil
 		}); err != nil {
 			return err
@@ -335,24 +334,25 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 // configChanges prints what the node's config changes against the running image's and returns the
 // changes; none on a partial cluster or when the run withholds config. A node that refuses to show
 // its config makes the run withhold it from then on; --diff stops instead.
-func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, n *upgradeNode) (configDiff, error) {
-	if r.withheld.Load() {
+func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (configDiff, error) {
+	if r.e.Withheld() {
 		return nil, nil
 	}
-	if n.delivery == nil {
-		r.Say("%s: no inventory to compare the config with; the node gives the image its pending config, else carries its own over", n.name)
+	d := r.e.Delivery(name)
+	if d == nil {
+		r.base.Say("%s: no inventory to compare the config with; the node gives the image its pending config, else carries its own over", name)
 		return nil, nil
 	}
 	nodeDocs, err := slotConfig(ctx, conn, false)
 	if connect.CodeOf(err) == connect.CodePermissionDenied && !r.diffing {
-		r.withholdDenied(n.name)
+		r.withholdDenied(name)
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	changes := diffConfig(nodeDocs, config.Redact(n.delivery.Documents))
-	r.Say("%s: %s", n.name, changes.summary())
+	changes := diffConfig(nodeDocs, config.Redact(d.Documents))
+	r.base.Say("%s: %s", name, changes.summary())
 	return changes, nil
 }
 
@@ -360,12 +360,12 @@ func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, n *up
 // or sent its image, and keeps it for delivery. Nodes that run the image already are checked too.
 // Each node checks the config again; on a partial cluster that is the only check.
 func (r *upgradeRun) checkConfig(ctx context.Context) error {
-	if r.cluster.Partial() {
+	if r.base.cluster.Partial() {
 		return nil
 	}
-	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
-		ct := *r.nodes[name].image.contract
-		nc, err := r.cluster.desiredConfig(name)
+	for _, name := range slices.Sorted(maps.Keys(r.images)) {
+		ct := *r.images[name].contract
+		nc, err := r.base.cluster.desiredConfig(name)
 		if err != nil {
 			return err
 		}
@@ -373,340 +373,69 @@ func (r *upgradeRun) checkConfig(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("the config of %s: %w", name, err)
 		}
-		r.a.warnUnpinned(name, d)
-		r.nodes[name].delivery = &d
+		r.base.a.warnUnpinned(name, d)
+		if err := r.e.SetDelivery(name, &d, ""); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// run upgrades the coordinators one at a time, then the other nodes in batches.
-func (r *upgradeRun) run(ctx context.Context) error {
-	coordinators, others := r.split()
-	images := map[string]bool{}
+// run says what the run upgrades, asks for the confirmation when no node is named, and runs the
+// engine under a new fence.
+func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 	for _, g := range r.groups {
-		r.Say("upgrading %s on %s to %s: %s", g.name, g.platform, g.image.name(), strings.Join(g.nodes, ", "))
-		images[g.image.name()] = true
+		r.base.Say("upgrading %s on %s to %s: %s", g.name, g.platform, g.image.Name(), strings.Join(g.nodes, ", "))
 	}
+	order := r.e.Order()
 	if r.rollback {
-		r.Say("rolling back %s to %s: %s", strs.Count(len(r.nodes), "node"), statusview.BootImageName(r.rollbackTo), strings.Join(r.order(), ", "))
+		r.base.Say("rolling back %s to %s: %s", strs.Count(len(order), "node"), statusview.BootImageName(r.e.RollbackTo()), strings.Join(order, ", "))
 	}
-	if r.confirm && len(r.nodes) > 0 {
-		if err := r.a.confirm(ctx, fmt.Sprintf("upgrade with no node named changes every node of %s, %s", r.cluster.Name(), strs.Count(len(r.nodes), "node")), ""); err != nil {
+	if r.confirm && len(order) > 0 {
+		if err := r.base.a.confirm(ctx, fmt.Sprintf("upgrade with no node named changes every node of %s, %s", r.base.cluster.Name(), strs.Count(len(order), "node")), ""); err != nil {
 			return err
 		}
 	}
-	ctx, fz, err := r.a.runFence(ctx, r.reach, r.flags, "upgrade")
+	store, err := r.base.a.openRun(r.base.reach, r.flags, "upgrade")
 	if err != nil {
 		return err
 	}
-	defer fz.Close()
-	for _, name := range coordinators {
-		if err := r.node(ctx, r.nodes[name]); err != nil {
-			return err
-		}
-	}
-	for batch := range slices.Chunk(others, r.maxUnavailable) {
-		errs := make([]error, len(batch))
-		var wg sync.WaitGroup
-		for i, name := range batch {
-			wg.Go(func() { errs[i] = r.node(ctx, r.nodes[name]) })
-		}
-		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
-	}
-	names := strings.Join(slices.Sorted(maps.Keys(images)), ", ")
-	count := strs.Count(len(r.nodes), "node")
-	switch {
-	case r.rollback && r.until == untilActivate:
-		r.Say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", statusview.BootImageName(r.rollbackTo), count)
-	case r.rollback:
-		r.Say("rolled back %s to %s", count, statusview.BootImageName(r.rollbackTo))
-	case r.until == untilStage:
-		r.Say("staged %s on %s; chalkctl node activate makes it boot next", names, count)
-	case r.until == untilActivate:
-		r.Say("activated %s on %s; it boots with their next reboot, which chalkctl node reboot runs", names, count)
-	default:
-		r.Say("upgraded %s to %s", count, names)
-	}
-	return nil
-}
-
-// node takes one node as far as --until says, resuming where an earlier run stopped: a node that
-// runs the image and was found healthy is released once it serves its clusters again, one that
-// booted it is waited for, and the image staged or active already is not sent again. Its flavor
-// holds it before the reboot and releases it after. Images are compared by their store's root hash.
-func (r *upgradeRun) node(ctx context.Context, n *upgradeNode) error {
-	image, target := r.target(n)
-	_, st, _, err := r.probe(ctx, n.name)
-	if err != nil {
+	defer store.Close()
+	if ctx, err = r.base.a.startRun(ctx, r.e, rec, r.base.reach, store, "upgrade"); err != nil {
 		return err
 	}
-	boot := st.GetBoot()
-	runs := bytes.Equal(boot.GetRunning().GetRootHash(), target)
-	failed := bytes.Equal(boot.GetFailed().GetRootHash(), target)
-	switch {
-	case boot.GetError() != "":
-		return fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError())
-	case failed && !r.retryFailed:
-		return r.rolledBack(&n.rebootNode, boot)
-	case runs && r.until != untilReboot:
-		// --until stage and --until activate leave the node as it runs, found healthy or not.
-		r.Say("%s: runs %s", n.name, image)
-		return nil
-	case runs && boot.GetBlessed():
-		// An earlier run may have stopped while the node did not serve its clusters; it is released
-		// only once it does.
-	case runs:
-		r.Say("%s: booted %s; waiting for it to be found healthy", n.name, image)
-	default:
-		if failed {
-			r.Say("%s: fell back from %s before; trying it again", n.name, image)
-		}
-		sent, err := r.stage(ctx, n, st)
-		if err != nil {
-			return err
-		}
-		activate := func() error { return r.activate(ctx, n, st, sent) }
-		switch r.until {
-		case untilStage:
-			return nil
-		case untilActivate:
-			return activate()
-		}
-		// A coordinated run makes the image boot next only once the node's flavor holds it.
-		return r.reboot(ctx, &n.rebootNode, bootOf(image, target, st), !r.recovery, activate)
-	}
-	return r.release(ctx, &n.rebootNode, bootTarget{image: image, root: target}, !r.recovery)
-}
-
-// stage stages the image on the node, as chalkctl upgrade --until stage does: it sends the image
-// unless the node has it staged or active already with the config the run gives it, and reports
-// whether it sent it. A rollback stages nothing: its image is in the node's inactive slot already.
-func (r *upgradeRun) stage(ctx context.Context, n *upgradeNode, st *nodev1.StatusResponse) (bool, error) {
-	if r.rollback {
-		return false, nil
-	}
-	// An image staged or active is sent again only for its config: the node finds the image in its
-	// inactive slot and replaces the config it keeps for it.
-	if r.stagedAlready(n, st) {
-		image, _ := r.target(n)
-		r.Say("%s: %s is installed already", n.name, image)
-		return false, nil
-	}
-	return true, r.install(ctx, n)
-}
-
-// activate makes the image boot next on the node, as chalkctl node activate does, unless the
-// node's status said it boots next already and the run did not send it again; a rollback's image
-// is made boot next by the rollback, which stages it as an upgrade's activation does.
-func (r *upgradeRun) activate(ctx context.Context, n *upgradeNode, st *nodev1.StatusResponse, sent bool) error {
-	image, target := r.target(n)
-	boot := st.GetBoot()
-	if !r.rollback && !sent && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE && bytes.Equal(boot.GetStaged().GetRootHash(), target) {
-		r.Say("%s: %s boots next already", n.name, image)
-		return nil
-	}
-	if !r.rollback {
-		var resp *nodev1.ActivateImageResponse
-		if err := r.reach.Call(ctx, n.name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
-			return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
-		})); err != nil {
-			return err
-		}
-		r.Say("%s", activatedLine(n.name, image, resp))
-		return nil
-	}
-	if r.stagedAlready(n, st) {
-		// A rollback stages its image without tries while the boot the node runs was not found
-		// healthy.
-		n.uncounted = !st.GetBoot().GetBlessed()
-		r.Say("%s: %s is staged already", n.name, image)
-		return nil
-	}
-	return r.reactivate(ctx, n)
-}
-
-// activatedLine says what an activation of the image on the node did, as resp answers.
-func activatedLine(name, image string, resp *nodev1.ActivateImageResponse) string {
-	switch {
-	case resp.AlreadyInstalled:
-		return fmt.Sprintf("%s: runs %s already", name, image)
-	case resp.AlreadyActive:
-		return fmt.Sprintf("%s: %s boots next already, as %s", name, image, resp.Entry)
-	}
-	return fmt.Sprintf("%s: activated %s, which boots next as %s", name, image, resp.Entry)
-}
-
-// stagedAlready reports whether the node has the image in its inactive slot, staged or active,
-// with the config the run gives it, so the image is not sent again: an image the slot holds is
-// sent again only for its config.
-func (r *upgradeRun) stagedAlready(n *upgradeNode, st *nodev1.StatusResponse) bool {
-	d := r.deliveryOf(n)
-	_, target := r.target(n)
-	return bytes.Equal(st.GetBoot().GetStaged().GetRootHash(), target) && (d == nil || st.GetStagedConfigVersion() == d.Version)
-}
-
-// installs reports whether the run sends the node its image, as node decides from its status.
-func (r *upgradeRun) installs(n *upgradeNode, st *nodev1.StatusResponse) bool {
-	boot := st.GetBoot()
-	_, target := r.target(n)
-	switch {
-	case boot.GetError() != "", bytes.Equal(boot.GetRunning().GetRootHash(), target):
-		return false
-	case bytes.Equal(boot.GetFailed().GetRootHash(), target) && !r.retryFailed:
-		return false
-	}
-	return !r.stagedAlready(n, st)
+	return r.e.Run(ctx)
 }
 
 // fallbacks asks, before any node is drained, for the fallback secret of each node that gets its
 // image and whose config adds an encrypted volume, one node after the other, so passwords are not
 // asked by a batch at once.
 func (r *upgradeRun) fallbacks(ctx context.Context) error {
-	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
-		n := r.nodes[name]
-		d := r.deliveryOf(n)
+	for _, name := range slices.Sorted(maps.Keys(r.images)) {
+		d := r.e.Delivery(name)
 		if d == nil || d.Identity.Storage.Fallback == storage.FallbackNone {
 			continue
 		}
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
+		if err := r.base.reach.Call(ctx, name, func(conn *client.Conn) error {
 			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 			if err != nil {
 				return err
 			}
-			if !r.installs(n, st) {
+			if !r.e.Sends(name, st) {
 				return nil
 			}
-			t, err := r.reach.target(name)
+			t, err := r.base.reach.target(name)
 			if err != nil {
 				return err
 			}
-			n.secret, err = r.a.fallbackOf(ctx, st, t, d.Identity.Storage, r.passwordFile, "")
-			return err
+			secret, err := r.base.a.fallbackOf(ctx, st, t, d.Identity.Storage, r.passwordFile, "")
+			if err != nil {
+				return err
+			}
+			return r.e.SetDelivery(name, d, secret)
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// install sends the node its image with its config, and the fallback secret when the config adds
-// an encrypted volume, which the node creates before the image boots. The node stages the image
-// and stops there; activate makes it boot next.
-func (r *upgradeRun) install(ctx context.Context, n *upgradeNode) error {
-	name, img := n.name, n.image
-	parts := io.MultiReader()
-	if ref := img.source.GetOci().GetReference(); ref != "" {
-		r.Say("%s: installing %s, which it pulls from %s", name, img.name(), ref)
-	} else {
-		r.Say("%s: installing %s", name, img.name())
-		stream, done, err := img.stream()
-		if err != nil {
-			return err
-		}
-		defer done()
-		parts = stream
-	}
-	var resp *nodev1.UpgradeResponse
-	err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-		if _, err := r.configChanges(ctx, conn, n); err != nil {
-			return err
-		}
-		header := &nodev1.UpgradeHeader{Image: img.header, Source: img.source, StageOnly: true}
-		if d := r.deliveryOf(n); d != nil {
-			header.Config, header.FallbackSecret = d.Text, n.secret
-		}
-		stream, err := conn.Upgrade(ctx)
-		if err != nil {
-			return err
-		}
-		if err := stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Header{Header: header}}); err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		if err := sendChunks(parts, func(c *nodev1.ImageChunk) error {
-			return stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Chunk{Chunk: c}})
-		}, r.a.sendProgress(r.Say, name, img.size())); err != nil {
-			return err
-		}
-		res, err := stream.CloseAndReceive()
-		if err != nil {
-			return err
-		}
-		resp = res
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	switch {
-	case resp.AlreadyInstalled:
-		r.Say("%s: runs %s already", name, img.name())
-	case resp.AlreadyStaged && resp.Active:
-		r.Say("%s: %s boots next already, as %s; its config is replaced", name, img.name(), resp.Entry)
-	case resp.AlreadyStaged:
-		r.Say("%s: %s is staged already, as %s; its config is replaced", name, img.name(), resp.Entry)
-	default:
-		r.Say("%s: installed %s, staged as %s", name, img.name(), resp.Entry)
-	}
-	if note := pendingOutcome(name, resp.Pending); note != "" {
-		r.Say("%s", note)
-	}
-	return nil
-}
-
-// pendingOutcome says what the upgrade did with the node's pending config p, as the node answers:
-// the image took it, the delivered config replaced it, or the node keeps it. The node's answer is
-// used rather than a later Status because it may reboot at once. "" without a pending config.
-func pendingOutcome(name string, p *nodev1.PendingOutcome) string {
-	switch p.GetFate() {
-	case nodev1.PendingFate_PENDING_FATE_TAKEN:
-		return fmt.Sprintf("%s: the image took the pending config %s, which it checked first", name, p.Version)
-	case nodev1.PendingFate_PENDING_FATE_REPLACED:
-		return fmt.Sprintf("%s: the inventory's config replaced the pending config %s", name, p.Version)
-	case nodev1.PendingFate_PENDING_FATE_KEPT:
-		return fmt.Sprintf("%s: keeps the pending config %s for a later upgrade", name, p.Version)
-	}
-	return ""
-}
-
-// reactivate has the node boot the rollback's image next again, its previous image.
-func (r *upgradeRun) reactivate(ctx context.Context, n *upgradeNode) error {
-	image, root := r.target(n)
-	r.Say("%s: rolling back to %s", n.name, image)
-	var resp *nodev1.RollbackImageResponse
-	if err := r.reach.Call(ctx, n.name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.RollbackImageResponse, error) {
-		return conn.RollbackImage(client.Unbounded(ctx), &nodev1.RollbackImageRequest{RootHash: root})
-	})); err != nil {
-		return err
-	}
-	n.uncounted = !resp.AlreadyInstalled && !esp.Counted(resp.Entry)
-	switch {
-	case resp.AlreadyInstalled:
-		r.Say("%s: runs %s already", n.name, image)
-	case resp.AlreadyStaged && n.uncounted:
-		r.Say("%s: %s is staged already, as %s, %s", n.name, image, resp.Entry, uncountedRollback)
-	case resp.AlreadyStaged:
-		r.Say("%s: %s is staged already, as %s", n.name, image, resp.Entry)
-	case n.uncounted:
-		r.Say("%s: %s boots next as %s, %s", n.name, image, resp.Entry, uncountedRollback)
-	default:
-		r.Say("%s: %s boots next as %s", n.name, image, resp.Entry)
-	}
-	return nil
-}
-
-// uncountedRollback says why a rollback's entry carries no tries.
-const uncountedRollback = "without boot counting: the boot the node runs was not found healthy, so the image before, found healthy once, is its known-good image again and is not fallen back from"
-
-// rolledBack is the error of a node that fell back from the image an upgrade or a rollback booted,
-// with what its boots logged. A node that serves a cluster stays held there, for an operator to
-// look at.
-func (r *upgradeRun) rolledBack(n *rebootNode, boot *nodev1.BootStatus) error {
-	msg := fmt.Sprintf("%s: upgrade to %s failed: rolled back to %s", n.name, statusview.BootImageName(boot.Failed), statusview.BootImageName(boot.Running))
-	if r.rollback {
-		msg = fmt.Sprintf("%s: rollback to %s failed: it fell back to %s", n.name, statusview.BootImageName(boot.Failed), statusview.BootImageName(boot.Running))
-	}
-	return fellBackError(n, msg, boot)
 }

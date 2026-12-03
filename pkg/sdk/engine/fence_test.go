@@ -128,11 +128,14 @@ func (n *fenceNodes) raise(t *testing.T, name, cluster string, generation uint64
 	}
 }
 
-// testCluster is a cluster of the names, without documents.
-type testCluster struct{ names []string }
+// testCluster is a cluster of the names, without documents; partial when it lacks an inventory.
+type testCluster struct {
+	names   []string
+	partial bool
+}
 
 func (c testCluster) Name() string                                { return "lab" }
-func (c testCluster) Partial() bool                               { return false }
+func (c testCluster) Partial() bool                               { return c.partial }
 func (c testCluster) NodeNames() []string                         { return c.names }
 func (c testCluster) Documents(string) ([]config.Document, error) { return nil, nil }
 

@@ -35,7 +35,7 @@ func TestOpenImageForInstall(t *testing.T) {
 	if img.header.Architecture != "x86-64" {
 		t.Errorf("the header names the architecture %q, want x86-64", img.header.Architecture)
 	}
-	parts, done, err := img.stream()
+	parts, done, err := img.Stream()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +44,8 @@ func TestOpenImageForInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	done()
-	if uint64(sent.Len()) != img.size() || !bytes.HasSuffix(sent.Bytes(), loader) {
-		t.Errorf("sent %d bytes, want %d ending in the boot loader", sent.Len(), img.size())
+	if uint64(sent.Len()) != img.Size() || !bytes.HasSuffix(sent.Bytes(), loader) {
+		t.Errorf("sent %d bytes, want %d ending in the boot loader", sent.Len(), img.Size())
 	}
 
 	upgrade, err := openImage(context.Background(), builtin().sdk, path, false, io.Discard)

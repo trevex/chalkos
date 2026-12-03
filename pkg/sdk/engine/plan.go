@@ -200,17 +200,22 @@ func (e *Engine) coordinate(ctx context.Context, probed map[string]bool) error {
 
 // findCoordinators collects the nodes that act for the others: probed nodes that report the role
 // and those the cluster's documents declare, so every node's role is read, also of nodes the run
-// leaves alone. On a partial cluster, the nodes the run leaves alone are probed too. With no
-// coordinator, a held member that its flavor holds through one stops the run.
+// leaves alone: as the front end observed them with their roles, else, on a partial cluster,
+// probed. With no coordinator, a held member that its flavor holds through one stops the run.
 func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, held []*node) error {
 	c := e.Nodes.Cluster()
 	for _, name := range e.req.All {
-		if _, ok := probed[name]; c.Partial() && !ok {
-			o, err := e.Observe(ctx, name, true)
-			if err != nil {
-				return err
+		if _, ok := probed[name]; !ok {
+			o := e.req.Observed[name]
+			if !o.Roled && c.Partial() {
+				var err error
+				if o, err = e.Observe(ctx, name, true); err != nil {
+					return err
+				}
 			}
-			probed[name] = o.Roled && o.Role.Coordinator
+			if o.Roled {
+				probed[name] = o.Role.Coordinator
+			}
 		}
 		declared := false
 		for _, r := range flavor.Hooks[flavor.Roles](e.Flavors) {
