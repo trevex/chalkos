@@ -187,10 +187,11 @@ func DialSocket(path string) *Conn {
 }
 
 // connect calls the node's services at baseURL through hc. A response may be as large as the node
-// makes it, such as a node's diagnostics: connect would otherwise refuse one over 4 MiB.
+// makes it, such as a node's diagnostics: connect would otherwise refuse one over 4 MiB. Every
+// call carries the fence of its context, as WithFence sets it.
 func (c *Conn) connect(hc *http.Client, baseURL string) {
 	hc.Transport = brokenUnavailable{hc.Transport}
-	c.rpc = connect.NewClient(connecthttp.NewTransport(hc, baseURL, connecthttp.WithReadMaxBytes(0)), c.bounded)
+	c.rpc = connect.NewClient(connecthttp.NewTransport(hc, baseURL, connecthttp.WithReadMaxBytes(0)), c.bounded, fenced)
 	c.NodeServiceClient = nodev1connect.NewNodeServiceClient(c.rpc)
 }
 
