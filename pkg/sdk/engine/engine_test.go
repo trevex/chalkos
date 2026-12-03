@@ -1246,6 +1246,29 @@ func TestDeliveryResumesAnUnfinishedActivation(t *testing.T) {
 	}
 }
 
+// An ordered delivery holds a coordinator before it gives it again a config whose activation did
+// not finish, as that may restart its services as much as a new one.
+func TestDeliveryHoldsACoordinatorBeforeResuming(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var named []string
+	l.constraints = []Constraint{changeConstraint{named: &named}}
+	cp1 := l.nodes["cp1"]
+	cp1.config = "v2"
+	cp1.activation = &nodev1.ConfigActivation{TargetVersion: "v2", CompletedVersion: "v1", State: nodev1.ActivationState_ACTIVATION_STATE_INTERRUPTED}
+	applied := -1
+	l.onHoldDelivery = func(string) { applied = cp1.called("ApplyConfig") }
+	var out lines
+	if _, err := l.deliver(&out, Request{Nodes: []string{"w1", "cp1"}, Until: UntilConfirm}); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if got, want := l.taken(), []string{"hold-delivery cp1", "delivered cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+	if applied != 0 || cp1.called("ApplyConfig") != 1 || cp1.activation != nil {
+		t.Errorf("held after %d deliveries; cp1 got %v", applied, cp1.calls)
+	}
+}
+
 // A node that runs the config by the time the run reaches it, though the plan found it running
 // another, is skipped.
 func TestDeliverySkipsANodeThatRunsTheConfigSinceThePlan(t *testing.T) {

@@ -335,6 +335,11 @@ type lab struct {
 	// gate is the test policy's beforeReboot gate and ready its ready gate, for every node; none
 	// while nil.
 	gate, ready func(ctx context.Context, x Exec, node string) error
+	// onHoldDelivery runs in the beforeDelivery action for the node; deliveryGate makes that
+	// phase a gate alone, and refuseDelivery is the front end's error for every delivery.
+	onHoldDelivery func(node string)
+	deliveryGate   bool
+	refuseDelivery error
 	// events are the policy's hooks as they ran, as "drain w1".
 	mu     sync.Mutex
 	events []string
@@ -490,10 +495,17 @@ func (p testPolicy) Phase(ph Phase) PhaseSpec {
 		}
 		return PhaseSpec{Actions: []Hook{h}}
 	case BeforeDelivery:
-		return PhaseSpec{Actions: []Hook{{Name: "hold-delivery", Run: func(_ context.Context, _ Exec, node string) error {
+		h := Hook{Name: "hold-delivery", Run: func(_ context.Context, _ Exec, node string) error {
 			p.l.record("hold-delivery %s", node)
+			if p.l.onHoldDelivery != nil {
+				p.l.onHoldDelivery(node)
+			}
 			return nil
-		}}}}
+		}}
+		if p.l.deliveryGate {
+			return PhaseSpec{Gates: []Hook{h}}
+		}
+		return PhaseSpec{Actions: []Hook{h}}
 	case Delivered:
 		return PhaseSpec{Gates: []Hook{{Name: "serves", When: p.l.servesWhen, Run: func(_ context.Context, _ Exec, node string) error {
 			p.l.record("delivered %s", node)
@@ -536,20 +548,23 @@ func (l *lab) engineOf(out *lines) *Engine {
 	return &Engine{
 		Nodes: l, Flavors: flavor.Set{testFlavor{l}}, Executor: "test", Say: out.say, Warn: out.say,
 		Dial:     func(_ context.Context, name string) (*client.Conn, error) { return l.dial(name) },
-		FrontEnd: testFrontEnd{},
+		FrontEnd: testFrontEnd{refuse: l.refuseDelivery},
 		Poll:     5 * time.Millisecond, Grace: 200 * time.Millisecond, GateWait: time.Second, TrialEnd: time.Second,
 	}
 }
 
-// testFrontEnd gives every node config v2.
-type testFrontEnd struct{}
+// testFrontEnd gives every node config v2, unless it refuses the delivery.
+type testFrontEnd struct{ refuse error }
 
 func (testFrontEnd) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (testFrontEnd) Progress(string, uint64) func(uint64)                    { return nil }
 func (testFrontEnd) Version(context.Context, *client.Conn, string) (string, error) {
 	return "v2", nil
 }
-func (testFrontEnd) Delivery(_ context.Context, _ *client.Conn, _ string, try time.Duration) (*nodev1.ApplyConfigRequest, DeliveredConfig, error) {
+func (f testFrontEnd) Delivery(_ context.Context, _ *client.Conn, _ string, try time.Duration) (*nodev1.ApplyConfigRequest, DeliveredConfig, error) {
+	if f.refuse != nil {
+		return nil, DeliveredConfig{}, f.refuse
+	}
 	return &nodev1.ApplyConfigRequest{Config: "v2"}, DeliveredConfig{Version: "v2", Running: "v1"}, nil
 }
 func (testFrontEnd) Applied(string, *nodev1.ApplyConfigResponse)         {}
