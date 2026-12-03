@@ -1,0 +1,67 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "node": {
+      "type": "string"
+    },
+    "primary": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "token"
+      ],
+      "type": "object"
+    },
+    "ratio": {
+      "type": "number"
+    },
+    "reboot": {
+      "type": "boolean"
+    },
+    "users": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "token"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "count",
+    "node",
+    "users"
+  ],
+  "type": "object"
+}
