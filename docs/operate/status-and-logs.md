@@ -25,13 +25,13 @@ operator's. The boot and the serial console need the machine's BMC, a screen, or
 ## Read chalkctl status from the top
 
 `chalkctl status` asks the node's chalkd for what it checks, and compares the node's config and
-image with the inventory. A healthy `cp1` reads:
+image with the fleet documents. A healthy `cp1` reads:
 
 ```console
 $ chalkctl status cp1
 cp1: healthy
-config <version> (the inventory's)
-platform metal (the inventory's)
+config <version> (the fleet documents')
+platform metal (the fleet documents')
 image <image>, booted from chalkos_1.efi
 module policy: enforced (version <policy-version>)
 VOLUME  DISK    MOUNT POINT  STATE
@@ -88,63 +88,67 @@ a few words, such as:
 cp1: 3 problems: boot not found healthy yet, volume data missing, unit demo.service failed
 ```
 
-A problem is a line that needs a look: a config or image that is not the inventory's, a trial or
-an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
+A problem is a line that needs a look: a config or image that is not the fleet documents', a trial
+or an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
 policy that failed, a volume missing or not mounted, a disk not found, an output whose renderer
-failed, a certificate with a problem, a clock that is not synchronised, a failed unit, and what
-each flavor counts, such as a Kubernetes Node that is not Ready or a BGP session that is not
-established. The sections below explain each.
+failed, a certificate with a problem, a clock that is not synchronised, a failed unit, and what each
+flavor counts, such as a Kubernetes Node that is not Ready or a BGP session that is not established.
+The sections below explain each.
 
 ## Read the config line
 
-`config <version> (the inventory's)` means the node runs the config the inventory gives it. The
-parentheses say otherwise when they differ:
+`config <version> (the fleet documents')` means the node runs the config the fleet documents give
+it. The parentheses say otherwise when they differ:
 
-- `not the inventory's; chalkctl config apply cp1 delivers it`: the node's files changed since the
-  last delivery.
-- `not the inventory's; chalkctl config apply cp1 delivers it if the image <image> in the
-  inactive slot, which is not the inventory's, accepts it too`: the node runs the inventory's
-  image, but another image is staged or active, as an upgrade with `--until stage` of an image the
-  inventory names no longer leaves it. A delivery writes that image's config slot too, so that
-  image checks the config, and no command removes it. An upgrade to a new image replaces it.
-- `not the inventory's; chalkctl upgrade cp1 delivers it with the image <image>`: the
-  node runs another image than the inventory's. `config apply` checks the config against the
+-  `not the fleet documents'; chalkctl config apply cp1 delivers it`: the node's files changed since
+  the last delivery.
+-  `not the fleet documents'; chalkctl config apply cp1 delivers it if the image <image> in the
+  inactive slot, which is not the fleet documents', accepts it too`: the node runs the fleet
+  documents' image, but another image is staged or active, as an upgrade with `--until stage` of an
+  image the fleet documents name no longer leaves it. A delivery writes that image's config slot
+  too, so that image checks the config, and no command removes it. An upgrade to a new image
+  replaces it.
+- `not the fleet documents'; chalkctl upgrade cp1 delivers it with the image <image>`: the
+  node runs another image than the fleet documents'. `config apply` checks the config against the
   image the node runs, which may refuse it, so the config comes with the upgrade.
-- `not the inventory's; it comes with the image <image> in the inactive slot`: the node has the
-  inventory's image staged or active, and boots it with the config the `staged config` line shows.
-- `not the inventory's; the node boots the image <image> next with the config it last ran; once it
-  runs it, chalkctl config apply cp1 delivers it`: the inventory's image is the known-good image
-  of a rollback from a boot that was not found healthy. It keeps the config it last ran.
-- `not the inventory's; the node takes no delivery until the trial of config <version> ends`: a
+-   `not the fleet documents'; it comes with the image <image> in the inactive slot`: the node has
+   the
+  fleet documents' image staged or active, and boots it with the config the `staged config` line
+  shows.
+-   `not the fleet documents'; the node boots the image <image> next with the config it last ran;
+   once it
+  runs it, chalkctl config apply cp1 delivers it`: the fleet documents' image is the known-good
+  image of a rollback from a boot that was not found healthy. It keeps the config it last ran.
+- `not the fleet documents'; the node takes no delivery until the trial of config <version> ends`: a
   config is on trial. A trial whose rollback at the deadline failed holds nothing back, as the
   node finishes that rollback before the next delivery.
-- `not the inventory's; the node takes no delivery until chalkctl config rollback cp1 removes
+- `not the fleet documents'; the node takes no delivery until chalkctl config rollback cp1 removes
   the record of a config's trial that cannot be read`: the node cannot read its trial record and
   refuses every change but a rollback.
-- `not compared with the inventory's, which takes Secret values from sops or age sources that
+- `not compared with the fleet documents', which take Secret values from sops or age sources that
   status does not decrypt; chalkctl config apply --diff cp1 compares them`: a `Secret` of the
   node's config takes a value from a `sops://` or `age://` source. The config's version hashes
   that value, and status decrypts nothing, so it asks for no key and cannot compare the versions.
   `--diff` decrypts the sources and compares the documents.
-- `cannot read the config the inventory gives it: ...`: chalkctl could not build the node's
-  documents from the inventory, for the reason it names.
-- `no inventory to compare it with`: chalkctl found no inventory: neither `--inventory` nor
+- `cannot read the config the fleet documents give it: ...`: chalkctl could not build the node's
+  documents from the fleet documents, for the reason it names.
+- `no inventory to compare it with`: chalkctl found no fleet documents: neither `--inventory` nor
   `$CHALKOSINVENTORY` names one, and there is no `chalkos.yaml` in the current directory.
 
 `config none` is a node installed before config documents existed. A node with an image staged or
-active in its inactive slot adds `staged config <version> (...)`, the config that image boots
-with. When it differs, its parentheses name `chalkctl config apply cp1`, which writes the config
-slots of both images, or `chalkctl config apply --staged cp1` when the running image runs the
-inventory's config already, or when the staged image is the inventory's and the running image is
-not. When neither image is the inventory's, they name `chalkctl upgrade cp1`, as the
-config line does. A staged image that is not the inventory's on a node that runs the inventory's
-image adds the same condition as the config line. When status cannot compare the config, the
-staged line names `chalkctl config apply --staged --diff cp1`, which compares the staged slot.
-After a rollback from a boot that was not found healthy, the staged image is the rollback image,
-and the parentheses say that it keeps the config it last ran until the boot is found healthy.
-During a trial the node takes no delivery. When the inventory's config is on trial, the
-parentheses name `chalkctl config confirm cp1`, because the confirmation writes the staged
-config. Otherwise they say what must end the trial first, as the config line does.
+active in its inactive slot adds `staged config <version> (...)`, the config that image boots with.
+When it differs, its parentheses name `chalkctl config apply cp1`, which writes the config slots of
+both images, or `chalkctl config apply --staged cp1` when the running image runs the fleet
+documents' config already, or when the staged image is the fleet documents' and the running image is
+not. When neither image is the fleet documents', they name `chalkctl upgrade cp1`, as the config
+line does. A staged image that is not the fleet documents' on a node that runs the fleet documents'
+image adds the same condition as the config line. When status cannot compare the config, the staged
+line names `chalkctl config apply --staged --diff cp1`, which compares the staged slot. After a
+rollback from a boot that was not found healthy, the staged image is the rollback image, and the
+parentheses say that it keeps the config it last ran until the boot is found healthy. During a trial
+the node takes no delivery. When the fleet documents' config is on trial, the parentheses name
+`chalkctl config confirm cp1`, because the confirmation writes the staged config. Otherwise they say
+what must end the trial first, as the config line does.
 
 A node that holds config for its next upgrade adds
 `pending config <version> (unchecked, since <time>; the next upgrade checks it against its image)`.
@@ -191,8 +195,8 @@ read the record of its trial.
 
 ## Read the platform and image lines
 
-`platform metal (the inventory's)` names the platform the node's image was built for. A node
-whose image in the inventory is built for another platform shows
+`platform metal (the fleet documents')` names the platform the node's image was built for. A node
+whose image in the fleet documents is built for another platform shows
 `platform kvm, but ...; changing a node's platform is a reinstall`.
 
 The image line names the image the node booted and its boot entry. A boot that the health check
@@ -214,14 +218,14 @@ still checks ends in `, not found healthy yet`. More lines follow after an upgra
   the failed boot follow, indented.
   [A node rolled back during the upgrade](upgrade.md#a-node-rolled-back-during-the-upgrade)
   says what to do.
-- `its store's root hash is ..., not that of the image ... the inventory names, ...`: the image was
-  rebuilt since the node's upgrade. The line ends in `chalkctl upgrade cp1 installs that
-  image`, in `it has ... staged: chalkctl node activate cp1 makes it boot next` when the image
-  waits for its activation, or in `it has ... active, which it boots with its next reboot:
-  chalkctl node reboot cp1` when it waits for a reboot. After a rollback from a boot that was
-  not found healthy, the inventory's image can be the known-good image the node falls back to,
-  and the line says `it has ... active as its known-good image, which it boots with the config it
-  last ran at its next reboot: chalkctl node reboot cp1`.
+-  `its store's root hash is ..., not that of the image ... the fleet documents name, ...`: the
+  image was rebuilt since the node's upgrade. The line ends in `chalkctl upgrade cp1 installs that
+  image`, in `it has ... staged: chalkctl node activate cp1 makes it boot next` when the image waits
+  for its activation, or in `it has ... active, which it boots with its next reboot: chalkctl node
+  reboot cp1` when it waits for a reboot. After a rollback from a boot that was not found healthy,
+  the fleet documents' image can be the known-good image the node falls back to, and the line says
+  `it has ... active as its known-good image, which it boots with the config it last ran at its next
+  reboot: chalkctl node reboot cp1`.
 
 `image ...; its boot is unknown: ...` means chalkd could not read the boot entries on the ESP or
 the running store, for the reason named.
@@ -355,24 +359,25 @@ Read the unit's journal next.
 
 ## See every node at once
 
-`chalkctl status` without a node reads every node of the inventory at once and prints a line of
-each:
+`chalkctl status` without a node reads every node of the fleet documents at once and prints a line
+of each:
 
 ```console
 $ chalkctl status
-NODE    IMAGE                                BOOT         CONFIG                                PROBLEMS
-cp1     <image>                              healthy      inventory's                           0
-cp2     <image>                              not healthy  on trial until 2026-11-26T10:15:00Z   2
-cp3     -                                    unreachable  -                                     -
+CLUSTER  FLAVOR      NODE  IMAGE    BOOT         CONFIG                               FENCE  PROBLEMS
+cluster  kubernetes  cp1   <image>  healthy      fleet documents'                     -      0
+cluster  kubernetes  cp2   <image>  not healthy  on trial until 2026-11-26T10:15:00Z  -      2
+cluster  kubernetes  cp3   -        unreachable  -                                    -      -
 chalkctl: cp3 is unreachable: <error>
 ```
 
-BOOT says whether the node found its boot healthy. CONFIG says whether the config of the running
-image is the inventory's, `differs` when it is not, `unknown` when status cannot compare it, or
-until when a config is on trial. PROBLEMS counts the problems of the node's summary line;
-`chalkctl status <node>` names them. Each node has 15 seconds to answer. A node that does not
-answer shows as `unreachable`, the line after the table says why, and the others print all the
-same.
+CLUSTER and FLAVOR name the node's cluster and its flavor, `-` for none. BOOT says whether the node
+found its boot healthy. FENCE is the fencing token the node holds, `-` for none. CONFIG says whether
+the config of the running image is the fleet documents', `differs` when it is not, `unknown` when
+status cannot compare it, or until when a config is on trial. PROBLEMS counts the problems of the
+node's summary line; `chalkctl status <node>` names them. Each node has 15 seconds to answer. A node
+that does not answer shows as `unreachable`, the line after the table says why, and the others print
+all the same.
 
 ## Gate a pipeline on chalkctl status
 
@@ -384,7 +389,7 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
   "node": "cp1",
   "healthy": true,
   "problems": [],
-  "inventory": {"config": "same", "image": "same", "platform": "same"},
+  "fleet": {"config": "same", "image": "same", "platform": "same"},
   "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0", "flavor": "kubernetes"},
   "status": {"configVersion": "<version>", "boot": {"running": {"rootHash": "<base64>"}, "blessed": true}},
   "flavorStatus": {"kind": "controlplane", "nodeReady": "True"}
@@ -392,7 +397,7 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
 ```
 
 `healthy` is true when the node answered and shows no problem. `problems` are the summary
-line's, whose wording may change. `inventory` compares the node with the inventory: `config`,
+line's, whose wording may change. `fleet` compares the node with the fleet documents: `config`,
 `stagedConfig` while an image is staged, `image` and `platform`, each `same`, `differs` or
 `unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the status
 of the flavor that `info.flavor` names, left out for an image without a flavor. `flavorError` says
@@ -403,11 +408,11 @@ value left out, 64-bit numbers as strings and bytes in base64. The example above
 fields out.
 
 A CI job that gates a release on the cluster checks that every node is healthy and runs the
-inventory's image and config:
+fleet documents' image and config:
 
 ```sh
 chalkctl status -o json | jq -e '
-  .nodes | all(.healthy and .inventory.image == "same" and .inventory.config == "same")'
+  .nodes | all(.healthy and .fleet.image == "same" and .fleet.config == "same")'
 ```
 
 `jq -e` exits 1 when a node is not, and the job fails. `chalkctl disks`, `chalkctl node diag`,
@@ -541,8 +546,8 @@ A node in maintenance mode answers `chalkctl node diag` too, with `--fingerprint
 ```sh
 chalkctl node diag cp1 --insecure tcp-connect address=192.168.1.5 port=443
 ```
-
 --8<-- "docs/includes/no-os-ca.md"
+
 
 An image with the OS CA
 takes only the client files of its cluster in maintenance mode, each with its own role.

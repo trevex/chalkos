@@ -105,9 +105,9 @@ Two more kinds of the group configure the node's BGP speaker on images that carr
 [`BGPPeer`](../../reference/kinds.md#bgppeer-kubernetes) documents. They describe the node's
 routing, and a node without them runs no BGP.
 
-The cluster's documents go into the files the inventory gives every node, so all nodes hold the
+The cluster's documents go into the files the fleet documents give every node, so all nodes hold the
 same ones. A node's `Node` goes into its own file, as
-[Config and the inventory](../node/config.md#the-inventory-gives-each-node-a-set-of-files)
+[Config and fleet documents](../node/config.md#fleet-documents-give-each-node-a-set-of-files)
 describes.
 
 On an image with Kubernetes, the node's config must hold one `Cluster` and one `Node` document.
@@ -137,15 +137,14 @@ as `apiServerVersion`, such as `1.37.2` for both; the image's rules read them as
 
 ## Every node holds the same cluster documents
 
-Every node of an inventory whose set holds a `Cluster` document must hold the same `Cluster` spec,
-the same `Flannel` spec, or no `Flannel` document on any of them, and likewise the same
+Every node of fleet documents whose set holds a `Cluster` document must hold the same `Cluster`
+spec, the same `Flannel` spec, or no `Flannel` document on any of them, and likewise the same
 `ClusterRegistry` spec or none, because each node builds the cluster from its own documents. The
-specs compare as written, whatever the documents are called: a
-field left to its default differs from one set to the default value. Only the order of the
-`Flannel` document's `vxlanSourceSubnets` makes no difference. `chalkctl validate` and every
-chalkctl command that reads the inventory refuse an inventory whose nodes differ. The error names
-the first field that differs, in the order of the fields' names, and the nodes of each of its
-values:
+specs compare as written, whatever the documents are called: a field left to its default differs
+from one set to the default value. Only the order of the `Flannel` document's `vxlanSourceSubnets`
+makes no difference. `chalkctl validate` and every chalkctl command that reads the fleet documents
+refuse fleet documents whose nodes differ. The error names the first field that differs, in the
+order of the fields' names, and the nodes of each of its values:
 
 ```text
 chalkos.yaml: the nodes hold different Flannel specs: spec.mtu is 1480 on node1 and node2, 1450 on node3; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs
@@ -154,7 +153,7 @@ chalkos.yaml: the nodes hold different Flannel specs: spec.mtu is 1480 on node1 
 A node without the `Flannel` document is named as holding none, as in `none on node3`. A node whose
 files chalkctl cannot read, such as one whose files hold a document twice, is left out of the
 comparison, and every command that reads its config refuses it. `chalkctl kubeconfig` points
-clients at the endpoint of the nodes' `Cluster` documents, so it refuses an inventory without
+clients at the endpoint of the nodes' `Cluster` documents, so it refuses fleet documents without
 nodes.
 
 So the cluster's documents belong in the files every node gets. What differs from node to
@@ -202,7 +201,7 @@ cluster:
 - `rotateCertificates` and `serverTLSBootstrap`.
 
 The kubelet gets what differs per node as flags in `$KUBELET_ARGS`. These are the node name, which
-is the node's [name in the inventory](../node/config.md#a-nodes-name-is-its-key-in-the-inventory),
+is the node's [name in the fleet documents](../node/config.md#a-nodes-name-is-its-key-in-its-pool),
 and the addresses, labels, taints and extra flags of its `Node` document. This worker carries fast
 storage and keeps other workloads off:
 
@@ -407,7 +406,7 @@ image's registry.
 - [Run an air-gapped cluster with the cluster registry](../../kubernetes/cluster-registry.md).
 - [Kubernetes networking](networking.md), [Kubernetes certificates](certificates.md) and
   [Kubernetes upgrades](upgrades.md).
-- [Config and the inventory](../node/config.md): how the Kubernetes documents reach the nodes.
+- [Config and fleet documents](../node/config.md): how the Kubernetes documents reach the nodes.
 - [Configure Kubernetes](../../kubernetes/configure.md) and
   [Registries and mirrors](../../operate/registries.md) for the tasks.
 - [Config kinds](../../reference/kinds.md#cluster) for every field of `Cluster`, `Node`, `Flannel`

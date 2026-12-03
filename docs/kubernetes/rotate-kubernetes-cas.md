@@ -32,7 +32,7 @@ worker, `w1`. The lab's secrets file and kubeconfig had other names; the output 
 - You hold the secrets file and a client file, and know how a rotation runs, as
   [Act at the pauses of a rotation](../operate/access.md#act-at-the-pauses-of-a-rotation)
   describes.
-- Every node of the inventory runs and is reachable. Each phase waits until every node confirms
+- Every node of the cluster runs and is reachable. Each phase waits until every node confirms
   it.
 - No other rotation runs. One rotation runs at a time.
 - kubectl and a kubeconfig, for the steps between the phases.
@@ -273,9 +273,9 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
 
 ## If something goes wrong
 
-- `the cluster has no control-plane node, through which the rotation of the <kind> runs`: the
-  inventory names no control plane, so no node can carry the rotation. chalkctl refuses before it
-  writes the secrets file. Rotate with an inventory that names the control planes.
+-  `the cluster has no control-plane node, through which the rotation of the <kind> runs`: the fleet
+  documents name no control plane, so no node can carry the rotation. chalkctl refuses before it
+  writes the secrets file. Rotate with fleet documents that names the control planes.
 - `the <phase> phase of the rotation of the <kind> stopped: ...; once that is fixed, continue with
   chalkctl rotate <kind> --resume`: a node did not confirm the phase within `--timeout`, or could
   not be reached. Fix the node and run the command it names. A phase applied again redoes nothing

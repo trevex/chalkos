@@ -359,4 +359,4 @@ match the storage the image's checker gets from the config.
 - [React to changes](../../build/react-to-changes.md) for effects.
 - [Extension runtime](../../reference/extension-runtime.md) for what rules and programs read, and
   their limits.
-- [Config and the inventory](config.md) for how documents reach a node.
+- [Config and fleet documents](config.md) for how documents reach a node.

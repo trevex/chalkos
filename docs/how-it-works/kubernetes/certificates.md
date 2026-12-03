@@ -217,16 +217,16 @@ the policy shortly after.
 and refuses while one does not answer or cannot read the list. `--skip-read-check` revokes the node anyway.
 
 chalkctl reads the list as well. `chalkctl rotate` reads it before each phase and skips the listed
-nodes, so no rotation hands a revoked node a certificate. `chalkctl node renew` and
-`chalkctl config apply --kubernetes-share` refuse a listed node unless `--ignore-revoked` is given, and
-`chalkctl install` refuses to install a node under a listed name unless `--ignore-revoked` is given. All
-four refuse to run while no control plane says which nodes are revoked. `chalkctl rotate
---ignore-revoked` skips no node, as during an outage of the API server, and every node of the
-inventory then takes part. Each of these commands refreshes the revocations afterwards, as
-[A command with --ignore-revoked refreshes the revocation](#a-command-with-ignore-revoked-refreshes-the-revocation)
-describes. install counts a control plane that does not answer as an
-installed node as one not installed yet, so a cluster's first nodes install while the others
-wait.
+nodes, so no rotation hands a revoked node a certificate. `chalkctl node renew` and `chalkctl config
+apply --kubernetes-share` refuse a listed node unless `--ignore-revoked` is given, and `chalkctl
+install` refuses to install a node under a listed name unless `--ignore-revoked` is given. All four
+refuse to run while no control plane says which nodes are revoked. `chalkctl rotate
+--ignore-revoked` skips no node, as during an outage of the API server, and every node of the fleet
+documents then takes part. Each of these commands refreshes the revocations afterwards, as [A
+command with --ignore-revoked refreshes the
+revocation](#a-command-with-ignore-revoked-refreshes-the-revocation) describes. install counts a
+control plane that does not answer as an installed node as one not installed yet, so a cluster's
+first nodes install while the others wait.
 
 [`chalkctl node unrevoke`](../../reference/cli/chalkctl_node_unrevoke.md) removes the name and
 applies the policy again. A node's old certificates chain to the OS CA, which chalkd trusts with
@@ -286,7 +286,7 @@ cannot tell whether one runs.
 ### A command with --ignore-revoked refreshes the revocation
 
 `chalkctl node renew`, `chalkctl install`, `chalkctl config apply --kubernetes-share` and
-`chalkctl rotate` hand a revoked node left in the inventory certificates or CAs when they run
+`chalkctl rotate` hand a revoked node left in the fleet documents certificates or CAs when they run
 with `--ignore-revoked`. Both pruning rules count from the entry's time, and a certificate issued
 after it would outlive the entry. So such a command reads the list before it hands anything out,
 and once it has, also when the delivery failed, has a control plane refresh the entry of each
@@ -335,8 +335,8 @@ The secrets file from standard input records nothing: a refresh that succeeds fo
 warns that the record still holds it, and the next refresh retried with the secrets file clears
 it. A refresh never lists a node it did not find revoked.
 
-A revoked node that got certificates of a new CA this way stays listed after the rotation's
-finish, as the CA predates the refresh. Removing revoked nodes from the inventory before such a
+A revoked node that got certificates of a new CA this way stays listed after the rotation's finish,
+as the CA predates the refresh. Removing revoked nodes from the fleet documents before such a
 command hands them nothing, and keeps the rules above as they are.
 
 ### Revocation leaves reads and the certificates valid
@@ -379,8 +379,8 @@ lists for every node, it leaves these:
   flag, wait out the old validity before you prune. That includes the prune that `chalkctl rotate
   os-ca --finish` runs. Otherwise, rotate the Kubernetes CA, whose finish leaves such a certificate
   chaining to no trusted CA.
-- Every rotation skips a revoked node left in the inventory, and other commands still reach it
-  until it is removed from the inventory.
+- Every rotation skips a revoked node left in the fleet documents, and other commands still reach it
+  until it is removed from the fleet documents.
 - The cluster registry checks no revocation list, so a revoked node's certificate still pulls
   from it until the certificate expires or `os-ca` rotates.
 

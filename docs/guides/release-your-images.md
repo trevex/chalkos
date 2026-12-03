@@ -1,6 +1,6 @@
 ---
 title: "Release your own images"
-description: "Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the inventory and follow chalkos releases"
+description: "Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the fleet documents and follow chalkos releases"
 ---
 
 # Release your own images
@@ -9,7 +9,7 @@ This guide is for an image author whose cluster runs images of its own: with the
 signed for Secure Boot, or with extensions, packages or options of its own. It sets up a release
 pipeline for them. At the end, pushing a tag `v<version>` builds every image of the cluster's
 flake, pushes it to the GitHub Container Registry, signs it with cosign and attests its
-provenance, and the release notes list each image by digest. The inventory names those digests,
+provenance, and the release notes list each image by digest. The fleet documents name those digests,
 and `chalkctl upgrade` rolls them out. A last section runs the same steps as one script, for any
 CI system or a workstation.
 
@@ -28,15 +28,15 @@ flowchart LR
     sign --> push["chalkbuild push"]
     push --> cosign["cosign sign and provenance"]
     cosign --> notes["references with digests in the release notes"]
-    notes --> inventory["the inventory's spec.images"]
-    inventory --> upgrade["chalkctl upgrade"]
+    notes --> fleet["the Fleet's images"]
+    fleet --> upgrade["chalkctl upgrade"]
 ```
 
 The images travel as OCI images in a registry, so each node pulls its image itself on an install
-or an upgrade, and the workstation sends no image over the network. The inventory names each
+or an upgrade, and the workstation sends no image over the network. The fleet documents name each
 image by digest, so every command and every node reads exactly the image the release built, even
 when a tag moves. cosign signs that digest, and anyone can check that the repository's release
-workflow made it before the inventory names it.
+workflow made it before the fleet documents name it.
 
 The guide uses an example repository, `github.com/example/cluster`, whose flake builds one image,
 `node-metal`, and releases it as `ghcr.io/example/node-metal`. Replace `example` with your own
@@ -222,16 +222,29 @@ ghcr.io/example/node-metal:v1.4.0@sha256:<digest>
 
 ## Pin the digests and roll out
 
-Copy each reference into the inventory's `spec.images`, as the image's `oci` source:
+Copy each reference into the Fleet's `images`, as the image's `oci` source:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {oci: "ghcr.io/example/node-metal:v1.4.0@sha256:<digest>"}}
-  all: {imageName: node-metal, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
@@ -256,11 +269,11 @@ chalkctl upgrade --secrets=secrets.age
 A new machine installs the same image: `chalkctl install` sends the installer the reference, and
 the installer pulls it, as [Install a node](../operate/install.md) describes.
 
-The workflow could also open a pull request against the inventory with the new digests. Keep it
-as a job of its own after `notes`, with `contents: write` and `pull-requests: write`, that edits
+The workflow could also open a pull request against the fleet documents with the new digests. Keep
+it as a job of its own after `notes`, with `contents: write` and `pull-requests: write`, that edits
 the `oci` sources with the references the `image` jobs uploaded, runs `chalkctl validate` and opens
-the pull request with `gh pr create`. Such a job needs the inventory in the same repository as the
-images, and it skips the moment when someone reads the release notes before the digests change.
+the pull request with `gh pr create`. Such a job needs the fleet documents in the same repository as
+the images, and it skips the moment when someone reads the release notes before the digests change.
 
 ## Verify what you pulled
 

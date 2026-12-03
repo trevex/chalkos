@@ -14,8 +14,8 @@ key.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age` and the inventory. A rotation also needs every node of the inventory running and
-reachable, because each phase waits until every node confirms it.
+file `secrets.age` and the fleet documents. A rotation also needs every node of the cluster running
+and reachable, because each phase waits until every node confirms it.
 
 [Certificates](../how-it-works/node/certificates.md) shows the CAs this page changes and what each
 one issues, and [Certificates](../reference/certificates.md) in the reference lists their lifetimes
@@ -310,15 +310,15 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
 - `a rotation of the OS CA runs, in its accept phase; continue it with chalkctl rotate os-ca
   --resume or --finish`: a rotation started earlier is not finished. Finish it before you start
   another, such as `chalkctl rotate node-ca`.
-- A node that stays unreachable blocks every phase. Remove it from the inventory, or reinstall it,
-  before you resume. A rotation skips a revoked node and says
-  `skipping w1: revoked since <time>`, where `<time>` is when the node was revoked.
-- `no control-plane node said which nodes are revoked (...); rotate runs only once one does, so it
-  never hands a certificate to a revoked node, or with --ignore-revoked`: the API server is down,
-  or the control planes run a chalkd from before node revocation. Fix that, or rotate with
-  `--ignore-revoked`, which skips no node and rotates every node of the inventory. A revoked node
-  still in the inventory then receives the new CA and its certificates, so remove revoked nodes
-  from the inventory first. chalkctl warns of this at each run. After each phase, rotate
+-  A node that stays unreachable blocks every phase. Remove it from the fleet documents, or
+  reinstall it, before you resume. A rotation skips a revoked node and says `skipping w1: revoked
+  since <time>`, where `<time>` is when the node was revoked.
+-  `no control-plane node said which nodes are revoked (...); rotate runs only once one does, so it
+  never hands a certificate to a revoked node, or with --ignore-revoked`: the API server is down, or
+  the control planes run a chalkd from before node revocation. Fix that, or rotate with
+  `--ignore-revoked`, which skips no node and rotates every node of the fleet documents. A revoked
+  node still in the fleet documents then receives the new CA and its certificates, so remove revoked
+  nodes from the fleet documents first. chalkctl warns of this at each run. After each phase, rotate
   refreshes the revocation of each revoked node, so it stays revoked until what it got expires.
   While no control plane says which nodes are revoked, each run applies its phases and then fails
   with `which of cp1, cp2 and w1 are revoked is unknown, ...`. The secrets file records those

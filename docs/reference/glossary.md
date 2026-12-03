@@ -64,10 +64,10 @@ kind's options when the image is evaluated. See [its commands](cli/chalkcfg.md).
 
 ## chalkctl { #chalkctl }
 
-The command-line client of chalkos. It reads a cluster from an [inventory](#inventory) and the
-[image directories](#image-directory) it names for the nodes, installs, upgrades and operates nodes
-through [chalkd](#chalkd), and issues certificates from the [secrets file](#secrets-file). It never
-builds or signs images or runs Nix. See [its commands](cli/chalkctl.md) and
+The command-line client of chalkos. It reads clusters from [fleet documents](#fleet-documents) and
+the [image directories](#image-directory) it names for the nodes, installs, upgrades and operates
+nodes through [chalkd](#chalkd), and issues certificates from the [secrets file](#secrets-file). It
+never builds or signs images or runs Nix. See [its commands](cli/chalkctl.md) and
 [Architecture](../how-it-works/node/architecture.md).
 
 ## chalkd { #chalkd }
@@ -128,24 +128,24 @@ copy images to each other. See
 ## Config { #config }
 <!-- abbr: none -->
 
-A node's configuration at runtime: a set of [config documents](#config-document). Each document
-is of a [kind](#kind) its image accepts, such as `Node`,
-`Network`, `SystemDisk`, `Cluster` or an extension's own. The [inventory](#inventory) names the
-YAML files whose documents form a node's set. chalkctl checks the set against the schemas of the
-node's image and delivers it at install and with
-[`chalkctl config apply`](cli/chalkctl_config_apply.md); chalkd checks it again, keeps it on
-[STATE](#state) and applies it at every boot. A new set replaces the node's previous one as a
-whole. Secrets travel as `Secret` documents and reach only the services that read the kinds
-referencing them. See [Config and the inventory](../how-it-works/node/config.md).
+A node's configuration at runtime: a set of [config documents](#config-document). Each document is
+of a [kind](#kind) its image accepts, such as `Node`, `Network`, `SystemDisk`, `Cluster` or an
+extension's own. The [fleet documents](#fleet-documents) name the YAML files whose documents form a
+node's set. chalkctl checks the set against the schemas of the node's image and delivers it at
+install and with [`chalkctl config apply`](cli/chalkctl_config_apply.md); chalkd checks it again,
+keeps it on [STATE](#state) and applies it at every boot. A new set replaces the node's previous one
+as a whole. Secrets travel as `Secret` documents and reach only the services that read the kinds
+referencing them. See [Config and fleet documents](../how-it-works/node/config.md).
 
 ## Config document { #config-document }
 <!-- abbr: config documents, Config documents -->
 
-One object of a node's [config](#config), written in YAML like a Kubernetes object. It has an `apiVersion` of a group and a version, a `kind`, a `metadata.name` and a
-`spec`. The schema of its [kind](#kind) defines the `spec`; [Config kinds](kinds.md) lists the
-fields of the built-in kinds. On the node, chalkd writes each document except `Secret`s and
-those of withheld kinds, such as `Addon`s, to `/run/chalkos/config/<group>/<Kind>/<name>.json`. See
-[Config and the inventory](../how-it-works/node/config.md#a-config-document-is-an-object-of-one-kind).
+One object of a node's [config](#config), written in YAML like a Kubernetes object. It has an
+`apiVersion` of a group and a version, a `kind`, a `metadata.name` and a `spec`. The schema of its
+[kind](#kind) defines the `spec`; [Config kinds](kinds.md) lists the fields of the built-in kinds.
+On the node, chalkd writes each document except `Secret`s and those of withheld kinds, such as
+`Addon`s, to `/run/chalkos/config/<group>/<Kind>/<name>.json`. See [Config and fleet
+documents](../how-it-works/node/config.md#a-config-document-is-an-object-of-one-kind).
 
 ## Config slot { #config-slot }
 <!-- abbr: config slots, Config slots -->
@@ -157,7 +157,7 @@ same documents with the schemas' defaults filled in, the config's version and th
 previous image with the config it ran. An install or an [upgrade](#upgrade) writes the slot of the
 image it writes, and `chalkctl config apply` that of the running image. An upgrade removes the
 slots of images no UKI on the ESP boots any more, so a node holds at most two. See
-[Config and the inventory](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image).
+[Config and fleet documents](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image).
 
 ## Contract { #contract }
 
@@ -298,6 +298,20 @@ A `FirewallZone` document: a named set of a router's interfaces and [VRFs](#vrf)
 connections the [firewall policies](#firewall-policy) treat alike. The zone `local` is the router
 itself and has no document. See [Filter and translate traffic](../router/firewall-and-nat.md).
 
+## Fleet documents { #fleet-documents }
+
+The files that tell chalkctl about a fleet's clusters and nodes: one `Fleet`, its `Cluster`s and
+their `StaticMachinePool`s. The Fleet names each [image](#image) by its [image
+directory](#image-directory) or its reference in a registry, the files every node gets and the
+[secrets file](#secrets-file). A Cluster names its [flavor](#flavor), the clusters it depends on and
+the files its nodes get. A [pool](#pool) names its cluster, the image its nodes run, and each node
+with the address chalkctl reaches it at and its own files. Paths are relative to the file that names
+them. chalkctl reads the file or directory `--inventory` names, else the one `$CHALKOSINVENTORY`
+names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. A pool's
+keys of `nodes` are the [node names](#node-name). See [Fleet documents](fleet-documents.md) and
+[Config and fleet
+documents](../how-it-works/node/config.md#fleet-documents-give-each-node-a-set-of-files).
+
 ## Flavor { #flavor }
 <!-- abbr: nolower, Flavors, Kubernetes flavor, router flavor -->
 
@@ -361,16 +375,16 @@ directory](#image-directory). See [The image](../how-it-works/node/image.md).
 ## Image directory { #image-directory }
 <!-- abbr: image directories, Image directories -->
 
-The build output of an [image](#image): the raw disk image with its metadata and config schemas.
-It is what `chalkos.lib.mkImage` returns, such as `images.node-metal` of `chalkos.lib.mkImages`,
-and holds the raw image, systemd-repart's report of its partitions, the definitions of the system
+The build output of an [image](#image): the raw disk image with its metadata and config schemas. It
+is what `chalkos.lib.mkImage` returns, such as `images.node-metal` of `chalkos.lib.mkImages`, and
+holds the raw image, systemd-repart's report of its partitions, the definitions of the system
 region, `metadata.json`, which names the image's name, platform, [root hash](#root-hash),
-[provenance](#provenance), [OS CA](#os-ca) and kinds, the kinds' JSON Schemas in `schemas/` and
-the facts of its flavor in `facts/`. An image with Kubernetes has `facts/kubernetes.json`, which
-names the release of its kubelet and its pod network. The [inventory](#inventory) names the image
-directory in an image's `source.directory`, [chalkbuild](#chalkbuild) signs a copy of it, and
-chalkctl reads it to validate config, install and upgrade.
-See [Image and partition layout](image-layout.md#outputs-of-an-image-build).
+[provenance](#provenance), [OS CA](#os-ca) and kinds, the kinds' JSON Schemas in `schemas/` and the
+facts of its flavor in `facts/`. An image with Kubernetes has `facts/kubernetes.json`, which names
+the release of its kubelet and its pod network. The [fleet documents](#fleet-documents) name the
+image directory in an image's `source.directory`, [chalkbuild](#chalkbuild) signs a copy of it, and
+chalkctl reads it to validate config, install and upgrade. See [Image and partition
+layout](image-layout.md#outputs-of-an-image-build).
 
 ## Installer { #installer }
 
@@ -379,31 +393,15 @@ disk of the machine. `chalkos.lib.mkImages` builds one, as a raw image and a hyb
 [`installer.modules`](mkimages.md#installermodules); it installs images of every platform. See
 [Architecture](../how-it-works/node/architecture.md).
 
-## Inventory { #inventory }
-
-The file that tells chalkctl about a cluster: its nodes, their addresses, images and config
-files. It lists each node by name, the address chalkctl reaches it at, the [image](#image) it
-runs, and the YAML files whose documents form its [config](#config), as files every node gets,
-files of named groups and each node's own. The inventory names each image by its
-[image directory](#image-directory), relative to the inventory's directory; a node runs its own
-`imageName`, else that of its groups, else the inventory's `spec.all.imageName`. Every node that
-holds a `Cluster` document holds the same `Cluster` and `Flannel` specs. chalkctl reads the file
-`--inventory` names, else the file `$CHALKOSINVENTORY` names, else `chalkos.yaml` in the current
-directory. It stays on the operator's machine and names no secrets. Its keys of `spec.nodes` are the [node names](#node-name);
-its `metadata.name` is a label for messages and the default kubeconfig context. See
-[Write a node's config](../operate/node-config.md),
-[Config and the inventory](../how-it-works/node/config.md#the-inventory-gives-each-node-a-set-of-files)
-and its fields in [Config kinds](kinds.md#inventory).
-
 ## Kind { #kind }
 <!-- abbr: none -->
 
-The type of a [config document](#config-document), named by its `kind` and its `apiVersion`'s
-group and version. chalkos declares its own kinds in `chalkos.dev` and its subdomains; an [extension](#extension) declares more under
-[`chalkos.kinds`](extension-api.md#chalkoskinds) in an image's NixOS modules, with a group of its own.
-An image accepts the kinds its modules declare and refuses any other. A unit reads the documents
-of the kinds it is [granted](#grant). See
-[Config and the inventory](../how-it-works/node/config.md#chalkoss-kinds-live-in-the-group-chalkosdev) and
+The type of a [config document](#config-document), named by its `kind` and its `apiVersion`'s group
+and version. chalkos declares its own kinds in `chalkos.dev` and its subdomains; an
+[extension](#extension) declares more under [`chalkos.kinds`](extension-api.md#chalkoskinds) in an
+image's NixOS modules, with a group of its own. An image accepts the kinds its modules declare and
+refuses any other. A unit reads the documents of the kinds it is [granted](#grant). See [Config and
+fleet documents](../how-it-works/node/config.md#chalkoss-kinds-live-in-the-group-chalkosdev) and
 [Config kinds](kinds.md).
 
 ## Kubernetes share { #kubernetes-share }
@@ -420,9 +418,9 @@ on [STATE](#state). See
 <!-- abbr: none -->
 
 A cluster that [chalklab](#chalklab) runs as virtual machines, described by a lab file. The lab
-file, `chalklab.yaml`, names the cluster's [inventory](#inventory) and each
+file, `chalklab.yaml`, names the [fleet documents](#fleet-documents) and each
 VM's MAC address, memory, CPUs and disks. The lab's state (disks, firmware variables, TPM state,
-keys, logs, kubeconfig, client file and an inventory that reaches the nodes at forwarded ports)
+keys, logs, kubeconfig, client file and fleet documents that reach the nodes at forwarded ports)
 lives in `$XDG_STATE_HOME/chalklab/<name>`, after the lab file's `metadata.name`. See the
 [quick start](../get-started/quick-start-kubernetes.md) and [Config kinds](kinds.md#lab).
 
@@ -456,12 +454,12 @@ whether the kernel enforces it. See
 ## Node { #node }
 <!-- abbr: none -->
 
-A machine of the cluster, named in the [inventory](#inventory). The inventory also names the
-[image](#image) it runs. On an image with Kubernetes, its `Node` document of the group
+A machine of the cluster, named in the [fleet documents](#fleet-documents). The fleet documents also
+name the [image](#image) it runs. On an image with Kubernetes, its `Node` document of the group
 `kubernetes.chalkos.dev` says whether it is a [control plane](#control-plane) or a
-[worker](#worker), and gives its labels, taints and Kubernetes addresses. It is installed from
-that image's [image directory](#image-directory). See
-[Config and the inventory](../how-it-works/node/config.md).
+[worker](#worker), and gives its labels, taints and Kubernetes addresses. It is installed from that
+image's [image directory](#image-directory). See [Config and fleet
+documents](../how-it-works/node/config.md).
 
 ## Node CA { #node-ca }
 
@@ -482,11 +480,12 @@ plane, and any other node reports that `chalkctl node renew` is due. See
 ## Node name { #node-name }
 <!-- abbr: node names, Node names -->
 
-A [node](#node)'s key in the [inventory](#inventory)'s `spec.nodes`, such as `cp1`. chalkctl puts it into the [node certificate](#node-certificate) at
-install, and chalkd reads it from there. The hostname defaults to it unless a `Host` document
-gives another, and the Kubernetes node name, the etcd member, the seed of the partition UUIDs and
-the [recovery key](#recovery-key) derive from it, so renaming a node takes a reinstall. See
-[Config and the inventory](../how-it-works/node/config.md#a-nodes-name-is-its-key-in-the-inventory).
+A [node](#node)'s key in its [pool](#pool)'s `nodes`, such as `cp1`. chalkctl puts it into the [node
+certificate](#node-certificate) at install, and chalkd reads it from there. The hostname defaults to
+it unless a `Host` document gives another, and the Kubernetes node name, the etcd member, the seed
+of the partition UUIDs and the [recovery key](#recovery-key) derive from it, so renaming a node
+takes a reinstall. See [Config and fleet
+documents](../how-it-works/node/config.md#a-nodes-name-is-its-key-in-its-pool).
 
 ## Normal mode { #normal-mode }
 
@@ -496,10 +495,10 @@ accepts only clients with a certificate from the [OS CA](#os-ca). See
 
 ## OCI image { #oci-image }
 
-A chalkos image published to a registry as one OCI artifact. chalkctl reads its header and
-contract from the registry when the [inventory](#inventory) names the image by reference, and
-nodes pull it in an install from the [installer](#installer) or an [upgrade](#upgrade). See
-[Publish images to a registry](../build/publish-images.md).
+A chalkos image published to a registry as one OCI artifact. chalkctl reads its header and contract
+from the registry when the [fleet documents](#fleet-documents) name the image by reference, and
+nodes pull it in an install from the [installer](#installer) or an [upgrade](#upgrade). See [Publish
+images to a registry](../build/publish-images.md).
 
 ## Operator { #operator }
 <!-- abbr: none -->
@@ -532,6 +531,13 @@ seals the keys of encrypted partitions to it, so they unseal after an upgrade si
 same key and not after a change to Secure Boot. See
 [Storage and encryption](../how-it-works/node/storage.md#the-tpm-seals-the-disk-keys-to-pcr-7).
 
+## Pool { #pool }
+<!-- abbr: none -->
+
+A `StaticMachinePool` of the [fleet documents](#fleet-documents): nodes of one cluster that run one
+[image](#image), with the files they share. A node belongs to one pool; `chalkctl upgrade --pool`
+gives a pool's nodes an image of their own. See [Fleet documents](fleet-documents.md).
+
 ## Platform { #platform }
 <!-- abbr: platforms, Platforms -->
 
@@ -542,11 +548,11 @@ refuses an image of another platform than the one it runs. See [Images and platf
 
 ## Previous config { #previous-config }
 
-The config the running [image](#image) ran before the last delivery, which the node keeps beside
-the image's [config slot](#config-slot), one level deep.
-[`chalkctl config rollback`](cli/chalkctl_config_rollback.md) delivers it again, and the
-config it replaces becomes the previous one. An install or an upgrade writes a slot without one.
-See [Config and the inventory](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image).
+The config the running [image](#image) ran before the last delivery, which the node keeps beside the
+image's [config slot](#config-slot), one level deep. [`chalkctl config
+rollback`](cli/chalkctl_config_rollback.md) delivers it again, and the config it replaces becomes
+the previous one. An install or an upgrade writes a slot without one. See [Config and fleet
+documents](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image).
 
 ## Provenance { #provenance }
 
@@ -613,7 +619,8 @@ The file that holds every secret of a cluster, written once by
 [`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the OS CA and node CA, the
 Kubernetes CAs and keys, and the secret recovery keys derive from. It is `secrets.age`, encrypted
 with age, or `secrets.json`; its public part is `secrets.pub.json`. chalkctl reads it only where
-`--secrets` names it, or from standard input with `--secrets -`; an inventory names none. See
+`--secrets` or the Fleet's `spec.secrets.file.path` names it, or from standard input with
+`--secrets -`. See
 [Set up your workstation](../operate/workstation.md) and
 [Security model](../how-it-works/node/security.md).
 
@@ -662,11 +669,11 @@ unlock without a password only under the same Secure Boot state. See
 ## Trial { #trial }
 <!-- abbr: none -->
 
-A config delivered with `chalkctl config apply --try`, which the node rolls back to its
-[previous config](#previous-config) at a deadline unless chalkctl confirms it. While it is open, the
-node refuses other deliveries, upgrades and image rollbacks, and a reboot ends it with the config
-from before it. See
-[Config and the inventory](../how-it-works/node/config.md#a-trial-rolls-a-config-back-unless-it-is-confirmed).
+A config delivered with `chalkctl config apply --try`, which the node rolls back to its [previous
+config](#previous-config) at a deadline unless chalkctl confirms it. While it is open, the node
+refuses other deliveries, upgrades and image rollbacks, and a reboot ends it with the config from
+before it. See [Config and fleet
+documents](../how-it-works/node/config.md#a-trial-rolls-a-config-back-unless-it-is-confirmed).
 
 ## UKI { #uki }
 <!-- abbr: UKIs -->

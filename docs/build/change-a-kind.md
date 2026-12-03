@@ -28,7 +28,7 @@ chalkctl upgrade --secrets=secrets.age
 You need:
 
 - The flake that declares the kind, as [Declare a config kind](declare-a-kind.md) writes it, and
-  its inventory with the nodes' files.
+  its fleet documents with the nodes' files.
 - Nodes that run an image with the kind's current version.
 - The secrets file or an admin client file. An upgrade carries the nodes' config only with one of
   them. [Hold the documents pending for an operator](#hold-the-documents-pending-for-an-operator)
@@ -177,7 +177,7 @@ An upgrade with an operator client file sends no config. Unless the node holds a
 it carries the running image's documents over, and the new image refuses those of the old version:
 
 ```text
-the node's config does not suit the image: ...; upgrade with config the image accepts, from an inventory, which needs the admin role
+the node's config does not suit the image: ...; upgrade with config the image accepts, from fleet documents, which needs the admin role
 ```
 
 Someone with the secrets file can deliver the new documents ahead of the upgrade. On a node
@@ -187,12 +187,12 @@ without a staged image, `--staged` holds them as the node's pending config:
 chalkctl config apply server1 --staged --secrets=secrets.age
 ```
 
-chalkctl checks the files against the node's image in the inventory, the new image. The node holds
-the config unchecked, and the next upgrade gives it to the new image, which checks it. An
-operator's upgrade then brings the new documents along. A pending config the new image refuses
-stops the upgrade with `the pending config <version> does not suit the image: ...`. That error names
-`chalkctl config apply --staged <node>`, which replaces the pending config, and
-`chalkctl config discard <node>`, which drops it.
+chalkctl checks the files against the node's image in the fleet documents, the new image. The node
+holds the config unchecked, and the next upgrade gives it to the new image, which checks it. An
+operator's upgrade then brings the new documents along. A pending config the new image refuses stops
+the upgrade with `the pending config <version> does not suit the image: ...`. That error names
+`chalkctl config apply --staged <node>`, which replaces the pending config, and `chalkctl config
+discard <node>`, which drops it.
 
 ## Deliver config to a staged image
 
@@ -210,21 +210,21 @@ covers both deliveries.
 
 ## Mind the nodes that still run the old image
 
-The inventory gives each node the files of the current commit, whatever image the node runs. A
+The fleet documents give each node the files of the current commit, whatever image the node runs. A
 node that still runs the old image gets the new documents too. This happens between two nodes of
 a run, and after a run that stopped or a node that rolled back. Such a node behaves this way:
 
-- `chalkctl validate` passes, because it checks against the image in the inventory.
+- `chalkctl validate` passes, because it checks against the image in the fleet documents.
 - `chalkctl config apply` refuses before it sends anything, because it checks against the image
   the node runs:
   `the config of <node>: does not accept kind "Hardware" of apiVersion "hardware.example.org/v1alpha2"`.
-- `chalkctl status` shows its config and its image as not the inventory's. The image line names
-  the command that brings the node to the inventory's image, such as
+- `chalkctl status` shows its config and its image as not the fleet documents'. The image line names
+  the command that brings the node to the fleet documents' image, such as
   `chalkctl upgrade <node>`, which fixes both. The config line names the same upgrade:
-  `not the inventory's; chalkctl upgrade <node> delivers it with the image <image>`.
+  `not the fleet documents'; chalkctl upgrade <node> delivers it with the image <image>`.
 
 To see what such a node accepts, validate against the old image. Here `chalkos-old.yaml` is a copy
-of the inventory whose `spec.images` names a build of the commit before:
+of the fleet documents whose `spec.images` names a build of the commit before:
 
 ```console
 $ chalkctl validate --inventory chalkos-old.yaml
@@ -243,7 +243,7 @@ A node whose new image is not found healthy falls back to the image before, and
 slot, which holds the documents of `v1alpha1`. Nothing needs to change in the files for it to
 boot.
 
-The rolled-back node then runs the old image with the new files in the inventory, as the
+The rolled-back node then runs the old image with the new files in the fleet documents, as the
 section before describes. `chalkctl config rollback` does not help: it restores the previous
 config of the running image's slot, never documents of another image. To move on, fix the image
 and upgrade again, as
@@ -285,13 +285,14 @@ with them.
 
 ## Check that it worked
 
-`chalkctl status` shows each node's config and image as the inventory's:
+`chalkctl status` shows each node's config and image as the fleet documents':
 
 ```sh
 chalkctl status server1
 ```
 
-The config line ends in `(the inventory's)`, and no line starts with `its store's root hash is`.
+The config line ends in `(the fleet documents')`, and no line starts with `its store's root hash
+is`.
 
 ## If it fails
 
@@ -312,7 +313,8 @@ The config line ends in `(the inventory's)`, and no line starts with `its store'
 - [Test and roll out an image](test-and-roll-out.md) covers the build checks, the tests and the
   rollout of any image change.
 - [Upgrade nodes](../operate/upgrade.md) runs an upgrade node by node and handles a rollback.
-- [Config and the inventory](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image)
-  explains the config slots and which image checks each one.
+-  [Config and fleet
+  documents](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image) explains the
+  config slots and which image checks each one.
 - [Guard changes with rules and facts](guard-changes.md) covers the change rules that compare
   with the running config.

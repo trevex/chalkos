@@ -62,7 +62,7 @@ wrote: "/home/alice/lab/nodes/w1.yaml"
 ```
 <!-- x-release-please-end -->
 
-YAML files describe the cluster. `chalkos.yaml` is the inventory: it names the two nodes, the
+YAML files describe the cluster. `chalkos.yaml` is the fleet documents: it names the two nodes, the
 address chalkctl reaches each at, the image both run, and the files each gets, every file of
 `cluster/` and its own file of `nodes/`. The image `node-kvm` is the published Kubernetes image
 for virtual machines, `ghcr.io/trevex/chalkos/kubernetes-1.37-kvm`, named by the tag of the
@@ -76,7 +76,7 @@ and builds an image of your own, which the last part of this tutorial uses.
 ```
 
 `cluster/cluster.yaml` gives Kubernetes with its defaults and the URL of its API server. The
-inventory's `metadata.name` names the cluster in chalkctl's messages and the kubeconfig. Each
+fleet documents' `metadata.name` names the cluster in chalkctl's messages and the kubeconfig. Each
 node's file says what the node is in Kubernetes, which disk holds its system, and its address on the
 lab network, a private network between the virtual machines:
 
@@ -166,8 +166,8 @@ git add . && git commit -m "A chalkos lab"
 ## Check the config against the image
 
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md) checks each node's config against the
-schemas of the image the inventory names, without a node. It reads the image's contract from the
-registry, and resolves the tag to the digest it names:
+schemas of the image the fleet documents name, without a node. It reads the image's contract from
+the registry, and resolves the tag to the digest it names:
 
 ```console
 $ chalkctl validate
@@ -175,15 +175,15 @@ cp1: valid for the image node-kvm at ghcr.io/trevex/chalkos/kubernetes-1.37-kvm@
 w1: valid for the image node-kvm at ghcr.io/trevex/chalkos/kubernetes-1.37-kvm@sha256:ea0dc23d410fb3f125b8c762cc7536c76ea7c1244384825ae976c4787e731830 (kubernetes-kvm on kvm, root hash c628af2ea405), config dfa2ce25b9a19fdf23ffc416645164a75f85b3ac27a36da984839ff9f307a84d
 ```
 
-`node-kvm` is the image's name in the inventory, and `kubernetes-kvm` the name the image records
-itself.
+`node-kvm` is the image's name in the fleet documents, and `kubernetes-kvm` the name the image
+records itself.
 
 ## Create the lab
 
-[`chalklab create`](../reference/cli/chalklab_create.md) starts the virtual machines, installs
-both nodes and bootstraps the cluster. It reads `chalklab.yaml` and the inventory it names, and
-the secrets file that `--secrets` names. First it resolves the image's tag to a digest, pulls the
-image into the lab's state once, and copies it for each node:
+[`chalklab create`](../reference/cli/chalklab_create.md) starts the virtual machines, installs both
+nodes and bootstraps the cluster. It reads `chalklab.yaml` and the fleet documents it names, and the
+secrets file that `--secrets` names. First it resolves the image's tag to a digest, pulls the image
+into the lab's state once, and copies it for each node:
 
 <!-- x-release-please-start-version -->
 ```console
@@ -225,8 +225,8 @@ the lab lab runs cp1, w1; next:
   chalkctl status cp1
   chalklab status
   chalklab destroy
-The lab's inventory names unsigned images, which its firmware refuses; upgrade with a copy
-signed by the lab's db key:
+The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir> --allow-downtime
 ```
@@ -238,7 +238,7 @@ The output follows the life of a node:
    config. chalklab pulls the image by its digest once and reuses it for the second node.
 2. chalklab creates Secure Boot keys for this lab, enrols them in the firmware of the virtual
    machines and signs a copy of the image for each node with them. It writes the lab's
-   inventory, `chalkos.yaml` in the lab's state, and an admin client file,
+   fleet documents, `chalkos.yaml` in the lab's state, and an admin client file,
    `chalkctl.json`.
 3. Each virtual machine boots its image in
    maintenance mode, where
@@ -251,12 +251,12 @@ The output follows the life of a node:
 5. Last, chalklab writes a kubeconfig that reaches the API server through its forwarded port.
 
 The commands chalklab prints last export the kubeconfig for kubectl, and the client file and the
-lab's inventory for chalkctl. chalkctl reads the client file `$CHALKOSCONFIG` names when a command
-passes neither `--config` nor `--secrets`. It reads the inventory `$CHALKOSINVENTORY` names when a
-command passes no `--inventory`.
+lab's fleet documents for chalkctl. chalkctl reads the client file `$CHALKOSCONFIG` names when a
+command passes neither `--config` nor `--secrets`. It reads the fleet documents `$CHALKOSINVENTORY`
+names when a command passes no `--inventory`.
 
 The last lines are about upgrades. The nodes boot copies of the image that chalklab signed with
-the lab's key, but the inventory names the unsigned image in the registry. The lab's firmware
+the lab's key, but the fleet documents name the unsigned image in the registry. The lab's firmware
 refuses to boot an unsigned image, so an upgrade must use a copy that `chalklab sign` signed. The
 section "Build your own image" does that.
 
@@ -289,25 +289,25 @@ flowchart LR
     w1 --- switch
 ```
 
-### The lab's two inventories
+### The lab's two fleet documents
 
 The lab directory's `chalkos.yaml` names the nodes at their addresses on the lab network, such
 as `192.168.123.11`. Your machine is not on the lab network, so chalkctl cannot reach a node at
-that address. The lab's inventory, `~/.local/state/chalklab/lab/chalkos.yaml`, is a copy that
+that address. The lab's fleet documents, `~/.local/state/chalklab/lab/chalkos.yaml`, is a copy that
 names each node at its forwarded port on `127.0.0.1` instead. It names the image by the digest
 chalklab pulled, so it keeps naming the image the nodes booted even when the tag moves. Its file
 paths are absolute, so it reads the YAML files of the lab directory: an edit of them reaches both
-inventories.
+fleet documents.
 
-Once you export `$CHALKOSINVENTORY`, every chalkctl command reads the lab's inventory. That
-includes `chalkctl validate`, which reaches no node: both inventories name the same image and
+Once you export `$CHALKOSINVENTORY`, every chalkctl command reads the lab's fleet documents. That
+includes `chalkctl validate`, which reaches no node: both fleet documents name the same image and
 files, so it gives the same answer with either. On real machines, which chalkctl reaches at their
-own addresses, one inventory serves both.
+own addresses, one set of fleet documents serves both.
 
 ## Use the cluster with kubectl
 
-The kubeconfig reaches the API server through its forwarded port. Export it, the client file and
-the lab's inventory, as `chalklab create` printed; the commands of this page rely on all three.
+The kubeconfig reaches the API server through its forwarded port. Export it, the client file and the
+lab's fleet documents, as `chalklab create` printed; the commands of this page rely on all three.
 Then list the nodes:
 
 ```console
@@ -346,14 +346,14 @@ or two of the bootstrap.
 
 The nodes have no SSH and no login. chalkctl talks to chalkd on each node over mutual TLS instead,
 with the client file `$CHALKOSCONFIG` names, and reaches them at the forwarded ports of the
-inventory `$CHALKOSINVENTORY` names. [`chalkctl status`](../reference/cli/chalkctl_status.md)
+fleet documents `$CHALKOSINVENTORY` names. [`chalkctl status`](../reference/cli/chalkctl_status.md)
 shows what a node runs:
 
 ```console
 $ chalkctl status cp1
 cp1: healthy
-config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15 (the inventory's)
-platform kvm (the inventory's)
+config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15 (the fleet documents')
+platform kvm (the fleet documents')
 image c628af2ea405, booted from chalkos_1.efi
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
@@ -388,7 +388,7 @@ time: synchronised to 192.53.103.108, offset +0.000005 s
 
 Three lines matter at first:
 
-- `config ... (the inventory's)`: the node runs the config the inventory gives it.
+- `config ... (the fleet documents')`: the node runs the config the fleet documents give it.
 - `image c628af2ea405, booted from chalkos_1.efi`: the node runs the image whose root hash begins
   with `c628af2ea405`, the published image, from its first boot entry.
 - `kubernetes controlplane: bootstrapped, node ready: True`: cp1 is bootstrapped, and its Node is
@@ -408,7 +408,7 @@ NODE  TYPE          VM       CHALKD           API SERVER       FORWARDS  CONSOLE
 cp1   controlplane  running  127.0.0.1:42647  127.0.0.1:35829  -         /home/alice/.local/state/chalklab/lab/cp1/console.log
 w1    worker        running  127.0.0.1:35589  -                -         /home/alice/.local/state/chalklab/lab/w1/console.log
 kubeconfig: /home/alice/.local/state/chalklab/lab/kubeconfig
-inventory: /home/alice/.local/state/chalklab/lab/chalkos.yaml
+fleet documents: /home/alice/.local/state/chalklab/lab/chalkos.yaml
 client file: /home/alice/.local/state/chalklab/lab/chalkctl.json
 Secure Boot db key: /home/alice/.local/state/chalklab/lab/keys/db.key
 Secure Boot db certificate: /home/alice/.local/state/chalklab/lab/keys/db.crt
@@ -470,11 +470,11 @@ restarted chalkos-chrony-dhcp.service
 w1 runs config b8b41769a31866ce5c70011cfa1826b0668f39e9b2eac69d7fc0f847bae277fd
 ```
 
-Both commands read the lab's inventory, which takes `cluster/time.yaml` from this directory. Each
-`config apply` first counts the documents the delivery adds, removes and changes against the
-node's config: here the one `TimeSync`. The node then restarts the units the change affects, and
-the last line names the config version it runs. `chalkctl status` now shows that version as the
-inventory's.
+Both commands read the lab's fleet documents, which takes `cluster/time.yaml` from this directory.
+Each `config apply` first counts the documents the delivery adds, removes and changes against the
+node's config: here the one `TimeSync`. The node then restarts the units the change affects, and the
+last line names the config version it runs. `chalkctl status` now shows that version as the fleet
+documents'.
 
 ## Check that it worked
 
@@ -510,9 +510,9 @@ unset KUBECONFIG CHALKOSCONFIG CHALKOSINVENTORY
 ```
 
 The files stay, so `chalklab create --secrets=secrets.json` makes the same cluster again, and pulls
-the image the inventory names once more. A lab you keep stays on disk across a reboot of your
-machine, but its virtual machines do not start by themselves; `chalklab start` starts them again with their disks, TPM state and
-ports.
+the image the fleet documents name once more. A lab you keep stays on disk across a reboot of your
+machine, but its virtual machines do not start by themselves; `chalklab start` starts them again
+with their disks, TPM state and ports.
 
 ## Fix a lab that does not start
 

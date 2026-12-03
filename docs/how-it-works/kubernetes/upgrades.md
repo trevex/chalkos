@@ -223,7 +223,7 @@ runs one minor ahead of the API servers not yet rolled until the rollout finishe
   own config when its chalkd restarts, so kube-proxy's image may move back until the rollout
   finishes.
 - Every node must answer for a rollout of a new API server, and every control plane for an
-  upgrade. A node that is down blocks the run until it is back or out of the inventory.
+  upgrade. A node that is down blocks the run until it is back or out of the fleet documents.
 - A cluster of one or two control planes loses etcd's quorum, and with it the API server, while a
   control plane reboots during an upgrade.
 - The health check decides on chalkd, etcd, the API server and the kubelet. An image that breaks

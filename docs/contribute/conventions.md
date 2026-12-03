@@ -30,9 +30,9 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
 
 ## Flavors own their names
 
-Common code names no flavor. The node API, chalkd, chalkctl, the inventory and the identity carry
-no Kubernetes or router specifics. A flavor plugs in through a plugin of each program instead, as
-[Flavors](internals/flavors.md) describes.
+Common code names no flavor. The node API, chalkd, chalkctl, the fleet documents and the identity
+carry no Kubernetes or router specifics. A flavor plugs in through a plugin of each program instead,
+as [Flavors](internals/flavors.md) describes.
 
 A flavor reacts to a change through its Nix effects. Its chalkd plugin adds subcommands, run as
 `chalkd <flavor> <command>`, and actions, named `<flavor>:<action>`, and the effects call them.
@@ -129,7 +129,7 @@ the changelog.
 Every commit is signed off by its author:
 
 ```sh
-git commit -s -m "fix(inventory): <summary>"
+git commit -s -m "fix(fleet): <summary>"
 ```
 
 `-s` adds the trailer `Signed-off-by: Name <email>` with the `user.name` and `user.email`

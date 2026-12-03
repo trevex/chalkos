@@ -107,7 +107,7 @@ has no quorum and the API server is down, and chalkctl refuses that unless told 
 a cluster of three control planes, the other two keep etcd and the API server running while one
 reboots.
 
-An upgrade sends each node its config from the inventory together with the image. The
+An upgrade sends each node its config from the fleet documents together with the image. The
 `config unchanged` line compares that config with the one the node runs: `config apply` delivered
 the `TimeSync` already, so nothing changes.
 
@@ -137,12 +137,12 @@ continues the run with the image it recorded.
 
 ```console
 $ chalkctl status w1
-w1: 1 problem: image not the inventory's
-config b8b41769a31866ce5c70011cfa1826b0668f39e9b2eac69d7fc0f847bae277fd (the inventory's)
-platform kvm (the inventory's)
+w1: 1 problem: image not the fleet documents'
+config b8b41769a31866ce5c70011cfa1826b0668f39e9b2eac69d7fc0f847bae277fd (the fleet documents')
+platform kvm (the fleet documents')
 image 7986f78938ed (186d48b7ef31), booted from chalkos_2.efi
 previous image c628af2ea405 (upgrade --rollback boots it)
-its store's root hash is 7986f78938ed320bc54a75ad2ebd10329352f10e1fcb99c0fdeb25b034ad2f79, not that of the image node-kvm the inventory names, c628af2ea405dc1b9b319c555d15a3b3822953b0ae3cf8478927cb76bc074095; chalkctl upgrade w1 installs that image
+its store's root hash is 7986f78938ed320bc54a75ad2ebd10329352f10e1fcb99c0fdeb25b034ad2f79, not that of the image node-kvm the fleet documents name, c628af2ea405dc1b9b319c555d15a3b3822953b0ae3cf8478927cb76bc074095; chalkctl upgrade w1 installs that image
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
 OUTPUT            HASH          STATE
@@ -170,8 +170,8 @@ no CA keys. Its time source is `time.cloudflare.com`, at the address `162.159.20
 config change. The
 published image it ran before stays in the other slot, which `chalkctl upgrade --rollback` boots.
 
-The lab's inventory still names the published image, so `chalkctl status` says that the node runs
-another one. To make your build the lab's image, point `node-kvm` in `chalkos.yaml` at its
+The lab's fleet documents still names the published image, so `chalkctl status` says that the node
+runs another one. To make your build the lab's image, point `node-kvm` in `chalkos.yaml` at its
 directory, `node-kvm: {source: {directory: images/node-kvm}}`, and create the lab again, as the
 template's `README.md` describes. This step is optional and starts over: `chalklab destroy` removes
 the lab's disks, so the nodes lose the published image in their other slot and cannot roll back to

@@ -1,54 +1,54 @@
 ---
 title: "Write a node's config"
-description: "Give nodes their config files and images in the inventory, write the built-in kinds and validate them"
+description: "Give nodes their config files and images in the fleet documents, write the built-in kinds and validate them"
 ---
 
 # Write a node's config
 
-This page is for an operator who describes the cluster's nodes before installing them. At the
-end each node of the inventory has its config files, with its system disk, network, time servers
-and volumes, and `chalkctl validate` accepts them. The page follows the
-[`cluster-metal` template](https://github.com/trevex/chalkos/tree/main/templates/cluster-metal):
-the three Kubernetes control planes `cp1`, `cp2` and `cp3`, on one image. Where it needs groups
-or a second image, it adds two GPU workers, `w1` and `w2`, on an image of their own.
+This page is for an operator who describes the cluster's nodes before installing them. At the end
+each node of the fleet documents has its config files, with its system disk, network, time servers
+and volumes, and `chalkctl validate` accepts them. The page follows the [`cluster-metal`
+template](https://github.com/trevex/chalkos/tree/main/templates/cluster-metal): the three Kubernetes
+control planes `cp1`, `cp2` and `cp3`, on one image. Where it needs a second pool and image, it adds
+two GPU workers, `w1` and `w2`, on an image of their own.
 
 ## Before you begin
 
-You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl,
-the repository and the image directory the inventory names. `chalkctl validate` checks the config
+You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl, the
+repository and the image directory the fleet documents name. `chalkctl validate` checks the config
 against that image, so the image author builds it first.
 
 You need to know each machine's disks and network interfaces. On a machine that runs the
 installer, `chalkctl disks` lists the disks, as
 [Choose the system disk](install.md#choose-the-system-disk) shows.
 
-## Give each node its files in the inventory
+## Give each node its files in the fleet documents
 
-A node's config is the set of YAML documents that makes it this node. The inventory names the
-files each node's documents come from. The template's gives every node the files of `cluster/`, and
-each node its own file in `nodes/`:
+A node's config is the set of YAML documents that makes it this node. The
+[fleet documents](../reference/fleet-documents.md) name the files each node's documents come from.
+The template's give every node of the cluster the files of `cluster/`, and each node its own file
+in `nodes/`:
 
 ```yaml title="chalkos.yaml"
 --8<-- "templates/cluster-metal/chalkos.yaml"
 ```
 
-The inventory's `metadata.name`, `cluster` here, is a label for the cluster. It reaches no node:
-chalkctl uses it in its messages and as the default name of a kubeconfig's context.
+The file holds three documents:
 
-The inventory's `spec` has four parts:
+- The `Fleet` names each image and the directory of its build, relative to the file, in
+  `images`, and the secrets file in `secrets`. Its `files`, which the template leaves out, are
+  files every node of the fleet gets.
+- The `Cluster` names the flavor its images carry, `kubernetes`, and the files every node of the
+  cluster gets in `files`. Its name, `cluster` here, names the cluster's fence and run record and
+  is the default name of a kubeconfig's context.
+- The `StaticMachinePool` names its cluster in `clusterRef`, the image its nodes run in
+  `imageName`, and its nodes in `nodes`, each with the `address` chalkctl reaches its chalkd at,
+  as a host or `host:port`, and its own files.
 
-- `spec.images` names each image and the directory of its build, relative to the inventory's
-  directory.
-- `spec.all` is what every node gets: the image `imageName` names, and the config files `files`
-  names. The template gives every node the image `node-metal` and the files of `cluster/`.
-- `spec.groups` holds named groups of nodes, each with its files and its image. The template has
-  none; the GPU workers below share one, `gpu`.
-- `spec.nodes` holds each node by its name, with the `address` chalkctl reaches its chalkd at, as
-  a host or `host:port`, and its own files.
-
-The key of `spec.nodes`, such as `cp1`, is the node's name. Install writes it into the node's
+The key of `nodes`, such as `cp1`, is the node's name. Install writes it into the node's
 certificate. The hostname defaults to it, and the recovery key and the seeds of the partition
-UUIDs derive from it. Renaming a node therefore takes a reinstall.
+UUIDs derive from it. Renaming a node therefore takes a reinstall. A node belongs to one pool of
+the fleet.
 
 `address` is where chalkctl reaches the node, also in maintenance mode before the node has any
 config. chalkctl never reads it from the node's `Network` documents. A node that installs with a
@@ -78,68 +78,82 @@ node cp3: cluster/net.yaml and nodes/cp3.yaml both hold Network "10-lan"
 ```
 
 Put a value that every node shares into a shared file once. When one node needs a different value,
-that node's own file holds its own document of that kind, and the shared file leaves the kind
-out. [The inventory gives each node a set of files](../how-it-works/node/config.md#the-inventory-gives-each-node-a-set-of-files)
-explains the order in which a node's set takes its files.
+that node's own file holds its own document of that kind, and the shared file leaves the kind out.
+[Fleet documents give each node a set of
+files](../how-it-works/node/config.md#fleet-documents-give-each-node-a-set-of-files) explains the
+order in which a node's set takes its files.
 
-## Share files and an image through a group
+## Share files and an image through a pool
 
-A group holds what some of the nodes share. The template needs none, because its nodes share one
-image and one set of files. Two GPU workers, `w1` and `w2`, run an image of their own,
-`gpu-metal`, with the kernel's GPU drivers, as
-[Add software](../build/add-software.md#add-a-module-group-or-single-modules) builds it. A group
-`gpu` gives them that image and the files of `gpu/`, and each of them names its own file beside
-the group:
+A pool holds the nodes of a cluster that run one image, and the files they share. The template
+needs one, because its nodes share one image and one set of files. Two GPU workers, `w1` and `w2`,
+run an image of their own, `gpu-metal`, with the kernel's GPU drivers, as
+[Add software](../build/add-software.md#add-a-module-group-or-single-modules) builds it. A pool
+`gpu` gives them that image and the files of `gpu/`, and each of them names its own file in the
+pool:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     gpu-metal: {source: {directory: images/gpu-metal}}
-  all: {imageName: node-metal, files: [cluster/*.yaml]}
-  groups:
-    gpu: {imageName: gpu-metal, files: [gpu/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
     cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
-    w1: {address: 192.168.1.14, groups: [gpu], files: [nodes/w1.yaml]}
-    w2: {address: 192.168.1.15, groups: [gpu], files: [nodes/w2.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: gpu}
+spec:
+  clusterRef: {name: cluster}
+  imageName: gpu-metal
+  files: [gpu/*.yaml]
+  nodes:
+    w1: {address: 192.168.1.14, files: [nodes/w1.yaml]}
+    w2: {address: 192.168.1.15, files: [nodes/w2.yaml]}
 ```
 
-A node runs the image named in the first of three places:
-
-1. the node's own `imageName`;
-2. the `imageName` of its groups;
-3. `spec.all.imageName`.
-
-The diagram shows how this inventory gives a control plane and a GPU worker their files and
+The diagram shows how these documents give a control plane and a GPU worker their files and
 their images:
 
 ```mermaid
 flowchart LR
-    all["all: cluster/*.yaml"] --> cp1["cp1's set"]
-    all --> w1["w1's set"]
-    gpug["group gpu: gpu/*.yaml"] --> w1
+    cluster["Cluster: cluster/*.yaml"] --> cp1["cp1's set"]
+    cluster --> w1["w1's set"]
+    gpup["pool gpu: gpu/*.yaml"] --> w1
     cp1f["nodes/cp1.yaml"] --> cp1
     w1f["nodes/w1.yaml"] --> w1
-    nodemetal["node-metal"] -->|all's imageName| cp1
-    gpumetal["gpu-metal"] -->|the group's imageName| w1
+    nodemetal["node-metal"] -->|control-plane's imageName| cp1
+    gpumetal["gpu-metal"] -->|gpu's imageName| w1
 ```
 
 Each control plane gets the files of `cluster/`, then its own, and runs `node-metal`. Each GPU
-worker gets the files of `cluster/`, then those of `gpu`, then its own, and runs `gpu-metal`,
-because its group's `imageName` wins over `spec.all`'s.
+worker gets the files of `cluster/`, then those of its pool, then its own, and runs `gpu-metal`.
+Every image of a cluster carries the cluster's flavor, so `gpu-metal` is built with the Kubernetes
+flavor too; a node of an image without it belongs in a cluster of its own.
 
-chalkctl refuses the inventory when a node is in two groups that name different images, also when
-the node names its own. It also refuses a node that gets no image, and an `imageName` that names
-no image of `spec.images`:
+chalkctl refuses an `imageName` that names no image of the Fleet's `images`:
 
 ```text
-chalkctl: chalkos.yaml: node cp1 names the image node-kvm, which the inventory does not define
+chalkctl: chalkos.yaml: StaticMachinePool gpu: imageName names gpu-kvm, which the Fleet's images do not define
 ```
 
 The image stays out of the node's config. A new build of an image, or a node's move to another
@@ -287,7 +301,7 @@ spec: {hostname: cp1-shelf-a}
 ```
 
 The `Host` document changes the hostname alone. The node's name, its certificate and, with the
-Kubernetes flavor, its Kubernetes node name stay as the inventory gives them.
+Kubernetes flavor, its Kubernetes node name stay as the fleet documents give them.
 
 ## Name the time servers
 
@@ -379,8 +393,8 @@ config the node runs. `chalkctl validate cp1` checks `cp1` alone.
 It also runs the change rules of the image that read no facts about the node. It warns of a node
 whose `SystemDisk` leaves STATE unencrypted.
 
-`validate` checks no signature, so CI needs no db key. When the inventory names a signed copy, a CI
-job puts the unsigned build of the same image in that directory instead.
+`validate` checks no signature, so CI needs no db key. When the fleet documents name a signed copy,
+a CI job puts the unsigned build of the same image in that directory instead.
 
 ## If validate refuses the config
 
@@ -398,16 +412,16 @@ Here `keepconfiguration` should be `keepConfiguration`. The common refusals and 
 
 - An unknown kind means that the node's image does not declare it. Check the `apiVersion`, or ask
   the image author for the extension that brings the kind.
-- `names no file` means that a path or glob of the inventory matches no file. Check the path,
-  which is relative to the inventory's directory.
+- `names no file` means that a path or glob of the fleet documents matches no file. Check the
+  path, which is relative to the file that names it.
 - `both hold` names two files with a document of the same kind and name. Remove one, or move the
   shared document to the shared file alone.
-- An inventory error names the node and the image. Check `spec.images` and the `imageName` of the
-  node, its groups and `spec.all`.
+- An error of the fleet documents names the file and the document. Check the Fleet's `images`
+  and the `imageName` of the node's pool.
 
 ## What next
 
 - [Install a node](install.md) installs a node with its config.
 - [Add storage volumes](storage-volumes.md) plans the disks and volumes in depth.
-- [Config and the inventory](../how-it-works/node/config.md) explains how a node checks, keeps
+- [Config and fleet documents](../how-it-works/node/config.md) explains how a node checks, keeps
   and applies its config.

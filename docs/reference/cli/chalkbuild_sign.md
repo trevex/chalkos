@@ -34,7 +34,7 @@ new manifest's digest.
 ## Examples
 
 ```sh
-# Sign the build of the node-metal image into the directory the inventory names.
+# Sign the build of the node-metal image into the directory the fleet documents name.
 chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed
 
 # Sign the installer, raw image and ISO.

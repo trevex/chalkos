@@ -69,25 +69,37 @@ API change between releases.
 
 ## Name an image by its digest
 
-The inventory names a release's image by its reference in `spec.images`. Copy the reference with
-its digest from the release notes:
+The fleet documents name a release's image by its reference in `spec.images`. Copy the reference
+with its digest from the release notes:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     kubernetes-metal: {source: {oci: "ghcr.io/trevex/chalkos/kubernetes-1.37-metal:vX.Y.Z@sha256:<digest>"}}
-  groups:
-    nodes: {imageName: kubernetes-metal, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: nodes}
+spec:
+  clusterRef: {name: cluster}
+  imageName: kubernetes-metal
   nodes:
-    cp1: {address: 192.168.1.11, groups: [nodes], files: [nodes/cp1.yaml]}
+    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
 ```
 
-chalkctl reads and the nodes pull the image by the digest, so the inventory keeps naming the same
-image even when a tag moves. The tag in the reference only tells a reader which release it is.
-[Publish images to a registry](../build/publish-images.md#name-the-digest-in-the-inventory)
+chalkctl reads and the nodes pull the image by the digest, so the fleet documents keep naming the
+same image even when a tag moves. The tag in the reference only tells a reader which release it is.
+[Publish images to a registry](../build/publish-images.md#name-the-digest-in-the-fleet-documents)
 describes the `oci` source.
 
 ## Pull an image into a directory
@@ -100,7 +112,7 @@ Nodes that reach no registry take the image from a directory on the workstation 
 chalkctl image pull ghcr.io/trevex/chalkos/kubernetes-1.37-metal:vX.Y.Z@sha256:<digest> images/kubernetes-metal
 ```
 
-The inventory's `directory` source then names it, such as
+The fleet documents' `directory` source then names it, such as
 `kubernetes-metal: {source: {directory: images/kubernetes-metal}}`, and chalkctl sends the image
 to the nodes on an install or an upgrade. `--layout` writes the OCI layout as the registry serves
 it instead, for a registry of your own, as
@@ -108,8 +120,8 @@ it instead, for a registry of your own, as
 
 ## Verify an image
 
-Check an image's signature with [cosign](https://docs.sigstore.dev/cosign/) before the inventory
-names it:
+Check an image's signature with [cosign](https://docs.sigstore.dev/cosign/) before the fleet
+documents names it:
 
 ```sh
 cosign verify ghcr.io/trevex/chalkos/kubernetes-1.37-metal@sha256:<digest> \
@@ -360,5 +372,5 @@ statement.
 prints `Verified OK`, and `gh attestation verify` prints that the verification succeeded. A
 fetched SBOM is JSON whose `spdxVersion` is `SPDX-2.3`, and the `jq` listing of its packages
 includes `linux` with `GPL-2.0-only`. The
-inventory names each image by a digest that `cosign verify` accepted, and `chalkctl validate`
+fleet documents name each image by a digest that `cosign verify` accepted, and `chalkctl validate`
 accepts every node's files against it.

@@ -1,6 +1,6 @@
 ---
 title: "Install a node in a VM"
-description: "Run a node of the inventory as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place"
+description: "Run a node of the fleet documents as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place"
 ---
 
 # Install a node in a VM
@@ -8,7 +8,7 @@ description: "Run a node of the inventory as a VM under QEMU, libvirt or Proxmox
 This page is for an operator who runs a node as a virtual machine under QEMU, libvirt or Proxmox.
 The VM boots the node's own image from its disk, and `chalkctl install` installs it in place. At
 the end the node runs its image with its config, and chalkctl reaches it at the address the
-inventory names. The examples install a VM `vm1` on a bridge with the IPv4 network
+fleet documents name. The examples install a VM `vm1` on a bridge with the IPv4 network
 `192.168.122.0/24`.
 
 In short:
@@ -23,7 +23,7 @@ chalkctl status vm1
 
 ## Before you begin
 
-You need the workstation, the inventory and the secrets file that
+You need the workstation, the fleet documents and the secrets file that
 [Install a node](install.md#before-you-begin) lists, and Secure Boot keys with `keys/db.key`,
 `keys/db.crt` and chalkbuild.
 
@@ -55,18 +55,30 @@ explains.
 
 --8<-- "docs/includes/no-os-ca.md"
 
-Name the signed copy of the `kvm` image in the inventory's `spec.images`. `spec.all.imageName`
-gives it to every node that names no image of its own or through a group:
+Name the signed copy of the `kvm` image in the Fleet's `images`, and the pool of the VMs runs it:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: vms}
 spec:
   images:
     # chalkbuild sign signs a copy of the build into this directory.
     node-kvm: {source: {directory: images/node-kvm-signed}}
-  all: {imageName: node-kvm, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: vms}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: vms}
+spec:
+  clusterRef: {name: vms}
+  imageName: node-kvm
   nodes:
     vm1: {address: 192.168.122.11, files: [nodes/vm1.yaml]}
 ```

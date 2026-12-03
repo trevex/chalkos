@@ -189,7 +189,7 @@ chalkd keeps each `Secret` in the image's config slot on STATE, `/state/config/<
 
 - GetConfig, which chalkctl calls before it delivers, returns each value of a `Secret` as its
   SHA-256.
-- `chalkctl config apply --diff` compares the inventory's values by the same hashes and shows a
+- `chalkctl config apply --diff` compares the fleet documents' values by the same hashes and shows a
   changed value as `changed`.
 - `chalkctl status` and `chalkctl validate` hash the config with each `Secret` value replaced by
   its own SHA-256.
@@ -223,5 +223,5 @@ chalkctl logs server1 --unit=myapp.service
 - [Guard changes with rules and facts](guard-changes.md) refuses a change a node cannot make, and
   sees a `Secret`'s values as hashes.
 - [Read config in a service](read-config.md) for the other documents a grant gives a unit.
-- [Config and the inventory](../how-it-works/node/config.md) for where the operator keeps the
+- [Config and fleet documents](../how-it-works/node/config.md) for where the operator keeps the
   files.

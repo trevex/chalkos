@@ -57,20 +57,17 @@ chalkos version. See [Your first image flake](../build/first-image.md) and
 
 ## YAML documents configure the nodes
 
-Everything that differs between clusters and nodes is a node's
-config: config
-documents in the style of Kubernetes objects, each of a
-kind such as `Node`, `Network`, `SystemDisk`, `Cluster` or
-an extension's own. The inventory,
-`chalkos.yaml`, names each node, the address chalkctl reaches it at, the image it runs and the files
-of its documents: files every node gets, files of groups and the node's own. Its `images` name the
-image directories or registry references. `imageName` says which image a node runs: the node's own,
-else that of its groups, else `spec.all.imageName`.
-A node's name in the inventory goes into its node certificate at install and stays its name: its
-Kubernetes node name, its partition UUIDs, its recovery key and by default its hostname derive from
-it. `chalkctl validate` checks every node's documents against its image's schemas without reaching
-a node; chalkctl delivers them at install and with `chalkctl config apply`, and chalkd applies them
-at every boot. See [Config and the inventory](../how-it-works/node/config.md).
+Everything that differs between clusters and nodes is a node's config: config documents in the style
+of Kubernetes objects, each of a kind such as `Node`, `Network`, `SystemDisk`, `Cluster` or an
+extension's own. The fleet documents, `chalkos.yaml`, name each cluster and each node, the address
+chalkctl reaches it at, the image it runs and the files of its documents: files every node gets,
+files of its cluster, of its pool and its own. The Fleet's `images` name the image directories or
+registry references, and a pool's `imageName` the image its nodes run. A node's name in the fleet
+documents goes into its node certificate at install and stays its name: its Kubernetes node name,
+its partition UUIDs, its recovery key and by default its hostname derive from it. `chalkctl
+validate` checks every node's documents against its image's schemas without reaching a node;
+chalkctl delivers them at install and with `chalkctl config apply`, and chalkd applies them at every
+boot. See [Config and fleet documents](../how-it-works/node/config.md).
 
 ## Flavors make the distribution
 
@@ -122,7 +119,7 @@ secrets file: the OS CA
 that the node API trusts, the node CA, the Kubernetes CAs
 and keys, and the secret that recovery keys derive from.
 It is `secrets.age`, encrypted with age, or `secrets.json` in plain text with `--plaintext`.
-Images carry only its public part, which `mkImages` takes as `osCA`, and the inventory names no
+Images carry only its public part, which `mkImages` takes as `osCA`, and the fleet documents name no
 secrets: chalkctl reads the file only where `--secrets` names it. People who operate nodes without
 the whole file get a client file, a certificate of the
 client role reader, operator or admin. See
@@ -181,12 +178,13 @@ and [Kernel modules load from the image alone](../how-it-works/node/security.md#
 
 ## Upgrades replace the whole image
 
-An upgrade starts with a new build: `nix build` writes a new image directory where the inventory's
-images point. `chalkctl upgrade` gives each node the image the inventory names for it. The node
-writes the image into its inactive slot and boots it on trial: a boot that passes the health
-check is blessed, and a node whose new image never passes falls back to the image before.
+An upgrade starts with a new build: `nix build` writes a new image directory where the fleet
+documents' images point. `chalkctl upgrade` gives each node the image the fleet documents name for
+it. The node writes the image into its inactive slot and boots it on trial: a boot that passes the
+health check is blessed, and a node whose new image never passes falls back to the image before.
 chalkctl upgrades control planes one at a time and workers in batches, and stops at the first
-rollback. A Kubernetes upgrade is an image upgrade too. See [Upgrades](../how-it-works/node/upgrades.md).
+rollback. A Kubernetes upgrade is an image upgrade too. See
+[Upgrades](../how-it-works/node/upgrades.md).
 
 ## Certificates renew themselves, CAs rotate on command
 
@@ -222,7 +220,7 @@ Kubernetes node is one. It differs where that and Nix change the trade-offs:
 | Topic | Talos | chalkos |
 | --- | --- | --- |
 | Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions: Kubernetes nodes and routers through the flavors it ships, other appliances through an image's own modules. |
-| Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Node`, `Network`, `SystemDisk` and `Cluster`, which an inventory assigns to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
+| Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Node`, `Network`, `SystemDisk` and `Cluster`, which fleet documents assigns to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
 | Config across upgrades | One machine configuration per node, which the node keeps across upgrades. | One config slot per image on each node. An upgrade brings the config for the new image, which that image checks, and a rollback boots the image before with its own config, so a kind can change incompatibly between images. |
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |
 | Node certificates | Control planes hold the root CA's key. | Control planes hold a node CA, an intermediate that may issue only server and client certificates. The OS CA's key stays in the secrets file. |

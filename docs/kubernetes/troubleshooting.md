@@ -153,10 +153,10 @@ both certificates.
 
 Pod traffic between nodes travels in flannel's VXLAN, on UDP port 8472. Three causes stop it:
 
-- A node whose address lies outside `vxlanSourceSubnets` of the `Flannel` document refuses to
-  prepare, and its line says `the node's address ... is outside vxlanSourceSubnets`. The other
-  nodes would drop its VXLAN. Widen the ranges in the `Flannel` document. chalkctl refuses an
-  inventory whose nodes hold different `Flannel` specs, so every node gets the same ranges.
+-  A node whose address lies outside `vxlanSourceSubnets` of the `Flannel` document refuses to
+  prepare, and its line says `the node's address ... is outside vxlanSourceSubnets`. The other nodes
+  would drop its VXLAN. Widen the ranges in the `Flannel` document. chalkctl refuses fleet documents
+  whose nodes hold different `Flannel` specs, so every node gets the same ranges.
 - Small packets pass and large ones hang, as with TLS handshakes or large responses. The VXLAN MTU
   is too large for the network. Set `spec.mtu` of the `Flannel` document to the network's MTU,
   minus 20 when IPv6 is in use. IPv6 VXLAN takes 70 bytes of each packet, and IPv4 VXLAN 50.
@@ -173,14 +173,13 @@ A worker's Kubernetes line reads:
 kubernetes worker: joined: the Node has no ipv6 pod range; the control plane allocates ranges of the families the cluster was created with, node ready: <ready>
 ```
 
-`<ready>` is the Node's `Ready` condition, as in any worker's line. The controller-manager
-allocates pod ranges of the families the control planes run with. This worker's `Cluster`
-document names a family the cluster was not created with. That happens when a new worker is
-installed after `ipFamilies` changed in the inventory. Running nodes refuse that change, but an
-install has no running config to compare with. Restore the original `ipFamilies` and reinstall
-the worker, as [Reinstall a node on its
-machine](../operate/add-remove-nodes.md#reinstall-a-node-on-its-machine) describes. [Choose the IP families
-and ranges](plan.md#choose-the-ip-families-and-ranges) explains
+`<ready>` is the Node's `Ready` condition, as in any worker's line. The controller-manager allocates
+pod ranges of the families the control planes run with. This worker's `Cluster` document names a
+family the cluster was not created with. That happens when a new worker is installed after
+`ipFamilies` changed in the fleet documents. Running nodes refuse that change, but an install has no
+running config to compare with. Restore the original `ipFamilies` and reinstall the worker, as
+[Reinstall a node on its machine](../operate/add-remove-nodes.md#reinstall-a-node-on-its-machine)
+describes. [Choose the IP families and ranges](plan.md#choose-the-ip-families-and-ranges) explains
 why.
 
 ## A control plane refuses the cluster's families

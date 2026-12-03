@@ -31,12 +31,12 @@ The commands of this page are under [`chalkctl config`](../reference/cli/chalkct
 [`chalkctl apply`](../reference/cli/chalkctl_apply.md) is the short form of `chalkctl config apply`
 and takes the same flags.
 
-The node runs, and chalkctl reaches it at the address the inventory names.
+The node runs, and chalkctl reaches it at the address the fleet documents name.
 
 ## Change the files and validate them
 
-Edit the files the inventory gives the node. This file goes to all three nodes, because
-the template's `spec.all` gives every node the files of `cluster/`:
+Edit the files the fleet documents give the node. This file goes to all three nodes, because
+the template's Cluster gives every node of the cluster the files of `cluster/`:
 
 ```yaml title="cluster/time.yaml"
 apiVersion: time.chalkos.dev/v1alpha1
@@ -50,7 +50,7 @@ spec:
 ```
 
 Run `chalkctl validate`. It checks each node's files against the schemas of the node's image in
-the inventory, offline:
+the fleet documents, offline:
 
 ```console
 $ chalkctl validate
@@ -69,7 +69,7 @@ and holds its value shows when `--diff`, `--dry-run` or a delivery reads it.
 
 ## Preview the change
 
-`--diff` asks the node for the config it runs, compares it with the inventory's and changes
+`--diff` asks the node for the config it runs, compares it with the fleet documents' and changes
 nothing:
 
 ```console
@@ -83,8 +83,8 @@ one document by its kind and name:
 
 | Line | Meaning |
 | --- | --- |
-| `+ TimeSync "default"` | The inventory adds the document. |
-| `- Volume "old" (on the node, not in the inventory)` | The delivery removes the document. |
+| `+ TimeSync "default"` | The fleet documents adds the document. |
+| `- Volume "old" (on the node, not in the fleet documents)` | The delivery removes the document. |
 | `~ Node "default"` | The document changes. One indented line follows for each field that changed. |
 | `spec.labels.room: (none) → "b"` | A field's path, its old value and its new one, as JSON. `(none)` marks a field that is not set. |
 | `spec.data.token: changed` | A field of a `Secret` changed. Secret values are compared by their hashes and never shown. |
@@ -198,7 +198,7 @@ cp1 holds config <version> pending, unchecked; the next upgrade checks it agains
 ```
 
 A later `config apply` without `--staged` replaces the pending config with the config it delivers.
-`chalkctl config discard` removes the pending config and needs no inventory:
+`chalkctl config discard` removes the pending config and needs no fleet documents:
 
 ```console
 $ chalkctl config discard cp1 --secrets=secrets.age
@@ -210,22 +210,22 @@ explains which image checks what and when each slot is written.
 
 ## Check that it worked
 
-`chalkctl status` shows the config the node runs and whether it is the inventory's:
+`chalkctl status` shows the config the node runs and whether it is the fleet documents':
 
 ```console
 $ chalkctl status cp1
 cp1: healthy
-config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad (the inventory's)
+config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad (the fleet documents')
 ...
 ```
 
-A node that runs the inventory's image and whose files changed since the last delivery shows
-`not the inventory's; chalkctl config apply cp1 delivers it` in the parentheses.
+A node that runs the fleet documents' image and whose files changed since the last delivery shows
+`not the fleet documents'; chalkctl config apply cp1 delivers it` in the parentheses.
 
 ## Roll back a config change
 
 A node keeps the config its running image ran before the last delivery, its previous config.
-`chalkctl config rollback` delivers that config again in place of the inventory's. Preview
+`chalkctl config rollback` delivers that config again in place of the fleet documents'. Preview
 it with `--diff` first, which prints what the rollback changes and changes nothing:
 
 ```console
@@ -243,11 +243,11 @@ restarted <unit>
 cp1 runs config <previous-version> again; config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad is its previous one now
 ```
 
-The command needs the secrets file but no inventory: without one, give the node's address with
+The command needs the secrets file but no fleet documents: without one, give the node's address with
 `--address`. The previous config goes through the same checks, storage changes and restarts as any
 delivery. The config a rollback replaces becomes the previous one, so a second rollback undoes the
-first. A rollback restores the config documents alone. The OS CAs, the node certificate and the payloads of
-the node's flavor, such as a Kubernetes share, stay as they are.
+first. A rollback restores the config documents alone. The OS CAs, the node certificate and the
+payloads of the node's flavor, such as a Kubernetes share, stay as they are.
 
 `chalkctl status` names the config a rollback restores, below the `config` line:
 
@@ -304,7 +304,7 @@ chalkctl config apply cp1 --secrets=secrets.age --try 30m --no-confirm
 chalkctl config confirm cp1 --secrets=secrets.age
 ```
 
-The node keeps the config on trial, so the command needs no inventory.
+The node keeps the config on trial, so the command needs no fleet documents.
 
 ### End a trial early
 

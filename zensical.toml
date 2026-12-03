@@ -271,6 +271,7 @@ nav = [
     # END docgen cli
     { "Config" = [
       { "Config kinds" = "reference/kinds.md" },
+      "reference/fleet-documents.md",
       { "Built-ins" = "reference/builtins.md" },
     ] },
     { "Images" = [

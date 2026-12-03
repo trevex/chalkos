@@ -49,7 +49,7 @@ The output comes from a lab cluster. `...` stands for cp2's and cp3's lines, whi
   credentials it lists.
 - The nodes reach the new release's images, in their registry or through a mirror, as
   [Registries and mirrors](../operate/registries.md) describes.
-- The image author has built the new image, and it is signed into the directory the inventory
+- The image author has built the new image, and it is signed into the directory the fleet documents
   names.
 - The cluster has three control planes, for an upgrade without API downtime. A cluster with one or
   two needs `--allow-downtime`, described below.
@@ -81,7 +81,7 @@ The two steps run apart. `chalkctl upgrade` delivers each node's config with its
 refuses a config whose API server differs from the one the node runs, before it sends any image:
 
 ```text
-chalkctl: w1: the inventory's config changes the API server from 1.37.2 to 1.37.3, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade
+chalkctl: w1: the fleet documents' config changes the API server from 1.37.2 to 1.37.3, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade
 ```
 
 Deliver the new `Cluster` document with `chalkctl config apply` to every node first. The upgrade
@@ -206,9 +206,9 @@ other nodes and finishes.
 ## Check the versions every node runs
 
 Each node reports, in its status, the Kubernetes version of the API server its config names and the
-release of its image's kubelet. chalkctl reads them from the inventory's nodes with a `Node`
-document and holds them to the [Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/), minor
-versions compared:
+release of its image's kubelet. chalkctl reads them from the fleet documents' nodes with a `Node`
+document and holds them to the [Kubernetes version skew
+policy](https://kubernetes.io/releases/version-skew-policy/), minor versions compared:
 
 | Rule | Checked by |
 | --- | --- |
@@ -236,9 +236,9 @@ chalkctl: w1: the image's kubelet 1.38.0 would be newer than the API server 1.37
 worker's new API server while a control plane outside the run does not run it yet. A config older
 than a minor the control planes run is a downgrade, which `--allow-downgrade` allows by one minor.
 
-The checks need the versions of every node. A node that does not answer stops a `config apply`
-that changes the API server, and a control plane that does not answer stops an `upgrade`, with
-`the versions <node> runs are unknown: <error>`. A node whose inventory entry holds no Kubernetes
+The checks need the versions of every node. A node that does not answer stops a `config apply` that
+changes the API server, and a control plane that does not answer stops an `upgrade`, with `the
+versions <node> runs are unknown: <error>`. A node whose fleet documents entry holds no Kubernetes
 `Node` document does not count.
 
 ## Choose the order and the batch size
@@ -467,8 +467,9 @@ kubernetes versions: API server 1.37.3, kubelet 1.37.2, control-plane pods curre
   not Ready`: the control plane's static pods did not run the new images within the trial, and
   chalkctl rolled its config back. Check that the registry or the mirror serves the references,
   then run the same command again.
-- `the versions w1 runs are unknown: ...; the version skew check needs every node of the cluster`:
-  chalkctl could not read a node's versions. Bring the node back, or remove it from the inventory.
+-  `the versions w1 runs are unknown: ...; the version skew check needs every node of the cluster`:
+  chalkctl could not read a node's versions. Bring the node back, or remove it from the fleet
+  documents.
 - `w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, ...`:
   `chalkctl upgrade` refuses an image whose kubelet is ahead of the control plane. Roll the control
   plane out through config first.

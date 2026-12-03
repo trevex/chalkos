@@ -1,9 +1,9 @@
 ---
-title: "Config and the inventory"
-description: "How YAML config documents describe each node, how the inventory gives them out and how a node applies them"
+title: "Config and fleet documents"
+description: "How YAML config documents describe each node, how fleet documents give them out and how a node applies them"
 ---
 
-# Config and the inventory
+# Config and fleet documents
 
 The lab template's node cp1 gets a file of its own, with its system disk and its address on the
 lab network:
@@ -33,8 +33,8 @@ spec:
 
 A node's config is the set of YAML documents that makes it this node. It gives the host name,
 disks, network, time servers and the values of extensions, and with the Kubernetes flavor the
-Kubernetes settings. The image is the same on many nodes, and the config is what differs. An
-inventory names the cluster's nodes and, for each, the address chalkctl reaches it at, the image
+Kubernetes settings. The image is the same on many nodes, and the config is what differs. Fleet
+documents name the clusters' nodes and, for each, the address chalkctl reaches it at, the image
 it runs and the files whose documents form its config. chalkctl checks the config against the
 node's image and delivers it. chalkd checks it again, keeps it on STATE for the image it is for
 and applies it at every boot of that image.
@@ -109,45 +109,46 @@ spec:
   location: rack-a/u12
 ```
 
-## The inventory gives each node a set of files
+## Fleet documents give each node a set of files
 
-The inventory is a YAML document of its own kind, [`Inventory`](../../reference/kinds.md#inventory),
-that chalkctl reads from the file `--inventory` names, else the file `$CHALKOSINVENTORY` names,
-else `chalkos.yaml` in the current directory. It stays on the operator's machine and never reaches a node. The lab template's inventory
-reads:
+Fleet documents are YAML documents of three kinds, a `Fleet`, its `Cluster`s and their
+`StaticMachinePool`s, that chalkctl reads from the file or directory `--inventory` names, else
+the one `$CHALKOSINVENTORY` names, else `chalkos.yaml` in the current directory. They stay on the
+operator's machine and never reach a node. The lab template's read:
 
 ```yaml title="chalkos.yaml"
 --8<-- "templates/lab/chalkos.yaml"
 ```
 
-Its `spec.all` is what every node gets, `spec.groups` what the nodes of each group get, and
-`spec.nodes` each node by its name with the address chalkctl reaches it at and its own files.
-[Write a node's config](../../operate/node-config.md) walks through the fields, with a group, and
-[Config kinds](../../reference/kinds.md#inventory) lists them.
+The Fleet's `files` are what every node gets, a Cluster's `files` what its nodes get, a pool's
+`files` what the pool's nodes get, and each node of a pool's `nodes` has the address chalkctl
+reaches it at and its own files. [Write a node's config](../../operate/node-config.md) walks
+through the fields, with a second pool, and [Fleet documents](../../reference/fleet-documents.md)
+describes how chalkctl reads them.
 
-A node's set is the documents of the files of `spec.all`, then of its groups' files in the order
-the node names the groups, then of its own files. Paths are relative to the inventory's directory,
-and a glob such as `cluster/*.yaml` takes its files in name order. Every path or glob must name at
-least one file, so a typo fails instead of leaving documents out. A file named twice counts once.
+A node's set is the documents of the Fleet's files, then of its Cluster's, then of its pool's,
+then of its own. Paths are relative to the file that names them, and a glob such as
+`cluster/*.yaml` takes its files in name order. Every path or glob must name at least one file, so
+a typo fails instead of leaving documents out. A file named twice counts once.
 
 The order decides nothing about values, because documents never merge: a document is in a node's
 set or it is not, and two documents of the same kind and name in one node's set are an error that
 names both files. A value shared by every node goes into a shared file once. A node that needs
 another value gets its own document of that kind in its own file, and the shared file leaves the
-kind out. A group is the place for what a subset of nodes shares, such as the `Node` of GPU workers
-with their type and labels.
+kind out. A pool is the place for what a subset of a cluster's nodes shares, such as the `Node` of
+GPU workers with their type and labels.
 
-The inventory names no secrets file and no client file. chalkctl reads them from its flags and its
-environment, in the order
-[Where chalkctl finds its credentials](../../reference/access.md#where-chalkctl-finds-its-credentials)
-lists.
+The Fleet may name the secrets file in `spec.secrets.file.path`; `--secrets` wins over it. chalkctl
+reads the client file from its flags and its environment, in the order [Where chalkctl finds its
+credentials](../../reference/access.md#where-chalkctl-finds-its-credentials) lists.
 
-## A node's name is its key in the inventory
+## A node's name is its key in its pool
 
-A node's name is its key in the inventory's `spec.nodes`, such as `cp1`. At install, chalkctl issues
-the node's node certificate with the name as its subject's common name. chalkd reads the name from
-that certificate whenever it needs it and has no other source for it: no config document names the
-node, and a kind a node holds once takes any `metadata.name`, which the examples set to `default`.
+A node's name is its key in its pool's `nodes`, such as `cp1`, and is unique across the fleet. At
+install, chalkctl issues the node's node certificate with the name as its subject's common name.
+chalkd reads the name from that certificate whenever it needs it and has no other source for it:
+no config document names the node, and a kind a node holds once takes any `metadata.name`, which
+the examples set to `default`.
 
 The name feeds:
 
@@ -163,10 +164,10 @@ The name feeds:
 A node keeps its name for its whole life. Renaming one takes a reinstall, because its certificates
 and its recovery key carry the old name, and so does its etcd member.
 
-The inventory's own `metadata.name` is a label and feeds nothing on a node. chalkctl names the
-cluster by it in its messages, and [`chalkctl kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md)
-names the kubeconfig's cluster, user and context after it unless `--context` gives another name.
-Two clusters may share it; their nodes still accept only their own cluster's certificates.
+A Cluster's `metadata.name` feeds nothing on a node's config. chalkctl names the cluster's fencing
+token and run record after it, and [`chalkctl
+kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md) names the kubeconfig's cluster, user and
+context after it unless `--context` gives another name.
 
 ## A valid set holds each kind as often as the kind allows
 
@@ -196,26 +197,26 @@ does not fit its disk, an extra flag that would override one chalkos sets.
 
 !!! note "With the Kubernetes flavor, every node holds the same cluster documents"
 
-    Each node builds the cluster from its own documents, so chalkctl refuses an inventory whose
-    nodes hold different `Cluster`, `Flannel` or `ClusterRegistry` specs, naming the first field
-    that differs. Beyond a flavor's own comparison, chalkctl refuses nodes that hold different
-    values of a field that either node's image marks with `x-chalkos-fixed`: `chalkctl validate`
-    compares each node whose config is valid with the inventory's other nodes, and
-    `chalkctl config apply` checks the node it delivers to against every other node, as
-    [Keep a field once the node holds state, and alike on every node](../../build/guard-changes.md#keep-a-field-once-the-node-holds-state-and-alike-on-every-node)
-    describes.
-    [Every node holds the same cluster documents](../kubernetes/overview.md#every-node-holds-the-same-cluster-documents)
-    explains the comparison.
+    Each node builds the cluster from its own documents, so chalkctl refuses a cluster whose nodes
+    hold different `Cluster`, `Flannel` or `ClusterRegistry` specs, naming the first field that
+    differs. Beyond a flavor's own comparison, chalkctl refuses nodes that hold different values of
+    a field that either node's image marks with `x-chalkos-fixed`: `chalkctl validate` compares each
+    node whose config is valid with the other nodes of its cluster, and `chalkctl config apply`
+    checks the node it delivers to against every other node, as [Keep a field once the node holds
+    state, and alike on every
+    node](../../build/guard-changes.md#keep-a-field-once-the-node-holds-state-and-alike-on-every-node)
+    describes. [Every node holds the same cluster
+    documents](../kubernetes/overview.md#every-node-holds-the-same-cluster-documents) explains the
+    comparison.
 
-## The inventory names the image each node runs
+## A pool names the image its nodes run
 
-The inventory's `spec.images` names each image the nodes run and the image directory of its build
-in `source.directory`, relative to the inventory's directory. The directory is what `nix build`
-writes for one image, or what `chalkctl image pull` writes, such as `images/node-kvm`. Where nodes
-enforce Secure Boot, it is the copy of the build that
-[`chalkbuild sign`](../../reference/cli/chalkbuild_sign.md) signed. Its `metadata.json` names the
-image's name, platform and root hash, and its `schemas/` holds the schemas of the kinds the
-image accepts.
+The Fleet's `images` names each image the nodes run and the image directory of its build in
+`source.directory`, relative to the Fleet's file. The directory is what `nix build` writes for one
+image, or what `chalkctl image pull` writes, such as `images/node-kvm`. Where nodes enforce Secure
+Boot, it is the copy of the build that [`chalkbuild sign`](../../reference/cli/chalkbuild_sign.md)
+signed. Its `metadata.json` names the image's name, platform, flavor and root hash, and its
+`schemas/` holds the schemas of the kinds the image accepts.
 
 An image published to a registry, such as the published image the lab template names, is named
 by its reference in `source.oci` instead, as
@@ -232,11 +233,10 @@ node-metal: {source: {oci: ghcr.io/example/node-metal@sha256:<digest>}}
 
 [Publish images to a registry](../../build/publish-images.md) builds, signs and pushes such an image.
 
-A node runs the image of its own `imageName`, else that of its groups, else `spec.all.imageName`.
-chalkctl refuses an inventory that leaves a node without an image, or whose groups give a node two
-different images.
-[Share files and an image through a group](../../operate/node-config.md#share-files-and-an-image-through-a-group)
-shows an inventory whose GPU workers run an image of their own.
+A node runs the image its pool's `imageName` names. Every image of a cluster carries the cluster's
+flavor, which chalkctl checks where it reads an image's contract. [Share files and an image through
+a pool](../../operate/node-config.md#share-files-and-an-image-through-a-pool) shows a cluster whose
+GPU workers run an image of their own.
 
 The image stays out of the node's config. chalkctl reads the root hash from `metadata.json` when it
 needs it and never puts it, or the image's name, into the config it delivers. A new build of an
@@ -248,10 +248,10 @@ no `config apply` after it.
 Config is checked twice, against the schemas of the image it is for, so an error shows before
 anything reaches a node and a node still never stores config its image does not accept.
 
-chalkctl checks first. [`chalkctl validate`](../../reference/cli/chalkctl_validate.md) builds the set
-of each node, or of the nodes it names, and checks it against the schemas in the directory of the
-node's image in the inventory. It reaches no node and needs neither a secrets file nor a client
-file, so it runs in CI or before a commit:
+chalkctl checks first. [`chalkctl validate`](../../reference/cli/chalkctl_validate.md) builds the
+set of each node, or of the nodes it names, and checks it against the schemas in the directory of
+the node's image in the fleet documents. It reaches no node and needs neither a secrets file nor a
+client file, so it runs in CI or before a commit:
 
 ```sh
 chalkctl validate
@@ -270,12 +270,12 @@ node's config that [`chalkctl status`](../../reference/cli/chalkctl_status.md) c
 that deliver config run the same check first, each against the image the config is for:
 
 - [`chalkctl install`](../../reference/cli/chalkctl_install.md) against the image it installs: the
-  directory of the node's image in the inventory, or the one `--image` gives;
-- [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) against the image the node
-  runs, whose schemas and contract the node returns through the
-  [Contract](../../reference/api.md#method-contract) method, refusing an image of another
-  platform than the node's image in the inventory. With `--staged`, against the node's image in
-  the inventory, which the staged image is;
+  directory of the node's image in the fleet documents, or the one `--image` gives;
+-  [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) against the image the
+  node runs, whose schemas and contract the node returns through the
+  [Contract](../../reference/api.md#method-contract) method, refusing an image of another platform
+  than the node's image in the fleet documents. With `--staged`, against the node's image in the
+  fleet documents, which the staged image is;
 - [`chalkctl upgrade`](../../reference/cli/chalkctl_upgrade.md) against the image each node gets,
   before it drains any node.
 
@@ -325,11 +325,10 @@ w1: config 1 added, 1 removed (Volume "scratch"), 2 changed
 The line names every removed document, so a document dropped from the files shows before the node
 loses it. `chalkctl config apply --diff` and `chalkctl upgrade --diff` print the whole comparison
 and deliver nothing: each document added (`+`), removed (`-`) or changed (`~`), and for a changed
-one each field by its path, with the old and the new value. A secret field shows only as
-`changed`. The node returns each value of a `Secret` as its SHA-256, and so each `data` and
-`stringData` value of a Secret object a document embeds, an object of `apiVersion: v1` and `kind:
-Secret` such as the Kubernetes objects of an `Addon`. chalkctl compares the inventory's values by
-the same hashes.
+one each field by its path, with the old and the new value. A secret field shows only as `changed`.
+The node returns each value of a `Secret` as its SHA-256, and so each `data` and `stringData` value
+of a Secret object a document embeds, an object of `apiVersion: v1` and `kind: Secret` such as the
+Kubernetes objects of an `Addon`. chalkctl compares the fleet documents' values by the same hashes.
 
 ## A node keeps one config slot per image
 
@@ -439,10 +438,10 @@ serves both images.
 
 chalkctl sends the fallback secret when the running image's storage enrols it on a new volume.  When
 only the staged image's storage needs it, because that image encrypts a volume the running image
-does not, the staged image refuses the config with `... no fallback secret was sent`. The
-error names `chalkctl config apply --staged <node> --secrets FILE`. With `--staged`, chalkctl
-translates the config for the node's image in the inventory, which is the staged image, and sends
-the secret its storage needs.
+does not, the staged image refuses the config with `... no fallback secret was sent`. The error
+names `chalkctl config apply --staged <node> --secrets FILE`. With `--staged`, chalkctl translates
+the config for the node's image in the fleet documents, which is the staged image, and sends the
+secret its storage needs.
 
 The error of a failed step 4 lists in parentheses the volumes the node recorded for the delivery,
 the units it restarted and its warnings. A storage change that fails before the node records it
@@ -458,8 +457,8 @@ node's known-good image. It keeps the config it last ran, and a delivery warns:
 `the image <hash> staged to boot next is the one the node falls back to while the boot of <entry> is not found healthy; its config stays as it last ran`.
 
 A node without a staged image keeps `--staged` config as its pending config. chalkctl checks the
-files against the node's image in the inventory, the image the next upgrade installs. The node only
-parses them, because it has no image to check them against yet. Another `--staged` replaces the
+files against the node's image in the fleet documents, the image the next upgrade installs. The node
+only parses them, because it has no image to check them against yet. Another `--staged` replaces the
 pending config, and its diff compares with the pending config. A dry run with `--staged` reports
 that the node would hold the config pending and stores nothing. A dry run without it names the
 pending config the delivery would replace. The delivery itself reports the replacement:
@@ -697,35 +696,34 @@ config's hash never show a secret value.
     `chalkos-registry-credentials.service` writes a `Registry`'s password to a file only root
     reads, and the kubelet uses it for every pod's pulls from the `Registry`'s host.
 
-## Status compares a node with the inventory
+## Status compares a node with the fleet documents
 
-[`chalkctl status`](../../reference/cli/chalkctl_status.md) compares a node with what the inventory
-gives it, in two ways:
+[`chalkctl status`](../../reference/cli/chalkctl_status.md) compares a node with what the fleet
+documents gives it, in two ways:
 
-- The config: chalkctl hashes the documents it would deliver with SHA-256, in a canonical form in
+-  The config: chalkctl hashes the documents it would deliver with SHA-256, in a canonical form in
   which each `Secret` value is replaced by its own hash, and compares the result with the hash the
-  node reports. A node that differs shows
-  `not the inventory's; chalkctl config apply <node> delivers it`. `config apply` checks the
-  config against the image the node runs, which need not accept the files of another image. A
-  node that runs another image than the inventory's therefore shows
-  `chalkctl upgrade <node> delivers it with the image <image>`, or
-  `it comes with the image <image> in the inactive slot` when that image is staged or active. A
-  known-good image keeps the config it last ran, so when it is the inventory's image, the advice
-  is `config apply` once the node runs it. A delivery writes the config slot of a staged image
-  too, which checks the config first. On a node that runs the inventory's image, a staged image
-  that is not the inventory's adds that condition to the advice, as no command removes it.
-  With an image staged, status compares the staged slot's config the same way. When it differs,
-  the advice names `chalkctl config apply <node>`, which writes the config slots of both images,
-  or `chalkctl config apply --staged <node>` when the running slot holds the inventory's config
-  already, or when the staged image is the inventory's and the running image is not. When
-  neither image is the inventory's, the advice is the upgrade. A rollback image that keeps the
-  config it last ran gets no advice. The node tells that image in its boot status by the same
-  test its deliveries take. A trial holds back every delivery, as chalkctl and the node test it:
-  the advice is `chalkctl config confirm <node>` for the staged slot when the inventory's config
-  is on trial, as the confirmation writes the staged slot, and the end of the trial otherwise. A
-  trial record the node cannot read holds back every change but `chalkctl config rollback`.
+  node reports. A node that differs shows `not the fleet documents'; chalkctl config apply <node>
+  delivers it`. `config apply` checks the config against the image the node runs, which need not
+  accept the files of another image. A node that runs another image than the fleet documents'
+  therefore shows `chalkctl upgrade <node> delivers it with the image <image>`, or `it comes with
+  the image <image> in the inactive slot` when that image is staged or active. A known-good image
+  keeps the config it last ran, so when it is the fleet documents' image, the advice is `config
+  apply` once the node runs it. A delivery writes the config slot of a staged image too, which
+  checks the config first. On a node that runs the fleet documents' image, a staged image that is
+  not the fleet documents' adds that condition to the advice, as no command removes it. With an
+  image staged, status compares the staged slot's config the same way. When it differs, the advice
+  names `chalkctl config apply <node>`, which writes the config slots of both images, or `chalkctl
+  config apply --staged <node>` when the running slot holds the fleet documents' config already, or
+  when the staged image is the fleet documents' and the running image is not. When neither image is
+  the fleet documents', the advice is the upgrade. A rollback image that keeps the config it last
+  ran gets no advice. The node tells that image in its boot status by the same test its deliveries
+  take. A trial holds back every delivery, as chalkctl and the node test it: the advice is `chalkctl
+  config confirm <node>` for the staged slot when the fleet documents' config is on trial, as the
+  confirmation writes the staged slot, and the end of the trial otherwise. A trial record the node
+  cannot read holds back every change but `chalkctl config rollback`.
 - The image: chalkctl compares the root hash of the store the node booted with the root hash in
-  the `metadata.json` of the directory of its image in the inventory. It names both when they
+  the `metadata.json` of the directory of its image in the fleet documents. It names both when they
   differ, or says when the image is installed and waits for the node's next boot.
 
 The hash covers the documents as the files give them, before chalkd fills in defaults, so a new
@@ -736,8 +734,8 @@ image with other defaults does not change it.
 - chalkctl reads every file of a node's set as plain YAML, `Secret` documents included. A file of
   `Secret`s must be in plain text where chalkctl runs: kept out of version control, or decrypted
   into place by a tool such as sops before the command and removed after.
-- Documents never merge and the inventory has no patches or templates, so two nodes whose `Node`
-  differs in one label each hold a whole `Node` of their own.
+-  Documents never merge and the fleet documents have no patches or templates, so two nodes whose
+  `Node` differs in one label each hold a whole `Node` of their own.
 - Config carries data, not code. A new service, or a change to how a service reads its value, is
   an image change and an [upgrade](upgrades.md).
 - A kind has one version per image, and there is no conversion between versions. A new version of
@@ -752,15 +750,17 @@ image with other defaults does not change it.
 - [Declare a config kind](../../build/declare-a-kind.md) for how an extension declares a kind, and
   [Images and platforms](../../build/images-and-platforms.md) for the images that accept the
   config.
-- [Architecture](architecture.md) for where the inventory and the image directories meet chalkctl.
+-  [Architecture](architecture.md) for where the fleet documents and the image directories meet
+  chalkctl.
 - [Guard changes with rules and facts](../../build/guard-changes.md) for how an image decides which
   changes a node accepts.
 - [Storage and encryption](storage.md) and [Networking](networking.md) for what the storage and
   network kinds do on the node.
-- [Config kinds](../../reference/kinds.md) for every field of every kind, the inventory's included.
+-  [Config kinds](../../reference/kinds.md) for every field of every kind, the fleet documents'
+  included.
 - [`chalkctl validate`](../../reference/cli/chalkctl_validate.md) and
   [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) for the commands.
-- [Write a node's config](../../operate/node-config.md) for writing the inventory and the
+- [Write a node's config](../../operate/node-config.md) for writing the fleet documents and the
   documents, and [Set up your workstation](../../operate/workstation.md) for the secrets file and
   the client files.
 - The [quick start](../../get-started/quick-start-kubernetes.md) and

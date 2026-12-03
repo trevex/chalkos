@@ -32,13 +32,13 @@ somewhere else:
 | Container images | the registries the `Cluster` document names | the cluster registry on the control planes, filled with `chalkctl registry push` |
 | Time | `ptbtime1.ptb.de` to `ptbtime3.ptb.de` over NTS | a time server inside the air gap, named in a `TimeSync` document |
 
-chalkctl needs no internet. It reaches the nodes at the addresses of the inventory, reads the image
-directories the inventory names, and generates and holds the cluster's secrets on the workstation.
-The installer holds no config and fetches nothing outside the air gap: `chalkctl install` sends it
-an image directory, or it pulls the image from a registry inside the air gap.
+chalkctl needs no internet. It reaches the nodes at the addresses of the fleet documents, reads the
+image directories the fleet documents name, and generates and holds the cluster's secrets on the
+workstation. The installer holds no config and fetches nothing outside the air gap: `chalkctl
+install` sends it an image directory, or it pulls the image from a registry inside the air gap.
 
 The nodes need no DNS names either, as long as every address chalkos uses is an IP address: the
-inventory's, the `ClusterRegistry`'s endpoints and the `TimeSync`'s servers. Names outside the
+fleet documents', the `ClusterRegistry`'s endpoints and the `TimeSync`'s servers. Names outside the
 cluster do not resolve, in pods or on the nodes. CoreDNS forwards every name outside the cluster
 to the servers of the node's resolv.conf, and refuses to start when the file names none, so keep
 a resolver in the air gap that the nodes' `Network` documents name, such as the network's
@@ -106,17 +106,17 @@ cp "$(nix build --no-link --print-out-paths github:trevex/chalkos/<rev>#chalkctl
 ```
 
 `<rev>` is the chalkos revision that `flake.lock` pins, so chalkctl and the image match. The copy
-holds the inventory, the config files, `secrets.age`, `secrets.pub.json`, the image, the installer
-and the container images.
+holds the fleet documents, the config files, `secrets.age`, `secrets.pub.json`, the image, the
+installer and the container images.
 
 ## Bring the images across
 
-Your own build is an image directory already, and the copy above carries it. An image in a
-registry, published by a chalkos release or pushed from your own build, crosses the air gap in one
-of two forms. Check its signature before you pull it, on the connected machine, as
-[Verify an image](../get-started/releases.md#verify-an-image) shows for a published image. Inside
-the air gap, the digest that the inventory names is what you trust: every pull checks the image's
-parts against it.
+Your own build is an image directory already, and the copy above carries it. An image in a registry,
+published by a chalkos release or pushed from your own build, crosses the air gap in one of two
+forms. Check its signature before you pull it, on the connected machine, as [Verify an
+image](../get-started/releases.md#verify-an-image) shows for a published image. Inside the air gap,
+the digest that the fleet documents name is what you trust: every pull checks the image's parts
+against it.
 
 ### As an image directory
 
@@ -211,11 +211,11 @@ chalkctl validate
 
 ## Install the nodes
 
-Install the three nodes as [Build a cluster on real machines](cluster-on-machines.md) describes.
-The inventory's image is a directory, `images/node-metal`, which chalkctl reads without a network,
-or a reference in the site's registry.
-Each control plane starts the cluster registry at its first boot, and every node follows the time
-server of the `TimeSync`. Do not bootstrap yet: the control plane's images are not in the registry.
+Install the three nodes as [Build a cluster on real machines](cluster-on-machines.md) describes. The
+fleet documents' image is a directory, `images/node-metal`, which chalkctl reads without a network,
+or a reference in the site's registry. Each control plane starts the cluster registry at its first
+boot, and every node follows the time server of the `TimeSync`. Do not bootstrap yet: the control
+plane's images are not in the registry.
 
 ## Push the images and bootstrap
 
@@ -269,11 +269,11 @@ Every change that brings something new starts on the connected machine.
 
 ### Upgrade the OS image
 
-Build or pull the new image on the connected machine, bring it across as
-[Bring the images across](#bring-the-images-across) describes, and point the inventory's image at
-its directory or its reference in the site's registry. Then roll it out with `chalkctl upgrade`, as
-[Upgrade nodes](../operate/upgrade.md) describes. chalkctl sends an image directory to each node;
-from the site's registry, each node pulls the image itself.
+Build or pull the new image on the connected machine, bring it across as [Bring the images
+across](#bring-the-images-across) describes, and point the fleet documents' image at its directory
+or its reference in the site's registry. Then roll it out with `chalkctl upgrade`, as [Upgrade
+nodes](../operate/upgrade.md) describes. chalkctl sends an image directory to each node; from the
+site's registry, each node pulls the image itself.
 
 ### Move to a new Kubernetes release
 
@@ -303,7 +303,7 @@ describes.
 
 - Nothing outside the cluster registry's `mirrors` reaches the nodes. A pod that names an image of
   another host fails to pull it.
-- chalkd does not pull OS images from the cluster registry. An inventory image with an `oci`
+- chalkd does not pull OS images from the cluster registry. Fleet documents image with an `oci`
   source needs a registry that the workstation and the nodes reach, such as a site registry
   inside the air gap; without one, the air gap takes image directories.
 - The copies take more space than the nodes run: crane copies every platform of an index. The

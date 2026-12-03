@@ -22,7 +22,7 @@ skip this page for a lab.
 
 Each chalkos release publishes signed OCI images: a Kubernetes image for each Kubernetes minor and
 platform, and a router image for each platform. A cluster that runs them builds no image. Its
-inventory names them by digest, and the nodes pull them from the registry.
+fleet documents name them by digest, and the nodes pull them from the registry.
 [Releases](releases.md) lists the images and shows how to verify them.
 
 A published image holds a flavor as chalkos ships it, and nothing of any one cluster. Build
@@ -41,10 +41,10 @@ A published image carries no Secure Boot signature either, and firmware that enf
 refuses to boot it.
 
 Your own images take a Nix build for each change, and a registry or a directory that hands them to
-the nodes. [Your first image flake](../build/first-image.md) builds them, and
-[Release your own images](../guides/release-your-images.md) pushes them to a registry of your own.
-A node whose image in the inventory changes from one kind to the other gets the new image at its
-next upgrade, so the choice stays open after the install.
+the nodes. [Your first image flake](../build/first-image.md) builds them, and [Release your own
+images](../guides/release-your-images.md) pushes them to a registry of your own. A node whose image
+in the fleet documents changes from one kind to the other gets the new image at its next upgrade, so
+the choice stays open after the install.
 
 ## Secure Boot or not
 

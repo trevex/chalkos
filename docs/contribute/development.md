@@ -53,7 +53,7 @@ each command.
    [signed](conventions.md#signed-commits) with your key:
 
     ```sh
-    git commit -s -am "fix(inventory): <summary>"
+    git commit -s -am "fix(fleet): <summary>"
     ```
 
 [What a change needs](index.md#what-a-change-needs) lists what a pull request must carry.
@@ -124,9 +124,9 @@ the first and third steps, as [Dependency updates](dependencies.md#the-fixup-wor
 | `templates/lab/` | The lab template the quick start uses. |
 | `templates/router-lab/` | The router lab template the router quick start uses. |
 | `templates/cluster-metal/` | The template of a cluster on real machines, which the guide Build a cluster on real machines uses. |
-| `examples/homelab/` | The router and Kubernetes node images with built-in BGP, the installer, and the inventory and YAML for Build a home lab. The `example-homelab` check builds the images and validates the inventory. |
+| `examples/homelab/` | The router and Kubernetes node images with built-in BGP, the installer, and the fleet documents and YAML for Build a home lab. The `example-homelab` check builds the images and validates the fleet documents. |
 | `examples/bgp-extension/` | The BIRD extension, its example config and golden files, and the `node-bird-metal` image for Write a BGP extension. |
-| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions and Kubernetes off, an inventory and its node's YAML, which the `example-extensions` check builds and validates. |
+| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions and Kubernetes off, fleet documents and its node's YAML, which the `example-extensions` check builds and validates. |
 | `test/e2e/` | The end-to-end tests, which boot virtual machines. |
 | `test/nix/` | The Nix evaluation tests. |
 | `test/veritysize/` | A helper of the `image-size` check that reads an image's store and hash tree sizes with `pkg/verity`. |

@@ -38,13 +38,13 @@ import it without cycles.
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
 | `Revocation` | Its list of revoked nodes: which nodes it lists, the refusal to hand one anything, the refresh of a revocation, the nodes that hold the node CA, and the prune after a rotation. | chalkctl's deliveries, installs and renewals; the rotation driver. |
-| `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every inventory it loads, and `chalkctl validate`. |
+| `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every fleet documents it loads, and `chalkctl validate`. |
 
-Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows
-of a cluster: its name, its nodes and their documents, or no documents at all for a partial
-cluster, such as chalkctl's without an inventory. `Nodes` reaches a cluster's nodes with one set
-of credentials: `Call` runs a function on a connection to one node, `ViaFirst` on the first of
-several that answers, and `Cluster` returns the cluster the nodes are of. chalkctl's inventory and
+Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows of
+a cluster: its name, its nodes and their documents, or no documents at all for a partial cluster,
+such as chalkctl's without fleet documents. `Nodes` reaches a cluster's nodes with one set of
+credentials: `Call` runs a function on a connection to one node, `ViaFirst` on the first of several
+that answers, and `Cluster` returns the cluster the nodes are of. chalkctl's fleet documents and
 node set implement them, and so does the rotation driver's `Run`; each implements `ViaFirst` with
 the package's `ViaFirst` on top of its `Call`. An error about one node is a `NodeError`, which
 `Named` makes and which names the node once.
@@ -218,15 +218,15 @@ since every node takes part in them, and asks the flavors it is passed for the o
 node in turn where a flavor asks for it, as the Kubernetes flavor does for control planes, and saves
 at most one phase change through a `Store`. A flavor's rotation gets a `Run`, which reaches the
 nodes with the secrets' credentials, and converges a phase with `Run.Converge` or
-`Run.ConvergeInTurn`. A caller passes the nodes in the same order on every Step, as chalkctl
-passes the inventory's, coordinators first, and a provider sorts them by name: the control planes
-take a phase in turn in that order. A phase checks each node against everything the rotation
-established so far, not only against its own step, so a node first passed in a later phase, such
-as a control plane added after the switch, gets what it missed before it counts. A phase applied
-that sends such a node anything is recorded applied again once the node confirms; a switch sent in
-a later phase moves the rotation's switch time with it (`Convergence.Switches`). chalkctl wraps
-`Step` in a loop that waits for the nodes and stops at the pauses; a Cluster API provider calls it
-once per reconcile.
+`Run.ConvergeInTurn`. A caller passes the nodes in the same order on every Step, as chalkctl passes
+the fleet documents', coordinators first, and a provider sorts them by name: the control planes take
+a phase in turn in that order. A phase checks each node against everything the rotation established
+so far, not only against its own step, so a node first passed in a later phase, such as a control
+plane added after the switch, gets what it missed before it counts. A phase applied that sends such
+a node anything is recorded applied again once the node confirms; a switch sent in a later phase
+moves the rotation's switch time with it (`Convergence.Switches`). chalkctl wraps `Step` in a loop
+that waits for the nodes and stops at the pauses; a Cluster API provider calls it once per
+reconcile.
 
 The SDK's texts name no command, so a plugin's `RotationAdvice` adds what `chalkctl rotate` prints
 of its kinds: the lines at a pause, the refusal of a held-back finish, the advice after the finish
@@ -234,7 +234,7 @@ and of an error.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 
-- For what the inventory and the secrets file drive, such as commands, payloads, revocations,
+- For what the fleet documents and the secrets file drive, such as commands, payloads, revocations,
   roles declared in the documents, cluster checks and rotations, it asks every plugin it knows.
 - It asks each plugin it knows for the validators that an image of the node's schemas runs.
 - For what it reads from a node's flavor service, such as the node's status section and its

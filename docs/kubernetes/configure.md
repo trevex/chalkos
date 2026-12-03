@@ -44,7 +44,7 @@ needs the secrets file.
 
 ## Write the Cluster document
 
-Put the `Cluster` document into the files every node gets. chalkctl refuses an inventory whose
+Put the `Cluster` document into the files every node gets. chalkctl refuses fleet documents whose
 nodes hold different `Cluster` or `Flannel` specs, and a node whose config holds no `Cluster`
 document. Its fields fall into groups:
 

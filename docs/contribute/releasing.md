@@ -23,7 +23,7 @@ section to `CHANGELOG.md`, and changes every line that `release-please-config.js
 | --- | --- |
 | `version.nix` | The version, which the programs and the release images record. |
 | The `flake.nix` of each template and example | The tag in the URL of the `chalkos` input, `github:trevex/chalkos/v<version>`. |
-| The `chalkos.yaml` of the `lab` and `router-lab` templates | The tag of the published image the inventory names. |
+| The `chalkos.yaml` of the `lab` and `router-lab` templates | The tag of the published image the fleet documents name. |
 | `README.md` and the pages of the quick starts, the cluster guide and [Releases](../get-started/releases.md) | The tag in the commands and files that name a release. |
 
 A line changes when it holds the marker `x-release-please-version`, or when it lies between the

@@ -25,7 +25,7 @@ You need:
 - no lab named `lab` that still runs, and none of its files still exported. If the quick start's
   lab runs, remove it and clear the variables that name its files, as
   [Remove the lab](../get-started/quick-start-kubernetes.md#remove-the-lab) describes: chalkctl
-  reads the inventory `$CHALKOSINVENTORY` names before the lab directory's `chalkos.yaml`;
+  reads the fleet documents `$CHALKOSINVENTORY` names before the lab directory's `chalkos.yaml`;
 - some Nix: NixOS modules and their options.
 
 Run every command of this page in the lab directory, in the shell `nix develop` opens.
@@ -161,14 +161,14 @@ cp1 gets no `Hardware` document, so its unit finds no file.
 
 ## Check the config against the image
 
-The template's inventory names the published image, which lacks the extension. Point it at your
+The template's fleet documents name the published image, which lacks the extension. Point it at your
 build instead, in `chalkos.yaml`:
 
 ```yaml title="chalkos.yaml"
     node-kvm: {source: {directory: images/node-kvm}}
 ```
 
-Build the image where the inventory now points, and check each node's config against it with
+Build the image where the fleet documents now points, and check each node's config against it with
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md):
 
 ```console
@@ -285,7 +285,7 @@ the lab lab runs cp1, w1; next:
 ...
 ```
 
-Export the client file and the lab's inventory, as `chalklab create` printed, so chalkctl can
+Export the client file and the lab's fleet documents, as `chalklab create` printed, so chalkctl can
 reach the nodes. Then read the unit's journal on each node
 with [`chalkctl logs`](../reference/cli/chalkctl_logs.md):
 
@@ -348,9 +348,9 @@ $ chalkctl logs w1 --unit=hardware-info.service
 ```console
 $ chalkctl status w1
 w1: healthy
-config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416 (the inventory's)
+config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416 (the fleet documents')
 previous config d8ddf99001390c55c88d34312a8ce7db6eee5f3d08a19f47e4b5fc50f90eaa55 (config rollback restores it)
-platform kvm (the inventory's)
+platform kvm (the fleet documents')
 image 5425995f5799, booted from chalkos_1.efi
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
@@ -369,7 +369,7 @@ removed the lab in /home/alice/.local/state/chalklab/lab
 ```
 
 The exported variables still name the removed lab's files, so clear them before chalkctl reads
-another inventory:
+other fleet documents:
 
 ```sh
 unset CHALKOSCONFIG CHALKOSINVENTORY

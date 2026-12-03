@@ -101,9 +101,9 @@ trust:
 time: synchronised to 192.168.1.1, offset +0.000123 s
 ```
 
-The console has no inventory, so the lines do not compare the node with it. The flavor's section
-are on their own tabs. [Status, logs and the console](status-and-logs.md) explains each line. A
-node in maintenance mode or the installer has no status, and Overview says so.
+The console has no fleet documents, so the lines do not compare the node with it. The flavor's
+section are on their own tabs. [Status, logs and the console](status-and-logs.md) explains each
+line. A node in maintenance mode or the installer has no status, and Overview says so.
 
 When a read fails, a tab keeps the data it read last and names the error above it, with the time of
 that data:

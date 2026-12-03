@@ -17,7 +17,7 @@ the BGP guide declares two kinds with rules and nested fields.
 ## Before you begin
 
 You need a flake that builds the cluster's images, as
-[Your first image flake](first-image.md) writes one, and its inventory with the nodes' config
+[Your first image flake](first-image.md) writes one, and its fleet documents with the nodes' config
 files. The kind goes into a NixOS module of the images. An extension is such a module: it declares
 a kind and the services that read its documents.
 
@@ -155,7 +155,7 @@ Each part of the schema comes from the options:
   lists: `nonEmptyStr` becomes a `string` with `minLength: 1`.
 - `unique` becomes `x-chalkos-unique`, which chalkctl and chalkd check.
 - `fixed = "cluster"` becomes `x-chalkos-fixed: cluster`, which chalkctl compares across the
-  nodes of an inventory; `fixed = "node"` adds a rule to `x-chalkos-rules`.
+  nodes of fleet documents; `fixed = "node"` adds a rule to `x-chalkos-rules`.
 - The kind's `description`, and its fields' `description`, `default` and `example`, carry
   over, the example as `examples`.
 - `x-chalkos-rules` holds the field's change rules, and `x-chalkos-kind` holds the kind's group,
@@ -197,13 +197,13 @@ metadata: {name: hardware}
 spec: {vendor: Supermicro, model: SYS-E300-9D, assetTag: HL-0001}
 ```
 
-A document that several nodes share goes into a file that an inventory group gives each of them.
+A document that several nodes share goes into a file that fleet documents group gives each of them.
 A node that needs another document gets it in its own file instead, and leaves the shared file
 out. Documents never merge.
 
 ## Validate the documents
 
-`chalkctl validate` checks each node's set against the schemas of the image the inventory gives
+`chalkctl validate` checks each node's set against the schemas of the image the fleet documents give
 it. It reaches no node and needs no secrets file. This output comes from the lab of
 [Write your first extension](first-extension.md), with its nodes cp1 and w1 on the image
 `node-kvm`. With `model` misspelled as `modle` in `nodes/w1.yaml`, it refuses w1:
@@ -399,7 +399,7 @@ two kinds:
 
 ## Check that it worked
 
-Build the image and validate the inventory:
+Build the image and validate the fleet documents:
 
 ```sh
 nix build .#node-metal -o images/node-metal
@@ -427,5 +427,5 @@ chalkctl validate
 - [Read config in a service](read-config.md) gives a unit the kind's documents.
 - [Render config files](render-config.md) renders a service's config file from the documents.
 - [Guard changes with rules and facts](guard-changes.md) refuses a change a node cannot make.
-- [Config and the inventory](../how-it-works/node/config.md) explains how the documents reach the
+- [Config and fleet documents](../how-it-works/node/config.md) explains how the documents reach the
   nodes.

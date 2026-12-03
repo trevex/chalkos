@@ -211,33 +211,67 @@ spec:
   password: {secretRef: {name: bgp, key: password}}
 ```
 
-In `chalkos.yaml`, add the image and give node1 that image and its files, outside the group
-`nodes`, whose `bgp/fabric.yaml` holds `BGPPeer` documents:
+In `chalkos.yaml`, add the image and move node1 to a pool of its own, `bird`, which runs that image.
+The pool `lab` keeps `bgp/fabric.yaml`, whose `BGPPeer` documents node1 no longer gets:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: homelab}
 spec:
   images:
     router-metal: {source: {directory: images/router-metal}}
     node-metal: {source: {directory: images/node-metal}}
     node-bird-metal: {source: {directory: images/node-bird-metal}}
-  groups:
-    router: {imageName: router-metal, files: [router/*.yaml]}
-    nodes: {imageName: node-metal, files: [cluster/*.yaml, bgp/fabric.yaml, bgp/secrets.yaml]}
+  secrets: {file: {path: secrets.age}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: edge}
+spec:
+  flavor: router
+  files: [router/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: edge}
+spec:
+  clusterRef: {name: edge}
+  imageName: router-metal
   nodes:
-    router: {address: 192.168.246.2, groups: [router]}
-    node1:
-      address: "fdc8:a1b2:c3d4:ff::11"
-      imageName: node-bird-metal
-      files: [cluster/*.yaml, bgp/secrets.yaml, nodes/node1-bird.yaml]
-    node2: {address: "fdc8:a1b2:c3d4:ff::12", groups: [nodes], files: [nodes/node2.yaml]}
-    node3: {address: "fdc8:a1b2:c3d4:ff::13", groups: [nodes], files: [nodes/node3.yaml]}
+    router: {address: 192.168.246.2}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: kubernetes
+  dependsOn: [{name: edge}]
+  files: [cluster/*.yaml, bgp/secrets.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-metal
+  files: [bgp/fabric.yaml]
+  nodes:
+    node2: {address: "fdc8:a1b2:c3d4:ff::12", files: [nodes/node2.yaml]}
+    node3: {address: "fdc8:a1b2:c3d4:ff::13", files: [nodes/node3.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: bird}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-bird-metal
+  nodes:
+    node1: {address: "fdc8:a1b2:c3d4:ff::11", files: [nodes/node1-bird.yaml]}
 ```
 
-`chalkctl validate` checks each node's documents against the schemas of the image the inventory
-names. It reads the built image, so build it first:
+`chalkctl validate` checks each node's documents against the schemas of the image the fleet
+documents names. It reads the built image, so build it first:
 
 ```sh
 nix build .#node-bird-metal -o images/node-bird-metal

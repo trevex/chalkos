@@ -1,16 +1,16 @@
 ---
 title: "Install a node"
-description: "Boot a physical machine from the installer and install a node of the inventory on it with chalkctl install"
+description: "Boot a physical machine from the installer and install a node of the fleet documents on it with chalkctl install"
 ---
 
 # Install a node
 
-This page is for an operator who turns a physical machine into a node of the inventory. At the end the node runs its image from
-its system disk with its config, and chalkctl reaches it at the address the inventory names. The
-page installs `cp1` of the `cluster-metal` template, as [Write a node's config](node-config.md)
-describes it. [Build a cluster on real machines](../guides/cluster-on-machines.md) installs all
-three of the template's machines.
-[Install a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead.
+This page is for an operator who turns a physical machine into a node of the fleet documents. At the
+end the node runs its image from its system disk with its config, and chalkctl reaches it at the
+address the fleet documents name. The page installs `cp1` of the `cluster-metal` template, as [Write
+a node's config](node-config.md) describes it. [Build a cluster on real
+machines](../guides/cluster-on-machines.md) installs all three of the template's machines. [Install
+a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead.
 
 In short:
 
@@ -28,7 +28,7 @@ first two commands.
 ## Before you begin
 
 You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl,
-the repository with the inventory, the nodes' config files, the node's image as
+the repository with the fleet documents, the nodes' config files, the node's image as
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
 file `secrets.age` and a client file. `chalkctl validate` accepts every node's config.
 
@@ -61,10 +61,10 @@ A physical machine boots the installer from a USB stick larger than the installe
 
 !!! note "Installing without Secure Boot"
 
-    The steps work on machines with Secure Boot off: leave out the signing, and keep the
-    inventory on the unsigned image directory. Anyone who holds an operator certificate can then
-    run an image of their own on the node, as
-    [Secure Boot limits a node to images the key holder signed](../how-it-works/node/security.md#secure-boot-limits-a-node-to-images-the-key-holder-signed)
+    The steps work on machines with Secure Boot off: leave out the signing, and keep the fleet
+    documents on the unsigned image directory. Anyone who holds an operator certificate can then run
+    an image of their own on the node, as [Secure Boot limits a node to images the key holder
+    signed](../how-it-works/node/security.md#secure-boot-limits-a-node-to-images-the-key-holder-signed)
     explains.
 
 A machine passes through maintenance mode once: it boots the installer, which has no config,
@@ -74,8 +74,8 @@ shows the whole life of a node.
 
 ## Choose where the image comes from
 
-The inventory's `spec.images` names the node's image in one of two forms, and `chalkctl install`
-takes either:
+The fleet documents' `spec.images` names the node's image in one of two forms, and `chalkctl
+install` takes either:
 
 - A reference in a registry, `source.oci`, pinned by its digest: an image a chalkos release
   publishes, as [Releases](../get-started/releases.md#name-an-image-by-its-digest) shows, or your
@@ -93,7 +93,7 @@ checks every part of the image as a node would:
 chalkctl image pull ghcr.io/trevex/chalkos/kubernetes-1.37-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
-The inventory then names `images/node-metal` as the image's `directory` source.
+The fleet documents then names `images/node-metal` as the image's `directory` source.
 
 ## Sign the image for machines that enforce Secure Boot
 
@@ -112,9 +112,9 @@ signed images/node-metal-signed/chalkos.raw
 ```
 
 The output directory must not exist, so `rm -rf` removes the copy of an earlier build. Point the
-inventory's image at the signed copy, as
-[Point the inventory at the signed copy](../build/sign-images.md#point-the-inventory-at-the-signed-copy)
-shows, and sign every new build again before you install or upgrade with it.
+fleet documents' image at the signed copy, as [Point the fleet documents at the signed
+copy](../build/sign-images.md#point-the-fleet-documents-at-the-signed-copy) shows, and sign every new
+build again before you install or upgrade with it.
 
 ## Boot the machine into maintenance mode
 
@@ -186,7 +186,7 @@ shows. When its first line there says `accepting any client`, the installer or i
 it is the generic installer, or the flake's `mkImages` has no `osCA`.
 
 In maintenance mode the machine takes its addresses by DHCP, and by SLAAC where a router sends
-advertisements. Such an address is not yet the one the inventory names, so the commands below
+advertisements. Such an address is not yet the one the fleet documents name, so the commands below
 reach it with `--address`.
 
 ## Enrol the Secure Boot keys
@@ -255,25 +255,24 @@ too. It refuses a node that is installed already, with
 
 !!! note "With the Kubernetes flavor, a revoked name is refused"
 
-    chalkctl asks the other control planes of the inventory for the revoked nodes, and refuses a
-    name that `chalkctl node revoke` revoked, with
-    `cp3 is revoked since <time>, and install installs cp3 only once chalkctl node unrevoke cp3
-    lets it back in, or with --ignore-revoked`.
-    It also refuses while control planes were bootstrapped and none says which nodes are revoked.
-    A control plane that does not answer as an installed node, such as one in maintenance mode or
-    switched off, counts as not installed yet, so the cluster's first nodes install while the
-    others wait. `--ignore-revoked` installs without asking, then refreshes the revocation of a
-    revoked name, reading the list the same way. A control plane installed while no other one was
+    chalkctl asks the other control planes of the fleet documents for the revoked nodes, and refuses
+    a name that `chalkctl node revoke` revoked, with `cp3 is revoked since <time>, and install
+    installs cp3 only once chalkctl node unrevoke cp3 lets it back in, or with --ignore-revoked`. It
+    also refuses while control planes were bootstrapped and none says which nodes are revoked. A
+    control plane that does not answer as an installed node, such as one in maintenance mode or
+    switched off, counts as not installed yet, so the cluster's first nodes install while the others
+    wait. `--ignore-revoked` installs without asking, then refreshes the revocation of a revoked
+    name, reading the list the same way. A control plane installed while no other one was
     bootstrapped may hold the list itself, so the secrets file records its revocation as not
     refreshed until a later command, such as `chalkctl node prune-revoked`, reads it from there.
     [Reuse a removed node's name](add-remove-nodes.md#reuse-a-removed-nodes-name) frees the name.
 
 The installer gets the image as well. For an image in a registry it pulls the image itself, as the
 end of this section describes. Otherwise chalkctl sends it the image, from the directory of the
-node's image in the inventory or the one `--image` names. chalkctl refuses a directory whose raw image is not the build its
-`metadata.json` names, and sends the store, hash tree, UKI and boot loader. The output below is
-illustrative: its lines are chalkctl's, and the disk, the image hash and the size are an
-example's.
+node's image in the fleet documents or the one `--image` names. chalkctl refuses a directory whose
+raw image is not the build its `metadata.json` names, and sends the store, hash tree, UKI and boot
+loader. The output below is illustrative: its lines are chalkctl's, and the disk, the image hash and
+the size are an example's.
 
 ```text
 installing cp1 onto /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100001 from /home/alice/cluster/images/node-metal-signed: chalkos 5f1e60980b55, sending 297.3 MiB of store, hash tree, UKI and boot loader
@@ -296,14 +295,14 @@ follows step by step. A refused config leaves the machine in maintenance mode, a
 [If it fails](#if-it-fails) describes.
 
 The boot entry goes first in the boot order, so the stick may stay in. Remove it before the next
-install elsewhere. When the inventory names the node's image in a registry, the installer pulls it,
-and the first line ends in `which the installer pulls from <reference>`.
-[Install from the registry](../build/publish-images.md#install-from-the-registry) covers the
-machine's route to the registry and its credentials.
+install elsewhere. When the fleet documents name the node's image in a registry, the installer pulls
+it, and the first line ends in `which the installer pulls from <reference>`. [Install from the
+registry](../build/publish-images.md#install-from-the-registry) covers the machine's route to the
+registry and its credentials.
 
 The machine reboots into its image. The node then runs in normal mode with the network of its
-config, and chalkctl reaches it at the address the inventory names. Keep that address the same as
-the static address of the node's `Network`, because chalkctl never reads it from the node's
+config, and chalkctl reaches it at the address the fleet documents name. Keep that address the same
+as the static address of the node's `Network`, because chalkctl never reads it from the node's
 config.
 
 ## Continue an install that stopped

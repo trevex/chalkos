@@ -127,7 +127,7 @@ explains what the confirmation waits for.
 ## A staged image kept its earlier config
 
 `chalkctl config apply` fails or warns after the running image took the config, and the
-`staged config` line of `chalkctl status` is not the inventory's.
+`staged config` line of `chalkctl status` is not the fleet documents'.
 
 - `the image <hash> staged in the inactive slot: ... no fallback secret was sent; ...`: the staged
   image's storage needs the fallback secret and the running image's does not. Deliver the config to
@@ -150,9 +150,9 @@ explains what the confirmation waits for.
   refused the config the node held pending. Change the files and run
   `chalkctl config apply --staged cp1 --secrets=secrets.age` again, or remove the pending config with
   `chalkctl config discard cp1`.
-- `the pending config <version> does not suit the image: ...; a pending config is kept without the fallback secret, ...`:
-  the pending config adds an encrypted volume, which needs the fallback secret. Upgrade with the
-  config from the inventory and the secrets file.
+-  `the pending config <version> does not suit the image: ...; a pending config is kept without the
+  fallback secret, ...`: the pending config adds an encrypted volume, which needs the fallback
+  secret. Upgrade with the config from the fleet documents and the secrets file.
 
 ## An upgrade rolled back or stopped
 
@@ -166,9 +166,9 @@ how to go on. The run also stops with one of these messages:
   back to. Wait for the check, at most the health timeout per try.
 - `Secure Boot would refuse the UKI: ...`: the image is unsigned, or signed with a key the
   firmware's db does not hold. Sign the build with `chalkbuild sign` and the db key.
-- `cp3 runs an image built for kvm, but its image node-metal is built for metal; changing a node's
-  platform is a reinstall`: the inventory names a build of another platform for the node. Fix the
-  inventory, or reinstall the node.
+-  `cp3 runs an image built for kvm, but its image node-metal is built for metal; changing a node's
+  platform is a reinstall`: the fleet documents name a build of another platform for the node. Fix
+  the fleet documents, or reinstall the node.
 - `the config of <node>: ...`: the new image does not accept the node's config, such as a document
   of a kind the image no longer declares. Change the node's files.
 - `upgrade needs the operator role; the reader role may not upgrade nodes`: the client file has the
@@ -176,11 +176,10 @@ how to go on. The run also stops with one of these messages:
 - `config not delivered: the operator role cannot deliver config; each node gives the image its pending config, else carries its own over`:
   the run used an operator client file. Delivering config with the image needs the secrets file or
   an admin client file, and so does `--diff`.
-- `activate: no image is staged in the inactive slot` or
-  `activate: the image staged in the inactive slot is <a>, not <b>`: `chalkctl node activate`
-  found no image staged, or another one than the inventory or `--image` names for the node. Stage
-  the image with `chalkctl upgrade <node> --until stage` first, with the same `--image`
-  when you activate one.
+-  `activate: no image is staged in the inactive slot` or `activate: the image staged in the
+  inactive slot is <a>, not <b>`: `chalkctl node activate` found no image staged, or another one
+  than the fleet documents or `--image` names for the node. Stage the image with `chalkctl upgrade
+  <node> --until stage` first, with the same `--image` when you activate one.
 - `cp3: its boot of <image> settled and is not healthy: ...`: the node runs the image, but its
   boot failed the node's health checks for a minute in a row, after systemd finished starting it
   and the image's health timeout passed. The checks are that chalkd serves and then those of the
@@ -297,25 +296,35 @@ Before it changes anything, a command also names each node that holds a token it
 does not know, such as
 `n1 accepted fence lab/40 from chalkctl/alice@x1#3f9a at 08:58:11; this run takes lab/41`. That
 line means another machine, or a run directory other than this one, ran a command on the cluster
-since. A node whose token names another cluster than the inventory's is named too, as its address
-may reach another cluster's node, and so is a node whose token chalkctl could not read although it
-answered, as with credentials that may not read it.
+since. A node whose token chalkctl could not read although it answered, as with credentials that
+may not read it, is named too.
 
-## The config line says not the inventory's
+A node whose token names another cluster than the command's stops the command before any node is
+raised, as its address may reach another cluster's node, or the node moved to another cluster
+without a reinstall:
 
-`not the inventory's; chalkctl config apply w1 delivers it` means the node's files changed since
-the last delivery. Preview and deliver the change, as
-[Change a node's config](change-config.md) describes.
+```text
+chalkctl: n1 holds fence staging/40 of another cluster than lab; a node that moves to another cluster is reinstalled first, or its fence is cleared with the console's "Clear the fence" action
+```
 
-`not the inventory's; chalkctl upgrade w1 delivers it with the image <image>` means the
-node also runs another image than the inventory's. `config apply` would check the files against
+Check the node's address in the fleet documents. A node that moved to this cluster is reinstalled,
+or its fence is cleared on its console.
+
+## The config line says not the fleet documents'
+
+`not the fleet documents'; chalkctl config apply w1 delivers it` means the node's files changed
+since the last delivery. Preview and deliver the change, as [Change a node's
+config](change-config.md) describes.
+
+`not the fleet documents'; chalkctl upgrade w1 delivers it with the image <image>` means the
+node also runs another image than the fleet documents'. `config apply` would check the files against
 the image the node runs, which may refuse them. Upgrade the node, as
 [Upgrade nodes](upgrade.md) describes; the upgrade delivers the config with the image.
 
-`... delivers it if the image <image> in the inactive slot, which is not the inventory's, accepts
-it too` means an image the inventory no longer names is staged or active on the node. A delivery
-writes that image's config slot too, and that image checks the config first. When it refuses,
-deliver the config once an upgrade to a new image replaced it.
+`... delivers it if the image <image> in the inactive slot, which is not the fleet documents',
+accepts it too` means an image the fleet documents no longer names is staged or active on the node.
+A delivery writes that image's config slot too, and that image checks the config first. When it
+refuses, deliver the config once an upgrade to a new image replaced it.
 
 ## Status warns about a certificate
 
