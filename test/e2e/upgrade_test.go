@@ -17,9 +17,13 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavors "github.com/trevex/chalkos/pkg/sdk/flavors"
 )
@@ -109,6 +113,23 @@ func TestUpgrade(t *testing.T) {
 	})
 	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the inventory's)\n") {
 		t.Errorf("status after the upgrade: %v", err)
+	}
+	// The commands of the upgrade fenced the node: an older token and none are refused, and
+	// nothing changes.
+	fenced := dialNode(t, n, "chalklab", clientCertificate(t, pki.RoleOperator))
+	defer fenced.Close()
+	fctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	st, err := fenced.Status(fctx, &nodev1.StatusRequest{})
+	if err != nil || st.GetFence().GetGeneration() < 2 {
+		t.Fatalf("the upgraded node's fence: %v, %v", st.GetFence(), err)
+	}
+	older := client.WithFence(fctx, client.Fence{Cluster: st.Fence.Cluster, Generation: st.Fence.Generation - 1, Executor: "e2e"})
+	if _, err := fenced.Reboot(older, &nodev1.RebootRequest{}); !client.IsReason(err, reason.StaleFence) {
+		t.Errorf("Reboot with an older token: %v, want STALE_FENCE", err)
+	}
+	if _, err := fenced.Reboot(fctx, &nodev1.RebootRequest{}); !client.IsReason(err, reason.FenceRequired) {
+		t.Errorf("Reboot without a token: %v, want FENCE_REQUIRED", err)
 	}
 
 	// The test image is still in slot A with its UKI and config: a rollback boots it again as
