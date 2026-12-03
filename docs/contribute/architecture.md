@@ -58,10 +58,10 @@ writes the flavor's name to `/etc/chalkos/flavor`.
 
 | Program | The flavor's plugin | Listed in |
 | --- | --- | --- |
-| chalkd | `pkg/chalkd/flavors/<flavor>`: the flavor's API, loops, hooks, commands and actions | `cmd/chalkd/plugins.go` |
-| chalkctl | `pkg/chalkctl/flavors/<flavor>`: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `pkg/chalkctl/flavors.go` |
-| SDK | `pkg/sdk/flavors/<flavor>`: the facts of its images, its linked validators, the documents a node gets, the payloads it issues, its rotations, the nodes it lists as revoked and the expiry of its CAs | embedded by the chalkctl plugin; clients pass it to `pkg/sdk` |
-| Console | `pkg/console/flavors/<flavor>`: the flavor's tab | `cmd/chalkos-console/flavors.go` |
+| chalkd | `pkg/chalkd/flavors/<flavor>`: the flavor's API, loops, hooks, commands and actions | `Builtin` in `pkg/chalkd/flavors`, which `cmd/chalkd` passes to `daemon.Main` |
+| chalkctl | `pkg/chalkctl/flavors/<flavor>`: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `Builtin` in `pkg/chalkctl/flavors`, which `cmd/chalkctl` passes to `chalkctl.New` |
+| SDK | `pkg/sdk/flavors/<flavor>`: the facts of its images, its linked validators, the documents a node gets, the payloads it issues, its rotations, the nodes it lists as revoked and the expiry of its CAs | embedded by the chalkctl plugin; `Builtin` in `pkg/sdk/flavors`, which clients pass to `pkg/sdk` |
+| Console | `pkg/console/flavors/<flavor>`: the flavor's tab | `Builtin` in `pkg/console/flavors`, which `cmd/chalkos-console` shows |
 | Status view | `pkg/statusview/flavors/<flavor>`: the flavor's section of a node's status | used by the chalkctl plugin and the console tab |
 
 Common code names no flavor. `pkg/sdk` asks the flavors its caller passes, `pkg/inventory` takes
@@ -106,7 +106,7 @@ Each row names where a change goes and the checks that cover it. `nix build
 | A kind every image accepts | `modules/node/kinds/` | `eval-kinds`, `eval`, `image-tests`, `docs-generated` |
 | The CEL functions of change rules | `pkg/rules` | `go-unit`, `rules` |
 | How a delivery is checked and applied | `pkg/check`, `pkg/outputs`, `pkg/effects`, `pkg/chalkd/apply.go` | `go-unit`, `image-tests` |
-| An image's checker | `pkg/imagecheck`, `chalkd check` in `cmd/chalkd/main.go`, `pkg/chalkd/imagecheck.go` | `image-checker`, `go-unit`, `e2e-upgrade` |
+| An image's checker | `pkg/imagecheck`, `chalkd check` in `pkg/chalkd/daemon`, `pkg/chalkd/imagecheck.go` | `image-checker`, `go-unit`, `e2e-upgrade` |
 | The install | `pkg/install`, `pkg/chalkd/install.go` | `go-unit`, `e2e-install`, `e2e-installer` |
 | Staging, activation or an upgrade | `pkg/upgrade`, `pkg/chalkd/staged.go`, `pkg/chalkctl/upgrade.go` | `go-unit`, `e2e-upgrade` |
 | Disks, STATE, VAR or volumes | `pkg/storage` and its subpackages, `pkg/config/storage.go`, `cmd/chalkos-storage` | `go-unit`, `e2e-image` |

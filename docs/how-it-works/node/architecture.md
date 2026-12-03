@@ -122,7 +122,8 @@ node's interfaces. An image carries one flavor at most, and one that lists two f
 A flavor's module sets `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`.
 chalkd reads the file when it starts and reports the flavor in `Info` and `Contract`.
 
-chalkd and chalkctl each carry a plugin of every flavor, compiled in. chalkd starts a flavor's
+chalkd and chalkctl each carry a plugin of every flavor they are built with; chalkos's builds carry
+the Kubernetes and router flavors. chalkd starts a flavor's
 plugin only on an image that carries the flavor. In chalkd, the plugin serves the flavor's API beside
 NodeService: KubernetesService for the Kubernetes flavor, RouterService for the router flavor. It
 also runs the flavor's loops, adds its certificates and health check to the node's, and takes its

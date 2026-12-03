@@ -154,14 +154,15 @@ A flavor is a set of NixOS modules and a Go plugin in each program that serves i
 5. Write its API in `api/chalkos/<flavor>/v1/<flavor>.proto`, and follow
    [Add a node API method](#add-a-node-api-method) for each method.
 6. Write chalkd's plugin in `pkg/chalkd/flavors/<flavor>`: a `flavor.Plugin` of
-   `pkg/chalkd/flavor` with its API's handler, permissions and loops, and the hooks it needs. List
-   it in `plugins` in `cmd/chalkd/plugins.go`.
+   `pkg/chalkd/flavor` with its API's handler, permissions and loops, and the hooks it needs. Add
+   its factory to `Builtin` in `pkg/chalkd/flavors`.
 7. Write chalkctl's plugin in `pkg/chalkctl/flavors/<flavor>`, with its commands' help in its own
-   `help.go`. List it in `plugins` in `pkg/chalkctl/flavors.go`.
+   `help.go`. Add it to `Builtin` in `pkg/chalkctl/flavors`, and its SDK flavor to `Builtin` in
+   `pkg/sdk/flavors`.
 8. Write the flavor's section of a node's status in `pkg/statusview/flavors/<flavor>`, which
    chalkctl's plugin prints.
-9. Write the console's tab in `pkg/console/flavors/<flavor>`, and list it in `flavorTabs` in
-   `cmd/chalkos-console/flavors.go`.
+9. Write the console's tab in `pkg/console/flavors/<flavor>`, and add it to `Builtin` in
+   `pkg/console/flavors`.
 10. Add a row for each new directory of Go code to [Packages and programs](packages.md).
 11. Regenerate the code and pages with `buf generate` and `nix run .#docgen`.
 12. Build the checks `api-generated`, `docs-generated`, `docs`, `go-unit`, `go-lint`, `eval`,

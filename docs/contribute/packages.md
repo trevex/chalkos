@@ -17,10 +17,11 @@ has none. The `docs` check fails on a directory without a row and on a row witho
 ## Command-line tools
 
 chalkctl, chalklab, chalkbuild and chalkcfg are cobra command trees in importable packages. Each of
-`pkg/chalkctl`, `pkg/chalklab`, `pkg/chalkbuild` and `pkg/chalkcfg` exports `NewCommand()`, which
-returns the root command, and `Execute(ctx, root)`, which runs it and returns the exit code.
-Another program can add their trees to its own, and tests run commands in-process with their
-output captured.
+`pkg/chalklab`, `pkg/chalkbuild` and `pkg/chalkcfg` exports `NewCommand()`, and `pkg/chalkctl`
+exports `New(Options)`, which takes the flavors chalkctl knows. Each returns the root command, and
+each package also exports `Execute(ctx, root)`, which runs it and returns the exit code. Another
+program can add their trees to its own, and tests run commands in-process with their output
+captured.
 
 These four and chalkd share `pkg/cli`. Its `Execute` prints a command's error and sets
 the exit status:
@@ -32,15 +33,15 @@ the exit status:
 - the status of a `cli.Status` error, which prints nothing, for a command that said why it failed
   itself, such as `chalkd tcp-connect`, which exits with 124 after a timeout.
 
-chalkd's tree in `cmd/chalkd` runs through the same `Execute`, by way of `chalkd.Execute`, which
-prints each error a failed command joins on a line of its own. Each package keeps its help texts in
-`help.go`. A test requires a short and a long description and an example on every visible command,
-because they become the [command reference](../reference/cli/index.md). chalkcfg runs on nodes,
-which have no logins, so it has no `completion` command.
+chalkd's tree in `pkg/chalkd/daemon` runs through the same `Execute`, by way of `chalkd.Execute`,
+which prints each error a failed command joins on a line of its own. Each package keeps its help
+texts in `help.go`. A test requires a short and a long description and an example on every visible
+command, because they become the [command reference](../reference/cli/index.md). chalkcfg runs on
+nodes, which have no logins, so it has no `completion` command.
 
 | Program | What its main does |
 | --- | --- |
-| `cmd/chalkctl` | Runs `chalkctl.NewCommand()` with a context that Ctrl+C cancels. |
+| `cmd/chalkctl` | Runs `chalkctl.New` with chalkos's flavors and a context that Ctrl+C cancels. |
 | `cmd/chalklab` | The same for `chalklab.NewCommand()`. |
 | `cmd/chalkbuild` | The same for `chalkbuild.NewCommand()`. |
 | `cmd/chalkcfg` | Runs `chalkcfg.NewCommand()` on a node. |
@@ -48,8 +49,9 @@ which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `chalkctl` | The chalkctl command tree, and the list of its flavor plugins in `flavors.go`. |
+| `chalkctl` | The chalkctl command tree, built by `New` with the flavor plugins a program passes. |
 | `chalkctl/flavor` | The interfaces of chalkctl's flavor plugins, its adapters of the SDK flavors: the plugin, its optional hooks for commands, status output, flags and the wording of revocation errors, and the `Host` through which a plugin reaches the cluster and its nodes. |
+| `chalkctl/flavors` | chalkos's flavor plugins of chalkctl, which `cmd/chalkctl` passes to `chalkctl.New`. |
 | `chalklab` | The chalklab command tree. |
 | `chalkbuild` | The chalkbuild command tree. |
 | `chalkcfg` | The chalkcfg command tree: reads the documents below `/run/chalkos/config` and the kinds the image's schemas name, and prints them. |
@@ -57,7 +59,7 @@ which have no logins, so it has no `completion` command.
 | `inventory` | Reads chalkctl's inventory: the cluster's nodes, the address chalkctl reaches each at, the image each runs and the config files each gets. It passes each node's documents through the filters its caller gives, which chalkctl takes from its flavors, and names no flavor. |
 | `sdk` | What chalkctl and other clients, such as a Cluster API provider, share to reach, check and install chalkos nodes: admin credentials from a cluster's secrets, connections to nodes in maintenance mode and in normal mode, the contract of an image, the check of a node's config against it, the install in place, and when the secrets' CAs expire. |
 | `sdk/flavor` | What a flavor declares once for every program: its name, image facts, validators, documents, payloads, CAs, status, roles, revocation and cluster checks, the cluster and nodes it reads them from, and the errors that name a node. |
-| `sdk/flavors` | Every flavor's part in the SDK, for a client that knows them all, such as a Cluster API provider. |
+| `sdk/flavors` | chalkos's flavors' parts in the SDK, for a client that knows them all, such as a Cluster API provider, which appends its own. |
 | `sdk/rotation` | The rotation driver of chalkctl and the Cluster API provider: a rotation of the secrets' CAs and keys, run one bounded step per call and saved through a store that refuses a save of a version that moved on. It runs the OS CA's and the node CA's rotations itself and the flavors' kinds through their hooks, and prunes the revoked nodes when a rotation ends. |
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values. |
 | `clustersecrets` | The secrets file: the OS CA and node CA with their keys, the Kubernetes secrets, the recovery secret, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
@@ -68,7 +70,7 @@ which have no logins, so it has no `completion` command.
 
 | Program | What its main does |
 | --- | --- |
-| `cmd/chalkd` | Builds chalkd's cobra command tree with `chalkd.NewCommand` and runs it with `chalkd.Execute`: `serve` (chalkd.service), `load-config` (chalkos-config.service), `health` (chalkos-health.service), `check` (an image's checker, which another image's chalkd runs), the commands of `chalkd/units` and each flavor's commands as `chalkd <flavor> <command>`, such as `chalkd kubernetes prepare` (chalkos-kubernetes.service). Lists the flavor plugins compiled into chalkd in `plugins.go`, and loads the credentials `serve` starts with. |
+| `cmd/chalkd` | Calls `daemon.Main` with chalkos's flavors. |
 | `cmd/chalkos-registry` | `serve` serves `pkg/registry` on a port of every address, with the node certificate and OS CAs from its systemd credentials, and tells systemd once it listens; `catalog PORT` prints the repositories of the registry on this node, for a diagnostic. |
 | `cmd/chalkos-module-policy` | `load` loads and activates the image's signed module policy in the initrd, before switch-root, and records the outcome for chalkd. |
 
@@ -76,7 +78,9 @@ which have no logins, so it has no `completion` command.
 | --- | --- |
 | `api/node/v1`, `api/node/v1/nodev1connect` | The messages and Connect client and server of the node API, generated by `buf generate`. |
 | `chalkd` | The node API server, with the permissions of each NodeService method; the registry of flavor plugins it mounts, starts and asks for hooks; and chalkd's work at boot: the node certificate's renewal and the health check. |
-| `chalkd/flavor` | The interfaces of chalkd's flavor plugins, their optional hooks and the registry of the compiled plugins and the active one. |
+| `chalkd/daemon` | chalkd's `Main`: builds chalkd's cobra command tree with `chalkd.NewCommand` and the flavors a program passes, and runs it with `chalkd.Execute`: `serve` (chalkd.service), `load-config` (chalkos-config.service), `health` (chalkos-health.service), `check` (an image's checker, which another image's chalkd runs), the commands of `chalkd/units` and each flavor's commands as `chalkd <flavor> <command>`, such as `chalkd kubernetes prepare` (chalkos-kubernetes.service). Loads the credentials `serve` starts with. |
+| `chalkd/flavor` | The interfaces of chalkd's flavor plugins, their optional hooks and the registry of the plugins chalkd is built with and the active one. |
+| `chalkd/flavors` | chalkos's flavor plugins of chalkd, as factories that `cmd/chalkd` passes to `daemon.Main`. |
 | `chalkd/rpc` | What chalkd's own handlers and its flavor plugins' handlers share to serve RPCs: the permission of a procedure, with its modes, least role and console access; errors with codes and reasons; and the verified peer of a call. |
 | `chalkd/renewal` | Renews a certificate, or a set of them, once it is due, for the node certificate and a flavor's own; without anything to renew it with, it logs once that the certificate is due. |
 | `chalkd/units` | The commands that the units and diagnostics of the common modules run as `chalkd <command>` in place of shell scripts: `apply-links` (chalkos-links.service), `chrony-dhcp` (chalkos-chrony-dhcp.service), `chrony-reload-sources` (chrony's effect), `frr-credentials` (frr.service, through `pkg/frr/credentials`) and `tcp-connect` (the diagnostic). |
@@ -198,11 +202,12 @@ which have no logins, so it has no `completion` command.
 
 | Program | What its main does |
 | --- | --- |
-| `cmd/chalkos-console` | Runs the console on tty1, in place of a login prompt, and lists the flavor tabs compiled into it in `flavors.go`. `CHALKOS_CONSOLE_ACTIONS=1` in its unit's environment offers the actions. |
+| `cmd/chalkos-console` | Runs the console on tty1, in place of a login prompt, with the tabs of chalkos's flavors. `CHALKOS_CONSOLE_ACTIONS=1` in its unit's environment offers the actions. |
 
 | Package | What it does |
 | --- | --- |
 | `console` | The console on a machine's screen: a live view of the node that chalkd serves on its console socket, with a header of the node's identity and health, tabs for its status, network, storage and logs, the tab of the image's flavor, and actions for a node that chalkctl cannot reach. |
+| `console/flavors` | The tabs of chalkos's flavors, which `cmd/chalkos-console` shows. |
 | `console/flavors/kubernetes` | The console's Kubernetes tab: the flavor's section of the node's status, and the warning before a reboot, a shutdown or a rollback, which skip chalkctl's drain. |
 | `console/flavors/router` | The console's Router tab: the router flavor's section of the node's status, and the DHCP leases and WireGuard peers that the image's diagnostics show. |
 | `statusview` | Writes a node's status as people read it: what `chalkctl status` prints and the console shows, and the disks of `chalkctl disks`. |
@@ -224,7 +229,7 @@ Test helpers live in packages of their own:
 | Package | What it provides |
 | --- | --- |
 | `askpassword/askpasswordtest` | Password requests made as systemd makes them, which record the answers. |
-| `chalkd/chalkdtest` | The flavors chalkd compiles in and the Kubernetes image's effects, for the tests that run chalkd's server. |
+| `chalkd/chalkdtest` | chalkd's built-in flavors and the Kubernetes image's effects, for the tests that run chalkd's server. |
 | `chalkd/flavor/flavortest` | Checks of a flavor's API against its plugin's permissions. |
 | `chalkd/flavors/kubernetes/kubernetestest` | A node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd. |
 | `chalkd/renewal/renewaltest` | Runs a renewal in a synctest bubble and hands the test each check. |
