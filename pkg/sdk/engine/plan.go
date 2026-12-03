@@ -35,6 +35,10 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 		}
 	}
 	e.req, e.nodes, e.ordered, e.coordinators = req, map[string]*node{}, map[string]bool{}, nil
+	// A resume withholds config where the run withheld it, whatever the credentials now allow.
+	if req.Resume != nil && req.Resume.Inputs.ConfigWithheld {
+		e.Withhold("config not delivered: run %s withheld it; each node gives the image its pending config, else carries its own over", req.Resume.ID)
+	}
 	e.buildPolicies()
 	var err error
 	switch req.Kind {
@@ -110,7 +114,7 @@ func (e *Engine) record() *Record {
 	in := Inputs{
 		Command: r.Command, Nodes: r.Named, Image: r.Image, Until: r.Until, MaxUnavailable: r.MaxUnavailable,
 		Recover: r.Recover, RetryFailed: r.RetryFailed, NoHold: r.NoHold, NoConfirm: r.NoConfirm,
-		Options: r.Options, ConfigWithheld: e.Withheld(),
+		Options: r.Options, ConfigWithheld: e.Withheld(), Flags: r.Flags,
 	}
 	if r.Timeout > 0 {
 		in.Timeout = r.Timeout.String()

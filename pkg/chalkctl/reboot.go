@@ -17,8 +17,11 @@ type nodeRebootFlags struct {
 	node    nodeFlags
 	pin     pinFlags
 	noDrain bool
-	options map[string]func() map[string]string
+	options optionFlags
 	timeout time.Duration
+	// resume continues the cluster's unfinished reboot; changed reports whether a flag was given.
+	resume  bool
+	changed func(string) bool
 }
 
 func (a *app) nodeRebootCommand() *cobra.Command {
@@ -39,6 +42,8 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-drain and the flavor options; --timeout may change")
+	f.changed = fs.Changed
 	return cmd
 }
 
@@ -54,6 +59,9 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		return err
 	}
 	if f.pin.set() {
+		if f.resume {
+			return cli.Usagef("--resume continues the reboot of an installed node; --fingerprint and --insecure go without it")
+		}
 		t, err := s.target(name)
 		if err != nil {
 			return err
@@ -74,21 +82,38 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	}
 	// The node's boot and role are read under the run lock. Below the operator role the node
 	// refuses the drain or the reboot, naming the role.
-	store, err := a.openRun(s, f.node.NodeFlags, "node reboot")
-	if err != nil {
-		return err
+	what := "node reboot " + name
+	var (
+		store   *engine.FileStore
+		resumed *engine.Record
+	)
+	options := f.options.get()
+	if f.resume {
+		refused := append([]string{"no-drain"}, f.options.names...)
+		if store, resumed, err = a.resumable(s, f.node.NodeFlags, "node reboot", []engine.Kind{engine.KindReboot}, f.changed, refused...); err != nil {
+			return err
+		}
+		defer store.Close()
+		if err := sameNodes(resumed, "node reboot", []string{name}); err != nil {
+			return err
+		}
+		f.noDrain, f.timeout, options = resumed.Inputs.NoHold, recordedTimeout(resumed, f.changed, f.timeout), resumed.Inputs.Options
+	} else {
+		if store, err = a.openRun(s, f.node.NodeFlags, "node reboot"); err != nil {
+			return err
+		}
+		defer store.Close()
 	}
-	defer store.Close()
 	e := a.engine(s, nil, &printer{w: a.stdout})
 	rec, err := e.Plan(ctx, engine.Request{
 		Kind: engine.KindReboot, Nodes: []string{name}, Named: []string{name}, All: s.names(), Until: engine.UntilReboot,
-		NoHold: f.noDrain, Timeout: f.timeout, Options: options(f.options), Command: commandLine(),
+		NoHold: f.noDrain, Timeout: f.timeout, Options: options, Command: commandLine(), Resume: resumed,
 	})
 	if err != nil {
 		return err
 	}
-	if ctx, err = a.startRun(ctx, e, rec, s, store, "node reboot"); err != nil {
-		return err
+	if ctx, err = a.startRun(ctx, e, rec, s, store, "node reboot", resumed != nil); err == nil {
+		err = e.Run(ctx)
 	}
-	return e.Run(ctx)
+	return a.runEnded(err, e, s, f.node.NodeFlags, what)
 }

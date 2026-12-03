@@ -81,6 +81,9 @@ type Request struct {
 	RefuseOrdered error
 	// Command is the command line, for the record.
 	Command string
+	// Flags are the front end's flags the run was given whose values the record does not keep, as
+	// "--ignore-unit", for the record: a resume cannot give them again.
+	Flags []string
 }
 
 // Image is an image an upgrade stages: chalkctl's disk image or a reference the node pulls.
@@ -276,6 +279,9 @@ type node struct {
 	uncounted, held bool
 	// status is the node's status as the plan read it.
 	status *nodev1.StatusResponse
+	// rebooted is the boot a resume waits for, of a reboot the resumed run sent the node, which
+	// the node took or answered; nil otherwise.
+	rebooted *bootTarget
 	// version is the config a delivery gives it, and runs the config it runs.
 	version, runs string
 }
@@ -516,11 +522,15 @@ func (e *Engine) nodeRecord(name string) *NodeRecord {
 	return e.rec.Plan[0].Nodes[name]
 }
 
-// mark records where the node stands and saves the record.
+// mark records where the node stands, without the error a resumed run left once it is done, and
+// saves the record.
 func (e *Engine) mark(ctx context.Context, n *node, state NodeState, step string) error {
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
 		r.State, r.Step, r.Held = state, step, n.held
+		if state == Done {
+			r.Error = ""
+		}
 	}
 	e.mu.Unlock()
 	return e.save(ctx)
@@ -656,6 +666,17 @@ func (e *Engine) runNode(name string) *node {
 		return n
 	}
 	return &node{name: name}
+}
+
+// Record is a copy of the run's record as it stands; nil before Start or Resume named the run.
+func (e *Engine) Record() *Record {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == nil {
+		return nil
+	}
+	rec := *e.rec
+	return &rec
 }
 
 // started reports whether Start named the run.

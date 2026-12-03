@@ -16,10 +16,11 @@ func TestStopBetweenWaves(t *testing.T) {
 	images := map[string]Image{"w1": testImage{"next", root(2)}, "w2": testImage{"next", root(2)}}
 	req := Request{Kind: KindUpgrade, Nodes: []string{"w1", "w2"}, All: l.names(), Images: images, Until: UntilReboot, MaxUnavailable: 1, Timeout: 5 * time.Second}
 	// The first wave's release asks for the stop, as a Ctrl-C during it does.
-	l.onUncordon = func() {
+	l.onUncordon = func() error {
 		if !stopper.Stop() {
 			t.Error("no run listens for the stop")
 		}
+		return nil
 	}
 	store := &MemoryStore{}
 	_, err := l.run(WithStopper(context.Background(), stopper), l.engineOf(&lines{}), store, req)

@@ -120,6 +120,9 @@ type Inputs struct {
 	ConfigWithheld bool              `json:"configWithheld,omitempty"`
 	// RollbackTo is the root hash, in hex, of the image a rollback boots.
 	RollbackTo string `json:"rollbackTo,omitempty"`
+	// Flags are the front end's flags the run was given whose values it does not keep, as
+	// "--ignore-unit", which a resume cannot give again.
+	Flags []string `json:"flags,omitempty"`
 }
 
 // ImageInput is an image an upgrade stages.

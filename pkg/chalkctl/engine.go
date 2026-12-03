@@ -66,15 +66,27 @@ func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileS
 
 // startRun starts e's run of rec, whose record store keeps, under a new fence over every node of
 // the cluster s reaches, and names on standard error the nodes whose fence chalkctl could not read
-// or another executor raised. The returned context carries the token.
-func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, store *engine.FileStore, what string) (context.Context, error) {
+// or another executor raised. A new run names the unfinished run it replaces; with resume, the run
+// continues the unfinished run its request names. The returned context carries the token.
+func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, store *engine.FileStore, what string, resume bool) (context.Context, error) {
 	e.Store = store
-	ctx, taken, err := e.Start(ctx, rec)
+	var (
+		taken engine.Taken
+		err   error
+	)
+	if resume {
+		ctx, taken, err = e.Resume(ctx, rec)
+	} else {
+		if old, _, lerr := store.Load(ctx); lerr == nil && unfinished(old) {
+			fmt.Fprintf(a.stderr, "chalkctl: replacing run %s (%s)\n", old.ID, where(old))
+		}
+		ctx, taken, err = e.Start(ctx, rec)
+	}
 	if err != nil {
 		return ctx, err
 	}
 	// The holder only names the run in another command's refusal.
-	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, rec.ID, os.Getpid()))
+	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.sayUnread(taken)
 	a.sayOtherClusters(taken, s.cluster.InventoryName())
 	a.sayNewer(taken)
@@ -84,26 +96,39 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 // commandLine is the command chalkctl runs, for a run's record.
 func commandLine() string { return "chalkctl " + strings.Join(os.Args[1:], " ") }
 
-// options are the values of the flavors' engine options, by flavor.
-func options(values map[string]func() map[string]string) engine.Options {
-	o := engine.Options{}
-	for name, get := range values {
-		o[name] = get()
+// optionFlags are the flags of the flavors' engine options of a command: what gives their values,
+// by flavor, and their names.
+type optionFlags struct {
+	values map[string]func() map[string]string
+	names  []string
+}
+
+// get is the values of the flavors' engine options, by flavor.
+func (o optionFlags) get() engine.Options {
+	opts := engine.Options{}
+	for name, get := range o.values {
+		opts[name] = get()
 	}
-	return o
+	return opts
 }
 
 // registerOptions registers on fs the flags of the flavors' engine options of a command, as
-// register registers them, such as flavor.Options.UpgradeOptions, and returns what gives their
-// values, by flavor.
-func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *pflag.FlagSet) func() map[string]string) map[string]func() map[string]string {
-	values := map[string]func() map[string]string{}
+// register registers them, such as flavor.Options.UpgradeOptions.
+func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *pflag.FlagSet) func() map[string]string) optionFlags {
+	before := map[string]bool{}
+	fs.VisitAll(func(f *pflag.Flag) { before[f.Name] = true })
+	o := optionFlags{values: map[string]func() map[string]string{}}
 	for _, p := range a.flavors {
-		if o, ok := p.(flavor.Options); ok {
-			values[p.Flavor().Name()] = register(o, fs)
+		if opts, ok := p.(flavor.Options); ok {
+			o.values[p.Flavor().Name()] = register(opts, fs)
 		}
 	}
-	return values
+	fs.VisitAll(func(f *pflag.Flag) {
+		if !before[f.Name] {
+			o.names = append(o.names, f.Name)
+		}
+	})
+	return o
 }
 
 // noDelivery is the FrontEnd part of a run that delivers no config by itself.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -16,11 +17,15 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
@@ -114,7 +119,7 @@ func TestStaleFenceExits75(t *testing.T) {
 	if !strings.Contains(stderr.String(), "chalkctl: n1 accepted fence lab/40 from chalkctl/alice@x1 at ") || !strings.Contains(stderr.String(), "; this run takes lab/41\n") {
 		t.Errorf("no takeover notice:\n%s", stderr.String())
 	}
-	if !strings.HasSuffix(stderr.String(), "chalkctl: another run took over this cluster (fence lab/100)\n") {
+	if !strings.HasSuffix(stderr.String(), "chalkctl: another run took over this cluster (fence lab/100); this run sent nothing else.\n  chalkctl runs describe --cluster lab --secrets "+filepath.Join(ta.dir, "secrets.json")+" shows what it did\n") {
 		t.Errorf("no fenced line:\n%s", stderr.String())
 	}
 }
@@ -338,15 +343,15 @@ func TestReadRecordTakesTheNewest(t *testing.T) {
 	}
 	beside, state := filepath.Join(dir, "lab", "runs"), filepath.Join(dir, "state", "chalkos", "runs")
 	save(state, 7)
-	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
+	if rec, _, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
 		t.Errorf("the state directory's record alone: %+v, %v", rec, err)
 	}
 	save(beside, 3)
-	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
+	if rec, _, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
 		t.Errorf("an older record beside the secrets file: %+v, %v", rec, err)
 	}
 	save(beside, 9)
-	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 9 {
+	if rec, _, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 9 {
 		t.Errorf("a newer record beside the secrets file: %+v, %v", rec, err)
 	}
 }
@@ -425,5 +430,36 @@ func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
 	}
 	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec != nil {
 		t.Errorf("the record after the refusals: %+v, %v", rec, err)
+	}
+}
+
+// A command a newer fence stopped says another run took over; only an engine run's says that runs
+// describe shows what it did, as a one-off command, such as config confirm, keeps no record.
+func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
+	detail, err := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "lab/9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusal := connect.NewError(connect.CodeFailedPrecondition, "fence lab/2 is older than lab/9").WithDetail(detail)
+	took := "another run took over this cluster (fence lab/9); this run sent nothing else"
+	// A node may accept a newer fence of another cluster; the hint names the run's own record.
+	prodDetail, err := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "prod/100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := connect.NewError(connect.CodeFailedPrecondition, "fence lab/2 is older than prod/100").WithDetail(prodDetail)
+	describe := "chalkctl runs describe --cluster lab --runs-dir /srv/runs"
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{refusal, took},
+		{fencedRun{err: refusal, describe: describe}, took + ".\n  " + describe + " shows what it did"},
+		{fencedRun{err: prod, describe: describe}, "another run took over this cluster (fence prod/100); this run sent nothing else.\n  " + describe + " shows what it did"},
+	} {
+		exit, ok := errors.AsType[*cli.Exit](fencedOut(tc.err))
+		if !ok || exit.Status != exitFenced || !strings.HasSuffix(exit.Err.Error(), "\n"+tc.want) {
+			t.Errorf("fencedOut(%T) = %v, want it to end with %q", tc.err, exit, tc.want)
+		}
 	}
 }

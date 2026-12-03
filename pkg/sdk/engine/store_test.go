@@ -118,3 +118,37 @@ func TestMemoryStoreSave(t *testing.T) {
 		t.Errorf("load %+v, %q, %v", rec, v, err)
 	}
 }
+
+// ReadTrail reads the trail back; a record of another run drops it, one of the same run keeps it.
+func TestFileStoreTrailOfTheRun(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := OpenFileStore(dir, "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if trail, err := ReadTrail(dir, "lab"); err != nil || trail != nil {
+		t.Errorf("without a trail: %v, %v", trail, err)
+	}
+	v, err := s.Save(ctx, &Record{ID: "lab-1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 2, 10, 41, 7, 0, time.UTC)
+	if err := s.Trail(ctx, TrailEntry{Time: at, Line: "w1 reboot dispatched"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = s.Save(ctx, &Record{ID: "lab-1", State: Stopped}, v); err != nil {
+		t.Fatal(err)
+	}
+	if trail, err := ReadTrail(dir, "lab"); err != nil || len(trail) != 1 || trail[0].Line != "w1 reboot dispatched" || !trail[0].Time.Equal(at) {
+		t.Errorf("the run's trail: %+v, %v", trail, err)
+	}
+	if _, err = s.Save(ctx, &Record{ID: "lab-2"}, v); err != nil {
+		t.Fatal(err)
+	}
+	if trail, err := ReadTrail(dir, "lab"); err != nil || len(trail) != 0 {
+		t.Errorf("the next run's trail: %+v, %v", trail, err)
+	}
+}

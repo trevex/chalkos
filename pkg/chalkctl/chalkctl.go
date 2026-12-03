@@ -114,7 +114,7 @@ func newCommand(a *app) *cobra.Command {
 	inGroup(root, setUpGroup, gen, a.installCommand(), client, secureboot, image)
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
-		a.upgradeCommand(), node, storage, a.rotateCommand(), a.validateCommand(), a.recoveryKeyCommand(),
+		a.upgradeCommand(), node, storage, a.rotateCommand(), a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),
 	)
 	root.AddCommand(versionCommand())
 	groups := map[string]*cobra.Command{"": root, "node": node}

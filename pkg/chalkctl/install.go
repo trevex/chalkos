@@ -69,7 +69,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	// The installed node starts with the fence the cluster's last command took, so it refuses
 	// older executors from its first boot. Installs take no run lock, so a cluster's nodes are
 	// installed side by side.
-	rec, err := a.readRecord(f.node.NodeFlags, runsName(t.cluster))
+	rec, _, err := a.readRecord(f.node.NodeFlags, runsName(t.cluster))
 	if err != nil {
 		return err
 	}

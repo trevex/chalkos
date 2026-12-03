@@ -52,6 +52,8 @@ type upgradeRun struct {
 	// confirm asks before the run changes the first node, as a run that names no node takes every
 	// node of the inventory.
 	confirm bool
+	// store holds the run lock already for upgrade --resume, which continues its run.
+	store *engine.FileStore
 }
 
 var _ engine.FrontEnd = (*upgradeRun)(nil)
@@ -101,8 +103,11 @@ type upgradeFlags struct {
 	node           nodeFlags
 	image          string
 	diff, rollback bool
-	options        map[string]func() map[string]string
+	options        optionFlags
 	timeout        time.Duration
+	// resume continues the cluster's unfinished run; changed reports whether a flag was given.
+	resume  bool
+	changed func(string) bool
 }
 
 func (a *app) upgradeCommand() *cobra.Command {
@@ -130,10 +135,15 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for each node to come back healthy and for its drain")
 	registerPasswordFile(fs, &f.passwordFile)
 	fs.BoolVar(&f.diff, "diff", false, "print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until and --max-unavailable; --timeout may change")
+	f.changed = fs.Changed
 	return cmd
 }
 
 func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error {
+	if f.resume && len(named) > 0 {
+		return cli.Usagef("--resume takes no node: it continues the nodes the run recorded")
+	}
 	if f.recovery && len(named) == 0 {
 		return cli.Usagef("--recover takes the nodes to recover by name")
 	}
@@ -164,6 +174,23 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
 		return fmt.Errorf("upgrade needs the %s role; the %s role may not upgrade nodes", pki.RoleOperator, roleLabel(role))
 	}
+	// --resume runs the planning below with the inputs the run recorded, under the run lock.
+	var (
+		resumed *engine.Record
+		store   *engine.FileStore
+	)
+	options := f.options.get()
+	if f.resume {
+		refused := append([]string{"image", "max-unavailable", "until", "recover", "retry-failed", "rollback", "diff"}, f.options.names...)
+		if store, resumed, err = a.resumable(s, f.node.NodeFlags, "upgrade", []engine.Kind{engine.KindUpgrade, engine.KindRollback}, f.changed, refused...); err != nil {
+			return err
+		}
+		defer store.Close()
+		in := resumed.Inputs
+		named, f.image, f.until, f.maxUnavailable = in.Nodes, in.Image, upgradeStep(in.Until), max(in.MaxUnavailable, 1)
+		f.recovery, f.retryFailed, f.rollback = in.Recover, in.RetryFailed, resumed.Kind == engine.KindRollback
+		f.timeout, options = recordedTimeout(resumed, f.changed, f.timeout), in.Options
+	}
 	var img *diskImage
 	if f.image != "" {
 		if img, err = openImage(ctx, a.sdk, f.image, false, a.stderr); err != nil {
@@ -179,6 +206,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 		upgradeOptions: f.upgradeOptions, flags: f.node.NodeFlags,
 		images: map[string]*diskImage{}, role: creds.role(), rollback: f.rollback,
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
+		store:   store,
 	}
 	r.e = a.engine(s, r, out)
 	if f.recovery {
@@ -186,8 +214,8 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	}
 	req := engine.Request{
 		Kind: engine.KindUpgrade, Until: engine.Until(f.until), MaxUnavailable: f.maxUnavailable,
-		Recover: f.recovery, RetryFailed: f.retryFailed, Timeout: f.timeout, Options: options(f.options),
-		All: s.names(), Named: named, Image: f.image, Command: commandLine(),
+		Recover: f.recovery, RetryFailed: f.retryFailed, Timeout: f.timeout, Options: options,
+		All: s.names(), Named: named, Image: f.image, Command: commandLine(), Resume: resumed,
 	}
 	if f.rollback {
 		req.Kind, req.Nodes = engine.KindRollback, named
@@ -394,15 +422,19 @@ func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 			return err
 		}
 	}
-	store, err := r.a.openRun(r.reach, r.flags, "upgrade")
-	if err != nil {
-		return err
+	store := r.store
+	if store == nil {
+		var err error
+		if store, err = r.a.openRun(r.reach, r.flags, "upgrade"); err != nil {
+			return err
+		}
+		defer store.Close()
 	}
-	defer store.Close()
-	if ctx, err = r.a.startRun(ctx, r.e, rec, r.reach, store, "upgrade"); err != nil {
-		return err
+	ctx, err := r.a.startRun(ctx, r.e, rec, r.reach, store, "upgrade", r.store != nil)
+	if err == nil {
+		err = r.e.Run(ctx)
 	}
-	return r.e.Run(ctx)
+	return r.a.runEnded(err, r.e, r.reach, r.flags, "upgrade")
 }
 
 // fallbacks asks, before any node is drained, for the fallback secret of each node that gets its

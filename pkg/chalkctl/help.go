@@ -512,6 +512,32 @@ const rotateExample = `  # Rotate the Kubernetes CA. It pauses after the accept 
   # Rotate the node CA. It runs in one go: every node gets a certificate of the new one.
   chalkctl rotate node-ca --secrets secrets.age`
 
+const runsLong = `Shows the record of a cluster's last run. Every upgrade, node reboot and config apply records its
+run in runs/<cluster>.json beside the secrets file, with its trail in runs/<cluster>.trail.jsonl:
+its inputs, its waves of nodes, where each node stands and the fencing token it took. --runs-dir or
+$CHALKOSRUNSDIR name another directory; with a client file the records are in
+$XDG_STATE_HOME/chalkos/runs. A run that failed, was stopped or was fenced out continues with
+--resume, which keeps the inputs it recorded; a failed or stopped run's last line names the
+command. An upgrade resumes without its nodes and --image, config apply and node reboot with the
+same nodes.
+Some runs do not resume. A delivery stopped at its --until leaves its trial for config confirm or
+config rollback. A run that used a flag its record does not keep, such as --ignore-readiness, or
+whose images or config changed since, refuses --resume. Run the command again without --resume to
+plan afresh from what the nodes report.`
+
+const runsExample = `  chalkctl runs describe --secrets secrets.age`
+
+const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
+command that ran it, a line per node with its role, state and the step it is in, and the run's
+trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
+"trail": […]}. The cluster is the inventory's, unless --cluster names another.`
+
+const runsDescribeExample = `  # The record of the inventory's cluster, beside the secrets file.
+  chalkctl runs describe --secrets secrets.age
+
+  # Another cluster's, from a run directory of its own.
+  chalkctl runs describe --cluster prod --runs-dir ~/ops/runs`
+
 const upgradeLong = `Installs a new image on the nodes named, or on every node of the cluster: first the nodes that act
 for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
 of --max-unavailable. Without --image each node gets the image the inventory names for it; with

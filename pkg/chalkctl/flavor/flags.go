@@ -107,6 +107,9 @@ func (a *Addresses) Set(v string) error {
 	return nil
 }
 
+// Values are the values given, in order.
+func (a Addresses) Values() []string { return a.values }
+
 // Bare is the last ADDR given without a node; empty when there is none.
 func (a Addresses) Bare() string {
 	for _, v := range slices.Backward(a.values) {
