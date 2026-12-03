@@ -113,7 +113,9 @@ type upgradeFake struct {
 	// flavor is the flavor of the image the node runs, as Info reports it.
 	flavor string
 
-	mu                    sync.Mutex
+	mu sync.Mutex
+	// fence is the token the node accepted last; nil before any.
+	fence                 *nodev1.Fence
 	image, staged, failed string
 	// root, stagedRoot and failedRoot are the root hashes of the stores of image, staged and
 	// failed, and generation the generation of the entry the node booted image from.
@@ -319,10 +321,19 @@ func (n *upgradeFake) down() error {
 	return nil
 }
 
-// Fence accepts every token, as a node that no other executor fenced. It takes no turn of the
-// node's reboot or unreachability, so the calls the tests count are the command's own.
-func (n *upgradeFake) Fence(context.Context, *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
-	return &nodev1.FenceResponse{}, nil
+// Fence accepts every token, as a node that no other executor fenced, and holds it for Status to
+// report. It takes no turn of the node's reboot or unreachability, so the calls the tests count
+// are the command's own.
+func (n *upgradeFake) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: info.RequestHeader().Get(client.ExecutorHeader)}
+	return &nodev1.FenceResponse{Fence: n.fence}, nil
 }
 
 func (n *upgradeFake) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
@@ -397,6 +408,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	}
 	st.ConfigVersion = versionOf(n.config)
 	st.Trial = n.trial
+	st.Fence = n.fence
 	if n.pending != "" {
 		st.PendingConfig = &nodev1.PendingConfig{Version: versionOf(n.pending), Since: timestamppb.New(pendingSince)}
 	}

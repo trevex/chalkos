@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,8 +22,9 @@ import (
 
 // TakeRequest says how a command takes its token.
 type TakeRequest struct {
-	// Cluster names the token's cluster, the inventory's name; empty takes the name of the newest
-	// fence the nodes hold, else the record's, else "default".
+	// Cluster names the token's cluster: the fleet documents' cluster. A node whose fence another
+	// cluster took fails Take with an *OtherClusterError. Empty, as without fleet documents, takes
+	// the name of the newest fence the nodes hold, else the record's, else "default".
 	Cluster string
 	// Executor names who takes it, as "chalkctl/alice@x1#3f9a": a node admits the same generation
 	// only from the executor that sent it first, so each command names itself apart.
@@ -76,6 +79,17 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	generation, cluster, holder := rec.Fence.Generation, "", "the run record"
 	var down map[string]bool
 	t.Read, down, t.Unread = readFences(ctx, nodes, req.Read)
+	if req.Cluster != "" {
+		var other []Observed
+		for _, o := range t.Read {
+			if c := o.Fence.GetCluster(); c != "" && c != req.Cluster {
+				other = append(other, o)
+			}
+		}
+		if len(other) > 0 {
+			return ctx, Taken{}, &OtherClusterError{Cluster: req.Cluster, Held: other}
+		}
+	}
 	for _, o := range t.Read {
 		g := o.Fence.GetGeneration()
 		if g > rec.Fence.Generation {
@@ -107,7 +121,109 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	if err := raiseFences(ctx, nodes, raise); err != nil {
 		return ctx, Taken{}, err
 	}
+	if err := confirmFences(ctx, nodes, raise, t.Fence); err != nil {
+		return ctx, Taken{}, err
+	}
 	return ctx, t, nil
+}
+
+// OtherClusterError is Take's refusal of nodes whose fence another cluster took: their addresses
+// may reach another cluster's nodes, or the nodes moved between clusters without a reinstall.
+type OtherClusterError struct {
+	Cluster string
+	// Held are the nodes and the fences they hold, in name order.
+	Held []Observed
+}
+
+func (e *OtherClusterError) Error() string {
+	var held []string
+	for _, o := range e.Held {
+		held = append(held, fmt.Sprintf("%s holds fence %s", o.Node, RecordFence{Cluster: o.Fence.GetCluster(), Generation: o.Fence.GetGeneration()}))
+	}
+	return fmt.Sprintf("%s of another cluster than %s; a node that moves to another cluster is reinstalled first, or its fence is cleared with the console's \"Clear the fence\" action",
+		strings.Join(held, ", "), e.Cluster)
+}
+
+// TakenOverError is a node that holds a newer fence than the token Take raised it to, read back
+// after raising it: another executor took over meanwhile.
+type TakenOverError struct {
+	Node     string
+	Accepted RecordFence
+}
+
+func (e *TakenOverError) Error() string {
+	return fmt.Sprintf("%s accepted fence %s after this run raised it", e.Node, e.Accepted)
+}
+
+// Is makes a takeover ErrFenced.
+func (e *TakenOverError) Is(target error) bool { return target == ErrFenced }
+
+// confirmFences reads the fence of each node of names back after Take raised it, so a Fence call
+// that timed out is never taken as raised: such a call may or may not have reached the node. A
+// node that still holds an older fence, or none, is raised once more and read again; one that
+// holds a newer fence ends Take with a TakenOverError. Nodes that do not answer are left out, as
+// readFences leaves them out: their first call raises or refuses the token.
+func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, token client.Fence) error {
+	behind, err := checkFences(ctx, nodes, names, token)
+	if err != nil || len(behind) == 0 {
+		return err
+	}
+	if err := raiseFences(ctx, nodes, nodesOf(behind)); err != nil {
+		return err
+	}
+	behind, err = checkFences(ctx, nodes, nodesOf(behind), token)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, o := range behind {
+		raised := RecordFence{Cluster: token.Cluster, Generation: token.Generation}
+		if o.Fence == nil {
+			errs = append(errs, fmt.Errorf("%s holds no fence after this run raised it to %s", o.Node, raised))
+			continue
+		}
+		errs = append(errs, fmt.Errorf("%s holds fence %s from %s after this run raised it to %s", o.Node,
+			RecordFence{Cluster: o.Fence.GetCluster(), Generation: o.Fence.GetGeneration()},
+			cmp.Or(o.Fence.GetExecutor(), "an unnamed executor"), raised))
+	}
+	return errors.Join(errs...)
+}
+
+// checkFences reads the fences of list and returns those older than token, or the first
+// takeover: a newer fence, or the token's generation from another executor. A node that answers
+// without a fence is behind too, with a nil Fence: chalkd always holds the fence it accepted. A
+// node that does not answer is left out.
+func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token client.Fence) ([]Observed, error) {
+	read, down, unread := readFences(ctx, nodes, list)
+	var behind []Observed
+	for _, name := range list {
+		if !down[name] && !slices.ContainsFunc(read, func(o Observed) bool { return o.Node == name }) {
+			behind = append(behind, Observed{Node: name})
+		}
+	}
+	for _, o := range read {
+		g, ex := o.Fence.GetGeneration(), o.Fence.GetExecutor()
+		switch {
+		case g > token.Generation || g == token.Generation && ex != token.Executor:
+			return nil, &TakenOverError{Node: o.Node, Accepted: RecordFence{Cluster: o.Fence.GetCluster(), Generation: g}}
+		case g < token.Generation:
+			behind = append(behind, o)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(unread)) {
+		return nil, fmt.Errorf("%s: reading the fence back: %w", name, unread[name])
+	}
+	slices.SortFunc(behind, func(a, b Observed) int { return cmp.Compare(a.Node, b.Node) })
+	return behind, nil
+}
+
+// nodesOf are the nodes of os.
+func nodesOf(os []Observed) []string {
+	var names []string
+	for _, o := range os {
+		names = append(names, o.Node)
+	}
+	return names
 }
 
 // Seed is ctx carrying the fence of rec without a new generation, for an install, which seeds the
@@ -220,6 +336,9 @@ var ErrFenced = errors.New("another run took over the cluster")
 func Fenced(err error) (accepted string, ok bool) {
 	if err == nil {
 		return "", false
+	}
+	if t, ok := errors.AsType[*TakenOverError](err); ok {
+		return t.Accepted.String(), true
 	}
 	if r, md := client.ReasonOf(err); r == reason.StaleFence {
 		return md["accepted"], true

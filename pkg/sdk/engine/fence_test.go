@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"math"
 	"net"
@@ -26,14 +27,19 @@ import (
 // fenceNode keeps a fence as chalkd does: Fence raises it to the call's token and refuses an older
 // one, or an equal one of another executor, with STALE_FENCE; Status reports it, or fails with
 // statusErr, and names a section it could not read in sectionErrs. Fence fails with fenceErr when
-// set.
+// set: on its first fenceErrCalls calls when that is above zero, else on every call. A Fence call
+// that succeeds stores takeOver afterwards when set, as another executor that raised the node
+// meanwhile. fenceCalls counts the Fence calls.
 type fenceNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
-	mu          sync.Mutex
-	fence       *nodev1.Fence
-	statusErr   error
-	sectionErrs []*nodev1.SectionError
-	fenceErr    error
+	mu            sync.Mutex
+	fence         *nodev1.Fence
+	statusErr     error
+	sectionErrs   []*nodev1.SectionError
+	fenceErr      error
+	fenceErrCalls int
+	takeOver      *nodev1.Fence
+	fenceCalls    int
 }
 
 func (n *fenceNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
@@ -54,7 +60,8 @@ func (n *fenceNode) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.
 	f.Executor = info.RequestHeader().Get(client.ExecutorHeader)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.fenceErr != nil {
+	n.fenceCalls++
+	if n.fenceErr != nil && (n.fenceErrCalls == 0 || n.fenceCalls <= n.fenceErrCalls) {
 		return nil, n.fenceErr
 	}
 	if n.fence != nil && (f.Generation < n.fence.Generation || f.Generation == n.fence.Generation && f.Executor != n.fence.Executor) {
@@ -65,7 +72,11 @@ func (n *fenceNode) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.
 	if n.fence == nil || f.Generation > n.fence.Generation {
 		n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: f.Executor}
 	}
-	return &nodev1.FenceResponse{Fence: n.fence}, nil
+	resp := &nodev1.FenceResponse{Fence: n.fence}
+	if n.takeOver != nil {
+		n.fence = n.takeOver
+	}
+	return resp, nil
 }
 
 // fenceNodes are fake nodes by name, served on Unix sockets; a name in down has a socket nothing
@@ -174,8 +185,9 @@ func TestTake(t *testing.T) {
 	if rec, _, _ := store.Load(ctx); rec.Fence != (RecordFence{Cluster: "lab", Generation: 6, Executor: "chalkctl/bob@y2"}) {
 		t.Errorf("the record's fence %+v", rec.Fence)
 	}
-	// A node that did not answer the read is not dialled again to raise it.
-	if counted.calls["w2"] != 1 || counted.calls["w1"] != 2 {
+	// A node that did not answer the read is not dialled again to raise it; one that did is read,
+	// raised and read back.
+	if counted.calls["w2"] != 1 || counted.calls["w1"] != 3 {
 		t.Errorf("calls %v", counted.calls)
 	}
 }
@@ -357,5 +369,129 @@ func TestTakeFailsWhenANodeCannotTakeTheFence(t *testing.T) {
 	}
 	if _, ok := Fenced(err); ok {
 		t.Errorf("%v reads as STALE_FENCE", err)
+	}
+}
+
+// fenceCalls is the number of Fence calls each node got, by name.
+func (n *fenceNodes) fenceCalls() map[string]int {
+	calls := map[string]int{}
+	for name, node := range n.nodes {
+		node.mu.Lock()
+		calls[name] = node.fenceCalls
+		node.mu.Unlock()
+	}
+	return calls
+}
+
+// A node whose fence another cluster took is refused before any node is raised: the fleet's
+// addresses may reach another cluster's nodes, or the node moved without a reinstall.
+func TestTakeRefusesANodeOfAnotherCluster(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1", "n2"})
+	n.raise(t, "n1", "edge", 7)
+	before := n.fenceCalls()
+	all := []string{"n1", "n2"}
+	_, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: all, Raise: all})
+	other, ok := errors.AsType[*OtherClusterError](err)
+	if !ok {
+		t.Fatalf("err = %v, want an *OtherClusterError", err)
+	}
+	const want = `n1 holds fence edge/7 of another cluster than lab; a node that moves to another cluster is reinstalled first, or its fence is cleared with the console's "Clear the fence" action`
+	if other.Error() != want {
+		t.Errorf("err = %q, want %q", other.Error(), want)
+	}
+	if got := n.fenceCalls(); !maps.Equal(got, before) {
+		t.Errorf("Fence calls %v, want %v: a node was raised", got, before)
+	}
+}
+
+// Without a cluster, as for partial clusters, Take takes the newest fence's cluster.
+func TestTakeWithoutAClusterTakesTheNewestFencesCluster(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.raise(t, "n1", "edge", 7)
+	_, taken, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	if err != nil || taken.Fence.String() != "edge/8" {
+		t.Errorf("took %v, %v", taken.Fence, err)
+	}
+}
+
+// A Fence call that timed out may or may not have reached the node; Take reads the fence back
+// and raises a node that still holds an older one again.
+func TestTakeRaisesAgainAFenceThatTimedOut(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.raise(t, "n1", "lab", 3)
+	before := n.fenceCalls()["n1"]
+	n.nodes["n1"].fenceErr = connect.NewError(connect.CodeDeadlineExceeded, "deadline exceeded")
+	n.nodes["n1"].fenceErrCalls = before + 1
+	_, taken, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n.fenceCalls()["n1"] - before; got != 2 {
+		t.Errorf("n1 got %d Fence calls, want 2", got)
+	}
+	if f := n.nodes["n1"].fence; f.GetGeneration() != taken.Fence.Generation || f.GetExecutor() != "chalkctl/bob@y2" {
+		t.Errorf("n1 holds %v, want %v", f, taken.Fence)
+	}
+}
+
+// A node that still holds an older fence after the second raise fails Take.
+func TestTakeFailsWhenAFenceDoesNotHold(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.nodes["n1"].fence = &nodev1.Fence{Cluster: "lab", Generation: 3, Executor: "chalkctl/b@h#2"}
+	n.nodes["n1"].fenceErr = connect.NewError(connect.CodeDeadlineExceeded, "deadline exceeded")
+	_, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	const want = "n1 holds fence lab/3 from chalkctl/b@h#2 after this run raised it to lab/4"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+// A node that held no fence and whose Fence call timed out answers Status without one: Take raises
+// it again rather than taking it as raised.
+func TestTakeRaisesAgainAnUnfencedNodeWhoseFenceTimedOut(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.nodes["n1"].fenceErr = connect.NewError(connect.CodeDeadlineExceeded, "deadline exceeded")
+	n.nodes["n1"].fenceErrCalls = 1
+	_, taken, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n.fenceCalls()["n1"]; got != 2 {
+		t.Errorf("n1 got %d Fence calls, want 2", got)
+	}
+	if f := n.nodes["n1"].fence; f.GetGeneration() != taken.Fence.Generation {
+		t.Errorf("n1 holds %v, want %v", f, taken.Fence)
+	}
+}
+
+// An unfenced node that still holds no fence after the second raise fails Take.
+func TestTakeFailsWhenAnUnfencedNodeTakesNoFence(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.nodes["n1"].fenceErr = connect.NewError(connect.CodeDeadlineExceeded, "deadline exceeded")
+	_, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	const want = "n1 holds no fence after this run raised it to lab/1"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+// A node that holds a newer fence when Take reads it back was taken over by another executor:
+// Take stops as fenced, naming the newer token.
+func TestTakeStopsForANewerFenceSeenOnConfirming(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1"})
+	n.nodes["n1"].takeOver = &nodev1.Fence{Cluster: "lab", Generation: 9, Executor: "chalkctl/alice@x1"}
+	_, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/bob@y2", Read: []string{"n1"}, Raise: []string{"n1"}})
+	if !errors.Is(err, ErrFenced) {
+		t.Fatalf("err = %v, want ErrFenced", err)
+	}
+	if accepted, ok := Fenced(err); !ok || accepted != "lab/9" {
+		t.Errorf("Fenced = %q, %v", accepted, ok)
 	}
 }
