@@ -2,7 +2,7 @@
 // takes each node through observed, recorded and fenced steps. chalkctl runs it to completion. It
 // names no flavor: a flavor's Policy decides its nodes' gates, actions and constraints, and its
 // flavor.Roles their roles. Every command that changes nodes takes a fencing token through Take,
-// with the cluster's run lock held by a Store.
+// which saves it in a Store's record; chalkctl's FileStore holds the cluster's run lock meanwhile.
 package engine
 
 import (
@@ -34,8 +34,8 @@ const (
 	Stopped RunState = "Stopped"
 	// Failed is a run a node's error ended.
 	Failed RunState = "Failed"
-	// Fenced is a run a newer executor's fence ended.
-	Fenced RunState = "Fenced"
+	// FencedOut is a run a newer executor's fence ended.
+	FencedOut RunState = "Fenced"
 	// Succeeded is a run that took every node where it was asked to.
 	Succeeded RunState = "Succeeded"
 )
