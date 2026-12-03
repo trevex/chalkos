@@ -120,13 +120,22 @@ func writeKinds(page, dir string, files []string) error {
 	for _, k := range kinds {
 		anchors[groupAnchor(k.group)] = true
 	}
-	decls := make([]schema.Kind, len(kinds))
-	for i, k := range kinds {
-		decls[i] = k.decl
+	// The anchors of the images' kinds are those the page of built-ins links to, so the kinds of
+	// the files given take theirs apart: a name an image's kind carries too, such as Cluster, is
+	// followed by the first label of the file's group, as cluster-fleet.
+	var decls []schema.Kind
+	for _, k := range kinds {
+		if !k.file {
+			decls = append(decls, k.decl)
+		}
 	}
 	shared := sharedKindNames(decls)
 	for i, k := range kinds {
 		anchor := kindAnchor(k.decl, shared)
+		if k.file && anchors[anchor] {
+			label, _, _ := strings.Cut(k.group, ".")
+			anchor += "-" + label
+		}
 		if anchors[anchor] {
 			return fmt.Errorf("two kinds named %s would share the anchor #%s", k.decl.Kind, anchor)
 		}
