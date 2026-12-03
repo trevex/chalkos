@@ -11,7 +11,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // DefaultTimeout bounds each call of a Step to a node when Driver.Timeout is zero.
@@ -216,7 +216,7 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 type Driver struct {
 	// Flavors are the flavors the caller knows: they run the kinds besides the OS CA's and the node
 	// CA's, issue the nodes' payloads and say which nodes are revoked and hold the node CA.
-	Flavors []sdk.Flavor
+	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
 	Client string
@@ -228,8 +228,8 @@ type Driver struct {
 	Say func(format string, args ...any)
 	// Call, when set, runs fn on a connection to the installed node n, verified by the OS CAs s
 	// trusts and with an admin certificate of s, and closes it; its error names the node, as
-	// sdk.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up to
-	// eight nodes at once, so it must be safe for concurrent use.
+	// flavor.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up
+	// to eight nodes at once, so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error
 	// BeforePhase, when set, runs before a Step first sends anything of a phase, with the names of
 	// the nodes that take part that it was not passed yet in the phase, as a caller reads which of
@@ -550,30 +550,32 @@ func rank(p Proceed) int {
 	return max(slices.Index([]Proceed{ProceedAccept, ProceedSwitch, ProceedFinish}, p), 0)
 }
 
-// skipRevoked leaves out of the rotation the nodes the flavors list as revoked, and those whose
-// revocations by a flavor the secrets record as not refreshed, which the list may have dropped
-// while they hold what an earlier phase handed them; it remembers every node listed, passed or
-// not, and nameSkipped names those passed. Without a flavor's list no phase runs, so no revoked
-// node gets a certificate. A skipped node stays skipped: it missed the earlier phases.
+// skipRevoked leaves out of the rotation the nodes passed that the flavors list as revoked, and
+// the nodes whose revocations by a flavor the secrets record as not refreshed, which the list may
+// have dropped while they hold what an earlier phase handed them; it remembers each with why, and
+// every node passed as checked. nameSkipped names those passed. Without a flavor's list no phase
+// runs, so no revoked node gets a certificate. A skipped node stays skipped: it missed the earlier
+// phases.
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, nodes []Node) error {
 	r := d.newRun(s, nodes)
 	r.nodes = nodes
+	names := r.Cluster().NodeNames()
 	list := map[string]string{}
 	for _, f := range d.Flavors {
-		rv, ok := f.(Revoking)
+		rv, ok := f.(flavor.Revocation)
 		if !ok {
 			continue
 		}
-		revoked, err := rv.RevokedNodes(ctx, r)
+		revoked, err := rv.Revoked(ctx, r, names, false)
 		if err != nil {
-			return &RevokedError{Flavor: rv.Name(), Err: err}
+			return &RevokedError{Flavor: f.Name(), Err: err}
 		}
-		for name, since := range revoked {
-			if _, ok := list[name]; !ok {
-				list[name] = "revoked " + since
+		for _, x := range revoked {
+			if _, ok := list[x.Node]; x.Listed && !ok {
+				list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
 			}
 		}
-		for _, name := range s.UnrefreshedOf(rv.Name()) {
+		for _, name := range s.UnrefreshedOf(f.Name()) {
 			if _, ok := list[name]; !ok {
 				list[name] = "the secrets record its revocation as not refreshed"
 			}

@@ -14,6 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -93,8 +94,8 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 		}
 	}
 	out.Disagreements, out.Warnings = disagreements(c, nodes, contracts, invalid)
-	for _, p := range compiled[flavor.InventoryWarnings]() {
-		out.Warnings = append(out.Warnings, p.InventoryWarnings(c)...)
+	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](sdkFlavors()) {
+		out.Warnings = append(out.Warnings, cc.ClusterWarnings(c)...)
 	}
 	if f.output.JSON() {
 		if err := flavor.WriteJSON(a.stdout, out); err != nil {

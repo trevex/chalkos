@@ -8,6 +8,14 @@ import (
 	"github.com/trevex/chalkos/pkg/refusals"
 )
 
+// Validators are the router's validators by the names an image runs them as, chalkos-render
+// validate <name>: each takes what a validator reads on standard input and returns its refusals.
+// chalkos-render runs them from this table, and the router flavor links them from it, so the
+// image and chalkctl run the same validators. Each call returns a new map.
+func Validators() map[string]func(stdin []byte) ([]refusals.Refusal, error) {
+	return map[string]func(stdin []byte) ([]refusals.Refusal, error){"router": Validate}
+}
+
 // Validate is the validator router. chalkd runs it as chalkos-render validate router and chalkctl
 // runs it in-process, so both refuse a config alike. stdin holds the node's name and the
 // documents by kind, with schema defaults and hashed secrets. It returns each refusal once; bad

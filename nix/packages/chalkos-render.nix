@@ -24,7 +24,8 @@ buildGoProgram {
     ../../pkg/constants
     # The format of the refusals chalkd reads.
     ../../pkg/refusals
-    # The router's model of a node's config, which chalkctl links for the validator router.
+    # The router's model of a node's config and its table of validators, which chalkos-render runs
+    # and the router flavor links for chalkctl.
     ../../pkg/router/derive
     # Kea's config types and the per-VRF services' file names, which chalkd reads back.
     ../../pkg/router/keaconf

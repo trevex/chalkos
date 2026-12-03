@@ -26,7 +26,7 @@ func imageContract(dir string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	facts, err := sdk.ContractFacts(sdkFlavors(), func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+	facts, err := sdkFlavors().ContractFacts(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
 	if err != nil {
 		return sdk.Contract{}, err
 	}

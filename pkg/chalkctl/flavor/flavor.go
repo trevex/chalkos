@@ -1,9 +1,9 @@
 // Package flavor defines how chalkctl's flavors plug in. A Plugin is compiled into chalkctl, adds
 // to it through the optional interfaces below, which chalkctl finds by type assertion, and reaches
 // nodes through Host. Each interface says whether chalkctl asks every compiled plugin or only the
-// plugin of the flavor a node's Info names. A plugin that is also an sdk.Flavor adds the SDK's
-// hooks too: image facts, linked validators, the filter of a node's documents and the payloads of a
-// delivery. chalkctl passes the SDK every compiled plugin.
+// plugin of the flavor a node's Info names. A plugin's Flavor is its SDK flavor, whose optional
+// parts of pkg/sdk/flavor chalkctl calls itself or passes the SDK: image facts, linked validators,
+// the filter of a node's documents, the payloads of a delivery, roles and cluster checks.
 package flavor
 
 import (
@@ -16,19 +16,18 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// Plugin is a flavor of chalkctl.
+// Plugin is what chalkctl adds for a flavor.
 type Plugin interface {
-	// Name is the flavor, as a node's Info names it.
-	Name() string
+	// Flavor is the flavor's part shared by every program; its Name is the flavor, as a node's
+	// Info names it.
+	Flavor() sdkflavor.Flavor
 }
 
 // Commands is a plugin that adds commands. chalkctl adds those of every compiled plugin.
@@ -41,90 +40,35 @@ type Commands interface {
 	Title() string
 }
 
-// Status is a plugin that adds its section to a node's status. chalkctl asks the plugin of the
-// flavor the node's Info names.
-type Status interface {
-	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image
-	// carries the flavor.
-	ReadStatus(ctx context.Context, conn *client.Conn) (StatusSection, error)
-}
-
-// StatusSection is a flavor's part of a node's status.
-type StatusSection struct {
-	// Message is the flavor's status as its service answers it, which status -o json prints under
-	// the flavor's name.
-	Message proto.Message
-	// Write writes the section as chalkctl status prints it.
-	Write func(w io.Writer) error
-	// Problems are what the section shows wrong, each in a few words, which the summary of the
-	// node's status counts.
-	Problems []string
-}
-
-// Inventory is a plugin whose flavor checks an inventory's nodes together. chalkctl asks every
-// compiled plugin.
-type Inventory interface {
-	// CheckInventory refuses the cluster's nodes when their documents do not go together, such as
-	// nodes of one cluster that describe it differently. chalkctl checks every inventory it loads.
-	CheckInventory(c Cluster) error
-}
-
-// InventoryWarnings is a plugin whose flavor warns about an inventory's valid config. chalkctl
-// validate asks every compiled plugin.
-type InventoryWarnings interface {
-	// InventoryWarnings are what the documents of the cluster's nodes together warrant a warning
-	// for, such as a setting whose default leaves the cluster open.
-	InventoryWarnings(c Cluster) []string
+// StatusWriter is a plugin that writes its flavor's section of chalkctl status, which the SDK
+// flavor's sdkflavor.Status reads. chalkctl asks the plugin of the flavor a node's Info names.
+type StatusWriter interface {
+	// WriteStatus writes the section as chalkctl status prints it.
+	WriteStatus(w io.Writer, s sdkflavor.Section) error
 }
 
 // Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets
-// file, and which admits a node to them. chalkctl asks every compiled plugin.
+// file; its SDK flavor issues them as an sdkflavor.Payloads. chalkctl asks every compiled plugin.
 type Delivery interface {
-	// Payloads issues the flavor's payloads.
-	sdk.Payloads
 	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
-	// registers --ignore-revoked, which delivers them without Admit and then refreshes the
-	// revocations through Revocations.
+	// registers --ignore-revoked, which delivers them without the SDK flavor's
+	// sdkflavor.Revocation admitting the node and then has it refresh the revocations.
 	ApplyFlags(fs *pflag.FlagSet) ApplyFlags
-	// Admit refuses to deliver t what the secrets file issues it, which does says.
-	Admit(ctx context.Context, t Target, does string) error
-	// AdmitInstall refuses to install t.
-	AdmitInstall(ctx context.Context, t Target) error
 }
 
-// Revocations is a plugin whose flavor lists revoked nodes. A command run with --ignore-revoked,
-// such as node renew or rotate, may hand a revoked node certificates or CA material. Before it
-// does, chalkctl asks every compiled plugin which of the nodes it lists as revoked; once it has,
-// it has the plugin refresh their revocations, so that no pruning of the list drops a node while
-// what it got is still valid. The secrets file records the revocations a refresh failed for, by
-// flavor, and chalkctl retries them through the plugin.
-type Revocations interface {
-	// RevokedAmong reads through nodes which of names the flavor lists as revoked, before they are
-	// handed anything, as Revocations with Listed set. With install, names are nodes about to be
-	// installed, which are not asked: a control plane that does not answer as an installed node
-	// counts as not installed yet, as AdmitInstall counts it, and a name the list can be read for
-	// only once its node is installed is returned with Later set. The error says why the list
-	// cannot be read; chalkctl then has the plugin read it again for each name once they were
-	// handed what they got.
-	RevokedAmong(ctx context.Context, nodes Nodes, names []string, install bool) ([]Revocation, error)
-	// RefreshRevoked lists the revocations as revoked now, through nodes, and returns a line saying
-	// so for each. A Listed one that is no longer listed it revokes again, as it may have been
-	// pruned in between; of the others it refreshes those it lists. It returns the revocations it
-	// did not refresh, Listed when it read that they are revoked, and an error that names them
-	// and what to run for them.
-	RefreshRevoked(ctx context.Context, nodes Nodes, rs []Revocation) (lines []string, failed []Revocation, err error)
-}
-
-// Revocation is a node whose revocation a flavor is to refresh once it was handed certificates or
-// CA material while revoked.
-type Revocation struct {
-	Node string
-	// Listed is set when the flavor listed the node as revoked before it was handed what it got;
-	// otherwise whether it was revoked is unknown.
-	Listed bool
-	// Later is set when whether the node is revoked can be read only once it is back from its
-	// install: chalkctl leaves its refresh to the commands that retry the recorded ones.
-	Later bool
+// RevocationAdvice is a plugin whose SDK flavor lists revoked nodes, as an sdkflavor.Revocation:
+// it words the SDK flavor's revocation errors and what its Refresh did with chalkctl's commands.
+// chalkctl asks the plugin of the flavor whose Revocation it called.
+type RevocationAdvice interface {
+	// RevocationError is err, an error of the SDK flavor's Revocation, with the commands and flags
+	// that resolve it; err itself for another error.
+	RevocationError(err error) error
+	// RefreshedLine is the line that says what the SDK flavor's Refresh did to a revocation,
+	// naming chalkctl's commands.
+	RefreshedLine(r sdkflavor.Refreshed) string
+	// UnrefreshedError refuses what does says to node while the secrets file records its
+	// revocation as not refreshed.
+	UnrefreshedError(node, does string) error
 }
 
 // ApplyFlags are config apply's flags of a flavor, as Delivery registered them.
@@ -135,26 +79,26 @@ type ApplyFlags interface {
 	Flag() string
 	// Requested reports whether the flags ask for the flavor's payloads.
 	Requested() bool
-	// Does says what config apply does to the node with them, for Admit.
+	// Does says what config apply does to the node with them, for the SDK flavor's Admit.
 	Does() string
 	// None is the error of a node the flavor gives no payloads.
 	None(name string) error
 }
 
 // Upgrade is a plugin whose flavor takes part in the reboot of a node that chalkctl upgrade and
-// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names.
+// chalkctl node reboot share. chalkctl asks, for a node, the plugin of the flavor its Info names,
+// and passes the hooks the role its SDK flavor's sdkflavor.Roles observes; the zero Role for a
+// flavor without Roles.
 type Upgrade interface {
-	// UpgradeRole reads the node's part in the flavor's cluster from its service on conn.
-	UpgradeRole(ctx context.Context, conn *client.Conn) (UpgradeRole, error)
 	// NoCoordinator is the error of a run that must reach the flavor's coordinators for the node,
 	// a member, while the cluster has none to ask.
 	NoCoordinator(name string) error
 	// BeforeReboot holds the node before it reboots, as into the image an upgrade activated.
-	BeforeReboot(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
+	BeforeReboot(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
 	// Ready checks, from the flavor's service on conn, that the node serves its cluster again.
-	Ready(ctx context.Context, conn *client.Conn, role UpgradeRole) error
+	Ready(ctx context.Context, conn *client.Conn, role sdkflavor.Role) error
 	// After releases the node once it runs its image, found healthy.
-	After(ctx context.Context, u Upgrading, name string, role UpgradeRole) error
+	After(ctx context.Context, u Upgrading, name string, role sdkflavor.Role) error
 }
 
 // UpgradeFlags is a plugin that adds flags to chalkctl upgrade and chalkctl node reboot, which its
@@ -165,30 +109,8 @@ type UpgradeFlags interface {
 	UpgradeFlags(fs *pflag.FlagSet) any
 }
 
-// Coordinators is a plugin whose flavor has nodes that act for the others, such as the nodes that
-// drain the others. chalkctl asks every compiled plugin; upgrade and rotate take those nodes
-// first.
-type Coordinators interface {
-	// ListedCoordinator reports whether the inventory lists the node as one that acts for the
-	// others.
-	ListedCoordinator(c Cluster, name string) (bool, error)
-}
-
 // ErrNoCoordinator is ViaCoordinators' error while the cluster has no coordinator to ask.
 var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --inventory")
-
-// UpgradeRole is a node's part in a flavor's cluster, as an upgrade treats it.
-type UpgradeRole struct {
-	// Coordinator is set for a node that acts for the others; coordinators upgrade one at a time,
-	// before the others.
-	Coordinator bool
-	// Member is set for a node that serves the cluster, which an upgrade releases only once it
-	// does again, and which stays held after it fell back.
-	Member bool
-	// Held is how the flavor holds a member, completing "it stays", such as cordoned; empty says it
-	// stays held by its flavor.
-	Held string
-}
 
 // Upgrading is a run of chalkctl upgrade or chalkctl node reboot, as a plugin's hooks use it.
 type Upgrading interface {
@@ -197,7 +119,7 @@ type Upgrading interface {
 	// ViaCoordinators calls fn on a coordinator: prefer first when it is one, then the others,
 	// moving on past those whose error next accepts. It fails with ErrNoCoordinator while there
 	// is none.
-	ViaCoordinators(prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
+	ViaCoordinators(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error
 	// Flags is what the flavor's UpgradeFlags returned for the run's command, by the flavor's name;
 	// nil for a flavor without flags.
 	Flags(flavor string) any
@@ -232,18 +154,18 @@ type Host interface {
 	// Nodes reaches the cluster's nodes with the flags' credentials, each at the address --address
 	// gives for it or else at the inventory's. A bare --address ADDR is via's; without via, Nodes
 	// refuses one.
-	Nodes(ctx context.Context, f NodeFlags, via string) (Nodes, error)
+	Nodes(ctx context.Context, f NodeFlags, via string) (sdkflavor.Nodes, error)
 	// Secrets reads the secrets file the flags name.
 	Secrets(ctx context.Context, f SecretsFlags) (clustersecrets.Secrets, error)
 	// ClientTLS is the TLS config of the flags' credentials, the client file or the secrets file,
 	// for a service of the nodes other than chalkd: their client certificate, and the OS CAs as
 	// the roots it verifies the nodes' certificates by. role is the role the credentials grant.
 	ClientTLS(ctx context.Context, f NodeFlags) (config *tls.Config, role pki.Role, err error)
-	// RetryRefresh refreshes again, through the plugin of the flavor called flavor and through
-	// nodes, the revocations of the flavor that the secrets file records as not refreshed, only
-	// node's when node is set, and records which are left. Its error names those left. Without
-	// the secrets file, as with a client file, it does nothing.
-	RetryRefresh(ctx context.Context, f NodeFlags, nodes Nodes, flavor, node string) error
+	// RetryRefresh refreshes again, through the SDK flavor called flavor and through nodes, the
+	// revocations of the flavor that the secrets file records as not refreshed, only node's when
+	// node is set, and records which are left. Its error names those left. Without the secrets
+	// file, as with a client file, it does nothing.
+	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, flavor, node string) error
 	// Unrevoked drops the revocation of node by the flavor called flavor from those the secrets
 	// file records as not refreshed, once the node was unrevoked. Its error says why the record
 	// may still hold it, as when the secrets file comes from standard input. Without the secrets
@@ -251,22 +173,14 @@ type Host interface {
 	Unrevoked(ctx context.Context, f NodeFlags, flavor, node string) error
 }
 
-// Cluster is what chalkctl knows of the cluster from its inventory.
+// Cluster is what chalkctl knows of the cluster from its inventory. Its Documents are the node's
+// as the inventory gives them, after every compiled flavor's sdkflavor.Documents filter.
 type Cluster interface {
-	// Name is the cluster's name in messages.
-	Name() string
+	sdkflavor.Cluster
 	// InventoryName is the inventory's metadata.name.
 	InventoryName() string
-	// Partial reports whether the cluster comes without an inventory.
-	Partial() bool
 	// RequireNodes refuses a partial cluster for the command, which needs the nodes' config.
 	RequireNodes(command string) error
-	// NodeNames are the inventory's nodes in name order; none on a partial cluster.
-	NodeNames() []string
-	// Documents are the node's config documents as the inventory gives them, after every
-	// compiled flavor's sdk.Documents filter; none on a partial cluster. They are the inventory's
-	// own, which callers read and never change.
-	Documents(name string) ([]config.Document, error)
 }
 
 // Target is a node of the cluster with the credentials chalkctl reaches it with.
@@ -280,31 +194,5 @@ type Target interface {
 	Call(fn func(conn *client.Conn) error) error
 	// Nodes reaches the cluster's nodes with the target's credentials, each at the address
 	// --address gave for it or else at the inventory's.
-	Nodes() Nodes
-	// Unrefreshed are the nodes whose revocations by the flavor called flavor the secrets file
-	// records as not refreshed; none with a client file.
-	Unrefreshed(flavor string) []string
-}
-
-// Nodes reaches the nodes of a cluster with one set of credentials.
-type Nodes interface {
-	Cluster() Cluster
-	// Call runs fn on a connection to the installed node; fn's error carries the node's name in
-	// place of <node>.
-	Call(name string, fn func(conn *client.Conn) error) error
-	// ViaFirst calls fn on the first of names that answers, moving on past those whose error next
-	// accepts; the error names the node that gave it.
-	ViaFirst(names []string, next func(error) bool, fn func(conn *client.Conn) error) error
-}
-
-// Fetch returns a callback for Call and its kin that runs rpc and keeps its response's message in
-// *msg.
-func Fetch[T any](msg **T, rpc func(conn *client.Conn) (*T, error)) func(conn *client.Conn) error {
-	return func(conn *client.Conn) error {
-		res, err := rpc(conn)
-		if err == nil {
-			*msg = res
-		}
-		return err
-	}
+	Nodes() sdkflavor.Nodes
 }

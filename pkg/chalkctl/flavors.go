@@ -4,7 +4,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	kubernetesflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/kubernetes"
 	routerflavor "github.com/trevex/chalkos/pkg/chalkctl/flavors/router"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // plugins are chalkctl's flavors, in the order of their names.
@@ -25,7 +25,7 @@ func compiled[T any]() []T {
 // a flavor chalkctl lacks and a plugin without the hook.
 func pluginOf[T any](name string) (T, bool) {
 	for _, p := range plugins {
-		if p.Name() == name {
+		if p.Flavor().Name() == name {
 			h, ok := p.(T)
 			return h, ok
 		}
@@ -34,21 +34,27 @@ func pluginOf[T any](name string) (T, bool) {
 	return none, false
 }
 
-// sdkFlavors are the compiled plugins as the SDK takes them.
-func sdkFlavors() []sdk.Flavor { return compiled[sdk.Flavor]() }
+// sdkFlavors are the compiled plugins' SDK flavors, as the SDK takes them.
+func sdkFlavors() sdkflavor.Set {
+	var s sdkflavor.Set
+	for _, p := range plugins {
+		s = append(s, p.Flavor())
+	}
+	return s
+}
 
-// listedCoordinator reports whether the inventory makes the node a coordinator of one of the
-// flavors chalkctl knows.
-func listedCoordinator(c *cluster, name string) (bool, error) {
-	listed := false
-	for _, co := range compiled[flavor.Coordinators]() {
-		ok, err := co.ListedCoordinator(c, name)
+// declaredCoordinator reports whether a flavor chalkctl knows declares the node a coordinator in
+// the cluster's documents.
+func declaredCoordinator(c sdkflavor.Cluster, name string) (bool, error) {
+	declared := false
+	for _, r := range sdkflavor.Hooks[sdkflavor.Roles](sdkFlavors()) {
+		role, err := r.DeclaredRole(c, name)
 		if err != nil {
 			return false, err
 		}
-		listed = listed || ok
+		declared = declared || role.Coordinator
 	}
-	return listed, nil
+	return declared, nil
 }
 
 // coordinatorsFirst is names with the coordinators first, each part in the order of names.

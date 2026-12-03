@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/poll"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
@@ -388,7 +388,7 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 	for _, n := range waits {
 		seen[n.Node] = true
 		if n.Failed {
-			failed = append(failed, sdk.Named(n.Node, n.Err).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, n.Err).Error())
 			continue
 		}
 		s := w.since[n.Node]
@@ -402,9 +402,9 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 		switch {
 		case n.Unanswered && s.silent.Holds():
 			// The sentence names the node, so the error goes without its name.
-			failed = append(failed, sdk.Named(n.Node, fmt.Errorf("%s does not answer: %w", n.Node, sdk.Unnamed(n.Node, n.Err))).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("%s does not answer: %w", n.Node, sdkflavor.Unnamed(n.Node, n.Err))).Error())
 		case now.Sub(s.at) >= w.timeout:
-			failed = append(failed, sdk.Named(n.Node, fmt.Errorf("waiting for %s: %w", n.What, n.Err)).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("waiting for %s: %w", n.What, n.Err)).Error())
 		}
 	}
 	for name := range w.since {
@@ -438,7 +438,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 func (r *rotation) allNodes() []string {
 	return coordinatorsFirst(r.cluster.NodeNames(), func(name string) bool {
 		// rotate read every node's config before it started, so no error is left to report.
-		ok, _ := listedCoordinator(r.cluster, name)
+		ok, _ := declaredCoordinator(r.cluster, name)
 		return ok
 	})
 }
@@ -456,12 +456,12 @@ func (r *rotation) nodeSet(s clustersecrets.Secrets) (nodeSet, error) {
 // call is the driver's call of a node: through chalkctl's node set, so --address, the errors'
 // hints and the release check apply. It is safe for concurrent use: each call gets a node set of
 // its own, and the cluster's configs were read before the rotation started.
-func (r *rotation) call(_ context.Context, s clustersecrets.Secrets, n sdkrotation.Node, fn func(conn *client.Conn) error) error {
+func (r *rotation) call(ctx context.Context, s clustersecrets.Secrets, n sdkrotation.Node, fn func(conn *client.Conn) error) error {
 	nodes, err := r.nodeSet(s)
 	if err != nil {
 		return err
 	}
-	return nodes.Call(n.Name, fn)
+	return nodes.Call(ctx, n.Name, fn)
 }
 
 // beforePhase reads, with --ignore-revoked, which of the nodes that take part the flavors list as

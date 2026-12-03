@@ -23,13 +23,14 @@ import (
 	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	frrstatus "github.com/trevex/chalkos/pkg/frr/status"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
 	routing "github.com/trevex/chalkos/pkg/router"
 	"github.com/trevex/chalkos/pkg/router/derive"
 	"github.com/trevex/chalkos/pkg/router/services"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkrouter "github.com/trevex/chalkos/pkg/sdk/flavors/router"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/systemctl"
 )
@@ -128,7 +129,7 @@ func New(node flavor.Node, o Options) *Plugin {
 	return &Plugin{run: node.Runner(), Options: o.withDefaults()}
 }
 
-func (p *Plugin) Name() string { return imageflavor.Router }
+func (p *Plugin) Flavor() sdkflavor.Flavor { return sdkrouter.Flavor{} }
 
 func (p *Plugin) Register(server *connect.Server) {
 	routerv1connect.RegisterRouterServiceHandler(server, p)

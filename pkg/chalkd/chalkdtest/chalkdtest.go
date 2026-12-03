@@ -30,7 +30,7 @@ const effectsFixture = "../../test/fixtures/kinds/effects.json"
 func Plugins(t testing.TB, node flavor.Node, image string, plugins ...flavor.Plugin) *flavor.Registry {
 	t.Helper()
 	given := func(name string) bool {
-		return slices.ContainsFunc(plugins, func(p flavor.Plugin) bool { return p.Name() == name })
+		return slices.ContainsFunc(plugins, func(p flavor.Plugin) bool { return p.Flavor().Name() == name })
 	}
 	if !given(imageflavor.Kubernetes) {
 		plugins = append(plugins, kubernetesplugin.New(node, kubernetesplugin.Options{}))

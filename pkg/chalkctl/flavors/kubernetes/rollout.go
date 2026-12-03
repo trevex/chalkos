@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/imageref"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
@@ -98,7 +99,7 @@ func apiServerIn(docs []config.Document) (imageref.Version, bool, error) {
 // the cluster, and a node whose running config names no API server, as one that joins the
 // cluster, runs none the delivery changes.
 func (p *Plugin) Changes(c flavor.Cluster, name string, running config.Redacted) (string, error) {
-	if kind, err := kindOf(c, name); err != nil || kind == "" {
+	if kind, err := sdkkubernetes.KindOf(c, name); err != nil || kind == "" {
 		return "", err
 	}
 	next, ok, err := apiServerOf(c, name)
@@ -126,7 +127,7 @@ func runningOf(c flavor.Cluster, all []flavor.NodeVersions, needed string) (runn
 	r := running{}
 	for _, n := range all {
 		if n.Err != nil {
-			kind, err := kindOf(c, n.Name)
+			kind, err := sdkkubernetes.KindOf(c, n.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -253,7 +254,7 @@ func (p *Plugin) CheckConfig(u flavor.Upgrading, c flavor.Cluster, named []strin
 func (p *Plugin) CheckImages(c flavor.Cluster, images map[string]*anypb.Any, read flavor.ReadVersions) error {
 	kubelets := map[string]imageref.Version{}
 	for _, name := range slices.Sorted(maps.Keys(images)) {
-		kind, err := kindOf(c, name)
+		kind, err := sdkkubernetes.KindOf(c, name)
 		if err != nil {
 			return err
 		}
@@ -277,7 +278,7 @@ func (p *Plugin) CheckImages(c flavor.Cluster, images map[string]*anypb.Any, rea
 	}
 	var controlPlanes []string
 	if !c.Partial() {
-		names, err := nodesOf(c, k8s.KindControlPlane, "")
+		names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 		if err != nil || len(names) == 0 {
 			return err
 		}
@@ -312,7 +313,7 @@ func members(c flavor.Cluster) ([]string, error) {
 	}
 	names := []string{}
 	for _, name := range c.NodeNames() {
-		kind, err := kindOf(c, name)
+		kind, err := sdkkubernetes.KindOf(c, name)
 		if err != nil {
 			return nil, err
 		}
@@ -325,7 +326,7 @@ func members(c flavor.Cluster) ([]string, error) {
 
 // BeforeDelivery waits for etcd to keep its quorum without a control plane whose API server
 // restarts, so the cluster's other API servers keep serving meanwhile.
-func (p *Plugin) BeforeDelivery(ctx context.Context, u flavor.Upgrading, name string, role flavor.UpgradeRole) error {
+func (p *Plugin) BeforeDelivery(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
 	if !role.Coordinator {
 		return nil
 	}
@@ -347,7 +348,7 @@ func (p *Plugin) Delivered(ctx context.Context, conn *client.Conn) error {
 
 // deliveredOf is Delivered of the node's Kubernetes status.
 func deliveredOf(k *kubernetesv1.StatusResponse) error {
-	if !inCluster(k) {
+	if !sdkkubernetes.InCluster(k) {
 		return nil
 	}
 	switch ready := k.GetNodeReady(); {

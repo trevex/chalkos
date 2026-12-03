@@ -1,4 +1,4 @@
-package kubernetes
+package kubernetes_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
+	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
 // A bootstrap returns once the add-ons are applied, which the node's status says from then on, and
@@ -25,10 +26,10 @@ func TestBootstrapTwiceIsRefused(t *testing.T) {
 			h.ServeHTTP(w, r)
 		})
 	})
-	if st, err := NodeStatus(context.Background(), conn); err != nil || st.AddonsApplied {
+	if st, err := sdkkubernetes.NodeStatus(context.Background(), conn); err != nil || st.AddonsApplied {
 		t.Fatalf("status before the bootstrap: %v, %v", st, err)
 	}
-	resp, err := Bootstrap(context.Background(), conn)
+	resp, err := sdkkubernetes.Bootstrap(context.Background(), conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,14 +39,14 @@ func TestBootstrapTwiceIsRefused(t *testing.T) {
 	if v := timeout.Load(); v == nil || *v != "" {
 		t.Errorf("the bootstrap reached the node with a timeout, want none")
 	}
-	if st, err := NodeStatus(context.Background(), conn); err != nil || !st.AddonsApplied {
+	if st, err := sdkkubernetes.NodeStatus(context.Background(), conn); err != nil || !st.AddonsApplied {
 		t.Errorf("status after the bootstrap: %v, %v", st, err)
 	}
-	_, err = Bootstrap(context.Background(), conn)
-	if !BootstrappedAlready(err) || !strings.Contains(err.Error(), "bootstrapped already") {
+	_, err = sdkkubernetes.Bootstrap(context.Background(), conn)
+	if !sdkkubernetes.BootstrappedAlready(err) || !strings.Contains(err.Error(), "bootstrapped already") {
 		t.Errorf("second bootstrap: %v, want the reason BOOTSTRAPPED_ALREADY", err)
 	}
-	if BootstrappedAlready(connect.NewError(connect.CodeFailedPrecondition, "the node is bootstrapped already")) {
+	if sdkkubernetes.BootstrappedAlready(connect.NewError(connect.CodeFailedPrecondition, "the node is bootstrapped already")) {
 		t.Error("a message without the reason counts as bootstrapped already")
 	}
 }

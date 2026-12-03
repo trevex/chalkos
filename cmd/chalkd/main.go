@@ -446,7 +446,7 @@ func serve() error {
 		if p := srv.Plugins.Active(); p != nil {
 			loops.Go(func() {
 				if err := p.Start(ctx); err != nil {
-					log.Printf("%s: %v", p.Name(), err)
+					log.Printf("%s: %v", p.Flavor().Name(), err)
 				}
 			})
 		}

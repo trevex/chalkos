@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/esp"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -110,7 +111,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
 	for _, p := range plugins {
 		if u, ok := p.(flavor.UpgradeFlags); ok {
-			f.flavors[p.Name()] = u.UpgradeFlags(fs)
+			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
 		}
 	}
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
@@ -255,7 +256,7 @@ func (r *upgradeRun) showsConfig(ctx context.Context) error {
 			continue
 		}
 		var asked, denied bool
-		if err := r.reach.Call(name, func(conn *client.Conn) error {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 			if err != nil {
 				return err
@@ -306,7 +307,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 	r.diffing = true
 	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
 		var denied bool
-		if err := r.reach.Call(name, func(conn *client.Conn) error {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 			changes, err := r.configChanges(ctx, conn, r.nodes[name])
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
 				denied = true
@@ -503,7 +504,7 @@ func (r *upgradeRun) activate(ctx context.Context, n *upgradeNode, st *nodev1.St
 	}
 	if !r.rollback {
 		var resp *nodev1.ActivateImageResponse
-		if err := r.reach.Call(n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+		if err := r.reach.Call(ctx, n.name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
 			return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
 		})); err != nil {
 			return err
@@ -564,7 +565,7 @@ func (r *upgradeRun) fallbacks(ctx context.Context) error {
 		if d == nil || d.Identity.Storage.Fallback == storage.FallbackNone {
 			continue
 		}
-		if err := r.reach.Call(name, func(conn *client.Conn) error {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 			if err != nil {
 				return err
@@ -603,7 +604,7 @@ func (r *upgradeRun) install(ctx context.Context, n *upgradeNode) error {
 		parts = stream
 	}
 	var resp *nodev1.UpgradeResponse
-	err := r.reach.Call(name, func(conn *client.Conn) error {
+	err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 		if _, err := r.configChanges(ctx, conn, n); err != nil {
 			return err
 		}
@@ -669,7 +670,7 @@ func (r *upgradeRun) reactivate(ctx context.Context, n *upgradeNode) error {
 	image, root := r.target(n)
 	r.Say("%s: rolling back to %s", n.name, image)
 	var resp *nodev1.RollbackImageResponse
-	if err := r.reach.Call(n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.RollbackImageResponse, error) {
+	if err := r.reach.Call(ctx, n.name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.RollbackImageResponse, error) {
 		return conn.RollbackImage(client.Unbounded(ctx), &nodev1.RollbackImageRequest{RootHash: root})
 	})); err != nil {
 		return err

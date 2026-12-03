@@ -21,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -55,10 +56,12 @@ func (f applyConfigFlags) payloads() bool {
 	return slices.ContainsFunc(f.flavors, func(fl flavorFlags) bool { return fl.f.Requested() })
 }
 
-// flavorFlags are a flavor's flags of config apply with the flavor that registered them.
+// flavorFlags are a flavor's flags of config apply with the plugin that registered them and the
+// SDK flavor that issues its payloads.
 type flavorFlags struct {
-	d flavor.Delivery
-	f flavor.ApplyFlags
+	p        flavor.Plugin
+	payloads sdkflavor.Payloads
+	f        flavor.ApplyFlags
 }
 
 // applyConfigCommand returns config apply, or with short its short form, chalkctl apply. Each call
@@ -86,9 +89,14 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
 	var payloadFlags, payloadNames []string
-	for _, d := range compiled[flavor.Delivery]() {
+	for _, p := range plugins {
+		d, delivers := p.(flavor.Delivery)
+		payloads, issues := p.Flavor().(sdkflavor.Payloads)
+		if !delivers || !issues {
+			continue
+		}
 		lf := d.ApplyFlags(fs)
-		f.flavors = append(f.flavors, flavorFlags{d, lf})
+		f.flavors = append(f.flavors, flavorFlags{p, payloads, lf})
 		payloadFlags = append(payloadFlags, lf.Flag())
 		payloadNames = append(payloadNames, strings.TrimPrefix(lf.Flag(), "--"))
 	}
@@ -106,7 +114,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	for _, p := range plugins {
 		if r, ok := p.(flavor.Rollout); ok {
-			f.rollout[p.Name()] = r.RolloutFlags(fs)
+			f.rollout[p.Flavor().Name()] = r.RolloutFlags(fs)
 		}
 	}
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
@@ -239,7 +247,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	case !f.diff:
 		for _, fl := range f.flavors {
 			if fl.f.Requested() && !f.ignoreRevoked {
-				if err := fl.d.Admit(ctx, t, fl.f.Does()); err != nil {
+				if err := admit(ctx, fl.p, t, fl.f.Does(), false); err != nil {
 					return err
 				}
 			}
@@ -343,7 +351,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		if !fl.f.Requested() {
 			continue
 		}
-		p, err := fl.d.Payloads(t.secrets, t.name, docs, time.Now())
+		p, err := fl.payloads.Payloads(t.secrets, t.name, docs, time.Now())
 		if err != nil {
 			return err
 		}

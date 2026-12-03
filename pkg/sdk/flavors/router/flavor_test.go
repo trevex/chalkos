@@ -39,3 +39,12 @@ func TestValidators(t *testing.T) {
 		t.Errorf("validators of an image without BGP = %v", got)
 	}
 }
+
+// Linked names the router's validators by the name the image runs them as, without inputs:
+// chalkos-render runs them by that name on what the image hands it.
+func TestLinked(t *testing.T) {
+	got := Flavor{}.Linked()
+	if len(got) != 1 || got[0].Name != "router" || got[0].Validate == nil || got[0].Inputs != nil {
+		t.Errorf("Linked = %+v", got)
+	}
+}

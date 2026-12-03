@@ -48,6 +48,12 @@ buildGoProgram {
     ../../pkg/rules
     ../../pkg/networkdschema
     ../../pkg/schema
+    # The flavor contract and the SDK flavors chalkd's plugins return: the Kubernetes flavor's
+    # image facts alone, and the router flavor, whose status reads the router's status view.
+    ../../pkg/sdk/flavor
+    ../../pkg/sdk/flavors/kubernetes/kubefacts
+    ../../pkg/sdk/flavors/router
+    ../../pkg/statusview
     ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage

@@ -48,7 +48,7 @@ func bootstrap(h flavor.Host, ctx context.Context, f bootstrapFlags, pos []strin
 	}
 	// Without an inventory the node itself refuses when it is a worker.
 	if !t.Cluster().Partial() {
-		kind, err := kindOf(t.Cluster(), t.Name())
+		kind, err := sdkkubernetes.KindOf(t.Cluster(), t.Name())
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func admitBootstrap(ctx context.Context, c flavor.Cluster, name string, ignoreMe
 	if ignoreMembers {
 		return nil
 	}
-	others, err := nodesOf(c, k8s.KindControlPlane, name)
+	others, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, name)
 	if err != nil {
 		return err
 	}

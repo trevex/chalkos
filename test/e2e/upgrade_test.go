@@ -16,7 +16,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	"github.com/trevex/chalkos/pkg/config"
+
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/ociimage"
@@ -244,7 +244,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 		t.Fatal(err)
 	}
 	flavors := sdkflavors.All()
-	inv, err := inventory.Load(inventoryFile, func(docs []config.Document) []config.Document { return sdk.NodeDocuments(flavors, docs) })
+	inv, err := inventory.Load(inventoryFile, flavors.NodeDocuments)
 	if err != nil {
 		t.Fatal(err)
 	}

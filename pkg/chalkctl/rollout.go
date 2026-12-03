@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // rolloutTrial is how long an ordered delivery keeps a coordinator's config on trial without
@@ -148,7 +149,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 	probed := map[string]bool{}
 	for _, name := range names {
 		n := r.nodes[name]
-		if err := r.reach.Call(name, func(conn *client.Conn) (err error) {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) (err error) {
 			n.role, err = readRole(ctx, conn, n.flavor)
 			return err
 		}); err != nil {
@@ -235,7 +236,7 @@ func (b *rebooter) readVersions(ctx context.Context, f flavor.Rollout) flavor.Re
 		var all []flavor.NodeVersions
 		for _, name := range names {
 			var v *flavor.NodeVersions
-			err := b.reach.Call(name, func(conn *client.Conn) error {
+			err := b.reach.Call(ctx, name, func(conn *client.Conn) error {
 				info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 				if err != nil {
 					return err
@@ -350,9 +351,9 @@ func (r *configRollout) coordinator(n *rolloutNode) bool {
 
 // roleIn is the node's role in the cluster of the flavor f, as the flavor's Upgrade hooks read it;
 // none when the node runs another flavor or its flavor reads no role.
-func (n *rolloutNode) roleIn(f flavor.Rollout) flavor.UpgradeRole {
+func (n *rolloutNode) roleIn(f flavor.Rollout) sdkflavor.Role {
 	if n.role == nil || any(n.role.u) != any(f) {
-		return flavor.UpgradeRole{}
+		return sdkflavor.Role{}
 	}
 	return n.role.role
 }
@@ -375,7 +376,7 @@ func (r *upgradeRun) checkChanges(ctx context.Context) error {
 		}
 		var running config.Redacted
 		denied := false
-		if err := r.reach.Call(name, func(conn *client.Conn) error {
+		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
 			var err error
 			running, err = slotConfig(ctx, conn, false)
 			if connect.CodeOf(err) == connect.CodePermissionDenied {

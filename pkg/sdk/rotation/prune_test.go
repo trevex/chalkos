@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -23,11 +23,15 @@ type pruningFlavor struct {
 }
 
 func (f pruningFlavor) Name() string { return f.name }
-func (pruningFlavor) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
+func (pruningFlavor) Revoked(context.Context, flavor.Nodes, []string, bool) ([]flavor.Revoked, error) {
 	return nil, nil
 }
-func (pruningFlavor) NodeCAHolders([]rotation.Node) []string { return nil }
-func (f pruningFlavor) PruneRevoked(_ context.Context, _ *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
+func (pruningFlavor) Refresh(context.Context, flavor.Nodes, []flavor.Revoked) ([]flavor.Refreshed, []flavor.Revoked, error) {
+	return nil, nil, nil
+}
+func (pruningFlavor) Admit(context.Context, flavor.Nodes, string, string, bool) error { return nil }
+func (pruningFlavor) NodeCAHolders(flavor.Cluster) []string                           { return nil }
+func (f pruningFlavor) Prune(_ context.Context, _ flavor.Nodes, kind clustersecrets.RotationKind) (string, error) {
 	*f.pruned = append(*f.pruned, kind)
 	*f.ended = f.store.Secrets().Rotation == nil
 	if f.err != nil {
@@ -78,7 +82,7 @@ func TestStepPrunesWhenARotationEnds(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateOSCA})
 	if len(pruned) != 1 || pruned[0] != clustersecrets.RotateOSCA || !ended {
 		t.Errorf("pruned %v, after the end %v; want one prune of the OS CA's rotation once it ended", pruned, ended)
@@ -94,7 +98,7 @@ func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
 	nodes := c.RotationNodes("a")
 	req := rotation.Request{Kind: clustersecrets.RotateOSCA}
 	stepTo(t, d, store, nodes, req, func(p rotation.Progress) bool {
@@ -125,7 +129,7 @@ func TestStepReportsAFailedPrune(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
+	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
 	if f := p.Finished.PruneFailed; len(f) != 1 || f[0] != "the revoked nodes were not pruned: the API server does not answer" || len(p.Warnings) != 0 {
 		t.Errorf("PruneFailed %q, warnings %q", f, p.Warnings)
@@ -144,7 +148,7 @@ func TestStepKeepsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Flavors = []sdk.Flavor{pruningFlavor{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = flavor.Set{pruningFlavor{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA, KeepRevoked: true})
 	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: their revocations were not refreshed") {
 		t.Errorf("KeepRevoked: pruned %v, warnings %q", pruned, p.Warnings)

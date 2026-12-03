@@ -3,11 +3,9 @@ package kubernetes
 import (
 	"errors"
 	"slices"
-	"testing"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 )
 
@@ -49,18 +47,4 @@ func (c fakeCluster) Documents(name string) ([]config.Document, error) {
 		}})
 	}
 	return docs, nil
-}
-
-// TestNodesOf lists nodes by the type their Node documents give them.
-func TestNodesOf(t *testing.T) {
-	c := fakeCluster{types: map[string]string{"cp3": k8s.KindControlPlane, "cp1": k8s.KindControlPlane, "w1": k8s.KindWorker, "n1": ""}}
-	if got, err := nodesOf(c, k8s.KindControlPlane, "cp3"); err != nil || !slices.Equal(got, []string{"cp1"}) {
-		t.Errorf("control planes but cp3 = %q, %v", got, err)
-	}
-	if got, err := nodesOf(c, "", ""); err != nil || !slices.Equal(got, []string{"n1"}) {
-		t.Errorf("nodes without Kubernetes = %q, %v", got, err)
-	}
-	if kind, err := kindOf(c, "w1"); err != nil || kind != k8s.KindWorker {
-		t.Errorf("kind of w1 = %q, %v", kind, err)
-	}
 }

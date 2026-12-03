@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/internal/golden"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // TestRootHelp holds chalkctl --help: the commands in groups, set up and operate apart from each
@@ -55,7 +55,7 @@ func TestHelpFitsAScreen(t *testing.T) {
 // A node stays held in the words of the flavor that holds it, or by its flavor when it gives none.
 func TestHeldNote(t *testing.T) {
 	member := func(held string) *upgradeRole {
-		return &upgradeRole{role: flavor.UpgradeRole{Member: true, Held: held}}
+		return &upgradeRole{role: sdkflavor.Role{Member: true, Held: held}}
 	}
 	for _, tc := range []struct {
 		role *upgradeRole

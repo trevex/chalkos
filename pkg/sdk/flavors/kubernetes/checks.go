@@ -1,24 +1,26 @@
 package kubernetes
 
 import (
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// CheckInventory refuses nodes that hold different Cluster, Flannel or ClusterRegistry specs, or a
+var _ sdkflavor.ClusterChecks = Flavor{}
+
+// CheckCluster refuses nodes that hold different Cluster, Flannel or ClusterRegistry specs, or a
 // node that holds two documents of one of these kinds.
-func (*Plugin) CheckInventory(c flavor.Cluster) error {
-	_, err := endpoint(c)
+func (Flavor) CheckCluster(c sdkflavor.Cluster) error {
+	_, err := Endpoint(c)
 	return err
 }
 
-// endpoint checks the nodes' Cluster and Flannel specs and returns the URL of the cluster's
+// Endpoint checks the nodes' Cluster and Flannel specs and returns the URL of the cluster's
 // Kubernetes API server, which their Cluster documents name; "" without one. A node whose config
-// the inventory cannot read is skipped: each command that reads its config refuses it, and the
+// the cluster cannot read is skipped: each command that reads its config refuses it, and the
 // others still reach it.
-func endpoint(c flavor.Cluster) (string, error) {
+func Endpoint(c sdkflavor.Cluster) (string, error) {
 	return translate.Endpoint(c.NodeNames(), func(name string) ([]config.Document, error) {
 		docs, err := c.Documents(name)
 		if err != nil {
@@ -28,10 +30,10 @@ func endpoint(c flavor.Cluster) (string, error) {
 	})
 }
 
-// InventoryWarnings warn when the nodes run flannel and take its VXLAN from any source: flannel's
+// ClusterWarnings warn when the nodes run flannel and take its VXLAN from any source: flannel's
 // VXLAN is not authenticated, so any host that reaches a node's address can send it pod traffic
 // from a forged pod address. The warning suggests the prefixes of the nodes' addresses.
-func (*Plugin) InventoryWarnings(c flavor.Cluster) []string {
+func (Flavor) ClusterWarnings(c sdkflavor.Cluster) []string {
 	open, suggested := translate.OpenVXLAN(c.NodeNames(), c.Documents)
 	if !open {
 		return nil

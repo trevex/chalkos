@@ -479,7 +479,7 @@ func TestStageConfigRefuses(t *testing.T) {
 		"an unknown kind":           {withoutDemo, "", "", `does not accept kind "Demo"`},
 		"an unknown delivered kind": {withoutDemo, "", baseConfig, `does not accept kind "Demo"`},
 		"Kubernetes without a Node": {fixtureSchemas(t), kubernetestest.Image, "", "no Node: the config of a node whose image runs Kubernetes holds one Node document"},
-		"a broken image.json":       {fixtureSchemas(t), `{"version": ""}`, "", "image.json"},
+		"a broken image.json":       {fixtureSchemas(t), `{"version": ""}`, "", "the image's Kubernetes facts"},
 		"no schemas":                {nil, "", "", "the image's schemas"},
 		"a VAR of another size":     {fixtureSchemas(t), "", strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), "VAR: size 1G instead of filling its disk; only a reinstall of n1 carries it out"},
 		"unparsable config":         {fixtureSchemas(t), "", "kind: [", "parse the config"},

@@ -292,7 +292,7 @@ func (s *Server) gates() map[string]gate {
 	}
 	for _, plugin := range s.Plugins.Compiled() {
 		for procedure, p := range plugin.Permissions() {
-			g[procedure] = gate{p, plugin.Name()}
+			g[procedure] = gate{p, plugin.Flavor().Name()}
 		}
 	}
 	return g

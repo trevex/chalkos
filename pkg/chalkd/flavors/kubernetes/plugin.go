@@ -12,9 +12,10 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/pki"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kubefacts"
 )
 
 // Plugin is chalkd's Kubernetes flavor: it serves KubernetesService for the node's Kubernetes
@@ -37,7 +38,9 @@ func (p *Plugin) Paths() knode.Paths { return p.k.state.Paths }
 // through deliveries stop them so.
 func (p *Plugin) Stop() { p.k.stop() }
 
-func (p *Plugin) Name() string { return imageflavor.Kubernetes }
+// Flavor is the SDK flavor's image facts alone, all chalkd reads of it, so chalkd links neither
+// the SDK's root package nor its rotation driver.
+func (p *Plugin) Flavor() sdkflavor.Flavor { return kubefacts.Flavor{} }
 
 func (p *Plugin) Register(server *connect.Server) {
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, p)

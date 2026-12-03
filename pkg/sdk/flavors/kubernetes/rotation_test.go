@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -31,13 +31,13 @@ func lab(t *testing.T) (*kuberotationtest.Cluster, *rotationtest.Store, *rotatio
 		t.Fatal(err)
 	}
 	c := kuberotationtest.New(t, s, []kuberotationtest.Spec{{Name: "cp1", Kind: k8s.KindControlPlane}, {Name: "cp2", Kind: k8s.KindControlPlane}, {Name: "w1", Kind: k8s.KindWorker}})
-	d := &rotation.Driver{Client: "rotation-test", Flavors: []sdk.Flavor{sdkkubernetes.Flavor{}}}
+	d := &rotation.Driver{Client: "rotation-test", Flavors: sdkflavor.Set{sdkkubernetes.Flavor{}}}
 	return c, rotationtest.NewStore(t, s), d, c.RotationNodes("cp1", "cp2", "w1")
 }
 
 // The Kubernetes flavor runs its kinds through the driver.
 func TestKinds(t *testing.T) {
-	got := rotation.Kinds([]sdk.Flavor{sdkkubernetes.Flavor{}})
+	got := rotation.Kinds(sdkflavor.Set{sdkkubernetes.Flavor{}})
 	want := []clustersecrets.RotationKind{clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA,
 		clustersecrets.RotateKubernetesCA, clustersecrets.RotateServiceAccountKey, clustersecrets.RotateEncryptionKey}
 	if !slices.Equal(got, want) {

@@ -8,7 +8,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -16,10 +16,11 @@ import (
 // StatusFunc reads the state of a node's Kubernetes.
 type StatusFunc func(ctx context.Context, name string) (*kubernetesv1.StatusResponse, error)
 
-// StatusVia reads the state of an installed node's Kubernetes through call, as NodeStatus does.
-func StatusVia(call func(name string, fn func(conn *client.Conn) error) error) StatusFunc {
+// StatusVia reads the state of an installed node's Kubernetes through call, such as
+// flavor.Nodes.Call, as NodeStatus does.
+func StatusVia(call func(ctx context.Context, name string, fn func(conn *client.Conn) error) error) StatusFunc {
 	return func(ctx context.Context, name string) (st *kubernetesv1.StatusResponse, err error) {
-		err = call(name, func(conn *client.Conn) error {
+		err = call(ctx, name, func(conn *client.Conn) error {
 			st, err = NodeStatus(ctx, conn)
 			return err
 		})
@@ -44,7 +45,7 @@ func RevokedNodes(ctx context.Context, controlPlanes []string, status StatusFunc
 		}
 		if err != nil {
 			bootstrapped = bootstrapped || !notInstalledYet(err)
-			why = append(why, sdk.Named(name, err).Error())
+			why = append(why, sdkflavor.Named(name, err).Error())
 			continue
 		}
 		switch {
@@ -94,7 +95,7 @@ func EverBootstrapped(k *kubernetesv1.StatusResponse) bool {
 }
 
 // RevokedRoomAdvice says, naming no client's commands, how to make room in a control plane's list
-// of revoked nodes, as the flavor's PruneRevoked passes it to PrunedLines.
+// of revoked nodes, as the flavor's Prune passes it to PrunedLines.
 const RevokedRoomAdvice = "drop the expired revocations, or rotate the OS CA and the Kubernetes CA, each to its finish, which drops the nodes revoked before both"
 
 // FillLine says how full the revoked nodes' list is, as a share of the room the admission policy

@@ -9,16 +9,10 @@ import (
 	"github.com/spf13/cobra"
 
 	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
-	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/client"
+	sdkrouter "github.com/trevex/chalkos/pkg/sdk/flavors/router"
 )
-
-// Client is the client of the node's router flavor over conn.
-func Client(conn *client.Conn) routerv1connect.RouterServiceClient {
-	return routerv1connect.NewRouterServiceClient(conn.RPC())
-}
 
 type routesFlags struct {
 	node                 flavor.NodeFlags
@@ -56,7 +50,7 @@ func nodeRoutes(h flavor.Host, ctx context.Context, f routesFlags, pos []string)
 		return err
 	}
 	defer conn.Close()
-	r, err := Client(conn).Routes(ctx, req)
+	r, err := sdkrouter.Client(conn).Routes(ctx, req)
 	if err != nil {
 		return err
 	}

@@ -14,27 +14,11 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/poll"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
 )
-
-// UpgradeRole reads the node's part in its cluster: a control plane coordinates, and a node that
-// is part of the cluster, so its Node exists, is a member.
-func (p *Plugin) UpgradeRole(ctx context.Context, conn *client.Conn) (flavor.UpgradeRole, error) {
-	k, err := sdkkubernetes.Status(ctx, conn)
-	if err != nil {
-		return flavor.UpgradeRole{}, err
-	}
-	return flavor.UpgradeRole{Coordinator: k.Kind == k8s.KindControlPlane, Member: inCluster(k), Held: "cordoned"}, nil
-}
-
-// ListedCoordinator reports whether the inventory lists the node as a control plane.
-func (p *Plugin) ListedCoordinator(c flavor.Cluster, name string) (bool, error) {
-	kind, err := kindOf(c, name)
-	return kind == k8s.KindControlPlane, err
-}
 
 // NoCoordinator says that the node is drained through a control plane, which the cluster lacks.
 func (p *Plugin) NoCoordinator(name string) error {
@@ -43,8 +27,8 @@ func (p *Plugin) NoCoordinator(name string) error {
 
 // viaControlPlanes calls fn on a control plane as u.ViaCoordinators does, and names the control
 // planes when the cluster has none.
-func viaControlPlanes(u flavor.Upgrading, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error {
-	err := u.ViaCoordinators(prefer, next, fn)
+func viaControlPlanes(ctx context.Context, u flavor.Upgrading, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error {
+	err := u.ViaCoordinators(ctx, prefer, next, fn)
 	if errors.Is(err, flavor.ErrNoCoordinator) {
 		return errors.New("the cluster has no control-plane node to ask; pass --inventory")
 	}
@@ -76,7 +60,7 @@ func flagsOf[T any](u flavor.Upgrading) T {
 
 // BeforeReboot waits for etcd to keep its quorum while a control plane reboots, then drains a node
 // of the cluster.
-func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name string, role flavor.UpgradeRole) error {
+func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
 	if role.Coordinator {
 		if err := quorum(ctx, u, flagsOf[upgradeFlags](u).allowDowntime, name, true); err != nil {
 			return err
@@ -89,7 +73,7 @@ func (p *Plugin) BeforeReboot(ctx context.Context, u flavor.Upgrading, name stri
 }
 
 // Ready checks that the Node of a node of the cluster is Ready.
-func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role flavor.UpgradeRole) error {
+func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role sdkflavor.Role) error {
 	if !role.Member {
 		return nil
 	}
@@ -104,7 +88,7 @@ func (p *Plugin) Ready(ctx context.Context, conn *client.Conn, role flavor.Upgra
 }
 
 // After uncordons a node of the cluster, when the upgrade cordoned it.
-func (p *Plugin) After(ctx context.Context, u flavor.Upgrading, name string, role flavor.UpgradeRole) error {
+func (p *Plugin) After(ctx context.Context, u flavor.Upgrading, name string, role sdkflavor.Role) error {
 	if !role.Member {
 		return nil
 	}
@@ -124,7 +108,7 @@ func quorum(ctx context.Context, u flavor.Upgrading, allowDowntime bool, name st
 // With 4 voters a reboot needs 3 healthy others, a removal 2.
 func quorumOnce(ctx context.Context, u flavor.Upgrading, allowDowntime bool, name string, reboot bool) error {
 	var resp *kubernetesv1.EtcdMembersResponse
-	err := viaControlPlanes(u, name, sdkkubernetes.TryNextControlPlane, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
+	err := viaControlPlanes(ctx, u, name, sdkkubernetes.TryNextControlPlane, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
 		return sdkkubernetes.Client(conn).EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
 	}))
 	if err != nil {
@@ -173,7 +157,7 @@ func drainElsewhere(err error) bool {
 // drain cordons a node of the cluster and evicts its pods.
 func drain(ctx context.Context, u flavor.Upgrading, deleteEmptyDir bool, name string) error {
 	var resp *kubernetesv1.DrainNodeResponse
-	err := viaControlPlanes(u, name, drainElsewhere, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.DrainNodeResponse, error) {
+	err := viaControlPlanes(ctx, u, name, drainElsewhere, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.DrainNodeResponse, error) {
 		return sdkkubernetes.Client(conn).DrainNode(client.Unbounded(ctx), &kubernetesv1.DrainNodeRequest{Node: name, TimeoutSeconds: uint32(u.DrainTimeout() / time.Second), DeleteEmptydirData: deleteEmptyDir})
 	}))
 	if err != nil {
@@ -193,7 +177,7 @@ func drain(ctx context.Context, u flavor.Upgrading, deleteEmptyDir bool, name st
 // uncordon makes a node of the cluster schedulable again, when the upgrade cordoned it.
 func uncordon(ctx context.Context, u flavor.Upgrading, name string) error {
 	var resp *kubernetesv1.UncordonNodeResponse
-	err := viaControlPlanes(u, name, sdkkubernetes.TryNextControlPlane, flavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UncordonNodeResponse, error) {
+	err := viaControlPlanes(ctx, u, name, sdkkubernetes.TryNextControlPlane, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UncordonNodeResponse, error) {
 		return sdkkubernetes.Client(conn).UncordonNode(ctx, &kubernetesv1.UncordonNodeRequest{Node: name})
 	}))
 	if err != nil {
@@ -203,13 +187,4 @@ func uncordon(ctx context.Context, u flavor.Upgrading, name string) error {
 		u.Say("%s: uncordoned", name)
 	}
 	return nil
-}
-
-// inCluster reports whether a node is part of a cluster, so its Node exists.
-func inCluster(k *kubernetesv1.StatusResponse) bool {
-	switch k.GetPhase() {
-	case kubernetesv1.Phase_PHASE_BOOTSTRAPPED, kubernetesv1.Phase_PHASE_JOINED:
-		return true
-	}
-	return false
 }

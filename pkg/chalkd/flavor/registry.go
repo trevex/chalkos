@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Registry is the plugins compiled into chalkd and the active one among them: the plugin of the
@@ -21,19 +22,13 @@ type Registry struct {
 // imageflavor.None for a plain image. It refuses two plugins of one flavor and a flavor no
 // compiled plugin serves.
 func NewRegistry(image string, compiled ...Plugin) (*Registry, error) {
-	r := &Registry{}
-	served := map[string]bool{}
-	for _, p := range compiled {
-		if served[p.Name()] {
-			return nil, fmt.Errorf("two plugins serve the %s flavor", p.Name())
-		}
-		served[p.Name()] = true
-		r.compiled = append(r.compiled, p)
-		if p.Name() == image {
-			r.active = p
-		}
+	r := &Registry{compiled: slices.SortedFunc(slices.Values(compiled), func(a, b Plugin) int { return cmp.Compare(a.Flavor().Name(), b.Flavor().Name()) })}
+	if err := r.Flavors().Check(); err != nil {
+		return nil, err
 	}
-	slices.SortFunc(r.compiled, func(a, b Plugin) int { return cmp.Compare(a.Name(), b.Name()) })
+	if i := slices.IndexFunc(r.compiled, func(p Plugin) bool { return p.Flavor().Name() == image }); i >= 0 {
+		r.active = r.compiled[i]
+	}
 	if image != imageflavor.None && r.active == nil {
 		return nil, fmt.Errorf("the image carries the %s flavor, which this chalkd has no plugin for", image)
 	}
@@ -43,9 +38,18 @@ func NewRegistry(image string, compiled ...Plugin) (*Registry, error) {
 // Flavor is the image's flavor, the name of the active plugin; imageflavor.None on a plain image.
 func (r *Registry) Flavor() string {
 	if p := r.Active(); p != nil {
-		return p.Name()
+		return p.Flavor().Name()
 	}
 	return imageflavor.None
+}
+
+// Flavors are the compiled plugins' SDK flavors, in the order of their names.
+func (r *Registry) Flavors() sdkflavor.Set {
+	var s sdkflavor.Set
+	for _, p := range r.Compiled() {
+		s = append(s, p.Flavor())
+	}
+	return s
 }
 
 // Compiled are the compiled plugins, in the order of their names.

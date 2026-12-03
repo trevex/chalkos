@@ -1,37 +1,31 @@
 // Package kubernetes is chalkctl's Kubernetes flavor: the bootstrap, kubeconfig, etcd, cluster
-// registry and node revocation commands, and the Kubernetes hooks of status, inventory checks,
-// delivery, upgrade, rollout and rotation advice, and the SDK flavor's rotations. Its Rollout hooks
-// hold the cluster to Kubernetes's version skew policy.
+// registry and node revocation commands, and the Kubernetes hooks of status, delivery, upgrade,
+// rollout and rotation advice, and the SDK flavor's rotations. Its Rollout hooks hold the cluster
+// to Kubernetes's version skew policy.
 package kubernetes
 
 import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // Plugin is chalkctl's Kubernetes flavor.
-type Plugin struct{ sdkkubernetes.Flavor }
+type Plugin struct{}
+
+// Flavor is the SDK's Kubernetes flavor.
+func (*Plugin) Flavor() sdkflavor.Flavor { return sdkkubernetes.Flavor{} }
 
 var (
 	_ flavor.Plugin         = (*Plugin)(nil)
 	_ flavor.Commands       = (*Plugin)(nil)
-	_ flavor.Status         = (*Plugin)(nil)
-	_ sdk.ImageFacts        = (*Plugin)(nil)
-	_ sdk.Documents         = (*Plugin)(nil)
-	_ sdk.Payloads          = (*Plugin)(nil)
 	_ flavor.Delivery       = (*Plugin)(nil)
 	_ flavor.Upgrade        = (*Plugin)(nil)
 	_ flavor.UpgradeFlags   = (*Plugin)(nil)
-	_ flavor.Coordinators   = (*Plugin)(nil)
-	_ sdkrotation.Rotations = (*Plugin)(nil)
-	_ sdkrotation.Revoking  = (*Plugin)(nil)
 	_ flavor.RotationAdvice = (*Plugin)(nil)
 	_ flavor.Rollout        = (*Plugin)(nil)
-	_ flavor.Inventory      = (*Plugin)(nil)
 )
 
 // Title is the Kubernetes flavor's, which titles its commands in chalkctl's help.

@@ -48,10 +48,8 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 	if f.ignoreRevoked {
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	} else {
-		for _, d := range compiled[flavor.Delivery]() {
-			if err := d.Admit(ctx, t, "node renew issues it a node certificate"); err != nil {
-				return err
-			}
+		if err := admitAll(ctx, t, "node renew issues it a node certificate", false); err != nil {
+			return err
 		}
 	}
 	names, err := t.cluster.certNames(t.name)

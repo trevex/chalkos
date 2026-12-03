@@ -15,6 +15,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // apiServerTag reads the API server's version from a config's text.
@@ -598,7 +599,8 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 // coordinate.
 type otherFlavor struct{ flavor.Upgrade }
 
-func (otherFlavor) Name() string { return "other" }
+func (o otherFlavor) Flavor() sdkflavor.Flavor { return o }
+func (otherFlavor) Name() string               { return "other" }
 
 // A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
 // orders the run, not in another flavor's.
@@ -607,9 +609,9 @@ func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
 	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
 	ordering := k.(flavor.Upgrade)
 	for name, role := range map[string]*upgradeRole{
-		"a":  {ordering, flavor.UpgradeRole{Member: true}},
-		"b":  {ordering, flavor.UpgradeRole{Coordinator: true}},
-		"c0": {otherFlavor{}, flavor.UpgradeRole{Coordinator: true}},
+		"a":  {ordering, sdkflavor.Role{Member: true}},
+		"b":  {ordering, sdkflavor.Role{Coordinator: true}},
+		"c0": {otherFlavor{}, sdkflavor.Role{Coordinator: true}},
 	} {
 		n := &rolloutNode{}
 		n.name, n.role = name, role

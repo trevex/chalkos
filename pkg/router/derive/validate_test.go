@@ -57,3 +57,16 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// The table names the validator router, which chalkos-render runs as chalkos-render validate
+// router, and each call returns a map of its own.
+func TestValidators(t *testing.T) {
+	got := Validators()
+	if len(got) != 1 || got["router"] == nil {
+		t.Fatalf("Validators = %v", got)
+	}
+	delete(got, "router")
+	if Validators()["router"] == nil {
+		t.Error("deleting from one table changes the next")
+	}
+}

@@ -13,13 +13,11 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
-	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
@@ -73,7 +71,7 @@ func workers(r *rotation.Run) []string       { return nodesOfKind(r.Nodes(), k8s
 
 // statusVia reads the nodes' Kubernetes state through the run.
 func statusVia(ctx context.Context, r *rotation.Run) StatusFunc {
-	return StatusVia(func(name string, fn func(conn *client.Conn) error) error { return r.Call(ctx, name, fn) })
+	return StatusVia(r.Call)
 }
 
 // CheckStart refuses a rotation without a control-plane node, through which every step of the
@@ -135,50 +133,6 @@ func (Flavor) Complete(ctx context.Context, r *rotation.Run) error {
 		return rewriteEncrypted(ctx, r)
 	}
 	return nil
-}
-
-// RevokedNodes are the nodes the first control plane that answers with them lists as revoked, as
-// the package's RevokedNodes reads them.
-func (Flavor) RevokedNodes(ctx context.Context, r *rotation.Run) (map[string]string, error) {
-	list, err := RevokedNodes(ctx, controlPlanes(r), statusVia(ctx, r))
-	if err != nil {
-		return nil, err
-	}
-	since := make(map[string]string, len(list))
-	for name, n := range list {
-		since[name] = kubernetesview.RevokedSince(n)
-	}
-	return since, nil
-}
-
-// NodeCAHolders are the control planes.
-func (Flavor) NodeCAHolders(nodes []rotation.Node) []string {
-	return nodesOfKind(nodes, k8s.KindControlPlane)
-}
-
-// PruneRevoked has the first control plane that answers drop the revoked nodes revoked before both
-// the OS CA and the Kubernetes CA it trusts, or whose certificates expired, once every node
-// confirmed the finish of a rotation of either CA: from then on, no node trusts a CA the dropped
-// nodes' certificates chain to. Other rotations and a cluster without control planes prune nothing.
-// A revoked node a phase run with Request.IgnoreRevoked handed certificates of the new CA had its
-// revocation refreshed after it, so it was revoked after the new CA was made and stays listed;
-// while the secrets record a revocation of the flavor as not refreshed, nothing is pruned.
-func (Flavor) PruneRevoked(ctx context.Context, r *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
-	if kind != clustersecrets.RotateOSCA && kind != clustersecrets.RotateKubernetesCA || len(controlPlanes(r)) == 0 {
-		return "", nil
-	}
-	if names := r.Secrets().UnrefreshedOf(flavor.Kubernetes); len(names) > 0 {
-		return "", fmt.Errorf("the secrets record the revocations of %s as not refreshed after they were handed certificates, and pruning could drop them while those are valid; refresh each, then prune", strs.And(names))
-	}
-	var resp *kubernetesv1.PruneRevokedResponse
-	if err := rotationThroughControlPlane(ctx, r, func(ctx context.Context, conn *client.Conn) error {
-		var err error
-		resp, err = PruneRevoked(ctx, conn)
-		return err
-	}); err != nil {
-		return "", err
-	}
-	return PrunedLines(resp, RevokedRoomAdvice), nil
 }
 
 // expectation is what a node's status reports once it applied a phase: an entry of its trust,
@@ -591,7 +545,8 @@ func rotationThroughControlPlane(ctx context.Context, r *rotation.Run, fn func(c
 	if len(names) == 0 {
 		return errors.New("the cluster has no control-plane node to ask")
 	}
-	return r.ViaFirst(ctx, names, TryNextControlPlane, func(conn *client.Conn) error { return fn(ctx, conn) })
+	_, err := r.ViaFirst(ctx, names, TryNextControlPlane, func(conn *client.Conn) error { return fn(ctx, conn) })
+	return err
 }
 
 // encryptedCounts runs a rotation step that counts the objects etcd holds and returns them by key

@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/pflag"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // nodeFlags are the flags of a command that reaches a cluster's nodes, with what the command
@@ -233,7 +233,7 @@ func (s nodeSet) target(name string) (*target, error) {
 }
 
 // Call runs fn on a connection to an installed node of the set.
-func (s nodeSet) Call(name string, fn func(conn *client.Conn) error) error {
+func (s nodeSet) Call(_ context.Context, name string, fn func(conn *client.Conn) error) error {
 	t, err := s.target(name)
 	if err != nil {
 		return err
@@ -277,30 +277,16 @@ func (s nodeSet) status(ctx context.Context, name string) (*nodev1.StatusRespons
 // nodeStatus reads an installed node's status.
 func nodeStatus(ctx context.Context, t *target) (*nodev1.StatusResponse, error) {
 	var st *nodev1.StatusResponse
-	err := callNode(t, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+	err := callNode(t, sdkflavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
 		return conn.Status(ctx, &nodev1.StatusRequest{})
 	}))
 	return st, err
 }
 
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
-// error next accepts. The error names the node that gave it.
-func (s nodeSet) ViaFirst(names []string, next func(error) bool, fn func(conn *client.Conn) error) error {
-	if len(names) == 0 {
-		return errors.New("no node to ask")
-	}
-	var last error
-	for _, name := range names {
-		err := s.Call(name, fn)
-		if err == nil {
-			return nil
-		}
-		last = flavor.Named(name, err)
-		if !next(err) {
-			return last
-		}
-	}
-	return fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
+// error next accepts. It returns the node that answered; the error names the node that gave it.
+func (s nodeSet) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return sdkflavor.ViaFirst(ctx, s.Call, names, next, fn)
 }
 
 // soleNode is the node of names that a bare --address ADDR reaches: the one node named, or none
