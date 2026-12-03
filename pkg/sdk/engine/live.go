@@ -1,12 +1,452 @@
 package engine
 
 import (
+	"cmp"
 	"context"
-	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// errNoSteps is the error of a node's steps the engine does not take yet.
-var errNoSteps = errors.New("the engine takes no node through its steps yet")
+// deliverNode delivers the config to the node and reports whether it did. A node that runs it
+// already, as the plan read and the run reads again, gets nothing, but in an ordered delivery a
+// coordinator is then checked as if delivered, so a rerun continues once it serves its cluster. An
+// ordered delivery's coordinator is held and gets the config on trial.
+func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
+	coordinator := e.goesFirst(n)
+	resume := false
+	if n.runs != "" {
+		var st *nodev1.StatusResponse
+		if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+			return conn.Status(ctx, &nodev1.StatusRequest{})
+		})); err != nil {
+			return false, err
+		}
+		n.runs = st.GetConfigVersion()
+		resume = n.runs == n.version && unfinished(st.GetConfigActivation(), n.version)
+	}
+	if resume {
+		// The node takes a config it runs again only for good: a trial needs one that changes it.
+		e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
+		if err := e.deliver(ctx, n, 0, true); err != nil {
+			return true, err
+		}
+		if coordinator {
+			return true, e.waitDelivered(ctx, n.name, time.Now().Add(RolloutTrial))
+		}
+		return true, nil
+	}
+	if n.runs != "" && n.runs == n.version {
+		e.say("%s runs config %s already", n.name, n.version)
+		if coordinator {
+			return false, e.waitDelivered(ctx, n.name, time.Now().Add(RolloutTrial))
+		}
+		return false, nil
+	}
+	if coordinator {
+		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+			return false, err
+		}
+		if err := e.mark(ctx, n, Holding, "hold-delivery"); err != nil {
+			return false, err
+		}
+	}
+	try := e.req.Try
+	if (coordinator || e.req.Until == UntilDeliver) && try == 0 {
+		try = RolloutTrial
+	}
+	return true, e.deliver(ctx, n, try, e.req.NoConfirm || e.req.Until == UntilDeliver)
+}
 
-// deliverNode delivers the node its config, and reports whether it delivered any.
-func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) { return false, errNoSteps }
+// unfinished reports whether the activation a, of the node's running config, stopped part way
+// through for the config version, which a delivery of it for good resumes.
+func unfinished(a *nodev1.ConfigActivation, version string) bool {
+	switch a.GetState() {
+	case nodev1.ActivationState_ACTIVATION_STATE_FAILED, nodev1.ActivationState_ACTIVATION_STATE_INTERRUPTED:
+		return a.GetTargetVersion() == version
+	}
+	return false
+}
+
+// deliver delivers the front end's config to the node, on trial for try when it is not zero, and
+// confirms the trial over a new connection once the node serves with it, unless noConfirm.
+func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConfirm bool) (err error) {
+	conn, err := e.Dial(ctx, n.name)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	defer func() { err = e.FrontEnd.Finish(ctx, n.name, err) }()
+	req, d, err := e.FrontEnd.Delivery(ctx, conn, n.name, try)
+	if err != nil {
+		return err
+	}
+	// The run's deadline starts before the node's, so it falls before it. An answer that comes
+	// after it is of no use: the node may have rolled the config back by then.
+	deadline := time.Now().Add(try)
+	applyCtx := client.Unbounded(ctx)
+	if try > 0 {
+		req.Try = durationpb.New(try)
+		var cancel context.CancelFunc
+		applyCtx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+		e.say("%s: delivering config %s on trial until %s", n.name, d.Version, deadline.UTC().Format(time.RFC3339))
+	}
+	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
+		return err
+	}
+	resp, err := conn.ApplyConfig(applyCtx, req)
+	if _, fenced := Fenced(err); fenced {
+		// The node refused the config: nothing is on trial.
+		e.noteFenced(err)
+		return flavor.Named(n.name, err)
+	}
+	if err != nil {
+		if try > 0 {
+			return e.failedTrial(ctx, conn, n.name, d.Version, d.Running, deadline, err)
+		}
+		return flavor.Named(n.name, err)
+	}
+	e.FrontEnd.Applied(n.name, resp)
+	if try == 0 {
+		e.say("%s runs config %s", n.name, d.Version)
+		e.writeSecond(n.name, resp, "")
+		return nil
+	}
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil {
+		r.State, r.Step, r.Trial = Trial, "delivered", &TrialRecord{Version: d.Version, Previous: d.Running, Deadline: deadline.UTC()}
+	}
+	e.mu.Unlock()
+	if err := e.save(ctx); err != nil {
+		e.warn("%s: %v", n.name, err)
+	}
+	e.say("%s runs config %s on trial; it rolls back to config %s by itself unless confirmed within %v", n.name, d.Version, d.Running, try)
+	e.writeSecond(n.name, resp, " once the trial is confirmed")
+	if noConfirm {
+		e.say("%s", EndTrialHint(n.name))
+		return nil
+	}
+	// The delivery's connection survives what the config changes, as established connections do
+	// through a firewall; only a new one proves the node reachable.
+	conn.Close()
+	return e.ConfirmTrial(ctx, n.name, d.Version, d.Running, deadline, false)
+}
+
+// failedTrial explains a failed delivery of config version on trial, which replaces previous until
+// deadline. The engine never confirms such a config: if the node still holds the trial, the error
+// names the commands that end it; if no answer came, it waits for the node to roll back, since the
+// node may have applied it. The status is read on conn, or on a new connection when conn fails.
+func (e *Engine) failedTrial(ctx context.Context, conn *client.Conn, name, version, previous string, deadline time.Time, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w; %s may run config %s on trial until %s; %s", err, name, version, deadline.UTC().Format(time.RFC3339), EndTrialHint(name))
+	case !client.FromNode(err):
+		conn.Close()
+		return e.trialRolledBack(ctx, name, version, previous, deadline, fmt.Errorf("%s: config %s was not confirmed within its trial: the answer to its delivery did not come: %w", name, version, err))
+	}
+	err = flavor.Named(name, err)
+	st, serr := conn.Status(ctx, &nodev1.StatusRequest{})
+	if serr != nil {
+		if c, derr := e.Dial(ctx, name); derr == nil {
+			st, serr = c.Status(ctx, &nodev1.StatusRequest{})
+			c.Close()
+		}
+	}
+	if serr == nil && st.Trial.GetVersion() == version {
+		return fmt.Errorf("%w; %s", err, EndTrialHint(name))
+	}
+	return err
+}
+
+// writeSecond prints the staged or pending config a delivery to name's running image also wrote,
+// or with when, such as " once the trial is confirmed", will write.
+func (e *Engine) writeSecond(name string, resp *nodev1.ApplyConfigResponse, when string) {
+	if s := resp.GetStaged(); s != nil {
+		e.say("%s boots config %s with its staged image too%s", name, s.GetVersion(), when)
+	}
+	if p := resp.GetPending(); p != nil {
+		e.say("%s holds config %s pending%s, unchecked, in place of its pending config; the next upgrade checks it against its image", name, p.GetVersion(), when)
+	}
+}
+
+// EndTrialHint names the commands that end the node's open trial.
+func EndTrialHint(name string) string {
+	return fmt.Sprintf("chalkctl config confirm %s keeps it; chalkctl config rollback %s rolls it back now", name, name)
+}
+
+// ConfirmTrial confirms the trial of config version on the node called name, which otherwise rolls
+// back to previous, over a new connection per attempt, so a confirmation proves a client still
+// reaches the node; the node confirms only once healthy. Each attempt is dispatched first. Attempts end at deadline, the run's
+// reckoning of the node's own, which falls after it; then the node rolls back by itself and is
+// waited for. With late, the deadline has passed and the node still lets a confirmation end the
+// trial: attempts end after TrialEnd, and nothing rolls back when they fail. An answer that asking
+// again does not change ends the attempts at once.
+func (e *Engine) ConfirmTrial(ctx context.Context, name, version, previous string, deadline time.Time, late bool) error {
+	until := deadline
+	if late {
+		until = time.Now().Add(e.trialEnd())
+	}
+	// The flavors find first that the node serves their clusters with the config, as a control
+	// plane's components run the images it names. A config they do not find so is rolled back now,
+	// as the node would roll it back at the deadline.
+	if err := e.waitDelivered(ctx, name, until); err != nil {
+		failure := &flavor.NodeError{Node: name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, flavor.Unnamed(name, err))}
+		switch {
+		case ctx.Err() != nil:
+			return &flavor.NodeError{Node: name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, name, version, EndTrialHint(name)), Named: true}
+		case late:
+			return failure
+		}
+		return e.rollbackTrial(ctx, name, version, previous, deadline, failure)
+	}
+	e.say("%s: waiting for a new connection and the node's health to confirm config %s", name, version)
+	var (
+		last     error
+		warnings []string
+	)
+	permanent := false
+	err := poll.Until(ctx, "", time.Until(until), e.poll(), func(ctx context.Context) error {
+		if err := e.dispatch(ctx, e.runNode(name), Confirming, "ensure-confirmed", &Expect{Version: version}); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			permanent = true
+			return poll.Permanent{Err: err}
+		}
+		var err error
+		warnings, err = e.confirmOnce(ctx, name, version, time.Until(until))
+		// An attempt the deadline cut short says less than the one before it.
+		if err != nil && (last == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded) {
+			last = err
+		}
+		switch connect.CodeOf(err) {
+		// UNAVAILABLE is an unhealthy node, a trial that changed while the node checked its
+		// health or a node not reached, which may all pass. FAILED_PRECONDITION includes a trial
+		// record the node cannot read, which only a rollback removes, and INTERNAL a failure
+		// asking again does not mend.
+		case connect.CodeFailedPrecondition, connect.CodeInvalidArgument, connect.CodePermissionDenied, connect.CodeUnauthenticated, connect.CodeInternal:
+			permanent = true
+			return poll.Permanent{Err: err}
+		}
+		return err
+	})
+	switch {
+	case err == nil:
+		e.say("%s keeps config %s: the trial is confirmed", name, version)
+		for _, w := range warnings {
+			e.warn("%s: %s", name, w)
+		}
+		return nil
+	// Interrupted, the run leaves the trial open.
+	case ctx.Err() != nil && late:
+		return &flavor.NodeError{Node: name, Err: fmt.Errorf("%w; %s runs config %s on trial; %s", err, name, version, EndTrialHint(name)), Named: true}
+	case ctx.Err() != nil:
+		return &flavor.NodeError{Node: name, Err: fmt.Errorf("%w; %s runs config %s on trial until %s; %s", err, name, version, deadline.UTC().Format(time.RFC3339), EndTrialHint(name)), Named: true}
+	}
+	failure := &flavor.NodeError{Node: name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, cmp.Or(last, err))}
+	switch {
+	// A record the node cannot read names its remedy, which neither the deadline nor a
+	// confirmation changes.
+	case late, unreadableTrial(cmp.Or(last, err)):
+		return failure
+	case permanent:
+		return fmt.Errorf("%w; it rolls back at %s unless confirmed; %s", failure, deadline.UTC().Format(time.RFC3339), EndTrialHint(name))
+	}
+	return e.trialRolledBack(ctx, name, version, previous, deadline, failure)
+}
+
+// unreadableTrial reports whether err is the node's refusal of a trial whose record it cannot
+// read.
+func unreadableTrial(err error) bool {
+	return client.IsReason(err, reason.TrialRecordUnreadable)
+}
+
+// confirmOnce asks the node to confirm the trial over a new connection, for at most timeout, and
+// returns the warnings of a confirmation that went through: what the node could not write of what
+// the trial held back, its staged image's slot or its pending config.
+func (e *Engine) confirmOnce(ctx context.Context, name, version string, timeout time.Duration) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := e.Dial(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	resp, err := conn.ConfirmConfig(ctx, &nodev1.ConfirmConfigRequest{Version: version})
+	if err != nil {
+		e.noteFenced(err)
+		return nil, err
+	}
+	return resp.Warnings, nil
+}
+
+// trialRolledBack waits over new connections, until TrialEnd after the deadline, for the node to
+// end the trial the run could not confirm, says how it ended and returns failure. A node that kept
+// the config, as when a confirmation's answer came too late, ends it confirmed and returns nil.
+// For an unreadable trial record it names the rollback that removes it.
+func (e *Engine) trialRolledBack(ctx context.Context, name, version, previous string, deadline time.Time, failure error) error {
+	until := deadline.Add(e.trialEnd())
+	var st *nodev1.StatusResponse
+	unreadable := ""
+	err := poll.Until(ctx, "", time.Until(until), e.poll(), func(ctx context.Context) error {
+		ctx, cancel := context.WithDeadline(ctx, until)
+		defer cancel()
+		conn, err := e.Dial(ctx, name)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		resp, err := conn.Status(ctx, &nodev1.StatusRequest{})
+		if err != nil {
+			return err
+		}
+		// A record the node cannot read tells neither a confirmation nor a rollback, and holds
+		// back every change until a rollback removes it.
+		if e := resp.TrialError; e != "" {
+			unreadable = e
+			return nil
+		}
+		if tr := resp.Trial; tr != nil {
+			if tr.Error != "" {
+				return fmt.Errorf("its trial of config %s is still open: an attempt to roll the config back failed: %s", tr.Version, tr.Error)
+			}
+			return fmt.Errorf("its trial of config %s is still open", tr.Version)
+		}
+		st = resp
+		return nil
+	})
+	switch {
+	// Interrupted, the run leaves the trial open.
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w; %s may run config %s on trial until %s; %s", failure, name, version, deadline.UTC().Format(time.RFC3339), EndTrialHint(name))
+	case err != nil:
+		return fmt.Errorf("%w; the node did not answer after the deadline either: %v; chalkctl status %s shows where it stands", failure, err, name)
+	case unreadable != "":
+		return fmt.Errorf("%w; the record of its trial cannot be read: %s; chalkctl config rollback %s restores the previous config", failure, unreadable, name)
+	case st.ConfigVersion == version:
+		e.say("%s keeps config %s: the trial is confirmed", name, version)
+		return nil
+	case st.ConfigVersion == previous && time.Now().Before(deadline):
+		e.say("%s runs config %s from before the trial", name, previous)
+	case st.ConfigVersion == previous:
+		e.say("%s rolled back to config %s at the trial's deadline", name, previous)
+	default:
+		e.say("%s runs config %s", name, cmp.Or(st.ConfigVersion, "none"))
+	}
+	return failure
+}
+
+// rollbackTrial rolls the node's config on trial back to config previous at once, after failure,
+// rather than at the trial's deadline, once it is dispatched. When the rollback fails, it waits for
+// the node to roll the config back by itself, as trialRolledBack does.
+func (e *Engine) rollbackTrial(ctx context.Context, name, version, previous string, deadline time.Time, failure error) error {
+	err := e.dispatch(ctx, e.runNode(name), Trial, "rollback-trial", &Expect{Version: previous})
+	if err == nil {
+		// The rollback is of no use after the wait for the node's own: it ends with it.
+		rctx, cancel := context.WithDeadline(ctx, deadline.Add(e.trialEnd()))
+		defer cancel()
+		err = e.call(rctx, name, func(conn *client.Conn) error {
+			_, err := conn.RollbackConfig(client.Unbounded(rctx), &nodev1.RollbackConfigRequest{Version: previous})
+			return err
+		})
+	}
+	if _, fenced := Fenced(err); fenced {
+		// The newer executor owns the node and its trial.
+		return err
+	}
+	if err != nil {
+		e.warn("rolling config %s back failed: %v; waiting for the trial's deadline", version, err)
+		return e.trialRolledBack(ctx, name, version, previous, deadline, failure)
+	}
+	e.say("%s runs config %s again: config %s was rolled back", name, previous, version)
+	return failure
+}
+
+// waitDelivered waits until until for the delivered gates of the node's flavor to find it serving
+// its cluster with its config, reading the node's flavor again over a new connection on each
+// attempt, so a node whose config restarts its network is asked again.
+func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time) error {
+	if e.policies == nil {
+		e.buildPolicies()
+	}
+	said := false
+	var last error
+	err := poll.Until(ctx, "", time.Until(until), e.poll(), func(ctx context.Context) error {
+		// An attempt ends with the wait, so a flavor whose service does not answer holds the trial
+		// no longer than its deadline.
+		ctx, cancel := context.WithDeadline(ctx, until)
+		defer cancel()
+		var n *node
+		err := e.call(ctx, name, func(conn *client.Conn) error {
+			info, err := conn.Info(ctx, &nodev1.InfoRequest{})
+			if err != nil {
+				return err
+			}
+			n, err = e.deliveredNode(ctx, conn, name, info.GetFlavor())
+			return err
+		})
+		if err == nil {
+			err = e.delivered(ctx, n, &said)
+		}
+		// An attempt the deadline cut short says less than the one before it.
+		if err != nil && (last == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded) {
+			last = err
+		}
+		return err
+	})
+	if err != nil && ctx.Err() == nil {
+		return cmp.Or(last, err)
+	}
+	return err
+}
+
+// deliveredNode is the node called name, of the flavor fl, as its delivered gates see it: with
+// the role the plan read, or, when it read none and a gate runs only for some roles, the role its
+// flavor reads on conn.
+func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl string) (*node, error) {
+	n := &node{name: name, flavor: fl, policy: e.policies[fl]}
+	if n.policy == nil {
+		return n, nil
+	}
+	if planned := e.nodes[name]; planned != nil && planned.flavor == fl && planned.policy != nil {
+		n.role = planned.role
+		return n, nil
+	}
+	if !slices.ContainsFunc(n.policy.Phase(Delivered).Gates, func(h Hook) bool { return h.When != nil }) {
+		return n, nil
+	}
+	role, _, err := e.readRole(ctx, conn, fl)
+	n.role = role
+	return n, err
+}
+
+// delivered runs the delivered gates of the node's policy that apply to its role; none without
+// them. It says once, through said, that the run waits for them.
+func (e *Engine) delivered(ctx context.Context, n *node, said *bool) error {
+	if n.policy == nil || len(n.policy.Phase(Delivered).Gates) == 0 {
+		return nil
+	}
+	if !*said {
+		e.say("%s: waiting for %s to serve with the config", n.name, n.flavor)
+		*said = true
+	}
+	for _, h := range n.policy.Phase(Delivered).Gates {
+		if !h.applies(n.role) {
+			continue
+		}
+		if err := h.Run(ctx, e.execFor(n, Delivered, h), n.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
