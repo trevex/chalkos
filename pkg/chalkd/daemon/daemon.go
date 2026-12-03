@@ -106,9 +106,8 @@ func linkedCommand(argv []string) ([]string, bool) {
 }
 
 // newCommand is chalkd's command tree: its own commands, and those of each flavor below the
-// flavor's name, as the units of the flavor's own module run them.
-// modules/node/runtime/effects.nix lists the names of chalkd's own commands, which an effect's run
-// of chalkd may use without naming a flavor.
+// flavor's name, as the units of the flavor's own module run them. A flavor may not be named like
+// one of chalkd's own commands.
 func (d daemon) newCommand() (*cobra.Command, error) {
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	reg, err := flavor.NewRegistry(imageflavor.None, d.plugins(node)...)
@@ -132,8 +131,9 @@ func (d daemon) newCommand() (*cobra.Command, error) {
 		},
 		healthCommand(d.health),
 		d.checkCommand(),
+		d.hooksCommand(),
 	}
-	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...), nil
+	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
 
 // checkCommand is chalkd check --system <system> --facts <socket>.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -91,5 +92,14 @@ func TestThirdPartyFlavorCommand(t *testing.T) {
 func TestTwoFlavorsOfOneName(t *testing.T) {
 	if _, err := (daemon{flavors: []flavor.Factory{factory("acmedb"), factory("acmedb")}}).newCommand(); err == nil {
 		t.Error("chalkd built with two acmedb flavors")
+	}
+}
+
+// chalkd refuses a flavor named like one of its own commands, whose commands would be out of reach.
+func TestFlavorNamedLikeACommand(t *testing.T) {
+	for _, name := range []string{"hooks", "serve", "load-config", "health", "check"} {
+		if _, err := (daemon{flavors: []flavor.Factory{factory(name)}}).newCommand(); err == nil || !strings.Contains(err.Error(), "named like chalkd's own command chalkd "+name) {
+			t.Errorf("a flavor %s: %v", name, err)
+		}
 	}
 }
