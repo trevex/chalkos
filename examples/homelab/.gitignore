@@ -1,4 +1,4 @@
-# What nix build links: the images the inventory points at, the installer, and the signed copies
+# What nix build links: the images the fleet documents point at, the installer, and the signed copies
 # chalkbuild sign writes beside them.
 result*
 images/

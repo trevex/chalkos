@@ -1,11 +1,23 @@
-# One server, the image it runs and its config file.
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+# The fleet documents of one server: its image, its cluster, which runs no flavor, and its config
+# file.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: extensions}
 spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
-  all: {imageName: node-metal}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: extensions}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: servers}
+spec:
+  clusterRef: {name: extensions}
+  imageName: node-metal
   nodes:
     server1: {address: 192.0.2.10, files: [nodes/server1.yaml]}

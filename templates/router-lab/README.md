@@ -12,7 +12,8 @@ in the `kvm` group; not root.
 
 The files:
 
-- `chalkos.yaml` is the inventory: the nodes, the image each runs and its config file. Both
+- `chalkos.yaml` holds the fleet documents: the image the nodes run, the secrets file, and the
+  cluster of the router flavor with its nodes and their config files. Both
   nodes run the router image this chalkos release publishes for VMs,
   `ghcr.io/trevex/chalkos/router-kvm`, which chalklab pulls from the registry; the client gets no
   router documents.
@@ -32,16 +33,16 @@ nix develop
 chalkctl gen secrets --plaintext
 # Commit flake.lock with the rest, so the lab keeps the same chalkos version.
 git add . && git commit -m "A chalkos router lab"
-# Check the nodes' config against the image the inventory names.
+# Check the nodes' config against the image the fleet documents name.
 chalkctl validate
 # Pull the image, start the VMs and install the nodes.
 chalklab create --secrets=secrets.json
 ```
 
 `chalklab create` resolves the image's tag to its digest, pulls the image into the lab's state
-directory once for both nodes, and names it by that digest in the lab's inventory. It then prints
-the next commands: the client file to export as `CHALKOSCONFIG`, the lab's inventory to export as
-`CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and `chalklab destroy`.
+directory once for both nodes, and names it by that digest in the lab's fleet documents. It then
+prints the next commands: the client file to export as `CHALKOSCONFIG`, the lab's fleet documents
+to export as `CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and `chalklab destroy`.
 
 The published image carries no OS CA: until chalklab installs a node, the node accepts any client
 in maintenance mode. That is fine on the lab's private network. The images `flake.nix` builds
@@ -53,14 +54,15 @@ that the router rolls it back when chalkctl loses it:
 
 ```sh
 chalkctl validate
-chalkctl config apply router --secrets=secrets.json --try 2m
+chalkctl config apply router --try 2m
 ```
 
 To run images of your own, change them in `flake.nix` and commit, point the router image's source
 in `chalkos.yaml` at its build, `router-kvm: {source: {directory: images/router-kvm}}`, build it,
 and create the lab again. To run the client on the image without a flavor, also add
-`client-kvm: {source: {directory: images/client-kvm}}`, give the client `imageName: client-kvm`
-and build that image too:
+`client-kvm: {source: {directory: images/client-kvm}}` to the Fleet's images, move the client
+into a cluster of its own without a flavor, with a pool of `imageName: client-kvm`, as every image
+of a cluster carries the cluster's flavor, and build that image too:
 
 ```sh
 nix build .#router-kvm -o images/router-kvm

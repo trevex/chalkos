@@ -26,8 +26,8 @@
       };
     in
     {
-      # nix build .#node-kvm -o images/node-kvm: the image where the inventory, chalkos.yaml,
-      # points once its source names the directory.
+      # nix build .#node-kvm -o images/node-kvm: the image where the fleet documents, chalkos.yaml,
+      # point once its source names the directory.
       packages.${system}.node-kvm = images.node-kvm;
 
       # The image's evaluated NixOS system, whose build outputs a guide builds on its own, such as

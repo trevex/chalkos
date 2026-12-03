@@ -16,14 +16,14 @@ source is [`docs/guides/home-lab.md`](../../docs/guides/home-lab.md).
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Builds `router-metal`, `node-metal` and the installer. |
-| `chalkos.yaml` | The inventory: the four nodes, the address chalkctl reaches each at, their images and files. |
+| `chalkos.yaml` | The fleet documents: the cluster edge of the router and the cluster lab of the three nodes, the address chalkctl reaches each node at, their images and files, and the secrets file. |
 | `router/router.yaml` | The router's ports, firewall, resolver, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password, as example values. |
 | `cluster/cluster.yaml` | The Kubernetes cluster that all three nodes share. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
-| `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the inventory without the NAT64, the cluster registry and the router as the nodes' time server. |
+| `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the fleet documents without the NAT64, the cluster registry and the router as the nodes' time server. |
 | `vm/vm.sh` | Creates the lab as libvirt VMs with the files' MACs and disk serials, plugs the installer in as a USB stick, pulls cables and deletes the lab. |
 
 The secrets in `router/secrets.yaml` and `bgp/secrets.yaml` are public example values. Replace them

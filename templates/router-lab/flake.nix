@@ -31,8 +31,8 @@
       };
     in
     {
-      # nix build .#<image> -o images/<image>: the images where the inventory, chalkos.yaml,
-      # points once its sources name the directories.
+      # nix build .#<image> -o images/<image>: the images where the fleet documents, chalkos.yaml,
+      # point once its sources name the directories.
       packages.${system} = {
         inherit (images) router-kvm client-kvm;
       };

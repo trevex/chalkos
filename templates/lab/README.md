@@ -10,8 +10,9 @@ being in the `kvm` group; not root.
 
 The files:
 
-- `chalkos.yaml` is the inventory: the nodes, their addresses, the image they run and their config
-  files. The nodes run the Kubernetes image this chalkos release publishes for VMs,
+- `chalkos.yaml` holds the fleet documents: the image the nodes run, the secrets file, the
+  cluster and its nodes with their addresses and config files. chalkctl reads the secrets file the
+  Fleet names, so its commands need no `--secrets`. The nodes run the Kubernetes image this chalkos release publishes for VMs,
   `ghcr.io/trevex/chalkos/kubernetes-1.37-kvm`, which chalklab pulls from the registry.
 - `cluster/` holds the config every node gets, `nodes/` each node's own.
 - `chalklab.yaml` names the nodes chalklab runs and the MAC address of each.
@@ -27,17 +28,18 @@ nix develop
 chalkctl gen secrets --plaintext
 # Commit flake.lock with the rest, so the lab keeps the same chalkos version.
 git add . && git commit -m "A chalkos lab"
-# Check the nodes' config against the image the inventory names.
+# Check the nodes' config against the image the fleet documents name.
 chalkctl validate
 # Pull the image, start the VMs, install and bootstrap the cluster.
 chalklab create --secrets=secrets.json
 ```
 
 `chalklab create` resolves the image's tag to its digest, pulls the image into the lab's state
-directory, and names it by that digest in the lab's inventory. It then prints the next commands:
-the kubeconfig to export, the client file to export as `CHALKOSCONFIG`, the lab's inventory to
-export as `CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and `chalklab destroy`.
-`chalklab status` names the lab's files: the kubeconfig, the inventory, the client file and the
+directory, and names it by that digest in the lab's fleet documents. It then prints the next
+commands: the kubeconfig to export, the client file to export as `CHALKOSCONFIG`, the lab's fleet
+documents to export as `CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and
+`chalklab destroy`. `chalklab status` names the lab's files: the kubeconfig, the fleet documents,
+the client file and the
 Secure Boot db key and certificate the lab's firmware trusts. After a reboot of this machine,
 `chalklab start` starts the lab again; a node that powered off stops alone, and `chalklab start`
 starts it again.
@@ -48,12 +50,12 @@ carries the OS CA of `secrets.pub.json`, so in maintenance mode it accepts only 
 clients.
 
 To change a node's config, edit the YAML of `cluster/` or `nodes/`, check it, and deliver it to
-the node. The lab's inventory, which `CHALKOSINVENTORY` names, reads the files of this directory;
-delivering config needs the secrets file:
+the node. The lab's fleet documents, which `CHALKOSINVENTORY` names, read the files of this
+directory and name its secrets file, which delivering config needs:
 
 ```sh
 chalkctl validate
-chalkctl config apply w1 --secrets=secrets.json
+chalkctl config apply w1
 ```
 
 To run an image of your own, with other modules or packages, change the `node-kvm` image in
@@ -69,7 +71,7 @@ chalklab create --secrets=secrets.json
 
 Once the lab runs your build, upgrade it after a change to `flake.nix`: commit, build the image
 again with `nix build .#node-kvm -o images/node-kvm`, sign a copy of it with the lab's db key, and
-upgrade the nodes with the copy, with the inventory `CHALKOSINVENTORY` names and the client file
+upgrade the nodes with the copy, with the fleet documents `CHALKOSINVENTORY` names and the client file
 `CHALKOSCONFIG` names. The copy's directory must not exist yet, so remove the copy of an earlier
 upgrade first. A changed image has a new root hash, so there is no version to raise; chalkctl
 shows the commit the flake passes to `mkImages` as `revision` beside it:

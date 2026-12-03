@@ -69,10 +69,10 @@ let
     }
   '';
   # The check of a template: its flake's dev shell brings the tools it names, and chalkctl
-  # validate, or command, accepts the template's nodes with the images it builds where their
-  # inventory points, each image at images/<name>. The flake's mkImages gets the test secrets' OS
+  # validate, or command, accepts the template's nodes with the images it builds where its fleet
+  # documents point, each image at images/<name>. The flake's mkImages gets the test secrets' OS
   # CA in place of the secrets.pub.json chalkctl gen secrets writes, which the repository does not
-  # hold. An image the inventory takes from a registry, on a line of its own, must be a published
+  # hold. An image the fleet documents take from a registry, on a line of its own, must be a published
   # image of this release and one the flake builds too: the check reads no registry, but takes the
   # flake's build of the image's name in its place, which has the published image's flavor.
   templateCheck =
@@ -99,7 +99,7 @@ let
       };
       shell = template.devShells.${system}.default;
       packages = template.packages.${system};
-      # The inventory's images from a registry, by name: the reference of each.
+      # The fleet documents' images from a registry, by name: the reference of each.
       published = lib.listToAttrs (
         lib.concatMap (
           line:
@@ -119,9 +119,9 @@ let
             m != null && self.releaseImages.${system} ? ${lib.elemAt m 0} && lib.elemAt m 1 == self.lib.version
           )
           "the ${name} template takes the image ${image} from ${reference}, which chalkos v${self.lib.version} does not publish"
-        && lib.assertMsg (
-          packages ? ${image}
-        ) "the ${name} template's flake builds no ${image}, which its inventory takes from ${reference}";
+        &&
+          lib.assertMsg (packages ? ${image})
+            "the ${name} template's flake builds no ${image}, which its fleet documents take from ${reference}";
     in
     assert lib.all (p: lib.elem p shell.nativeBuildInputs) tools;
     assert lib.isString shell.drvPath;
@@ -326,8 +326,8 @@ in
 
   # The homelab example: its flake builds the router's metal image and the nodes', and chalkctl
   # validate accepts the router's and the nodes' YAML, BGPSpeaker and BGPPeer documents included,
-  # with those images where their groups point, and validatePinned checks its Cluster document's
-  # images. chalkctl validate accepts the air-gapped variant's inventory too, without the NAT64 and
+  # with those images where their pools point, and validatePinned checks its Cluster document's
+  # images. chalkctl validate accepts the air-gapped variant's fleet documents too, without the NAT64 and
   # with the cluster registry and the router's time. vm/vm.sh, the script that creates the lab as
   # libvirt VMs on a workstation, parses and passes shellcheck.
   example-homelab =
