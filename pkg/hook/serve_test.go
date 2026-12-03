@@ -191,3 +191,15 @@ func TestServeLogsJSON(t *testing.T) {
 		t.Errorf("stderr = %s", got.errOut)
 	}
 }
+
+// Serve gives a hook the logger it writes JSON lines to standard error with.
+func TestServeGivesTheCallItsLogger(t *testing.T) {
+	h := Read("log", func(_ context.Context, c Call, _ None) Result[None] {
+		c.Log.Warn("through the call", "n", 1)
+		return OK(None{}, "fine")
+	})
+	got := serve(t, `{"apiVersion":"hook.chalkos.dev/v1","method":"METHOD_RUN","run":{"hook":"log"}}`, h)
+	if got.status != 0 || !strings.Contains(got.errOut, `"level":"WARN","msg":"through the call","n":1`) {
+		t.Errorf("status %d, stderr %s", got.status, got.errOut)
+	}
+}

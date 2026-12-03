@@ -166,7 +166,9 @@ same way.
 response. A panic while the hook runs exits 1 with the panic and its stack on standard error.
 `SIGTERM` cancels the hook's context. `hook.Serve` sets the process's `slog` default logger, and
 with it the `log` package's output, to write JSON lines to standard error, so
-`slog.Info("lag", "bytes", lag)` becomes a journal line with a `bytes` field.
+`slog.Info("lag", "bytes", lag)` becomes a journal line with a `bytes` field. `c.Log`, the call's
+logger, writes to the same place. A built-in hook of a chalkd plugin logs through `c.Log`, because
+chalkd's default logger is not the call's: `c.Log.Info("lag", "bytes", lag)` works in both.
 
 ### Arguments and facts
 

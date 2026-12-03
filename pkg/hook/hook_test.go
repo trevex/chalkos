@@ -1,9 +1,11 @@
 package hook
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
+	"log/slog"
 	"os"
 	"reflect"
 	"strings"
@@ -259,5 +261,23 @@ func TestSchemaIsACopy(t *testing.T) {
 	Describe(h).Hooks[0].Reasons[0] = "CHANGED"
 	if h.Name() != "caught-up" || h.Schema().Reasons[0] != "LAGGING" {
 		t.Errorf("the handler's schema changed: %v", h.Schema())
+	}
+}
+
+// A hook logs through Call.Log, the call's logger, or slog's default without one.
+func TestCallLog(t *testing.T) {
+	var got *slog.Logger
+	h := Read("log", func(_ context.Context, c Call, _ None) Result[None] {
+		got = c.Log
+		c.Log.Info("looked")
+		return OK(None{}, "fine")
+	})
+	var buf bytes.Buffer
+	given := slog.New(slog.NewJSONHandler(&buf, nil))
+	if _, err := h.Run(t.Context(), Call{Log: given}, nil); err != nil || got != given || !strings.Contains(buf.String(), `"msg":"looked"`) {
+		t.Errorf("the call's logger: %v, %q", err, buf.String())
+	}
+	if _, err := h.Run(t.Context(), Call{}, nil); err != nil || got != slog.Default() {
+		t.Errorf("without one: %v, %v", err, got)
 	}
 }
