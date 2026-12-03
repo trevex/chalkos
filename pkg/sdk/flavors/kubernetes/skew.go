@@ -60,7 +60,7 @@ func versionsOf(k *kubernetesv1.StatusResponse) (versions, error) {
 	return versions{kind: k.GetKind(), apiServer: api, kubelet: kubelet}, nil
 }
 
-// apiServerOf is the version of the API server the node's config in the inventory names; false
+// apiServerOf is the version of the API server the node's config in the fleet documents name; false
 // for a node whose config holds no Cluster document.
 func apiServerOf(c sdkflavor.Cluster, name string) (imageref.Version, bool, error) {
 	docs, err := c.Documents(name)
@@ -90,7 +90,7 @@ func apiServerIn(docs []config.Document) (imageref.Version, bool, error) {
 	return imageref.Version{}, false, nil
 }
 
-// Changes says how the inventory's config changes the version of the API server the node's
+// Changes says how the fleet documents' config changes the version of the API server the node's
 // running config names, patch releases included. A node without a Node document is no part of
 // the cluster, and a node whose running config names no API server, as one that joins the
 // cluster, runs none the delivery changes.
@@ -116,9 +116,9 @@ func (skew) Changes(x engine.Exec, name string, running config.Redacted) (string
 // running is what the cluster's nodes run, by node, as their statuses report it.
 type running map[string]versions
 
-// runningOf reads the nodes' versions. A Kubernetes node of the inventory whose versions could
-// not be read refuses the check when it is of the kind needed, or of any kind when needed is "":
-// the check of a delivery's API server needs every kubelet, that of an image's kubelet only the
+// runningOf reads the nodes' versions. A Kubernetes node of the fleet documents whose versions
+// could not be read refuses the check when it is of the kind needed, or of any kind when needed is
+// "": the check of a delivery's API server needs every kubelet, that of an image's kubelet only the
 // API servers.
 func runningOf(c sdkflavor.Cluster, all []engine.NodeResult, needed string) (running, error) {
 	r := running{}
@@ -257,7 +257,7 @@ func (skew) CheckImages(ctx context.Context, x engine.Exec, images map[string]*a
 		if err != nil {
 			return err
 		}
-		// Without an inventory no node's kind is known, so every image is checked.
+		// Without fleet documents no node's kind is known, so every image is checked.
 		if kind == "" && !c.Partial() {
 			continue
 		}
@@ -303,9 +303,9 @@ func (skew) CheckImages(ctx context.Context, x engine.Exec, images map[string]*a
 	return nil
 }
 
-// members are the nodes of the inventory with a Node document, whose versions the checks read;
-// nil, which reads every node chalkctl knows of, for a cluster without an inventory, whose nodes'
-// kinds are known only from what they run.
+// members are the nodes of the fleet documents with a Node document, whose versions the checks
+// read; nil, which reads every node chalkctl knows of, for a cluster without fleet documents, whose
+// nodes' kinds are known only from what they run.
 func members(c sdkflavor.Cluster) ([]string, error) {
 	if c.Partial() {
 		return nil, nil

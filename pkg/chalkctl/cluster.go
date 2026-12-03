@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
@@ -24,6 +25,8 @@ type cluster struct {
 	// set is the fleet documents, and fc the cluster of them; both nil when partial.
 	set *fleet.Set
 	fc  *fleet.Cluster
+	// mu guards configs and contracts, which status fills from a goroutine per node.
+	mu sync.Mutex
 	// configs holds each node's config, once read from the fleet documents.
 	configs map[string]*fleet.NodeConfig
 	// contracts holds the contract of each node's image, once read from the fleet documents.
@@ -104,12 +107,21 @@ func (c *cluster) node(name string) error {
 
 // config is a node's config as the fleet documents give it, read once.
 func (c *cluster) config(name string) (*fleet.NodeConfig, error) {
-	if nc, ok := c.configs[name]; ok {
+	c.mu.Lock()
+	nc, ok := c.configs[name]
+	c.mu.Unlock()
+	if ok {
 		return nc, nil
 	}
 	nc, err := c.fc.Node(name)
 	if err != nil {
 		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A node read side by side keeps the config read first, which every caller then shares.
+	if first, ok := c.configs[name]; ok {
+		return first, nil
 	}
 	c.configs[name] = nc
 	return nc, nil
@@ -134,9 +146,9 @@ func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error)
 	return nc, md, err
 }
 
-// inventoryImage is the config of the node in the fleet documents, which name the node's image:
+// fleetImage is the config of the node in the fleet documents, which name the node's image:
 // its directory or its reference in a registry.
-func (c *cluster) inventoryImage(name string) (*fleet.NodeConfig, error) {
+func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
 		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --inventory")
 	}

@@ -14,14 +14,14 @@ const (
 	Unknown = "unknown"
 )
 
-// Comparison is how a node compares with the inventory, as chalkctl status -o json prints it:
+// Comparison is how a node compares with the fleet documents, as chalkctl status -o json prints it:
 // each field is same, differs or unknown.
 type Comparison struct {
-	// Config compares the config of the running image's slot with the inventory's.
+	// Config compares the config of the running image's slot with the fleet documents'.
 	Config string `json:"config"`
 	// StagedConfig compares the config of the staged image's slot; empty without a staged image.
 	StagedConfig string `json:"stagedConfig,omitempty"`
-	// Image compares the store the node runs with the image the inventory names for it.
+	// Image compares the store the node runs with the image the fleet documents name for it.
 	Image string `json:"image"`
 	// Platform compares the platform the node runs on with its image's.
 	Platform string `json:"platform"`
@@ -29,8 +29,8 @@ type Comparison struct {
 
 // Problems are what the status s of a node shows wrong, each in a few words: the sections the node
 // could not read, and then, in the order Write prints them, the config's trial and activation, the
-// boot, the inventory's comparisons, the module policy, volumes, disks, outputs, certificates, the
-// clock and failed units. None is a healthy node.
+// boot, the fleet documents' comparisons, the module policy, volumes, disks, outputs, certificates,
+// the clock and failed units. None is a healthy node.
 func Problems(s *nodev1.StatusResponse, o Options) []string {
 	var p []string
 	for _, e := range s.Errors {
@@ -53,14 +53,14 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 		p = append(p, "trial record unreadable")
 	}
 	var c Comparison
-	if o.Inventory != nil {
-		c = o.Inventory.Compare(s)
+	if o.Fleet != nil {
+		c = o.Fleet.Compare(s)
 	}
 	if c.Config == Differs {
-		p = append(p, "config not the inventory's")
+		p = append(p, "config not the fleet documents'")
 	}
 	if c.StagedConfig == Differs {
-		p = append(p, "staged config not the inventory's")
+		p = append(p, "staged config not the fleet documents'")
 	}
 	if c.Platform == Differs {
 		p = append(p, "platform not the image's")
@@ -75,7 +75,7 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 		p = append(p, "upgrade to "+BootImageName(f)+" failed")
 	}
 	if c.Image == Differs {
-		p = append(p, "image not the inventory's")
+		p = append(p, "image not the fleet documents'")
 	}
 	switch o.ModulePolicy.GetState() {
 	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_FAILED:

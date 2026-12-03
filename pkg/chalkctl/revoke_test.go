@@ -229,9 +229,9 @@ func TestNodeRevokeRefusesAControlPlane(t *testing.T) {
 // A cluster without control planes keeps no revoked nodes.
 func TestNodeRevokeWithoutControlPlanes(t *testing.T) {
 	ta := newTestApp(t)
-	flavorCluster(t, ta.inventory, "kubernetes")
+	flavorCluster(t, ta.fleetFile, "kubernetes")
 	for _, cmd := range []string{"revoke", "unrevoke"} {
-		err := ta.run(context.Background(), []string{"node", cmd, "w1", "--inventory", ta.inventory})
+		err := ta.run(context.Background(), []string{"node", cmd, "w1", "--inventory", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "keeps no revoked nodes") || !strings.Contains(err.Error(), "chalkctl rotate os-ca") {
 			t.Errorf("node %s: %v", cmd, err)
 		}
@@ -265,17 +265,17 @@ func TestNodeRevokeRefusesUnlessEveryControlPlaneReads(t *testing.T) {
 	}
 }
 
-// installLab is the rotation lab whose inventory reaches the control planes where they serve,
+// installLab is the rotation lab whose fleet documents reach the control planes where they serve,
 // for installs of n1.
 func installLab(t *testing.T) *rotationLab {
 	t.Helper()
 	l := newRotationLab(t)
-	data, err := os.ReadFile(l.ta.inventory)
+	data, err := os.ReadFile(l.ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inv := strings.NewReplacer("address: 10.0.0.11,", "address: "+l.Addrs["cp1"]+",", "address: 10.0.0.12,", "address: "+l.Addrs["cp2"]+",").Replace(string(data))
-	writeFile(t, l.ta.inventory, inv)
+	writeFile(t, l.ta.fleetFile, inv)
 	writeImageDir(t, filepath.Join(l.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)
 	return l
 }
@@ -295,11 +295,11 @@ func (l *rotationLab) installNode(name string, failure error, args ...string) er
 		kubernetesImage(l.t, s)
 	}
 	addr := l.ta.startNode(l.t, s)
-	return l.ta.run(context.Background(), append([]string{"install", name, "--insecure", "--inventory", l.ta.inventory, "--address", addr}, args...))
+	return l.ta.run(context.Background(), append([]string{"install", name, "--insecure", "--inventory", l.ta.fleetFile, "--address", addr}, args...))
 }
 
 // install asks the control planes about the name at the addresses --address gives them as
-// NODE=ADDR, ahead of the inventory's.
+// NODE=ADDR, ahead of the fleet documents'.
 func TestInstallAsksControlPlanesAtTheirAddresses(t *testing.T) {
 	l := newRotationLab(t)
 	writeImageDir(t, filepath.Join(l.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)

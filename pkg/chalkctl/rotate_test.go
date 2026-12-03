@@ -68,7 +68,7 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	t.Helper()
 	ta := newTestApp(t)
 	ta.pollInterval = 5 * time.Millisecond
-	ta.inventory = writeNodes(t, ta.dir, nodes, nil)
+	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
 	var specs []kuberotationtest.Spec
 	for _, n := range nodes {
 		specs = append(specs, kuberotationtest.Spec{Name: n.name, Kind: n.kind})
@@ -87,7 +87,7 @@ func (l *rotationLab) rotate(args ...string) error {
 // rotateWith runs chalkctl rotate with the lab's cluster until ctx ends.
 func (l *rotationLab) rotateWith(ctx context.Context, args ...string) error {
 	args = append([]string{"rotate"}, args...)
-	args = append(args, "--inventory", l.ta.inventory)
+	args = append(args, "--inventory", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
@@ -196,7 +196,7 @@ func TestRotateOSCA(t *testing.T) {
 		}
 	}
 	// A client file of the old OS CA is refused; one issued at the pause or now works.
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--inventory", l.ta.inventory, "--address", l.Addrs["w1"]}); err == nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--inventory", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
 		t.Error("a client file of the old OS CA reached a node after the finish")
 	}
 	if err := l.authenticatesWith(oldConfig, "w1"); err == nil {
@@ -432,7 +432,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		// A second chalkctl with its own output, as another process would be.
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
-		base := []string{"--inventory", l.ta.inventory, "--secrets", path}
+		base := []string{"--inventory", l.ta.fleetFile, "--secrets", path}
 		for _, args := range [][]string{{"rotate", "kubernetes-ca", "--resume"}, {"rotate", "os-ca", "--finish"}, {"rotate", "node-ca"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
@@ -533,7 +533,7 @@ func TestRotateRefusesWithoutRevokedNodes(t *testing.T) {
 	}
 
 	plain := newRotationLab(t)
-	plain.ta.inventory = writeNodes(t, plain.ta.dir, []testNode{{"n1", "", "plain-metal"}}, nil)
+	plain.ta.fleetFile = writeNodes(t, plain.ta.dir, []testNode{{"n1", "", "plain-metal"}}, nil)
 	for name := range plain.Nodes {
 		if name != "n1" {
 			plain.Nodes[name].Down = true
@@ -600,8 +600,8 @@ func TestRotateReadsRevokedNodesBeforeEachPhase(t *testing.T) {
 }
 
 // TestRotateIgnoreRevoked rotates every node, as while no control plane can say which nodes are
-// revoked, and warns that revoked nodes in the inventory take part. Each run applies its phases
-// and then fails, as no revocation could be refreshed after them.
+// revoked, and warns that revoked nodes in the fleet documents take part. Each run applies its
+// phases and then fails, as no revocation could be refreshed after them.
 func TestRotateIgnoreRevoked(t *testing.T) {
 	l := newRotationLab(t)
 	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1"}}
@@ -792,22 +792,22 @@ func TestAgainKeepsNow(t *testing.T) {
 }
 
 // A node the flavors list as revoked needs no address: rotate leaves it out before it reaches any
-// node, so an inventory that names no address of it, without --address, rotates.
+// node, so fleet documents that names no address of it, without --address, rotates.
 func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
 	l := newRotationLab(t)
 	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
-	data, err := os.ReadFile(l.ta.inventory)
+	data, err := os.ReadFile(l.ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inv := regexp.MustCompile(`(w1: \{)address: [0-9.]+, `).ReplaceAllString(string(data), "$1")
 	if inv == string(data) {
-		t.Fatalf("the inventory names no address of w1 to drop:\n%s", data)
+		t.Fatalf("the fleet documents name no address of w1 to drop:\n%s", data)
 	}
-	if err := os.WriteFile(l.ta.inventory, []byte(inv), 0o600); err != nil {
+	if err := os.WriteFile(l.ta.fleetFile, []byte(inv), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"rotate", "os-ca", "--inventory", l.ta.inventory}
+	args := []string{"rotate", "os-ca", "--inventory", l.ta.fleetFile}
 	for name, addr := range l.Addrs {
 		if name != "w1" {
 			args = append(args, "--address", name+"="+addr)

@@ -117,8 +117,8 @@ type Host interface {
 	// at --address or else at the fleet documents' address.
 	Target(ctx context.Context, f NodeFlags, name string) (Target, error)
 	// Nodes reaches the cluster's nodes with the flags' credentials, each at the address --address
-	// gives for it or else at the fleet documents'. A bare --address ADDR is via's; without via, Nodes
-	// refuses one.
+	// gives for it or else at the fleet documents'. A bare --address ADDR is via's; without via,
+	// Nodes refuses one.
 	Nodes(ctx context.Context, f NodeFlags, via string) (sdkflavor.Nodes, error)
 	// Fence takes the run lock of the cluster the flags name and a fencing token newer than the
 	// fences the nodes of read hold, the nodes the command calls, for a command that changes the

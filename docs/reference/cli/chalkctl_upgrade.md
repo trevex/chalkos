@@ -11,7 +11,7 @@ chalkctl upgrade [<node>...] [flags]
 
 Installs a new image on the nodes named, or on every node of the cluster: first the nodes that act
 for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
-of --max-unavailable. Without --image each node gets the image the inventory names for it; with
+of --max-unavailable. Without --image each node gets the image its pool names; with
 --image, the nodes named or else those running an image of its name get it. Each node stages the
 image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
 node that falls back, or is not found healthy within --timeout, stops the run; the command run
@@ -28,7 +28,7 @@ the flavors out. It may interrupt workloads or lose etcd quorum. See
 See [A rollback boots the image before again](../../how-it-works/node/upgrades.md#a-rollback-boots-the-image-before-again).
 
 The command needs an operator client file or the secrets file. It asks on the terminal before a run
-that names no node changes the first node of the inventory, unless --diff or --until stage stops it
+that names no node changes the first node of each cluster, unless --diff or --until stage stops it
 before a change; without a terminal it refuses unless --yes is given.
 
 ## Details
@@ -70,35 +70,39 @@ With --rollback the nodes' inactive slots still hold the image before with its c
 named, or every node of the cluster, must roll back to the same image or run it already, or the
 command refuses and asks for the nodes by name. The run holds and releases each node as an upgrade
 does; it stages nothing, so it takes --until activate and reboot alone. Run again, it continues
-with the same image, and an upgrade to the inventory's image undoes it.
+with the same image, and an upgrade to the fleet documents' image undoes it.
 
 Run again, an upgrade continues where it stopped, and --retry-failed installs the image once more
 on nodes that fell back from it. See
 [Kubernetes upgrades](../../how-it-works/kubernetes/upgrades.md).
 
-A run that names no node takes every node of the cluster the inventory names, so a wrong
-$CHALKOSINVENTORY reaches another cluster: chalkctl prints the nodes of the run before it asks.
+A run that names no node takes every node of every cluster of the fleet documents, one cluster
+after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
+alone. A wrong $CHALKOSINVENTORY reaches another fleet, so chalkctl prints the nodes of each cluster's
+run before it asks.
 
 ## Flags
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the inventory | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-downtime`{ #flag-allow-downtime } | boolean | `false` | Reboot a control plane of a cluster with one or two, whose etcd loses its quorum and API server is down while it reboots. |
+| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--delete-emptydir-data`{ #flag-delete-emptydir-data } | boolean | `false` | Evict pods with emptyDir volumes too, deleting their data. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
-| `--image`{ #flag-image } | string | the directory of each node's image in the inventory | Image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
+| `--image`{ #flag-image } | string | the image each node's pool names | Image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory. |
+| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--max-unavailable`{ #flag-max-unavailable } | integer | `1` | How many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
+| `--pool`{ #flag-pool } | list of string | — | POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated. |
 | `--recover`{ #flag-recover } | boolean | `false` | Recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot. |
 | `--resume`{ #flag-resume } | boolean | `false` | Continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until and --max-unavailable; --timeout may change. |
 | `--retry-failed`{ #flag-retry-failed } | boolean | `false` | Install an image again, once, on nodes that fell back from it. |
 | `--rollback`{ #flag-rollback } | boolean | `false` | Boot the image the nodes ran before their last upgrade again, which their inactive slots still hold, instead of installing an image. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
-| `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for each node to come back healthy and for its drain. |
 | `--until`{ #flag-until } | step | `reboot` | How far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy. |
 | `--yes`{ #flag-yes } | boolean | `false` | Go ahead without asking; without a terminal the command refuses unless it is given. |
@@ -106,8 +110,11 @@ $CHALKOSINVENTORY reaches another cluster: chalkctl prints the nodes of the run 
 ## Examples
 
 ```sh
-# Upgrade the whole cluster, each node to the image the inventory names for it.
+# Upgrade every cluster of the fleet, each node to the image its pool names.
 chalkctl upgrade
+
+# Upgrade the cluster lab alone.
+chalkctl upgrade --cluster lab
 
 # Upgrade w1 and w2.
 chalkctl upgrade w1 w2

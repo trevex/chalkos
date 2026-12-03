@@ -82,7 +82,8 @@ func (a *app) admit(ctx context.Context, p flavor.Plugin, t *target, does string
 	}
 	var nodes sdkflavor.Nodes = t.nodes
 	if !install {
-		// The target is reached where the command reaches it, the others where the inventory says.
+		// The target is reached where the command reaches it, the others where the fleet documents
+		// say.
 		nodes = targetFirst{t}
 	}
 	if err := f.Admit(ctx, nodes, t.name, does, install); err != nil {
@@ -108,7 +109,7 @@ func (a *app) admitAll(ctx context.Context, t *target, does string, install bool
 }
 
 // targetFirst reaches t where the command reaches it and the cluster's other nodes where the
-// inventory says.
+// fleet documents say.
 type targetFirst struct{ t *target }
 
 func (n targetFirst) Cluster() sdkflavor.Cluster { return n.t.cluster }

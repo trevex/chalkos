@@ -12,9 +12,10 @@ it names, else each cluster in turn. It talks to chalkd on each node over mutual
 builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
-or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader role, which chalkctl client
-new writes. Each command's help says which it takes. A command that accepts both takes --config or
---secrets, not both, else the client file $CHALKOSCONFIG names, else ~/.config/chalkos/config.
+or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader
+role, which chalkctl client new writes. Each command's help says which it takes. A command that
+accepts both takes --config or --secrets, not both, else the client file $CHALKOSCONFIG names, else
+~/.config/chalkos/config.
 
 A command's flags go after its name, anywhere among its arguments, and -- ends them: every
 argument after it is read as a positional argument.`
@@ -603,14 +604,19 @@ Run again, an upgrade continues where it stopped, and --retry-failed installs th
 on nodes that fell back from it. See
 https://trevex.github.io/chalkos/how-it-works/kubernetes/upgrades/.
 
-A run that names no node takes every node of the cluster the fleet documents name, so a wrong
-$CHALKOSINVENTORY reaches another cluster: chalkctl prints the nodes of the run before it asks.`
+A run that names no node takes every node of every cluster of the fleet documents, one cluster
+after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
+alone. A wrong $CHALKOSINVENTORY reaches another fleet, so chalkctl prints the nodes of each cluster's
+run before it asks.`
 
 // upgradeConfirms says when upgrade asks, for its Meta.
-const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of the cluster, unless --diff or --until stage stops it before a change"
+const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of each cluster, unless --diff or --until stage stops it before a change"
 
-const upgradeExample = `  # Upgrade the whole cluster, each node to the image its pool names.
+const upgradeExample = `  # Upgrade every cluster of the fleet, each node to the image its pool names.
   chalkctl upgrade
+
+  # Upgrade the cluster lab alone.
+  chalkctl upgrade --cluster lab
 
   # Upgrade w1 and w2.
   chalkctl upgrade w1 w2

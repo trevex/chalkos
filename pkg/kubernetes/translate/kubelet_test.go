@@ -332,7 +332,7 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 }
 
 // TestIdentityTakesTheNodesName derives the hostname, the Kubernetes node name and the storage
-// seed from the name the node is given, the inventory's name its node certificate carries, and
+// seed from the name the node is given, the fleet documents' name its node certificate carries, and
 // not from the Node document's name.
 func TestIdentityTakesTheNodesName(t *testing.T) {
 	const volume = "---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: fast}\nspec: {disk: {path: /dev/vdb}}\n"

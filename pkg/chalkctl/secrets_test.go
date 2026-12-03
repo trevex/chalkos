@@ -352,9 +352,9 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	}
 
 	// The encrypted file, decrypted with the default identity.
-	inventory := writeFleet(t, out)
+	fleetPath := writeFleet(t, out)
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "secrets.age"), "--inventory", inventory}); err != nil {
+	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "secrets.age"), "--inventory", fleetPath}); err != nil {
 		t.Fatal(err)
 	}
 	secrets, _ := clustersecrets.Read(encrypted, func() ([]age.Identity, error) { return []age.Identity{id}, nil })
@@ -366,7 +366,7 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	// The same file from standard input, as a secret manager would supply it.
 	ta.stdout.Reset()
 	ta.stdin = bytes.NewReader(encrypted)
-	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", "-", "--inventory", inventory}); err != nil {
+	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", "-", "--inventory", fleetPath}); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.TrimSpace(ta.stdout.String()); got != want {

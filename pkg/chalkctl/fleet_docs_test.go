@@ -75,8 +75,8 @@ func (a *app) loadAt(ctx context.Context, path string) (*cluster, error) {
 	return a.loadCluster(ctx, flavor.ClusterFlags{Inventory: path})
 }
 
-// testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the endpoint
-// https://10.0.0.10:6443, which the nodes share.
+// testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the
+// endpoint https://10.0.0.10:6443, which the nodes share.
 const testClusterYAML = `apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
@@ -107,8 +107,8 @@ const (
 // testRootHash is the root hash of the test image directory's metadata.json.
 var testRootHash = strings.Repeat("ab", 32)
 
-// writeInventory writes the test cluster's inventory into dir, with n1 of the documents given or
-// else of n1SystemDisk and n1Network, and returns the inventory's path.
+// writeFleet writes the test cluster's fleet documents into dir, with n1 of the documents given or
+// else of n1SystemDisk and n1Network, and returns the path of the fleet documents.
 func writeFleet(t *testing.T, dir string, docs ...string) string {
 	t.Helper()
 	if len(docs) == 0 {
@@ -188,7 +188,7 @@ func TestValidate(t *testing.T) {
 }
 
 // TestValidateUnparsableNodeFile: a node whose own file does not parse passes the flavors' check
-// of the inventory, which skips it, and validate names it as that node's failure, checks the
+// of the fleet documents, which skips it, and validate names it as that node's failure, checks the
 // other node all the same and exits nonzero.
 func TestValidateUnparsableNodeFile(t *testing.T) {
 	ta := newTestApp(t)
@@ -260,7 +260,7 @@ func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 	}
 	if want := "warning: Flannel: vxlanSourceSubnets is empty, so every node takes flannel's VXLAN from any source, " +
 		"and any host that reaches a node can send it pod traffic from forged pod addresses; set it to the networks of the " +
-		"nodes' addresses, such as vxlanSourceSubnets: [10.0.0.0/24], which covers the addresses the inventory gives\n"; ta.stderr.String() != want {
+		"nodes' addresses, such as vxlanSourceSubnets: [10.0.0.0/24], which covers the addresses the fleet documents give\n"; ta.stderr.String() != want {
 		t.Errorf("stderr = %q, want %q", ta.stderr, want)
 	}
 	ta.stderr.Reset()
@@ -273,7 +273,7 @@ func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 	}
 }
 
-// TestValidateTheCluster refuses an inventory whose nodes hold different Cluster specs, as every
+// TestValidateTheCluster refuses fleet documents whose nodes hold different Cluster specs, as every
 // delivery does before it reaches a node.
 func TestValidateTheCluster(t *testing.T) {
 	dir := t.TempDir()
@@ -383,8 +383,8 @@ func nodeDoc(nodeType string) string {
 	return "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: " + nodeType + "}\n"
 }
 
-// inventoryVersion is the version of n1's config as the inventory at path gives it.
-func inventoryVersion(t *testing.T, path string) string {
+// fleetVersion is the version of n1's config as the fleet documents at path gives it.
+func fleetVersion(t *testing.T, path string) string {
 	t.Helper()
 	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
@@ -400,10 +400,10 @@ func inventoryVersion(t *testing.T, path string) string {
 // n1Host gives n1 the hostname n1.lab.
 const n1Host = "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: n1.lab}\n"
 
-// TestInstallFromTheInventory installs n1 in place with the config the inventory gives it, which
+// TestInstallFromTheFleet installs n1 in place with the config the fleet documents give it, which
 // carries no root hash of its image, and a node certificate that names its hostname and static
 // address.
-func TestInstallFromTheInventory(t *testing.T) {
+func TestInstallFromTheFleet(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir, n1Host, n1SystemDisk, n1Network)
 	s := sdktest.Maintenance()
@@ -413,8 +413,8 @@ func TestInstallFromTheInventory(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"install", "n1", "--insecure", "--inventory", path, "--address", addr}); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != inventoryVersion(t, path) {
-		t.Fatalf("install request config = %+v, want the inventory's", got.Config)
+	if got.Config.Version != fleetVersion(t, path) {
+		t.Fatalf("install request config = %+v, want the fleet documents'", got.Config)
 	}
 	for _, d := range got.Config.Documents {
 		if _, ok := d.Object["spec"].(map[string]any)["rootHash"]; ok {
@@ -433,10 +433,10 @@ func TestInstallFromTheInventory(t *testing.T) {
 	}
 }
 
-// TestInstallTakesItsImageFromTheInventory sends the installer the image the inventory names for
+// TestInstallTakesItsImageFromTheFleet sends the installer the image the fleet documents name for
 // the node when --image names none, and refuses an image directory whose metadata.json names
 // another build than its image.
-func TestInstallTakesItsImageFromTheInventory(t *testing.T) {
+func TestInstallTakesItsImageFromTheFleet(t *testing.T) {
 	ta := newTestApp(t)
 	img := testUpgradeImage(t, "test-metal", "0.1.0")
 	writeFile(t, filepath.Join(img, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
@@ -462,10 +462,10 @@ func TestInstallTakesItsImageFromTheInventory(t *testing.T) {
 	}
 }
 
-// TestStatusComparesWithTheInventory reports whether a node runs the config the inventory gives
+// TestStatusComparesWithTheFleet reports whether a node runs the config the fleet documents give
 // it, which a new build of its image leaves as it is, what delivers a changed config, and the
 // platform of the node's image.
-func TestStatusComparesWithTheInventory(t *testing.T) {
+func TestStatusComparesWithTheFleet(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -478,18 +478,18 @@ func TestStatusComparesWithTheInventory(t *testing.T) {
 	if err := ta.run(context.Background(), args("status", "n1")); err != nil {
 		t.Fatal(err)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "config "+inventoryVersion(t, path)+" (the inventory's)") || !strings.Contains(out, "platform metal (the inventory's)") {
+	if out := ta.stdout.String(); !strings.Contains(out, "config "+fleetVersion(t, path)+" (the fleet documents')") || !strings.Contains(out, "platform metal (the fleet documents')") {
 		t.Errorf("status = %q", out)
 	}
-	// A new build of the image leaves the node's config the inventory's: the root hash is no part
-	// of it.
-	version := inventoryVersion(t, path)
+	// A new build of the image leaves the node's config the fleet documents': the root hash is no
+	// part of it.
+	version := fleetVersion(t, path)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "test-metal"), "test-metal", "metal", strings.Repeat("cd", 32), false)
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), args("status", "n1")); err != nil {
 		t.Fatal(err)
 	}
-	if out := ta.stdout.String(); inventoryVersion(t, path) != version || !strings.Contains(out, "config "+version+" (the inventory's)") {
+	if out := ta.stdout.String(); fleetVersion(t, path) != version || !strings.Contains(out, "config "+version+" (the fleet documents')") {
 		t.Errorf("status after a new build of the image = %q", out)
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, strings.Replace(n1Network, "10.0.0.11", "10.0.0.12", 1)}, "---\n"))
@@ -498,8 +498,8 @@ func TestStatusComparesWithTheInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	// config apply checks the config against the image the node runs, so a node on another image
-	// than the inventory's gets the config with the upgrade.
-	if out := ta.stdout.String(); !strings.Contains(out, "(not the inventory's; chalkctl upgrade n1 delivers it with the image test-metal)") {
+	// than the fleet documents' gets the config with the upgrade.
+	if out := ta.stdout.String(); !strings.Contains(out, "(not the fleet documents'; chalkctl upgrade n1 delivers it with the image test-metal)") {
 		t.Errorf("status after a change on another image = %q", out)
 	}
 	writeImageDir(t, filepath.Join(ta.dir, "images", "test-metal"), "test-metal", "metal", testRootHash, false)
@@ -507,7 +507,7 @@ func TestStatusComparesWithTheInventory(t *testing.T) {
 	if err := ta.run(context.Background(), args("status", "n1")); err != nil {
 		t.Fatal(err)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "(not the inventory's; chalkctl config apply n1 delivers it)") {
+	if out := ta.stdout.String(); !strings.Contains(out, "(not the fleet documents'; chalkctl config apply n1 delivers it)") {
 		t.Errorf("status after a change = %q", out)
 	}
 }
@@ -537,7 +537,7 @@ func TestAddressFromTheFleet(t *testing.T) {
 }
 
 // TestSecretsOnlyFromTheFlag reads the secrets file --secrets names, or standard input for -,
-// and no secrets file beside the inventory.
+// and no secrets file beside the fleet documents.
 func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir)
@@ -545,7 +545,7 @@ func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	recoveryKey := []string{"recovery-key", "n1", "--inventory", path}
 	// The app's own run names no secrets file of the test's.
 	if err := ta.app.run(context.Background(), recoveryKey); err == nil || !strings.Contains(err.Error(), "--secrets") {
-		t.Errorf("recovery-key with secrets.json beside the inventory = %v, want --secrets named", err)
+		t.Errorf("recovery-key with secrets.json beside the fleet documents = %v, want --secrets named", err)
 	}
 	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
 	if err != nil {
@@ -563,8 +563,8 @@ func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	}
 }
 
-// TestStatusWithTheUsersClientFile reaches a node of the inventory with the user's client file
-// when no secrets file is named, and without one names --config and --secrets.
+// TestStatusWithTheUsersClientFile reaches a node of the fleet documents with the user's client
+// file when no secrets file is named, and without one names --config and --secrets.
 func TestStatusWithTheUsersClientFile(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir)
@@ -583,14 +583,14 @@ func TestStatusWithTheUsersClientFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	ta.stdout.Reset()
-	if err := ta.app.run(context.Background(), status); err != nil || !strings.Contains(ta.stdout.String(), "(the inventory's)") {
+	if err := ta.app.run(context.Background(), status); err != nil || !strings.Contains(ta.stdout.String(), "(the fleet documents')") {
 		t.Errorf("status with a reader's client file = %v, %q", err, ta.stdout)
 	}
 }
 
-// TestCommandsThatNeedAnInventory refuse a cluster without an inventory before they read any
-// credentials, and an upgrade without --image says that only an inventory names the images.
-func TestCommandsThatNeedAnInventory(t *testing.T) {
+// TestCommandsThatNeedFleetDocuments refuse a cluster without fleet documents before they read any
+// credentials, and an upgrade without --image says that only fleet documents name the images.
+func TestCommandsThatNeedFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	for _, args := range [][]string{
@@ -598,7 +598,7 @@ func TestCommandsThatNeedAnInventory(t *testing.T) {
 	} {
 		err := ta.run(context.Background(), append(args, "--address", "127.0.0.1:1"))
 		if err == nil || !strings.Contains(err.Error(), "needs fleet documents") {
-			t.Errorf("%s = %v, want a refusal naming the inventory", strings.Join(args, " "), err)
+			t.Errorf("%s = %v, want a refusal naming the fleet documents", strings.Join(args, " "), err)
 		}
 	}
 	operator := ta.writeConfig(t, "alice", pki.RoleOperator, 24*time.Hour, time.Now())
@@ -607,7 +607,7 @@ func TestCommandsThatNeedAnInventory(t *testing.T) {
 	}
 }
 
-// TestImageLineOfAStagedImage advises a reboot to a node that has its image in the inventory
+// TestImageLineOfAStagedImage advises a reboot to a node that has its image in the fleet documents
 // active, by its root hash, and an activation to one that has it staged alone; another image in
 // the inactive slot is no reason to reboot. It says why the store is not compared when the image's
 // directory cannot be read.
@@ -619,36 +619,36 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 	}
 	other := bytes.Repeat([]byte{0xcd}, 32)
 	want, _ := hex.DecodeString(testRootHash)
-	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: want}}); got != "" {
+	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: want}}); got != "" {
 		t.Errorf("the line of the image the config names = %q", got)
 	}
 	running := &nodev1.BootImage{RootHash: other, Generation: 1}
 	active := &nodev1.BootStatus{Running: running, Staged: &nodev1.BootImage{RootHash: want, Generation: 2, Tag: "v1.5.0"}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE}
-	if got := (nodeInventory{c, "n1"}).ImageLine(active); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) active, which it boots with its next reboot: chalkctl node reboot n1") {
+	if got := (nodeFleet{c, "n1"}).ImageLine(active); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) active, which it boots with its next reboot: chalkctl node reboot n1") {
 		t.Errorf("the line of an active image = %q", got)
 	}
 	staged := &nodev1.BootStatus{Running: running, Staged: active.Staged, StagedState: nodev1.SlotState_SLOT_STATE_STAGED}
-	if got := (nodeInventory{c, "n1"}).ImageLine(staged); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) staged: chalkctl node activate n1 makes it boot next") {
+	if got := (nodeFleet{c, "n1"}).ImageLine(staged); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) staged: chalkctl node activate n1 makes it boot next") {
 		t.Errorf("the line of a staged image = %q", got)
 	}
-	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running, Staged: &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0xee}, 32), Generation: 2}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE}); strings.Contains(got, "node reboot") || !strings.Contains(got, "chalkctl upgrade n1 installs that image") {
+	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running, Staged: &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0xee}, 32), Generation: 2}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE}); strings.Contains(got, "node reboot") || !strings.Contains(got, "chalkctl upgrade n1 installs that image") {
 		t.Errorf("the line of another image staged = %q", got)
 	}
 	knownGood := &nodev1.BootStatus{Running: running, Staged: active.Staged, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE, StagedKnownGood: true}
-	if got := (nodeInventory{c, "n1"}).ImageLine(knownGood); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) active as its known-good image, which it boots with the config it last ran at its next reboot: chalkctl node reboot n1") {
+	if got := (nodeFleet{c, "n1"}).ImageLine(knownGood); !strings.Contains(got, "it has "+testRootHash[:12]+" (v1.5.0) active as its known-good image, which it boots with the config it last ran at its next reboot: chalkctl node reboot n1") {
 		t.Errorf("the line of a known-good image = %q", got)
 	}
 	// The config line follows the image line: a node on another image gets the config with the
-	// inventory's image, and another image in the inactive slot checks each delivery too.
+	// fleet documents' image, and another image in the inactive slot checks each delivery too.
 	otherStaged := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: want}, Staged: &nodev1.BootImage{RootHash: other, Generation: 2}, StagedState: nodev1.SlotState_SLOT_STATE_STAGED}
 	for boot, wantState := range map[*nodev1.BootStatus]string{
-		active:             "not the inventory's; it comes with the image test-metal in the inactive slot",
-		staged:             "not the inventory's; it comes with the image test-metal in the inactive slot",
-		knownGood:          "not the inventory's; the node boots the image test-metal next with the config it last ran; once it runs it, chalkctl config apply n1 delivers it",
-		otherStaged:        "not the inventory's; chalkctl config apply n1 delivers it if the image " + hex.EncodeToString(other)[:12] + " in the inactive slot, which is not the inventory's, accepts it too",
-		{Running: running}: "not the inventory's; chalkctl upgrade n1 delivers it with the image test-metal",
+		active:             "not the fleet documents'; it comes with the image test-metal in the inactive slot",
+		staged:             "not the fleet documents'; it comes with the image test-metal in the inactive slot",
+		knownGood:          "not the fleet documents'; the node boots the image test-metal next with the config it last ran; once it runs it, chalkctl config apply n1 delivers it",
+		otherStaged:        "not the fleet documents'; chalkctl config apply n1 delivers it if the image " + hex.EncodeToString(other)[:12] + " in the inactive slot, which is not the fleet documents', accepts it too",
+		{Running: running}: "not the fleet documents'; chalkctl upgrade n1 delivers it with the image test-metal",
 	} {
-		if got := (nodeInventory{c, "n1"}).ConfigState(&nodev1.StatusResponse{ConfigVersion: "old", Boot: boot}); got != wantState {
+		if got := (nodeFleet{c, "n1"}).ConfigState(&nodev1.StatusResponse{ConfigVersion: "old", Boot: boot}); got != wantState {
 			t.Errorf("the config line of %v = %q, want %q", boot, got, wantState)
 		}
 	}
@@ -658,7 +658,7 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 	if c, err = builtin().loadAt(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running}); !strings.Contains(got, "its store is not compared with its image in the inventory: ") || !strings.Contains(got, "has no metadata.json") {
+	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running}); !strings.Contains(got, "its store is not compared with its image in the fleet documents: ") || !strings.Contains(got, "has no metadata.json") {
 		t.Errorf("the line without the image's directory = %q", got)
 	}
 }
@@ -666,8 +666,9 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 // passwordSystemDisk is n1's system disk with the password fallback.
 const passwordSystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}, encryption: {fallback: password}}\n"
 
-// TestPartialClusterRefusals refuses, without an inventory and with the secrets file at hand, the
-// commands that need the nodes' config or the cluster's endpoint, and etcd members without --via.
+// TestPartialClusterRefusals refuses, without fleet documents and with the secrets file at hand,
+// the commands that need the nodes' config or the cluster's endpoint, and etcd members without
+// --via.
 func TestPartialClusterRefusals(t *testing.T) {
 	ta := newTestApp(t)
 	for _, tc := range []struct {
@@ -685,9 +686,10 @@ func TestPartialClusterRefusals(t *testing.T) {
 	}
 }
 
-// $CHALKOSINVENTORY names the inventory of a command without --inventory, validate's included, and
+// $CHALKOSINVENTORY names the fleet documents of a command without --inventory, validate's
+// included, and
 // --inventory wins over it.
-func TestInventoryFromEnvironment(t *testing.T) {
+func TestFleetFromEnvironment(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeFleet(t, ta.dir)
@@ -761,7 +763,7 @@ func writeDemoNode(t *testing.T, dir, node string, i int, spec string, extra ...
 // demoSecret is the Secret demo, which a Demo's token names.
 const demoSecret = "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: demo}\nspec: {data: {token: s3cret}}\n"
 
-// validate refuses an inventory whose nodes hold different values of fields every node of a
+// validate refuses fleet documents whose nodes hold different values of fields every node of a
 // cluster holds alike, naming both nodes, the document, every such field and both values, each
 // pair of nodes once; a value left to its default equals the default written out. An invalid node
 // is compared with none.
@@ -805,8 +807,8 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"validate", "n2", "--inventory", path}); err == nil || !strings.Contains(err.Error(), `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1`) {
 		t.Errorf("validate n2 = %v", err)
 	}
-	// config apply compares the node it delivers to with every other node of the inventory, with
-	// the same function; without an inventory it compares nothing.
+	// config apply compares the node it delivers to with every other node of the fleet documents,
+	// with the same function; without fleet documents it compares nothing.
 	c, err := builtin().loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -868,8 +870,8 @@ func TestValidateComparesByEitherNodesImage(t *testing.T) {
 	}
 }
 
-// An inventory may name a node whose image is not at hand: a node whose image's contract cannot be
-// read, or whose image directory is missing, is compared on the fields the checked node's image
+// Fleet documents may name a node whose image is not at hand: a node whose image's contract cannot
+// be read, or whose image directory is missing, is compared on the fields the checked node's image
 // marks, with a warning that names it. validate of that node names it invalid alone. A field that
 // only the unreadable image could mark is not compared; one the checked node's image marks still
 // refuses.

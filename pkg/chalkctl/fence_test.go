@@ -383,18 +383,18 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 			addr := ta.startNode(t, s)
 			args := ta.args(cmd, addr)
 			if tc.n2 {
-				inventory, err := os.ReadFile(ta.inventory)
+				fleetPath, err := os.ReadFile(ta.fleetFile)
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, ta.inventory, string(inventory)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+				writeFile(t, ta.fleetFile, string(fleetPath)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 				node, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(node))
 				// Nothing listens on port 1 of the loopback address.
-				args = append(cmd, "--inventory", ta.inventory, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
+				args = append(cmd, "--inventory", ta.fleetFile, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
 			}
 			held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
 			if err != nil {

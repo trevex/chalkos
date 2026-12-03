@@ -15,18 +15,18 @@ import (
 	"github.com/trevex/chalkos/pkg/internal/golden"
 )
 
-// fakeInventory says what chalkctl's inventory says of a node, in words the test can find.
-type fakeInventory struct{}
+// fakeFleet says what chalkctl's fleet documents say of a node, in words the test can find.
+type fakeFleet struct{}
 
-func (fakeInventory) ConfigState(s *nodev1.StatusResponse) string {
-	return "inventory on " + s.ConfigVersion
+func (fakeFleet) ConfigState(s *nodev1.StatusResponse) string {
+	return "fleet on " + s.ConfigVersion
 }
-func (fakeInventory) StagedConfigState(*nodev1.StatusResponse) string {
-	return "inventory on the staged"
+func (fakeFleet) StagedConfigState(*nodev1.StatusResponse) string {
+	return "fleet on the staged"
 }
-func (fakeInventory) PlatformLine(p string) string        { return "platform " + p + " (the inventory's)" }
-func (fakeInventory) ImageLine(*nodev1.BootStatus) string { return "image line of the inventory" }
-func (fakeInventory) Compare(*nodev1.StatusResponse) Comparison {
+func (fakeFleet) PlatformLine(p string) string        { return "platform " + p + " (the fleet documents')" }
+func (fakeFleet) ImageLine(*nodev1.BootStatus) string { return "image line of the fleet" }
+func (fakeFleet) Compare(*nodev1.StatusResponse) Comparison {
 	return Comparison{Config: Differs, StagedConfig: Same, Image: Differs, Platform: Same}
 }
 
@@ -78,7 +78,7 @@ func richStatus() *nodev1.StatusResponse {
 
 func TestWrite(t *testing.T) {
 	var b bytes.Buffer
-	err := Write(&b, richStatus(), Options{Node: "n1", Inventory: fakeInventory{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Flavor: func(w io.Writer) error {
+	err := Write(&b, richStatus(), Options{Node: "n1", Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Flavor: func(w io.Writer) error {
 		_, err := fmt.Fprintln(w, "flavor section")
 		return err
 	}})
@@ -88,8 +88,8 @@ func TestWrite(t *testing.T) {
 	golden.Check(t, "testdata/status.golden", b.String())
 }
 
-// Without an inventory, as on the console, the lines compare nothing.
-func TestWriteWithoutInventory(t *testing.T) {
+// Without fleet documents, as on the console, the lines compare nothing.
+func TestWriteWithoutFleet(t *testing.T) {
 	var b bytes.Buffer
 	if err := Write(&b, richStatus(), Options{Node: "n1"}); err != nil {
 		t.Fatal(err)
@@ -99,8 +99,8 @@ func TestWriteWithoutInventory(t *testing.T) {
 			t.Errorf("no %q in\n%s", line, b.String())
 		}
 	}
-	if strings.Contains(b.String(), "inventory") {
-		t.Errorf("an inventory's words without one:\n%s", b.String())
+	if strings.Contains(b.String(), "fleet") {
+		t.Errorf("the fleet's words without fleet documents:\n%s", b.String())
 	}
 }
 
@@ -305,10 +305,10 @@ func TestWriteActivation(t *testing.T) {
 
 // The problems of a status are those its lines show, in their order, and none for a healthy node.
 func TestProblems(t *testing.T) {
-	got := Problems(richStatus(), Options{Inventory: fakeInventory{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}})
+	got := Problems(richStatus(), Options{Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}})
 	want := []string{
-		"trial rollback failed", "trial record unreadable", "config not the inventory's", "boot not found healthy yet",
-		"upgrade to deaddeaddead failed", "image not the inventory's", "module policy tampered", "volume data missing",
+		"trial rollback failed", "trial record unreadable", "config not the fleet documents'", "boot not found healthy yet",
+		"upgrade to deaddeaddead failed", "image not the fleet documents'", "module policy tampered", "volume data missing",
 		"disk data not found", "output motd failed", "certificate node expires in 20 days",
 		"certificate client share unreadable: parse the client share", "unit demo.service failed",
 	}

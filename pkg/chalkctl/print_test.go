@@ -198,7 +198,7 @@ func cannedAt(t *testing.T, ta *testApp, n cannedNode) string {
 }
 
 // TestStatusPrints holds what chalkctl status prints of a node, its flavor's section and the
-// inventory's comparisons included.
+// fleet documents' comparisons included.
 func TestStatusPrints(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -251,7 +251,7 @@ func TestDisksPrints(t *testing.T) {
 }
 
 // TestStatusJSON holds what chalkctl status -o json prints of a node: the summary's problems, the
-// inventory's comparisons, and the node's and its flavor's answers in protojson.
+// fleet documents' comparisons, and the node's and its flavor's answers in protojson.
 func TestStatusJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -261,19 +261,19 @@ func TestStatusJSON(t *testing.T) {
 	golden.Check(t, "testdata/status.json.golden", ta.stdout.String())
 }
 
-// TestClusterStatus prints a line of each node of the inventory, n2 unreachable among them, and
-// with -o json each node's status.
+// TestClusterStatus prints a line of each node of the fleet documents, n2 unreachable among them,
+// and with -o json each node's status.
 func TestClusterStatus(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
-	writeFile(t, ta.inventory, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+	writeFile(t, ta.fleetFile, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	data, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(data))
 	// Nothing listens on port 1 of the loopback address.
-	args := []string{"--inventory", ta.inventory, "--address", "n1=" + addr, "--address", "n2=127.0.0.1:1"}
+	args := []string{"--inventory", ta.fleetFile, "--address", "n1=" + addr, "--address", "n2=127.0.0.1:1"}
 	if err := ta.run(context.Background(), append([]string{"status"}, args...)); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestClusterStatus(t *testing.T) {
 	if err := json.Unmarshal(ta.stdout.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || len(out.Nodes[0].Problems) != 14 || out.Nodes[0].Status == nil ||
+	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || out.Nodes[0].Cluster != "lab" || out.Nodes[1].Cluster != "lab" || len(out.Nodes[0].Problems) != 14 || out.Nodes[0].Status == nil ||
 		out.Nodes[1].Node != "n2" || out.Nodes[1].Error == "" || out.Nodes[1].Healthy || out.Nodes[1].Status != nil {
 		t.Errorf("status -o json =\n%s", ta.stdout)
 	}

@@ -12,11 +12,11 @@ chalkctl image pull <reference> <dir> [flags]
 Pulls the chalkos image a reference names, by tag or by digest, from its registry into a
 directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
 and every fetch after it names the digest. The registry's credentials come from the Docker
-config and its credential helpers, as for the inventory's oci sources, and a registry on a
+config and its credential helpers, as for the fleet documents' oci sources, and a registry on a
 loopback or private address is reached over plain HTTP.
 
 Without --layout, the directory becomes an image directory as nix build makes it: the raw disk
-image, repart-output.json, metadata.json, schemas, repart.d and facts. The inventory's directory
+image, repart-output.json, metadata.json, schemas, repart.d and facts. The fleet documents' directory
 source, install, upgrade, chalklab and chalkbuild read it as a built image of the same digest,
 and two pulls of an image write the same bytes.
 With --layout, the directory becomes the OCI image layout of the manifest the registry serves,
@@ -39,7 +39,7 @@ The command needs no secrets file or client file.
 ## Examples
 
 ```sh
-# Pull an image for the inventory's directory source at a site without a registry.
+# Pull an image for the fleet documents' directory source at a site without a registry.
 chalkctl image pull ghcr.io/example/node-metal:v1.2.0 images/node-metal
 
 # Carry an image's layout to an air-gapped site and push it to the site's registry there.

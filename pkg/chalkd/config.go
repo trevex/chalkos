@@ -184,10 +184,10 @@ func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, nam
 }
 
 // headerName is the name of the node an install header installs: the subject of the node
-// certificate it carries, the node certificate followed by the node CA's, which chalkctl issues
-// to the node's name in the inventory. The node has no node certificate of its own yet, so this
-// is the only name an install translates its config for; every header carries the certificate,
-// as the install needs it to write the node's credentials.
+// certificate it carries, the node certificate followed by the node CA's, which chalkctl issues to
+// the node's name in the fleet documents. The node has no node certificate of its own yet, so this
+// is the only name an install translates its config for; every header carries the certificate, as
+// the install needs it to write the node's credentials.
 func headerName(h *nodev1.InstallHeader) (string, error) {
 	cert, err := pki.ParseCertificate(h.NodeCertificate)
 	if err != nil {

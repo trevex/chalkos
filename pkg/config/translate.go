@@ -56,7 +56,7 @@ func checkSet(docs []Document, schemas *schema.Schemas, requireSystemDisk bool) 
 }
 
 // Identity translates the set into the identity of the node called name on an image of the
-// platform: its hostname, storage and network. name is the node's inventory name, which its
+// platform: its hostname, storage and network. name is the node's name, which its
 // certificate carries; the hostname defaults to it and the storage seeds derive from it.
 func (s *Set) Identity(name, platform string) (identity.Identity, error) {
 	if name == "" {

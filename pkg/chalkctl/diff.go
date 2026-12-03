@@ -14,7 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk"
 )
 
-// docChange is a document that differs between a node's config slot and the inventory: added
+// docChange is a document that differs between a node's config slot and the fleet documents: added
 // ('+'), removed ('-'), or changed ('~') in the fields listed.
 type docChange struct {
 	op     byte
@@ -30,19 +30,20 @@ type fieldChange struct {
 	secret         bool
 }
 
-// configDiff is what delivering the inventory's config would change in a slot, ordered by
+// configDiff is what delivering the fleet documents' config would change in a slot, ordered by
 // apiVersion, kind and name.
 type configDiff []docChange
 
-// diffConfig compares node, a slot's documents, with inventory, both as delivered: without
-// defaults, so an explicit default counts as a change, and redacted, so secrets compare by hash.
-func diffConfig(node, inventory config.Redacted) configDiff {
+// diffConfig compares node, a slot's documents, with want, the fleet documents', both as delivered:
+// without defaults, so an explicit default counts as a change, and redacted, so secrets compare by
+// hash.
+func diffConfig(node, want config.Redacted) configDiff {
 	was := map[config.ID]config.Document{}
 	for _, d := range node.Documents() {
 		was[d.ID()] = d
 	}
 	var changes configDiff
-	for _, d := range inventory.Documents() {
+	for _, d := range want.Documents() {
 		old, ok := was[d.ID()]
 		delete(was, d.ID())
 		if !ok {
@@ -109,9 +110,10 @@ func (c configDiff) summary() string {
 	return fmt.Sprintf("%s, %d changed", line, changed)
 }
 
-// write writes the whole diff of the inventory's config against the node's, as writeRemoved does.
+// write writes the whole diff of the fleet documents' config against the node's, as writeRemoved
+// does.
 func (c configDiff) write(w io.Writer) {
-	c.writeRemoved(w, "on the node, not in the inventory")
+	c.writeRemoved(w, "on the node, not in the fleet documents")
 }
 
 // writeRemoved writes the diff, a line per document and per changed field with old and new value,

@@ -24,6 +24,9 @@ type ClusterFlags struct {
 	// Flavor, set by a flavor's commands, narrows the clusters a command without --cluster picks
 	// from to those of the flavor.
 	Flavor string
+	// Picked is set while a command over several clusters runs one of them, which it set Cluster
+	// to without --cluster.
+	Picked bool
 }
 
 // Register registers --inventory and --cluster.
@@ -72,8 +75,8 @@ type NodeFlags struct {
 	RunsDir string
 }
 
-// Register registers --inventory, --cluster, the secrets file's flags and --address, of a command that
-// needs the secrets file.
+// Register registers --inventory, --cluster, the secrets file's flags and --address, of a command
+// that needs the secrets file.
 func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 	f.ClusterFlags.Register(fs)
 	f.Secrets.Cluster = &f.ClusterFlags

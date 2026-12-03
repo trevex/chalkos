@@ -54,7 +54,7 @@ func fenceVia(h flavor.Host, ctx context.Context, f viaFlags, what string) (_ co
 		if err != nil {
 			return ctx, nil, err
 		}
-		// Without an inventory, every node --address names.
+		// Without fleet documents, every node --address names.
 		read = nil
 		if c := nodes.Cluster(); !c.Partial() {
 			if read, err = sdkkubernetes.NodesOf(c, k8s.KindControlPlane, ""); err != nil {
@@ -83,7 +83,7 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 	}
 	c := nodes.Cluster()
 	if c.Partial() {
-		return errors.New("an inventory names the control planes; name one with --via, or pass --inventory")
+		return errors.New("fleet documents name the control planes; name one with --via, or pass --inventory")
 	}
 	names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 	if err != nil {

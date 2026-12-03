@@ -36,12 +36,12 @@ func (a *app) nodeActivateCommand() *cobra.Command {
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
 	f.node.RegisterRuns(fs)
-	fs.StringVar(&f.image, "image", "", "image to activate, as upgrade --image staged it: a raw image with repart-output.json next to it, or an image directory (default the node's image in the inventory)")
+	fs.StringVar(&f.image, "image", "", "image to activate, as upgrade --image staged it: a raw image with repart-output.json next to it, or an image directory (default the image the node's pool names)")
 	return cmd
 }
 
 // nodeActivate makes the node boot its staged image next, naming it by the root hash of the
-// inventory's image or --image's, so the node refuses an unexpected one.
+// fleet documents' image or --image's, so the node refuses an unexpected one.
 func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string) error {
 	if f.image != "" {
 		// The image names the root hash, so the command needs no node's config.

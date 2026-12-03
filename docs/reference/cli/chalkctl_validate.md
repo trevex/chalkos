@@ -9,13 +9,13 @@ description: "Check nodes' config against the schemas of their images"
 chalkctl validate [<node>...] [flags]
 ```
 
-Checks the config of the nodes named, or of every node of the inventory, as each node would
-check it on its image: the set the inventory gives the node, every document against the schemas of
-the node's image in the inventory, and the set's translation. The image's change rules that read no
+Checks the config of the nodes named, or of every node of the cluster, as each node would
+check it on its image: the set the fleet documents give the node, every document against the schemas of
+the node's image in the fleet documents, and the set's translation. The image's change rules that read no
 facts and compare with no running value run too, and so does the validator router of a router
 image, which chalkctl links. Every node whose files hold a Kubernetes Cluster document must hold
 the same Cluster spec, and the same Flannel spec or none. A valid node is also refused when its
-config disagrees with another node of the inventory on a field that either node's image marks as
+config disagrees with another node of the cluster on a field that either node's image marks as
 held alike by every node of a cluster; a node whose config is invalid is compared with none. A node
 is compared with another node whose image cannot be read only on the fields its own image marks,
 with a warning. See
@@ -50,7 +50,8 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory | Inventory naming the nodes and their config files. |
+| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 
 ## Examples
@@ -59,7 +60,7 @@ The command needs no secrets file or client file.
 # Check every node of chalkos.yaml.
 chalkctl validate
 
-# Check two nodes of another inventory.
+# Check two nodes of other fleet documents.
 chalkctl validate cp1 w1 --inventory lab/chalkos.yaml
 ```
 

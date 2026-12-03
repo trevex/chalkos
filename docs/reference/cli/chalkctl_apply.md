@@ -1,18 +1,18 @@
 ---
 title: "chalkctl apply"
-description: "Deliver a node's config from the inventory: short for config apply"
+description: "Deliver nodes' config from the fleet documents: short for config apply"
 ---
 
 # chalkctl apply
 
 ```sh
-chalkctl apply <node> [<node>...] [flags]
+chalkctl apply [<node>...] [flags]
 ```
 
 chalkctl apply is the short form of chalkctl config apply: it takes the same nodes and flags and
 does the same.
 
-Delivers a node's config from the inventory to the installed node. chalkctl checks it against the
+Delivers a node's config from the fleet documents to the installed node. chalkctl checks it against the
 contract of the image the node runs, and the node checks it again, replaces its config as a whole,
 applies additive storage changes and restarts the units that read what changed. Several nodes get
 it one after the other, and a node that runs it already is left alone, so the command run again
@@ -39,15 +39,15 @@ The command needs the secrets file.
 chalkctl checks the config with the image's change rules that read no facts. When the image's
 rules refuse a change, the node refuses the whole config and names the remedy. chalkctl prints the
 changes and the units it restarts, and warns of each image reference in the config that names a
-tag but no digest, and delivers the config all the same. With an inventory, chalkctl refuses a
-config that disagrees with another node of the inventory on a field that the image or the other
+tag but no digest, and delivers the config all the same. With fleet documents, chalkctl refuses a
+config that disagrees with another node of the cluster on a field that the image or the other
 node's image marks as held alike by every node of a cluster; it does not compare a node whose
 config cannot be read. When another node's image cannot be read, chalkctl compares the config with
 that node only on the fields the config's own image marks, and warns of it. See
 [Change rules decide which changes a node accepts](../../how-it-works/node/config.md#change-rules-decide-which-changes-a-node-accepts).
 
 With several nodes, config apply stops at the first that fails; a node named twice gets the config
-once. --address gives each node's address as NODE=ADDR where it is not the inventory's. chalkctl
+once. --address gives each node's address as NODE=ADDR where it is not the fleet documents'. chalkctl
 checks every node's status and config before the first node gets anything. --staged, --diff and
 --no-confirm take one node.
 
@@ -77,7 +77,7 @@ applied it, the node writes the staged image's config, except that of a rollback
 boot is not found healthy. When that write fails, the command fails naming it, and running it
 again writes it. With --staged nothing restarts. A config --staged holds pending is taken by the
 next upgrade unless that carries config of its own. chalkctl checks it against the node's image
-in the inventory; the node only parses it, as no image is there to check it against. A pending
+in the fleet documents; the node only parses it, as no image is there to check it against. A pending
 config carries no fallback secret. A delivery to the running image replaces a pending config too,
 and config discard drops it.
 
@@ -100,23 +100,24 @@ node renew does.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the inventory | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-downgrade`{ #flag-allow-downgrade } | boolean | `false` | Deliver an API server one minor release older than the newest the control planes run. |
 | `--allow-downtime`{ #flag-allow-downtime } | boolean | `false` | Deliver a new API server version to a control plane of a cluster with one or two, whose API may be unavailable while that control plane's API server restarts. |
+| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print the diff against the node's config and change nothing; the node checks nothing. |
 | `--dry-run`{ #flag-dry-run } | boolean | `false` | Have the node check the config as for a delivery and print the diff and plan; changes nothing. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-readiness`{ #flag-ignore-readiness } | boolean | `false` | Make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | With --kubernetes-share, deliver without asking whether the node is revoked. |
 | `--ignore-unit`{ #flag-ignore-unit } | list of string | — | With --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
+| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--kubernetes-share`{ #flag-kubernetes-share } | boolean | `false` | Also deliver a new Kubernetes share, such as a new kubelet certificate for a worker; refused to a node revoked with chalkctl node revoke, and while no control plane says which nodes are revoked. |
 | `--no-confirm`{ #flag-no-confirm } | boolean | `false` | With --try, leave the trial open for config confirm. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
 | `--resume`{ #flag-resume } | boolean | `false` | Continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try and --no-confirm. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
-| `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
-| `--staged`{ #flag-staged } | boolean | `false` | Deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the inventory; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending. |
+| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--staged`{ #flag-staged } | boolean | `false` | Deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending. |
 | `--try`{ #flag-try } | duration | `0s` | Apply the config on trial for the duration, from 10s to 24h: the node rolls it back by itself unless chalkctl confirms it over a new connection once the node is healthy. |
 | `--until`{ #flag-until } | step | `confirm` | How far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node. |
 
@@ -129,7 +130,7 @@ chalkctl apply w1 --secrets secrets.age
 # Give w1 a new kubelet certificate.
 chalkctl apply w1 --secrets secrets.age --kubernetes-share
 
-# Show what w1's config in the inventory changes on the node, changing nothing.
+# Show what w1's config in the fleet documents changes on the node, changing nothing.
 chalkctl apply w1 --secrets secrets.age --diff
 
 # Have w1 and w2 check their config, renderers included, and show what a delivery would do.

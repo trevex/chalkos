@@ -28,7 +28,7 @@ type diskImage struct {
 	// header describes the image to the nodes.
 	header *nodev1.ImageHeader
 	// contract is what the image accepts as config, as its directory or its contract layer says,
-	// which chalkctl checks the inventory's config against.
+	// which chalkctl checks the fleet documents' config against.
 	contract *sdk.Contract
 	// definitions is the directory of the image's repart definitions of its system region.
 	definitions string
@@ -129,7 +129,7 @@ func ociImage(flavors sdkflavor.Set, nc *fleet.NodeConfig, bootLoader bool) (*di
 	if err != nil {
 		return nil, err
 	}
-	c, err := inventoryContract(flavors, nc, a.Header.Platform)
+	c, err := fleetContract(flavors, nc, a.Header.Platform)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +227,9 @@ func openParts(path string, bootLoader bool) (p *image.Parts, raw, definitions s
 	}
 	return p, raw, filepath.Join(filepath.Dir(raw), "repart.d"), nil
 }
+
+// dir is the directory of the image's raw image, which holds its metadata.json and contract.
+func (img *diskImage) dir() string { return filepath.Dir(img.definitions) }
 
 // Name names the image chalkctl sends.
 func (img *diskImage) Name() string {

@@ -39,7 +39,7 @@ func bootstrapCommand(h flavor.Host) *cobra.Command {
 	f.node.Flavor = flavorName
 	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().DurationVar(&f.timeout, "timeout", 20*time.Minute, "how long to wait for the control plane to apply its add-ons and Addon objects")
-	cmd.Flags().BoolVar(&f.ignoreMembers, "ignore-members", false, "bootstrap although another control plane of the inventory is an etcd member or is joining, as when recovering a cluster whose other control planes are lost")
+	cmd.Flags().BoolVar(&f.ignoreMembers, "ignore-members", false, "bootstrap although another control plane of the cluster is an etcd member or is joining, as when recovering a cluster whose other control planes are lost")
 	return cmd
 }
 
@@ -48,7 +48,7 @@ func bootstrap(h flavor.Host, ctx context.Context, f bootstrapFlags, pos []strin
 	if err != nil {
 		return err
 	}
-	// Without an inventory the node itself refuses when it is a worker.
+	// Without fleet documents the node itself refuses when it is a worker.
 	if !t.Cluster().Partial() {
 		kind, err := sdkkubernetes.KindOf(t.Cluster(), t.Name())
 		if err != nil {
@@ -86,8 +86,8 @@ func bootstrap(h flavor.Host, ctx context.Context, f bootstrapFlags, pos []strin
 	return nil
 }
 
-// admitBootstrap refuses to bootstrap the control plane called name while another control plane
-// of the inventory is an etcd member or is joining, unless ignoreMembers. It warns on stderr of
+// admitBootstrap refuses to bootstrap the control plane called name while another control plane of
+// the fleet documents are an etcd member or is joining, unless ignoreMembers. It warns on stderr of
 // those that do not answer: chalkctl may reach only some nodes, as through a forwarded port.
 func admitBootstrap(ctx context.Context, c flavor.Cluster, name string, ignoreMembers bool, status sdkkubernetes.StatusFunc, stderr io.Writer) error {
 	if ignoreMembers {

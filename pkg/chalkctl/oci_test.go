@@ -37,11 +37,11 @@ func pushTestImage(t *testing.T, dir string) (ref, pinned string) {
 	return ref, ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: md.RootHash, Architecture: "x86-64", Platform: md.Platform}, c), ref)
 }
 
-// useOCIImage makes the test inventory name the image test-metal by ref instead of its directory,
+// useOCIImage makes the test name the image test-metal by ref instead of its directory,
 // which it removes, so that whatever chalkctl reads of the image comes from the registry.
 func useOCIImage(t *testing.T, ta *testApp, ref string) {
 	t.Helper()
-	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
 	if err := os.RemoveAll(filepath.Join(ta.dir, "images")); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestValidateOCIImage(t *testing.T) {
 	ta.withoutSecrets(t)
 	ref, pinned := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", ta.inventory}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--inventory", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "n1: valid for the image test-metal at " + pinned + " (test-metal on metal, root hash abababababab), config "; !strings.Contains(ta.stdout.String(), want) {
@@ -89,7 +89,7 @@ func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 		t.Errorf("definitions = %v", got.SystemDefinitions)
 	}
 	if checked.Config.Version != ta.configVersion(t) {
-		t.Errorf("config = %+v, want the inventory's", checked.Config)
+		t.Errorf("config = %+v, want the fleet documents'", checked.Config)
 	}
 	if want := ", which the installer pulls from " + pinned + "\n"; !strings.Contains(ta.stdout.String(), want) {
 		t.Errorf("stdout = %q, want %q", ta.stdout, want)
@@ -102,7 +102,7 @@ func TestOCIImageContractAndStatus(t *testing.T) {
 	ta := newTestApp(t)
 	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	c, err := ta.loadAt(context.Background(), ta.inventory)
+	c, err := ta.loadAt(context.Background(), ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +111,11 @@ func TestOCIImageContractAndStatus(t *testing.T) {
 		t.Errorf("imageContractOf = %+v, %v", ct, err)
 	}
 	same, _ := hex.DecodeString(testRootHash)
-	if got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: same}}); got != "" {
-		t.Errorf("the line of the image the inventory names = %q", got)
+	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: same}}); got != "" {
+		t.Errorf("the line of the image the fleet documents name = %q", got)
 	}
-	got := (nodeInventory{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0xcd}, 32)}})
-	if !strings.Contains(got, "not that of the image test-metal the inventory names, "+testRootHash) {
+	got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0xcd}, 32)}})
+	if !strings.Contains(got, "not that of the image test-metal the fleet documents name, "+testRootHash) {
 		t.Errorf("the line of another image = %q", got)
 	}
 }

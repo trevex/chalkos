@@ -5,15 +5,18 @@ description: "Install and operate chalkos clusters"
 
 # chalkctl
 
-chalkctl installs and operates the nodes of a chalkos cluster. It reads the cluster from an
-inventory, which names each node, its address, its image and its config files: the file --inventory
-names, else the file $CHALKOSINVENTORY names, else chalkos.yaml in the current directory. It
-talks to chalkd on each node over mutual TLS, and never builds or signs images.
+chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
+documents, which name each cluster, its nodes, their addresses, images and config files: the file
+or directory --inventory names, else the one $CHALKOSINVENTORY names, else chalkos.yaml in the
+current directory. A command operates the cluster --cluster names, else the cluster of the nodes
+it names, else each cluster in turn. It talks to chalkd on each node over mutual TLS, and never
+builds or signs images.
 
-Commands authenticate with the cluster's secrets file, which holds every CA key and which only
---secrets names, or with a client file of the admin, operator or reader role, which chalkctl client
-new writes. Each command's help says which it takes. A command that accepts both takes --config or
---secrets, not both, else the client file $CHALKOSCONFIG names, else ~/.config/chalkos/config.
+Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
+or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader
+role, which chalkctl client new writes. Each command's help says which it takes. A command that
+accepts both takes --config or --secrets, not both, else the client file $CHALKOSCONFIG names, else
+~/.config/chalkos/config.
 
 A command's flags go after its name, anywhere among its arguments, and -- ends them: every
 argument after it is read as a positional argument.
@@ -31,7 +34,7 @@ chalkctl kubeconfig --secrets secrets.age
 
 ## See also
 
-- [chalkctl apply](chalkctl_apply.md): Deliver a node's config from the inventory: short for config apply
+- [chalkctl apply](chalkctl_apply.md): Deliver nodes' config from the fleet documents: short for config apply
 - [chalkctl bootstrap](chalkctl_bootstrap.md): Initialise the cluster on a control plane
 - [chalkctl client](chalkctl_client.md): Manage client files
 - [chalkctl completion](chalkctl_completion.md): Write a shell completion script

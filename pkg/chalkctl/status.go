@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -79,7 +81,7 @@ type statusRead struct {
 	flavor   *flavorSection
 	options  statusview.Options
 	problems []string
-	// compared is set when an inventory compares the node.
+	// compared is set when fleet documents compare the node.
 	compared bool
 }
 
@@ -112,7 +114,7 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 	}
 	r.options = statusview.Options{
 		Node:         t.name,
-		Inventory:    nodeInventory{c: t.cluster, name: t.name},
+		Fleet:        nodeFleet{c: t.cluster, name: t.name},
 		ModulePolicy: info.ModulePolicy,
 		Flavor: func(w io.Writer) error {
 			if r.flavor == nil {
@@ -159,7 +161,9 @@ func unreadFlavor(name string, err error) *flavorSection {
 
 // statusJSON is a node's status as status -o json prints it.
 type statusJSON struct {
-	// Node is the node's name in the inventory.
+	// Cluster is the node's cluster, of status without a node.
+	Cluster string `json:"cluster,omitempty"`
+	// Node is the node's name in the fleet documents.
 	Node string `json:"node"`
 	// Error says why the node could not be read, as status without a node prints it; the fields
 	// after Problems are then left out.
@@ -169,8 +173,8 @@ type statusJSON struct {
 	// Problems are what the node's status shows wrong, each in a few words, as the summary line
 	// names them; their wording may change, their number does not without a cause.
 	Problems []string `json:"problems"`
-	// Inventory compares the node with the inventory; left out without one.
-	Inventory *statusview.Comparison `json:"inventory,omitempty"`
+	// Fleet compares the node with the fleet documents; left out without one.
+	Fleet *statusview.Comparison `json:"fleet,omitempty"`
 	// Info and Status are the node's answers to the node API's Info and Status, in protojson.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
@@ -187,8 +191,8 @@ func (r *statusRead) json() (statusJSON, error) {
 		s.Problems = []string{}
 	}
 	if r.compared {
-		c := r.options.Inventory.Compare(r.status)
-		s.Inventory = &c
+		c := r.options.Fleet.Compare(r.status)
+		s.Fleet = &c
 	}
 	var err error
 	if s.Info, err = flavor.ProtoJSON(r.info); err != nil {
@@ -214,20 +218,100 @@ func (r *statusRead) json() (statusJSON, error) {
 // that does not answer is reported as unreachable while the others are.
 const clusterStatusTimeout = 15 * time.Second
 
-// clusterStatus reads the status of every node of the inventory at once and prints a line of
-// each, with the fencing token it holds, and the cluster's unfinished run, or with -o json each
-// node's status. A node that cannot be read is unreachable and fails none of the others.
+// clusterRead is the status of a cluster's nodes as status without a node reads them: each node's,
+// or why it could not be read, and the line of the cluster's unfinished run, empty without one.
+type clusterRead struct {
+	name, flavor string
+	names        []string
+	reads        []*statusRead
+	errs         []error
+	run          string
+}
+
+// clusterStatus reads the status of every node of each cluster at once and prints one table with
+// a line of each node, with the fencing token it holds, then each cluster's unfinished run, or
+// with -o json each node's status. A node that cannot be read is unreachable and fails none of
+// the others.
 func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
-	s, err := a.reach(ctx, f.node, "", true)
+	var clusters []clusterRead
+	several := false
+	err := a.perCluster(ctx, &f.node.ClusterFlags, nil, true, func([]string) error {
+		cr, set, err := a.readCluster(ctx, f)
+		if err == nil {
+			several = set != nil && len(set.Clusters) > 1
+			clusters = append(clusters, cr)
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if err := s.cluster.RequireNodes("status without a node"); err != nil {
+	if f.output.JSON() {
+		out := struct {
+			Nodes []statusJSON `json:"nodes"`
+		}{Nodes: []statusJSON{}}
+		for _, c := range clusters {
+			for i, name := range c.names {
+				if c.errs[i] != nil {
+					out.Nodes = append(out.Nodes, statusJSON{Cluster: c.name, Node: name, Error: flavor.Unnamed(name, c.errs[i]).Error(), Problems: []string{}})
+					continue
+				}
+				s, err := c.reads[i].json()
+				if err != nil {
+					return err
+				}
+				s.Cluster = c.name
+				out.Nodes = append(out.Nodes, s)
+			}
+		}
+		return flavor.WriteJSON(a.stdout, out)
+	}
+	w := a.table()
+	fmt.Fprintln(w, "CLUSTER\tFLAVOR\tNODE\tIMAGE\tBOOT\tCONFIG\tFENCE\tPROBLEMS")
+	for _, c := range clusters {
+		for i, name := range c.names {
+			if c.errs[i] != nil {
+				fmt.Fprintf(w, "%s\t%s\t%s\t-\tunreachable\t-\t-\t-\n", c.name, c.flavor, name)
+				continue
+			}
+			r := c.reads[i]
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", c.name, c.flavor, name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), fenceOf(r.status), len(r.problems))
+		}
+	}
+	if err := w.Flush(); err != nil {
 		return err
 	}
+	for _, c := range clusters {
+		if c.run == "" {
+			continue
+		}
+		resume := "--resume"
+		if several {
+			resume += " --cluster " + c.name
+		}
+		fmt.Fprintf(a.stdout, "%s; resume with %s\n", c.run, resume)
+	}
+	for _, c := range clusters {
+		for i, err := range c.errs {
+			if err != nil {
+				fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", c.names[i], flavor.Unnamed(c.names[i], err))
+			}
+		}
+	}
+	return nil
+}
+
+// readCluster reads the status of every node of the cluster f names at once.
+func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fleet.Set, error) {
+	s, err := a.reach(ctx, f.node, "", true)
+	if err != nil {
+		return clusterRead{}, nil, err
+	}
+	if err := s.cluster.RequireNodes("status without a node"); err != nil {
+		return clusterRead{}, nil, err
+	}
 	names := s.cluster.NodeNames()
-	reads := make([]*statusRead, len(names))
-	errs := make([]error, len(names))
+	c := clusterRead{name: s.cluster.name, flavor: cmp.Or(s.cluster.fc.Spec.Flavor, "-"), names: names, reads: make([]*statusRead, len(names)), errs: make([]error, len(names))}
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Go(func() {
@@ -235,56 +319,23 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 			defer cancel()
 			t, err := s.target(name)
 			if err != nil {
-				errs[i] = err
+				c.errs[i] = err
 				return
 			}
-			errs[i] = callNode(t, func(conn *client.Conn) error {
-				reads[i], err = a.readStatus(ctx, t, conn)
+			c.errs[i] = callNode(t, func(conn *client.Conn) error {
+				c.reads[i], err = a.readStatus(ctx, t, conn)
 				return err
 			})
 		})
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if f.output.JSON() {
-		out := struct {
-			Nodes []statusJSON `json:"nodes"`
-		}{Nodes: make([]statusJSON, len(names))}
-		for i, name := range names {
-			if errs[i] != nil {
-				out.Nodes[i] = statusJSON{Node: name, Error: flavor.Unnamed(name, errs[i]).Error(), Problems: []string{}}
-				continue
-			}
-			if out.Nodes[i], err = reads[i].json(); err != nil {
-				return err
-			}
-		}
-		return flavor.WriteJSON(a.stdout, out)
-	}
-	w := a.table()
-	fmt.Fprintln(w, "NODE\tIMAGE\tBOOT\tCONFIG\tFENCE\tPROBLEMS")
-	for i, name := range names {
-		if errs[i] != nil {
-			fmt.Fprintf(w, "%s\t-\tunreachable\t-\t-\t-\n", name)
-			continue
-		}
-		r := reads[i]
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\n", name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), fenceOf(r.status), len(r.problems))
-	}
-	if err := w.Flush(); err != nil {
-		return err
+		return clusterRead{}, nil, err
 	}
 	if rec, _, err := a.readRecord(f.node.NodeFlags, runsName(s.cluster)); err == nil && rec != nil && unfinished(rec) {
-		fmt.Fprintf(a.stdout, "run %s (%s, fence %s): %s; resume with --resume\n", rec.ID, rec.Executor, rec.Fence, standing(rec))
+		c.run = fmt.Sprintf("run %s (%s, fence %s): %s", rec.ID, rec.Executor, rec.Fence, standing(rec))
 	}
-	for i, err := range errs {
-		if err != nil {
-			fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", names[i], flavor.Unnamed(names[i], err))
-		}
-	}
-	return nil
+	return c, s.cluster.set, nil
 }
 
 // fenceOf is the FENCE column of a node whose status is st: the token it holds, - without one.
@@ -307,7 +358,7 @@ func bootState(b *nodev1.BootStatus) string {
 }
 
 // configState is the CONFIG column of the node: a trial and its deadline, else how its config
-// compares with the inventory's.
+// compares with the fleet documents'.
 func (r *statusRead) configState() string {
 	if tr := r.status.GetTrial(); tr != nil {
 		return "on trial until " + statusview.DeadlineOf(tr)
@@ -315,22 +366,22 @@ func (r *statusRead) configState() string {
 	if !r.compared {
 		return statusview.Unknown
 	}
-	switch c := r.options.Inventory.Compare(r.status).Config; c {
+	switch c := r.options.Fleet.Compare(r.status).Config; c {
 	case statusview.Same:
-		return "inventory's"
+		return "fleet documents'"
 	default:
 		return c
 	}
 }
 
-// nodeInventory compares the node name with the inventory of c, as statusview asks.
-type nodeInventory struct {
+// nodeFleet compares the node name with the fleet documents of c, as statusview asks.
+type nodeFleet struct {
 	c    *cluster
 	name string
 }
 
 // PlatformLine is the status line of the platform the node runs on, compared with its config's.
-func (i nodeInventory) PlatformLine(reported string) string {
+func (i nodeFleet) PlatformLine(reported string) string {
 	c, name := i.c, i.name
 	if c.Partial() {
 		return "platform " + reported
@@ -342,47 +393,47 @@ func (i nodeInventory) PlatformLine(reported string) string {
 	case reported != md.Platform:
 		return fmt.Sprintf("platform %s, but its image %s is built for %s; changing a node's platform is a reinstall", reported, nc.ImageName, md.Platform)
 	}
-	return fmt.Sprintf("platform %s (the inventory's)", reported)
+	return fmt.Sprintf("platform %s (the fleet documents')", reported)
 }
 
 // ConfigState says whether the running image's slot of the node the status s describes holds the
 // config chalkctl delivers to it, as runningAdvice advises.
-func (i nodeInventory) ConfigState(s *nodev1.StatusResponse) string {
+func (i nodeFleet) ConfigState(s *nodev1.StatusResponse) string {
 	name, img := i.name, i.imageOf(s.Boot)
 	return i.slotState(s.ConfigVersion, "chalkctl config apply --diff "+name, func(want string) string { return runningAdvice(name, want, img, s) })
 }
 
 // StagedConfigState says whether the slot of the image the status s names as staged holds the
 // config chalkctl delivers to the node, as stagedAdvice advises.
-func (i nodeInventory) StagedConfigState(s *nodev1.StatusResponse) string {
+func (i nodeFleet) StagedConfigState(s *nodev1.StatusResponse) string {
 	name, img := i.name, i.imageOf(s.Boot)
 	return i.slotState(s.StagedConfigVersion, "chalkctl config apply --staged --diff "+name, func(want string) string { return stagedAdvice(name, want, img, s) })
 }
 
 // slotState says whether a slot of the node holds version, the config chalkctl delivers to it, and
-// when it does not, what advice says delivers it, given the inventory's version. diff is the command
-// that compares the slot's config with the inventory's when status cannot.
-func (i nodeInventory) slotState(version, diff string, advice func(want string) string) string {
+// when it does not, what advice says delivers it, given the fleet documents' version. diff is the
+// command that compares the slot's config with the fleet documents' when status cannot.
+func (i nodeFleet) slotState(version, diff string, advice func(want string) string) string {
 	c, name := i.c, i.name
 	if c.Partial() {
-		return "no inventory to compare it with"
+		return "no fleet documents to compare it with"
 	}
 	want, err := c.version(name)
 	switch {
 	case errors.Is(err, errEncryptedSources):
 		// status decrypts nothing, so it does not know the config's version.
-		return "not compared with the inventory's, which takes Secret values from sops or age sources that status does not decrypt; " + diff + " compares them"
+		return "not compared with the fleet documents', which take Secret values from sops or age sources that status does not decrypt; " + diff + " compares them"
 	case err != nil:
-		return "cannot read the config the inventory gives it: " + err.Error()
+		return "cannot read the config the fleet documents give it: " + err.Error()
 	case want != version:
-		return "not the inventory's; " + advice(want)
+		return "not the fleet documents'; " + advice(want)
 	}
-	return "the inventory's"
+	return "the fleet documents'"
 }
 
 // trialAdvice says what holds back every delivery to the node of the status s, as engine.TrialHold
-// tells; "" when nothing does. want is the inventory's config, whose trial's confirmation writes
-// the staged slot.
+// tells; "" when nothing does. want is the fleet documents' config, whose trial's confirmation
+// writes the staged slot.
 func trialAdvice(name, want string, s *nodev1.StatusResponse) string {
 	tr, unreadable := engine.TrialHold(s)
 	switch {
@@ -396,11 +447,11 @@ func trialAdvice(name, want string, s *nodev1.StatusResponse) string {
 	return "the node takes no delivery until the trial of config " + tr.Version + " ends"
 }
 
-// runningAdvice says what delivers want, the inventory's config, to the running image's slot.
-// config apply checks the config against the image the node runs, which need not accept the
-// config of another image, so a node that runs another image than the inventory's gets the config
-// with the inventory's image. A known-good image boots with the config it last ran, so the config
-// follows its boot.
+// runningAdvice says what delivers want, the fleet documents' config, to the running image's slot.
+// config apply checks the config against the image the node runs, which need not accept the config
+// of another image, so a node that runs another image than the fleet documents' gets the config
+// with the fleet documents' image. A known-good image boots with the config it last ran, so the
+// config follows its boot.
 func runningAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) string {
 	if a := trialAdvice(name, want, s); a != "" {
 		return a
@@ -416,13 +467,13 @@ func runningAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) 
 	return "chalkctl upgrade " + name + " delivers it with the image " + img.name
 }
 
-// stagedAdvice says what delivers want, the inventory's config, to the staged image's slot. A plain
-// config apply writes both slots, except that of a rollback's known-good image, which keeps its
-// config until the boot is found healthy, as the status names it. A trial holds back every
+// stagedAdvice says what delivers want, the fleet documents' config, to the staged image's slot. A
+// plain config apply writes both slots, except that of a rollback's known-good image, which keeps
+// its config until the boot is found healthy, as the status names it. A trial holds back every
 // delivery but its confirmation. config apply --staged writes the staged slot alone, checked
-// against the inventory's image; it is the advice when the running image runs want already, or
-// when the staged image is the inventory's and the running one is not and may refuse want. With
-// neither image the inventory's, the upgrade delivers want.
+// against the fleet documents' image; it is the advice when the running image runs want already, or
+// when the staged image is the fleet documents' and the running one is not and may refuse want.
+// With neither image the fleet documents', the upgrade delivers want.
 func stagedAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) string {
 	b := s.Boot
 	if b.GetStagedKnownGood() {
@@ -440,9 +491,9 @@ func stagedAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) s
 	return "chalkctl config apply " + name + " delivers it" + img.otherChecks()
 }
 
-// imageMatch is what a node's boot status says of the image the inventory names for it.
+// imageMatch is what a node's boot status says of the image the fleet documents name for it.
 type imageMatch struct {
-	// name and rootHash are the image's name in the inventory and its root hash.
+	// name and rootHash are the image's name in the fleet documents and its root hash.
 	name, rootHash string
 	// runs says whether the node runs the image, and is true when status cannot compare the
 	// images.
@@ -452,23 +503,23 @@ type imageMatch struct {
 	// it last ran.
 	stages, knownGood bool
 	// other names another image in the inactive slot that checks each delivery to the running
-	// image the inventory names, as it takes the config too; "" without one.
+	// image the fleet documents name, as it takes the config too; "" without one.
 	other string
-	// err says why the inventory's image directory cannot be read.
+	// err says why the fleet documents' image directory cannot be read.
 	err error
 }
 
 // otherChecks is what the advice of a config delivery adds for another image in the inactive
-// slot, which no command of chalkctl removes and which may refuse the inventory's config.
+// slot, which no command of chalkctl removes and which may refuse the fleet documents' config.
 func (m imageMatch) otherChecks() string {
 	if m.other == "" {
 		return ""
 	}
-	return " if the image " + m.other + " in the inactive slot, which is not the inventory's, accepts it too"
+	return " if the image " + m.other + " in the inactive slot, which is not the fleet documents', accepts it too"
 }
 
-// imageOf compares the images boot reports with the image the inventory names for the node.
-func (i nodeInventory) imageOf(boot *nodev1.BootStatus) imageMatch {
+// imageOf compares the images boot reports with the image the fleet documents name for the node.
+func (i nodeFleet) imageOf(boot *nodev1.BootStatus) imageMatch {
 	running := boot.GetRunning().GetRootHash()
 	if i.c.Partial() || len(running) == 0 {
 		return imageMatch{runs: true}
@@ -496,18 +547,18 @@ func (i nodeInventory) imageOf(boot *nodev1.BootStatus) imageMatch {
 	return m
 }
 
-// ImageLine is the status line of a node whose store has another root hash than the image the
-// inventory names for it, or whose image directory cannot be read; empty when it has that image,
-// or when the node or its config is unknown, which the config line reports.
-func (i nodeInventory) ImageLine(boot *nodev1.BootStatus) string {
+// ImageLine is the status line of a node whose store has another root hash than the image the fleet
+// documents name for it, or whose image directory cannot be read; empty when it has that image, or
+// when the node or its config is unknown, which the config line reports.
+func (i nodeFleet) ImageLine(boot *nodev1.BootStatus) string {
 	img := i.imageOf(boot)
 	switch {
 	case img.err != nil:
-		return fmt.Sprintf("its store is not compared with its image in the inventory: %v", img.err)
+		return fmt.Sprintf("its store is not compared with its image in the fleet documents: %v", img.err)
 	case img.runs:
 		return ""
 	}
-	line := fmt.Sprintf("its store's root hash is %x, not that of the image %s the inventory names, %s", boot.GetRunning().GetRootHash(), img.name, img.rootHash)
+	line := fmt.Sprintf("its store's root hash is %x, not that of the image %s the fleet documents name, %s", boot.GetRunning().GetRootHash(), img.name, img.rootHash)
 	staged := statusview.BootImageName(boot.GetStaged())
 	// After an upgrade --until stage the image waits for its activation, after --until activate for
 	// the node's next boot. A rollback from a boot not found healthy leaves the known-good image to
@@ -523,9 +574,9 @@ func (i nodeInventory) ImageLine(boot *nodev1.BootStatus) string {
 	return fmt.Sprintf("%s; chalkctl upgrade %s installs that image", line, i.name)
 }
 
-// Compare compares the node the status s describes with the inventory, as status -o json prints
-// it. A slot's config the node could not read is unknown.
-func (i nodeInventory) Compare(s *nodev1.StatusResponse) statusview.Comparison {
+// Compare compares the node the status s describes with the fleet documents, as status -o json
+// prints it. A slot's config the node could not read is unknown.
+func (i nodeFleet) Compare(s *nodev1.StatusResponse) statusview.Comparison {
 	slotMatch := func(section, version string) string {
 		if slices.ContainsFunc(s.GetErrors(), func(e *nodev1.SectionError) bool { return e.GetSection() == section }) {
 			return statusview.Unknown
@@ -550,8 +601,8 @@ func (i nodeInventory) Compare(s *nodev1.StatusResponse) statusview.Comparison {
 	return c
 }
 
-// configMatch compares version, the config of a slot of the node, with the inventory's.
-func (i nodeInventory) configMatch(version string) string {
+// configMatch compares version, the config of a slot of the node, with the fleet documents'.
+func (i nodeFleet) configMatch(version string) string {
 	if i.c.Partial() {
 		return statusview.Unknown
 	}

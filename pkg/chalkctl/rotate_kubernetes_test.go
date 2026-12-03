@@ -426,9 +426,9 @@ func TestRotateFinishSurvivesAFailedPrune(t *testing.T) {
 // refreshedAt is when the lab's control planes refresh a revocation.
 var refreshedAt = revokedAt.Add(time.Hour)
 
-// TestRotateIgnoreRevokedRefreshes checks that each phase run with --ignore-revoked, once it
-// handed every node of the inventory what it delivers, refreshes the revocations of the revoked
-// ones, so the finish prunes after them; a node in no inventory is left alone.
+// TestRotateIgnoreRevokedRefreshes checks that each phase run with --ignore-revoked, once it handed
+// every node of the fleet documents what it delivers, refreshes the revocations of the revoked
+// ones, so the finish prunes after them; a node in no fleet documents are left alone.
 func TestRotateIgnoreRevokedRefreshes(t *testing.T) {
 	l := newRotationLab(t)
 	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}, {Name: "gone", RevokedAt: timestamppb.New(revokedAt)}}
@@ -653,7 +653,7 @@ func TestRotateIgnoreRevokedRevokesAgain(t *testing.T) {
 
 // run runs chalkctl with the lab's cluster, reaching each node where it serves.
 func (l *rotationLab) run(args ...string) error {
-	args = append(slices.Clone(args), "--inventory", l.ta.inventory)
+	args = append(slices.Clone(args), "--inventory", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}

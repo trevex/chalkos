@@ -55,7 +55,7 @@ func TestSecretsFileModeWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	ta.stderr.Reset()
-	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--inventory", ta.inventory}); err != nil {
+	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--inventory", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ta.stderr.String(), secrets+" holds secrets and is readable by others (mode 0644); chmod 600 it") {

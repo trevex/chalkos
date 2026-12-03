@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,8 +48,8 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
-	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n9", "n1", "--inventory", ta.inventory})
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n9", "n1", "--inventory", ta.fleetFile})
 	if err == nil || err.Error() != "the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -63,17 +64,17 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 func TestApplyConfigDryRunRefused(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
-	// The node recorded VAR as xfs, so the inventory's ext4 takes a reinstall, which the node
+	// The node recorded VAR as xfs, so the fleet documents' ext4 takes a reinstall, which the node
 	// refuses.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
-	writeFile(t, ta.inventory, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
 
-	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--inventory", ta.inventory})
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--inventory", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {
 		t.Errorf("err = %v, want the node's refusal", err)
 	}
-	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.inventory})
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -88,8 +89,8 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 
 	// A SystemDisk without a disk fails the image's schema before the node is asked.
 	ta.stderr.Reset()
-	writeFile(t, filepath.Join(filepath.Dir(ta.inventory), "nodes", "n1.yaml"), "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {}\n---\n"+n1Network)
-	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.inventory})
+	writeFile(t, filepath.Join(filepath.Dir(ta.fleetFile), "nodes", "n1.yaml"), "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {}\n---\n"+n1Network)
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -115,10 +116,33 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 		{[]string{"n1", "--dry-run", "--kubernetes-share"}, "[dry-run kubernetes-share] were all set"},
 		{[]string{"n1", "n2", "--dry-run", "--address", "127.0.0.1:1"}, "with several nodes, give each node's address as NODE=ADDR"},
 	} {
-		err := ta.run(context.Background(), append(append([]string{"config", "apply"}, tc.args...), "--inventory", ta.inventory))
+		err := ta.run(context.Background(), append(append([]string{"config", "apply"}, tc.args...), "--inventory", ta.fleetFile))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("config apply %v: %v, want %q", tc.args, err, tc.want)
 		}
+	}
+}
+
+// --no-confirm without a node is refused when the run selects several nodes, counted over every
+// cluster it runs, before any cluster's run opens.
+func TestApplyConfigNoConfirmOfSeveralClusters(t *testing.T) {
+	ta := newTestApp(t)
+	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {}\n" +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  nodes:\n    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
+	writeFile(t, ta.fleetFile, docs)
+	const want = "--no-confirm leaves one node's trial open; with several nodes, --until deliver does"
+	err := ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile})
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("config apply: %v, want %q", err, want)
+	}
+	if _, err := os.Stat(filepath.Join(ta.dir, "runs")); err == nil {
+		t.Error("a run opened before the refusal")
+	}
+	// One cluster of one node leaves one trial open.
+	err = ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile, "--cluster", "edge"})
+	if err != nil && strings.Contains(err.Error(), want) {
+		t.Errorf("config apply --cluster edge: %v", err)
 	}
 }
 
@@ -134,7 +158,7 @@ func TestRefusesConfig(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", refusal), true},
 		{&flavor.NodeError{Node: "r1", Err: refusal}, true},
 		{flavor.Named("r1", errors.New("dial tcp: no route")), false},
-		{errors.New("r1 is not in the inventory"), false},
+		{errors.New("r1 is not in the fleet documents"), false},
 	} {
 		if got := refusesConfig(tc.err); got != tc.want {
 			t.Errorf("refusesConfig(%q) = %v, want %v", tc.err, got, tc.want)

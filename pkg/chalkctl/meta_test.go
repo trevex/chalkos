@@ -190,7 +190,7 @@ func TestStorageResetConfirms(t *testing.T) {
 	}
 }
 
-// An upgrade of every node of the inventory asks once it printed the nodes, before the first
+// An upgrade of every node of the fleet documents asks once it printed the nodes, before the first
 // change; one of the nodes named, or one that stops at the stage step, does not.
 func TestUpgradeConfirmsEveryNode(t *testing.T) {
 	l := newUpgradeLab(t, 1)

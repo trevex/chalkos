@@ -8,14 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
 // TestStatusWithABrokenConfig reports the rest of the status when chalkctl cannot read the node's
-// config from the inventory.
+// config from the fleet documents.
 func TestStatusWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -25,7 +28,7 @@ func TestStatusWithABrokenConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := ta.stdout.String()
-	if !strings.Contains(out, "config none (cannot read the config the inventory gives it: ") || !strings.Contains(out, "platform metal") || !strings.Contains(out, "var") {
+	if !strings.Contains(out, "config none (cannot read the config the fleet documents give it: ") || !strings.Contains(out, "platform metal") || !strings.Contains(out, "var") {
 		t.Errorf("status = %q", out)
 	}
 }
@@ -54,15 +57,15 @@ const (
 	upgradeAdvice    = "chalkctl upgrade w1 delivers it with the image new"
 )
 
-// TestStagedAdvice names the delivery that gives the staged slot the inventory's config, and no
-// delivery the running image or another staged image may refuse unsaid.
+// TestStagedAdvice names the delivery that gives the staged slot the fleet documents' config, and
+// no delivery the running image or another staged image may refuse unsaid.
 func TestStagedAdvice(t *testing.T) {
 	runs := imageMatch{name: "new", runs: true}
 	runsOther := imageMatch{name: "new", runs: true, other: "030303030303"}
 	stages := imageMatch{name: "new", stages: true}
 	elsewhere := imageMatch{name: "new"}
 	knownGood := "the rollback image keeps the config it last ran while the boot of chalkos_4+1-2.efi is not found healthy"
-	other := " if the image 030303030303 in the inactive slot, which is not the inventory's, accepts it too"
+	other := " if the image 030303030303 in the inactive slot, which is not the fleet documents', accepts it too"
 	for name, tc := range map[string]struct {
 		s    *nodev1.StatusResponse
 		img  imageMatch
@@ -76,8 +79,8 @@ func TestStagedAdvice(t *testing.T) {
 		"another on trial":             {adviceStatus("other", false, "other", "old"), runs, "the node takes no delivery until the trial of config other ends"},
 		"trial rolled back":            {adviceStatus("old", false, "other", "old"), runs, "chalkctl config apply w1 delivers it"},
 		"unreadable trial":             {trialUnreadable("old"), runs, unreadableAdvice},
-		"inventory's image staged":     {adviceStatus("old", false, "", ""), stages, "chalkctl config apply --staged w1 delivers it"},
-		"inventory's image in neither": {adviceStatus("old", false, "", ""), elsewhere, upgradeAdvice},
+		"the pool's image staged":      {adviceStatus("old", false, "", ""), stages, "chalkctl config apply --staged w1 delivers it"},
+		"the pool's image in neither":  {adviceStatus("old", false, "", ""), elsewhere, upgradeAdvice},
 		"neither, running is the same": {adviceStatus("want", false, "", ""), elsewhere, upgradeAdvice},
 		"neither, known-good":          {adviceStatus("old", true, "", ""), elsewhere, knownGood},
 		"neither, another on trial":    {adviceStatus("other", false, "other", "old"), elsewhere, "the node takes no delivery until the trial of config other ends"},
@@ -91,7 +94,7 @@ func TestStagedAdvice(t *testing.T) {
 }
 
 // TestRunningAdvice names config apply for the running slot only when the node runs the
-// inventory's image, which config apply checks the config against; otherwise the config comes
+// fleet documents' image, which config apply checks the config against; otherwise the config comes
 // with that image. A trial that holds deliveries back is named first.
 func TestRunningAdvice(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -99,16 +102,16 @@ func TestRunningAdvice(t *testing.T) {
 		s    *nodev1.StatusResponse
 		want string
 	}{
-		"inventory's image runs":       {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it"},
-		"another image staged":         {imageMatch{name: "new", runs: true, other: "030303030303"}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it if the image 030303030303 in the inactive slot, which is not the inventory's, accepts it too"},
-		"inventory's image staged":     {imageMatch{name: "new", stages: true}, adviceStatus("old", false, "", ""), "it comes with the image new in the inactive slot"},
-		"inventory's image known-good": {imageMatch{name: "new", knownGood: true}, adviceStatus("old", true, "", ""), "the node boots the image new next with the config it last ran; once it runs it, chalkctl config apply w1 delivers it"},
-		"another image":                {imageMatch{name: "new"}, adviceStatus("old", false, "", ""), upgradeAdvice},
-		"on trial":                     {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "old", "older"), "the node takes no delivery until the trial of config old ends"},
-		"on trial, another image":      {imageMatch{name: "new"}, adviceStatus("old", false, "old", "older"), "the node takes no delivery until the trial of config old ends"},
-		"trial rolled back":            {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "other", "old"), "chalkctl config apply w1 delivers it"},
-		"trial rolled back, another":   {imageMatch{name: "new"}, adviceStatus("old", false, "other", "old"), upgradeAdvice},
-		"unreadable trial":             {imageMatch{name: "new", runs: true}, trialUnreadable("old"), unreadableAdvice},
+		"the pool's image runs":       {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it"},
+		"another image staged":        {imageMatch{name: "new", runs: true, other: "030303030303"}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it if the image 030303030303 in the inactive slot, which is not the fleet documents', accepts it too"},
+		"the pool's image staged":     {imageMatch{name: "new", stages: true}, adviceStatus("old", false, "", ""), "it comes with the image new in the inactive slot"},
+		"the pool's image known-good": {imageMatch{name: "new", knownGood: true}, adviceStatus("old", true, "", ""), "the node boots the image new next with the config it last ran; once it runs it, chalkctl config apply w1 delivers it"},
+		"another image":               {imageMatch{name: "new"}, adviceStatus("old", false, "", ""), upgradeAdvice},
+		"on trial":                    {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "old", "older"), "the node takes no delivery until the trial of config old ends"},
+		"on trial, another image":     {imageMatch{name: "new"}, adviceStatus("old", false, "old", "older"), "the node takes no delivery until the trial of config old ends"},
+		"trial rolled back":           {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "other", "old"), "chalkctl config apply w1 delivers it"},
+		"trial rolled back, another":  {imageMatch{name: "new"}, adviceStatus("old", false, "other", "old"), upgradeAdvice},
+		"unreadable trial":            {imageMatch{name: "new", runs: true}, trialUnreadable("old"), unreadableAdvice},
 	} {
 		if got := runningAdvice("w1", "want", tc.img, tc.s); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -128,15 +131,15 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	if err := ta.run(t.Context(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "not compared with the inventory's, which takes Secret values from sops or age sources that status does not decrypt; chalkctl config apply --diff n1 compares them") {
+	if out := ta.stdout.String(); !strings.Contains(out, "not compared with the fleet documents', which take Secret values from sops or age sources that status does not decrypt; chalkctl config apply --diff n1 compares them") {
 		t.Errorf("status = %q", out)
 	}
 	ctx := context.WithValue(t.Context(), secretSourcesKey{}, &secretSources{ctx: t.Context(), app: ta.app})
-	c, err := ta.loadAt(ctx, ta.inventory)
+	c, err := ta.loadAt(ctx, ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	staged := nodeInventory{c: c, name: "n1"}.StagedConfigState(&nodev1.StatusResponse{StagedConfigVersion: "v1", Boot: &nodev1.BootStatus{}})
+	staged := nodeFleet{c: c, name: "n1"}.StagedConfigState(&nodev1.StatusResponse{StagedConfigVersion: "v1", Boot: &nodev1.BootStatus{}})
 	if !strings.HasSuffix(staged, "; chalkctl config apply --staged --diff n1 compares them") {
 		t.Errorf("staged config = %q", staged)
 	}
@@ -202,13 +205,13 @@ func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 	}
 }
 
-// A config the node could not read compares as unknown with the inventory's, not as differing.
+// A config the node could not read compares as unknown with the fleet documents', not as differing.
 func TestCompareUnreadConfig(t *testing.T) {
 	c, err := builtin().loadAt(t.Context(), writeFleet(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := nodeInventory{c: c, name: "n1"}
+	i := nodeFleet{c: c, name: "n1"}
 	s := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Staged: &nodev1.BootImage{}}}
 	if got := i.Compare(s); got.Config != statusview.Differs || got.StagedConfig != statusview.Differs {
 		t.Fatalf("Compare of empty versions = %+v, want both differing", got)
@@ -217,7 +220,72 @@ func TestCompareUnreadConfig(t *testing.T) {
 	if got := i.Compare(s); got.Config != statusview.Unknown || got.StagedConfig != statusview.Unknown {
 		t.Errorf("Compare = %+v, want both unknown", got)
 	}
-	if p := statusview.Problems(s, statusview.Options{Inventory: i}); slices.Contains(p, "config not the inventory's") || slices.Contains(p, "staged config not the inventory's") {
+	if p := statusview.Problems(s, statusview.Options{Fleet: i}); slices.Contains(p, "config not the fleet documents'") || slices.Contains(p, "staged config not the fleet documents'") {
 		t.Errorf("Problems = %q", p)
 	}
+}
+
+// TestClusterStatusOfTwoClusters prints the nodes of every cluster in one table, edge's before
+// lab's as lab depends on edge, then the unfinished run of each cluster with the --cluster that
+// resumes it.
+func TestClusterStatusOfTwoClusters(t *testing.T) {
+	ta := newTestApp(t)
+	addr := cannedNodeAt(t, ta)
+	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {flavor: router}\n" +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  nodes:\n    router: {address: 10.0.0.1}\n"
+	writeFile(t, ta.fleetFile, docs)
+	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &engine.Record{APIVersion: engine.APIVersion, ID: "lab-20261204-3", Cluster: "lab", Kind: engine.KindUpgrade, Executor: "chalkctl/alice@x1#3f9a",
+		Fence: engine.RecordFence{Cluster: "lab", Generation: 3}, State: engine.Stopped}
+	if _, err := store.Save(context.Background(), rec, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	// Nothing listens on port 1 of the loopback address.
+	if err := ta.run(context.Background(), []string{"status", "--inventory", ta.fleetFile, "--address", "n1=" + addr, "--address", "router=127.0.0.1:1"}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(ta.stdout.String()), "\n")
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "CLUSTER  FLAVOR  NODE") ||
+		!strings.HasPrefix(lines[1], "edge     router  router") || !strings.Contains(lines[1], "unreachable") ||
+		!strings.HasPrefix(lines[2], "lab      -       n1") ||
+		!strings.HasPrefix(lines[3], "run lab-20261204-3 (chalkctl/alice@x1#3f9a, fence lab/3): ") || !strings.HasSuffix(lines[3], "; resume with --resume --cluster lab") {
+		t.Errorf("stdout =\n%s", ta.stdout)
+	}
+}
+
+// TestClusterConfigsConcurrently reads the configs and images of a cluster's nodes at the same
+// time, as status does for each node; go test -race reports the caches racing.
+func TestClusterConfigsConcurrently(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFleet(t, dir)
+	nodes := testFleetYAML
+	for _, n := range []string{"n2", "n3", "n4"} {
+		nodes += "    " + n + ": {address: 10.0.0.11, files: [nodes/n1.yaml]}\n"
+	}
+	writeFile(t, path, nodes)
+	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
+	a := builtin()
+	set, err := a.loadFleet(context.Background(), ctlflavor.ClusterFlags{Inventory: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc, err := set.Cluster("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := a.clusterOf(context.Background(), set, fc)
+	var wg sync.WaitGroup
+	for _, name := range c.NodeNames() {
+		wg.Go(func() {
+			if _, _, err := c.image(name); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
 }

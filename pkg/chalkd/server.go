@@ -672,7 +672,7 @@ func (s *Server) afterResponse(f func()) {
 }
 
 // name is the node's name: the subject of its node certificate, which chalkctl issues for the
-// node's inventory name. chalkd keeps the name nowhere else.
+// node's name. chalkd keeps the name nowhere else.
 //   - In normal mode chalkd always serves its node certificate; a node without one, or with one
 //     that names no node, is broken, and no name stands in for it.
 //   - An install takes the name from the certificate in its header instead.

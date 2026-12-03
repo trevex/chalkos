@@ -37,7 +37,7 @@ func installStatus(status StatusFunc) StatusFunc {
 func controlPlanesIn(nodes sdkflavor.Nodes) ([]string, error) {
 	c := nodes.Cluster()
 	if c.Partial() {
-		return nil, &sdkflavor.PartialClusterError{Err: errors.New("an inventory names the control planes that list the revoked nodes")}
+		return nil, &sdkflavor.PartialClusterError{Err: errors.New("fleet documents name the control planes that list the revoked nodes")}
 	}
 	return NodesOf(c, k8s.KindControlPlane, "")
 }

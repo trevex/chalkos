@@ -13,9 +13,9 @@ import (
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
-// TestAdmitBootstrap refuses a bootstrap while another control plane of the inventory is an etcd
-// member, is joining or does not answer, and lets --ignore-members past; workers, nodes without Kubernetes
-// and control planes that wait or left etcd hold no cluster.
+// TestAdmitBootstrap refuses a bootstrap while another control plane of the cluster is an etcd
+// member, is joining or does not answer, and lets --ignore-members past; workers, nodes without
+// Kubernetes and control planes that wait or left etcd hold no cluster.
 func TestAdmitBootstrap(t *testing.T) {
 	statuses := map[string]*kubernetesv1.StatusResponse{
 		"bootstrapped": {State: "bootstrapped", Phase: kubernetesv1.Phase_PHASE_BOOTSTRAPPED},

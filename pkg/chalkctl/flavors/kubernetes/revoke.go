@@ -123,8 +123,8 @@ func revokedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
 }
 
 // controlPlanesRead asks the control planes, but the node revoked, whether they read the revoked
-// nodes: --via where the command reaches it, the others where the inventory says, or --via alone
-// without an inventory.
+// nodes: --via where the command reaches it, the others where the fleet documents say, or --via
+// alone without fleet documents.
 func controlPlanesRead(h flavor.Host, ctx context.Context, f viaFlags, name string) error {
 	c, err := h.Cluster(ctx, f.node.ClusterFlags)
 	if err != nil {
@@ -132,7 +132,7 @@ func controlPlanesRead(h flavor.Host, ctx context.Context, f viaFlags, name stri
 	}
 	if f.via == "" && (c.Partial() || f.node.Address.Bare() != "") {
 		// node revoke asks for --via, which names the node --address reaches and the control
-		// plane to ask without an inventory.
+		// plane to ask without fleet documents.
 		return nil
 	}
 	controlPlanes := []string{f.via}
@@ -188,7 +188,7 @@ func controlPlaneRevocation(name string) string {
 		"and chalkctl rotate kubernetes-ca; pass --allow-control-plane to revoke it anyway", name, name)
 }
 
-// keepsRevokedNodes refuses a cluster whose inventory names no control plane, which keeps no
+// keepsRevokedNodes refuses a cluster whose fleet documents name no control plane, which keeps no
 // revoked nodes, unless --via names a node to ask.
 func keepsRevokedNodes(h flavor.Host, ctx context.Context, f viaFlags) error {
 	if f.via != "" {

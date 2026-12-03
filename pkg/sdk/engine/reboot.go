@@ -289,7 +289,7 @@ func pendingOutcome(name string, p *nodev1.PendingOutcome) string {
 	case nodev1.PendingFate_PENDING_FATE_TAKEN:
 		return fmt.Sprintf("%s: the image took the pending config %s, which it checked first", name, p.Version)
 	case nodev1.PendingFate_PENDING_FATE_REPLACED:
-		return fmt.Sprintf("%s: the inventory's config replaced the pending config %s", name, p.Version)
+		return fmt.Sprintf("%s: the fleet documents' config replaced the pending config %s", name, p.Version)
 	case nodev1.PendingFate_PENDING_FATE_KEPT:
 		return fmt.Sprintf("%s: keeps the pending config %s for a later upgrade", name, p.Version)
 	}

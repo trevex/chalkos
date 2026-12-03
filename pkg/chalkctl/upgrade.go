@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
@@ -50,10 +51,12 @@ type upgradeRun struct {
 	// rollback is set for upgrade --rollback, which boots the nodes' previous image.
 	rollback bool
 	// confirm asks before the run changes the first node, as a run that names no node takes every
-	// node of the inventory.
+	// node of the fleet documents.
 	confirm bool
 	// store holds the run lock already for upgrade --resume, which continues its run.
 	store *engine.FileStore
+	// poolImages are the images --pool names, by pool.
+	poolImages map[string]*diskImage
 }
 
 var _ engine.FrontEnd = (*upgradeRun)(nil)
@@ -100,8 +103,10 @@ type upgradeOptions struct {
 
 type upgradeFlags struct {
 	upgradeOptions
-	node           nodeFlags
-	image          string
+	node  nodeFlags
+	image string
+	// pools are --pool's values, POOL=IMAGE.
+	pools          []string
 	diff, rollback bool
 	options        optionFlags
 	timeout        time.Duration
@@ -125,7 +130,8 @@ func (a *app) upgradeCommand() *cobra.Command {
 	f.node.RegisterClient(fs)
 	f.node.RegisterRuns(fs)
 	fs.Lookup("address").Usage = nodeAddressesUsage
-	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the directory of each node's image in the inventory)")
+	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the image each node's pool names)")
+	fs.StringArrayVar(&f.pools, "pool", nil, "POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
@@ -150,6 +156,14 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	if f.maxUnavailable < 1 {
 		return cli.Usagef("--max-unavailable must be at least 1")
 	}
+	pools := map[string]string{}
+	for _, v := range f.pools {
+		pool, image, ok := strings.Cut(v, "=")
+		if !ok || pool == "" || image == "" {
+			return cli.Usagef("--pool %q: want POOL=IMAGE", v)
+		}
+		pools[pool] = image
+	}
 	if f.timeout <= 0 {
 		return cli.Usagef("--timeout must be positive")
 	}
@@ -157,6 +171,8 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 		switch {
 		case f.image != "":
 			return cli.Usagef("--rollback boots the image the nodes ran before; --image goes without it")
+		case len(pools) > 0:
+			return cli.Usagef("--rollback boots the image the nodes ran before; --pool goes without it")
 		case f.diff:
 			return cli.Usagef("--rollback delivers no config; --diff goes without it")
 		case f.retryFailed:
@@ -165,11 +181,47 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 			return cli.Usagef("--rollback stages no image: it makes the image the nodes ran before boot next; --until activate stops there")
 		}
 	}
+	if len(pools) > 0 {
+		if err := a.poolsRun(ctx, f.node.ClusterFlags, named, pools); err != nil {
+			return err
+		}
+	}
+	return a.perCluster(ctx, &f.node.ClusterFlags, named, false, func(named []string) error {
+		return a.upgradeCluster(ctx, f, named, pools)
+	})
+}
+
+// poolsRun refuses a pool --pool names whose cluster the upgrade does not run.
+func (a *app) poolsRun(ctx context.Context, f flavor.ClusterFlags, named []string, pools map[string]string) error {
+	set, err := a.loadFleet(ctx, f)
+	if err != nil || set == nil {
+		return err
+	}
+	chosen, err := chosenClusters(set, f, named)
+	if err != nil {
+		return err
+	}
+	for _, pool := range slices.Sorted(maps.Keys(pools)) {
+		for _, c := range set.Clusters {
+			if slices.ContainsFunc(c.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) && !slices.Contains(chosen, c) {
+				return cli.Usagef("--pool %s=…: the pool %s is of cluster %s, which this upgrade does not run", pool, pool, c.Name())
+			}
+		}
+	}
+	return nil
+}
+
+// upgradeCluster upgrades, or rolls back, the nodes named of the cluster f names, or every node of
+// it but the locked ones; pools are the images --pool names by pool.
+func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string, pools map[string]string) error {
 	s, err := a.reach(ctx, f.node, soleNode(named), true)
 	if err != nil {
 		return err
 	}
 	c, creds := s.cluster, s.creds
+	if len(pools) > 0 && c.Partial() {
+		return cli.Usagef("--pool names a pool of the fleet documents; pass --inventory")
+	}
 	// The nodes refuse an upgrade below the operator role, but only once a node is drained.
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
 		return fmt.Errorf("upgrade needs the %s role; the %s role may not upgrade nodes", pki.RoleOperator, roleLabel(role))
@@ -181,7 +233,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	)
 	options := f.options.get()
 	if f.resume {
-		refused := append([]string{"image", "max-unavailable", "until", "recover", "retry-failed", "rollback", "diff"}, f.options.names...)
+		refused := append([]string{"image", "pool", "max-unavailable", "until", "recover", "retry-failed", "rollback", "diff"}, f.options.names...)
 		if store, resumed, err = a.resumable(s, f.node.NodeFlags, "upgrade", []engine.Kind{engine.KindUpgrade, engine.KindRollback}, f.changed, refused...); err != nil {
 			return err
 		}
@@ -200,13 +252,39 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	} else if c.Partial() && !f.rollback {
 		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --inventory")
 	}
+	poolImages := map[string]*diskImage{}
+	for _, pool := range slices.Sorted(maps.Keys(pools)) {
+		if !slices.ContainsFunc(c.fc.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
+			if slices.ContainsFunc(c.set.Clusters, func(o *fleet.Cluster) bool {
+				return slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool })
+			}) {
+				// A pool of another cluster of the run, as poolsRun checked, gets its image in
+				// that cluster's run.
+				continue
+			}
+			var names []string
+			for _, p := range c.fc.Pools {
+				names = append(names, p.Name)
+			}
+			return cli.Usagef("--pool %s=…: the cluster %s has no pool %s; its pools are %s", pool, c.name, pool, strs.And(names))
+		}
+		pimg, err := openImage(ctx, a.sdk, pools[pool], false, a.stderr)
+		if err != nil {
+			return err
+		}
+		defer pimg.Close()
+		if err := c.sameImageFlavor("--pool "+pool+"="+pools[pool], pimg); err != nil {
+			return err
+		}
+		poolImages[pool] = pimg
+	}
 	out := &printer{w: a.stdout}
 	r := &upgradeRun{
 		a: a, reach: s, out: out,
 		upgradeOptions: f.upgradeOptions, flags: f.node.NodeFlags,
 		images: map[string]*diskImage{}, role: creds.role(), rollback: f.rollback,
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
-		store:   store,
+		store:   store, poolImages: poolImages,
 	}
 	r.e = a.engine(s, r, out)
 	if f.recovery {
@@ -228,6 +306,9 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	defer r.closeImages()
 	if req.Nodes, req.Observed, err = r.find(ctx, named, img); err != nil {
 		return err
+	}
+	if !f.resume && !f.changed("max-unavailable") {
+		req.MaxUnavailable = c.rolloutMaxUnavailable(req.Nodes)
 	}
 	req.Images = map[string]engine.Image{}
 	for name, image := range r.images {
@@ -255,7 +336,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	return r.run(ctx, rec)
 }
 
-// chooseConfig decides whether the run delivers the inventory's config with the images, which
+// chooseConfig decides whether the run delivers the fleet documents' config with the images, which
 // only an admin may, and checks it against them before any node is drained. upgrade --diff
 // needs the admin role.
 func (r *upgradeRun) chooseConfig(ctx context.Context, diff bool) error {
@@ -263,8 +344,8 @@ func (r *upgradeRun) chooseConfig(ctx context.Context, diff bool) error {
 	case !r.role.Allows(pki.RoleAdmin) && diff:
 		return fmt.Errorf("upgrade --diff compares the config an upgrade delivers, which needs the admin role; the %s role cannot deliver config, so each node gives the image its pending config, else carries its own over", roleLabel(r.role))
 	case !r.role.Allows(pki.RoleAdmin):
-		// A partial cluster has no inventory, so there is no config to withhold, and each node
-		// says what it gives the image.
+		// A partial cluster has no fleet documents, so there is no config to withhold, and each
+		// node says what it gives the image.
 		if !r.reach.cluster.Partial() {
 			r.e.Withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", roleLabel(r.role))
 		}
@@ -351,7 +432,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 		}
 		// The credentials read as admin, so the node, not the role, refused.
 		if denied {
-			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the inventory's config with", name)
+			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the fleet documents' config with", name)
 		}
 	}
 	return nil
@@ -366,7 +447,7 @@ func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name 
 	}
 	d := r.e.Delivery(name)
 	if d == nil {
-		r.out.say("%s: no inventory to compare the config with; the node gives the image its pending config, else carries its own over", name)
+		r.out.say("%s: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over", name)
 		return nil, nil
 	}
 	nodeDocs, err := slotConfig(ctx, conn, false)
@@ -382,9 +463,9 @@ func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name 
 	return changes, nil
 }
 
-// checkConfig checks each node's inventory config against its new image before any node is drained
-// or sent its image, and keeps it for delivery. Nodes that run the image already are checked too.
-// Each node checks the config again; on a partial cluster that is the only check.
+// checkConfig checks each node's config in the fleet documents against its new image before any
+// node is drained or sent its image, and keeps it for delivery. Nodes that run the image already
+// are checked too. Each node checks the config again; on a partial cluster that is the only check.
 func (r *upgradeRun) checkConfig(ctx context.Context) error {
 	if r.reach.cluster.Partial() {
 		return nil
@@ -504,7 +585,7 @@ func (r *upgradeRun) checkChanges(ctx context.Context) error {
 			return err
 		}
 		if change != "" {
-			return fmt.Errorf("%s: the inventory's config changes %s, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade", name, change)
+			return fmt.Errorf("%s: the fleet documents' config changes %s, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade", name, change)
 		}
 	}
 	return nil

@@ -91,16 +91,16 @@ type flavorFlags struct {
 func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	f := applyConfigFlags{node: nodeFlags{needs: "config apply"}, until: untilConfirm}
 	cmd := &cobra.Command{
-		Use:         "apply <node> [<node>...]",
-		Short:       "Deliver a node's config from the inventory",
+		Use:         "apply [<node>...]",
+		Short:       "Deliver nodes' config from the fleet documents",
 		Long:        applyConfigLong,
 		Example:     applyConfigExample,
-		Args:        cli.MinimumNArgs(1),
+		Args:        cobra.ArbitraryArgs,
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}
 	if short {
 		f.node.needs = "apply"
-		cmd.Short = "Deliver a node's config from the inventory: short for config apply"
+		cmd.Short = "Deliver nodes' config from the fleet documents: short for config apply"
 		cmd.Long = applyShortLong + "\n\n" + applyConfigLong
 		cmd.Example = strings.ReplaceAll(applyConfigExample, "chalkctl config apply ", "chalkctl apply ")
 	}
@@ -128,7 +128,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 		fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "with "+f.payloadFlags+", deliver without asking whether the node is revoked")
 	}
 	fs.BoolVar(&f.ignoreReadiness, "ignore-readiness", false, "make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue")
-	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the inventory; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
+	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
 	fs.BoolVar(&f.diff, "diff", false, "print the diff against the node's config and change nothing; the node checks nothing")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "have the node check the config as for a delivery and print the diff and plan; changes nothing")
 	fs.DurationVar(&f.try, "try", 0, "apply the config on trial for the duration, from 10s to 24h: the node rolls it back by itself unless chalkctl confirms it over a new connection once the node is healthy")
@@ -150,6 +150,9 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	return cmd
 }
 
+// errNoConfirmSeveral refuses --no-confirm for a delivery to several nodes.
+var errNoConfirmSeveral = cli.Usagef("--no-confirm leaves one node's trial open; with several nodes, --until deliver does")
+
 func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string) error {
 	// A node named twice gets the config once, as upgrade upgrades it once.
 	var names []string
@@ -168,7 +171,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	case several && (f.staged || f.diff):
 		return cli.Usagef("--staged and --diff take one node")
 	case several && f.noConfirm:
-		return cli.Usagef("--no-confirm leaves one node's trial open; with several nodes, --until deliver does")
+		return errNoConfirmSeveral
 	case f.until == untilDeliver && (f.dryRun || f.staged || f.diff || f.noConfirm):
 		return cli.Usagef("--until deliver delivers the config on trial; it goes without --dry-run, --staged, --diff and --no-confirm")
 	case f.noConfirm && f.try == 0:
@@ -185,6 +188,16 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	for _, fl := range f.flavors {
 		if err := fl.f.Check(f.staged); err != nil {
 			return err
+		}
+	}
+	if len(pos) == 0 {
+		switch {
+		case f.staged:
+			return cli.Usagef("--staged names the node to stage the config on")
+		case f.diff:
+			return cli.Usagef("--diff names the node to compare the config with")
+		case f.dryRun:
+			return cli.Usagef("--dry-run names the nodes to check the config on")
 		}
 	}
 	switch {
@@ -210,7 +223,38 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		}
 		return a.deliverConfig(ctx, f, t)
 	}
-	return a.deliverToNodes(ctx, f, pos)
+	if f.noConfirm && len(pos) == 0 {
+		// The run takes every unlocked node of each cluster it runs, which may be several.
+		n, err := a.unlockedNodes(ctx, f.node.ClusterFlags)
+		if err != nil {
+			return err
+		}
+		if n > 1 {
+			return errNoConfirmSeveral
+		}
+	}
+	return a.perCluster(ctx, &f.node.ClusterFlags, pos, false, func(nodes []string) error {
+		c, err := a.nodeCluster(ctx, f.node, nodes...)
+		if err != nil {
+			return err
+		}
+		if len(nodes) == 0 {
+			if err := c.RequireNodes("config apply without a node"); err != nil {
+				return err
+			}
+			if nodes = a.unlocked(c, "apply its config"); len(nodes) == 0 {
+				return nil
+			}
+		}
+		g := f
+		if trial := c.rolloutTrial(nodes); trial != 0 && !f.changed("try") && !f.payloads() {
+			if trial < minTrial || trial > maxTrial {
+				return fmt.Errorf("the rollout's trial of %s is %v; --try takes from %v to %v", strings.Join(nodes, ", "), trial, minTrial, maxTrial)
+			}
+			g.try = trial
+		}
+		return a.deliverToNodes(ctx, g, nodes)
+	})
 }
 
 // applyStep is how far config apply takes the nodes, as --until names it.
@@ -224,12 +268,12 @@ const (
 	untilConfirm applyStep = "confirm"
 )
 
-// deliverToNodes delivers the inventory's config to the nodes named, node by node, on the engine,
-// stopping at the first failure. When the config changes what a flavor's constraint bounds, such
-// as the Kubernetes API server's version, the constraint checks what the cluster's nodes run, and
-// the coordinators go first, one at a time, each held and on trial until it serves. Nodes that run
-// the config already are left alone, so a rerun continues. The plan reads the nodes under the run
-// lock.
+// deliverToNodes delivers the fleet documents' config to the nodes named, node by node, on the
+// engine, stopping at the first failure. When the config changes what a flavor's constraint bounds,
+// such as the Kubernetes API server's version, the constraint checks what the cluster's nodes run,
+// and the coordinators go first, one at a time, each held and on trial until it serves. Nodes that
+// run the config already are left alone, so a rerun continues. The plan reads the nodes under the
+// run lock.
 func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
@@ -314,7 +358,7 @@ var _ engine.FrontEnd = (*applyFront)(nil)
 func (*applyFront) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (*applyFront) Progress(string, uint64) func(uint64)                    { return nil }
 
-// Version is the version of the inventory's config for the node, checked against its image.
+// Version is the version of the fleet documents' config for the node, checked against its image.
 func (fr *applyFront) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
 	ct, err := sdk.NodeContract(ctx, conn, fr.s.cluster.flavors, name)
 	if err != nil {
@@ -360,8 +404,8 @@ func (fr *applyFront) Finish(ctx context.Context, name string, err error) error 
 	return errors.Join(err, fr.a.refreshAndRecord(ctx, fr.f.node.Secrets, t.nodes, p.before, t.secrets.Unrefreshed))
 }
 
-// dryRunConfig has each node of names check the inventory's config as its delivery, in turn, and
-// prints what each delivery would change. A refusing node does not stop the others. It changes
+// dryRunConfig has each node of names check the fleet documents' config as its delivery, in turn,
+// and prints what each delivery would change. A refusing node does not stop the others. It changes
 // nothing, so it takes neither the run lock nor a token, and the nodes do not fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
@@ -400,7 +444,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 }
 
 // refusesConfig reports whether err refuses a node's config, which a dry run counts apart from
-// other failures, such as a node missing from the inventory, unreachable or on trial.
+// other failures, such as a node missing from the fleet documents, unreachable or on trial.
 func refusesConfig(err error) bool {
 	for e, ok := errors.AsType[*flavor.NodeError](err); ok; e, ok = errors.AsType[*flavor.NodeError](e.Err) {
 		if e.Refused {
@@ -432,7 +476,7 @@ type prepared struct {
 	refresh bool
 }
 
-// prepareDelivery prepares the delivery of the inventory's config to the node t over conn: it
+// prepareDelivery prepares the delivery of the fleet documents' config to the node t over conn: it
 // admits the flavors' payloads, checks the config against the node's image and its rules, prints
 // what it changes, asks for the fallback secret and builds the request. f.try is the delivery's
 // trial. With --diff it prints the diff and returns nil.
@@ -452,8 +496,8 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 			}
 		}
 	}
-	// The staged image is the inventory's image for the node; the node checks the config against it
-	// again, and without one holds the config pending for the next upgrade's image.
+	// The staged image is the fleet documents' image for the node; the node checks the config
+	// against it again, and without one holds the config pending for the next upgrade's image.
 	var (
 		c   sdk.Contract
 		err error
@@ -521,8 +565,8 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 		return nil, &flavor.NodeError{Node: t.name, Err: err, Refused: true}
 	}
 	// The node holds the fields that every node of a cluster holds alike, as its image or another
-	// node's marks them, with the values the inventory gives every other node, whichever nodes the
-	// command names.
+	// node's marks them, with the values the fleet documents give every other node, whichever nodes
+	// the command names.
 	warnings, err := t.cluster.fixedAcross(c, t.name, t.cluster.NodeNames())
 	for _, w := range warnings {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", t.name, w)
@@ -567,7 +611,7 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	return &prepared{req: req, d: d, st: st, before: before, refresh: handsOut && f.ignoreRevoked}, nil
 }
 
-// deliverConfig delivers the inventory's config to the node t with --staged, or with --dry-run
+// deliverConfig delivers the fleet documents' config to the node t with --staged, or with --dry-run
 // has the node check it and prints what the delivery would change; with --diff it prints the
 // diff.
 func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) (err error) {
@@ -661,7 +705,7 @@ func writePlan(w io.Writer, name string, resp *nodev1.ApplyConfigResponse, stage
 }
 
 type rollbackConfigFlags struct {
-	// node needs no inventory: the node keeps the config it rolls back to.
+	// node needs no fleet documents: the node keeps the config it rolls back to.
 	node nodeFlags
 	diff bool
 }
@@ -844,7 +888,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 }
 
 func (a *app) discardPendingCommand() *cobra.Command {
-	// The node holds the config it drops, so no inventory needs to give it.
+	// The node holds the config it drops, so no fleet documents needs to give it.
 	var n nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "discard <node>",

@@ -140,8 +140,8 @@ func SandboxImage(docs config.Documents) (string, error) {
 
 // MaxTokenExpiration returns the longest lifetime of a service-account token the Cluster document
 // allows; the Cluster kind's default without a Cluster document or without the field, as in an
-// inventory's document, which carries no schema defaults. Several Cluster documents are refused,
-// as none of them is the cluster's.
+// fleet documents' document, which carries no schema defaults. Several Cluster documents are
+// refused, as none of them is the cluster's.
 func MaxTokenExpiration(docs config.Documents) (time.Duration, error) {
 	clusters := docs.Of(API, "Cluster")
 	switch len(clusters) {

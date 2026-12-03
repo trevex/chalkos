@@ -25,7 +25,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "config none (not the inventory's; chalkctl config apply n1 delivers it)") || !strings.Contains(ta.stdout.String(), "var") {
+	if !strings.Contains(ta.stdout.String(), "config none (not the fleet documents'; chalkctl config apply n1 delivers it)") || !strings.Contains(ta.stdout.String(), "var") {
 		t.Errorf("status before = %q", ta.stdout)
 	}
 
@@ -52,7 +52,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "platform metal (the inventory's)") || !strings.Contains(ta.stdout.String(), "config "+want+" (the inventory's)") {
+	if !strings.Contains(ta.stdout.String(), "platform metal (the fleet documents')") || !strings.Contains(ta.stdout.String(), "config "+want+" (the fleet documents')") {
 		t.Errorf("status after = %q", ta.stdout)
 	}
 }
@@ -89,8 +89,8 @@ func TestApplyConfigWarnsOfRulesThatFail(t *testing.T) {
 func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
-	// The node recorded VAR as xfs, so the inventory's ext4 is a destructive change, which only a
-	// reinstall carries out, since a reset cannot recreate VAR while the node runs.
+	// The node recorded VAR as xfs, so the fleet documents' ext4 is a destructive change, which
+	// only a reinstall carries out, since a reset cannot recreate VAR while the node runs.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
 
@@ -100,9 +100,9 @@ func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	}
 }
 
-// config apply refuses a config that disagrees with another node of the inventory on a field
+// config apply refuses a config that disagrees with another node of the fleet documents on a field
 // every node of a cluster holds alike, before the node gets anything: by the node's image, and
-// with --staged by the inventory's image for it.
+// with --staged by the fleet documents' image for it.
 func TestApplyConfigRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -298,7 +298,7 @@ func TestApplyConfigForceRetriesAfterFailedReadiness(t *testing.T) {
 
 // config rollback delivers the node's previous config again and prints what it changes;
 // status names the previous config; a second rollback undoes the first, --diff changes nothing,
-// and the secrets file and the node's address do without an inventory.
+// and the secrets file and the node's address do without fleet documents.
 func TestApplyConfigRollback(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -341,13 +341,13 @@ func TestApplyConfigRollback(t *testing.T) {
 		t.Errorf("after a second rollback the node runs %s, want %s", v, second)
 	}
 	// The node keeps the config it rolls back to, so the secrets file and the address do without an
-	// inventory.
+	// fleet documents.
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), []string{"config", "rollback", "n1", "--address", addr}); err != nil {
-		t.Fatalf("without an inventory: %v", err)
+		t.Fatalf("without fleet documents: %v", err)
 	}
 	if v, _ := slot.Version(slotOf(t, s)); v != first {
-		t.Errorf("after a rollback without an inventory the node runs %s, want %s", v, first)
+		t.Errorf("after a rollback without fleet documents the node runs %s, want %s", v, first)
 	}
 }
 
@@ -371,12 +371,12 @@ func TestApplyIsConfigApply(t *testing.T) {
 		t.Errorf("apply's help does not name config apply:\n%s", short.Long)
 	}
 	for _, flag := range []string{"--diff", "--staged", "--kubernetes-share"} {
-		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--inventory", ta.inventory})
+		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--inventory", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--ignore-readiness goes with config for the running image") {
 			t.Errorf("apply %s: err = %v", flag, err)
 		}
 	}
-	if err := ta.run(context.Background(), []string{"apply", "n1", "--ignore-revoked", "--inventory", ta.inventory}); err == nil || !strings.Contains(err.Error(), "--ignore-revoked goes with --kubernetes-share") {
+	if err := ta.run(context.Background(), []string{"apply", "n1", "--ignore-revoked", "--inventory", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--ignore-revoked goes with --kubernetes-share") {
 		t.Errorf("apply --ignore-revoked: err = %v", err)
 	}
 }

@@ -36,8 +36,8 @@ func newRegistryLab(t *testing.T) *registryLab {
 	t.Helper()
 	ta := newTestApp(t)
 	writeFleet(t, ta.dir, n1SystemDisk, n1Network, clusterRegistryDoc)
-	flavorCluster(t, ta.inventory, "kubernetes")
-	l := &registryLab{testApp: ta, reach: []string{"--inventory", ta.inventory}}
+	flavorCluster(t, ta.fleetFile, "kubernetes")
+	l := &registryLab{testApp: ta, reach: []string{"--inventory", ta.fleetFile}}
 	for _, e := range []string{"192.0.2.1", "192.0.2.2"} {
 		reg := registrytest.Start(t, ta.secrets.OSCA, false, nil, net.ParseIP(e))
 		l.reach = append(l.reach, "--connect-to", e+"="+reg.Host)

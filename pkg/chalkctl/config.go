@@ -43,8 +43,8 @@ func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 // deliveryFor checks a node's config against the image ct describes, as the node would. An image of
 // another platform than the node's is an error, since the node translates config for its image's
 // platform; the image's name is not compared, as the schemas decide. A config the checks refuse is
-// a refusal; a node the fleet documents lack is an error. It returns the documents it checked too, with
-// the values of their Secrets resolved.
+// a refusal; a node the fleet documents lack is an error. It returns the documents it checked too,
+// with the values of their Secrets resolved.
 func (c *cluster) deliveryFor(ctx context.Context, name string, ct sdk.Contract) (sdk.Delivery, []config.Document, error) {
 	if err := c.samePlatform(name, ct.Platform); err != nil {
 		return sdk.Delivery{}, nil, err
@@ -62,7 +62,10 @@ func (c *cluster) deliveryFor(ctx context.Context, name string, ct sdk.Contract)
 
 // imageContractOf is the contract of the node's image in the fleet documents, read once.
 func (c *cluster) imageContractOf(name string) (sdk.Contract, error) {
-	if ct, ok := c.contracts[name]; ok {
+	c.mu.Lock()
+	ct, ok := c.contracts[name]
+	c.mu.Unlock()
+	if ok {
 		return ct, nil
 	}
 	nc, md, err := c.image(name)
@@ -72,11 +75,13 @@ func (c *cluster) imageContractOf(name string) (sdk.Contract, error) {
 	if err := c.sameFlavor(nc, md); err != nil {
 		return sdk.Contract{}, err
 	}
-	ct, err := inventoryContract(c.flavors, nc, md.Platform)
+	ct, err = fleetContract(c.flavors, nc, md.Platform)
 	if err != nil {
 		return sdk.Contract{}, err
 	}
+	c.mu.Lock()
 	c.contracts[name] = ct
+	c.mu.Unlock()
 	return ct, nil
 }
 
@@ -90,9 +95,27 @@ func (c *cluster) sameFlavor(nc *fleet.NodeConfig, md schema.Metadata) error {
 		c.name, nc.ImageName, nc.Pool, cmp.Or(md.Flavor, "none"), cmp.Or(c.fc.Spec.Flavor, "none"))
 }
 
-// inventoryContract is the contract of a node's image in the fleet documents, built for platform: that
+// sameImageFlavor refuses an image a flag names, as flag gives it, such as "--pool w=./image",
+// when it carries another flavor than the cluster's Cluster document declares: the flavor the
+// metadata.json beside its raw image names. A partial cluster has no flavor to compare.
+func (c *cluster) sameImageFlavor(flag string, img *diskImage) error {
+	if c.Partial() {
+		return nil
+	}
+	md, err := schema.ReadMetadata(img.dir())
+	if err != nil {
+		return fmt.Errorf("%s: %w; the image's metadata.json names its flavor", flag, err)
+	}
+	if md.Flavor == c.fc.Spec.Flavor {
+		return nil
+	}
+	return fmt.Errorf("Cluster %s: %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
+		c.name, flag, cmp.Or(md.Flavor, "none"), cmp.Or(c.fc.Spec.Flavor, "none"))
+}
+
+// fleetContract is the contract of a node's image in the fleet documents, built for platform: that
 // of its directory, or of the contract layer of its image in a registry.
-func inventoryContract(flavors sdkflavor.Set, nc *fleet.NodeConfig, platform string) (sdk.Contract, error) {
+func fleetContract(flavors sdkflavor.Set, nc *fleet.NodeConfig, platform string) (sdk.Contract, error) {
 	var c sdk.Contract
 	var err error
 	if nc.ImageOCI == "" {
