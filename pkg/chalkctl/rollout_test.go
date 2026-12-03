@@ -605,7 +605,7 @@ func (otherFlavor) Name() string               { return "other" }
 // A node goes first in an ordered run when it acts for the others in the cluster of a flavor that
 // orders the run, not in another flavor's.
 func TestRolloutCoordinatorOfTheOrderedFlavor(t *testing.T) {
-	k := compiled[flavor.Rollout]()[0]
+	k := hooks[flavor.Rollout](builtin().flavors)[0]
 	r := &configRollout{ordered: []flavor.Rollout{k}, nodes: map[string]*rolloutNode{}}
 	ordering := k.(flavor.Upgrade)
 	for name, role := range map[string]*upgradeRole{

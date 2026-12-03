@@ -53,7 +53,7 @@ func schemasContract(t *testing.T, files map[string][]byte, facts *anypb.Any) (s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sdk.NewContract(sdkFlavors(), image, facts)
+	return sdk.NewContract(builtin().sdk, image, facts)
 }
 
 // A contract whose facts no flavor chalkctl knows claims is refused.

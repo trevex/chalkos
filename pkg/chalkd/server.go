@@ -188,7 +188,7 @@ type Server struct {
 	// Diagnose runs the diagnostics' commands; nil runs them as transient systemd units. Tests
 	// replace it.
 	Diagnose diagnostics.Runner
-	// Plugins are the flavors compiled into chalkd and those of them the image carries; nil
+	// Plugins are the flavors chalkd is built with and the one of them the image carries; nil
 	// serves the node API alone, as on an image of the base alone.
 	Plugins *flavor.Registry
 	// Renewal renews the node certificate in normal mode, through the image's issuer when it has
@@ -282,7 +282,7 @@ type gate struct {
 	flavor string
 }
 
-// gates are the permissions of the node API and of every compiled plugin's API. The authorizer
+// gates are the permissions of the node API and of every plugin's API. The authorizer
 // refuses a procedure of a flavor the image lacks as unimplemented, so the handlers of a flavor's
 // procedures run only on images with it.
 func (s *Server) gates() map[string]gate {
@@ -290,7 +290,7 @@ func (s *Server) gates() map[string]gate {
 	for procedure, p := range permissions {
 		g[procedure] = gate{p, imageflavor.None}
 	}
-	for _, plugin := range s.Plugins.Compiled() {
+	for _, plugin := range s.Plugins.All() {
 		for procedure, p := range plugin.Permissions() {
 			g[procedure] = gate{p, plugin.Flavor().Name()}
 		}
@@ -313,7 +313,7 @@ func onConsole(ctx context.Context) bool {
 // unverifiedKey holds why a client certificate no longer verifies.
 type unverifiedKey struct{}
 
-// Handler serves the node API and every compiled plugin's API. Roles come from the client
+// Handler serves the node API and every plugin's API. Roles come from the client
 // certificate's chains, verified for every request against the OS CAs the node trusts then: see
 // pki.ClientRole. The chains TLS verified when the connection was made would keep a client of a
 // root the node stopped trusting, or one whose certificate expired, authorised for as long as it
@@ -342,7 +342,7 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// ConsoleHandler serves the node API and every compiled plugin's API to the console, on chalkd's
+// ConsoleHandler serves the node API and every plugin's API to the console, on chalkd's
 // local socket: its calls have no role, and each procedure's Permission.Console grants or refuses
 // them.
 func (s *Server) ConsoleHandler() http.Handler {
@@ -356,11 +356,11 @@ func (s *Server) ConsoleHandler() http.Handler {
 // reads.
 type responseKey struct{}
 
-// mux serves the node API and every compiled plugin's API behind the authorizer.
+// mux serves the node API and every plugin's API behind the authorizer.
 func (s *Server) mux() http.Handler {
 	server := connect.NewServer(authorizer{s: s, gates: s.gates()}.intercept, errorCodes)
 	nodev1connect.RegisterNodeServiceHandler(server, s)
-	for _, p := range s.Plugins.Compiled() {
+	for _, p := range s.Plugins.All() {
 		p.Register(server)
 	}
 	mux := http.NewServeMux()

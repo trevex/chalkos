@@ -95,8 +95,7 @@ func (c *Cluster) TakeEvents() []string {
 }
 
 // Flavor is another flavor's fake for a Node, such as kuberotationtest's Node for the Kubernetes
-// flavor, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its compiled
-// flavors.
+// flavor, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its flavors.
 type Flavor interface {
 	// FlavorName is the flavor Info names.
 	FlavorName() string

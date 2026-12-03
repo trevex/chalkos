@@ -14,8 +14,10 @@ image holds the flavor's name in `/etc/chalkos/flavor`, and a node's Info names 
 
 A flavor's Go side has two parts. What every program needs of the flavor is declared once, in the
 flavor's SDK package `pkg/sdk/flavors/<flavor>`, against the contract in `pkg/sdk/flavor`. What
-needs one program's runtime lives in that program's adapter: a plugin compiled into chalkd, a
-plugin compiled into chalkctl, and a console tab.
+needs one program's runtime lives in that program's adapter: a plugin chalkd is built with, a
+plugin chalkctl is built with, and a console tab. A program takes its flavors as a value, so a
+third party builds chalkd, chalkctl and the console with a flavor of its own, as
+[Build programs with a flavor of your own](#build-programs-with-a-flavor-of-your-own) shows.
 
 ## The flavor contract
 
@@ -102,19 +104,21 @@ but `pkg/sdk/flavor` and the flavor packages that `nix/packages/chalkd.nix` name
 | `Commands` | Cobra subcommands, run as `chalkd <flavor> <command>`. |
 | `Actions` | Actions on what the running chalkd holds, which effects name as `<flavor>:<action>`. |
 
-`cmd/chalkd/plugins.go` lists the compiled plugins. `flavor.Registry` holds them and the active
-one, the plugin of the flavor the image carries:
+`daemon.Main` in `pkg/chalkd/daemon` runs chalkd with the flavors it is passed, each a
+`flavor.Factory` that binds the plugin to the node; `Builtin` in `pkg/chalkd/flavors` returns
+chalkos's own. `flavor.Registry` holds the plugins and the active one, the plugin of the flavor
+the image carries:
 
-- chalkd mounts the API of every compiled plugin, so the authoriser can answer for a flavor the
-  image lacks. It also runs the commands of every compiled plugin.
+- chalkd mounts the API of every plugin it is built with, so the authoriser can answer for a
+  flavor the image lacks. It also runs the commands of every plugin.
 - It starts only the active plugin and asks it for most hooks.
-- For what may belong to another image, it asks every compiled plugin: the facts of the image an
+- For what may belong to another image, it asks every plugin: the facts of the image an
   upgrade or an install writes, the identity an upgrade's slot keeps, and the payloads the
   installer takes.
 
 An image carries one flavor at most: the evaluation of an image that lists two fails on the merge
 of `chalkos.flavor` in `modules/node/flavor.nix`. So a node has one active plugin at most. The
-hooks chalkd asks of every compiled plugin concern another image, which carries one flavor at
+hooks chalkd asks of every plugin concern another image, which carries one flavor at
 most as well.
 
 The comment of each hook in `pkg/chalkd/flavor/flavor.go` names the plugins chalkd asks. The
@@ -123,7 +127,7 @@ plugins live in `pkg/chalkd/flavors/kubernetes` and `pkg/chalkd/flavors/router`.
 ## chalkctl's plugins
 
 `pkg/chalkctl/flavor` declares chalkctl's side in the same way. A `Plugin` returns its SDK flavor
-from `Flavor`, and chalkctl passes the SDK flavors of every compiled plugin to `pkg/sdk` and
+from `Flavor`, and chalkctl passes the SDK flavors of every plugin it knows to `pkg/sdk` and
 `pkg/sdk/rotation`, and their `Documents` filter to `inventory.Load`. The plugin's optional hooks
 add what needs chalkctl's commands or terminal:
 
@@ -172,14 +176,14 @@ and of an error.
 Which plugins chalkctl asks depends on where the answer comes from:
 
 - For what the inventory and the secrets file drive, such as commands, payloads, revocations,
-  roles declared in the documents, cluster checks and rotations, it asks every compiled plugin.
-- It asks each compiled plugin for the validators that an image of the node's schemas runs.
+  roles declared in the documents, cluster checks and rotations, it asks every plugin it knows.
+- It asks each plugin it knows for the validators that an image of the node's schemas runs.
 - For what it reads from a node's flavor service, such as the node's status section and its
   observed role in an upgrade, it asks only the plugin of the flavor the node's Info names.
 
-A plugin reaches the cluster and its nodes through the `Host` chalkctl gives it.
-`pkg/chalkctl/flavors.go` lists the plugins, which live in `pkg/chalkctl/flavors/kubernetes` and
-`pkg/chalkctl/flavors/router`.
+A plugin reaches the cluster and its nodes through the `Host` chalkctl gives it. `chalkctl.New`
+takes the plugins in `Options.Flavors`; `Builtin` in `pkg/chalkctl/flavors` returns chalkos's own,
+which live in `pkg/chalkctl/flavors/kubernetes` and `pkg/chalkctl/flavors/router`.
 
 ## The console's and the status view's plugins
 
@@ -187,4 +191,115 @@ A flavor's section of a node's status is written once, in `pkg/statusview/flavor
 chalkctl reads it through the SDK flavor's `Status` and its plugin prints it for `chalkctl status`;
 the console's tab asks the node's flavor service itself and shows it. The console's
 side is a `console.Tab` in `pkg/console/flavors/<flavor>`, which shows only when the node's Info
-passes its `Applies`. `cmd/chalkos-console/flavors.go` lists the tabs compiled into the console.
+passes its `Applies`. `console.Options.Tabs` takes the tabs; `Builtin(conn)` in
+`pkg/console/flavors` returns chalkos's own. A tab that implements `console.NetworkSection` adds
+BGP to the Network tab, as the Kubernetes tab does with its speaker's sessions: the console asks
+the first tab that applies to the node.
+
+## Build programs with a flavor of your own
+
+chalkd, chalkctl and the console take their flavors as values, so a flavor outside chalkos needs no
+change to chalkos: a third party writes its plugins and builds each program from a `main` that
+appends them to chalkos's own. chalkd and chalkctl refuse two flavors of one name: chalkd exits
+with an error, and `chalkctl.New` panics. The console's tabs carry no flavor name, so the console
+has nothing to compare.
+
+chalkd's `main` calls `daemon.Main` with a `flavor.Factory` for each flavor. A factory is
+`func(flavor.Node) flavor.Plugin`, which binds a plugin to the node the way `Builtin` binds
+`kubernetes.New(n, kubernetes.Options{})`:
+
+```go
+// Command acme-chalkd is chalkd with chalkos's flavors and the acmedb flavor.
+package main
+
+import (
+	"github.com/trevex/chalkos/pkg/chalkd/daemon"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors"
+
+	"example.com/acmedb/chalkdplugin"
+)
+
+func main() {
+	acme := func(n flavor.Node) flavor.Plugin { return chalkdplugin.New(n) }
+	daemon.Main(daemon.Options{Flavors: append(flavors.Builtin(), acme)})
+}
+```
+
+chalkos's modules run chalkd as `pkgs.chalkos.chalkd`, and the console as
+`pkgs.chalkos.chalkos-console`, both from the package scope that mkImage adds to the image's
+nixpkgs. The scope comes before the image's own overlays, so the flavor's NixOS module replaces
+both with `overrideScope`, and every unit of the image then runs the replacements. The module also
+sets `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`:
+
+```nix
+# The acmedb flavor's module: the image carries the flavor and runs acmedb's chalkd and console.
+{ ... }:
+{
+  chalkos.flavor = "acmedb";
+  nixpkgs.overlays = [
+    (final: prev: {
+      chalkos = prev.chalkos.overrideScope (
+        _: _: {
+          chalkd = final.callPackage ./acme-chalkd.nix { };
+          chalkos-console = final.callPackage ./acme-console.nix { };
+        }
+      );
+    })
+  ];
+}
+```
+
+The modules start each program with `lib.getExe`, so each package sets `meta.mainProgram` to
+`chalkd` or `chalkos-console`. chalkctl runs on the operator's machine and is no part of the image.
+
+A chalkd that lacks the flavor an image's `/etc/chalkos/flavor` names refuses to start, and says
+how to build one:
+
+```text
+chalkd: the image carries the acmedb flavor, which this chalkd was not built with; build chalkd with daemon.Main and the acmedb flavor's plugin (docs/contribute/internals/flavors.md)
+```
+
+chalkctl's `main` passes its plugins to `chalkctl.New`. A plugin's `Commands` at the root form a
+group in the help, titled by the plugin's `Title`:
+
+```go
+// Command acmectl is chalkctl with chalkos's flavors and the acmedb flavor.
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/trevex/chalkos/pkg/chalkctl"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavors"
+
+	"example.com/acmedb/acmectl"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	root := chalkctl.New(chalkctl.Options{Flavors: append(flavors.Builtin(), &acmectl.Plugin{})})
+	status := chalkctl.Execute(ctx, root)
+	stop()
+	os.Exit(status)
+}
+```
+
+The console takes its tabs in `console.Options.Tabs`, chalkos's from `flavors.Builtin(conn)` of
+`pkg/console/flavors` with the flavor's tab appended. A tool on the SDK alone, such as a Cluster
+API provider, passes `append(sdkflavors.Builtin(), acmesdk.Flavor{})` wherever the SDK takes a
+`flavor.Set`, such as `sdk.ArtifactContract(set, artifact)`. No function of `pkg/sdk`,
+`pkg/chalkd`, `pkg/chalkctl` or `pkg/console` calls a `Builtin` itself, so only the `main`
+decides which flavors a program knows.
+
+Tests build the programs with a flavor named `acmedb`. `pkg/chalkctl/thirdparty_test.go` builds
+chalkctl with `chalkctl.New`, checks the help group of its command and that two flavors of one name
+panic. `pkg/chalkd/daemon/flavors_test.go` builds chalkd's command tree from chalkos's factories and
+acmedb's, and runs `chalkd acmedb backup` with the plugin bound to the node.
+`pkg/chalkd/thirdparty_test.go` serves acmedb's API from a registry with its plugin, and refuses it
+on a plain image. `pkg/flavor/builtin_test.go` checks that chalkd's, chalkctl's and the SDK's
+`Builtin` name the same flavors in the same order.

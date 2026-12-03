@@ -385,8 +385,8 @@ func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.C
 
 // An install from the installer lays the target out by its own translation of the config and has
 // the image's own checker check the config once its store is written: the config slot written is
-// the checker's, and the share is checked against the identity it gave, by the Kubernetes flavor
-// compiled into the installer, which carries no flavor.
+// the checker's, and the share is checked against the identity it gave, by the installer's
+// Kubernetes plugin, though the installer carries no flavor.
 func TestInstallFromPartsWithConfig(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true

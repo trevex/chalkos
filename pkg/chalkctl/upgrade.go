@@ -109,7 +109,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the directory of each node's image in the inventory)")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
-	for _, p := range plugins {
+	for _, p := range a.flavors {
 		if u, ok := p.(flavor.UpgradeFlags); ok {
 			f.flavors[p.Flavor().Name()] = u.UpgradeFlags(fs)
 		}
@@ -157,7 +157,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	}
 	var img *diskImage
 	if f.image != "" {
-		if img, err = openImage(ctx, f.image, false, a.stderr); err != nil {
+		if img, err = openImage(ctx, a.sdk, f.image, false, a.stderr); err != nil {
 			return err
 		}
 		defer img.Close()

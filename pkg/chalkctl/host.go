@@ -34,7 +34,7 @@ func (h host) Command(cmd *cobra.Command, run func(flavor.Host, context.Context,
 }
 
 func (h host) Cluster(ctx context.Context, f flavor.ClusterFlags) (flavor.Cluster, error) {
-	c, err := loadCluster(ctx, f)
+	c, err := h.a.loadCluster(ctx, f)
 	if err != nil {
 		return nil, err
 	}

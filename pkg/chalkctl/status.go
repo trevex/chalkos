@@ -103,7 +103,7 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		return nil, err
 	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
-	if p, ok := pluginOf[flavor.Plugin](info.GetFlavor()); ok {
+	if p, ok := pluginOf[flavor.Plugin](a.flavors, info.GetFlavor()); ok {
 		if s, ok := p.Flavor().(sdkflavor.Status); ok {
 			r.flavor = readFlavor(ctx, t, conn, p, s)
 		}

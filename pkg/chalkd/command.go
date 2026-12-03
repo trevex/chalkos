@@ -10,7 +10,7 @@ import (
 )
 
 // NewCommand returns chalkd's command tree: its own commands cmds, and below a command named after
-// each compiled plugin's flavor, the plugin's commands, run as chalkd <flavor> <name> whether or
+// each plugin's flavor, the plugin's commands, run as chalkd <flavor> <name> whether or
 // not the image carries the flavor.
 func NewCommand(reg *flavor.Registry, cmds ...*cobra.Command) *cobra.Command {
 	root := cli.Root(&cobra.Command{
@@ -21,7 +21,7 @@ func NewCommand(reg *flavor.Registry, cmds ...*cobra.Command) *cobra.Command {
 	})
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.AddCommand(cmds...)
-	for _, p := range reg.Compiled() {
+	for _, p := range reg.All() {
 		c, ok := p.(flavor.Commands)
 		if !ok {
 			continue

@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/image"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -39,7 +40,7 @@ type diskImage struct {
 
 // openImage reads a raw image with repart-output.json beside it, or nix build's directory, with its
 // contract, for install (with bootLoader) or upgrade. Warnings go to stderr.
-func openImage(ctx context.Context, path string, bootLoader bool, stderr io.Writer) (_ *diskImage, err error) {
+func openImage(ctx context.Context, flavors sdkflavor.Set, path string, bootLoader bool, stderr io.Writer) (_ *diskImage, err error) {
 	p, raw, definitions, err := openParts(path, bootLoader)
 	if err != nil {
 		return nil, err
@@ -79,7 +80,7 @@ func openImage(ctx context.Context, path string, bootLoader bool, stderr io.Writ
 		}
 	}
 	img.header = h
-	c, err := imageContract(filepath.Dir(raw))
+	c, err := imageContract(flavors, filepath.Dir(raw))
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func (img *diskImage) Close() error {
 
 // ociImage is openImage for an image in a registry, which the node pulls: the header comes from its
 // artifact's config and layers, the contract from its contract layer.
-func ociImage(nc *inventory.NodeConfig, bootLoader bool) (*diskImage, error) {
+func ociImage(flavors sdkflavor.Set, nc *inventory.NodeConfig, bootLoader bool) (*diskImage, error) {
 	a, err := nc.Artifact()
 	if err != nil {
 		return nil, err
@@ -126,7 +127,7 @@ func ociImage(nc *inventory.NodeConfig, bootLoader bool) (*diskImage, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := inventoryContract(nc, a.Header.Platform)
+	c, err := inventoryContract(flavors, nc, a.Header.Platform)
 	if err != nil {
 		return nil, err
 	}

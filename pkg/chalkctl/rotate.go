@@ -31,7 +31,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	f := rotateFlags{node: nodeFlags{needs: "rotate"}}
 	cmd := a.command(&cobra.Command{
 		Use:         "rotate <kind>",
-		Short:       "Rotate " + kindList(rotationKinds(), " or "),
+		Short:       "Rotate " + kindList(a.rotationKinds(), " or "),
 		Long:        rotateLong,
 		Example:     rotateExample,
 		Args:        cli.ExactArgs(1),
@@ -60,14 +60,14 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	case f.timeout <= 0:
 		return cli.Usagef("--timeout must be positive")
 	}
-	kind := clustersecrets.RotationKind(pos[0])
+	kind, kinds := clustersecrets.RotationKind(pos[0]), a.rotationKinds()
 	if !slices.Contains(clustersecrets.RotationKinds, kind) {
-		return cli.Usagef("unknown kind %q; rotate one of %s", kind, kindList(rotationKinds(), ", "))
+		return cli.Usagef("unknown kind %q; rotate one of %s", kind, kindList(kinds, ", "))
 	}
-	if !slices.Contains(rotationKinds(), kind) {
+	if !slices.Contains(kinds, kind) {
 		return cli.Usagef("no flavor of chalkctl rotates the %s", kind.Name())
 	}
-	c, err := f.node.loadCluster(ctx)
+	c, err := a.nodeCluster(ctx, f.node)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,9 @@ func (r *rotation) Say(format string, args ...any) {
 }
 
 // rotationKinds are the kinds chalkctl rotate runs, in the order it names them.
-func rotationKinds() []clustersecrets.RotationKind { return sdkrotation.Kinds(sdkFlavors()) }
+func (a *app) rotationKinds() []clustersecrets.RotationKind {
+	return sdkrotation.Kinds(a.sdk)
+}
 
 // kindList names kinds as chalkctl rotate takes them, separated by commas and the last by last,
 // such as " or ".
@@ -199,7 +201,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	if err != nil {
 		return err
 	}
-	d := &sdkrotation.Driver{Flavors: sdkFlavors(), Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
+	d := &sdkrotation.Driver{Flavors: r.cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
 	err = r.steps(ctx, d, nodes, req)
 	// A run that ends while a phase waits, as on Ctrl-C, handed out what the phase delivered too;
 	// a refresh that fails, as with ctx ended, records the revocations as not refreshed.
@@ -232,7 +234,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 		}
 		switch {
 		case err != nil:
-			return stepError(err, again(req))
+			return r.stepError(err, again(req))
 		case stop != nil:
 			return stopped(*p.Rotation, stop, again(req))
 		case p.Saved == sdkrotation.TransitionBegin:
@@ -246,7 +248,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 			}
 			return nil
 		case p.WaitingFor.Guard != nil:
-			return guardError(*p.WaitingFor.Guard)
+			return r.guardError(*p.WaitingFor.Guard)
 		}
 		if len(p.WaitingFor.Nodes) == 0 {
 			continue
@@ -266,7 +268,7 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	if f.Kind == clustersecrets.RotateOSCA {
 		advice = strings.TrimSuffix(advice, ".") + " with chalkctl client new."
 	}
-	for _, a := range compiled[flavor.RotationAdvice]() {
+	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 		advice = a.FinishAdvice(f.Kind, advice)
 	}
 	if advice != "" {
@@ -276,7 +278,7 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 		fmt.Fprintf(r.a.stderr, "chalkctl: warning: %s; once that is fixed, prune them with chalkctl node prune-revoked\n", w)
 	}
 	for _, line := range f.Pruned {
-		for _, a := range compiled[flavor.RotationAdvice]() {
+		for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 			line = a.PrunedLine(line)
 		}
 		r.Say("%s", line)
@@ -292,7 +294,7 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 	case g.Kind == clustersecrets.RotateOSCA:
 		return append([]string{fmt.Sprintf("Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from %s; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate %s --finish.", r.publicFile(), g.Kind)}, g.Notes...)
 	}
-	for _, a := range compiled[flavor.RotationAdvice]() {
+	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 		if lines := a.PauseLines(g, rot, nodes); lines != nil {
 			return lines
 		}
@@ -306,8 +308,8 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 
 // guardError refuses the finish a guard holds back, saying how to finish once it passes, as the
 // plugin of its kind words it.
-func guardError(g sdkrotation.Guard) error {
-	for _, a := range compiled[flavor.RotationAdvice]() {
+func (r *rotation) guardError(g sdkrotation.Guard) error {
+	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 		if err := a.GuardError(g); err != nil {
 			return err
 		}
@@ -321,25 +323,25 @@ func guardError(g sdkrotation.Guard) error {
 // stepError is a failed Step's error with chalkctl's advice: a phase that stopped continues with
 // --resume, and one that did not start with again, the command that repeats the Step, as a finish
 // that --resume would stop short of.
-func stepError(err error, again string) error {
+func (r *rotation) stepError(err error, again string) error {
 	pe, ok := errors.AsType[*sdkrotation.PhaseError](err)
 	switch {
 	case !ok:
-		return advised(err, again)
+		return r.advised(err, again)
 	case !pe.Started:
-		return fmt.Errorf("the %s phase of the rotation of the %s did not start: %w; continue with %s", pe.Rotation.Phase, pe.Rotation.Kind.Name(), advised(pe.Err, again), again)
+		return fmt.Errorf("the %s phase of the rotation of the %s did not start: %w; continue with %s", pe.Rotation.Phase, pe.Rotation.Kind.Name(), r.advised(pe.Err, again), again)
 	}
-	return stopped(pe.Rotation, advised(pe.Err, again), again)
+	return stopped(pe.Rotation, r.advised(pe.Err, again), again)
 }
 
 // advised is err with the advice chalkctl and its plugins give for it: a rotation refused for
 // want of the revoked nodes also runs with --ignore-revoked. again is the command that repeats
 // the Step.
-func advised(err error, again string) error {
+func (r *rotation) advised(err error, again string) error {
 	if re, ok := errors.AsType[*sdkrotation.RevokedError](err); ok {
 		err = fmt.Errorf("%w; rotate runs only once one does, so it never hands a certificate to a revoked node, or with --ignore-revoked", re.Err)
 	}
-	for _, a := range compiled[flavor.RotationAdvice]() {
+	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 		err = a.StepError(err, again)
 	}
 	return err
@@ -438,7 +440,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 func (r *rotation) allNodes() []string {
 	return coordinatorsFirst(r.cluster.NodeNames(), func(name string) bool {
 		// rotate read every node's config before it started, so no error is left to report.
-		ok, _ := declaredCoordinator(r.cluster, name)
+		ok, _ := r.cluster.declaredCoordinator(name)
 		return ok
 	})
 }
@@ -477,7 +479,7 @@ func (r *rotation) beforePhase(ctx context.Context, s clustersecrets.Secrets, na
 		// The refresh after the phase fails the same way, and the run with it.
 		return
 	}
-	r.pending = r.pending.with(revokedBefore(ctx, nodes, names, false))
+	r.pending = r.pending.with(r.a.revokedBefore(ctx, nodes, names, false))
 }
 
 // refreshRevoked refreshes pending, the revocations of the revoked nodes the phase that ran last

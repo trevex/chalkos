@@ -39,20 +39,20 @@ func names(plugins []Plugin) []string {
 	return n
 }
 
-// The plugin of the image's flavor is active; every compiled one is listed, in name order.
+// The plugin of the image's flavor is active; every plugin is listed, in name order.
 func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 	r, err := NewRegistry("router", fake{name: "router"}, fake{name: "kubernetes"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(r.Compiled()); !slices.Equal(got, []string{"kubernetes", "router"}) {
-		t.Errorf("compiled %v", got)
+	if got := names(r.All()); !slices.Equal(got, []string{"kubernetes", "router"}) {
+		t.Errorf("all %v", got)
 	}
 	if r.Active() == nil || r.Active().Flavor().Name() != "router" || r.Flavor() != "router" {
 		t.Errorf("active %v, flavor %q", r.Active(), r.Flavor())
 	}
 	plain, err := NewRegistry("", fake{name: "router"})
-	if err != nil || plain.Active() != nil || plain.Flavor() != "" || len(plain.Compiled()) != 1 {
+	if err != nil || plain.Active() != nil || plain.Flavor() != "" || len(plain.All()) != 1 {
 		t.Errorf("a plain image's registry: %v, %v", plain, err)
 	}
 	var none *Registry
@@ -61,7 +61,7 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 	}
 }
 
-// The registry's SDK flavors are the compiled plugins'.
+// The registry's SDK flavors are the plugins'.
 func TestRegistryFlavors(t *testing.T) {
 	r, err := NewRegistry("router", fake{name: "router"}, fake{name: "kubernetes"})
 	if err != nil {
@@ -79,8 +79,9 @@ func TestRegistryRefuses(t *testing.T) {
 		plugins []Plugin
 		want    string
 	}{
-		"unserved": {"router", []Plugin{fake{name: "kubernetes"}}, "the image carries the router flavor, which this chalkd has no plugin for"},
-		"twice":    {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two flavors are called router"},
+		"unserved": {"acmedb", []Plugin{fake{name: "kubernetes"}},
+			"the image carries the acmedb flavor, which this chalkd was not built with; build chalkd with daemon.Main and the acmedb flavor's plugin (docs/contribute/internals/flavors.md)"},
+		"twice": {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two flavors are called router"},
 	} {
 		if _, err := NewRegistry(tc.image, tc.plugins...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
@@ -146,7 +147,7 @@ func TestRegistryHooks(t *testing.T) {
 	if got := ActiveHooks[Issuer](plain); len(got) != 0 {
 		t.Errorf("ActiveHooks of a plain image: %v", got)
 	}
-	if got := Compiled[Actions](r); len(got) != 2 {
-		t.Errorf("compiled actions: %v", got)
+	if got := All[Actions](r); len(got) != 2 {
+		t.Errorf("all actions: %v", got)
 	}
 }

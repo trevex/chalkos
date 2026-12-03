@@ -1,4 +1,4 @@
-package main
+package daemon
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -247,7 +248,7 @@ func TestCommandsRefuseArguments(t *testing.T) {
 		{"router", "nat64-sessions"},
 		{"router", "dhcp-leases", "office"},
 	} {
-		root, err := newCommand()
+		root, err := daemon{flavors: flavors.Builtin()}.newCommand()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,7 +301,7 @@ func TestCallSites(t *testing.T) {
 		{"router", "dhcp-leases", "--subnet=", "--mac="},
 		{"router", "dhcp-leases", "--subnet=office", "--mac=52:54:00:12:34:56"},
 	} {
-		root, err := newCommand()
+		root, err := daemon{flavors: flavors.Builtin()}.newCommand()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +320,7 @@ func TestLinkedCommand(t *testing.T) {
 	if want := []string{"router", "dhcp6-pd", "leases6_committed"}; !ok || !slices.Equal(args, want) {
 		t.Errorf("linked command = %q, %v, want %q", args, ok, want)
 	}
-	root, err := newCommand()
+	root, err := daemon{flavors: flavors.Builtin()}.newCommand()
 	if err != nil {
 		t.Fatal(err)
 	}

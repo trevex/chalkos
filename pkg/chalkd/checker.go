@@ -91,7 +91,7 @@ func (s *Server) systemImage(system, platform, dir string) (check.Image, error) 
 	if err != nil {
 		return check.Image{}, err
 	}
-	facts, err := imageFacts(s.Plugins.Compiled(), func(h flavor.NodeFacts) (*anypb.Any, error) {
+	facts, err := imageFacts(s.Plugins.All(), func(h flavor.NodeFacts) (*anypb.Any, error) {
 		return h.SystemFacts(func(path string) ([]byte, error) { return os.ReadFile(filepath.Join(system, path)) })
 	})
 	if err != nil {

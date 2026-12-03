@@ -62,7 +62,7 @@ func (a *app) reachOne(ctx context.Context, n nodeFlags, name string, clientFile
 // clientFile, with the secrets file or a client file. A bare --address ADDR reaches one, the
 // node the command names; one is empty for a command that reaches several nodes.
 func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile bool) (nodeSet, error) {
-	c, err := n.loadCluster(ctx)
+	c, err := a.nodeCluster(ctx, n)
 	if err != nil {
 		return nodeSet{}, err
 	}
@@ -97,10 +97,10 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 	return addresses, nil
 }
 
-// loadCluster loads the cluster the command's flags name, and refuses a partial one when the
+// nodeCluster loads the cluster the command's flags name, and refuses a partial one when the
 // command needs the nodes' config.
-func (n nodeFlags) loadCluster(ctx context.Context) (*cluster, error) {
-	c, err := loadCluster(ctx, n.ClusterFlags)
+func (a *app) nodeCluster(ctx context.Context, n nodeFlags) (*cluster, error) {
+	c, err := a.loadCluster(ctx, n.ClusterFlags)
 	if err != nil {
 		return nil, err
 	}

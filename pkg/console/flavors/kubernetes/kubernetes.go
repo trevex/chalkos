@@ -19,10 +19,11 @@ import (
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 )
 
-// StatusClient reads the Kubernetes flavor's status, as the generated client of KubernetesService
-// does.
+// StatusClient reads the Kubernetes flavor's status and its speaker's BGP, as the generated client
+// of KubernetesService does.
 type StatusClient interface {
 	Status(context.Context, *kubernetesv1.StatusRequest) (*kubernetesv1.StatusResponse, error)
+	BGPStatus(context.Context, *kubernetesv1.BGPStatusRequest) (*kubernetesv1.BGPStatusResponse, error)
 }
 
 // Tab is the Kubernetes tab.
@@ -50,14 +51,24 @@ const (
 const readTimeout = 20 * time.Second
 
 var (
-	_ console.Tab         = (*Tab)(nil)
-	_ console.PowerWarner = (*Tab)(nil)
+	_ console.Tab            = (*Tab)(nil)
+	_ console.PowerWarner    = (*Tab)(nil)
+	_ console.NetworkSection = (*Tab)(nil)
 )
 
 // New returns the tab, which reads the flavor's status through client.
 func New(client StatusClient) *Tab { return &Tab{client: client} }
 
 func (t *Tab) Title() string { return "Kubernetes" }
+
+// NetworkBGP reads the Kubernetes flavor's speaker. The router shows its sessions in its own tab.
+func (t *Tab) NetworkBGP(ctx context.Context) (*nodev1.BGPStatus, error) {
+	resp, err := t.client.BGPStatus(ctx, &kubernetesv1.BGPStatusRequest{})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Bgp, nil
+}
 
 func (t *Tab) Applies(info *nodev1.InfoResponse) bool {
 	return info.GetFlavor() == flavor.Kubernetes

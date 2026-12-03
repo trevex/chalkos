@@ -86,14 +86,14 @@ func (n *network) Update(msg tea.Msg) (Tab, tea.Cmd) {
 // readAll runs the diagnostics one after the other, as chalkd runs few at a time and the header
 // may run one too, and reads the DNS servers.
 func (n *network) readAll(now time.Time) tea.Cmd {
-	c, dnsServers, bgp, node := n.c, n.o.DNSServers, n.o.NetworkBGP, n.node
+	c, dnsServers, bgp, node := n.c, n.o.DNSServers, networkBGP(n.o.Tabs), n.node
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 		defer cancel()
 		r := networkMsg{at: now}
 		// Read BGP alongside the diagnostics so a slow diagnostic does not hide local peer status.
 		var wg sync.WaitGroup
-		if bgp != nil && node.Normal() {
+		if node.Normal() {
 			wg.Go(func() { r.bgp, r.bgpErr = bgp(ctx, node.Info.Value) })
 		}
 		var out []byte

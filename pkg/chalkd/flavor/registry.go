@@ -11,26 +11,26 @@ import (
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// Registry is the plugins compiled into chalkd and the active one among them: the plugin of the
-// flavor the image carries. A nil Registry has neither, as a plain image.
+// Registry is chalkd's plugins, one for each flavor daemon.Main was given, and the active one among
+// them: the plugin of the flavor the image carries. A nil Registry has neither, as a plain image.
 type Registry struct {
-	compiled []Plugin
-	active   Plugin
+	plugins []Plugin
+	active  Plugin
 }
 
-// NewRegistry returns the registry of the compiled plugins on an image of the flavor given,
-// imageflavor.None for a plain image. It refuses two plugins of one flavor and a flavor no
-// compiled plugin serves.
-func NewRegistry(image string, compiled ...Plugin) (*Registry, error) {
-	r := &Registry{compiled: slices.SortedFunc(slices.Values(compiled), func(a, b Plugin) int { return cmp.Compare(a.Flavor().Name(), b.Flavor().Name()) })}
+// NewRegistry returns the registry of the plugins on an image of the flavor given,
+// imageflavor.None for a plain image. It refuses two plugins of one flavor and a flavor no plugin
+// serves.
+func NewRegistry(image string, plugins ...Plugin) (*Registry, error) {
+	r := &Registry{plugins: slices.SortedFunc(slices.Values(plugins), func(a, b Plugin) int { return cmp.Compare(a.Flavor().Name(), b.Flavor().Name()) })}
 	if err := r.Flavors().Check(); err != nil {
 		return nil, err
 	}
-	if i := slices.IndexFunc(r.compiled, func(p Plugin) bool { return p.Flavor().Name() == image }); i >= 0 {
-		r.active = r.compiled[i]
+	if i := slices.IndexFunc(r.plugins, func(p Plugin) bool { return p.Flavor().Name() == image }); i >= 0 {
+		r.active = r.plugins[i]
 	}
 	if image != imageflavor.None && r.active == nil {
-		return nil, fmt.Errorf("the image carries the %s flavor, which this chalkd has no plugin for", image)
+		return nil, fmt.Errorf("the image carries the %s flavor, which this chalkd was not built with; build chalkd with daemon.Main and the %s flavor's plugin (docs/contribute/internals/flavors.md)", image, image)
 	}
 	return r, nil
 }
@@ -43,21 +43,21 @@ func (r *Registry) Flavor() string {
 	return imageflavor.None
 }
 
-// Flavors are the compiled plugins' SDK flavors, in the order of their names.
+// Flavors are the plugins' SDK flavors, in the order of their names.
 func (r *Registry) Flavors() sdkflavor.Set {
 	var s sdkflavor.Set
-	for _, p := range r.Compiled() {
+	for _, p := range r.All() {
 		s = append(s, p.Flavor())
 	}
 	return s
 }
 
-// Compiled are the compiled plugins, in the order of their names.
-func (r *Registry) Compiled() []Plugin {
+// All are the plugins, in the order of their names.
+func (r *Registry) All() []Plugin {
 	if r == nil {
 		return nil
 	}
-	return slices.Clone(r.compiled)
+	return slices.Clone(r.plugins)
 }
 
 // Active is the plugin of the image's flavor; nil on a plain image.
@@ -79,8 +79,8 @@ func Active[T any](r *Registry) (T, bool) {
 // of hooks: one when the plugin implements it, none on a plain image or for a plugin without it.
 func ActiveHooks[T any](r *Registry) []T { return hooks[T](r.Active()) }
 
-// Compiled returns the compiled plugins that implement the hook T, in the order of their names.
-func Compiled[T any](r *Registry) []T { return hooks[T](r.Compiled()...) }
+// All returns the plugins that implement the hook T, in the order of their names.
+func All[T any](r *Registry) []T { return hooks[T](r.All()...) }
 
 // hooks are the plugins given that implement the hook T, in their order; a nil plugin, as the
 // Active of a plain image, has none.

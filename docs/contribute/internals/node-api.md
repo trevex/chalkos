@@ -21,8 +21,8 @@ The API is defined in four files below `api/chalkos/`:
 `buf generate` writes the Go code below `pkg/api/`. Comments in the proto files become the
 [Node API](../../reference/api.md) page, so they are written for users.
 
-chalkd serves NodeService over Connect on TCP port 50000 with mutual TLS. It mounts each compiled
-flavor plugin's service beside it.
+chalkd serves NodeService over Connect on TCP port 50000 with mutual TLS. It mounts the service of each
+flavor plugin it is built with beside it.
 
 ## Each method has a permission entry
 

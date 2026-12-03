@@ -19,7 +19,7 @@ import (
 func TestOpenImageForInstall(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 
-	img, err := openImage(context.Background(), path, true, io.Discard)
+	img, err := openImage(context.Background(), builtin().sdk, path, true, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestOpenImageForInstall(t *testing.T) {
 		t.Errorf("sent %d bytes, want %d ending in the boot loader", sent.Len(), img.size())
 	}
 
-	upgrade, err := openImage(context.Background(), path, false, io.Discard)
+	upgrade, err := openImage(context.Background(), builtin().sdk, path, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestOpenImageTrustsOnlyItsOwnMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(path, "metadata.json"), tc.metadata)
 			var stderr bytes.Buffer
-			img, err := openImage(context.Background(), path, false, &stderr)
+			img, err := openImage(context.Background(), builtin().sdk, path, false, &stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestOpenImageTrustsOnlyItsOwnMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	img, err := openImage(context.Background(), path, false, &stderr)
+	img, err := openImage(context.Background(), builtin().sdk, path, false, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestOpenImageTrustsOnlyItsOwnMetadata(t *testing.T) {
 
 func TestImageContractNeedsSchemas(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := imageContract(dir); err == nil || !strings.Contains(err.Error(), dir+" has no schemas/") {
+	if _, err := imageContract(builtin().sdk, dir); err == nil || !strings.Contains(err.Error(), dir+" has no schemas/") {
 		t.Errorf("err = %v", err)
 	}
 }

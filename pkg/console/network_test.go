@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"strings"
-
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/console"
 	"github.com/trevex/chalkos/pkg/console/consoletest"
 )
@@ -34,6 +35,18 @@ func TestNetworkFailingSource(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
+// bgpTab is a flavor's tab that adds BGP to the Network tab, with the status given.
+type bgpTab struct{ status *nodev1.BGPStatus }
+
+func (bgpTab) Title() string                           { return "BGP" }
+func (bgpTab) Applies(*nodev1.InfoResponse) bool       { return true }
+func (bgpTab) Init(console.Client) tea.Cmd             { return nil }
+func (b bgpTab) Update(tea.Msg) (console.Tab, tea.Cmd) { return b, nil }
+func (bgpTab) View(int, int) string                    { return "" }
+func (b bgpTab) NetworkBGP(context.Context) (*nodev1.BGPStatus, error) {
+	return b.status, nil
+}
+
 // The Network tab shows configured local BGP beside the routes, even when FRR cannot answer.
 func TestNetworkBGP(t *testing.T) {
 	for _, tc := range []struct {
@@ -50,7 +63,7 @@ func TestNetworkBGP(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := consoletest.Options()
-			o.NetworkBGP = func(context.Context, *nodev1.InfoResponse) (*nodev1.BGPStatus, error) { return tc.status, nil }
+			o.Tabs = []console.Tab{bgpTab{tc.status}}
 			tm := consoletest.Start(t, console.New(consoletest.Normal(), o))
 			consoletest.WaitFor(t, tm, "healthy")
 			consoletest.Press(tm, "2")

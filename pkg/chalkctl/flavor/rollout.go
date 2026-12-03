@@ -15,7 +15,7 @@ import (
 // Kubernetes's version skew policy does. config apply and upgrade read the versions through it and
 // refuse what breaks the bounds; a delivery that changes them goes to the coordinators first, one
 // at a time, each held by BeforeDelivery and on trial until Delivered passes, then to the other
-// nodes. chalkctl asks the flavor a node's Info names, and every compiled plugin for RolloutFlags.
+// nodes. chalkctl asks the flavor a node's Info names, and every plugin it knows for RolloutFlags.
 // The flavor names the nodes whose versions chalkctl reads, so a run that concerns none of them
 // reaches none.
 type Rollout interface {

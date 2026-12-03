@@ -124,7 +124,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 				if err := trialOpen(name, st); err != nil {
 					return err
 				}
-				ct, err := sdk.NodeContract(ctx, conn, sdkFlavors(), name)
+				ct, err := sdk.NodeContract(ctx, conn, r.cluster.flavors, name)
 				if err != nil {
 					return err
 				}
@@ -150,7 +150,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 	for _, name := range names {
 		n := r.nodes[name]
 		if err := r.reach.Call(ctx, name, func(conn *client.Conn) (err error) {
-			n.role, err = readRole(ctx, conn, n.flavor)
+			n.role, err = r.readRole(ctx, conn, n.flavor)
 			return err
 		}); err != nil {
 			return err
@@ -169,7 +169,7 @@ func (r *configRollout) plan(ctx context.Context, names []string) error {
 // versions it bounds against the config the node runs, which it reads on conn, says what it
 // changes, and adds the flavor to the run's ordered ones when it finds a change.
 func (r *configRollout) changes(ctx context.Context, conn *client.Conn, n *rolloutNode) error {
-	f, ok := pluginOf[flavor.Rollout](n.flavor)
+	f, ok := pluginOf[flavor.Rollout](r.a.flavors, n.flavor)
 	if !ok {
 		return nil
 	}
@@ -241,7 +241,7 @@ func (b *rebooter) readVersions(ctx context.Context, f flavor.Rollout) flavor.Re
 				if err != nil {
 					return err
 				}
-				if u, ok := pluginOf[flavor.Rollout](info.GetFlavor()); ok && u == f {
+				if u, ok := pluginOf[flavor.Rollout](b.a.flavors, info.GetFlavor()); ok && u == f {
 					versions, err := f.Versions(ctx, conn)
 					v = &flavor.NodeVersions{Name: name, Versions: versions, Err: err}
 				}
@@ -274,7 +274,7 @@ func (r *upgradeRun) checkImages(ctx context.Context) error {
 	if r.recovery {
 		return nil
 	}
-	flavors := compiled[flavor.Rollout]()
+	flavors := hooks[flavor.Rollout](r.a.flavors)
 	images := map[string]*anypb.Any{}
 	for name, n := range r.nodes {
 		if n.image != nil && n.image.contract != nil {
@@ -305,7 +305,7 @@ func (a *app) waitDelivered(ctx context.Context, t *target, until time.Time) err
 			if err != nil {
 				return err
 			}
-			f, ok := pluginOf[flavor.Rollout](info.GetFlavor())
+			f, ok := pluginOf[flavor.Rollout](a.flavors, info.GetFlavor())
 			if !ok {
 				return nil
 			}
@@ -366,7 +366,7 @@ func (r *upgradeRun) checkChanges(ctx context.Context) error {
 	if r.recovery {
 		return nil
 	}
-	flavors := compiled[flavor.Rollout]()
+	flavors := hooks[flavor.Rollout](r.a.flavors)
 	if len(flavors) == 0 {
 		return nil
 	}

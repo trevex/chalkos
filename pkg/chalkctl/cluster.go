@@ -29,6 +29,8 @@ type cluster struct {
 	// contracts holds the contract of each node's image, once read from the inventory.
 	contracts map[string]sdk.Contract
 	sources   *secretSources
+	// flavors are the SDK flavors of the plugins chalkctl knows.
+	flavors sdkflavor.Set
 }
 
 // Partial reports whether the cluster comes without an inventory.
@@ -36,23 +38,28 @@ func (c *cluster) Partial() bool { return c.inv == nil }
 
 // loadCluster reads the inventory --inventory or $CHALKOSINVENTORY names, or else ./chalkos.yaml;
 // without any the cluster is partial.
-func loadCluster(ctx context.Context, f flavor.ClusterFlags) (*cluster, error) {
+func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags) (*cluster, error) {
 	if path := f.Path(); path != "" {
-		return loadInventory(ctx, path)
+		return a.loadInventory(ctx, path)
 	}
 	switch _, err := os.Stat(inventory.DefaultFile); {
 	case err == nil:
-		return loadInventory(ctx, inventory.DefaultFile)
+		return a.loadInventory(ctx, inventory.DefaultFile)
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
-	return &cluster{}, nil
+	return a.partialCluster(), nil
 }
 
-// loadInventory reads and checks the inventory at path. A compiled flavor may refuse its nodes,
-// such as nodes with different Cluster, Flannel or ClusterRegistry specs.
-func loadInventory(ctx context.Context, path string) (*cluster, error) {
-	c, err := readInventory(ctx, path)
+// partialCluster is the cluster without an inventory.
+func (a *app) partialCluster() *cluster {
+	return &cluster{flavors: a.sdk}
+}
+
+// loadInventory reads and checks the inventory at path. A flavor may refuse its nodes, such as
+// nodes with different Cluster, Flannel or ClusterRegistry specs.
+func (a *app) loadInventory(ctx context.Context, path string) (*cluster, error) {
+	c, err := a.readInventory(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -62,20 +69,20 @@ func loadInventory(ctx context.Context, path string) (*cluster, error) {
 	return c, nil
 }
 
-// readInventory reads the inventory at path, each node's documents filtered by the compiled
-// flavors, without checking it.
-func readInventory(ctx context.Context, path string) (*cluster, error) {
-	inv, err := inventory.Load(path, sdkFlavors().NodeDocuments)
+// readInventory reads the inventory at path, each node's documents filtered by chalkctl's flavors,
+// without checking it.
+func (a *app) readInventory(ctx context.Context, path string) (*cluster, error) {
+	inv, err := inventory.Load(path, a.sdk.NodeDocuments)
 	if err != nil {
 		return nil, err
 	}
 	inv.SetContext(ctx)
-	return &cluster{name: inv.Name, inv: inv, configs: map[string]*inventory.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx)}, nil
+	return &cluster{name: inv.Name, inv: inv, configs: map[string]*inventory.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk}, nil
 }
 
-// check refuses the inventory's nodes when a compiled flavor refuses them together.
+// check refuses the inventory's nodes when a flavor refuses them together.
 func (c *cluster) check() error {
-	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](sdkFlavors()) {
+	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](c.flavors) {
 		if err := cc.CheckCluster(c); err != nil {
 			return err
 		}

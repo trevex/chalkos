@@ -229,5 +229,5 @@ advertisements. A routed VIP travels in the BGP sessions above.
 
 Sources: the firewall rules of `modules/node/chalkd.nix`, `modules/node/kubernetes`,
 `modules/node/router`, `cmd/chalkos-render/nftables.go`, `pkg/kubernetes/vxlan` and
-`pkg/kubernetes/clusterregistry`, and the listeners of `cmd/chalkd`, `cmd/chalkos-registry`,
+`pkg/kubernetes/clusterregistry`, and the listeners of `pkg/chalkd/daemon`, `cmd/chalkos-registry`,
 `pkg/kubernetes/manifests/manifests.go`, `pkg/kubernetes/addons` and `modules/node/kubernetes`.

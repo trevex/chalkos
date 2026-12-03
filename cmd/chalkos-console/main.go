@@ -12,6 +12,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/console"
+	"github.com/trevex/chalkos/pkg/console/flavors"
 )
 
 // socket is chalkd's console socket.
@@ -26,9 +27,8 @@ func main() {
 	conn := client.DialSocket(socket)
 	defer conn.Close()
 	m := console.New(console.NewClient(conn), console.Options{
-		Tabs:       flavorTabs(conn),
-		NetworkBGP: networkBGP(conn),
-		Actions:    os.Getenv("CHALKOS_CONSOLE_ACTIONS") == "1",
+		Tabs:    flavors.Builtin(conn),
+		Actions: os.Getenv("CHALKOS_CONSOLE_ACTIONS") == "1",
 	})
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		log.Fatal(err)

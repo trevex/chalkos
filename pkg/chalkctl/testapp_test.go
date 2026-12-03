@@ -18,6 +18,7 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	chalkctlflavors "github.com/trevex/chalkos/pkg/chalkctl/flavors"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
@@ -104,6 +105,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		stderr: ta.stderr,
 		home:   dir,
 	}
+	ta.setFlavors(chalkctlflavors.Builtin())
 	ta.readSecret = func(_ context.Context, prompt string) ([]byte, error) {
 		ta.prompts = append(ta.prompts, prompt)
 		if len(ta.answers) == 0 {
@@ -114,6 +116,14 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		return []byte(answer), nil
 	}
 	return ta
+}
+
+// builtin is chalkctl with its built-in flavors and nothing else set, for tests that read an
+// inventory or an image without running a command.
+func builtin() *app {
+	a := &app{}
+	a.setFlavors(chalkctlflavors.Builtin())
+	return a
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -160,7 +170,7 @@ func (ta *testApp) configVersion(t *testing.T) string {
 // identity is n1's identity as its config translates on its image in the inventory.
 func (ta *testApp) identity(t *testing.T) identity.Identity {
 	t.Helper()
-	c, err := loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadInventory(context.Background(), ta.inventory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +308,7 @@ func writeEffects(t *testing.T, s *chalkd.Server) {
 
 // kubernetesState is the state the Kubernetes flavor of s reads and writes.
 func kubernetesState(s *chalkd.Server) knode.State {
-	for _, p := range s.Plugins.Compiled() {
+	for _, p := range s.Plugins.All() {
 		if k, ok := p.(*kubernetesplugin.Plugin); ok {
 			return knode.State{Paths: k.Paths()}
 		}
