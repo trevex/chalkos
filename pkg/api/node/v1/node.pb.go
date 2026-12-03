@@ -6380,6 +6380,13 @@ func (x *SectionError) GetMessage() string {
 //   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
 //     while the node holds a token. Metadata: accepted and acceptedAt. The code is
 //     FAILED_PRECONDITION.
+//   - chalkos.dev/HOOK_FAILED: a hook failed rather than answered: its program exited non-zero,
+//     timed out, printed more than 1 MiB or no response, or answered against its schema.
+//     Metadata: hook and callId. The code is INTERNAL.
+//   - chalkos.dev/HOOK_ARGS: a call named no hook of the image's hook table, its call ID is not 8
+//     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
+//     call names no run or step, or one too long or not valid as a name, or the step holds the
+//     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
 //   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
 //     secret, and the request sent none.
 //   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another

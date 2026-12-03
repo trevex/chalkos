@@ -80,3 +80,15 @@ func TestFenceReasons(t *testing.T) {
 		}
 	}
 }
+
+// The hook reasons are the node's own, in the core domain.
+func TestHookReasons(t *testing.T) {
+	for r, want := range map[Reason]string{
+		HookFailed: "chalkos.dev/HOOK_FAILED",
+		HookArgs:   "chalkos.dev/HOOK_ARGS",
+	} {
+		if r.String() != want {
+			t.Errorf("%v prints as %q, want %q", r, r.String(), want)
+		}
+	}
+}
