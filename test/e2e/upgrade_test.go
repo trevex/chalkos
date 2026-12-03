@@ -243,7 +243,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 	if err != nil {
 		t.Fatal(err)
 	}
-	flavors := sdkflavors.All()
+	flavors := sdkflavors.Builtin()
 	inv, err := inventory.Load(inventoryFile, flavors.NodeDocuments)
 	if err != nil {
 		t.Fatal(err)
