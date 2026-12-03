@@ -1,6 +1,7 @@
 package chalkd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -42,6 +43,14 @@ func (s *Server) staleFence(f client.Fence, stored *fencefile.Record) error {
 		"fence %s is older than %s, which %s accepted at %s", f, stored.Token(), s.nodeName(), fenceAt(stored))
 }
 
+// heldFence refuses a call with the token f, equal to stored but sent by another executor, or by
+// a call that names none: two executors that took the same generation do not both pass.
+func (s *Server) heldFence(f client.Fence, stored *fencefile.Record) error {
+	return rpc.ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence,
+		map[string]string{"fence": f.String(), "accepted": stored.Token(), "acceptedAt": fenceAt(stored)},
+		"fence %s is held by %s, which %s accepted at %s; take a newer one", f, cmp.Or(stored.Executor, "an unnamed executor"), s.nodeName(), fenceAt(stored))
+}
+
 // fenceRequired refuses a call without a token while the node holds stored.
 func (s *Server) fenceRequired(stored *fencefile.Record) error {
 	return rpc.ReasonWith(connect.CodeFailedPrecondition, reason.FenceRequired,
@@ -67,9 +76,12 @@ func (s *Server) readFence() (*fencefile.Record, error) {
 // admitFence admits a call that changes the node with the token of its header, "" without one,
 // and stores a newer token, synced, before the call runs: a node that holds no fence admits a
 // call without one, an older token is refused with reason.StaleFence, and a missing one, once the
-// node holds one, with reason.FenceRequired. A token that cannot be stored refuses the call. It
-// returns the token the call was admitted with, zero without one, for fenceStill. Generations
-// alone order tokens: a newer token of another cluster replaces the stored one, cluster and all.
+// node holds one, with reason.FenceRequired. A token equal to the stored one passes only from the
+// executor the node stored with it; from another executor, or from a call that names none, it is
+// refused with reason.StaleFence too. A token that cannot be stored refuses the call. It returns
+// the token the call was admitted with and its executor, zero without one, for fenceStill.
+// Generations alone order tokens: a newer token of another cluster replaces the stored one,
+// cluster and all.
 func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -88,13 +100,16 @@ func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 	if err != nil {
 		return client.Fence{}, rpc.Errorf(connect.CodeInvalidArgument, "the %s header: %w", client.FenceHeader, err)
 	}
+	f.Executor = executor
 	switch {
 	case stored != nil && f.Generation < stored.Generation:
 		return client.Fence{}, s.staleFence(f, stored)
 	case stored != nil && f.Generation == stored.Generation:
+		if executor == "" || executor != stored.Executor {
+			return client.Fence{}, s.heldFence(f, stored)
+		}
 		return f, nil
 	}
-	f.Executor = executor
 	r := newFenceRecord(f, time.Now())
 	if err := fencefile.Write(s.Paths.StateDir, r); err != nil {
 		// The write may fail after the rename, with the new token in place: the call is refused
@@ -110,17 +125,23 @@ func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 }
 
 // fenceStill refuses a call admitted with the token admitted, zero without one, once the node
-// accepted a newer token, as admitFence would refuse it now. The authorizer gives it to the call
-// as rpc.FenceStill. A call that waited while the console cleared the fence passes, and its token
-// is not stored again: the node holds no fence until the next call with a token.
+// accepted a newer token, or another executor now holds the same one, as after the console
+// cleared the fence, as admitFence would refuse it now. The authorizer gives it to the call as
+// rpc.FenceStill. A call that waited while the console cleared the fence passes, and its token is
+// not stored again: the node holds no fence until the next call with a token.
 func (s *Server) fenceStill(admitted client.Fence) error {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
 	switch cur := s.fence; {
-	case cur == nil || cur.Generation <= admitted.Generation:
+	case cur == nil || cur.Generation < admitted.Generation:
 		return nil
 	case admitted.Generation == 0:
 		return s.fenceRequired(cur)
+	case cur.Generation == admitted.Generation:
+		if cur.Executor != admitted.Executor {
+			return s.heldFence(admitted, cur)
+		}
+		return nil
 	default:
 		return s.staleFence(admitted, cur)
 	}

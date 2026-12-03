@@ -20,6 +20,10 @@ type Permission struct {
 	// newer one first. The handler calls FenceStill once it holds the lock that serialises its
 	// changes and before it changes anything. The console's calls are not fenced.
 	Fenced bool
+	// Unfenced, of a Fenced procedure, reports whether a request changes nothing, as a dry run:
+	// chalkd admits it without checking or storing its token, and FenceStill passes it. chalkd
+	// then admits the procedure's calls once it read the request rather than before.
+	Unfenced func(req any) bool
 }
 
 // Console is whether the console may call a procedure. The console holds no certificate: chalkd

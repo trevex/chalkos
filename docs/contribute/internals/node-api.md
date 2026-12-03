@@ -55,11 +55,27 @@ token after its role:
 | --- | --- | --- |
 | nothing | nothing | admitted |
 | nothing or `lab/42` | `lab/43` | `lab/43` stored, then admitted; a failed write refuses the call |
-| `lab/43` | `lab/43` | admitted |
+| `lab/43` from `chalkctl/alice@x1#3f9a` | `lab/43` from `chalkctl/alice@x1#3f9a` | admitted |
+| `lab/43` from `chalkctl/alice@x1#3f9a` | `lab/43` from another executor, or without `chalkos-executor` | `FAILED_PRECONDITION`, `chalkos.dev/STALE_FENCE` |
 | `lab/43` | `lab/42` | `FAILED_PRECONDITION`, `chalkos.dev/STALE_FENCE` |
 | `lab/43` | nothing | `FAILED_PRECONDITION`, `chalkos.dev/FENCE_REQUIRED` |
 
-`Fenced` in `rpc.Permission` marks the procedures, and a flavor plugin marks its own. Reads,
+An equal token passes only from the executor that sent it first, named by the `chalkos-executor`
+header. Two executors that read the same fences take the same generation, and without this rule
+both would run. The first to reach a node holds the generation there, and the other is refused:
+
+```text
+fence lab/43 is held by chalkctl/alice@x1#3f9a, which cp1 accepted at 2026-12-02T10:44:31Z; take a newer one
+```
+
+A call without the header never matches, so a tool that calls `NodeService.Fence` or any other
+fenced procedure sends an executor of its own, unique to each of its runs. chalkctl appends a random
+suffix to `chalkctl/<user>@<host>` for each invocation.
+
+`Fenced` in `rpc.Permission` marks the procedures, and a flavor plugin marks its own.
+`Permission.Unfenced` exempts the requests of a fenced procedure that change nothing: an
+`ApplyConfig` dry run is admitted without a token, or with any token, and leaves the fence as it
+was. The authoriser admits such a procedure's calls once it has read the request. Reads,
 maintenance mode and the console's socket are never fenced. `NodeService.Fence` raises the fence
 without changing anything else, and `Status.fence` reports it. An install writes the installing
 call's token to the new STATE.
@@ -144,7 +160,7 @@ A client sets the token once on its context, and every call made with that conte
 header:
 
 ```go
-ctx = client.WithFence(ctx, client.Fence{Cluster: "lab", Generation: 44, Executor: "acme-tool"})
+ctx = client.WithFence(ctx, client.Fence{Cluster: "lab", Generation: 44, Executor: "acme-tool#" + runID})
 _, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
 if client.IsReason(err, reason.StaleFence) {
 	// another executor took over the cluster; stop

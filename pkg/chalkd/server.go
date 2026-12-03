@@ -258,7 +258,7 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceInstallProcedure:           {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceEnrollSecureBootProcedure:  {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceSecureBootDriversProcedure: {Modes: rpc.MaintenanceOnly, Role: pki.RoleReader},
-	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Unfenced: dryRunRequest},
 	nodev1connect.NodeServiceGetConfigProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceResetVolumeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
 	nodev1connect.NodeServiceRollbackConfigProcedure:    {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Console: rpc.ConsoleAction, Fenced: true},
@@ -279,6 +279,12 @@ var permissions = map[string]rpc.Permission{
 	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
 	// console clears it with Fence, as only the console may.
 	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+}
+
+// dryRunRequest reports whether req is an ApplyConfig dry run, which changes nothing.
+func dryRunRequest(req any) bool {
+	r, ok := req.(*nodev1.ApplyConfigRequest)
+	return ok && r.DryRun
 }
 
 // Permissions are the permissions of the node API's procedures, for the tests of its clients.
@@ -458,26 +464,69 @@ func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 		if err := a.check(ctx, spec.Procedure); err != nil {
 			return err
 		}
-		ctx, err := a.fence(ctx, spec.Procedure)
+		// Maintenance mode keeps no fence, as it has no STATE to keep it on, and the console's
+		// calls are break-glass, so neither is fenced.
+		g := a.gates[spec.Procedure]
+		if !g.Fenced || a.s.Mode != normal || onConsole(ctx) {
+			return next(ctx, spec, stream)
+		}
+		if g.Unfenced != nil {
+			// Admitted once the request is read, which says whether it changes anything.
+			r := &admitOnReceive{ServerStream: stream, a: a, ctx: ctx, unfenced: g.Unfenced}
+			return next(rpc.WithFenceCheck(ctx, r.still), spec, r)
+		}
+		still, err := a.fence(ctx)
 		if err != nil {
 			return domainCodes.Error(err)
 		}
-		return next(ctx, spec, stream)
+		return next(rpc.WithFenceCheck(ctx, still), spec, stream)
 	}
 }
 
-// fence admits a call of a fenced procedure by its token, and returns ctx with the check
-// rpc.FenceStill makes of it. Maintenance mode keeps no fence, as it has no STATE to keep it on,
-// and the console's calls are break-glass, so neither is fenced.
-func (a authorizer) fence(ctx context.Context, procedure string) (context.Context, error) {
-	if !a.gates[procedure].Fenced || a.s.Mode != normal || onConsole(ctx) {
-		return ctx, nil
-	}
+// fence admits a call of a fenced procedure by its token, and returns the check rpc.FenceStill
+// makes of it.
+func (a authorizer) fence(ctx context.Context) (still func() error, err error) {
 	admitted, err := a.s.admitFence(callFence(ctx))
 	if err != nil {
-		return ctx, err
+		return nil, err
 	}
-	return rpc.WithFenceCheck(ctx, func() error { return a.s.fenceStill(admitted) }), nil
+	return func() error { return a.s.fenceStill(admitted) }, nil
+}
+
+// admitOnReceive admits a call of a procedure with Permission.Unfenced by its token once the
+// call's first request is read: one that changes nothing passes unfenced.
+type admitOnReceive struct {
+	connect.ServerStream
+	a        authorizer
+	ctx      context.Context
+	unfenced func(req any) bool
+	received bool
+	// check is the fence check of the admitted call; nil for one that passed unfenced.
+	check func() error
+}
+
+func (r *admitOnReceive) Receive(msg any) error {
+	if err := r.ServerStream.Receive(msg); err != nil || r.received {
+		return err
+	}
+	r.received = true
+	if r.unfenced(msg) {
+		return nil
+	}
+	check, err := r.a.fence(r.ctx)
+	if err != nil {
+		return domainCodes.Error(err)
+	}
+	r.check = check
+	return nil
+}
+
+// still is rpc.FenceStill of the call: its check once it was admitted by its token.
+func (r *admitOnReceive) still() error {
+	if r.check == nil {
+		return nil
+	}
+	return r.check()
 }
 
 // domainCodes are the codes of the domain errors chalkd's handlers return without one of their

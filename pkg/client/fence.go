@@ -10,7 +10,8 @@ import (
 )
 
 // FenceHeader carries a call's fencing token, as "lab/43"; ExecutorHeader names who sent it, as
-// "chalkctl/alice@x1", which a node keeps for messages only.
+// "chalkctl/alice@x1#3f9a", which tells two executors of the same generation apart: a node
+// admits a token equal to its own only from the executor it stored with it.
 const (
 	FenceHeader    = "Chalkos-Fence"
 	ExecutorHeader = "Chalkos-Executor"
