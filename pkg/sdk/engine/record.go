@@ -45,14 +45,25 @@ const (
 type Record struct {
 	APIVersion string `json:"apiVersion"`
 	// ID names the run, as "lab-20261202-43"; empty for a record of a command's fence alone.
-	ID       string      `json:"id,omitempty"`
-	Cluster  string      `json:"cluster"`
-	Kind     Kind        `json:"kind,omitempty"`
-	Executor string      `json:"executor,omitempty"`
-	Fence    RecordFence `json:"fence"`
-	State    RunState    `json:"state,omitempty"`
-	Started  time.Time   `json:"started,omitzero"`
-	Updated  time.Time   `json:"updated,omitzero"`
+	ID       string       `json:"id,omitempty"`
+	Cluster  string       `json:"cluster"`
+	Kind     Kind         `json:"kind,omitempty"`
+	Executor string       `json:"executor,omitempty"`
+	Fence    RecordFence  `json:"fence"`
+	State    RunState     `json:"state,omitempty"`
+	Started  time.Time    `json:"started,omitzero"`
+	Updated  time.Time    `json:"updated,omitzero"`
+	Inputs   Inputs       `json:"inputs,omitzero"`
+	Plan     []Stage      `json:"plan,omitempty"`
+	Current  []string     `json:"current,omitempty"`
+	Choices  []Choice     `json:"choices,omitempty"`
+	Trail    TrailSummary `json:"trail,omitzero"`
+	Resumes  []Resumed    `json:"resumes,omitempty"`
+	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
+	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44".
+	Reason string `json:"reason,omitempty"`
+	// Open says what a stopped or failed run left open on its nodes, such as "w2: cordoned".
+	Open []string `json:"open,omitempty"`
 }
 
 // RecordFence is the token the last command of the cluster took, and the executor that took it.
@@ -69,3 +80,138 @@ func (f RecordFence) String() string {
 
 // Unfinished reports whether r is a run that did not succeed: running, stopped, failed or fenced.
 func (r *Record) Unfinished() bool { return r != nil && r.ID != "" && r.State != Succeeded }
+
+// Until is how far a run takes its nodes.
+type Until string
+
+const (
+	// UntilStage stops once a node's image is staged.
+	UntilStage Until = "stage"
+	// UntilActivate stops once it boots next.
+	UntilActivate Until = "activate"
+	// UntilReboot reboots the node into it, held by its policy, and waits until it is healthy.
+	UntilReboot Until = "reboot"
+	// UntilDeliver delivers config to the first node that does not run it, on trial, and leaves
+	// the trial open.
+	UntilDeliver Until = "deliver"
+	// UntilConfirm delivers to every node and confirms each trial.
+	UntilConfirm Until = "confirm"
+)
+
+// Inputs are what a run was asked to do, which --resume runs again unchanged.
+type Inputs struct {
+	Command string `json:"command,omitempty"`
+	// Nodes are the nodes the command named, none for every node; Image the image it named.
+	Nodes          []string `json:"nodes,omitempty"`
+	Image          string   `json:"image,omitempty"`
+	Until          Until    `json:"until,omitempty"`
+	MaxUnavailable int      `json:"maxUnavailable,omitempty"`
+	Timeout        string   `json:"timeout,omitempty"`
+	Try            string   `json:"try,omitempty"`
+	Recover        bool     `json:"recover,omitempty"`
+	RetryFailed    bool     `json:"retryFailed,omitempty"`
+	NoHold         bool     `json:"noHold,omitempty"`
+	NoConfirm      bool     `json:"noConfirm,omitempty"`
+	Options        Options  `json:"options,omitempty"`
+	// Images are the images an upgrade stages, by name.
+	Images map[string]ImageInput `json:"images,omitempty"`
+	// Documents are the versions of the config each node gets, by node.
+	Documents      map[string]string `json:"documents,omitempty"`
+	ConfigWithheld bool              `json:"configWithheld,omitempty"`
+	// RollbackTo is the root hash, in hex, of the image a rollback boots.
+	RollbackTo string `json:"rollbackTo,omitempty"`
+}
+
+// ImageInput is an image an upgrade stages.
+type ImageInput struct {
+	Nodes []string `json:"nodes"`
+	// To is its store's root hash, in hex; Source where the front end read it, as an image
+	// directory or a registry reference.
+	To     string `json:"to"`
+	Source string `json:"source,omitempty"`
+}
+
+// Stage is a stage of a run's plan: its waves of nodes and where each node stands. A local run has
+// one stage.
+type Stage struct {
+	Stage    string                 `json:"stage"`
+	Delivery string                 `json:"delivery"`
+	State    RunState               `json:"state"`
+	Waves    [][]string             `json:"waves"`
+	Nodes    map[string]*NodeRecord `json:"nodes"`
+}
+
+// The deliveries of a stage.
+const (
+	DeliveryReboot = "reboot"
+	DeliveryLive   = "live"
+)
+
+// NodeState is where a node of a run stands.
+type NodeState string
+
+const (
+	Pending    NodeState = "Pending"
+	Staging    NodeState = "Staging"
+	Staged     NodeState = "Staged"
+	Holding    NodeState = "Holding"
+	Activating NodeState = "Activating"
+	Rebooting  NodeState = "Rebooting"
+	NodeReady  NodeState = "Ready"
+	Releasing  NodeState = "Releasing"
+	Delivering NodeState = "Delivering"
+	Trial      NodeState = "Trial"
+	Confirming NodeState = "Confirming"
+	Done       NodeState = "Done"
+	FellBack   NodeState = "FellBack"
+	NodeFailed NodeState = "Failed"
+)
+
+// NodeRecord is where a node of a run stands, and what the run dispatched to it last.
+type NodeRecord struct {
+	// Role is "coordinator", "member" or empty.
+	Role  string    `json:"role,omitempty"`
+	State NodeState `json:"state"`
+	// Step is the ensure step the node is in, as "ensure-booted".
+	Step string `json:"step,omitempty"`
+	// Held is set while the node's policy holds it: once its hold's actions passed, until its
+	// release.
+	Held       bool         `json:"held,omitempty"`
+	Dispatched time.Time    `json:"dispatched,omitzero"`
+	Expect     *Expect      `json:"expect,omitempty"`
+	Trial      *TrialRecord `json:"trial,omitempty"`
+	Error      string       `json:"error,omitempty"`
+}
+
+// Expect is what the side effect dispatched last makes the node report once it took effect.
+type Expect struct {
+	RootHash  string `json:"rootHash,omitempty"`
+	NotBootID string `json:"notBootId,omitempty"`
+	Version   string `json:"version,omitempty"`
+}
+
+// TrialRecord is a config the run delivered on trial.
+type TrialRecord struct {
+	Version  string    `json:"version"`
+	Previous string    `json:"previous"`
+	Deadline time.Time `json:"deadline"`
+}
+
+// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes.
+type Choice struct {
+	Step string `json:"step"`
+	Node string `json:"node"`
+}
+
+// TrailSummary is the last line of a run's trail and how many it has.
+type TrailSummary struct {
+	Last    string `json:"last,omitempty"`
+	Entries int    `json:"entries,omitempty"`
+}
+
+// Resumed is a resume of a run, under a new fence.
+type Resumed struct {
+	At       time.Time   `json:"at"`
+	Fence    RecordFence `json:"fence"`
+	Executor string      `json:"executor,omitempty"`
+}
