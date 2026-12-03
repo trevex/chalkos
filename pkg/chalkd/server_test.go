@@ -392,6 +392,7 @@ var deniedEverything = map[string]connect.Code{
 	"DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
 	"RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
+	"Fence": connect.CodePermissionDenied,
 }
 
 // nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
@@ -403,6 +404,7 @@ var nodeRole = map[string]connect.Code{
 	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented,
 	"UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
+	"Fence": connect.CodePermissionDenied,
 }
 
 // clientWithOrganization issues a client certificate with the Organization given, bypassing the
@@ -538,6 +540,8 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = c.Reboot(ctx, &nodev1.RebootRequest{})
 	case "Shutdown":
 		_, err = c.Shutdown(ctx, &nodev1.ShutdownRequest{})
+	case "Fence":
+		_, err = c.Fence(ctx, &nodev1.FenceRequest{})
 	case "ApplyConfig":
 		_, err = c.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{})
 	case "RollbackConfig":
@@ -645,19 +649,21 @@ func TestAuthorisation(t *testing.T) {
 				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
 				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
-				"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented, "Routes": connect.CodeUnimplemented},
+				"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented, "Routes": connect.CodeUnimplemented,
+				"Fence": connect.CodePermissionDenied},
 			// A request without a header is refused after authorisation, an upgrade with config for
 			// the role.
 			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "Bootstrap": connect.CodeUnimplemented,
 				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented,
 				"Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented,
-				"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented},
+				"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+				"Fence": 0},
 			// An empty request and a reset without config are refused after authorisation; refusing
 			// them means the call got through.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "Bootstrap": connect.CodeUnimplemented,
 				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument, "RevokeNode": connect.CodeUnimplemented,
-				"UnrevokeNode": connect.CodeUnimplemented},
+				"UnrevokeNode": connect.CodeUnimplemented, "Fence": 0},
 			// A certificate of the OS CA without a role's Organization grants nothing.
 			unknownOrganization: deniedEverything,
 			noOrganization:      deniedEverything,
@@ -670,11 +676,12 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "EtcdMembers": connect.CodeUnimplemented},
 			// A header without a target is refused after authorisation.
 			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented, "Upgrade": connect.CodeFailedPrecondition, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented},
+				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+				"Fence": connect.CodeFailedPrecondition},
 			unknownOrganization: {"Info": connect.CodePermissionDenied, "Install": connect.CodePermissionDenied},
 		}},
 		{"maintenance on a generic image", maintenance, false, map[pki.Role]map[string]connect.Code{
-			"": {"Info": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": 0, "Reboot": 0, "Shutdown": 0, "Disks": 0, "Contract": 0, "ResetVolume": connect.CodeFailedPrecondition},
+			"": {"Info": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": 0, "Reboot": 0, "Shutdown": 0, "Disks": 0, "Contract": 0, "ResetVolume": connect.CodeFailedPrecondition, "Fence": connect.CodeFailedPrecondition},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

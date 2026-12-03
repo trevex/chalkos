@@ -40,6 +40,9 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 	defer s.upgrading.Unlock()
 	defer s.muBy.hold("a config rollback")()
 	defer s.upgradingBy.hold("a config rollback")()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	r, open, err := readTrial(s.Paths.StateDir)
 	if err != nil {
 		// A record that cannot be read refuses every other change, and a rollback is where every
@@ -182,7 +185,7 @@ func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageReque
 	if len(m.RootHash) == 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to roll back to")
 	}
-	unlock, err := s.lockSlots("an image rollback")
+	unlock, err := s.lockSlots(ctx, "an image rollback")
 	if err != nil {
 		return nil, err
 	}

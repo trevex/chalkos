@@ -25,7 +25,11 @@ func (p *Plugin) Bootstrap(ctx context.Context, _ *kubernetesv1.BootstrapRequest
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node is a worker; bootstrap a control-plane node")
 	}
 	p.node.Changes().Lock()
-	done, err := p.bootstrap(ctx, c)
+	err = rpc.FenceStill(ctx)
+	var done <-chan struct{}
+	if err == nil {
+		done, err = p.bootstrap(ctx, c)
+	}
 	p.node.Changes().Unlock()
 	if err != nil {
 		return nil, err

@@ -1410,7 +1410,7 @@ The response of BGPStatus.
 Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
 chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
 is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-normal mode to admins, on images with the Kubernetes flavor.
+normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: BootstrapRequest. Response: BootstrapResponse.
 
@@ -1458,7 +1458,7 @@ EtcdRemoveMember removes another node's etcd member. A member that leads hands e
 leadership to another healthy voter first, the one the request names when it can. It is
 refused when the voters left would have fewer healthy members than their quorum, unless
 forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-admins, on images with the Kubernetes flavor.
+admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: EtcdRemoveMemberRequest. Response: EtcdRemoveMemberResponse.
 
@@ -1489,7 +1489,7 @@ still has it, with the same quorum guard, stops its control plane, deletes its e
 unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
 first, the one the request names when it can. The node joins the cluster again only once it
 is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-Available in normal mode to admins, on images with the Kubernetes flavor.
+Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: EtcdLeaveRequest. Response: EtcdLeaveResponse.
 
@@ -1537,7 +1537,7 @@ The response of RenewNodeCertificate.
 
 RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: RotationStepRequest. Response: RotationStepResponse.
 
@@ -1578,6 +1578,7 @@ answers on bootstrapped control-plane nodes. Available in normal mode to operato
 with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
 back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
 time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
+The call is fenced.
 
 Request: DrainNodeRequest. Response: DrainNodeResponse.
 
@@ -1606,7 +1607,7 @@ The response of DrainNode: the pods evicted and the pods that stay.
 
 UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
 a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-in normal mode to operators, on images with the Kubernetes flavor.
+in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
 
 Request: UncordonNodeRequest. Response: UncordonNodeResponse.
 
@@ -1637,7 +1638,7 @@ listing the node says so; calling again finishes it. A node not revoked yet is r
 FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
 would grow too long for the API server to compile with it; PruneRevoked makes room. It
 answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-with the Kubernetes flavor.
+with the Kubernetes flavor. The call is fenced.
 
 Request: RevokeNodeRequest. Response: RevokeNodeResponse.
 
@@ -1669,7 +1670,7 @@ the CAs they chain to were rotated after the revocation: the call is refused wit
 FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
 that fails after removing the node says so; calling again applies the policy. It answers on
 bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: UnrevokeNodeRequest. Response: UnrevokeNodeResponse.
 
@@ -1700,7 +1701,7 @@ admission policy again. Only this call drops revoked nodes. Control planes finis
 one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
 once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
 on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: PruneRevokedRequest. Response: PruneRevokedResponse.
 

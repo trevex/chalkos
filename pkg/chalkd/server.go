@@ -28,6 +28,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/diagnostics"
 	"github.com/trevex/chalkos/pkg/facts"
+	"github.com/trevex/chalkos/pkg/fencefile"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
@@ -216,6 +217,11 @@ type Server struct {
 	// mu serialises calls that change the node.
 	mu        sync.Mutex
 	installed bool
+	// fenceMu serialises the reads and writes of the fence file, and guards fence.
+	fenceMu sync.Mutex
+	// fence is the fence file's token as the last admission read or stored it, which
+	// rpc.FenceStill checks the calls it admitted against; nil without one.
+	fence *fencefile.Record
 	// activating identifies the live delivery whose durable record Status reads without mu.
 	activating liveActivation
 	// upgrading is held while an upgrade runs, which changes only the inactive slot and the ESP.
@@ -252,24 +258,26 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceInstallProcedure:           {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceEnrollSecureBootProcedure:  {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceSecureBootDriversProcedure: {Modes: rpc.MaintenanceOnly, Role: pki.RoleReader},
-	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
 	nodev1connect.NodeServiceGetConfigProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceResetVolumeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceRollbackConfigProcedure:    {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Console: rpc.ConsoleAction},
-	nodev1connect.NodeServiceConfirmConfigProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceResetVolumeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+	nodev1connect.NodeServiceRollbackConfigProcedure:    {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceConfirmConfigProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
 	nodev1connect.NodeServiceStatusProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	nodev1connect.NodeServiceLogsProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-	nodev1connect.NodeServiceRebootProcedure:            {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
-	nodev1connect.NodeServiceShutdownProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
+	nodev1connect.NodeServiceRebootProcedure:            {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceShutdownProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	nodev1connect.NodeServiceDiagnosticsProcedure:       {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	// RunDiagnostic also needs the diagnostic's own role, which it checks itself, as the table
 	// cannot see the request.
 	nodev1connect.NodeServiceRunDiagnosticProcedure: {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	// Upgrade needs the admin role when its header carries config or a fallback secret, as
 	// ApplyConfig does; Upgrade checks that itself, as the table cannot see the header.
-	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator},
-	nodev1connect.NodeServiceActivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator},
-	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
+	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	nodev1connect.NodeServiceActivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	// Fence raises the node's fence; the authorizer stores the token before the handler runs.
+	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 }
 
 // Permissions are the permissions of the node API's procedures, for the tests of its clients.
@@ -395,8 +403,9 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 	return pki.VerifyClient(presented, roots, now)
 }
 
-// authorizer refuses calls of a flavor the image lacks, in the wrong mode, and with too little a
-// role or, on the console's socket, what the console may not call, in that order.
+// authorizer refuses calls of a flavor the image lacks, in the wrong mode, with too little a role
+// or, on the console's socket, what the console may not call, in that order, and admits a fenced
+// call by its token.
 type authorizer struct {
 	s     *Server
 	gates map[string]gate
@@ -441,14 +450,33 @@ func (a authorizer) checkConsole(procedure string, c rpc.Console) error {
 	return connect.Errorf(connect.CodePermissionDenied, "the console may not call %s", procedure)
 }
 
-// intercept checks a call before it reads the request.
+// intercept checks a call before it reads the request: its gate, then, for a procedure that
+// changes the node, its fence.
 func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		if err := a.check(ctx, spec.Procedure); err != nil {
 			return err
 		}
+		ctx, err := a.fence(ctx, spec.Procedure)
+		if err != nil {
+			return domainCodes.Error(err)
+		}
 		return next(ctx, spec, stream)
 	}
+}
+
+// fence admits a call of a fenced procedure by its token, and returns ctx with the check
+// rpc.FenceStill makes of it. Maintenance mode keeps no fence, as it has no STATE to keep it on,
+// and the console's calls are break-glass, so neither is fenced.
+func (a authorizer) fence(ctx context.Context, procedure string) (context.Context, error) {
+	if !a.gates[procedure].Fenced || a.s.Mode != normal || onConsole(ctx) {
+		return ctx, nil
+	}
+	admitted, err := a.s.admitFence(callFence(ctx))
+	if err != nil {
+		return ctx, err
+	}
+	return rpc.WithFenceCheck(ctx, func() error { return a.s.fenceStill(admitted) }), nil
 }
 
 // domainCodes are the codes of the domain errors chalkd's handlers return without one of their

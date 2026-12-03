@@ -389,6 +389,9 @@ func (k *side) countEncrypted(ctx context.Context, c k8s.Cluster, share kpki.Sha
 func (p *Plugin) renewKubeletServing(ctx context.Context, _ *kubernetesv1.RotationStepResponse) error {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return err
+	}
 	k := p.k
 	files, err := filepath.Glob(filepath.Join(k.state.KubeletPKI, "kubelet-server-*.pem"))
 	if err != nil {

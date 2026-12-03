@@ -1,0 +1,298 @@
+package chalkd
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/fencefile"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/trevex/chalkos/pkg/upgrade"
+)
+
+// fencedNode serves a normal-mode test server and returns it with an admin's connection.
+func fencedNode(t *testing.T) (*Server, *client.Conn) {
+	t.Helper()
+	s, _ := newTestServer(t, normal, vda)
+	c := newCreds(t)
+	return s, dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleAdmin])
+}
+
+// fencedCtx is a context whose calls carry the token, sent by the test executor.
+func fencedCtx(token string) context.Context {
+	f, err := client.ParseFence(token)
+	if err != nil {
+		panic(err)
+	}
+	f.Executor = "chalkctl/test@host"
+	return client.WithFence(context.Background(), f)
+}
+
+// readStoredFence reads the node's fence file; nil without one.
+func readStoredFence(t *testing.T, s *Server) *fencefile.Record {
+	t.Helper()
+	f, err := fencefile.Read(s.Paths.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// fence calls Fence with ctx and returns its error.
+func fence(ctx context.Context, conn *client.Conn) error {
+	_, err := conn.Fence(ctx, &nodev1.FenceRequest{})
+	return err
+}
+
+// The first token is stored, an equal one passes, an older one is refused with the reason and its
+// metadata, and a call without a token is refused once the node holds one.
+func TestFenceAdmitsNewerTokens(t *testing.T) {
+	s, conn := fencedNode(t)
+	if err := fence(context.Background(), conn); err != nil {
+		t.Fatalf("a call without a token before the first: %v", err)
+	}
+	if f := readStoredFence(t, s); f != nil {
+		t.Fatalf("a call without a token stored %+v", f)
+	}
+	if err := fence(fencedCtx("lab/43"), conn); err != nil {
+		t.Fatal(err)
+	}
+	f := readStoredFence(t, s)
+	if f == nil || f.Cluster != "lab" || f.Generation != 43 || f.Executor != "chalkctl/test@host" || f.Accepted.IsZero() {
+		t.Fatalf("stored %+v", f)
+	}
+	if err := fence(fencedCtx("lab/43"), conn); err != nil {
+		t.Errorf("the same token again: %v", err)
+	}
+	err := fence(fencedCtx("lab/42"), conn)
+	r, md := client.ReasonOf(err)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || r != reason.StaleFence || md["fence"] != "lab/42" || md["accepted"] != "lab/43" || md["acceptedAt"] == "" {
+		t.Errorf("an older token: %v, %v %v", err, r, md)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "fence lab/42 is older than lab/43, which ") || !strings.Contains(msg, " accepted at ") {
+		t.Errorf("an older token's message: %v", err)
+	}
+	err = fence(context.Background(), conn)
+	if r, md := client.ReasonOf(err); r != reason.FenceRequired || md["accepted"] != "lab/43" {
+		t.Errorf("no token after the first: %v, %v %v", err, r, md)
+	}
+	if f := readStoredFence(t, s); f.Generation != 43 {
+		t.Errorf("a refused call changed the fence to %+v", f)
+	}
+}
+
+// Reads are never fenced, and the console's socket is not either.
+func TestFenceLeavesReadsAndTheConsoleAlone(t *testing.T) {
+	s, conn := fencedNode(t)
+	if err := fence(fencedCtx("lab/43"), conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Info(context.Background(), &nodev1.InfoRequest{}); err != nil {
+		t.Errorf("Info without a token: %v", err)
+	}
+	if _, err := conn.Status(fencedCtx("lab/1"), &nodev1.StatusRequest{}); err != nil {
+		t.Errorf("Status with an older token: %v", err)
+	}
+	s.ConsoleActions = true
+	// An empty rollback is refused after the authorizer, for its request.
+	_, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{})
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("the console's rollback without a token: %v", err)
+	}
+}
+
+// Fence raises the node's fence and returns it; Status reports it.
+func TestFenceRPCAndStatus(t *testing.T) {
+	_, conn := fencedNode(t)
+	resp, err := conn.Fence(context.Background(), &nodev1.FenceRequest{})
+	if err != nil || resp.Fence != nil {
+		t.Fatalf("Fence without a token on a node without one: %v, %v", resp, err)
+	}
+	if resp, err = conn.Fence(fencedCtx("lab/7"), &nodev1.FenceRequest{}); err != nil || resp.Fence.GetGeneration() != 7 || resp.Fence.GetCluster() != "lab" {
+		t.Fatalf("Fence lab/7: %v, %v", resp, err)
+	}
+	st, err := conn.Status(context.Background(), &nodev1.StatusRequest{})
+	if err != nil || st.Fence.GetGeneration() != 7 || st.Fence.GetExecutor() != "chalkctl/test@host" || !st.Fence.GetAccepted().IsValid() {
+		t.Errorf("Status's fence %v, %v", st.GetFence(), err)
+	}
+	if err := fence(fencedCtx("lab/6"), conn); !client.IsReason(err, reason.StaleFence) {
+		t.Errorf("Fence lab/6: %v", err)
+	}
+}
+
+// Of calls with two tokens at once, the higher token is the one stored, its calls pass, and a
+// call with the lower one is refused unless it ran first.
+func TestFenceConcurrentTokens(t *testing.T) {
+	s, conn := fencedNode(t)
+	tokens := []string{"lab/5", "lab/9", "lab/5", "lab/9", "lab/5", "lab/9"}
+	errs := make([]error, len(tokens))
+	var wg sync.WaitGroup
+	for i, token := range tokens {
+		wg.Go(func() { errs[i] = fence(fencedCtx(token), conn) })
+	}
+	wg.Wait()
+	if f := readStoredFence(t, s); f == nil || f.Generation != 9 {
+		t.Errorf("stored %+v, want lab/9", f)
+	}
+	for i, token := range tokens {
+		switch err := errs[i]; {
+		case token == "lab/9" && err != nil:
+			t.Errorf("a call with %s: %v", token, err)
+		case token == "lab/5" && err != nil && !client.IsReason(err, reason.StaleFence):
+			t.Errorf("a call with %s: %v, want it passed or refused as stale", token, err)
+		}
+	}
+}
+
+// A call admitted with a token that waits for another change while a newer token is admitted is
+// refused once it holds the lock, before it changes anything, as its admission would be then.
+func TestFenceCheckedAgainOnceTheCallHoldsTheLock(t *testing.T) {
+	s, conn := fencedNode(t)
+	s.mu.Lock()
+	confirmed := make(chan error, 1)
+	go func() {
+		_, err := conn.ConfirmConfig(fencedCtx("lab/5"), &nodev1.ConfirmConfigRequest{Version: "v2"})
+		confirmed <- err
+	}()
+	testwait.Eventually(t, "the confirmation is admitted", func() bool { return readStoredFence(t, s) != nil })
+	if err := fence(fencedCtx("lab/6"), conn); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Unlock()
+	err := <-confirmed
+	if r, md := client.ReasonOf(err); r != reason.StaleFence || md["fence"] != "lab/5" || md["accepted"] != "lab/6" {
+		t.Errorf("the waiting call: %v, %v %v", err, r, md)
+	}
+}
+
+// The check of a call admitted without a token refuses it once the node accepted one; the check of
+// one admitted with a token passes while the node holds that token.
+func TestFenceStill(t *testing.T) {
+	s, _ := fencedNode(t)
+	none, err := s.admitFence("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.admitFence("lab/5", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if r, md := client.ReasonOf(rpc.Codes(nil).Error(s.fenceStill(none))); r != reason.FenceRequired || md["accepted"] != "lab/5" {
+		t.Errorf("admitted without a token, then lab/5: %v %v", r, md)
+	}
+	five, _ := client.ParseFence("lab/5")
+	if err := s.fenceStill(five); err != nil {
+		t.Errorf("admitted with lab/5, which the node holds: %v", err)
+	}
+}
+
+// A reboot admitted with a token that waits for a change to end is refused, and the node stays up,
+// once a newer token arrived meanwhile.
+func TestFenceCheckedAgainBeforeAReboot(t *testing.T) {
+	s, conn := fencedNode(t)
+	s.RebootNode = func() error { t.Error("the node rebooted"); return nil }
+	s.mu.Lock()
+	rebooted := make(chan error, 1)
+	go func() {
+		_, err := conn.Reboot(fencedCtx("lab/5"), &nodev1.RebootRequest{})
+		rebooted <- err
+	}()
+	testwait.Eventually(t, "the reboot is admitted", func() bool { return readStoredFence(t, s) != nil })
+	if err := fence(fencedCtx("lab/6"), conn); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Unlock()
+	if err := <-rebooted; !client.IsReason(err, reason.StaleFence) {
+		t.Errorf("the waiting reboot: %v", err)
+	}
+	if !s.upgrading.TryLock() || !s.mu.TryLock() {
+		t.Fatal("the refused reboot kept the changes' locks")
+	}
+}
+
+// An upgrade's Install activates the image it wrote through the upgrade.Node of bootDisk.installNode,
+// whose CheckStaged refuses the activation once a newer token arrived during the upload. The fake
+// install stands in for writing the image and then asks the node's own check, as Activate does.
+func TestFenceCheckedAgainBeforeAnUpgradeActivates(t *testing.T) {
+	s, conn := fencedNode(t)
+	fakeImageSlots(t, s).install = func(ctx context.Context, _ upgrade.Header, _, _ string, _ bool, r io.Reader) (upgrade.Result, imageConfig, error) {
+		io.Copy(io.Discard, r)
+		n, err := bootDisk{s}.installNode(ctx)
+		if err == nil && n.CheckStaged == nil {
+			err = errors.New("the install's node activates without checking the call's token")
+		}
+		if err != nil {
+			t.Error(err)
+			return upgrade.Result{}, imageConfig{}, err
+		}
+		if err := n.CheckStaged([]byte{1, 2}); err != nil {
+			t.Errorf("before the newer token: %v", err)
+		}
+		if _, err := s.admitFence("lab/6", "chalkctl/bob@x2"); err != nil {
+			t.Error(err)
+			return upgrade.Result{}, imageConfig{}, err
+		}
+		err = n.CheckStaged([]byte{1, 2})
+		if !client.IsReason(err, reason.StaleFence) {
+			t.Errorf("after the newer token: %v", err)
+		}
+		return upgrade.Result{}, imageConfig{}, &upgrade.StagedError{Result: upgrade.Result{Entry: ".staged-chalkos_2.efi"}, Err: err}
+	}
+	stream, err := conn.Upgrade(fencedCtx("lab/5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sendAll(t, stream, &nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Header{Header: &nodev1.UpgradeHeader{Image: &nodev1.ImageHeader{ImageId: "chalkos", RootHash: []byte{1, 2}}}}})
+	if !client.IsReason(err, reason.StaleFence) {
+		t.Errorf("the upgrade: %v", err)
+	}
+}
+
+// A fence file that cannot be read refuses every fenced call, names the file and the console's way
+// out.
+func TestFenceRefusesWhileTheFileIsUnreadable(t *testing.T) {
+	s, conn := fencedNode(t)
+	write(t, s.fenceFile(), "{\"cluster\":")
+	err := fence(fencedCtx("lab/1"), conn)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), s.fenceFile()) || !strings.Contains(err.Error(), "console") {
+		t.Errorf("a fenced call: %v", err)
+	}
+}
+
+// A token that cannot be stored refuses the call and names the file.
+func TestFenceRefusesWhenItCannotPersist(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	s, conn := fencedNode(t)
+	if err := fence(fencedCtx("lab/1"), conn); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(s.fenceFile())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if err := fence(fencedCtx("lab/2"), conn); err == nil || !strings.Contains(err.Error(), "chalkd/fence.json") {
+		t.Errorf("a token that cannot be stored: %v", err)
+	}
+}
+
+// A malformed token is the client's error.
+func TestFenceRefusesAMalformedToken(t *testing.T) {
+	_, conn := fencedNode(t)
+	ctx := client.WithFence(context.Background(), client.Fence{Cluster: "", Generation: 3})
+	if err := fence(ctx, conn); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("a token without a cluster: %v", err)
+	}
+}

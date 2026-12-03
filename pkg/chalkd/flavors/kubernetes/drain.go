@@ -129,7 +129,7 @@ func (e *drainError) Error() string { return e.err.Error() }
 
 // evictPods evicts the node's pods of controllers but DaemonSets, retrying while a
 // PodDisruptionBudget or the API server refuses, and waits until they and the pods terminating
-// already are gone. Pods without a controller would be gone for good, so they stay, and run again
+// already are gone. Each round of evictions first checks the call's fencing token. Pods without a controller would be gone for good, so they stay, and run again
 // once the node is back. Pods with emptyDir volumes are evicted only when deleteEmptyDir allows
 // losing their data; otherwise nothing is.
 func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node string, deleteEmptyDir bool) (drained, error) {
@@ -176,6 +176,10 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 	failing := map[types.UID]string{}
 	budget := map[types.UID]bool{}
 	for len(pending) > 0 {
+		// A drain may wait for minutes; once a newer executor took over, this one stops.
+		if err := rpc.FenceStill(ctx); err != nil {
+			return drained{}, &drainError{connect.CodeFailedPrecondition, err}
+		}
 		var refused []string
 		for uid, p := range pending {
 			if asked[uid] {

@@ -35,6 +35,9 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.muBy.hold("a config delivery")()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	if req.IgnoreReadiness && (req.Config == "" || req.Staged || req.DiscardPending ||
 		len(req.FlavorPayloads) != 0 || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "ignore_readiness requires a config-only delivery to the running image")

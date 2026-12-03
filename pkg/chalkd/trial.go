@@ -174,6 +174,9 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.muBy.hold("a config's confirmation")()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	r, open, err := readTrial(s.Paths.StateDir)
 	if err != nil {
 		return nil, s.unreadableTrial(err)
@@ -389,15 +392,20 @@ func (s *Server) unreadableTrial(err error) error {
 }
 
 // lockSlots takes s.upgrading for what, a change of the image slots: it refuses the change with
-// ABORTED while another holds it, and during a trial. The caller holds s.upgrading until unlock
-// and takes s.mu only while it reads or writes what s.mu guards.
-func (s *Server) lockSlots(what string) (unlock func(), err error) {
+// ABORTED while another holds it, during a trial, and once the call's fencing token is stale, as
+// rpc.FenceStill says. The caller holds s.upgrading until unlock and takes s.mu only while it
+// reads or writes what s.mu guards.
+func (s *Server) lockSlots(ctx context.Context, what string) (unlock func(), err error) {
 	if !s.upgrading.TryLock() {
 		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback, a config delivery or the rollback at a trial's deadline is running")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.refuseOnTrial(what, true); err != nil {
+	err = rpc.FenceStill(ctx)
+	if err == nil {
+		err = s.refuseOnTrial(what, true)
+	}
+	if err != nil {
 		s.upgrading.Unlock()
 		return nil, err
 	}

@@ -83,6 +83,8 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	failed("staged config", err)
 	resp.PendingConfig, err = s.pendingConfig()
 	failed("pending config", err)
+	resp.Fence, err = s.fenceStatus()
+	failed("fence", err)
 	return resp, nil
 }
 

@@ -17,7 +17,8 @@ type Permission struct {
 	Console Console
 	// Fenced says that the procedure changes the node or its cluster: chalkd admits a call to it
 	// in normal mode only with a fencing token at least as new as the one it holds, and stores a
-	// newer one first. The console's calls are not fenced.
+	// newer one first. The handler calls FenceStill once it holds the lock that serialises its
+	// changes and before it changes anything. The console's calls are not fenced.
 	Fenced bool
 }
 

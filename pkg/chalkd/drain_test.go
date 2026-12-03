@@ -158,7 +158,7 @@ func TestRebootWaitsForChanges(t *testing.T) {
 		_, err := s.Shutdown(context.Background(), &nodev1.ShutdownRequest{Force: force})
 		return err
 	}
-	unlock, err := s.lockSlots("an upgrade")
+	unlock, err := s.lockSlots(context.Background(), "an upgrade")
 	if err != nil {
 		t.Fatal(err)
 	}
