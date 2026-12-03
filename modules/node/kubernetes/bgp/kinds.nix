@@ -3,7 +3,8 @@
 { chalkosLib, lib }:
 let
   inherit (lib) mkOption types;
-  inherit (chalkosLib.internal) builtin cel;
+  inherit (chalkosLib.internal) builtin;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.internal.api) groups apiVersions;
   inherit (chalkosLib.types) address secretRef;
   # The documents of a Kubernetes kind in the delivered config, by name.

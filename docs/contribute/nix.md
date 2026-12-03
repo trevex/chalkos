@@ -47,7 +47,7 @@ and checks it.
 | `modules/platforms/` | `metal` and `kvm`. |
 | `modules/installer/` | The installer image and its ISO. |
 | `modules/testing/` | The test probe, the test image's partition sizes and the test-only config kind `Greeting` with its output and effect. |
-| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the helpers over their result (`images.nix`); their arguments as module options (`images-arguments.nix`); the flavors, which the flake exports as `nixosModules` (`flavors.nix`); and `chalkos.nix`, which builds `chalkosLib`. `chalkosLib` is the module argument of every image's modules and, beside `mkImages`, the flake's `lib`. The functions the modules share are reached through `chalkosLib.internal` alone: `kinds/`, `cel.nix` and `refuse.nix`. |
+| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the helpers over their result (`images.nix`); their arguments as module options (`images-arguments.nix`); the flavors, which the flake exports as `nixosModules` (`flavors.nix`); and `chalkos.nix`, which builds `chalkosLib`. `chalkosLib` is the module argument of every image's modules and, beside `mkImages`, the flake's `lib`. The functions the modules share are reached through `chalkosLib.internal`: `kinds/` and `refuse.nix`. `cel.nix` is public as `chalkosLib.cel`, beside `chalkosLib.exampleTests` and `chalkosLib.sandbox.rootNoCaps`, so a flavor outside chalkos can use them. |
 
 The shared functions in `lib/` are these:
 
@@ -55,7 +55,7 @@ The shared functions in `lib/` are these:
   recognise, and the API groups of chalkos's own kinds. It also holds the check of the kinds a
   grant, an output, a validator or an effect names, which lists every kind the image does not
   declare, Secret and withheld kinds.
-- `cel.nix`: CEL that effect rules share.
+- `cel.nix`: CEL that change rules and effects share, which `chalkosLib.cel` exports.
 - `refuse.nix`: `refuse`, which throws every problem a module finds in one message, and the
   phrases the messages share.
 

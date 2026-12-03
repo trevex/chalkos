@@ -59,6 +59,28 @@ let
     SystemCallArchitectures = "native";
     SystemCallFilter = [ "@system-service" ];
   };
+  # The sandbox of a unit that runs as root but needs no capability and no network: Unix
+  # sockets alone, which stay reachable on a read-only system and from the private network
+  # namespace, as it hides abstract sockets alone; no home; kernel tunables, modules and
+  # cgroups out of reach; and the system calls of a system service of the native
+  # architecture. Programs run from the store alone. As root, the unit may still ask systemd
+  # over its socket to start any unit.
+  rootNoCaps = noExec // {
+    CapabilityBoundingSet = "";
+    NoNewPrivileges = true;
+    PrivateNetwork = true;
+    RestrictAddressFamilies = [ "AF_UNIX" ];
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectControlGroups = true;
+    SystemCallFilter = [ "@system-service" ];
+    MemoryDenyWriteExecute = true;
+    LockPersonality = true;
+    RestrictRealtime = true;
+    SystemCallArchitectures = "native";
+  };
   # The type of a command option: a list of the program and its arguments, each a string or a
   # package, whose path it stands for; a string, split at white space; or a package, whose path is
   # the program. argv turns a value of it into the list chalkd runs, so no argument of a list is
@@ -153,11 +175,40 @@ in
   restartOn = effectOn "restart";
   reloadOn = effectOn "reload";
 
-  # The sandboxes of units: noExec lets programs run from the store alone, and hardened adds a
-  # service's sandbox without capabilities, which a unit widens as it needs.
+  # The sandboxes of units: noExec lets programs run from the store alone, hardened adds a
+  # service's sandbox without capabilities, which a unit widens as it needs, and rootNoCaps is the
+  # sandbox of a unit that runs as root but needs no capability and no network.
   sandbox = {
-    inherit noExec hardened;
+    inherit noExec hardened rootNoCaps;
   };
+
+  # CEL that rules and effects share: the documents, specs and specsChanged of a kind by
+  # apiVersion, oneOrMany, and matchNames of networkd's Network documents.
+  cel = import ./cel.nix;
+
+  # The config files of the directory dir, YAML or JSON, as tests of chalkos.tests named
+  # <prefix>-<the file's name without its extension>, each with the file as its config alone:
+  # a test that the image accepts the config, renders every output from it and passes the
+  # outputs' checks. Two files that give one name, such as a.yaml and a.json, are refused.
+  exampleTests =
+    prefix: dir:
+    let
+      # The name of the file's test, or null for a file that is no config file.
+      testName =
+        file:
+        let
+          m = builtins.match "(.*)\\.(yaml|yml|json)" file;
+        in
+        if m == null then null else "${prefix}-${lib.head m}";
+      files = lib.attrNames (
+        lib.filterAttrs (file: type: type == "regular" && testName file != null) (builtins.readDir dir)
+      );
+      byName = lib.groupBy testName files;
+      clashes = lib.filterAttrs (_: fs: lib.length fs > 1) byName;
+    in
+    refuseLib.refuse (lib.mapAttrsToList (
+      name: fs: "${toString dir}: ${lib.concatStringsSep " and " fs} both give the test ${name}"
+    ) clashes) (lib.mapAttrs (_: fs: { config = dir + "/${lib.head fs}"; }) byName);
 
   # What chalkos's own modules share, which extensions do not call.
   internal =
@@ -171,7 +222,6 @@ in
         ;
       # The version of secrets.pub.json chalkos reads.
       secretsVersion = import ./secrets-version.nix;
-      cel = import ./cel.nix;
       schema = import ./kinds/schema.nix { inherit lib; };
       get = import ./kinds/get.nix { inherit lib; };
       # The fields that make a kind of the group a built-in one.
@@ -230,28 +280,6 @@ in
         refuseLib.refuse (lib.optional (
           !lib.elem name features
         ) "the ${flavor} feature ${name} is missing from ${listName}") (feature flavor name args);
-      # The sandbox of a unit that runs as root but needs no capability and no network: Unix
-      # sockets alone, which stay reachable on a read-only system and from the private network
-      # namespace, as it hides abstract sockets alone; no home; kernel tunables, modules and
-      # cgroups out of reach; and the system calls of a system service of the native
-      # architecture. Programs run from the store alone. As root, the unit may still ask systemd
-      # over its socket to start any unit.
-      rootNoCaps = noExec // {
-        CapabilityBoundingSet = "";
-        NoNewPrivileges = true;
-        PrivateNetwork = true;
-        RestrictAddressFamilies = [ "AF_UNIX" ];
-        ProtectSystem = "strict";
-        ProtectHome = true;
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectControlGroups = true;
-        SystemCallFilter = [ "@system-service" ];
-        MemoryDenyWriteExecute = true;
-        LockPersonality = true;
-        RestrictRealtime = true;
-        SystemCallArchitectures = "native";
-      };
       inherit commandType argv;
       # The names of chalkos's flavors, those of the flake's nixosModules.
       flavorNames = lib.attrNames (import ./flavors.nix);
@@ -265,28 +293,5 @@ in
         };
       # A DNS name: letters, digits, dots and dashes, starting and ending with a letter or digit.
       dnsName = "[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?";
-      # The config files of the directory dir, YAML or JSON, as tests of chalkos.tests named
-      # <prefix>-<the file's name without its extension>, each with the file as its config alone:
-      # a test that the image accepts the config, renders every output from it and passes the
-      # outputs' checks. Two files that give one name, such as a.yaml and a.json, are refused.
-      exampleTests =
-        prefix: dir:
-        let
-          # The name of the file's test, or null for a file that is no config file.
-          testName =
-            file:
-            let
-              m = builtins.match "(.*)\\.(yaml|yml|json)" file;
-            in
-            if m == null then null else "${prefix}-${lib.head m}";
-          files = lib.attrNames (
-            lib.filterAttrs (file: type: type == "regular" && testName file != null) (builtins.readDir dir)
-          );
-          byName = lib.groupBy testName files;
-          clashes = lib.filterAttrs (_: fs: lib.length fs > 1) byName;
-        in
-        refuseLib.refuse (lib.mapAttrsToList (
-          name: fs: "${toString dir}: ${lib.concatStringsSep " and " fs} both give the test ${name}"
-        ) clashes) (lib.mapAttrs (_: fs: { config = dir + "/${lib.head fs}"; }) byName);
     };
 }

@@ -8,7 +8,7 @@
   ...
 }:
 let
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.internal.api) apiVersions;
   # Where chalkd writes the node's Kubernetes files, as default.nix names it.
   run = "/run/chalkos/kubernetes";

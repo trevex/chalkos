@@ -304,7 +304,7 @@ chalkos's own modules carry image tests:
 - `modules/node/kinds/networkd.nix` and `modules/node/time.nix` turn each file of
   `modules/node/examples/networkd` and `modules/node/examples/chrony` into a test that the
   image accepts it, renders every output and passes their checks, through
-  `chalkosLib.internal.exampleTests`.
+  `chalkosLib.exampleTests`.
 - The Kubernetes flavor's BGP speaker carries the tests `kubernetes-bgp-<name>` of
   `modules/node/kubernetes/bgp/tests.nix`: the `frr.conf` each config of its `tests` directory
   renders, the refusals of its kinds' rules, and the reload that a new password takes.

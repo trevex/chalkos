@@ -9,7 +9,8 @@
 }:
 let
   inherit (lib) mkOption types;
-  inherit (chalkosLib.internal) builtin cel;
+  inherit (chalkosLib.internal) builtin;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.internal.api) groups apiVersions;
   kubernetes = config.chalkos.kubernetes.enable;
   flannel = config.chalkos.cni.provider == "flannel";

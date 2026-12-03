@@ -3353,14 +3353,42 @@ in
       installerDepends = true;
     };
   };
+  # A module of a flavor outside chalkos reaches cel, exampleTests and rootNoCaps outside internal,
+  # in the flake's lib as in the module argument; internal keeps none of them.
+  testPublicHelpers = {
+    expr = {
+      specsChanged = chalkosLib.cel.specsChanged "db.acme.example/v1" "Database";
+      tests = lib.attrNames (chalkosLib.exampleTests "demo" ./fixtures/example-tests);
+      rootNoCaps = chalkosLib.sandbox.rootNoCaps.PrivateNetwork;
+      flake = flakeLib ? cel && flakeLib ? exampleTests && flakeLib.sandbox ? rootNoCaps;
+      internal = lib.filter (n: chalkosLib.internal ? ${n}) [
+        "cel"
+        "exampleTests"
+        "rootNoCaps"
+      ];
+    };
+    expected = {
+      specsChanged =
+        chalkosLib.cel.specs "config" "db.acme.example/v1" "Database"
+        + " != "
+        + chalkosLib.cel.specs "oldConfig" "db.acme.example/v1" "Database";
+      tests = [
+        "demo-one"
+        "demo-two.v1"
+      ];
+      rootNoCaps = true;
+      flake = true;
+      internal = [ ];
+    };
+  };
   # exampleTests names a test by its file without the extension, skips files of other types, and
   # refuses two files that give one name.
   testExampleTestsNames = {
     expr = {
       tests = lib.mapAttrs (_: t: baseNameOf t.config) (
-        chalkosLib.internal.exampleTests "demo" ./fixtures/example-tests
+        chalkosLib.exampleTests "demo" ./fixtures/example-tests
       );
-      clash = fails (chalkosLib.internal.exampleTests "demo" ./fixtures/example-tests-clash);
+      clash = fails (chalkosLib.exampleTests "demo" ./fixtures/example-tests-clash);
     };
     expected = {
       tests = {

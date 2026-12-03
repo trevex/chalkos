@@ -16,7 +16,7 @@ let
   unbound = config.services.unbound.package;
   dir = config.chalkos.outputs.unbound.dir;
   rendered = "${dir}/unbound.conf";
-  inherit (chalkosLib.internal) cel;
+  inherit (chalkosLib) cel;
   inherit (chalkosLib.internal.api) apiVersions;
   # The number of the default VRF's resolvers in the config c.
   defaultResolvers =

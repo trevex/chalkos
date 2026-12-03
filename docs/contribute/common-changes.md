@@ -88,7 +88,7 @@ flavor's modules instead.
    `test/nix/kinds.nix`, which holds the image's schema and the fixture equal.
 4. Add evaluation tests to `test/nix/kinds.nix` for its defaults, rules and refusals.
 5. Add image tests. Example files in `modules/node/examples/<area>/` become tests through
-   `chalkos.tests = chalkosLib.internal.exampleTests "<area>" ./examples/<area>;`. A test of
+   `chalkos.tests = chalkosLib.exampleTests "<area>" ./examples/<area>;`. A test of
    `chalkos.tests.<name>` with `outputs` compares the rendered files with golden directories.
 6. Regenerate the kinds' reference and the built-ins page with `nix run .#docgen`.
 7. Build the checks `eval-kinds`, `eval`, `image-tests`, `rules` and `docs-generated`, and

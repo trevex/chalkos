@@ -81,7 +81,7 @@
       exec ${lib.getExe pkgs.jq} -c '{refusals: [.documents.Greeting[] | select(.spec.message | test("^[A-Z !]+$")) | {kind, name: .metadata.name, path: "spec.message", message: "the message shouts; write it in lower case"}]}'
     '';
   };
-  chalkos.tests = chalkosLib.internal.exampleTests "greeting" ./greeting-examples;
+  chalkos.tests = chalkosLib.exampleTests "greeting" ./greeting-examples;
   chalkos.effects.chalktest-greeting = chalkosLib.restartOn { outputs = [ "greeting" ]; } [
     "chalktest-greeting.service"
   ];
