@@ -254,7 +254,7 @@ type NodeServiceClient interface {
 	// rollback at a trial's deadline holds the lock that delivery needs, the change is refused with
 	// ABORTED. A trial whose node runs neither config ends, and the change goes ahead. A trial
 	// record the node cannot read refuses the change with FAILED_PRECONDITION and the reason
-	// ERROR_REASON_TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
+	// chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
 	// Config for the running image goes to the image staged in the inactive slot too, or replaces
 	// the pending config, as ApplyConfigRequest.config describes. Available in normal mode to
 	// admins.
@@ -361,7 +361,7 @@ type NodeServiceClient interface {
 	// confirmation ends the trial and the rollback's retries. Once such a rollback failed after it
 	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
 	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
-	// answers FAILED_PRECONDITION with the reason ERROR_REASON_TRIAL_RECORD_UNREADABLE when the node
+	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
 	// cannot read the trial's record, which RollbackConfig removes.
 	// A confirmation also writes what the trial's delivery held back until then: the config slot of
 	// the image staged in the inactive slot, or the pending config the config on trial replaces.
@@ -536,7 +536,7 @@ type NodeServiceHandler interface {
 	// rollback at a trial's deadline holds the lock that delivery needs, the change is refused with
 	// ABORTED. A trial whose node runs neither config ends, and the change goes ahead. A trial
 	// record the node cannot read refuses the change with FAILED_PRECONDITION and the reason
-	// ERROR_REASON_TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
+	// chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
 	// Config for the running image goes to the image staged in the inactive slot too, or replaces
 	// the pending config, as ApplyConfigRequest.config describes. Available in normal mode to
 	// admins.
@@ -643,7 +643,7 @@ type NodeServiceHandler interface {
 	// confirmation ends the trial and the rollback's retries. Once such a rollback failed after it
 	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
 	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
-	// answers FAILED_PRECONDITION with the reason ERROR_REASON_TRIAL_RECORD_UNREADABLE when the node
+	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
 	// cannot read the trial's record, which RollbackConfig removes.
 	// A confirmation also writes what the trial's delivery held back until then: the config slot of
 	// the image staged in the inactive slot, or the pending config the config on trial replaces.

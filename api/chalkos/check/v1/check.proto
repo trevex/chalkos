@@ -58,11 +58,14 @@ message Refusal {
   string message = 2;
   // The change rules the config does not meet, each as a refusal names it, for the stage rules.
   repeated string failures = 3;
-  // The reason the refusal carries to the client, as the node API's ErrorReason names it without
-  // its ERROR_REASON_ prefix: the reason the failed rule names, as constants.RuleReasons in
-  // pkg/constants names it, such as NO_FALLBACK_SECRET, or else CONFIG_REFUSED for a refusal that
-  // stands until the config or the image changes; empty for any other refusal.
+  // The reason the refusal carries to the client: the reason the failed rule names, or else
+  // CONFIG_REFUSED for a refusal that stands until the config or the image changes; empty for any
+  // other refusal.
   string reason = 4;
+  // The reason's domain, as ReasonDetail.domain: the API group of the kind whose rule names it
+  // without one, chalkos.dev for CONFIG_REFUSED. The refusal carries no metadata: chalkd, which
+  // receives it, gives every refusal with a reason the metadata configRefused "true".
+  string domain = 5;
 }
 
 // FactRequest asks for the fact called name. input is the JSON object a command fact reads on
