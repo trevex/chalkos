@@ -122,7 +122,7 @@ func (n targetFirst) Call(ctx context.Context, node string, fn func(conn *client
 }
 
 func (n targetFirst) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	return viaFirst(ctx, n.Call, names, next, fn)
+	return sdkflavor.ViaFirst(ctx, n.Call, names, next, fn)
 }
 
 // refreshes are the revocations a command run with --ignore-revoked has the flavors refresh once

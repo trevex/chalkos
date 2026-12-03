@@ -8,7 +8,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -45,7 +45,7 @@ func RevokedNodes(ctx context.Context, controlPlanes []string, status StatusFunc
 		}
 		if err != nil {
 			bootstrapped = bootstrapped || !notInstalledYet(err)
-			why = append(why, sdk.Named(name, err).Error())
+			why = append(why, sdkflavor.Named(name, err).Error())
 			continue
 		}
 		switch {

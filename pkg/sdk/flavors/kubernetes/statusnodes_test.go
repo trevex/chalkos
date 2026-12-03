@@ -107,15 +107,5 @@ func (n statusNodes) Call(_ context.Context, node string, fn func(conn *client.C
 }
 
 func (n statusNodes) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	var last error
-	for _, name := range names {
-		last = n.Call(ctx, name, fn)
-		if last == nil {
-			return name, nil
-		}
-		if !next(last) {
-			break
-		}
-	}
-	return "", last
+	return sdkflavor.ViaFirst(ctx, n.Call, names, next, fn)
 }

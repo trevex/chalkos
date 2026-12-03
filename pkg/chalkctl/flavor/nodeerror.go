@@ -1,12 +1,12 @@
 package flavor
 
-import "github.com/trevex/chalkos/pkg/sdk"
+import sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 
-// NodeError is an error about a node, as sdk.NodeError.
-type NodeError = sdk.NodeError
+// NodeError is an error about a node, as sdkflavor.NodeError.
+type NodeError = sdkflavor.NodeError
 
-// Named and Unnamed name a node in an error, as sdk.Named and sdk.Unnamed.
+// Named and Unnamed name a node in an error, as sdkflavor.Named and sdkflavor.Unnamed.
 var (
-	Named   = sdk.Named
-	Unnamed = sdk.Unnamed
+	Named   = sdkflavor.Named
+	Unnamed = sdkflavor.Unnamed
 )

@@ -7,6 +7,7 @@ package flavor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -371,6 +372,27 @@ type Nodes interface {
 	// ViaFirst calls fn on the first of names that answers, moving on past those whose error next
 	// accepts, and returns the node that answered. The error names the node that gave it.
 	ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error)
+}
+
+// ViaFirst calls fn through call on the first of names that answers, moving on past those whose
+// error next accepts, and returns the node that answered; the error names the node that gave it.
+// It implements Nodes.ViaFirst on top of Nodes.Call.
+func ViaFirst(ctx context.Context, call func(context.Context, string, func(*client.Conn) error) error, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	if len(names) == 0 {
+		return "", errors.New("no node to ask")
+	}
+	var last error
+	for _, name := range names {
+		err := call(ctx, name, fn)
+		if err == nil {
+			return name, nil
+		}
+		last = Named(name, err)
+		if !next(err) {
+			return "", last
+		}
+	}
+	return "", fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
 }
 
 // Fetch returns a callback for Call and ViaFirst that runs rpc and keeps its response's message

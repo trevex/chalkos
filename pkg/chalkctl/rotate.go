@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/poll"
-	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
@@ -388,7 +388,7 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 	for _, n := range waits {
 		seen[n.Node] = true
 		if n.Failed {
-			failed = append(failed, sdk.Named(n.Node, n.Err).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, n.Err).Error())
 			continue
 		}
 		s := w.since[n.Node]
@@ -402,9 +402,9 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 		switch {
 		case n.Unanswered && s.silent.Holds():
 			// The sentence names the node, so the error goes without its name.
-			failed = append(failed, sdk.Named(n.Node, fmt.Errorf("%s does not answer: %w", n.Node, sdk.Unnamed(n.Node, n.Err))).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("%s does not answer: %w", n.Node, sdkflavor.Unnamed(n.Node, n.Err))).Error())
 		case now.Sub(s.at) >= w.timeout:
-			failed = append(failed, sdk.Named(n.Node, fmt.Errorf("waiting for %s: %w", n.What, n.Err)).Error())
+			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("waiting for %s: %w", n.What, n.Err)).Error())
 		}
 	}
 	for name := range w.since {

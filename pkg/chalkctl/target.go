@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/pflag"
 
@@ -287,27 +286,7 @@ func nodeStatus(ctx context.Context, t *target) (*nodev1.StatusResponse, error) 
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
 // error next accepts. It returns the node that answered; the error names the node that gave it.
 func (s nodeSet) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	return viaFirst(ctx, s.Call, names, next, fn)
-}
-
-// viaFirst calls fn through call on the first of names that answers, moving on past those whose
-// error next accepts, and returns the node that answered; the error names the node that gave it.
-func viaFirst(ctx context.Context, call func(context.Context, string, func(*client.Conn) error) error, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	if len(names) == 0 {
-		return "", errors.New("no node to ask")
-	}
-	var last error
-	for _, name := range names {
-		err := call(ctx, name, fn)
-		if err == nil {
-			return name, nil
-		}
-		last = flavor.Named(name, err)
-		if !next(err) {
-			return "", last
-		}
-	}
-	return "", fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
+	return sdkflavor.ViaFirst(ctx, s.Call, names, next, fn)
 }
 
 // soleNode is the node of names that a bare --address ADDR reaches: the one node named, or none

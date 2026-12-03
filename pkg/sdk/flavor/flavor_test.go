@@ -1,14 +1,18 @@
 package flavor_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -150,5 +154,33 @@ func TestExpiring(t *testing.T) {
 	e := flavor.Expiry{NotAfter: now.Add(48 * time.Hour), WarnAt: now.Add(24 * time.Hour)}
 	if e.Expiring(now) || e.Expiring(e.WarnAt) || !e.Expiring(now.Add(25*time.Hour)) {
 		t.Error("Expiring does not follow WarnAt")
+	}
+}
+
+// ViaFirst moves on past the nodes whose error next accepts, names the node of an error it stops
+// at, and says that none answered when every one failed.
+func TestViaFirst(t *testing.T) {
+	down := connect.NewError(connect.CodeUnavailable, "down")
+	answers := map[string]error{"a": down, "b": nil, "c": errors.New("refused")}
+	call := func(_ context.Context, name string, fn func(*client.Conn) error) error {
+		if err := answers[name]; err != nil {
+			return err
+		}
+		return fn(nil)
+	}
+	next := func(err error) bool { return connect.CodeOf(err) == connect.CodeUnavailable }
+	ok := func(*client.Conn) error { return nil }
+	ctx := context.Background()
+	if got, err := flavor.ViaFirst(ctx, call, []string{"a", "b"}, next, ok); got != "b" || err != nil {
+		t.Errorf("a down, b answers: %q, %v", got, err)
+	}
+	if _, err := flavor.ViaFirst(ctx, call, []string{"c", "b"}, next, ok); err == nil || err.Error() != "c: refused" {
+		t.Errorf("c refuses: %v", err)
+	}
+	if _, err := flavor.ViaFirst(ctx, call, []string{"a"}, next, ok); err == nil || !strings.HasPrefix(err.Error(), "none of a answered: a: ") {
+		t.Errorf("a down alone: %v", err)
+	}
+	if _, err := flavor.ViaFirst(ctx, call, nil, next, ok); err == nil {
+		t.Error("no names answers")
 	}
 }

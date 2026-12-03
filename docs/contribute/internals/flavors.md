@@ -43,7 +43,9 @@ of a cluster: its name, its nodes and their documents, or no documents at all fo
 cluster, such as chalkctl's without an inventory. `Nodes` reaches a cluster's nodes with one set
 of credentials: `Call` runs a function on a connection to one node, `ViaFirst` on the first of
 several that answers, and `Cluster` returns the cluster the nodes are of. chalkctl's inventory and
-node set implement them, and so does the rotation driver's `Run`.
+node set implement them, and so does the rotation driver's `Run`; each implements `ViaFirst` with
+the package's `ViaFirst` on top of its `Call`. An error about one node is a `NodeError`, which
+`Named` makes and which names the node once.
 
 The contract names no program's commands. A `Revocation` refuses a node with typed errors:
 `RevokedError` while the flavor lists the node as revoked, `UnknownRevokedError` while no node

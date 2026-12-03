@@ -228,8 +228,8 @@ type Driver struct {
 	Say func(format string, args ...any)
 	// Call, when set, runs fn on a connection to the installed node n, verified by the OS CAs s
 	// trusts and with an admin certificate of s, and closes it; its error names the node, as
-	// sdk.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up to
-	// eight nodes at once, so it must be safe for concurrent use.
+	// flavor.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up
+	// to eight nodes at once, so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error
 	// BeforePhase, when set, runs before a Step first sends anything of a phase, with the names of
 	// the nodes that take part that it was not passed yet in the phase, as a caller reads which of

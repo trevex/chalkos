@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -170,10 +169,10 @@ func (r *Run) Call(ctx context.Context, name string, fn func(conn *client.Conn) 
 	defer cancel()
 	conn, _, err := sdk.DialInstalled(dialCtx, n.Address, r.s, n.Name, cert)
 	if err != nil {
-		return sdk.Named(n.Name, err)
+		return flavor.Named(n.Name, err)
 	}
 	defer conn.Close()
-	return sdk.Named(n.Name, fn(conn))
+	return flavor.Named(n.Name, fn(conn))
 }
 
 // Status reads a node's status, waiting for it no longer than LookTimeout.
@@ -223,21 +222,7 @@ func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
 // error next accepts. It returns the node that answered; the error names the node that gave it.
 func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	if len(names) == 0 {
-		return "", errors.New("no node to ask")
-	}
-	var last error
-	for _, name := range names {
-		err := r.Call(ctx, name, fn)
-		if err == nil {
-			return name, nil
-		}
-		last = sdk.Named(name, err)
-		if !next(err) {
-			return "", last
-		}
-	}
-	return "", fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
+	return flavor.ViaFirst(ctx, r.Call, names, next, fn)
 }
 
 // NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA, in
@@ -399,7 +384,7 @@ func (r *Run) converge(ctx context.Context, name string, c Convergence, current 
 			r.d.m.delivered[deliveryKey(name, c)] = time.Now()
 			r.mu.Unlock()
 		}
-		w := wait(sdk.Named(name, derr))
+		w := wait(flavor.Named(name, derr))
 		w.Failed = true
 		return w
 	}
