@@ -1,0 +1,425 @@
+package chalkctl
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
+)
+
+// nodeFence reads the generation of the fence s keeps on STATE; 0 without one.
+func nodeFence(t *testing.T, s *chalkd.Server) uint64 {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", "fence.json"))
+	if os.IsNotExist(err) {
+		return 0
+	}
+	var f struct{ Generation uint64 }
+	if err != nil || json.Unmarshal(data, &f) != nil {
+		t.Fatalf("the node's fence: %s, %v", data, err)
+	}
+	return f.Generation
+}
+
+// Each config apply takes the next token, which the node and the record beside the secrets file
+// keep; the run lock refuses a second command meanwhile.
+func TestConfigApplyTakesAToken(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	run := ta.runner(ta.startNode(t, s))
+	for want := uint64(1); want <= 2; want++ {
+		if err := run("config", "apply", "n1"); err != nil {
+			t.Fatal(err)
+		}
+		if got := nodeFence(t, s); got != want {
+			t.Errorf("after apply %d the node holds %d", want, got)
+		}
+		rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab")
+		if err != nil || rec == nil || rec.Fence.Generation != want {
+			t.Errorf("the record after apply %d: %+v, %v", want, rec, err)
+		}
+	}
+	held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	err = run("config", "apply", "n1")
+	if err == nil || !strings.Contains(err.Error(), "another command holds "+filepath.Join(ta.dir, "runs", "lab.lock")+": chalkctl upgrade lab-1 (pid 1); wait for it to end") {
+		t.Errorf("apply while the lock is held: %v", err)
+	}
+}
+
+// A node that took a newer token from another executor ends the command with exit status 75 and a
+// line saying so; a node whose fence the record does not know is named before the run starts.
+func TestStaleFenceExits75(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	cert, err := sdk.AdminCertificate(ta.secrets, "other", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raise := func(gen uint64) {
+		conn, err := client.Dial(addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		ctx := client.WithFence(context.Background(), client.Fence{Cluster: "lab", Generation: gen, Executor: "chalkctl/alice@x1"})
+		if _, err := conn.Fence(ctx, &nodev1.FenceRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raise(40)
+	var once sync.Once
+	ta.setWrap(func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/ApplyConfig") {
+				once.Do(func() { raise(100) })
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	var stderr bytes.Buffer
+	ta.app.stderr = &stderr
+	root := newCommand(ta.app)
+	root.SetArgs(ta.withSecrets(ta.args([]string{"config", "apply", "n1"}, addr)))
+	root.SetOut(ta.stdout)
+	root.SetErr(&stderr)
+	if status := Execute(context.Background(), root); status != 75 {
+		t.Errorf("status %d, want 75:\n%s", status, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "chalkctl: n1 accepted fence lab/40 from chalkctl/alice@x1 at ") || !strings.Contains(stderr.String(), "; this run takes lab/41\n") {
+		t.Errorf("no takeover notice:\n%s", stderr.String())
+	}
+	if !strings.HasSuffix(stderr.String(), "chalkctl: another run took over this cluster (fence lab/100)\n") {
+		t.Errorf("no fenced line:\n%s", stderr.String())
+	}
+}
+
+// chalkctl names its executor after the user and the host, with a suffix of its own, so two
+// commands of one user on one machine are told apart.
+func TestExecutorName(t *testing.T) {
+	if got := executorName(); !regexp.MustCompile(`^chalkctl(/[^@#]+@[^#]+)?#[0-9a-f]{4}$`).MatchString(got) {
+		t.Errorf("executorName() = %q", got)
+	}
+}
+
+// A dry run changes nothing, so it takes no run lock and no token, and passes on a fenced node.
+func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	run := ta.runner(ta.startNode(t, s))
+	if err := run("config", "apply", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	runs := filepath.Join(ta.dir, "runs")
+	held, err := engine.OpenFileStore(runs, "lab", "chalkctl upgrade lab-1 (pid 1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := run("config", "apply", "--dry-run", "n1"); err != nil {
+		t.Errorf("a dry run while the lock is held: %v", err)
+	}
+	if got := nodeFence(t, s); got != 1 {
+		t.Errorf("the node holds %d after the dry run, want 1", got)
+	}
+	if rec, err := engine.ReadRecord(runs, "lab"); err != nil || rec.Fence.Generation != 1 {
+		t.Errorf("the record after the dry run: %+v, %v", rec, err)
+	}
+	// --staged --diff shows the difference and sends nothing either.
+	if err := run("config", "apply", "--staged", "--diff", "n1"); err != nil {
+		t.Errorf("--staged --diff while the lock is held: %v", err)
+	}
+	if got := nodeFence(t, s); got != 1 {
+		t.Errorf("the node holds %d after --staged --diff, want 1", got)
+	}
+	if rec, err := engine.ReadRecord(runs, "lab"); err != nil || rec.Fence.Generation != 1 {
+		t.Errorf("the record after --staged --diff: %+v, %v", rec, err)
+	}
+}
+
+// A node whose fence names another cluster than the inventory is named, as its address may reach
+// another cluster's node.
+func TestFenceWarnsOfAnotherCluster(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	raiseAs(t, ta, addr, "staging", 40)
+	if err := ta.runner(addr)("config", "apply", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ta.stderr.String(); !strings.Contains(got, "chalkctl: n1 holds fence staging/40 of another cluster than lab; check that its address reaches lab's node\n") {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+// A node whose fence cannot be read for another reason than not answering is named on standard
+// error, and the command goes on without it, as without a node that is down.
+func TestFenceNamesNodesItCouldNotRead(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	// The first Status is the fence's read; the command reads the node's status later too.
+	var once sync.Once
+	ta.setWrap(func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			refuse := false
+			if strings.HasSuffix(r.URL.Path, "NodeService/Status") {
+				once.Do(func() { refuse = true })
+			}
+			if refuse {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				w.Write([]byte(`{"code":"permission_denied","message":"Status needs the reader role"}`))
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	if err := ta.runner(addr)("config", "apply", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ta.stderr.String(); !strings.Contains(got, "chalkctl: could not read the fence of n1, so the token may not exceed it: ") || !strings.Contains(got, "Status needs the reader role") {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+// raiseAs raises the node at addr to cluster/generation as another executor would.
+func raiseAs(t *testing.T, ta *testApp, addr, cluster string, generation uint64) {
+	t.Helper()
+	cert, err := sdk.AdminCertificate(ta.secrets, "other", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.Dial(addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx := client.WithFence(context.Background(), client.Fence{Cluster: cluster, Generation: generation, Executor: "chalkctl/alice@x1#3f9a"})
+	if _, err := conn.Fence(ctx, &nodev1.FenceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The run directory is --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read
+// from a path, then $XDG_STATE_HOME/chalkos/runs, else ~/.local/state/chalkos/runs.
+func TestRunsDirOrder(t *testing.T) {
+	a := &app{home: "/home/alice"}
+	secrets := func(path string) flavor.NodeFlags {
+		var f flavor.NodeFlags
+		f.Secrets.Path = path
+		return f
+	}
+	t.Setenv(flavor.RunsDirEnv, "")
+	if got := a.runsDirs(secrets("-")); !slices.Equal(got, []string{"/home/alice/.local/state/chalkos/runs"}) {
+		t.Errorf("secrets from stdin without $XDG_STATE_HOME: %v", got)
+	}
+	a.stateHome = "/state"
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{"-", []string{"/state/chalkos/runs"}},
+		{"sops://vault/lab", []string{"/state/chalkos/runs"}},
+		{"", []string{"/state/chalkos/runs"}},
+		{"/lab/secrets.age", []string{"/lab/runs", "/state/chalkos/runs"}},
+	} {
+		if got := a.runsDirs(secrets(tc.path)); !slices.Equal(got, tc.want) {
+			t.Errorf("secrets %q: %v, want %v", tc.path, got, tc.want)
+		}
+	}
+	t.Setenv(flavor.RunsDirEnv, "/env/runs")
+	if got := a.runsDirs(secrets("/lab/secrets.age")); !slices.Equal(got, []string{"/env/runs"}) {
+		t.Errorf("with $%s: %v", flavor.RunsDirEnv, got)
+	}
+	f := secrets("/lab/secrets.age")
+	f.RunsDir = "/flag/runs"
+	if got := a.runsDirs(f); !slices.Equal(got, []string{"/flag/runs"}) {
+		t.Errorf("with --runs-dir: %v", got)
+	}
+}
+
+// Where runs/ beside the secrets file cannot be written, the run files go to
+// $XDG_STATE_HOME/chalkos/runs, which the lock's message names; where that fails too, the error
+// names --runs-dir and $CHALKOSRUNSDIR.
+func TestRunsDirFallsBackToTheStateDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	t.Setenv(flavor.RunsDirEnv, "")
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	run := ta.runner(ta.startNode(t, s))
+	ta.stateHome = filepath.Join(t.TempDir(), "state")
+	if err := os.Chmod(ta.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(ta.dir, 0o700) })
+	if err := run("config", "apply", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	fallback := filepath.Join(ta.stateHome, "chalkos", "runs")
+	if rec, err := engine.ReadRecord(fallback, "lab"); err != nil || rec == nil || rec.Fence.Generation != 1 {
+		t.Errorf("the record in %s: %+v, %v", fallback, rec, err)
+	}
+	held, err := engine.OpenFileStore(fallback, "lab", "chalkctl upgrade lab-1 (pid 1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = run("config", "apply", "n1")
+	held.Close()
+	if err == nil || !strings.Contains(err.Error(), "another command holds "+filepath.Join(fallback, "lab.lock")) {
+		t.Errorf("while the fallback's lock is held: %v", err)
+	}
+	if err := os.MkdirAll(ta.stateHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(ta.stateHome, "chalkos")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ta.stateHome, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(ta.stateHome, 0o700) })
+	err = run("config", "apply", "n1")
+	if err == nil || !strings.Contains(err.Error(), "--runs-dir") || !strings.Contains(err.Error(), "$"+flavor.RunsDirEnv) {
+		t.Errorf("neither directory writable: %v", err)
+	}
+}
+
+// An install seeds the node from the newest record of every run directory, as a command writes to
+// the state directory's while runs/ beside the secrets file is read-only, and an older record
+// there would otherwise shadow it.
+func TestReadRecordTakesTheNewest(t *testing.T) {
+	t.Setenv(flavor.RunsDirEnv, "")
+	dir := t.TempDir()
+	a := &app{home: dir, stateHome: filepath.Join(dir, "state")}
+	var f flavor.NodeFlags
+	f.Secrets.Path = filepath.Join(dir, "lab", "secrets.age")
+	save := func(runs string, generation uint64) {
+		t.Helper()
+		store, err := engine.OpenFileStore(runs, "lab", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		_, version, err := store.Load(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Save(context.Background(), &engine.Record{APIVersion: engine.APIVersion, Cluster: "lab", Fence: engine.RecordFence{Cluster: "lab", Generation: generation}}, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beside, state := filepath.Join(dir, "lab", "runs"), filepath.Join(dir, "state", "chalkos", "runs")
+	save(state, 7)
+	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
+		t.Errorf("the state directory's record alone: %+v, %v", rec, err)
+	}
+	save(beside, 3)
+	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 7 {
+		t.Errorf("an older record beside the secrets file: %+v, %v", rec, err)
+	}
+	save(beside, 9)
+	if rec, err := a.readRecord(f, "lab"); err != nil || rec.Fence.Generation != 9 {
+		t.Errorf("a newer record beside the secrets file: %+v, %v", rec, err)
+	}
+}
+
+// A command reads the nodes it plans from under the run lock: while another command holds it, the
+// command fails before it sends the node anything.
+func TestCommandsReadUnderTheRunLock(t *testing.T) {
+	for _, tc := range []struct {
+		cmd []string
+		// kubernetes runs n1 as a Kubernetes control plane, whose flavor reads its revocations;
+		// n2 adds a second control plane that does not answer, which a bootstrap asks first.
+		kubernetes, n2 bool
+	}{
+		{cmd: []string{"bootstrap", "n1"}, kubernetes: true, n2: true},
+		{cmd: []string{"config", "apply", "n1"}},
+		{cmd: []string{"node", "renew", "n1"}, kubernetes: true},
+		{cmd: []string{"node", "renew", "n1", "--ignore-revoked"}, kubernetes: true},
+		{cmd: []string{"node", "reboot", "n1"}},
+		{cmd: []string{"storage", "reset", "n1", "var", "--yes"}},
+	} {
+		cmd := tc.cmd
+		t.Run(strings.Join(cmd, " "), func(t *testing.T) {
+			ta := newTestApp(t)
+			var s *chalkd.Server
+			if tc.kubernetes {
+				withKind(t, ta, k8s.KindControlPlane)
+				s, _ = kubernetesNode(t, ta)
+			} else {
+				s, _ = installedNode(t, ta, []byte(`{}`))
+			}
+			addr := ta.startNode(t, s)
+			args := ta.args(cmd, addr)
+			if tc.n2 {
+				inventory, err := os.ReadFile(ta.inventory)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, ta.inventory, string(inventory)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+				node, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(node))
+				// Nothing listens on port 1 of the loopback address.
+				args = append(cmd, "--inventory", ta.inventory, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
+			}
+			held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Close()
+			err = ta.run(context.Background(), args)
+			if err == nil || !strings.Contains(err.Error(), "another command holds") {
+				t.Errorf("err = %v, want the run lock's refusal", err)
+			}
+			if got := ta.stderr.String(); got != "" {
+				t.Errorf("stderr before the run lock was taken: %q", got)
+			}
+			ta.mu.Lock()
+			defer ta.mu.Unlock()
+			if len(ta.requests) != 0 {
+				t.Errorf("the node was sent %v before the run lock was taken", slices.Sorted(maps.Keys(ta.requests)))
+			}
+		})
+	}
+}
+
+// A rotation the secrets file does not permit is refused before chalkctl takes a token, so it
+// raises no node's fence.
+func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
+	l := newRotationLab(t)
+	for _, args := range [][]string{{"os-ca", "--resume"}, {"os-ca", "--finish"}} {
+		if err := l.rotate(args...); err == nil || !strings.Contains(err.Error(), "records no rotation") {
+			t.Errorf("rotate %v = %v, want the secrets file's refusal", args, err)
+		}
+	}
+	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec != nil {
+		t.Errorf("the record after the refusals: %+v, %v", rec, err)
+	}
+}

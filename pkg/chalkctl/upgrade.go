@@ -106,6 +106,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	cli.Details(cmd, upgradeDetails)
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the directory of each node's image in the inventory)")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
@@ -166,7 +167,7 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	}
 	r := &upgradeRun{
 		rebooter: &rebooter{
-			a: a, cluster: c, reach: s,
+			a: a, cluster: c, reach: s, flags: f.node.NodeFlags,
 			rebootOptions: a.rebootOptions(f.flavors, f.timeout),
 			skipFlavors:   f.recovery,
 		},
@@ -394,6 +395,11 @@ func (r *upgradeRun) run(ctx context.Context) error {
 			return err
 		}
 	}
+	ctx, fz, err := r.a.runFence(ctx, r.reach, r.flags, "upgrade")
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	for _, name := range coordinators {
 		if err := r.node(ctx, r.nodes[name]); err != nil {
 			return err

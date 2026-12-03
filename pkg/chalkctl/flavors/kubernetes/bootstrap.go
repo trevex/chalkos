@@ -36,6 +36,7 @@ func bootstrapCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return bootstrap(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().DurationVar(&f.timeout, "timeout", 20*time.Minute, "how long to wait for the control plane to apply its add-ons and Addon objects")
 	cmd.Flags().BoolVar(&f.ignoreMembers, "ignore-members", false, "bootstrap although another control plane of the inventory is an etcd member or is joining, as when recovering a cluster whose other control planes are lost")
 	return cmd
@@ -55,6 +56,15 @@ func bootstrap(h flavor.Host, ctx context.Context, f bootstrapFlags, pos []strin
 		if kind != k8s.KindControlPlane {
 			return fmt.Errorf("%s is not a control-plane node; bootstrap one of the cluster's control-plane nodes", t.Name())
 		}
+	}
+	ctx, done, err := h.Fence(ctx, f.node, t.Name(), "bootstrap", []string{t.Name()})
+	if err != nil {
+		return err
+	}
+	defer done()
+	// The other control planes are asked under the run lock, so no other command bootstraps or
+	// joins one meanwhile.
+	if !t.Cluster().Partial() {
 		if err := admitBootstrap(ctx, t.Cluster(), t.Name(), f.ignoreMembers, sdkkubernetes.StatusVia(t.Nodes().Call), h.Stderr()); err != nil {
 			return err
 		}

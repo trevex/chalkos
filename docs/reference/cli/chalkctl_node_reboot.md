@@ -46,6 +46,7 @@ node held. Draining a node goes through the cluster's control planes, which the 
 | `--insecure`{ #flag-insecure } | boolean | `false` | Accept any certificate and print the node's fingerprint. |
 | `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
 | `--no-drain`{ #flag-no-drain } | boolean | `false` | Reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node. |
+| `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for the node to come back healthy and for its drain. |
 

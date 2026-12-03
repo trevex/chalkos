@@ -193,6 +193,14 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	return st, nil
 }
 
+// Fence accepts every token, as a node that no other executor fenced.
+func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	return &nodev1.FenceResponse{}, nil
+}
+
 // ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.
 func (n *Node) ServesNodeCA(nodeCA string) bool {
 	return pki.Fingerprint(n.Cert.Current().TLS.Certificate[1]) == nodeCA

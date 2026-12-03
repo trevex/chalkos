@@ -32,13 +32,46 @@ func throughControlPlaneLast(h flavor.Host, ctx context.Context, f viaFlags, las
 	return throughOrdered(h, ctx, f, func(names []string) []string { return sdkkubernetes.OthersFirst(names, last) }, call)
 }
 
+// bareNeedsVia refuses a bare --address without --via: Host.Nodes and Host.Fence refuse one
+// too, but this error names --via.
+func bareNeedsVia(f viaFlags) error {
+	if f.via == "" && f.node.Address.Bare() != "" {
+		return errors.New("--address reaches one node; name it with --via")
+	}
+	return nil
+}
+
+// fenceVia takes the run lock and a fencing token for a command that changes the cluster through
+// the control plane --via names or the first that answers: newer than the fence of --via, else of
+// every control plane; done releases the lock.
+func fenceVia(h flavor.Host, ctx context.Context, f viaFlags, what string) (_ context.Context, done func(), err error) {
+	if err := bareNeedsVia(f); err != nil {
+		return ctx, nil, err
+	}
+	read := []string{f.via}
+	if f.via == "" {
+		nodes, err := h.Nodes(ctx, f.node, "")
+		if err != nil {
+			return ctx, nil, err
+		}
+		// Without an inventory, every node --address names.
+		read = nil
+		if c := nodes.Cluster(); !c.Partial() {
+			if read, err = sdkkubernetes.NodesOf(c, k8s.KindControlPlane, ""); err != nil {
+				return ctx, nil, err
+			}
+		}
+	}
+	return h.Fence(ctx, f.node, f.via, what, read)
+}
+
 // throughOrdered calls call on the control-plane node via, or else on the cluster's
 // control-plane nodes in the order order puts them in, moving on past nodes that are down or no
 // etcd member.
 func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([]string) []string, call func(conn *client.Conn) error) error {
 	// Host.Nodes refuses a bare address without via too; this error names --via.
-	if f.via == "" && f.node.Address.Bare() != "" {
-		return errors.New("--address reaches one node; name it with --via")
+	if err := bareNeedsVia(f); err != nil {
+		return err
 	}
 	nodes, err := h.Nodes(ctx, f.node, f.via)
 	if err != nil {
@@ -139,14 +172,20 @@ func etcdRemoveMemberCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return etcdRemoveMember(h, ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that removes the member, which a bare --address reaches (default the first other one that answers)")
 	fs.BoolVar(&f.override, "ignore-quorum", false, "remove the member even when the voters left would have no healthy quorum")
 	return cmd
 }
 
 func etcdRemoveMember(h flavor.Host, ctx context.Context, f viaFlags, pos []string) error {
+	ctx, done, err := fenceVia(h, ctx, f, "etcd remove-member")
+	if err != nil {
+		return err
+	}
+	defer done()
 	var resp *kubernetesv1.EtcdRemoveMemberResponse
-	err := throughControlPlane(h, ctx, f, pos[0], sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
+	err = throughControlPlane(h, ctx, f, pos[0], sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
 		return sdkkubernetes.EtcdRemoveMember(ctx, conn, pos[0], f.override, "")
 	}))
 	if err != nil {
@@ -167,6 +206,7 @@ func etcdLeaveCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return etcdLeave(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().BoolVar(&f.override, "through-others", false, "leave through the other members also when the node's own etcd member does not answer (for example when it lost its pinned address)")
 	return cmd
 }
@@ -176,6 +216,11 @@ func etcdLeave(h flavor.Host, ctx context.Context, f viaFlags, pos []string) err
 	if err != nil {
 		return err
 	}
+	ctx, done, err := h.Fence(ctx, f.node, t.Name(), "etcd leave", []string{t.Name()})
+	if err != nil {
+		return err
+	}
+	defer done()
 	if err := t.Call(func(conn *client.Conn) error {
 		return sdkkubernetes.EtcdLeave(ctx, conn, f.override, "")
 	}); err != nil {

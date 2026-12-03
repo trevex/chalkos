@@ -31,6 +31,8 @@ type rebooter struct {
 	cluster *cluster
 	// reach reaches the nodes with the run's credentials, at the addresses --address gives.
 	reach nodeSet
+	// flags are the run's node flags, for its fence.
+	flags flavor.NodeFlags
 	rebootOptions
 	// coordinators are the cluster's nodes that act for the others, which the flavors drain and
 	// release nodes through.
@@ -473,6 +475,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	cli.Details(cmd, nodeRebootDetails)
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	f.pin.register(fs)
 	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
@@ -517,6 +520,12 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	if err := c.node(name); err != nil {
 		return err
 	}
+	// The node's boot and role are read under the run lock.
+	ctx, fz, err := a.runFence(ctx, s, f.node.NodeFlags, "node reboot")
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	_, st, role, err := b.probe(ctx, name)
 	if err != nil {
 		return err

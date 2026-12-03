@@ -310,6 +310,12 @@ func (n *upgradeFake) down() error {
 	return nil
 }
 
+// Fence accepts every token, as a node that no other executor fenced. It takes no turn of the
+// node's reboot or unreachability, so the calls the tests count are the command's own.
+func (n *upgradeFake) Fence(context.Context, *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	return &nodev1.FenceResponse{}, nil
+}
+
 func (n *upgradeFake) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	if err := n.down(); err != nil {
 		return nil, err
@@ -2218,7 +2224,13 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 func (l *upgradeLab) applyConfig(name string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
-	return l.ta.run(context.Background(), append([]string{"config", "apply", name, "--inventory", l.inventory, "--address", l.addrs[name]}, args...))
+	// The other nodes' addresses spare the run's fence waiting for the inventory's.
+	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--inventory", l.inventory, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
+}
+
+// otherAddresses are the --address flags of every node but those named.
+func (l *upgradeLab) otherAddresses(names ...string) []string {
+	return l.addressArgs(slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return slices.Contains(names, n) })...)
 }
 
 // TestApplyConfigStaged delivers the inventory's config for the staged image, checked against the

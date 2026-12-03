@@ -104,6 +104,8 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		stdout: ta.stdout,
 		stderr: ta.stderr,
 		home:   dir,
+		// A node admits a token equal to its own only from the executor that sent it.
+		executor: "chalkctl/test@host#0000",
 	}
 	ta.setFlavors(chalkctlflavors.Builtin())
 	ta.readSecret = func(_ context.Context, prompt string) ([]byte, error) {
@@ -355,6 +357,16 @@ func (f *fakeRunner) Exec(_ context.Context, c tool.Cmd) ([]byte, error) {
 		return []byte(f.failedUnits), nil
 	}
 	return nil, nil
+}
+
+// changes are the commands the node ran but those of a Status, which reads the failed units and
+// the clock: what a command that takes a fencing token reads, which changes nothing.
+func (f *fakeRunner) changes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(f.calls), func(c string) bool {
+		return strings.HasPrefix(c, "systemctl list-units --state=failed") || c == "chronyc -n -c tracking"
+	})
 }
 
 // run runs chalkctl's command tree with args, with the test's streams, and returns the error of

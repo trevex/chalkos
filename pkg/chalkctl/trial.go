@@ -194,6 +194,7 @@ func (a *app) confirmConfigCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.confirmConfig(ctx, n, pos[0]) })
 	n.Register(cmd.Flags())
+	n.RegisterRuns(cmd.Flags())
 	return cmd
 }
 
@@ -214,6 +215,11 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	if tr == nil {
 		return fmt.Errorf("%s has no open trial to confirm; it runs config %s", t.name, cmp.Or(st.ConfigVersion, "none"))
 	}
+	ctx, fz, err := a.oneOff(ctx, t.nodes, n.NodeFlags, "config confirm", t.name)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	deadline := tr.Deadline.AsTime()
 	return a.confirmTrial(ctx, t, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
 }

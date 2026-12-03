@@ -35,6 +35,7 @@ func (a *app) nodeRenewCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRenew(ctx, f, pos) })
 	f.node.Register(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "renew without asking whether the node is revoked")
 	return cmd
 }
@@ -44,6 +45,16 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 	if err != nil {
 		return err
 	}
+	// With --ignore-revoked the revocations are refreshed through the other nodes too.
+	read := []string{t.name}
+	if f.ignoreRevoked {
+		read = t.nodes.names()
+	}
+	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "node renew", read...)
+	if err != nil {
+		return err
+	}
+	defer fz.Close()
 	var before refreshes
 	if f.ignoreRevoked {
 		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)

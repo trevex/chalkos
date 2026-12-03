@@ -34,6 +34,7 @@ import (
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -917,4 +918,54 @@ func unstamped(record []clustersecrets.Unrefreshed) []clustersecrets.Unrefreshed
 		out = append(out, u)
 	}
 	return out
+}
+
+// install --ignore-revoked refreshes revocations through the control planes, which changes them,
+// so it takes the run lock and a token first; a plain install only seeds the record's token.
+func TestInstallIgnoreRevokedTakesAToken(t *testing.T) {
+	l := installLab(t)
+	runs := filepath.Join(l.ta.dir, "runs")
+	records := func() []string {
+		m, _ := filepath.Glob(filepath.Join(runs, "*.json"))
+		return m
+	}
+	if err := l.install(); err != nil {
+		t.Fatal(err)
+	}
+	if got := records(); len(got) != 0 {
+		t.Errorf("a plain install wrote %v", got)
+	}
+	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "n1", RevokedAt: timestamppb.New(revokedAt)}}
+	if err := l.install("--ignore-revoked"); err != nil {
+		t.Fatal(err)
+	}
+	got := records()
+	if len(got) != 1 {
+		t.Fatalf("records %v", got)
+	}
+	name := strings.TrimSuffix(filepath.Base(got[0]), ".json")
+	if rec, err := engine.ReadRecord(runs, name); err != nil || rec.Fence.Generation != 1 {
+		t.Errorf("the record: %+v, %v", rec, err)
+	}
+}
+
+// node revoke takes the run lock and a token through Host.Fence, which the control plane it
+// revokes through then holds.
+func TestNodeRevokeTakesAToken(t *testing.T) {
+	ta := newTestApp(t)
+	cs := fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}})
+	s := etcdNode(t, ta, func(o *kubernetesplugin.Options) {
+		o.Hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return cs, nil }
+	})
+	writeFile(t, kubernetesState(s).PreparedMarker(), "")
+	addr := ta.startNode(t, s)
+	if err := ta.run(context.Background(), ta.args([]string{"node", "revoke", "w1", "--via", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if got := nodeFence(t, s); got != 1 {
+		t.Errorf("n1 holds %d, want 1", got)
+	}
+	if rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab"); err != nil || rec == nil || rec.Fence.Generation != 1 {
+		t.Errorf("the record: %+v, %v", rec, err)
+	}
 }

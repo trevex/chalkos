@@ -55,10 +55,11 @@ type Record struct {
 	Updated  time.Time   `json:"updated,omitzero"`
 }
 
-// RecordFence is the token the last command of the cluster took.
+// RecordFence is the token the last command of the cluster took, and the executor that took it.
 type RecordFence struct {
 	Cluster    string `json:"cluster"`
 	Generation uint64 `json:"generation"`
+	Executor   string `json:"executor,omitempty"`
 }
 
 // String is the token, cluster/generation.

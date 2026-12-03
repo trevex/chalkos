@@ -16,6 +16,8 @@ let
       )
       ''
         export HOME=$TMPDIR
+        # The secrets file is in the read-only store; the run files go to the build's directory.
+        export CHALKOSRUNSDIR=$TMPDIR/runs
         ${checkLib.runTests "chalklab-e2e -test.v -test.run '${pattern}' -test.timeout 60m"}
         touch $out
       '';

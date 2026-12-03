@@ -33,6 +33,7 @@ func nodeRevokeCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return nodeRevoke(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.RegisterRuns(cmd.Flags())
 	fs := cmd.Flags()
 	fs.StringVar(&f.via, "via", "", "control plane that revokes the node, which a bare --address reaches (default the first other one that answers)")
 	fs.BoolVar(&f.override, "allow-control-plane", false, "revoke the node although it is a control plane, an etcd member or the one --via names")
@@ -46,20 +47,27 @@ func nodeRevoke(h flavor.Host, ctx context.Context, f revokeFlags, pos []string)
 	if err := keepsRevokedNodes(h, ctx, f.viaFlags); err != nil {
 		return err
 	}
+	if !f.refresh {
+		if f.via == name && !f.override {
+			return fmt.Errorf("%s is the control plane asked to revoke it; %s", name, controlPlaneRevocation(name))
+		}
+		if !f.skipReadCheck {
+			if err := controlPlanesRead(h, ctx, f.viaFlags, name); err != nil {
+				return err
+			}
+		}
+	}
+	ctx, done, err := fenceVia(h, ctx, f.viaFlags, "node revoke")
+	if err != nil {
+		return err
+	}
+	defer done()
 	if f.refresh {
 		return nodeRefresh(h, ctx, f.viaFlags, name)
 	}
-	if f.via == name && !f.override {
-		return fmt.Errorf("%s is the control plane asked to revoke it; %s", name, controlPlaneRevocation(name))
-	}
-	if !f.skipReadCheck {
-		if err := controlPlanesRead(h, ctx, f.viaFlags, name); err != nil {
-			return err
-		}
-	}
 	var resp *kubernetesv1.RevokeNodeResponse
 	// A control plane is not asked to revoke itself.
-	err := throughControlPlane(h, ctx, f.viaFlags, name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
+	err = throughControlPlane(h, ctx, f.viaFlags, name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
 		r, err := sdkkubernetes.RevokeNode(ctx, conn, name, f.override)
 		return r, revocationRefusal(name, err)
 	}))
@@ -211,6 +219,7 @@ func nodeUnrevokeCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return nodeUnrevoke(h, ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that unrevokes the node (default the first one that answers)")
 	fs.BoolVar(&f.override, "allow-old-ca", false, "unrevoke the node although the OS CA or the Kubernetes CA predates its revocation, so its old certificates work again")
 	return cmd
@@ -221,8 +230,13 @@ func nodeUnrevoke(h flavor.Host, ctx context.Context, f viaFlags, pos []string) 
 	if err := keepsRevokedNodes(h, ctx, f); err != nil {
 		return err
 	}
+	ctx, done, err := fenceVia(h, ctx, f, "node unrevoke")
+	if err != nil {
+		return err
+	}
+	defer done()
 	var resp *kubernetesv1.UnrevokeNodeResponse
-	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UnrevokeNodeResponse, error) {
+	err = throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.UnrevokeNodeResponse, error) {
 		return sdkkubernetes.Client(conn).UnrevokeNode(ctx, &kubernetesv1.UnrevokeNodeRequest{Node: name, Force: f.override})
 	}))
 	if sdkkubernetes.NotRevoked(err) {
@@ -283,6 +297,7 @@ func nodePruneRevokedCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, _ []string) error { return nodePruneRevoked(h, ctx, f) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that prunes the revoked nodes (default the first one that answers)")
 	return cmd
 }
@@ -294,11 +309,16 @@ func nodePruneRevoked(h flavor.Host, ctx context.Context, f viaFlags) error {
 	if err := noCARotation(h, ctx, f.node); err != nil {
 		return err
 	}
+	ctx, done, err := fenceVia(h, ctx, f, "node prune-revoked")
+	if err != nil {
+		return err
+	}
+	defer done()
 	if err := retryRefresh(h, ctx, f); err != nil {
 		return err
 	}
 	var resp *kubernetesv1.PruneRevokedResponse
-	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.PruneRevokedResponse, error) {
+	err = throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.PruneRevokedResponse, error) {
 		return sdkkubernetes.PruneRevoked(ctx, conn)
 	}))
 	if err != nil {
