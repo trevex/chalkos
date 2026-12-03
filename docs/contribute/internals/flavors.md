@@ -76,7 +76,7 @@ and to the SDK otherwise.
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
 | Payloads | `Payloads` issues them | chalkd's `Delivery` takes them; chalkctl's `Delivery` registers the flags that ask for them. |
 | Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
-| Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine` | chalkctl's `Options` registers the policy's flags; `Rollout` orders `config apply`. |
+| Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine` | chalkctl's `Options` registers the policy's flags of `upgrade`, `node reboot` and `config apply`. |
 
 ## chalkd's plugins
 
@@ -136,10 +136,9 @@ add what needs chalkctl's commands or terminal:
 - `Delivery` registers the `config apply` flags that ask for the SDK flavor's payloads.
 - `RevocationAdvice` words the SDK flavor's revocation errors, and the line of each revocation
   its `Refresh` refreshed, with chalkctl's commands, such as `chalkctl node unrevoke`.
-- `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot` that fill the
-  run's options of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
-- `Rollout` takes part in `config apply`, which orders a delivery that changes a version the
-  flavor bounds.
+- `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot`
+  (`UpgradeOptions`) and of `chalkctl config apply` (`ApplyOptions`) that fill the run's options
+  of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
 chalkctl refuses to hand a node a flavor's payloads or certificates while the SDK flavor's
@@ -189,10 +188,10 @@ which live in `pkg/chalkctl/flavors/kubernetes` and `pkg/chalkctl/flavors/router
 
 ## The engine's policies
 
-`chalkctl upgrade` and `chalkctl node reboot` run on the orchestration engine in
-`pkg/sdk/engine`. An SDK flavor takes part in a run by implementing `engine.Orchestrated`, whose
-`Policy` returns the flavor's `engine.Policy` for the run's `PolicyParams`: its options, its
-timeout and how long gates are retried. A node whose flavor has no policy has no role. The engine
+`chalkctl upgrade`, `chalkctl node reboot` and the deliveries of `chalkctl config apply` run on
+the orchestration engine in `pkg/sdk/engine`. An SDK flavor takes part in a run by implementing
+`engine.Orchestrated`, whose `Policy` returns the flavor's `engine.Policy` for the run's
+`PolicyParams`: its options, its timeout and how long gates are retried. A node whose flavor has no policy has no role. The engine
 neither holds nor checks it, and puts it in a batch by name.
 
 A policy gives each phase of a node's steps its hooks. Gates are retried until the phase's timeout
@@ -214,6 +213,13 @@ func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
 		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "node-ready", When: member, Run: nodeReady}}}
 	case engine.AfterReboot:
 		return engine.PhaseSpec{Actions: []engine.Hook{{Name: "uncordon", When: member, Completion: true, Run: uncordon}}}
+	case engine.BeforeDelivery:
+		return engine.PhaseSpec{
+			Gates:   []engine.Hook{{Name: "etcd-quorum", When: coordinator, Run: p.quorum(false)}},
+			Timeout: p.GateWait,
+		}
+	case engine.Delivered:
+		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "components-current", Run: componentsCurrent}}}
 	}
 	return engine.PhaseSpec{}
 }
@@ -223,6 +229,37 @@ func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
 or another node's failure too, but not after another executor took the cluster over. A gate
 denies at once with a `poll.Permanent` error, such as the quorum gate when etcd would lose its
 quorum without `--allow-downtime`. Any other error is retried.
+
+The delivery phases hold a live delivery of config. `beforeDelivery` holds a coordinator before
+an ordered delivery changes what it runs, and `delivered` checks that a node serves its cluster
+with the config on trial; the engine retries it until the trial's deadline, and confirms the trial
+only once it passes.
+
+A policy's `Constraints` bound how far apart the versions the cluster's nodes run may be. An
+`engine.Constraint` reads the nodes through `Exec.Each` and checks the cluster against the bound.
+`Changes` says what a node's config changes of the bounded versions, `CheckConfig` refuses a
+delivery that breaks the bound, `CheckImages` refuses an upgrade's images that would, and `Summary`
+says what the nodes run once a delivery stopped. A delivery whose config a constraint's `Changes`
+reports goes to the coordinators first, one at a time, and `chalkctl upgrade` refuses such config.
+The Kubernetes flavor's constraint, in `pkg/sdk/flavors/kubernetes/skew.go`, holds the API
+server's version to Kubernetes's version skew policy:
+
+```go
+func (p policy) Constraints() []engine.Constraint { return []engine.Constraint{skew{p}} }
+
+func (skew) Name() string { return "version-skew" }
+
+// readVersions reads, through x, the versions the nodes named run, or with nil every node's.
+func readVersions(ctx context.Context, x engine.Exec, names []string) []engine.NodeResult {
+	return x.Each(ctx, names, func(ctx context.Context, conn *client.Conn) (any, error) {
+		k, err := Status(ctx, conn)
+		if err != nil {
+			return nil, err
+		}
+		return versionsOf(k)
+	})
+}
+```
 
 chalkctl's `Options` fills the policy's options from flags. The Kubernetes plugin registers
 `--allow-downtime` and `--delete-emptydir-data`, and the policy reads them as `allowDowntime` and
@@ -241,6 +278,9 @@ func (p *Plugin) UpgradeOptions(fs *pflag.FlagSet) func() map[string]string {
 	}
 }
 ```
+
+`ApplyOptions` does the same for `chalkctl config apply`: the Kubernetes plugin registers
+`--allow-downtime` and `--allow-downgrade` there, read as `allowDowntime` and `allowDowngrade`.
 
 ## The console's and the status view's plugins
 
