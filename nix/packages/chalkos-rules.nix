@@ -15,6 +15,7 @@ buildGoProgram {
     ../../pkg/dns
     ../../pkg/effects
     ../../pkg/facts
+    ../../pkg/hook/runner
     ../../pkg/identity
     ../../pkg/strs
     ../../pkg/jsonfile

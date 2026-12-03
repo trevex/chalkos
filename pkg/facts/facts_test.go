@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -20,11 +21,14 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/command"
+	"github.com/trevex/chalkos/pkg/hook/runner"
 )
 
 // fakeRunner answers commands from out, by program, and records what each read.
 type fakeRunner struct {
-	out      map[string]string
+	out map[string]string
+	// stderr is what each program writes to standard error.
+	stderr   string
 	err      error
 	block    bool
 	argv     [][]string
@@ -33,8 +37,9 @@ type fakeRunner struct {
 	commands []Command
 }
 
-func (f *fakeRunner) Run(ctx context.Context, c Command, stdin []byte, limit int) ([]byte, error) {
+func (f *fakeRunner) Run(ctx context.Context, c Command, stdin []byte, limit int, stderr io.Writer) ([]byte, error) {
 	argv := c.Argv
+	io.WriteString(stderr, f.stderr)
 	f.argv = append(f.argv, argv)
 	f.commands = append(f.commands, c)
 	f.limits = append(f.limits, limit)
@@ -367,7 +372,7 @@ exec sleep 30`,
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := (Sandbox{}).Run(ctx, Command{Name: "disks", Argv: []string{"/nix/store/x/bin/disks"}}, nil, 100); err == nil {
+	if _, err := (Sandbox{}).Run(ctx, Command{Name: "disks", Argv: []string{"/nix/store/x/bin/disks"}}, nil, 100, io.Discard); err == nil {
 		t.Fatal("a run past its deadline succeeded")
 	}
 	data, err := os.ReadFile(calls)
@@ -412,8 +417,8 @@ func TestCommandFailures(t *testing.T) {
 		r         *fakeRunner
 		want, log string
 	}{
-		"exit status": {&fakeRunner{err: &command.Error{Status: "exit 1", Stderr: "no disk for s3cret"}},
-			"the command failed (exit 1); see the node's journal", `fact disks: /bin/disks failed (exit 1): "no disk for s3cret"`},
+		"exit status": {&fakeRunner{err: &command.Error{Status: "exit 1"}, stderr: "no disk for s3cret\n"},
+			"the command failed (exit 1); see the node's journal", "fact disks: /bin/disks failed (exit 1); journalctl CHALKOS_FACT=disks shows what it wrote to standard error"},
 		"not JSON": {&fakeRunner{out: map[string]string{"/bin/disks": "s3cret: ok"}},
 			"/bin/disks printed no JSON; see the node's journal", "fact disks: /bin/disks printed no JSON: invalid character"},
 		"two values": {&fakeRunner{out: map[string]string{"/bin/disks": "{} {}"}},
@@ -427,6 +432,7 @@ func TestCommandFailures(t *testing.T) {
 			log.SetOutput(&logged)
 			defer log.SetOutput(os.Stderr)
 			l := NewLoader(context.Background(), defs, tc.r)
+			l.Journal = func(map[string]string) func(runner.Line) { return func(runner.Line) {} }
 			l.Timeout = 50 * time.Millisecond
 			if _, err := l.Fact("disks"); err == nil || err.Error() != tc.want {
 				t.Errorf("err = %v, want %q", err, tc.want)
@@ -445,13 +451,62 @@ func TestCommandWithInputsFails(t *testing.T) {
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
 	echo := `{"config":{"a":"b"},"fallbackSecret":"s3cret"}`
-	r := &fakeRunner{err: &command.Error{Status: "exit 1", Stderr: "cannot read " + echo}}
+	r := &fakeRunner{err: &command.Error{Status: "exit 1"}, stderr: "cannot read " + echo}
 	l := NewLoader(context.Background(), map[string]Definition{"fallback": {Command: []string{"/bin/fallback"}, Inputs: []string{FallbackSecret}}}, r)
 	l.Inputs = map[string]any{FallbackSecret: "s3cret"}
+	l.Journal = func(map[string]string) func(runner.Line) {
+		return func(line runner.Line) { t.Errorf("the journal got %q", line.Message) }
+	}
 	if _, err := l.Fact("fallback"); err == nil || err.Error() != "the command failed (exit 1); see the node's journal" {
 		t.Errorf("err = %v", err)
 	}
 	want := "fact fallback: /bin/fallback failed (exit 1) and wrote 58 bytes to standard error, which chalkd does not log, since the program reads fallbackSecret"
+	if !strings.Contains(logged.String(), want) || strings.Contains(logged.String(), "s3cret") {
+		t.Errorf("logged %q, want %q", logged.String(), want)
+	}
+}
+
+// Every line a command writes to standard error goes to the journal with the fact's name, however
+// much and however fast it writes, while it succeeds too.
+func TestCommandFactLogsEveryLine(t *testing.T) {
+	var b strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&b, "line %d of what the command says\n", i)
+	}
+	want := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	r := &fakeRunner{out: map[string]string{"/bin/disks": "{}"}, stderr: b.String()}
+	l := NewLoader(context.Background(), map[string]Definition{"disks": {Command: []string{"/bin/disks"}}}, r)
+	var got []string
+	l.Journal = func(fields map[string]string) func(runner.Line) {
+		if fields["CHALKOS_FACT"] != "disks" {
+			t.Errorf("fields %v", fields)
+		}
+		return func(line runner.Line) { got = append(got, line.Message) }
+	}
+	if _, err := l.Fact("disks"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the journal got %d lines, want %d", len(got), len(want))
+	}
+}
+
+// Of a command that reads an input and succeeds, the journal gets the length of what it wrote to
+// standard error alone.
+func TestCommandFactWithInputsLogsNothing(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	r := &fakeRunner{out: map[string]string{"/bin/fallback": "true"}, stderr: "tested s3cret\n"}
+	l := NewLoader(context.Background(), map[string]Definition{"fallback": {Command: []string{"/bin/fallback"}, Inputs: []string{FallbackSecret}}}, r)
+	l.Inputs = map[string]any{FallbackSecret: "s3cret"}
+	l.Journal = func(map[string]string) func(runner.Line) {
+		return func(line runner.Line) { t.Errorf("the journal got %q", line.Message) }
+	}
+	if _, err := l.Fact("fallback"); err != nil {
+		t.Fatal(err)
+	}
+	want := "fact fallback: /bin/fallback wrote 14 bytes to standard error, which chalkd does not log, since the program reads fallbackSecret"
 	if !strings.Contains(logged.String(), want) || strings.Contains(logged.String(), "s3cret") {
 		t.Errorf("logged %q, want %q", logged.String(), want)
 	}
