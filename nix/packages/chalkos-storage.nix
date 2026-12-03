@@ -10,6 +10,7 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/storage
+    ../../pkg/reason
     ../../pkg/tool
   ];
   ldflags = [

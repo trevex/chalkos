@@ -19,6 +19,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/outputs"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/schema"
 )
@@ -81,20 +82,16 @@ const (
 // Refusal is a config a check refused: the stage that refused it and why. Failures holds the
 // change rules not met (StageRules), Failed the validators or outputs that failed. Reason is
 // the reason the refusal carries to the client: the reason of the first failed rule that names
-// one, or, for a refusal an image's checker reported, the reason ErrorReason gave there.
+// one, or, for a refusal an image's checker reported, the reason ReasonDetail gave there.
 type Refusal struct {
 	Stage    Stage
 	Message  string
 	Failures []rules.Failure
 	Failed   []outputs.Failure
-	Reason   string
+	Reason   reason.Reason
 }
 
 func (r *Refusal) Error() string { return r.Message }
-
-// RefusedReason is the reason of a lasting refusal whose rules name none: CONFIG_REFUSED, the
-// node API's ErrorReason of a config an image refuses, without its ERROR_REASON_ prefix.
-const RefusedReason = "CONFIG_REFUSED"
 
 // Lasting reports whether the image refuses the config itself, so the refusal stands until the
 // config or the image changes: a set the translation refuses, change rules the config does not
@@ -106,17 +103,17 @@ func (r *Refusal) Lasting() bool {
 		slices.ContainsFunc(r.Failed, func(f outputs.Failure) bool { return len(f.Refusals) > 0 })
 }
 
-// ErrorReason is the reason the refusal carries to the client: Reason when it has one, as
-// constants.RuleReasons names a rule's, RefusedReason for another lasting refusal, and none
-// otherwise.
-func (r *Refusal) ErrorReason() string {
+// ReasonDetail is the reason the refusal carries to the client, with configRefused "true" for a
+// lasting refusal: Reason when it has one, reason.ConfigRefused for another lasting refusal, and
+// none otherwise.
+func (r *Refusal) ReasonDetail() (reason.Reason, map[string]string) {
 	switch {
-	case r.Reason != "":
-		return r.Reason
+	case !r.Reason.IsZero():
+		return r.Reason, reason.ConfigRefusedMetadata()
 	case r.Lasting():
-		return RefusedReason
+		return reason.ConfigRefused, reason.ConfigRefusedMetadata()
 	}
-	return ""
+	return reason.Reason{}, nil
 }
 
 // Rules checks in.Documents against the image's change rules, which compare it with in.Old. A rule
@@ -132,7 +129,7 @@ func (img Image) Rules(in rules.Input) error {
 	}
 	if len(failures) > 0 {
 		r := &Refusal{Stage: StageRules, Message: rules.Refusal(failures, in.Node), Failures: failures}
-		if i := slices.IndexFunc(failures, func(f rules.Failure) bool { return f.Reason != "" }); i >= 0 {
+		if i := slices.IndexFunc(failures, func(f rules.Failure) bool { return !f.Reason.IsZero() }); i >= 0 {
 			r.Reason = failures[i].Reason
 		}
 		return r

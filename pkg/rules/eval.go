@@ -15,6 +15,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/refusals"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -48,8 +49,8 @@ type Input struct {
 type Failure struct {
 	refusals.Refusal
 	Takes schema.Takes
-	// Reason is the reason the rule names, which the refusal carries to the client; empty for none.
-	Reason string
+	// Reason is the reason the rule names, which the refusal carries to the client; zero for none.
+	Reason reason.Reason
 }
 
 // FactError is a fact a rule reads that could not be loaded; it refuses the delivery.
@@ -183,7 +184,7 @@ func (p *Program) evaluate(vars map[string]any, cfg, oldCfg, node map[string]any
 	if ok {
 		return nil, nil
 	}
-	f := Failure{Refusal: refusals.Refusal{Kind: p.Kind.Kind, Message: p.Rule.Message}, Takes: p.Takes, Reason: p.Reason}
+	f := Failure{Refusal: refusals.Refusal{Kind: p.Kind.Kind, Message: p.Rule.Message}, Takes: p.Takes, Reason: ruleReason(p.Reason, p.Kind.APIVersion)}
 	if doc != "" {
 		f.Name, f.Path = doc, strings.Join(p.Path, ".")
 	}
@@ -429,4 +430,21 @@ func bounded(s string) string {
 		cut--
 	}
 	return s[:cut] + "…"
+}
+
+// ruleReason is the reason a rule of the kind of apiVersion names: domain/NAME as it is, a bare
+// NAME in the kind's API group; none for an empty name. The schema refused a malformed name, and
+// one in chalkos.dev, when the image was built.
+func ruleReason(name, apiVersion string) reason.Reason {
+	if name == "" {
+		return reason.Reason{}
+	}
+	r, err := reason.ParseRule(name)
+	if err != nil {
+		return reason.Reason{}
+	}
+	if r.Domain == "" {
+		r.Domain, _, _ = strings.Cut(apiVersion, "/")
+	}
+	return r
 }

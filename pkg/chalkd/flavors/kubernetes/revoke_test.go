@@ -20,7 +20,6 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
@@ -477,7 +476,7 @@ func TestRevokeNodeRefusesPastThePolicysLimit(t *testing.T) {
 	// A name of 246 characters, whose entry alone takes the room left.
 	long := "w1." + strings.Repeat(strings.Repeat("x", 59)+".", 4) + "end"
 	_, err := l.revoke(long)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || client.Reason(err) != nodev1.ErrorReason_ERROR_REASON_REVOKED_LIST_FULL ||
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !client.IsReason(err, k8s.ReasonRevokedListFull) ||
 		!strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate kubernetes-ca") ||
 		strings.Index(err.Error(), "chalkctl node prune-revoked") >= strings.Index(err.Error(), "chalkctl rotate os-ca") {
 		t.Errorf("revoking %s: %v, want REVOKED_LIST_FULL naming the prune, then the rotations", long, err)

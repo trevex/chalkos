@@ -9,10 +9,12 @@ buildGoProgram {
     ../../pkg/askpassword
     ../../pkg/client
     ../../pkg/console
+    ../../pkg/constants
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/flavor
     ../../pkg/pki
+    ../../pkg/reason
     ../../pkg/statusview
   ];
   ldflags = [

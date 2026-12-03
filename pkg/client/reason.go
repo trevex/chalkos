@@ -1,58 +1,47 @@
 package client
 
 import (
-	"strings"
-
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/reason"
 )
 
-// reasonPrefix starts the name of every nodev1.ErrorReason, which ReasonName leaves out.
-const reasonPrefix = "ERROR_REASON_"
-
-// Reason is the reason chalkd gave for err: the first in err's tree of the nodev1.ReasonDetail of a
-// node's answer and, within chalkd, the reason an error gives before chalkd answers with it, by an
-// ErrorReason method that names it as ReasonName does. It is unspecified for an error without one.
-func Reason(err error) nodev1.ErrorReason {
+// ReasonOf is the first reason in err's tree, depth first, with its metadata: a reason.Detailed
+// error's, as within chalkd before it answers, or that of the nodev1.ReasonDetail of a node's
+// answer. It is the zero Reason without one.
+func ReasonOf(err error) (reason.Reason, map[string]string) {
 	for _, e := range tree(err) {
-		if r, ok := e.(interface{ ErrorReason() string }); ok {
-			if reason := ReasonNamed(r.ErrorReason()); reason != nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED {
-				return reason
+		if d, ok := e.(reason.Detailed); ok {
+			if r, md := d.ReasonDetail(); !r.IsZero() {
+				return r, md
 			}
 		}
-		d, ok := e.(interface{ Details() []*connect.ErrorDetail })
+		ds, ok := e.(interface{ Details() []*connect.ErrorDetail })
 		if !ok {
 			continue
 		}
-		for _, detail := range d.Details() {
+		for _, detail := range ds.Details() {
 			if v, err := connectproto.UnmarshalErrorDetail(detail); err == nil {
-				if r, ok := v.(*nodev1.ReasonDetail); ok {
-					return r.GetReason()
+				if rd, ok := v.(*nodev1.ReasonDetail); ok {
+					return reason.Reason{Domain: rd.GetDomain(), Name: rd.GetReason()}, rd.GetMetadata()
 				}
 			}
 		}
 	}
-	return nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED
+	return reason.Reason{}, nil
 }
 
-// ReasonName is reason's name without its ERROR_REASON_ prefix, as a change rule names it, such as
-// NO_FALLBACK_SECRET; empty for no reason.
-func ReasonName(reason nodev1.ErrorReason) string {
-	if reason == nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED {
-		return ""
-	}
-	return strings.TrimPrefix(reason.String(), reasonPrefix)
+// IsReason reports whether err's reason, as ReasonOf finds it, is r.
+func IsReason(err error, r reason.Reason) bool {
+	got, _ := ReasonOf(err)
+	return !r.IsZero() && got == r
 }
 
-// ReasonNamed is the reason ReasonName names name; unspecified for a name the node API does not
-// know.
-func ReasonNamed(name string) nodev1.ErrorReason {
-	if name == "" {
-		return nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED
-	}
-	return nodev1.ErrorReason(nodev1.ErrorReason_value[reasonPrefix+name])
+// NewReasonDetail is the error detail a node attaches for r with the metadata.
+func NewReasonDetail(r reason.Reason, metadata map[string]string) (*connect.ErrorDetail, error) {
+	return connectproto.NewErrorDetail(&nodev1.ReasonDetail{Domain: r.Domain, Reason: r.Name, Metadata: metadata})
 }
 
 // tree is err and the errors it wraps, depth first.

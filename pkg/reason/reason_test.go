@@ -1,31 +1,38 @@
 package reason
 
 import (
-	"errors"
-	"fmt"
+	"strings"
 	"testing"
 
-	"connectrpc.com/connect/v2"
+	"github.com/trevex/chalkos/pkg/constants"
 )
 
+// Core is chalkos's core API group, as the Nix library names it too.
+func TestCoreIsTheCoreGroup(t *testing.T) {
+	if Core != constants.Groups["core"] {
+		t.Errorf("Core = %q, the core group %q", Core, constants.Groups["core"])
+	}
+}
+
 // A reason prints as domain/NAME and parses back; a bare NAME parses without a domain.
-func TestParseAndString(t *testing.T) {
+func TestParseRuleAndString(t *testing.T) {
 	for in, want := range map[string]Reason{
 		"NO_FALLBACK_SECRET":                       {"", "NO_FALLBACK_SECRET"},
 		"kubernetes.chalkos.dev/REVOKED_LIST_FULL": {"kubernetes.chalkos.dev", "REVOKED_LIST_FULL"},
 		"db.acme.example/ENGINE_CHANGE":            {"db.acme.example", "ENGINE_CHANGE"},
+		"a/X":                                      {"a", "X"},
 	} {
-		got, err := Parse(in)
+		got, err := ParseRule(in)
 		if err != nil || got != want {
-			t.Errorf("Parse(%q) = %v, %v; want %v", in, got, err, want)
+			t.Errorf("ParseRule(%q) = %v, %v; want %v", in, got, err, want)
 		}
 		if got.String() != in {
 			t.Errorf("%v prints as %q", got, got.String())
 		}
 	}
-	for _, bad := range []string{"", "engine-change", "Acme/X", "a/", "/X", "a/b/X"} {
-		if _, err := Parse(bad); err == nil {
-			t.Errorf("Parse(%q) passes", bad)
+	for _, bad := range []string{"", "engine-change", "Acme/X", "a/", "/X", "a/b/X", "-/X", "./X", "a-/X", ".a/X"} {
+		if _, err := ParseRule(bad); err == nil || !strings.Contains(err.Error(), "is no reason: write NAME or domain/NAME, NAME in UPPER_SNAKE_CASE") {
+			t.Errorf("ParseRule(%q) = %v", bad, err)
 		}
 	}
 	if (Reason{}).String() != "" || !(Reason{}).IsZero() {
@@ -33,35 +40,31 @@ func TestParseAndString(t *testing.T) {
 	}
 }
 
-// Of finds a detailed error's reason deep in a tree, and a node's ReasonDetail in a connect
-// error's details, with its metadata.
-func TestOf(t *testing.T) {
-	local := detailed{TrialRecordUnreadable, map[string]string{"fence": "lab/42"}}
-	wrapped := fmt.Errorf("deliver: %w", errors.Join(errors.New("other"), local))
-	if r, md := Of(wrapped); r != TrialRecordUnreadable || md["fence"] != "lab/42" {
-		t.Errorf("Of(wrapped) = %v, %v", r, md)
-	}
-	bootstrapped := Reason{"kubernetes.chalkos.dev", "BOOTSTRAPPED_ALREADY"}
-	d, err := Detail(bootstrapped, map[string]string{"a": "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote := connect.NewError(connect.CodeFailedPrecondition, "bootstrapped").WithDetail(d)
-	if r, md := Of(fmt.Errorf("bootstrap cp1: %w", remote)); r != bootstrapped || md["a"] != "b" {
-		t.Errorf("Of(remote) = %v, %v", r, md)
-	}
-	if !Is(remote, bootstrapped) || Is(remote, ConfigRefused) || Is(nil, Reason{}) {
-		t.Error("Is matches the wrong reason")
-	}
-	if r, md := Of(errors.New("plain")); !r.IsZero() || md != nil {
-		t.Errorf("a plain error has %v, %v", r, md)
+// A change rule cannot name a reason in chalkos.dev, which holds the node's own: a rule's refusal
+// with INSTALLED_AND_REBOOTS would read as an accepted install. A flavor's group is its own.
+func TestParseRuleRefusesTheCoreDomain(t *testing.T) {
+	for _, in := range []string{"chalkos.dev/INSTALLED_AND_REBOOTS", "chalkos.dev/CONFIG_REFUSED"} {
+		_, err := ParseRule(in)
+		if err == nil || !strings.Contains(err.Error(), "the domain of the node's own reasons") {
+			t.Errorf("ParseRule(%q) = %v", in, err)
+		}
 	}
 }
 
-type detailed struct {
-	r  Reason
-	md map[string]string
+// Every refusal by an image's own checks carries the configRefused metadata, which
+// IsConfigRefused finds and nothing else gives.
+func TestConfigRefusedMetadata(t *testing.T) {
+	md := ConfigRefusedMetadata()
+	if !IsConfigRefused(md) || md["configRefused"] != "true" {
+		t.Errorf("ConfigRefusedMetadata() = %v", md)
+	}
+	md["other"] = "x"
+	if len(ConfigRefusedMetadata()) != 1 {
+		t.Error("ConfigRefusedMetadata shares its map")
+	}
+	for _, md := range []map[string]string{nil, {}, {"configRefused": "false"}, {"other": "true"}} {
+		if IsConfigRefused(md) {
+			t.Errorf("IsConfigRefused(%v)", md)
+		}
+	}
 }
-
-func (d detailed) Error() string                             { return "detailed" }
-func (d detailed) ReasonDetail() (Reason, map[string]string) { return d.r, d.md }

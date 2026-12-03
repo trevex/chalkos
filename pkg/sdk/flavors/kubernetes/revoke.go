@@ -7,8 +7,8 @@ import (
 	"connectrpc.com/connect/v2"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
 // EtcdMemberError is RevokeNode's refusal of a node that is still an etcd member, a control
@@ -73,7 +73,7 @@ func etcdMemberRefusal(name string, members []*kubernetesv1.EtcdMember) error {
 // rotation driver's end step then calls the flavor's Prune, which also drops the nodes revoked
 // before both.
 func RevokedListFull(err error) bool {
-	return client.Reason(err) == nodev1.ErrorReason_ERROR_REASON_REVOKED_LIST_FULL
+	return client.IsReason(err, k8s.ReasonRevokedListFull)
 }
 
 // PruneRevoked has the control plane via drop the revoked nodes nothing lets back in: those whose

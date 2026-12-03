@@ -19,6 +19,7 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/outputs
+    ../../pkg/reason
     ../../pkg/refusals
     ../../pkg/rules
     ../../pkg/networkdschema

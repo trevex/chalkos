@@ -15,12 +15,12 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/outputs"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
 )
 
@@ -54,10 +54,10 @@ func writeValidators(t *testing.T, s *Server, programs map[string]string) {
 func TestApplyConfigRefusesByAValidator(t *testing.T) {
 	for name, tc := range map[string]struct {
 		program, want string
-		reason        nodev1.ErrorReason
+		reason        reason.Reason
 	}{
-		"a refusal": {vetoes, "the config is refused: Demo/one: spec.name: the name is vetoed", nodev1.ErrorReason_ERROR_REASON_CONFIG_REFUSED},
-		"a failure": {`echo "read $(cat)" >&2; exit 2`, "validator veto: its program failed (exit 2); see the node's journal", nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED},
+		"a refusal": {vetoes, "the config is refused: Demo/one: spec.name: the name is vetoed", reason.ConfigRefused},
+		"a failure": {`echo "read $(cat)" >&2; exit 2`, "validator veto: its program failed (exit 2); see the node's journal", reason.Reason{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, r := configServer(t)
@@ -140,7 +140,7 @@ func TestInstallInPlaceRunsTheValidators(t *testing.T) {
 	h := header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})
 	h.Config = baseConfig
 	err := sendInstall(t, s, h, nil)
-	if installed || connect.CodeOf(err) != connect.CodeFailedPrecondition || client.Reason(err) != nodev1.ErrorReason_ERROR_REASON_UNSPECIFIED || !strings.Contains(err.Error(), "validator veto: its program failed (exit 2)") {
+	if installed || connect.CodeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "validator veto: its program failed (exit 2)") {
 		t.Errorf("install: %v, installed %v", err, installed)
 	}
 }

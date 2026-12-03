@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagecheck"
+	"github.com/trevex/chalkos/pkg/reason"
 )
 
 // noFacts are the facts of a node with none: every fact is null.
@@ -80,7 +80,7 @@ func TestCheckRefuses(t *testing.T) {
 	withoutDemo := fixtureSchemas(t)
 	delete(withoutDemo, "demo.example.org_v1alpha1_Demo.json")
 	res := checkWith(t, s, imageWith(t, s, withoutDemo, ""), baseConfig)
-	if r := res.GetRefusal(); r.GetStage() != "config" || r.GetReason() != check.RefusedReason || strings.HasPrefix(r.GetMessage(), "the config") || !strings.Contains(r.GetMessage(), `does not accept kind "Demo"`) {
+	if r := res.GetRefusal(); r.GetStage() != "config" || r.GetDomain() != reason.Core || r.GetReason() != reason.ConfigRefused.Name || strings.HasPrefix(r.GetMessage(), "the config") || !strings.Contains(r.GetMessage(), `does not accept kind "Demo"`) {
 		t.Errorf("refusal = %v", r)
 	}
 	broken := imageWith(t, s, nil, "")
@@ -137,14 +137,18 @@ func TestCheckRefusesByRulesAndOutputs(t *testing.T) {
 	if res := checkWith(t, s, st, baseConfig); res.GetRefusal() != nil || res.GetError() != "" || len(res.GetDocuments()) == 0 {
 		t.Fatalf("result = %v, want a pass", res)
 	}
-	for name, want := range map[string]struct{ stage, message, reason string }{
-		"refuse": {"rules", "the name refuses", check.RefusedReason},
-		"veto":   {"validators", "the config is refused: Demo/one: spec.name: the name is vetoed", check.RefusedReason},
-		"fail":   {"outputs", "output demo: its renderer failed (exit 1)", ""},
+	for name, want := range map[string]struct {
+		stage, message string
+		reason         reason.Reason
+	}{
+		"refuse": {"rules", "the name refuses", reason.ConfigRefused},
+		"veto":   {"validators", "the config is refused: Demo/one: spec.name: the name is vetoed", reason.ConfigRefused},
+		"fail":   {"outputs", "output demo: its renderer failed (exit 1)", reason.Reason{}},
 	} {
 		res := checkWith(t, s, st, strings.Replace(baseConfig, "name: first", "name: "+name, 1))
 		r := res.GetRefusal()
-		if r.GetStage() != want.stage || r.GetReason() != want.reason || !strings.Contains(r.GetMessage(), want.message) || res.GetIdentity() == "" {
+		got := reason.Reason{Domain: r.GetDomain(), Name: r.GetReason()}
+		if r.GetStage() != want.stage || got != want.reason || !strings.Contains(r.GetMessage(), want.message) || res.GetIdentity() == "" {
 			t.Errorf("%s: result = %v, want a refusal of %s with the identity", name, res, want.stage)
 		}
 	}

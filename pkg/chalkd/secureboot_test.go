@@ -23,6 +23,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/secureboot/secureboottest"
 	"github.com/trevex/chalkos/pkg/uki/ukitest"
@@ -295,7 +296,7 @@ func TestEnrollSecureBootAfterAnInstall(t *testing.T) {
 	s, fw := enrolServer(t, true, other)
 	s.installed = true
 	_, err := s.EnrollSecureBoot(context.Background(), enrolRequest(t, k))
-	if codeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS {
+	if codeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != reason.InstalledAndReboots {
 		t.Errorf("EnrollSecureBoot = %v, want FailedPrecondition with the reason INSTALLED_AND_REBOOTS", err)
 	}
 	if len(fw.writes) > 0 {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -260,7 +261,7 @@ func TestStorageRules(t *testing.T) {
 		presentError string
 		want         []string
 		takes        schema.Takes
-		reason       string
+		reason       reason.Reason
 	}{
 		{name: "unchanged", volumes: map[string]string{"data": dataVolume}},
 		{name: "a new volume", volumes: map[string]string{"data": dataVolume, "extra": `{"disk": null, "size": "1G", "format": "ext4", "mountPoint": null, "encryption": {"mode": null}}`}},
@@ -313,7 +314,7 @@ func TestStorageRules(t *testing.T) {
 		// chalkd tells this refusal apart by its reason.
 		{name: "an encrypted volume without the fallback secret", volumes: map[string]string{"data": dataVolume, "extra": `{"disk": null, "size": "1G", "format": "ext4", "mountPoint": null, "encryption": {"mode": null}}`},
 			fallback: map[string]any{"sent": false, "matches": nil},
-			want:     []string{"Volume extra is encrypted and the node's fallback is recovery-key, but " + storage.NoFallbackSecret}, takes: schema.Refuse, reason: "NO_FALLBACK_SECRET"},
+			want:     []string{"Volume extra is encrypted and the node's fallback is recovery-key, but " + storage.NoFallbackSecret}, takes: schema.Refuse, reason: storage.ReasonNoFallbackSecret},
 		{name: "an encrypted volume with a wrong fallback secret", volumes: map[string]string{"data": dataVolume, "extra": `{"disk": null, "size": "1G", "format": "ext4", "mountPoint": null, "encryption": {"mode": null}}`},
 			fallback: map[string]any{"sent": true, "matches": false},
 			want:     []string{"the fallback secret does not match the node's existing fallback keyslot"}, takes: schema.Refuse},
@@ -344,7 +345,7 @@ func TestStorageRules(t *testing.T) {
 				t.Errorf("takes = %s, want %s", failures[0].Takes, tc.takes)
 			}
 			if len(failures) > 0 && failures[0].Reason != tc.reason {
-				t.Errorf("reason = %q, want %q", failures[0].Reason, tc.reason)
+				t.Errorf("reason = %v, want %v", failures[0].Reason, tc.reason)
 			}
 			// At an install there is nothing to compare with.
 			facts["recorded"] = nil

@@ -25,6 +25,7 @@ import (
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/uki"
 	"github.com/trevex/chalkos/pkg/upgrade"
@@ -80,7 +81,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	defer s.mu.Unlock()
 	defer s.muBy.hold("an install")()
 	if s.installed {
-		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
+		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, reason.InstalledAndReboots, "the node is installed and reboots")
 	}
 	// An image the node pulls brings the contract the config is translated with.
 	contract := h.GetContract()

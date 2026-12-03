@@ -19,7 +19,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
@@ -174,7 +173,7 @@ func policyRoom(ctx context.Context, cs kubernetes.Interface, name string) (revo
 	}
 	list[name] = time.Now()
 	if n := revoked.LiteralLength(list); n > revoked.MaxLiteralLength {
-		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_REVOKED_LIST_FULL,
+		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, k8s.ReasonRevokedListFull,
 			"revoking %s would make the admission policy's map of the %d revoked nodes %d characters long, "+
 				"past the %d chalkos allows below the API server's limit on an expression; make room: drop the expired revocations with "+
 				"chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, "+

@@ -16,9 +16,11 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/storage/storagetest"
 	"github.com/trevex/chalkos/pkg/tool"
@@ -422,11 +424,30 @@ func TestApplyConfigNamesTheRemedyOfADestructiveChange(t *testing.T) {
 func TestApplyConfigNeedsFallbackForEncryptedVolume(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	_, err := apply(s, identityWith(section("", "ext4")), "")
-	if codeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET || !strings.Contains(err.Error(), "Volume extra is encrypted and the node's fallback is recovery-key, but no fallback secret was sent") {
+	if codeOf(err) != connect.CodeFailedPrecondition || reasonOf(err) != storage.ReasonNoFallbackSecret || !strings.Contains(err.Error(), "Volume extra is encrypted and the node's fallback is recovery-key, but no fallback secret was sent") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(r.Calls) != 0 {
 		t.Errorf("ran %v", r.Calls)
+	}
+}
+
+// chalkd's own check of a new encrypted volume refuses the config as the image's checks do: with
+// the reason NO_FALLBACK_SECRET and the configRefused metadata, so a client that retries stops.
+func TestCheckFallbackRefusesTheConfig(t *testing.T) {
+	var recorded, next storage.Section
+	if err := json.Unmarshal([]byte(section("", "")), &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(section("", "ext4")), &next); err != nil {
+		t.Fatal(err)
+	}
+	r, md := client.ReasonOf(domainCodes.Error(checkFallback(recorded, next, "")))
+	if r != storage.ReasonNoFallbackSecret || !reason.IsConfigRefused(md) {
+		t.Errorf("the refusal carries %v, %v", r, md)
+	}
+	if err := checkFallback(recorded, next, "secret"); err != nil {
+		t.Errorf("with the secret: %v", err)
 	}
 }
 

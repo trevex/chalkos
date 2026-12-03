@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/facts"
 	"github.com/trevex/chalkos/pkg/imagecheck"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/storage"
 )
 
@@ -115,7 +116,7 @@ func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platf
 // node: the installer has neither volumes nor slots.
 func (s *Server) imageRefusal(r *checkv1.Refusal, identity string, writing []byte) error {
 	stage := check.Stage(r.GetStage())
-	err := refusal(&check.Refusal{Stage: stage, Message: r.GetMessage(), Reason: r.GetReason()})
+	err := refusal(&check.Refusal{Stage: stage, Message: r.GetMessage(), Reason: reason.Reason{Domain: r.GetDomain(), Name: r.GetReason()}})
 	if stage != check.StageRules || s.Installer {
 		return err
 	}

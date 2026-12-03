@@ -23,6 +23,7 @@ buildGoProgram {
     ../../pkg/modulepolicy
     ../../pkg/ociimage
     ../../pkg/pki
+    ../../pkg/reason
     ../../pkg/networkdschema
     ../../pkg/schema
     ../../pkg/imageref

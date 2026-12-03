@@ -23,6 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/uki"
 )
 
@@ -384,7 +385,7 @@ func (s *Server) trialStatus() (*nodev1.ConfigTrial, string) {
 // record stays until RollbackConfig removes it: every trial may end in a rollback. Its reason tells
 // clients, such as chalkctl, that only a rollback helps.
 func (s *Server) unreadableTrial(err error) error {
-	return rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE, "read the record of the config's trial: %w; other changes are refused until chalkctl config rollback %s restores the previous config, which removes the record", err, s.nodeName())
+	return rpc.Reasonf(connect.CodeFailedPrecondition, reason.TrialRecordUnreadable, "read the record of the config's trial: %w; other changes are refused until chalkctl config rollback %s restores the previous config, which removes the record", err, s.nodeName())
 }
 
 // lockSlots takes s.upgrading for what, a change of the image slots: it refuses the change with
