@@ -217,40 +217,40 @@ func TestLoadWithoutConfigMakesCredentialDirectories(t *testing.T) {
 	}
 }
 
-// recordingLayer records the documents the loader has it write from, and fails with err.
-type recordingLayer struct {
+// recordingFlavor records the documents the loader has it write from, and fails with err.
+type recordingFlavor struct {
 	calls int
 	docs  config.Documents
 	err   error
 }
 
-func (r *recordingLayer) WriteConfig(docs config.Documents) error {
+func (r *recordingFlavor) WriteConfig(docs config.Documents) error {
 	r.calls++
 	r.docs = docs
 	return r.err
 }
 
-// The image's layers write from the slot's documents, none for a slot without them, and their
+// The image's flavor writes from the slot's documents, none for a slot without them, and its
 // error fails the load.
-func TestLoadHasTheLayersWriteTheirConfig(t *testing.T) {
+func TestLoadHasTheFlavorWriteItsConfig(t *testing.T) {
 	l, _ := newTestLoader(t)
 	writeSlot(t, l, running, nodeIdentity, loaderConfig)
-	r := &recordingLayer{}
-	l.Layers = []Layer{r}
+	r := &recordingFlavor{}
+	l.Writer = r
 	if err := l.Load(); err != nil {
 		t.Fatal(err)
 	}
 	if r.calls != 1 || len(r.docs) == 0 {
-		t.Errorf("the layer wrote %d times from %d documents, want once from the slot's", r.calls, len(r.docs))
+		t.Errorf("the flavor wrote %d times from %d documents, want once from the slot's", r.calls, len(r.docs))
 	}
 
 	writeSlot(t, l, running, nodeIdentity, "")
 	r.err = errors.New("no cluster")
 	if err := l.LoadConfig(); err == nil || !strings.Contains(err.Error(), "no cluster") {
-		t.Errorf("err = %v, want the layer's", err)
+		t.Errorf("err = %v, want the flavor's", err)
 	}
 	if r.calls != 2 || r.docs != nil {
-		t.Errorf("without documents the layer wrote %d times from %v, want twice, the second from none", r.calls, r.docs)
+		t.Errorf("without documents the flavor wrote %d times from %v, want twice, the second from none", r.calls, r.docs)
 	}
 }
 

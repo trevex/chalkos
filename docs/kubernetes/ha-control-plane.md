@@ -86,7 +86,7 @@ announces the VIP there with gratuitous ARP and unsolicited neighbour advertisem
 control planes sit on different links, or the nodes announce their addresses to a fabric over BGP,
 set `spec.vip.mode` to `routed`. The holder then adds the VIP to an interface as a /32 or /128 host
 address and announces nothing on the link. A routing daemon on each control plane announces the
-addresses of that interface to its peers. By default this is the Kubernetes layer's BGP speaker,
+addresses of that interface to its peers. By default this is the Kubernetes flavor's BGP speaker,
 FRR, which [Announce addresses with BGP](bgp.md) sets up. An image that leaves the speaker out
 can carry another daemon from an extension, such as bird, which chalkos does not configure.
 
@@ -139,7 +139,7 @@ the addresses of `vip0`. The VIP's route then follows the holder: when a new con
 the election, the old holder's daemon withdraws the route and the new holder's announces it. A
 failover takes the election's time plus the time the daemons and their peers need to move the
 route. `chalkctl status` shows `vip holder` and `vip standby` as with an `l2` VIP.
-[Build a home lab](../guides/home-lab.md) announces its VIP this way, with the Kubernetes layer's
+[Build a home lab](../guides/home-lab.md) announces its VIP this way, with the Kubernetes flavor's
 BGP speaker over both ports of each node.
 
 chalkd adds an IPv6 VIP with a preferred lifetime of 0, so the node never uses it as a source

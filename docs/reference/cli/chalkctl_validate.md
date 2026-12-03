@@ -24,7 +24,7 @@ with a warning. See
 The command prints a line for each node whose config is valid, with the digest of an image in a
 registry, names each node whose config is not, and warns of a node whose SystemDisk leaves STATE,
 which holds its keys and secrets, unencrypted, and of each image reference that names a tag but no
-digest, which nodes pull by whatever the tag points to when they pull. A layer warns of what the
+digest, which nodes pull by whatever the tag points to when they pull. A flavor warns of what the
 nodes' config together leaves open, such as flannel's VXLAN taken from any source, with the
 ranges of the nodes' addresses to set instead. It reaches no node.
 
@@ -41,7 +41,7 @@ changes nothing.
 
 -o json prints the result as an object: nodes holds each node's node, valid, error when it is not,
 the image it was checked against as image, imageReference, imageName, platform and rootHash, its
-configVersion and its warnings; warnings holds the layers' warnings and those of the nodes compared
+configVersion and its warnings; warnings holds the flavors' warnings and those of the nodes compared
 with a node whose image cannot be read. It exits as the lines do.
 
 The command needs no secrets file or client file.

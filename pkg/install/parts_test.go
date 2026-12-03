@@ -1217,7 +1217,7 @@ func TestFromPartsChecksTheConfigWithTheImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	passed.Config.Version = "checked"
-	passed.Layers = []func(string) error{func(dir string) error { return os.WriteFile(filepath.Join(dir, "payload"), []byte("checked"), 0o600) }}
+	passed.FlavorPayloads = []func(string) error{func(dir string) error { return os.WriteFile(filepath.Join(dir, "payload"), []byte("checked"), 0o600) }}
 	checks := 0
 	req.Check = func(_ context.Context, _ Store, system string) (Checked, error) {
 		checks++

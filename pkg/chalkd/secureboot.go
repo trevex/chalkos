@@ -20,7 +20,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/esp"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/uki"
@@ -49,19 +49,19 @@ type enrolment struct {
 // through, with db and KEK as it reads them back, or empty when it cannot.
 func (s *Server) EnrollSecureBoot(ctx context.Context, req *nodev1.EnrollSecureBootRequest) (*nodev1.EnrollSecureBootResponse, error) {
 	if !s.mu.TryLock() {
-		return nil, layer.Errorf(connect.CodeAborted, "another change of the node is running")
+		return nil, rpc.Errorf(connect.CodeAborted, "another change of the node is running")
 	}
 	defer s.mu.Unlock()
 	defer s.muBy.hold("a Secure Boot enrolment")()
 	if s.installed {
-		return nil, layer.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
+		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
 	}
 	setup, err := secureboot.ReadVariable(s.Paths.EFIVars, "SetupMode", secureboot.GlobalVendor)
 	if err != nil {
 		return nil, err
 	}
 	if len(setup) != 1 || setup[0] != 1 {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "the firmware is not in Setup Mode; clear the platform key in the firmware setup first")
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the firmware is not in Setup Mode; clear the platform key in the firmware setup first")
 	}
 	vars := []*enrolment{
 		{name: "db", vendor: secureboot.ImageSecurityDatabase, attrs: secureboot.AttrAppend, update: req.Db},
@@ -69,7 +69,7 @@ func (s *Server) EnrollSecureBoot(ctx context.Context, req *nodev1.EnrollSecureB
 		{name: "PK", vendor: secureboot.GlobalVariable, attrs: secureboot.AttrReplace, update: req.Pk},
 	}
 	if err := checkEnrolment(vars); err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	db, kek, err := s.readKeyDatabases()
 	if err != nil {
@@ -86,10 +86,10 @@ func (s *Server) EnrollSecureBoot(ctx context.Context, req *nodev1.EnrollSecureB
 		}
 		drivers, unchecked, err := s.readDrivers()
 		if err != nil {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "%w; pass --skip-checks to enrol the keys without checking the drivers it lists, which also skips the check of the boot loader and UKI", err)
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w; pass --skip-checks to enrol the keys without checking the drivers it lists, which also skips the check of the boot loader and UKI", err)
 		}
 		if err := checkDrivers(drivers, newDB, dbx); err != nil {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "%w", err)
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 		}
 		resp.DriversUnchecked = unchecked
 		if err := s.checkBootedUnder(newDB, dbx); err != nil {
@@ -128,7 +128,7 @@ func (s *Server) EnrollSecureBoot(ctx context.Context, req *nodev1.EnrollSecureB
 func (s *Server) SecureBootDrivers(ctx context.Context, req *nodev1.SecureBootDriversRequest) (*nodev1.SecureBootDriversResponse, error) {
 	drivers, unchecked, err := s.readDrivers()
 	if err != nil {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "%w", err)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}
 	resp := &nodev1.SecureBootDriversResponse{NoEventLog: unchecked}
 	for _, d := range drivers {
@@ -250,7 +250,7 @@ func (s *Server) checkBootedUnder(db, dbx secureboot.Database) error {
 	}
 	for _, path := range binaries {
 		if err := verifyFile(path, db, dbx); err != nil {
-			return layer.Errorf(connect.CodeFailedPrecondition, "the installer or image this machine booted is not signed by a db certificate: %s: %w; sign it with the db key you enrol (chalkbuild sign), boot it, and run enroll again, or pass --skip-checks", filepath.Base(path), err)
+			return rpc.Errorf(connect.CodeFailedPrecondition, "the installer or image this machine booted is not signed by a db certificate: %s: %w; sign it with the db key you enrol (chalkbuild sign), boot it, and run enroll again, or pass --skip-checks", filepath.Base(path), err)
 		}
 	}
 	return nil
@@ -261,9 +261,9 @@ func (s *Server) checkBootedUnder(db, dbx secureboot.Database) error {
 // for its device: the ESP may mount on another try, and the check is not to be skipped for it.
 func bootedBinariesError(espDir string, err error) error {
 	if errors.Is(err, unix.ENODEV) {
-		return layer.Errorf(connect.CodeUnavailable, "the ESP did not mount at %s, so the boot loader and UKI this machine booted cannot be checked against the new db: %w; see why in the journal of efi.mount (chalkctl logs <node> --unit efi.mount) and run enroll again", espDir, err)
+		return rpc.Errorf(connect.CodeUnavailable, "the ESP did not mount at %s, so the boot loader and UKI this machine booted cannot be checked against the new db: %w; see why in the journal of efi.mount (chalkctl logs <node> --unit efi.mount) and run enroll again", espDir, err)
 	}
-	return layer.Errorf(connect.CodeFailedPrecondition, "find the boot loader and UKI this machine booted, which must verify against the new db: %w; pass --skip-checks to enrol the keys without the check", err)
+	return rpc.Errorf(connect.CodeFailedPrecondition, "find the boot loader and UKI this machine booted, which must verify against the new db: %w; pass --skip-checks to enrol the keys without the check", err)
 }
 
 // bootedBinaries are the files of the boot loader and the UKI the node booted on the ESP.

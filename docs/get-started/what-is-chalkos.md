@@ -9,10 +9,10 @@ chalkos is a toolkit that builds API-driven, immutable Linux distributions from 
 takes its operating model from [Talos Linux](https://www.talos.dev/): nodes boot a read-only
 image, have no logins, and change only through an API. Talos is one distribution, made for
 Kubernetes. chalkos lets an image author build the distribution a set of machines needs, from the
-modules and packages of the NixOS ecosystem, and ships two layers to start from: Kubernetes and a
+modules and packages of the NixOS ecosystem, and ships two flavors to start from: Kubernetes and a
 router.
 
-Each chalkos release publishes signed OCI images of both layers, for physical machines and for
+Each chalkos release publishes signed OCI images of both flavors, for physical machines and for
 virtual machines, which a cluster can run as they are. A cluster that needs its own OS CA, Secure
 Boot keys, extensions, packages or options builds its own images with Nix and releases them the
 same way. [Releases](releases.md) lists the published images, and
@@ -42,7 +42,7 @@ flowchart LR
 
 A flake calls `chalkos.lib.mkImages` with a list of images. Each has a name, such as the lab's
 `node-kvm`, a platform and NixOS modules: the software its nodes run, such as the Kubernetes
-release, drivers and the services of extensions. A layer is a predefined set of NixOS modules
+release, drivers and the services of extensions. A flavor is a predefined set of NixOS modules
 that chalkos ships, `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router`, which an
 image lists in its modules like any other module to run Kubernetes or route packets. A platform,
 `metal` or `kvm`, adds the console, agents and drivers of a kind of machine. Each build is an
@@ -72,18 +72,18 @@ it. `chalkctl validate` checks every node's documents against its image's schema
 a node; chalkctl delivers them at install and with `chalkctl config apply`, and chalkd applies them
 at every boot. See [Config and the inventory](../how-it-works/node/config.md).
 
-## Layers make the distribution
+## Flavors make the distribution
 
 The node OS alone boots, takes its network, disks and time servers from config, and serves the
-node API. A layer adds a purpose to it. The Kubernetes layer runs the kubelet, etcd and the
-control plane, which makes a node much like a Talos node. The router layer forwards between the
+node API. A flavor adds a purpose to it. The Kubernetes flavor runs the kubelet, etcd and the
+control plane, which makes a node much like a Talos node. The router flavor forwards between the
 node's networks, with a firewall, NAT, BGP, VRFs, NAT64, a resolver, DHCP and WireGuard, which
-makes the node a router in the manner of VyOS, managed through the same API. An image lists a layer
-in its modules, beside the modules of its own extensions, and an image without a layer is a
+makes the node a router in the manner of VyOS, managed through the same API. An image lists a flavor
+in its modules, beside the modules of its own extensions, and an image without a flavor is a
 minimal appliance for whatever its own modules run. See
 [How a node works](../how-it-works/node/overview.md), the
-[Kubernetes layer](../how-it-works/kubernetes/overview.md) and the
-[router layer](../how-it-works/router/overview.md).
+[Kubernetes flavor](../how-it-works/kubernetes/overview.md) and the
+[router flavor](../how-it-works/router/overview.md).
 
 ## The image carries the schemas of its config
 
@@ -171,7 +171,7 @@ through it. See [Architecture](../how-it-works/node/architecture.md) and
 A node runs programs from its store alone, which dm-verity checks against the signed UKI. Node
 images carry no shell: the build fails when a shell is in the image's system. Every writable
 file system, from `/tmp` to STATE and VAR, is mounted noexec, so a file written on the node does
-not run as a program. The only exceptions are the directories a layer names, such as
+not run as a program. The only exceptions are the directories a flavor names, such as
 containerd's root for container images. With Secure Boot on, the kernel loads modules only from
 the signed image, under an IPE policy that the db key signs. An image built with
 [`chalkos.kernel.modulePolicy.enable`](../reference/image-options.md#chalkoskernelmodulepolicyenable)
@@ -195,13 +195,13 @@ planes renew the Kubernetes leaf certificates in place, so no certificate of a r
 expires unattended. A node without Kubernetes, such as a router, reports in its status when its
 node certificate needs `chalkctl node renew`. A CA or key changes only when an operator runs
 `chalkctl rotate`. A client file cannot be revoked on its own: it works until it expires or the OS
-CA is rotated. With the Kubernetes layer, `chalkctl node revoke` shuts out one node by name. See [Certificates](../how-it-works/node/certificates.md).
+CA is rotated. With the Kubernetes flavor, `chalkctl node revoke` shuts out one node by name. See [Certificates](../how-it-works/node/certificates.md).
 
 ## Where chalkos fits
 
 chalkos suits machines that should run as appliances, on bare metal or as virtual machines under
 KVM. Every node that runs an image boots the same verified bytes, and nobody logs in to change it.
-An upgrade either becomes healthy or rolls back by itself. Its layers make such machines Kubernetes
+An upgrade either becomes healthy or rolls back by itself. A flavor makes such machines Kubernetes
 nodes or routers, and an image author adds the services of any other appliance as NixOS modules,
 with config kinds of their own. It suits teams that already describe systems in Nix, because an
 image can use any NixOS module and any package of nixpkgs. Only the images need Nix. chalkctl
@@ -221,7 +221,7 @@ Kubernetes node is one. It differs where that and Nix change the trade-offs:
 
 | Topic | Talos | chalkos |
 | --- | --- | --- |
-| Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions: Kubernetes nodes and routers through the layers it ships, other appliances through an image's own modules. |
+| Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions: Kubernetes nodes and routers through the flavors it ships, other appliances through an image's own modules. |
 | Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Node`, `Network`, `SystemDisk` and `Cluster`, which an inventory assigns to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
 | Config across upgrades | One machine configuration per node, which the node keeps across upgrades. | One config slot per image on each node. An upgrade brings the config for the new image, which that image checks, and a rollback boots the image before with its own config, so a kind can change incompatibly between images. |
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |

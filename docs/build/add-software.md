@@ -293,7 +293,7 @@ anything, and these settings break the node or are refused:
   directories. The evaluation refuses a directory that two outputs share.
 - `mkImage` sets `chalkos.image.name`, `chalkos.platform.name`, `chalkos.maintenance.osCA` and
   `chalkos.provenance`. Set the image's `name` and `platform` and the arguments `osCA`, `revision`
-  and `tag` instead. A layer's module sets `chalkos.kubernetes.enable` or `chalkos.router.enable`,
+  and `tag` instead. A flavor's module sets `chalkos.kubernetes.enable` or `chalkos.router.enable`,
   so list `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router` instead.
 - The partition sizes under `chalkos.disk` are laid out when a node is installed. A changed size
   applies only to nodes installed afterwards.

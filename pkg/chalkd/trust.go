@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -18,7 +18,7 @@ func (s *Server) trustFor(ctx context.Context, delivered []byte) (string, error)
 	case len(delivered) == 0:
 		return s.osCAs(), nil
 	case s.Certificate == nil:
-		return "", layer.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the OS CAs would verify")
+		return "", rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the OS CAs would verify")
 	}
 	if err := s.Certificate.CheckTrust(string(delivered), peerOf(ctx)...); err != nil {
 		return "", err
@@ -28,7 +28,7 @@ func (s *Server) trustFor(ctx context.Context, delivered []byte) (string, error)
 
 // peerOf returns the verified client certificate of the call, if there is one.
 func peerOf(ctx context.Context) []*x509.Certificate {
-	if peer := layer.Peer(ctx); peer != nil {
+	if peer := rpc.Peer(ctx); peer != nil {
 		return []*x509.Certificate{peer}
 	}
 	return nil
@@ -41,10 +41,10 @@ func (s *Server) checkNodeCertificate(chain, key []byte) error {
 		return nil
 	}
 	if s.Certificate == nil {
-		return layer.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate to replace")
+		return rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate to replace")
 	}
 	if err := s.Certificate.Check(string(chain), string(key), time.Now()); err != nil {
-		return layer.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 // Package units holds the chalkd commands that the units and diagnostics of the common modules
-// run, in place of shell scripts: chalkd <name>, with no layer's name before it.
+// run, in place of shell scripts: chalkd <name>, with no flavor's name before it.
 // modules/node/runtime/effects.nix lists their names among chalkd's own commands.
 package units
 

@@ -19,7 +19,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -27,7 +27,7 @@ import (
 
 // loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
 // the file is encrypted.
-func (a *app) loadSecrets(ctx context.Context, s layer.SecretsFlags) (clustersecrets.Secrets, error) {
+func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clustersecrets.Secrets, error) {
 	path, err := secretsPath(s)
 	if err != nil {
 		return clustersecrets.Secrets{}, err
@@ -56,7 +56,7 @@ func (a *app) loadSecrets(ctx context.Context, s layer.SecretsFlags) (clustersec
 
 // decodeSecrets decodes data, the secrets file at path, with the age identities s names when it
 // is encrypted.
-func (a *app) decodeSecrets(ctx context.Context, s layer.SecretsFlags, path string, data []byte) (clustersecrets.Secrets, error) {
+func (a *app) decodeSecrets(ctx context.Context, s flavor.SecretsFlags, path string, data []byte) (clustersecrets.Secrets, error) {
 	secrets, err := clustersecrets.Read(data, a.identities(ctx, s))
 	if err != nil {
 		return clustersecrets.Secrets{}, fmt.Errorf("%s: %w", path, err)
@@ -65,14 +65,14 @@ func (a *app) decodeSecrets(ctx context.Context, s layer.SecretsFlags, path stri
 }
 
 // identities reads the age identities s names, for a secrets file that is encrypted.
-func (a *app) identities(ctx context.Context, s layer.SecretsFlags) func() ([]age.Identity, error) {
+func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]age.Identity, error) {
 	return func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
 }
 
 // secretsPath is the secrets file --secrets names, - for standard input. chalkctl looks for no
 // secrets file of its own accord: the file holds every key of the cluster, so it is read only
 // where it is named.
-func secretsPath(s layer.SecretsFlags) (string, error) {
+func secretsPath(s flavor.SecretsFlags) (string, error) {
 	if s.Path == "" {
 		return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input")
 	}
@@ -197,8 +197,8 @@ func readInterruptible(ctx context.Context, read func() ([]byte, error), restore
 }
 
 type recoveryKeyFlags struct {
-	cluster layer.ClusterFlags
-	secrets layer.SecretsFlags
+	cluster flavor.ClusterFlags
+	secrets flavor.SecretsFlags
 }
 
 func (a *app) recoveryKeyCommand() *cobra.Command {
@@ -209,7 +209,7 @@ func (a *app) recoveryKeyCommand() *cobra.Command {
 		Long:        recoveryKeyLong,
 		Example:     recoveryKeyExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.recoveryKey(ctx, f, pos) })
 	f.cluster.Register(cmd.Flags())
 	f.secrets.Register(cmd.Flags())
@@ -253,7 +253,7 @@ func (a *app) genSecretsCommand() *cobra.Command {
 		Long:        genSecretsLong,
 		Example:     genSecretsExample,
 		Args:        cli.NoArgs,
-		Annotations: layer.Meta{Credentials: layer.NoCredentials}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(f) })
 	fs := cmd.Flags()
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
@@ -443,7 +443,7 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 // the changes are written before anything is changed. The recipients come from inside the
 // encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
 // beside the secrets file could change.
-func (a *app) openSecrets(ctx context.Context, s layer.SecretsFlags, change changeFlags) (*secretsFile, error) {
+func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
 	path, err := secretsPath(s)
 	if err != nil {
 		return nil, err
@@ -501,7 +501,7 @@ func (a *app) openSecrets(ctx context.Context, s layer.SecretsFlags, change chan
 
 // readSecretsFile is openSecrets once the file is read: data as read, which gives its format, and
 // plain, data or the same decrypted, which gives the secrets.
-func (a *app) readSecretsFile(ctx context.Context, s layer.SecretsFlags, path string, data, plain []byte, c changeFlags) (*secretsFile, error) {
+func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path string, data, plain []byte, c changeFlags) (*secretsFile, error) {
 	format, err := clustersecrets.DetectFormat(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

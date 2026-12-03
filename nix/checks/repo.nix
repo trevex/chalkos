@@ -74,7 +74,7 @@ let
   # CA in place of the secrets.pub.json chalkctl gen secrets writes, which the repository does not
   # hold. An image the inventory takes from a registry, on a line of its own, must be a published
   # image of this release and one the flake builds too: the check reads no registry, but takes the
-  # flake's build of the image's name in its place, which has the published image's layers.
+  # flake's build of the image's name in its place, which has the published image's flavor.
   templateCheck =
     {
       name,
@@ -510,12 +510,28 @@ in
           pkgs.nixfmt
           pkgs.deadnix
           pkgs.statix
+          pkgs.gnugrep
         ];
         src = lib.fileset.toSource {
           root = ../..;
           fileset = lib.fileset.unions [
-            (lib.fileset.fileFilter (f: f.hasExt "nix") ../..)
+            (lib.fileset.fileFilter (
+              f:
+              lib.any f.hasExt [
+                "nix"
+                "go"
+                "proto"
+                "md"
+                "toml"
+                "tmpl"
+                "json"
+                "golden"
+                "yaml"
+                "yml"
+              ]
+            ) ../..)
             ../../statix.toml
+            ./layer-word-allow.txt
           ];
         };
       }
@@ -524,6 +540,21 @@ in
         nixfmt --check $(find . -name '*.nix' | sort)
         deadnix --fail .
         statix check --config statix.toml .
+        # The word layer names OCI layers alone since flavors replaced layers. grep exits 1 when
+        # it matches no line and 2 on an error, which fails the check. Comments and empty lines
+        # leave the allowlist first, as an empty pattern would match every line.
+        grep -v -E '^[[:space:]]*(#|$)' nix/checks/layer-word-allow.txt > "$TMPDIR/allow"
+        rc=0
+        grep -r -n -i -w -E 'layers?' . > "$TMPDIR/hits" || rc=$?
+        [ "$rc" -le 1 ] || exit "$rc"
+        rc=0
+        left=$(sed 's#^\./##' "$TMPDIR/hits" | grep -v -E -f "$TMPDIR/allow") || rc=$?
+        [ "$rc" -le 1 ] || exit "$rc"
+        if [ -n "$left" ]; then
+          echo "layer names a flavor here; say flavor, or add the OCI use to nix/checks/layer-word-allow.txt:" >&2
+          echo "$left" >&2
+          exit 1
+        fi
         touch $out
       '';
 

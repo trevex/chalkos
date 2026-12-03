@@ -13,7 +13,7 @@ Confirms the open trial of a node's config, as config apply --try does without -
 the node keeps the config. A trial stays open after config apply --try --no-confirm, after
 config apply --until deliver, and when chalkctl was interrupted.
 
-chalkctl first waits for the image's layers to find the node serving with the config, as
+chalkctl first waits for the image's flavor to find the node serving with the config, as
 Kubernetes finds its Node Ready and a control plane's static pods on the images its config names;
 when they do not by the deadline, chalkctl rolls the config back at once. It then confirms over a
 new connection once the node is healthy, trying until the trial's deadline while it is not, or for

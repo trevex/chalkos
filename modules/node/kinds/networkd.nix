@@ -71,7 +71,7 @@ in
   # image's own and which chalkos-config alone writes, before networkd starts. The renderer reads
   # each key's networkd name from the image's schemas. networkd has no offline validator, so the
   # output has no check: the schemas accept exactly the sections and keys the image's networkd
-  # does, and the tests render examples/networkd. A layer may render the output with a renderer of
+  # does, and the tests render examples/networkd. A flavor may render the output with a renderer of
   # its own, which writes the units of more kinds beside these.
   chalkos.outputs.networkd = {
     inputs = api.networkdKinds;

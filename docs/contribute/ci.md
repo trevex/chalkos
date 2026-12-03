@@ -131,7 +131,7 @@ A ready pull request runs no end-to-end check unless a label asks for it, and a 
 | `e2e:examples` | the checks of the examples: `example-homelab`, `example-extensions`, `example-bgp-extension` and `example-bgp-extension-validator-docs` |
 | `e2e:release` | the `release-image-*` checks, which build the release images |
 
-Add `e2e` when a change touches boot, the install, upgrades or a layer, `e2e:<name>` when one
+Add `e2e` when a change touches boot, the install, upgrades or a flavor, `e2e:<name>` when one
 check covers the change, `e2e:examples` when it touches `examples/`, and `e2e:release` when it
 touches `nix/release.nix` or what the release images record. Adding any label, an end-to-end one
 or another, runs the workflow again: on a ready pull request the fast and image tiers and the

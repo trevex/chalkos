@@ -12,7 +12,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/esp"
@@ -48,16 +48,16 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 		return nil, err
 	}
 	if role, _ := ctx.Value(roleKey{}).(pki.Role); (h.GetConfig() != "" || h.GetFallbackSecret() != "") && !role.Allows(pki.RoleAdmin) {
-		return nil, layer.Errorf(connect.CodePermissionDenied, "%s with config or a fallback secret needs the %s role; without them the node gives the image its pending config, else carries its own config over", nodev1connect.NodeServiceUpgradeProcedure, pki.RoleAdmin)
+		return nil, rpc.Errorf(connect.CodePermissionDenied, "%s with config or a fallback secret needs the %s role; without them the node gives the image its pending config, else carries its own config over", nodev1connect.NodeServiceUpgradeProcedure, pki.RoleAdmin)
 	}
 	img := h.GetImage()
 	switch {
 	case img == nil:
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the header names no image")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the header names no image")
 	case img.GetBootLoader() != nil:
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "an upgrade carries no boot loader: it leaves the node's as it is")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "an upgrade carries no boot loader: it leaves the node's as it is")
 	case h.GetStageOnly() && h.GetReboot():
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "an upgrade that stops once the image is staged does not reboot: the node boots a staged image only once ActivateImage activated it")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "an upgrade that stops once the image is staged does not reboot: the node boots a staged image only once ActivateImage activated it")
 	}
 	unlock, err := s.lockSlots("an upgrade")
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	if src := h.GetSource(); src != nil {
 		ref := src.GetOci().GetReference()
 		if ref == "" {
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "the header's source names no image in a registry")
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the header's source names no image in a registry")
 		}
 		// The parts come from the registry.
 		if err := noChunks(stream, "an upgrade"); err != nil {
@@ -336,7 +336,7 @@ func (s *Server) recordImages(installed *upgrade.Header) {
 func (s *Server) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
 	root := req.RootHash
 	if len(root) == 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request names no image to activate")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to activate")
 	}
 	unlock, err := s.lockSlots("an image's activation")
 	if err != nil {

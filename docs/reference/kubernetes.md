@@ -5,7 +5,7 @@ description: "The components of each node type, the flags chalkos refuses, the a
 
 # Kubernetes
 
-This page is for operators of a cluster with the Kubernetes layer who read a node's units and pods,
+This page is for operators of a cluster with the Kubernetes flavor who read a node's units and pods,
 a refusal of `chalkctl validate` or the Kubernetes line of `chalkctl status`. It lists what runs
 on each type of node, the flags chalkos refuses in `extraArgs` and `kubeletExtraArgs`, the
 objects the control planes apply and the states of the Kubernetes line.
@@ -138,5 +138,5 @@ role, `vip holder` or `vip standby`, and `control plane current` when its API se
 serve the current certificates and the API server answers ready.
 
 Sources: `pkg/kubernetes/cluster.go`, `pkg/kubernetes/manifests/manifests.go`,
-`pkg/kubernetes/addons/addons.go`, `pkg/chalkd/layers/kubernetes/status.go`,
-`pkg/chalkd/layers/kubernetes/join.go` and `modules/node/kubernetes`.
+`pkg/kubernetes/addons/addons.go`, `pkg/chalkd/flavors/kubernetes/status.go`,
+`pkg/chalkd/flavors/kubernetes/join.go` and `modules/node/kubernetes`.

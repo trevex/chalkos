@@ -1,6 +1,6 @@
 ---
 title: "mkImages"
-description: "The arguments of chalkos.lib.mkImages, mkImage and mkInstaller, what they return, the helpers over their result and the layers"
+description: "The arguments of chalkos.lib.mkImages, mkImage and mkInstaller, what they return, the helpers over their result and the flavors"
 ---
 
 # mkImages
@@ -52,16 +52,16 @@ A flake calls mkImages and exposes the images to build:
 }
 ```
 
-## Layers { #layers }
+## Flavors { #flavors }
 
-A layer is a predefined set of NixOS modules that chalkos ships, which enables chalkos's
+A flavor is a predefined set of NixOS modules that chalkos ships, which enables chalkos's
 Kubernetes or router modules. An image lists it in its `modules` like any other module, and
-lists one layer at most. An image without a layer runs chalkos's base alone.
+lists one flavor at most. An image without a flavor runs chalkos's base alone.
 
-- `chalkos.nixosModules.kubernetes`: the Kubernetes layer, which runs containerd and the kubelet.
+- `chalkos.nixosModules.kubernetes`: the Kubernetes flavor, which runs containerd and the kubelet.
   One image serves control planes and workers: each node's Kubernetes Node document makes it one
   or the other.
-- `chalkos.nixosModules.router`: the router layer, which forwards packets between the node's
+- `chalkos.nixosModules.router`: the router flavor, which forwards packets between the node's
   interfaces and accepts the kinds of `router.chalkos.dev`.
 
 ## Module order { #module-order }
@@ -79,7 +79,7 @@ flowchart LR
 1. chalkos's node modules.
 2. chalkos's modules of the platform, for `metal` and `kvm`.
 3. `modules`, which every image of the mkImages call carries.
-4. The image's own `modules`, with its layer.
+4. The image's own `modules`, with its flavor.
 
 NixOS merges a value by priority, not by module order. A list such as `boot.kernelParams` holds
 every module's entries, the image's own before those of `modules`. `lib.mkBefore` puts an entry
@@ -124,7 +124,7 @@ mkImages would.
 mkImage returns the image directory, built only when asked for, with these attributes:
 
 - `name` and `platform`: the image's name and platform, as given.
-- `layer`: the layer the image carries, `"kubernetes"` or `"router"`, or null.
+- `flavor`: the flavor the image carries, `"kubernetes"` or `"router"`, or null.
 - `oci`: the image directory as an OCI image layout, as
   [`chalkbuild oci`](cli/chalkbuild_oci.md) writes it, built only when asked for;
   [Publish images to a registry](../build/publish-images.md) signs and pushes it.
@@ -163,8 +163,8 @@ minors, the newest by default.
 Each helper takes an attribute set of images, such as mkImages's result, and leaves out what
 mkImage did not build, such as the installer:
 
-- `selectImages { platform; layer; } images`: the images that match every field given, such as
-  `selectImages { layer = "kubernetes"; } images`. Either field may be left out; any other is
+- `selectImages { platform; flavor; } images`: the images that match every field given, such as
+  `selectImages { flavor = "kubernetes"; } images`. Either field may be left out; any other is
   refused.
 - `ociOf images`, `nixosOf images` and `testsOf images`: each image's `oci`, `nixos` and
   `tests`. A flake exports `nixosOf` as `nixosConfigurations`, so that

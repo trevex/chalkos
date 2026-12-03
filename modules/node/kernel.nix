@@ -7,7 +7,7 @@
 # Modules need no signatures: they live in the dm-verity store, whose root hash the signed UKI
 # pins, and the module policy (base/module-policy.nix) lets the kernel load modules from that
 # store and the initrd alone. The groups of the hardware an image may run on are declared here;
-# the modules of a feature, such as the base firewall or a layer, declare theirs and add them
+# the modules of a feature, such as the base firewall or a flavor, declare theirs and add them
 # while the feature is on.
 {
   chalkosLib,
@@ -307,7 +307,7 @@ in
       example = [ "gpu" ];
       description = ''
         Groups of `chalkos.kernel.groups` whose modules the image carries. Every image carries
-        ${listed (baseGroups ++ [ "firewall" ])}; the layer an image runs adds the groups it
+        ${listed (baseGroups ++ [ "firewall" ])}; the flavor an image runs adds the groups it
         needs, and an image's modules add to them, for example `[ "gpu" ]`; `lib.mkForce`
         replaces them. A name that `chalkos.kernel.groups` does not declare fails the
         evaluation. Modules from `boot.extraModulePackages` are always included whole, with the

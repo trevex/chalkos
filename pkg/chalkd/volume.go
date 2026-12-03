@@ -14,7 +14,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -93,7 +93,7 @@ func storageFailed(err error) error {
 	case node.IsInternal(err):
 		return err
 	default:
-		return layer.Errorf(connect.CodeFailedPrecondition, "%w", err)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}
 }
 
@@ -105,7 +105,7 @@ func checkFallback(recorded, section storage.Section, secret string) error {
 		return nil
 	}
 	if name := enrolled(recorded, section); name != "" {
-		return layer.Reasonf(connect.CodeInvalidArgument, nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET, "volume %s is encrypted and the node's fallback is %s, but %s", name, section.Fallback, storage.NoFallbackSecret)
+		return rpc.Reasonf(connect.CodeInvalidArgument, nodev1.ErrorReason_ERROR_REASON_NO_FALLBACK_SECRET, "volume %s is encrypted and the node's fallback is %s, but %s", name, section.Fallback, storage.NoFallbackSecret)
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func (s *Server) ResetVolume(ctx context.Context, m *nodev1.ResetVolumeRequest) 
 	// A reset writes storage.json and the pins, which an upgrade reads, and a trial's rollback
 	// restores the node as it was before the trial, which a reset would change under it.
 	if !s.upgrading.TryLock() {
-		return nil, layer.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; reset the volume once it ended")
+		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; reset the volume once it ended")
 	}
 	defer s.upgrading.Unlock()
 	defer s.muBy.hold("a volume reset")()
@@ -139,7 +139,7 @@ func (s *Server) ResetVolume(ctx context.Context, m *nodev1.ResetVolumeRequest) 
 		return nil, err
 	}
 	if m.Config == "" {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request delivers no config, which defines the volume")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, which defines the volume")
 	}
 	name, err := s.name()
 	if err != nil {
@@ -175,17 +175,17 @@ func (s *Server) resetVolume(ctx context.Context, node, name string, next slot.S
 	}
 	v, ok := recorded.Volumes[name]
 	if !ok {
-		return layer.Errorf(connect.CodeNotFound, "the node has no volume %s", name)
+		return rpc.Errorf(connect.CodeNotFound, "the node has no volume %s", name)
 	}
 	if name == storage.VarVolume {
-		return layer.Errorf(connect.CodeFailedPrecondition, "VAR holds the running node's data and cannot be reset while it runs")
+		return rpc.Errorf(connect.CodeFailedPrecondition, "VAR holds the running node's data and cannot be reset while it runs")
 	}
 	nv, ok := d.section.Volumes[name]
 	if !ok {
-		return layer.Errorf(connect.CodeFailedPrecondition, "the config no longer has volume %s; a reset recreates a volume, it does not remove one", name)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "the config no longer has volume %s; a reset recreates a volume, it does not remove one", name)
 	}
 	if nv.Disk != v.Disk {
-		return layer.Errorf(connect.CodeFailedPrecondition, "volume %s moves from disk %s to %s; a reset recreates a volume on its own disk only", name, v.Disk, nv.Disk)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "volume %s moves from disk %s to %s; a reset recreates a volume on its own disk only", name, v.Disk, nv.Disk)
 	}
 	without := recorded
 	without.Volumes = maps.Clone(recorded.Volumes)
@@ -213,7 +213,7 @@ func (s *Server) resetVolume(ctx context.Context, node, name string, next slot.S
 	changes := storage.Changes(without, d.section)
 	for _, c := range changes {
 		if c.Volume != name {
-			return layer.Errorf(connect.CodeFailedPrecondition, "the config also changes volume %s (%s), which a reset of volume %s does not carry out; deliver the config first", c.Volume, c.Reason, name)
+			return rpc.Errorf(connect.CodeFailedPrecondition, "the config also changes volume %s (%s), which a reset of volume %s does not carry out; deliver the config first", c.Volume, c.Reason, name)
 		}
 	}
 	if err := checkFallback(without, d.section, fallback); err != nil {

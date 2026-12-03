@@ -19,8 +19,8 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
@@ -45,7 +45,7 @@ func adminOf(t *testing.T, osCA pki.CertKey) (*tls.Certificate, *x509.Certificat
 
 // asCaller is the context of a call whose client certificate is cert.
 func asCaller(cert *x509.Certificate) context.Context {
-	return layer.WithPeer(context.Background(), cert)
+	return rpc.WithPeer(context.Background(), cert)
 }
 
 // TestApplyConfigReplacesTheOSCAs checks that a node trusts the OS CAs delivered to it from

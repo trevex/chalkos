@@ -1,6 +1,6 @@
 ---
 title: "chalkctl node reboot"
-description: "Reboot a node, held by its layers, and wait until it is healthy again"
+description: "Reboot a node, held by its flavor, and wait until it is healthy again"
 ---
 
 # chalkctl node reboot
@@ -9,14 +9,14 @@ description: "Reboot a node, held by its layers, and wait until it is healthy ag
 chalkctl node reboot <node> [flags]
 ```
 
-Reboots a node as chalkctl upgrade does once the node's image is active: its layers hold it
+Reboots a node as chalkctl upgrade does once the node's image is active: its flavor holds it
 first, as Kubernetes keeps etcd's quorum while a control plane reboots and drains the node; then
 the node reboots into the image it boots next, and chalkctl waits until that boot was found healthy
-and its layers release it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
+and its flavor releases it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
 or stays unhealthy stops the command and stays held; the command run again waits for it and
 releases it. See [The node boots the new image on trial](../../how-it-works/node/upgrades.md#the-node-boots-the-new-image-on-trial).
 
---no-drain reboots the node without its layers holding or releasing it, and still waits. A node in
+--no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.
 
 The command needs an operator client file or the secrets file.
@@ -45,7 +45,7 @@ node held. Draining a node goes through the cluster's control planes, which the 
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--insecure`{ #flag-insecure } | boolean | `false` | Accept any certificate and print the node's fingerprint. |
 | `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
-| `--no-drain`{ #flag-no-drain } | boolean | `false` | Reboot the node without its layers holding it before and releasing it after, such as without draining a Kubernetes node. |
+| `--no-drain`{ #flag-no-drain } | boolean | `false` | Reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node. |
 | `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for the node to come back healthy and for its drain. |
 

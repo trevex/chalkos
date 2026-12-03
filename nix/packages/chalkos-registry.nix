@@ -1,4 +1,4 @@
-# chalkos-registry, the OCI registry of the Kubernetes layer's cluster registry: distribution's
+# chalkos-registry, the OCI registry of the Kubernetes flavor's cluster registry: distribution's
 # registry handlers with the filesystem storage driver alone, behind chalkos's TLS and
 # authorisation, stripped.
 { buildGoProgram }:

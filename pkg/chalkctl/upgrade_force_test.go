@@ -11,7 +11,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// A repair image reaches a selected unhealthy node through the core API, even while all layer
+// A repair image reaches a selected unhealthy node through the core API, even while all flavor
 // status calls fail and other control planes are unreachable. Only the new boot must be healthy.
 func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	l := newUpgradeLab(t, 3)
@@ -39,7 +39,7 @@ func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	if !l.cordoned["cp1"] {
 		t.Error("the forced upgrade uncordoned the node")
 	}
-	if !strings.Contains(l.ta.stdout.String(), "recover: skipping cluster version checks and layer coordination") {
+	if !strings.Contains(l.ta.stdout.String(), "recover: skipping cluster version checks and flavor coordination") {
 		t.Errorf("output lacks the force notice:\n%s", l.ta.stdout)
 	}
 	// Repeating recovery does not reinstall, reboot or release an already healthy target.

@@ -10,7 +10,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 )
 
 func TestContract(t *testing.T) {
@@ -19,18 +19,18 @@ func TestContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(resp.Schemas, fixtureSchemas(t)) || len(resp.LayerFacts) != 0 {
-		t.Errorf("contract = %d schemas and %d layer facts, want the image's schemas alone", len(resp.Schemas), len(resp.LayerFacts))
+	if !reflect.DeepEqual(resp.Schemas, fixtureSchemas(t)) || resp.FlavorFacts != nil {
+		t.Errorf("contract = %d schemas and flavor facts %v, want the image's schemas alone", len(resp.Schemas), resp.FlavorFacts)
 	}
 	if m := resp; m.Image != "worker-metal" || m.Platform != "metal" {
 		t.Errorf("contract of the image %q on %q, want the os-release's worker-metal and metal", m.Image, m.Platform)
 	}
 	kubernetesImage(t, s)
-	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || len(resp.LayerFacts) != 1 {
-		t.Fatalf("layer facts = %v, %v; want the image.json", resp.GetLayerFacts(), err)
+	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.FlavorFacts == nil {
+		t.Fatalf("flavor facts = %v, %v; want the image.json", resp.GetFlavorFacts(), err)
 	}
 	var facts kubernetesv1.ImageFacts
-	if err := resp.LayerFacts[0].UnmarshalTo(&facts); err != nil || string(facts.ImageJson) != kubernetestest.Image {
+	if err := resp.FlavorFacts.UnmarshalTo(&facts); err != nil || string(facts.ImageJson) != kubernetestest.Image {
 		t.Errorf("image.json = %q, %v", facts.ImageJson, err)
 	}
 }

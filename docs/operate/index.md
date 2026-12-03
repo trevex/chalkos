@@ -7,7 +7,7 @@ description: "Install, upgrade, recover and troubleshoot chalkos nodes"
 
 These pages are for operators who install and run chalkos nodes with chalkctl, YAML files and
 signed images. They apply to every node, apart from the sections on etcd, the API server and
-kubeconfigs, which need the Kubernetes layer. Their examples come from a Kubernetes cluster.
+kubeconfigs, which need the Kubernetes flavor. Their examples come from a Kubernetes cluster.
 [Run Kubernetes](../kubernetes/index.md) sets up and runs the cluster itself, and
 [Run a router](../router/index.md) covers what router nodes add.
 The [command cheat sheet](../reference/cheat-sheet.md) lists the command and the credential for
@@ -138,7 +138,7 @@ These pages read what a node does and bring back a node that fails.
 
     ---
 
-    Read a node at its screen: its identity and health, its status, network, storage, logs and layers, and the actions for a node chalkctl cannot reach
+    Read a node at its screen: its identity and health, its status, network, storage, logs and flavor, and the actions for a node chalkctl cannot reach
 
 -   __[Recover a node](recover-node.md)__
 

@@ -73,7 +73,7 @@ These pages list how an image is built, what it holds and how a node boots it.
 
     ---
 
-    The arguments of chalkos.lib.mkImages, mkImage and mkInstaller, what they return, the helpers over their result and the layers
+    The arguments of chalkos.lib.mkImages, mkImage and mkInstaller, what they return, the helpers over their result and the flavors
 
 -   __[Image options](image-options.md)__
 
@@ -151,7 +151,7 @@ the ports it opens.
 
 ## Kubernetes
 
-This page lists what the Kubernetes layer adds to run Kubernetes on a node.
+This page lists what the Kubernetes flavor adds to run Kubernetes on a node.
 
 <!-- docgen cards: kubernetes.md -->
 <div class="grid cards" markdown>

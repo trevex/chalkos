@@ -38,13 +38,13 @@ These pages take a first change from setup to commit.
 
     ---
 
-    Checklists for adding an API method, a chalkctl command, a built-in kind, a router feature or a layer, and for updating a Kubernetes release
+    Checklists for adding an API method, a chalkctl command, a built-in kind, a router feature or a flavor, and for updating a Kubernetes release
 
 -   __[Code conventions](conventions.md)__
 
     ---
 
-    The rules chalkos's Go, Nix and proto code follow: compatibility, layout, layers, refusals, comments, generated files, commit messages and sign-off
+    The rules chalkos's Go, Nix and proto code follow: compatibility, layout, flavors, refusals, comments, generated files, commit messages and sign-off
 
 -   __[Testing](testing.md)__
 
@@ -94,7 +94,7 @@ These pages map the code, its packages and its internals.
 
     ---
 
-    Where Nix and Go meet, how a layer splits across the code, and where to make each kind of change
+    Where Nix and Go meet, how a flavor splits across the code, and where to make each kind of change
 
 -   __[Packages and programs](packages.md)__
 
@@ -170,7 +170,7 @@ A change needs:
   for what needs a booted node, and extends an existing end-to-end test where it can.
   [Testing](testing.md) explains which to write and the budget the VM tests keep to.
 - Documentation of what the change does for a user: the command help in
-  `pkg/chalkctl/help.go`, `pkg/chalkctl/layers/*/help.go`, `pkg/chalklab/help.go` or
+  `pkg/chalkctl/help.go`, `pkg/chalkctl/flavors/*/help.go`, `pkg/chalklab/help.go` or
   `pkg/chalkbuild/help.go`, an option's description in `modules/`, a comment in a proto file
   below `api/chalkos/`, and the hand-written pages it affects.
   [Writing documentation](writing-docs.md) explains how.

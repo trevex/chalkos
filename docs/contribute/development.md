@@ -112,14 +112,14 @@ the first and third steps, as [Dependency updates](dependencies.md#the-fixup-wor
 
 | Directory | What lives there |
 | --- | --- |
-| `api/` | The protobuf definitions of the node API, `api/chalkos/node/v1/node.proto`, and of each layer's API, `api/chalkos/kubernetes/v1/kubernetes.proto` and `api/chalkos/router/v1/router.proto`, and of what chalkd and an image's checker exchange, `api/chalkos/check/v1/check.proto`, and the template of their reference page. |
+| `api/` | The protobuf definitions of the node API, `api/chalkos/node/v1/node.proto`, and of each flavor's API, `api/chalkos/kubernetes/v1/kubernetes.proto` and `api/chalkos/router/v1/router.proto`, and of what chalkd and an image's checker exchange, `api/chalkos/check/v1/check.proto`, and the template of their reference page. |
 | `cmd/` | Thin mains: `chalkctl`, `chalkd`, `chalklab`, `chalkbuild`, `chalkcfg`, `chalkos-console`, `chalkos-networkd-schema`, `chalkos-render`, `chalkos-rules`, `chalkos-storage` and `docgen`. |
 | `pkg/` | The Go packages, including `pkg/api`, the code `buf generate` writes. |
 | `modules/node/` | The NixOS modules every image is built from. |
 | `modules/platforms/` | The `metal` and `kvm` platforms. |
 | `modules/installer/` | The installer image and its ISO. |
 | `modules/testing/` | The test probe and the test image's small partitions. |
-| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and the layers, the flake's `nixosModules`. |
+| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and the flavors, the flake's `nixosModules`. |
 | `nix/` | Tooling: packages, apps, checks, the development shell, the docs build, and the test images and their secrets in `nix/testing/`. |
 | `templates/lab/` | The lab template the quick start uses. |
 | `templates/router-lab/` | The router lab template the router quick start uses. |
@@ -171,9 +171,9 @@ name, and exposes them as packages. The repository's own flake exposes its test 
 | --- | --- |
 | `test-image` | The image `test-metal`, with small partitions and the test probe; most VM tests boot it. |
 | `test-installer` | The test images' installer. |
-| `test-kubernetes-image` | The image `k8s-kvm`, with the Kubernetes layer, which the Kubernetes test's control plane and worker boot. |
+| `test-kubernetes-image` | The image `k8s-kvm`, with the Kubernetes flavor, which the Kubernetes test's control plane and worker boot. |
 | `test-kubernetes-ha-image` | The image `k8s-metal`, without BGP, which the HA test's control planes boot. |
-| `test-router-image` | The image `router-kvm`, with the router layer, which the router test's routers boot. |
+| `test-router-image` | The image `router-kvm`, with the router flavor, which the router test's routers boot. |
 | `test-upgrade-image`, `test-unhealthy-image`, `test-kubernetes-ha-upgrade-image` | Images the upgrade tests install. |
 | `installer` | An installer of a cluster without an OS CA, which accepts any client until it installs a node. |
 
@@ -206,7 +206,7 @@ through their flake checks instead, as [Testing](testing.md) describes.
 
 ## Regenerate code and pages
 
-The Go code of the node API and of each layer's API, and their reference page, come from the
+The Go code of the node API and of each flavor's API, and their reference page, come from the
 proto files below `api/chalkos/`:
 
 ```sh

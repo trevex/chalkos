@@ -102,40 +102,40 @@ The machine's screen shows chalkos-console, the [console](../../operate/console.
 login prompt. It reaches chalkd through a local socket and calls the node API there, for the reads
 and the few actions the console may call. It changes nothing on the node itself.
 
-!!! note "With the Kubernetes layer, chalkd also runs the control plane"
+!!! note "With the Kubernetes flavor, chalkd also runs the control plane"
 
     On a control plane, chalkd renders the static pods of etcd, the API server, the
     controller-manager and the scheduler. It holds the VIP when elected, renews the node
     certificates of the cluster and drains nodes for upgrades.
     [The control plane](../kubernetes/control-plane.md) covers that side.
 
-## An image carries the base and at most one layer
+## An image carries the base and at most one flavor
 
 Every image carries the base: chalkd, the config pipeline, storage, upgrades and the node API. A
-layer is a predefined set of NixOS modules that chalkos ships, which an image lists in its modules
+flavor is a predefined set of NixOS modules that chalkos ships, which an image lists in its modules
 like any other module. It enables chalkos's modules of one role on top of the base. The
-Kubernetes layer, [`chalkos.nixosModules.kubernetes`](../../reference/mkimages.md#layers), runs
-containerd and the kubelet and makes a node a control plane or a worker. The router layer,
-[`chalkos.nixosModules.router`](../../reference/mkimages.md#layers), forwards packets between the
-node's interfaces. An image carries one layer at most, and one that lists two fails to build.
+Kubernetes flavor, [`chalkos.nixosModules.kubernetes`](../../reference/mkimages.md#flavors), runs
+containerd and the kubelet and makes a node a control plane or a worker. The router flavor,
+[`chalkos.nixosModules.router`](../../reference/mkimages.md#flavors), forwards packets between the
+node's interfaces. An image carries one flavor at most, and one that lists two fails to build.
 
-Each layer writes an empty marker, `/etc/chalkos/layers/<layer>`. chalkd reads the directory when
-it starts and reports the layers in `Info` and `Contract`.
+A flavor's module sets `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`.
+chalkd reads the file when it starts and reports the flavor in `Info` and `Contract`.
 
-chalkd and chalkctl each carry a plugin of every layer, compiled in. chalkd starts a layer's
-plugin only on an image that carries the layer. In chalkd, the plugin serves the layer's API beside
-NodeService: KubernetesService for the Kubernetes layer, RouterService for the router layer. It
-also runs the layer's loops, adds its certificates and health check to the node's, and takes its
-part of a delivery, such as the Kubernetes share. On an image without the layer, a method of its
-API fails with `UNIMPLEMENTED` and the message `the kubernetes layer is not in this image`, before
-chalkd checks the mode or the role. In chalkctl, the plugin adds the layer's commands, such as
+chalkd and chalkctl each carry a plugin of every flavor, compiled in. chalkd starts a flavor's
+plugin only on an image that carries the flavor. In chalkd, the plugin serves the flavor's API beside
+NodeService: KubernetesService for the Kubernetes flavor, RouterService for the router flavor. It
+also runs the flavor's loops, adds its certificates and health check to the node's, and takes its
+part of a delivery, such as the Kubernetes share. On an image without the flavor, a method of its
+API fails with `UNIMPLEMENTED` and the message `the kubernetes flavor is not in this image`, before
+chalkd checks the mode or the role. In chalkctl, the plugin adds the flavor's commands, such as
 `chalkctl etcd`, its section of `chalkctl status`, and its steps of an upgrade or a rotation.
 
-A layer's units run its chalkd subcommands as `chalkd <layer> <command>`, such as
-`chalkd kubernetes prepare`. An effect may name an action of a layer as `<layer>:<action>`, such
+A flavor's units run its chalkd subcommands as `chalkd <flavor> <command>`, such as
+`chalkd kubernetes prepare`. An effect may name an action of a flavor as `<flavor>:<action>`, such
 as `kubernetes:restart`, which acts on what only the running chalkd holds;
 [React to changes](../../build/react-to-changes.md#choose-what-the-effect-does)
-covers both. An image whose effects name a layer it does not carry fails to evaluate.
+covers both. An image whose effects name a flavor it does not carry fails to evaluate.
 
 ## The installed marker decides chalkd's mode
 

@@ -27,7 +27,7 @@ the inventory.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Show the image, config, outputs, certificates and layers a node runs | `chalkctl status <node>` | reader |
+| Show the image, config, outputs, certificates and flavor a node runs | `chalkctl status <node>` | reader |
 | Print a node's journal of the current boot | `chalkctl logs <node>` | reader |
 | Follow one unit's journal | `chalkctl logs <node> --unit=<unit> -f` | reader |
 | List a node's disks and partitions | `chalkctl disks <node>` | reader |
@@ -110,6 +110,6 @@ the lab's state alone.
 | Start a lab again after the host rebooted | `chalklab start` | nothing |
 | Stop the VMs and remove the lab's state | `chalklab destroy` | nothing |
 
-Sources: the help of each command in `pkg/chalkctl/help.go`, `pkg/chalkctl/layers/*/help.go` and
-`pkg/chalklab/help.go`, the roles of `pkg/chalkd/server.go` and the layers' permissions, and
+Sources: the help of each command in `pkg/chalkctl/help.go`, `pkg/chalkctl/flavors/*/help.go` and
+`pkg/chalklab/help.go`, the roles of `pkg/chalkd/server.go` and the flavors' permissions, and
 `pkg/chalkctl/credentials.go`.

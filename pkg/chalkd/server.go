@@ -23,13 +23,14 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/diagnostics"
 	"github.com/trevex/chalkos/pkg/facts"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/modulepolicy"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -158,7 +159,7 @@ type Server struct {
 	// CheckImage runs the checker of an image that does not run; nil runs it in the sandbox of
 	// imagecheck. Tests run it in their own process.
 	CheckImage imagecheck.Runner
-	// Healthy checks the node as the health check of a boot does, the image's layers included,
+	// Healthy checks the node as the health check of a boot does, the image's flavor included,
 	// which ConfirmConfig waits for before it ends a config's trial and Status reports of the boot
 	// when asked. ignore names the units the trial leaves out besides those the image ignores. nil
 	// finds the node healthy. Tests replace it.
@@ -187,13 +188,13 @@ type Server struct {
 	// Diagnose runs the diagnostics' commands; nil runs them as transient systemd units. Tests
 	// replace it.
 	Diagnose diagnostics.Runner
-	// Plugins are the layers compiled into chalkd and those of them the image carries; nil
+	// Plugins are the flavors compiled into chalkd and those of them the image carries; nil
 	// serves the node API alone, as on an image of the base alone.
-	Plugins *layer.Registry
+	Plugins *flavor.Registry
 	// Renewal renews the node certificate in normal mode, through the image's issuer when it has
 	// one; nil in maintenance mode.
 	Renewal *renewal.Renewal
-	// RenewOnApplyConfig renews the node certificate and the layers' certificates after each
+	// RenewOnApplyConfig renews the node certificate and the flavor's certificates after each
 	// ApplyConfig that delivers config, due or not. Only test images set it, to renew within a
 	// test's time.
 	RenewOnApplyConfig bool
@@ -206,7 +207,7 @@ type Server struct {
 
 	// clock is the time client certificates are verified at; nil is the system clock.
 	clock func() time.Time
-	// actedOnSelf, when set, is told each layer action a delivery runs; tests set it.
+	// actedOnSelf, when set, is told each flavor action a delivery runs; tests set it.
 	actedOnSelf func(string)
 	// slots are the image slots upgrades, activations and image rollbacks change; nil is the boot
 	// disk's. Tests supply their own.
@@ -236,7 +237,7 @@ type Server struct {
 }
 
 // Offline is the Server of chalkd's commands that do not serve, such as check, health and the
-// layers' own: their plugins are bound to it, and it runs commands on the node and reads its files
+// flavors' own: their plugins are bound to it, and it runs commands on the node and reads its files
 // at paths, but serves nothing.
 func Offline(paths Paths) *Server {
 	return &Server{Paths: paths, Run: tool.ExecRunner{}}
@@ -244,50 +245,50 @@ func Offline(paths Paths) *Server {
 
 // permissions are the modes, least role and console access of each procedure of the node API. The
 // authorizer refuses a procedure without an entry.
-var permissions = map[string]layer.Permission{
-	nodev1connect.NodeServiceInfoProcedure:              {Modes: layer.AnyMode, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
-	nodev1connect.NodeServiceDisksProcedure:             {Modes: layer.AnyMode, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
-	nodev1connect.NodeServiceContractProcedure:          {Modes: layer.AnyMode, Role: pki.RoleReader},
-	nodev1connect.NodeServiceInstallProcedure:           {Modes: layer.MaintenanceOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceEnrollSecureBootProcedure:  {Modes: layer.MaintenanceOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceSecureBootDriversProcedure: {Modes: layer.MaintenanceOnly, Role: pki.RoleReader},
-	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: layer.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceGetConfigProcedure:         {Modes: layer.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceResetVolumeProcedure:       {Modes: layer.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceRollbackConfigProcedure:    {Modes: layer.NormalOnly, Role: pki.RoleAdmin, Console: layer.ConsoleAction},
-	nodev1connect.NodeServiceConfirmConfigProcedure:     {Modes: layer.NormalOnly, Role: pki.RoleAdmin},
-	nodev1connect.NodeServiceStatusProcedure:            {Modes: layer.NormalOnly, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
-	nodev1connect.NodeServiceLogsProcedure:              {Modes: layer.AnyMode, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
-	nodev1connect.NodeServiceRebootProcedure:            {Modes: layer.AnyMode, Role: pki.RoleOperator, Console: layer.ConsoleAction},
-	nodev1connect.NodeServiceShutdownProcedure:          {Modes: layer.AnyMode, Role: pki.RoleOperator, Console: layer.ConsoleAction},
-	nodev1connect.NodeServiceDiagnosticsProcedure:       {Modes: layer.AnyMode, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
+var permissions = map[string]rpc.Permission{
+	nodev1connect.NodeServiceInfoProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+	nodev1connect.NodeServiceDisksProcedure:             {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+	nodev1connect.NodeServiceContractProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleReader},
+	nodev1connect.NodeServiceInstallProcedure:           {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceEnrollSecureBootProcedure:  {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceSecureBootDriversProcedure: {Modes: rpc.MaintenanceOnly, Role: pki.RoleReader},
+	nodev1connect.NodeServiceApplyConfigProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceGetConfigProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceResetVolumeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceRollbackConfigProcedure:    {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Console: rpc.ConsoleAction},
+	nodev1connect.NodeServiceConfirmConfigProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+	nodev1connect.NodeServiceStatusProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+	nodev1connect.NodeServiceLogsProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+	nodev1connect.NodeServiceRebootProcedure:            {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
+	nodev1connect.NodeServiceShutdownProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
+	nodev1connect.NodeServiceDiagnosticsProcedure:       {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	// RunDiagnostic also needs the diagnostic's own role, which it checks itself, as the table
 	// cannot see the request.
-	nodev1connect.NodeServiceRunDiagnosticProcedure: {Modes: layer.AnyMode, Role: pki.RoleReader, Console: layer.ConsoleAllowed},
+	nodev1connect.NodeServiceRunDiagnosticProcedure: {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	// Upgrade needs the admin role when its header carries config or a fallback secret, as
 	// ApplyConfig does; Upgrade checks that itself, as the table cannot see the header.
-	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: layer.NormalOnly, Role: pki.RoleOperator},
-	nodev1connect.NodeServiceActivateImageProcedure: {Modes: layer.NormalOnly, Role: pki.RoleOperator},
-	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: layer.NormalOnly, Role: pki.RoleOperator, Console: layer.ConsoleAction},
+	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator},
+	nodev1connect.NodeServiceActivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator},
+	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction},
 }
 
 // Permissions are the permissions of the node API's procedures, for the tests of its clients.
-func Permissions() map[string]layer.Permission { return maps.Clone(permissions) }
+func Permissions() map[string]rpc.Permission { return maps.Clone(permissions) }
 
-// gate is where a procedure may be called: its permission and its layer, layers.Base for the
+// gate is where a procedure may be called: its permission and its flavor, imageflavor.None for the
 // node API.
 type gate struct {
-	layer.Permission
-	layer string
+	rpc.Permission
+	flavor string
 }
 
 // gates are the permissions of the node API and of every compiled plugin's API. The authorizer
-// refuses a procedure of a layer the image lacks as unimplemented, so the handlers of a layer's
+// refuses a procedure of a flavor the image lacks as unimplemented, so the handlers of a flavor's
 // procedures run only on images with it.
 func (s *Server) gates() map[string]gate {
 	g := map[string]gate{}
 	for procedure, p := range permissions {
-		g[procedure] = gate{p, layers.Base}
+		g[procedure] = gate{p, imageflavor.None}
 	}
 	for _, plugin := range s.Plugins.Compiled() {
 		for procedure, p := range plugin.Permissions() {
@@ -333,7 +334,7 @@ func (s *Server) Handler() http.Handler {
 				break
 			}
 			role, _ = pki.ClientRole(chains)
-			ctx = layer.WithPeer(ctx, chains[0][0])
+			ctx = rpc.WithPeer(ctx, chains[0][0])
 		case s.AnyClient:
 			role = pki.RoleAdmin
 		}
@@ -394,7 +395,7 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 	return pki.VerifyClient(presented, roots, now)
 }
 
-// authorizer refuses calls of a layer the image lacks, in the wrong mode, and with too little a
+// authorizer refuses calls of a flavor the image lacks, in the wrong mode, and with too little a
 // role or, on the console's socket, what the console may not call, in that order.
 type authorizer struct {
 	s     *Server
@@ -406,8 +407,8 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	if !ok {
 		return connect.Errorf(connect.CodeUnimplemented, "%s is not served", procedure)
 	}
-	if !a.s.Plugins.Layers().Has(r.layer) {
-		return connect.Errorf(connect.CodeUnimplemented, "the %s layer is not in this image", r.layer)
+	if r.flavor != imageflavor.None && r.flavor != a.s.Plugins.Flavor() {
+		return connect.Errorf(connect.CodeUnimplemented, "the %s flavor is not in this image", r.flavor)
 	}
 	if !slices.Contains(r.Modes, a.s.Mode) {
 		if a.s.Mode == maintenance {
@@ -430,11 +431,11 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 
 // checkConsole refuses the console a procedure its permission does not grant it, and its actions
 // while the image turns them off.
-func (a authorizer) checkConsole(procedure string, c layer.Console) error {
+func (a authorizer) checkConsole(procedure string, c rpc.Console) error {
 	switch {
-	case c == layer.ConsoleAllowed, c == layer.ConsoleAction && a.s.ConsoleActions:
+	case c == rpc.ConsoleAllowed, c == rpc.ConsoleAction && a.s.ConsoleActions:
 		return nil
-	case c == layer.ConsoleAction:
+	case c == rpc.ConsoleAction:
 		return connect.NewError(connect.CodePermissionDenied, "the image turns the console's actions off")
 	}
 	return connect.Errorf(connect.CodePermissionDenied, "the console may not call %s", procedure)
@@ -453,17 +454,17 @@ func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 // domainCodes are the codes of the domain errors chalkd's handlers return without one of their
 // own: the refusals of an image or of its activation fail the precondition, those of config by an
 // image's check as refusalCode says, and OS CAs the node refuses to trust are the client's to fix.
-var domainCodes = layer.Codes{
-	layer.CodeFor[*upgrade.RefusalError](connect.CodeFailedPrecondition),
-	layer.CodeFor[*upgrade.CheckError](connect.CodeFailedPrecondition),
-	layer.CodeFor[*upgrade.StagedRetiredError](connect.CodeFailedPrecondition),
-	layer.CodeFor[refusedTrust](connect.CodeInvalidArgument),
+var domainCodes = rpc.Codes{
+	rpc.CodeFor[*upgrade.RefusalError](connect.CodeFailedPrecondition),
+	rpc.CodeFor[*upgrade.CheckError](connect.CodeFailedPrecondition),
+	rpc.CodeFor[*upgrade.StagedRetiredError](connect.CodeFailedPrecondition),
+	rpc.CodeFor[refusedTrust](connect.CodeInvalidArgument),
 	refusalCode,
 }
 
 // errorCodes turns the error of a handler, chalkd's or a plugin's, into the *connect.Error it
 // answers with: its whole text, with the code it carries or the code of a domain error it wraps,
-// or else CodeInternal. Handlers decide a code with layer.Errorf and wrap everything else with
+// or else CodeInternal. Handlers decide a code with rpc.Errorf and wrap everything else with
 // fmt.Errorf, which keeps the error chain.
 func errorCodes(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
@@ -582,12 +583,12 @@ func (s *Server) nodeName() string {
 	return "<node>"
 }
 
-// Server is the layer.Node its plugins are given.
-var _ layer.Node = (*Server)(nil)
+// Server is the flavor.Node its plugins are given.
+var _ flavor.Node = (*Server)(nil)
 
 func (s *Server) NodeName() string { return s.nodeName() }
 
-func (s *Server) NodeCertificate() layer.Certificate {
+func (s *Server) NodeCertificate() flavor.Certificate {
 	if s.Certificate == nil {
 		return nil
 	}

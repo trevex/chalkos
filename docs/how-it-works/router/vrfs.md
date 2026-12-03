@@ -329,5 +329,5 @@ networkd has since replaced does not count as running.
 
 - [Separate routing with VRFs](../../router/vrfs.md) configures VRFs.
 - [BGP on a router](bgp.md): FRR's config, the passwords and the reload.
-- [How a router works](overview.md): the layer's outputs and the boot order.
+- [How a router works](overview.md): the flavor's outputs and the boot order.
 - [The router's firewall](firewall.md): the input chain, zones of VRFs and conntrack zones.

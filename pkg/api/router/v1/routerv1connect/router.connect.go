@@ -2,8 +2,8 @@
 //
 // Source: chalkos/router/v1/router.proto
 
-// The API of chalkd's router layer, which chalkd serves beside the node API on images with the
-// router layer, on the same port and with the same certificates and roles.
+// The API of chalkd's router flavor, which chalkd serves beside the node API on images with the
+// router flavor, on the same port and with the same certificates and roles.
 package routerv1connect
 
 import (
@@ -53,12 +53,12 @@ var (
 type RouterServiceClient interface {
 	// Status reports the state of the router's routing daemons, its NAT64 instances, its resolvers
 	// and its DHCP servers and relays. Available in normal mode to readers, on images with the
-	// router layer. The console may call it.
+	// router flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Routes lists the routes in the node's kernel, of the main table unless a VRF or another table
 	// is asked for, and the paths the BGP instance of that VRF selected, each within an address
 	// range when one is given. Available in normal mode to readers, on images with the router
-	// layer.
+	// flavor.
 	Routes(context.Context, *v1.RoutesRequest) (*v1.RoutesResponse, error)
 }
 
@@ -72,12 +72,12 @@ func NewRouterServiceClient(client *connect.Client) RouterServiceClient {
 type RouterServiceHandler interface {
 	// Status reports the state of the router's routing daemons, its NAT64 instances, its resolvers
 	// and its DHCP servers and relays. Available in normal mode to readers, on images with the
-	// router layer. The console may call it.
+	// router flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Routes lists the routes in the node's kernel, of the main table unless a VRF or another table
 	// is asked for, and the paths the BGP instance of that VRF selected, each within an address
 	// range when one is given. Available in normal mode to readers, on images with the router
-	// layer.
+	// flavor.
 	Routes(context.Context, *v1.RoutesRequest) (*v1.RoutesResponse, error)
 }
 

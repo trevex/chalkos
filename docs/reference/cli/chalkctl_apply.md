@@ -16,7 +16,7 @@ Delivers a node's config from the inventory to the installed node. chalkctl chec
 contract of the image the node runs, and the node checks it again, replaces its config as a whole,
 applies additive storage changes and restarts the units that read what changed. Several nodes get
 it one after the other, and a node that runs it already is left alone, so the command run again
-continues a run that stopped. A config that changes a version a layer bounds across the cluster
+continues a run that stopped. A config that changes a version a flavor bounds across the cluster
 runs ordered: the nodes that act for the others first, each on trial. See
 [Change a node's config](../../operate/change-config.md).
 
@@ -51,19 +51,19 @@ once. --address gives each node's address as NODE=ADDR where it is not the inven
 checks every node's status and config before the first node gets anything. --staged, --diff and
 --no-confirm take one node.
 
-In an ordered run the layer reads the versions every node runs and refuses a config that breaks
+In an ordered run the flavor reads the versions every node runs and refuses a config that breaks
 its bounds, as Kubernetes's version skew policy does. The nodes that act for the others, such as
-Kubernetes control planes, go one at a time, each held by its layers and on trial, for --try or
-else 10 minutes, until its layers find it serving with the config; then the other nodes. The first
+Kubernetes control planes, go one at a time, each held by its flavor and on trial, for --try or
+else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
-the layers' payload flags. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
+the flavors' payload flags. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and its error names the nodes whose
 config is refused apart from those it could not check, such as a node on trial. It goes without
---diff, --try, --no-confirm, --ignore-unit and the layers' payload flags. With --staged the plan
+--diff, --try, --no-confirm, --ignore-unit and the flavors' payload flags. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 
 For config delivered to the running image, --ignore-readiness makes failed runtime readiness
@@ -82,7 +82,7 @@ config carries no fallback secret. A delivery to the running image replaces a pe
 and config discard drops it.
 
 --try takes a duration from 10s to 24h. chalkctl confirms over a new connection, once the node is
-healthy and its layers find it serving with the config; --ignore-unit leaves a unit out of the
+healthy and its flavor finds it serving with the config; --ignore-unit leaves a unit out of the
 health check, one unit per flag, and chalkctl warns of units that failed before the trial. When
 the config is not confirmed, or the answer to its delivery is lost, chalkctl waits up to two
 minutes after the deadline for the node's rollback, reports it and exits non-zero. Interrupting
@@ -91,8 +91,8 @@ changes the node's storage; while it is open, the node refuses other deliveries,
 image rollbacks. --no-confirm leaves the trial open for config confirm, and config rollback ends
 it at once.
 
-A layer's payload flag, such as --kubernetes-share, delivers the layer's payload too. It is refused
-to a node revoked with chalkctl node revoke, and while the layer cannot say which nodes are revoked;
+A flavor's payload flag, such as --kubernetes-share, delivers the flavor's payload too. It is refused
+to a node revoked with chalkctl node revoke, and while the flavor cannot say which nodes are revoked;
 --ignore-revoked delivers it without asking, then refreshes the revocation of a revoked node as
 node renew does.
 

@@ -129,7 +129,7 @@ Run every later command in `cluster`. The files explain themselves in comments:
 
 | File | Holds |
 | --- | --- |
-| `flake.nix` | Your own image `node-metal` with the Kubernetes layer, the installer, and the development shell. |
+| `flake.nix` | Your own image `node-metal` with the Kubernetes flavor, the installer, and the development shell. |
 | `chalkos.yaml` | The inventory: the three nodes, the address chalkctl reaches each at, their image and files. |
 | `cluster/cluster.yaml` | The Kubernetes cluster all three nodes share, with its VIP and its pinned images, and the network flannel takes its VXLAN from. |
 | `nodes/cp1.yaml` to `nodes/cp3.yaml` | Each node's disk, MAC address and static address. |
@@ -274,7 +274,7 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
     chalkos-installer.iso  chalkos-installer.iso.json  chalkos-installer.raw  metadata.json  repart-output.json
     ```
 
-    The first build takes a while. The image carries the Kubernetes layer; the installer carries
+    The first build takes a while. The image carries the Kubernetes flavor; the installer carries
     no config of any node.
 
 ### Sign the image and the installer (optional)

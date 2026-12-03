@@ -4,7 +4,7 @@
   lib,
   pkgs,
   flakeLib,
-  layers,
+  flavors,
 }:
 let
   inherit (flakeLib)
@@ -17,7 +17,7 @@ let
     selectImages
     testsOf
     ;
-  inherit (import ./lib.nix { inherit lib flakeLib layers; })
+  inherit (import ./lib.nix { inherit lib flakeLib flavors; })
     fails
     refuses
     etcJSON
@@ -27,7 +27,7 @@ let
     router
     routerWithout
     ;
-  # The newest Kubernetes minor chalkos pins, and the kubelet of a minor, as the Kubernetes layer
+  # The newest Kubernetes minor chalkos pins, and the kubelet of a minor, as the Kubernetes flavor
   # builds it.
   newestKubernetes = lib.last (lib.sort lib.versionOlder (lib.attrNames kubernetesReleases));
   kubeletOf =
@@ -35,14 +35,14 @@ let
     pkgs.callPackage ../../modules/node/kubernetes/kubelet.nix {
       inherit (kubernetesReleases.${minor}) version hash;
     };
-  # An image of each set of layers on metal: node has the Kubernetes layer, plain none, edge the
-  # router layer.
-  layered = nixosOf (mkImages {
+  # An image of each flavor on metal, and one without: node has the Kubernetes flavor, plain none,
+  # edge the router flavor.
+  flavored = nixosOf (mkImages {
     images = [
       {
         name = "node-metal";
         platform = "metal";
-        modules = [ layers.kubernetes ];
+        modules = [ flavors.kubernetes ];
       }
       {
         name = "plain-metal";
@@ -51,7 +51,7 @@ let
       {
         name = "edge-metal";
         platform = "metal";
-        modules = [ layers.router ];
+        modules = [ flavors.router ];
       }
     ];
   });
@@ -64,7 +64,7 @@ let
         (platform: {
           name = "worker-${platform}";
           inherit platform;
-          modules = [ layers.kubernetes ];
+          modules = [ flavors.kubernetes ];
         })
         [
           "metal"
@@ -72,13 +72,13 @@ let
         ];
   };
   w = workerImages.worker-metal.nixos.config;
-  edge = layered.edge-metal.config;
-  inherit (layered.edge-metal._module.args.routerLib) features;
+  edge = flavored.edge-metal.config;
+  inherit (flavored.edge-metal._module.args.routerLib) features;
   without = lib.genAttrs features (f: routerWithout [ f ]);
-  # The features of the Kubernetes layer, and the worker with and without each, by the feature's
+  # The features of the Kubernetes flavor, and the worker with and without each, by the feature's
   # name: w itself on the side of the feature's default. A worker with a feature allows unfree
   # packages, as NVIDIA's driver needs.
-  kubernetesFeatures = layered.node-metal._module.args.kubernetesLib.features;
+  kubernetesFeatures = flavored.node-metal._module.args.kubernetesLib.features;
   kubernetesWith = lib.genAttrs kubernetesFeatures (
     f:
     if w.chalkos.kubernetes.${f}.enable then
@@ -113,7 +113,7 @@ in
   testImageCarriesItsChecker = {
     expr = map (c: hasPackage "chalkd" c.environment.systemPackages) [
       w
-      layered.plain-metal.config
+      flavored.plain-metal.config
       edge
     ];
     expected = [
@@ -123,7 +123,7 @@ in
     ];
   };
   # mkImages builds each image of its list by its name, each the image directory with its name,
-  # platform, layer, OCI layout, SBOM, NixOS system and tests, a KVM image's containerDisk too,
+  # platform, flavor, OCI layout, SBOM, NixOS system and tests, a KVM image's containerDisk too,
   # and the installer.
   testMkImagesNames = {
     expr =
@@ -137,7 +137,7 @@ in
             {
               name = "b";
               platform = "kvm";
-              modules = [ layers.kubernetes ];
+              modules = [ flavors.kubernetes ];
             }
           ];
         };
@@ -145,9 +145,9 @@ in
       {
         names = lib.attrNames r;
         a = {
-          inherit (r.a) name platform layer;
+          inherit (r.a) name platform flavor;
         };
-        b = r.b.layer;
+        b = r.b.flavor;
         build = lib.all lib.isDerivation [
           r.a
           r.b
@@ -172,7 +172,7 @@ in
       a = {
         name = "a";
         platform = "metal";
-        layer = null;
+        flavor = null;
       };
       b = "kubernetes";
       build = true;
@@ -264,18 +264,18 @@ in
             {
               name = "b";
               platform = "kvm";
-              modules = [ layers.kubernetes ];
+              modules = [ flavors.kubernetes ];
             }
           ];
         };
       in
       {
         metal = lib.attrNames (selectImages { platform = "metal"; } r);
-        kubernetes = lib.attrNames (selectImages { layer = "kubernetes"; } r);
+        kubernetes = lib.attrNames (selectImages { flavor = "kubernetes"; } r);
         both = lib.attrNames (
           selectImages {
             platform = "metal";
-            layer = "kubernetes";
+            flavor = "kubernetes";
           } r
         );
         unknown = fails (selectImages { plattform = "metal"; } r);
@@ -302,7 +302,7 @@ in
       ];
     };
   };
-  # An image without a layer module runs no Kubernetes.
+  # An image without a flavor module runs no Kubernetes.
   testKubernetesOffByDefault = {
     expr =
       (mkImage {
@@ -320,8 +320,8 @@ in
       }).nixos.config.chalkos.image.name;
     expected = "node-metal";
   };
-  # Each image names itself and its platform, carries the layers its modules list and the OS CA;
-  # the installer has no name, belongs to no platform and carries no layer.
+  # Each image names itself and its platform, carries the flavor its modules list and the OS CA;
+  # the installer has no name, belongs to no platform and carries no flavor.
   testMkImagesDescribesEachImage = {
     expr =
       let
@@ -332,7 +332,7 @@ in
             {
               name = "node-metal";
               platform = "metal";
-              modules = [ layers.kubernetes ];
+              modules = [ flavors.kubernetes ];
             }
             {
               name = "storage-metal";
@@ -341,7 +341,7 @@ in
             {
               name = "edge-metal";
               platform = "metal";
-              modules = [ layers.router ];
+              modules = [ flavors.router ];
             }
           ];
         };
@@ -385,63 +385,81 @@ in
       };
     };
   };
-  # Each layer of an image writes an empty marker below /etc/chalkos/layers, which chalkd reads; an
-  # image of the base alone and the installer have none.
-  testLayerMarkers = {
+  # A flavor's module writes the flavor's name to /etc/chalkos/flavor, which chalkd reads; a plain
+  # image and the installer have none.
+  testFlavorFile = {
     expr =
       let
-        markers =
-          c:
-          lib.mapAttrs (_: e: e.text) (
-            lib.filterAttrs (name: _: lib.hasPrefix "chalkos/layers/" name) c.environment.etc
-          );
+        file = c: c.environment.etc."chalkos/flavor".text or null;
       in
       {
-        node = markers layered.node-metal.config;
-        plain = markers layered.plain-metal.config;
-        edge = markers edge;
-        installer = markers (installer [ ]);
+        node = file flavored.node-metal.config;
+        plain = file flavored.plain-metal.config;
+        edge = file edge;
+        installer = file (installer [ ]);
+        option = flavored.node-metal.config.chalkos.flavor;
       };
     expected = {
-      node."chalkos/layers/kubernetes" = "";
-      plain = { };
-      edge."chalkos/layers/router" = "";
-      installer = { };
+      node = "kubernetes\n";
+      plain = null;
+      edge = "router\n";
+      installer = null;
+      option = "kubernetes";
     };
   };
-  # An image carries one layer at most: one that lists both the Kubernetes and the router layer
-  # fails to build, naming the image.
-  testLayersExcludeEachOther = {
+  # An image carries one flavor at most: one with both the Kubernetes and the router flavor module
+  # fails on the option's own merge; the router module and a module that sets the router flavor
+  # again are one flavor, and a null beside it is no flavor. fails sees only that the evaluation
+  # throws, not that the merge's message is what threw.
+  testFlavorsExcludeEachOther = {
     expr =
       let
-        refused = refuses "the image both-metal enables the kubernetes and router layers";
-        both =
+        imageOf =
+          modules:
           (mkImage {
             name = "both-metal";
             platform = "metal";
-            modules = [
-              layers.kubernetes
-              layers.router
-            ];
+            inherit modules;
           }).nixos.config;
       in
       {
-        both = refused both;
-        node = refused layered.node-metal.config;
-        plain = refused layered.plain-metal.config;
-        edge = refused edge;
+        both =
+          fails
+            (imageOf [
+              flavors.kubernetes
+              flavors.router
+            ]).chalkos.flavor;
+        twice =
+          (imageOf [
+            flavors.router
+            { chalkos.flavor = "router"; }
+          ]).chalkos.flavor;
+        withNull =
+          (imageOf [
+            flavors.router
+            { chalkos.flavor = null; }
+          ]).chalkos.flavor;
       };
     expected = {
       both = true;
-      node = false;
-      plain = false;
-      edge = false;
+      twice = "router";
+      withNull = "router";
     };
+  };
+  # An outside flavor's module sets the option as chalkos's own do.
+  testOutsideFlavor = {
+    expr =
+      (mkImage {
+        name = "acme-metal";
+        platform = "metal";
+        modules = [ { chalkos.flavor = "acmedb"; } ];
+      }).nixos.config.environment.etc."chalkos/flavor".text;
+    expected = "acmedb\n";
   };
   # Check the prerequisites serialized for live apply, including images without optional effects.
   testBuiltinEffectPrerequisites =
     let
-      plain = etcJSON "effects.json" layered.plain-metal.config;
+      plain = etcJSON "effects.json" flavored.plain-metal.config;
       edgeEffects = etcJSON "effects.json" edge;
       edgeWithoutNat64 = etcJSON "effects.json" without.nat64;
       kube = etcJSON "effects.json" w;
@@ -523,7 +541,7 @@ in
   # A router feature that an image disables with chalkos.router.<feature>.enable = false leaves
   # nothing of itself in the image: per feature, exactly the parts listed go and nothing comes in
   # their place, the build allocates the same IDs and networkd keeps the routes others install.
-  # Images without the router layer take no router kind.
+  # Images without the router flavor take no router kind.
   testRouterFeaturesOptional =
     let
       names = lib.attrNames;
@@ -598,8 +616,8 @@ in
           f: without.${f}.systemd.network.config.networkConfig == edge.systemd.network.config.networkConfig
         ) features;
         otherImages = map routerKinds [
-          layered.node-metal.config
-          layered.plain-metal.config
+          flavored.node-metal.config
+          flavored.plain-metal.config
         ];
         # Only an image with the time server gives chrony its confdir and the commands of
         # ntp-clients.
@@ -1053,7 +1071,7 @@ in
       same = true;
     };
   };
-  # On a router image the router layer owns the firewall: NixOS's firewall and nftables service are
+  # On a router image the router flavor owns the firewall: NixOS's firewall and nftables service are
   # off, chalkos-firewall loads the table after chalkos-config renders it and before the network
   # comes up, systemd-sysctl waits for the rendered file, and the image loads its rulesets' kernel
   # modules. Other images keep NixOS's firewall.
@@ -1070,8 +1088,8 @@ in
       in
       {
         edge = of edge;
-        plain = of layered.plain-metal.config;
-        node = of layered.node-metal.config;
+        plain = of flavored.plain-metal.config;
+        node = of flavored.node-metal.config;
         after = lib.elem "chalkos-config.service" unit.after;
         before = lib.elem "network-pre.target" unit.before;
         sysctlAfter = edge.systemd.services.systemd-sysctl.after;
@@ -1134,12 +1152,12 @@ in
             networking.firewall.extraInputRules = "tcp dport 80 accept";
           }
         ];
-        plain = lib.filter (lib.hasInfix "networking.firewall") layered.plain-metal.config.warnings;
+        plain = lib.filter (lib.hasInfix "networking.firewall") flavored.plain-metal.config.warnings;
       };
     expected = {
       edge = [ ];
       set = [
-        "the router layer filters with the table its router documents render and ignores networking.firewall.allowedTCPPorts, networking.firewall.extraInputRules, networking.firewall.interfaces.eth0; accept a port with a FirewallPolicy to local"
+        "the router flavor filters with the table its router documents render and ignores networking.firewall.allowedTCPPorts, networking.firewall.extraInputRules, networking.firewall.interfaces.eth0; accept a port with a FirewallPolicy to local"
       ];
       plain = [ ];
     };
@@ -1157,7 +1175,7 @@ in
         services = edge.systemd.services;
         inherit (services) frr;
         daemons = lib.filterAttrs (n: _: lib.hasPrefix "frr-" n) services;
-        frrPackage = "${layered.edge-metal.pkgs.chalkos.frr}";
+        frrPackage = "${flavored.edge-metal.pkgs.chalkos.frr}";
       in
       {
         daemons = lib.attrNames daemons;
@@ -1206,8 +1224,8 @@ in
         refresh = frr.serviceConfig.RefreshOnReload;
         networkd = edge.systemd.network.config.networkConfig;
         groups = edge.chalkos.diagnostics.bgp-summary.groups;
-        plain = layered.plain-metal.config.systemd.services ? frr;
-        node = layered.node-metal.config.chalkos.outputs ? frr;
+        plain = flavored.plain-metal.config.systemd.services ? frr;
+        node = flavored.node-metal.config.chalkos.outputs ? frr;
       };
     expected =
       let
@@ -1278,7 +1296,7 @@ in
       in
       {
         kind = edge.chalkos.kinds ? VRF;
-        plainKind = layered.plain-metal.config.chalkos.kinds ? VRF;
+        plainKind = flavored.plain-metal.config.chalkos.kinds ? VRF;
         inherit (vrf) after before wantedBy;
         defaults = vrf.unitConfig.DefaultDependencies;
         reloads = vrf.serviceConfig.ExecReload == vrf.serviceConfig.ExecStart;
@@ -1315,7 +1333,7 @@ in
       in
       {
         kind = edge.chalkos.kinds ? DHCPSubnet;
-        plainKind = layered.plain-metal.config.chalkos.kinds ? DHCPSubnet;
+        plainKind = flavored.plain-metal.config.chalkos.kinds ? DHCPSubnet;
         check = lib.hasInfix "/bin/chalkos-render check kea /nix/store/" edge.chalkos.outputs.kea.check;
         package = lib.hasSuffix "-kea-dhcp-${pkgs.kea.version}" kea;
         hooks = builtins.attrNames (builtins.readDir "${kea}/lib/kea/hooks");
@@ -1398,7 +1416,7 @@ in
           stops = lib.hasSuffix " stop" dhcp.serviceConfig.ExecStop;
         };
         diagnosticGroups = edge.chalkos.diagnostics.dhcp-leases.groups;
-        plain = layered.plain-metal.config.chalkos.outputs ? kea;
+        plain = flavored.plain-metal.config.chalkos.outputs ? kea;
       };
     expected = {
       kind = true;
@@ -1617,8 +1635,8 @@ in
           };
         unboundCheck = lib.hasInfix "/bin/chalkos-render check each *.conf /nix/store/" edge.chalkos.outputs.unbound.check;
         plain = {
-          unbound = layered.plain-metal.config.services.unbound.enable;
-          jool = layered.plain-metal.config.chalkos.outputs ? jool;
+          unbound = flavored.plain-metal.config.services.unbound.enable;
+          jool = flavored.plain-metal.config.chalkos.outputs ? jool;
         };
       };
     expected = {
@@ -1686,7 +1704,7 @@ in
       };
     };
   };
-  # Forwarding belongs to the base: both layers turn it on, an image of the base alone forwards
+  # Forwarding belongs to the base: both flavors turn it on, an image of the base alone forwards
   # only when its modules ask for it.
   testForwarding = {
     expr =
@@ -1712,9 +1730,9 @@ in
         };
       in
       {
-        node = forwarding layered.node-metal.config == on;
+        node = forwarding flavored.node-metal.config == on;
         edge = forwarding edge == on;
-        plain = forwarding layered.plain-metal.config;
+        plain = forwarding flavored.plain-metal.config;
         asked = forwarding plainForwarding == on;
       };
     expected = {
@@ -1782,7 +1800,7 @@ in
           {
             name = "a";
             platform = "metal";
-            layer = "router";
+            flavor = "router";
           }
         ];
       });
@@ -2204,7 +2222,7 @@ in
           (mkImage {
             name = "worker-esxi";
             platform = "esxi";
-            modules = [ layers.kubernetes ];
+            modules = [ flavors.kubernetes ];
           }).nixos.config;
         serialLast = [
           "tty0"
@@ -2220,7 +2238,7 @@ in
             name = "worker-r650";
             platform = "r650";
             modules = [
-              layers.kubernetes
+              flavors.kubernetes
               {
                 chalkos.consoles = [
                   "ttyS1,115200"
@@ -2501,7 +2519,7 @@ in
             name = "worker-esxi";
             platform = "esxi";
             modules = [
-              layers.kubernetes
+              flavors.kubernetes
               { services.openssh.enable = true; }
             ];
           }).nixos.config;
@@ -2510,7 +2528,7 @@ in
             name = "worker-kvm";
             platform = "kvm";
             modules = [
-              layers.kubernetes
+              flavors.kubernetes
               {
                 boot.kernelParams = [ "image" ];
                 systemd.services.qemu-guest-agent.serviceConfig.ExecStart = lib.mkOverride 49 "image-agent";
@@ -2685,11 +2703,11 @@ in
         agree = true;
       };
     };
-  # Only an image with the Kubernetes layer runs Kubernetes.
-  testKubernetesOnlyWithItsLayer = {
+  # Only an image with the Kubernetes flavor runs Kubernetes.
+  testKubernetesOnlyWithItsFlavor = {
     expr =
       let
-        image = enable: if enable then w else layered.plain-metal.config;
+        image = enable: if enable then w else flavored.plain-metal.config;
         services = config: {
           kubelet = config.systemd.services ? kubelet;
           containerd = config.virtualisation.containerd.enable;
@@ -2904,19 +2922,19 @@ in
   };
   # The groups of kernel modules are declared by the modules that need them: every image carries
   # the base firewall's, a router too, whose rulesets use its modules with the nftables service
-  # off, and the Kubernetes layer adds its own. Every image declares the Kubernetes group, so an
+  # off, and the Kubernetes flavor adds its own. Every image declares the Kubernetes group, so an
   # image may add it; a group no module declares is refused.
-  testKernelModuleGroupsByLayer = {
+  testKernelModuleGroupsByFlavor = {
     expr =
       let
         groupsOf = c: lib.sort lib.lessThan (lib.unique c.chalkos.kernel.moduleGroups);
       in
       {
-        node = groupsOf layered.node-metal.config;
-        plain = groupsOf layered.plain-metal.config;
+        node = groupsOf flavored.node-metal.config;
+        plain = groupsOf flavored.plain-metal.config;
         edge = groupsOf edge;
-        declared = layered.plain-metal.config.chalkos.kernel.groups ? kubernetes;
-        firewall = layered.plain-metal.config.chalkos.kernel.groups.firewall.directories;
+        declared = flavored.plain-metal.config.chalkos.kernel.groups ? kubernetes;
+        firewall = flavored.plain-metal.config.chalkos.kernel.groups.firewall.directories;
         unknownTree =
           (builtins.tryEval
             (worker [ { chalkos.kernel.moduleGroups = [ "chalkos-nothing" ]; } ])
@@ -3044,7 +3062,7 @@ in
         execStart = true;
       };
     };
-  # The Kubernetes layer's units run chalkd itself, with no script around it: the control plane's
+  # The Kubernetes flavor's units run chalkd itself, with no script around it: the control plane's
   # ports with the firewall's mark and the nft that loads them, and containerd's registry hosts.
   testKubernetesUnitsRunChalkd =
     let
@@ -3264,7 +3282,7 @@ in
   testNodeAddressesTarget = {
     expr =
       let
-        plainTarget = layered.plain-metal.config.systemd.targets.chalkos-node-addresses;
+        plainTarget = flavored.plain-metal.config.systemd.targets.chalkos-node-addresses;
         # An extension announcing addresses, as a BGP daemon would.
         bgp = {
           systemd.services.bgp = {
@@ -3473,11 +3491,11 @@ in
       installer = true;
     };
   };
-  # The Kubernetes layer annotates its image's manifest with its Kubernetes release; an image
-  # without the layer has no such annotation.
+  # The Kubernetes flavor annotates its image's manifest with its Kubernetes release; an image
+  # without the flavor has no such annotation.
   testKubernetesAnnotation = {
     expr = lib.mapAttrs (_: image: image.config.chalkos.imageDirectory.annotations) {
-      inherit (layered) node-metal plain-metal;
+      inherit (flavored) node-metal plain-metal;
     };
     expected = {
       node-metal."dev.chalkos.kubernetes.version" = kubernetesReleases.${newestKubernetes}.version;
@@ -3767,18 +3785,18 @@ in
     expr =
       let
         image =
-          layer: modules:
+          flavor: modules:
           (mkImage {
             name = "worker-metal";
             platform = "metal";
-            modules = layer ++ modules;
+            modules = flavor ++ modules;
           }).nixos.config;
         names = c: map lib.getName c.environment.systemPackages;
-        # What modules add to the system path of an image with the layer given, or none.
+        # What modules add to the system path of an image with the flavor given, or none.
         added =
-          layer: modules:
-          lib.sort lib.lessThan (lib.subtractLists (names (image layer [ ])) (names (image layer modules)));
-        kubernetes = [ layers.kubernetes ];
+          flavor: modules:
+          lib.sort lib.lessThan (lib.subtractLists (names (image flavor [ ])) (names (image flavor modules)));
+        kubernetes = [ flavors.kubernetes ];
         debug = [ { chalkos.debug.tools = true; } ];
         c = image kubernetes [ ];
       in
@@ -4298,7 +4316,7 @@ in
           }).nixos.config;
       in
       {
-        scope = lib.elem layered.plain-metal.pkgs.chalkos.chalkd layered.plain-metal.config.environment.systemPackages;
+        scope = lib.elem flavored.plain-metal.pkgs.chalkos.chalkd flavored.plain-metal.config.environment.systemPackages;
         custom = onPath "chalkd-custom" custom;
       };
     expected = {
@@ -4307,7 +4325,7 @@ in
     };
   };
   # The router modules get routerLib, the helpers and types the router's parts share, as a module
-  # argument. Images without the router layer get it as well, as they declare the parts' options.
+  # argument. Images without the router flavor get it as well, as they declare the parts' options.
   testRouterModulesGetRouterLib = {
     expr =
       let
@@ -4834,7 +4852,7 @@ in
       "~CAP_SYS_MODULE"
     ];
   };
-  # A layer's feature is on by default and names its kinds; one may be off by default and carry
+  # A flavor's feature is on by default and names its kinds; one may be off by default and carry
   # no kinds. The descriptions of the existing features stay as they were.
   testFeatureOption =
     let
@@ -4871,12 +4889,12 @@ in
               carries = "X";
               options.mode = lib.mkOption { type = lib.types.str; };
             }).x;
-        # A layer's feature must be one of its list.
+        # A flavor's feature must be one of its list.
         listed = lib.attrNames (
-          internal.layerFeature "Kubernetes" "xLib.features" [ "x" ] "x" { carries = "X"; }
+          internal.flavorFeature "Kubernetes" "xLib.features" [ "x" ] "x" { carries = "X"; }
         );
         unlisted = fails (
-          internal.layerFeature "Kubernetes" "xLib.features" [ "x" ] "y" { carries = "X"; }
+          internal.flavorFeature "Kubernetes" "xLib.features" [ "x" ] "y" { carries = "X"; }
         );
       };
       expected = {
@@ -4887,9 +4905,9 @@ in
         listed = [ "x" ];
         unlisted = true;
         onDefault = true;
-        onText = "Whether Kubernetes images carry X and accept the kind `A`. Only with the Kubernetes layer; set it false in an image's modules to leave the feature out of it.";
+        onText = "Whether Kubernetes images carry X and accept the kind `A`. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.";
         offDefault = false;
-        offText = "Whether Kubernetes images carry X. Only with the Kubernetes layer; set it true in an image's modules to add the feature to it.";
+        offText = "Whether Kubernetes images carry X. Only with the Kubernetes flavor; set it true in an image's modules to add the feature to it.";
       };
     };
   # Kubernetes images link /lib/modules to the image's module tree, whose files are its own, so

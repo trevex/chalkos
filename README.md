@@ -6,8 +6,8 @@ chalkos builds API-driven, immutable Linux distributions from NixOS modules. It 
 operating model of [Talos Linux](https://www.talos.dev/): nodes boot a read-only image, have no
 logins, and are managed through an API over mutual TLS. Where Talos is one distribution, chalkos
 is the toolkit that builds such a distribution for a purpose, with Nix and the NixOS module
-system. Two layers ship with it. The Kubernetes layer makes a node much like a Talos node, and the
-router layer makes a node a router managed the same way, somewhere between Talos and VyOS.
+system. Two flavors ship with it. The Kubernetes flavor makes a node much like a Talos node, and the
+router flavor makes a node a router managed the same way, somewhere between Talos and VyOS.
 
 A Nix flake calls `chalkos.lib.mkImages` with a list of images, each a platform and NixOS modules.
 Each image is a disk image with an erofs Nix store on dm-verity and a unified kernel image that
@@ -27,7 +27,7 @@ chalkos adds two things to that model, both about config:
   a fallback still boots with config its image understands.
 
 Outside containers, nodes also run nothing the image did not bring. They carry no shell, every
-writable file system is mounted noexec except the directories a layer runs programs from, such as
+writable file system is mounted noexec except the directories a flavor runs programs from, such as
 containerd's root, and with Secure Boot on and the module policy left on, as it is by default, the
 kernel loads modules only from the signed image. The
 [security model](https://trevex.github.io/chalkos/how-it-works/node/security/) lists what each

@@ -2,7 +2,7 @@
 # DaemonSets mount it by hostPath, and links below /usr for the programs operators run in the
 # host's mount namespace through nsenter. /lib/modules leads to the image's module tree
 # (kernel.nix), whose files are its own, so a pod that mounts it reads the modules without the
-# store. The links are chalkos.usr.links of the base, which the layer's features and an image's
+# store. The links are chalkos.usr.links of the base, which the flavor's features and an image's
 # chalkos.kubernetes.hostTools fill.
 {
   config,

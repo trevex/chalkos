@@ -33,7 +33,7 @@ type routerLab struct {
 	conns, readers map[string]*client.Conn
 }
 
-// routerOf is the client of the router layer of c.
+// routerOf is the client of the router flavor of c.
 func routerOf(c *client.Conn) routerv1connect.RouterServiceClient {
 	return routerv1connect.NewRouterServiceClient(c.RPC())
 }

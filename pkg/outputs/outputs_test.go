@@ -480,7 +480,7 @@ func TestSandboxArgs(t *testing.T) {
 	if strings.Contains(args, "BindPaths") || !strings.Contains(args+"\n", "--property=BindReadOnlyPaths=/run/chalkos/outputs/.staging/demo.1\n") {
 		t.Errorf("a check may write, or cannot read:\n%s", args)
 	}
-	// No property names a directory of a layer: command.Hardened hides /run/chalkos whole, and
+	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole, and
 	// the unit binds back $OUT alone.
 	for _, p := range sandbox {
 		if strings.Contains(p, "/run/chalkos/") {

@@ -1,4 +1,4 @@
-# Policy routing on images with the router layer: the PolicyRoute documents' rules, which send
+# Policy routing on images with the router flavor: the PolicyRoute documents' rules, which send
 # what they match to a VRF, a table or a next hop, and the NextHop documents, which the outputs
 # router-nftables and networkd render (default.nix).
 #

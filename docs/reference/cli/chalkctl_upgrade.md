@@ -13,7 +13,7 @@ Installs a new image on the nodes named, or on every node of the cluster: first 
 for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
 of --max-unavailable. Without --image each node gets the image the inventory names for it; with
 --image, the nodes named or else those running an image of its name get it. Each node stages the
-image, activates it and reboots into it, held by its layers until its boot was found healthy. A
+image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
 node that falls back, or is not found healthy within --timeout, stops the run; the command run
 again continues where it stopped. See [Upgrades](../../how-it-works/node/upgrades.md).
 
@@ -21,7 +21,7 @@ again continues where it stopped. See [Upgrades](../../how-it-works/node/upgrade
 [Upgrade step by step](../../operate/upgrade.md#upgrade-step-by-step).
 
 --recover recovers the nodes named when their cluster cannot serve an ordinary upgrade, leaving
-the layers out. It may interrupt workloads or lose etcd quorum. See
+the flavors out. It may interrupt workloads or lose etcd quorum. See
 [Recover a node whose cluster is unavailable](../../operate/upgrade.md#recover-a-node-whose-cluster-is-unavailable).
 
 --rollback boots the image the nodes ran before their last upgrade again instead of installing one.
@@ -36,22 +36,22 @@ before a change; without a terminal it refuses unless --yes is given.
 Each node goes through the steps the step-by-step path runs one at a time: the node stages the
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
-and it reboots into the image as chalkctl node reboot does. Its layers hold it before the reboot
+and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
 and release it once its boot was found healthy: Kubernetes keeps etcd's quorum, drains the node and
 uncordons it once it is Ready. A node that falls back to the image before stops the run. A node
 not found healthy within --timeout stops it too and stays held; the command run again waits for it
 and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
 held until a run reboots it into a fixed image, or into the same image once more with
---retry-failed, finds that boot healthy and has its layers release it. Staging or activating an
-image does not release it, nor does a run with --recover, which leaves the layers out.
+--retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
+image does not release it, nor does a run with --recover, which leaves the flavors out.
 
-Before any node gets its image, the image's layers check the versions it brings against what the
+Before any node gets its image, the image's flavor checks the versions it brings against what the
 cluster runs and refuse an image that would break their bounds, as Kubernetes refuses a kubelet
 newer than the oldest API server the control planes run. An upgrade also refuses a config that
-changes a version the layers bound against the config a node runs, such as the Kubernetes API
-server's: chalkctl config apply delivers that change first, in the order the layers need.
+changes a version the flavors bound against the config a node runs, such as the Kubernetes API
+server's: chalkctl config apply delivers that change first, in the order the flavors need.
 
---recover skips cluster version checks, config rollout guards and layer coordination: no layer
+--recover skips cluster version checks, config rollout guards and flavor coordination: no flavor
 role queries, quorum checks, draining or uncordoning. It needs only the named nodes' chalkd
 endpoints, processes them in --max-unavailable batches without coordinator ordering, and still
 checks credentials, image integrity and config, and waits for the new boot to pass the node's

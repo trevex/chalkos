@@ -147,14 +147,14 @@ nav = [
       "how-it-works/node/certificates.md",
       "how-it-works/node/upgrades.md",
     ] },
-    { "Kubernetes layer" = [
+    { "Kubernetes flavor" = [
       "how-it-works/kubernetes/overview.md",
       "how-it-works/kubernetes/control-plane.md",
       "how-it-works/kubernetes/networking.md",
       "how-it-works/kubernetes/certificates.md",
       "how-it-works/kubernetes/upgrades.md",
     ] },
-    { "Router layer" = [
+    { "Router flavor" = [
       "how-it-works/router/overview.md",
       "how-it-works/router/firewall.md",
       "how-it-works/router/bgp.md",
@@ -304,7 +304,7 @@ nav = [
       { "Internals" = [
         "contribute/internals/index.md",
         "contribute/internals/node-api.md",
-        "contribute/internals/layer-plugins.md",
+        "contribute/internals/flavors.md",
         "contribute/internals/redaction.md",
         "contribute/internals/sandbox.md",
         "contribute/internals/install.md",

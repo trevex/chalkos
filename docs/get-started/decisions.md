@@ -25,7 +25,7 @@ platform, and a router image for each platform. A cluster that runs them builds 
 inventory names them by digest, and the nodes pull them from the registry.
 [Releases](releases.md) lists the images and shows how to verify them.
 
-A published image holds the layers as chalkos ships them, and nothing of any one cluster. Build
+A published image holds a flavor as chalkos ships it, and nothing of any one cluster. Build
 and release your own images when the cluster needs one of these:
 
 - the cluster's OS CA in the images and the installer;
@@ -61,7 +61,7 @@ keys and signs the images.
 
 ## One or three control planes
 
-With the Kubernetes layer, every control plane is an etcd member, and etcd needs a majority to
+With the Kubernetes flavor, every control plane is an etcd member, and etcd needs a majority to
 accept a write. One control plane survives no machine's loss, and its API server is down while it
 reboots, so each upgrade needs `--allow-downtime`. Three survive the loss of one and upgrade one
 at a time. [Plan a cluster](../kubernetes/plan.md#choose-one-or-three-control-planes) compares

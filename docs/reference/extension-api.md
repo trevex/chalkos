@@ -48,9 +48,9 @@ The options within each, by their path below `chalkos.kinds`:
 | `<name>.specRules.*.reason`{ #chalkoskindsspecrulesreason } | `NO_FALLBACK_SECRET` or null | `null` | The node API's `ErrorReason`, without its `ERROR_REASON_` prefix, that a refusal by the rule carries to the client, for a refusal chalkd or chalkctl acts on. Built-in rules alone name one. |
 | `<name>.specRules.*.rule`{ #chalkoskindsspecrulesrule } | non-empty string | required | CEL expression that is true for every change the node accepts. Example: `"self == oldSelf"` |
 | `<name>.specRules.*.takes`{ #chalkoskindsspecrulestakes } | one of `refuse`, `reset`, `reinstall` | `"refuse"` | What a change the rule refuses needs: `refuse` cannot be made, `reset` takes `chalkctl storage reset`, `reinstall` a reinstall of the node. |
-| `<name>.state`{ #chalkoskindsstate } | submodule or null | `null` | State of the kind's layer on a node, from which the fields that `chalkosLib.mkOption` marks `fixed = "node"` keep their value: each such field gets the rule <code>facts&#46;&#60;fact&#62; &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code>, whose message names the field. A field marked `fixed = "node"` in a kind without a state fails the evaluation. |
+| `<name>.state`{ #chalkoskindsstate } | submodule or null | `null` | State of the kind's flavor on a node, from which the fields that `chalkosLib.mkOption` marks `fixed = "node"` keep their value: each such field gets the rule <code>facts&#46;&#60;fact&#62; &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code>, whose message names the field. A field marked `fixed = "node"` in a kind without a state fails the evaluation. |
 | `<name>.state.description`{ #chalkoskindsstatedescription } | string matching `[^"\\[:cntrl:]]+` | required | What holding the state means, as the generated rules' messages say it after "fixed once"; without quotes, backslashes or line breaks. Example: `"the node holds a Kubernetes share"` |
-| `<name>.state.fact`{ #chalkoskindsstatefact } | string matching `[a-z][A-Za-z0-9]*` | required | Fact of `chalkos.facts` that is null until the node holds the state of the kind's layer, such as the cluster it joined. Example: `"share"` |
+| `<name>.state.fact`{ #chalkoskindsstatefact } | string matching `[a-z][A-Za-z0-9]*` | required | Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined. Example: `"share"` |
 | `<name>.state.remedy`{ #chalkoskindsstateremedy } | string matching `[^"\\[:cntrl:]]+` | `"reinstall the node"` | What the user does instead of keeping the value, as the generated rules' messages say it after "so keep it, or"; without quotes, backslashes or line breaks. Example: `"reinstall the node into a new cluster"` |
 | `<name>.unique`{ #chalkoskindsunique } | list of submodule | `[ ]` | Tuples of the spec's fields that no two of the node's documents of the kind share. chalkctl and chalkd refuse a config in which two documents hold the same values in all of `by`'s fields. A field of `by` is a field name or `{ field; as; }`, where `as` normalises the value before the comparison: `ip`, `cidr`, `host` or `lower`. `hint` ends the refusal with what to do instead. A single field's values, and those of list items, are declared unique with `chalkosLib.mkOption`'s `unique`. Example: `[ { by = [ "from" "to" ]; hint = "give each pair of zones one policy"; } ]` |
 | `<name>.unique.*.by`{ #chalkoskindsuniqueby } | non-empty (list of (non-empty string or (submodule))) | required | Fields of the spec whose values together no two documents share. Example: `[ "from" "to" ]` |
@@ -132,7 +132,7 @@ see, such as what several documents mean together, by a name of the validator's 
 runs every validator before a delivery changes anything, after the change rules and before
 the outputs render, and refuses the delivery when one refuses it or fails. The image checks
 its own config with them too, as an upgrade does before it stages the image.
-`chalkctl validate` runs only the validators chalkctl links, the router layer's `router`;
+`chalkctl validate` runs only the validators chalkctl links, the router flavor's `router`;
 the others are programs of the image, which the node runs.
 
 The options within each, by their path below `chalkos.validators`:
@@ -181,14 +181,14 @@ What a delivery does to the node's services, by a name of the effect's own. Once
 delivery is applied, chalkd takes every effect one of whose `outputs` changed, the
 documents of one of whose `kinds` did, or whose `when` holds: it reloads the units
 of their `reload`, runs their `run`, restarts the units of their `restart`, and runs the
-layer actions their `chalkd` names. An effect exists only when it is declared.
+flavor actions their `chalkd` names. An effect exists only when it is declared.
 
 The options within each, by their path below `chalkos.effects`:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `<name>.after`{ #chalkoseffectsafter } | list of non-empty string | `[ ]` | Effects of this image that must succeed before this effect runs when they are due in the same delivery. A prerequisite that has no changes is left alone. A failed prerequisite blocks the effects that depend on it. Example: `[ "networkd" ]` |
-| `<name>.chalkd`{ #chalkoseffectschalkd } | string matching `[a-z][a-z0-9-]*:[a-z][a-z0-9-]*` or null | `null` | An action of a layer on what only the running chalkd holds, as `<layer>:<action>`, such as `kubernetes:restart`, which starts chalkd's Kubernetes loops again, or `kubernetes:reload`, which starts the control plane's loop again. chalkd runs the actions of the due effects once each, after their batch's restarts. The layer must be one of the image's. Example: `"kubernetes:reload"` |
+| `<name>.chalkd`{ #chalkoseffectschalkd } | string matching `[a-z][a-z0-9-]*:[a-z][a-z0-9-]*` or null | `null` | An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`, such as `kubernetes:restart`, which starts chalkd's Kubernetes loops again, or `kubernetes:reload`, which starts the control plane's loop again. chalkd runs the actions of the due effects once each, after their batch's restarts. The flavor must be the image's. Example: `"kubernetes:reload"` |
 | `<name>.hint`{ #chalkoseffectshint } | submodule or null | `null` | Why the effect's units may fail to restart, for the delivery's error: when a unit of `restart` fails, chalkd fails the delivery as a failed precondition that names `text` and the content of `file`, rather than systemctl's error alone. |
 | `<name>.hint.file`{ #chalkoseffectshintfile } | path or null | `null` | A file whose text follows `text`; the hint is shown only while the file holds text. |
 | `<name>.hint.text`{ #chalkoseffectshinttext } | non-empty string | required | What the delivery's error says after the units' failure. |
@@ -218,8 +218,8 @@ role and each argument against its parameter's type, then runs the command as a 
 systemd unit, in the host's network or in the network namespace that `networkNamespace`
 names. The unit runs under a dynamic user, without new privileges, with only the
 `capabilities` and `groups` given. It sees a read-only file system with a private `/tmp`,
-without STATE, `/var/lib`, what chalkd and the layers keep below `/run/chalkos`, or the
-services' credentials, and runs for at most `timeout`. chalkd sends at most 1 MiB of what
+without STATE, `/var/lib`, what chalkd and the image's flavor keep below `/run/chalkos`, or
+the services' credentials, and runs for at most `timeout`. chalkd sends at most 1 MiB of what
 the command prints. Every image declares the base diagnostics, whose names are taken.
 
 The options within each, by their path below `chalkos.diagnostics`:
@@ -316,7 +316,7 @@ does. The tests change neither the image's content nor its root hash; without th
 
 ## Image directory { #image-directory }
 
-The files a layer adds to its image's directory, which chalkctl reads with the schemas.
+The files a flavor adds to its image's directory, which chalkctl reads with the schemas.
 
 ### `chalkos.imageDirectory.annotations` { #chalkosimagedirectoryannotations }
 
@@ -326,7 +326,7 @@ Annotations of the image's OCI manifest by key, which `metadata.json` records an
 `chalkbuild oci` writes into the manifest. The image sets
 `org.opencontainers.image.revision` and `org.opencontainers.image.version` from mkImage's
 [`revision`](mkimages.md#revision) and [`tag`](mkimages.md#tag) when it is given them, and
-a layer adds its own, such as the Kubernetes layer's `dev.chalkos.kubernetes.version`.
+a flavor adds its own, such as the Kubernetes flavor's `dev.chalkos.kubernetes.version`.
 Like the revision and tag, they change no root hash.
 
 Example:
@@ -341,9 +341,22 @@ Example:
 
 Type: map of path · Default: `{ }` · Declared in: [modules/node/base/image-directory.nix](https://github.com/trevex/chalkos/blob/main/modules/node/base/image-directory.nix)
 
-The facts of the image's layers by layer name, each a JSON file the image directory holds as
-`facts/<layer>.json`. chalkctl reads them with the schemas and checks config against both,
-as a node does against those of its image. A layer without facts sets none.
+The facts of the image's flavor by flavor name, each a JSON file the image directory holds as
+`facts/<flavor>.json`. chalkctl reads them with the schemas and checks config against both,
+as a node does against those of its image. A flavor without facts sets none.
+
+## Flavor { #flavor }
+
+The flavor an image carries, which its flavor module sets.
+
+### `chalkos.flavor` { #chalkosflavor }
+
+Type: string or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/trevex/chalkos/blob/main/modules/node/flavor.nix)
+
+The flavor the image carries, which its flavor module sets, such as `kubernetes` for
+`nixosModules.kubernetes`; null for a plain image. An image carries one flavor at most.
+
+Example: `"kubernetes"`
 
 ## chalkosLib { #chalkoslib }
 

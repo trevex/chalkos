@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/sdk"
@@ -34,7 +34,7 @@ func (a *app) installCommand() *cobra.Command {
 		Long:        installLong,
 		Example:     installExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile, Confirms: installConfirms}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile, Confirms: installConfirms}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.install(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.Register(fs)
@@ -80,7 +80,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	if f.ignoreRevoked {
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, true)
 	} else {
-		for _, d := range compiled[layer.Delivery]() {
+		for _, d := range compiled[flavor.Delivery]() {
 			if err := d.AdmitInstall(ctx, t); err != nil {
 				return err
 			}
@@ -95,7 +95,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 		if err := t.cluster.samePlatform(t.name, info.Platform); err != nil {
 			return err
 		}
-		if c, err = sdk.NodeContract(ctx, conn, sdkLayers(), t.name); err != nil {
+		if c, err = sdk.NodeContract(ctx, conn, sdkFlavors(), t.name); err != nil {
 			return err
 		}
 	} else {
@@ -120,7 +120,7 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 		return err
 	}
 	a.warnUnpinned(t.name, d)
-	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Layers: sdkLayers()}
+	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: sdkFlavors()}
 	fallback := d.Identity.Storage.Fallback
 	if fallback == storage.FallbackPassword {
 		if r.Password, err = a.password(ctx, t, f.passwordFile); err != nil {
@@ -162,7 +162,7 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 		header.Origin = &nodev1.InstallHeader_Source{Source: img.source}
 	} else {
 		header.Origin = &nodev1.InstallHeader_Contract{Contract: &nodev1.ImageContract{
-			SystemDefinitions: definitions, Schemas: img.contract.Image.Schemas.Files(), LayerFacts: img.contract.Facts,
+			SystemDefinitions: definitions, Schemas: img.contract.Image.Schemas.Files(), FlavorFacts: img.contract.Facts,
 		}}
 	}
 	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref

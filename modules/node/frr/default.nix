@@ -1,13 +1,13 @@
-# FRR on images whose layer runs BGP: mgmtd, zebra, staticd, bfdd and bgpd, whose whole config a
-# layer's output renders as frr.conf. frr.service fills the peers' passwords in from its credentials
-# into /run/frr/frr.conf before the daemons start, and again on each reload, which applies the
-# changes with chalkos-frr-reload and keeps the sessions they leave alone. Each daemon runs as a
-# unit of its own, frr-<daemon>.service, which loads the daemon's part of the config once it runs
-# and which systemd restarts when it fails, as FRR's watchfrr would: a failed zebra stops its
-# clients, which frr.service starts again once zebra runs. No unit runs a shell. FRR is chalkos's
-# build, without Python, SNMP, Lua or watchfrr in its closure. A layer's BGP feature turns it on
-# and names the rendered config, the config of a node without one and, if FRR runs only on nodes
-# whose config holds BGP, the marker that tells them.
+# FRR on images whose flavor runs BGP: mgmtd, zebra, staticd, bfdd and bgpd, whose whole config a
+# flavor's output renders as frr.conf. frr.service fills the peers' passwords in from its
+# credentials into /run/frr/frr.conf before the daemons start, and again on each reload, which
+# applies the changes with chalkos-frr-reload and keeps the sessions they leave alone. Each daemon
+# runs as a unit of its own, frr-<daemon>.service, which loads the daemon's part of the config once
+# it runs and which systemd restarts when it fails, as FRR's watchfrr would: a failed zebra stops
+# its clients, which frr.service starts again once zebra runs. No unit runs a shell. FRR is
+# chalkos's build, without Python, SNMP, Lua or watchfrr in its closure. A flavor's BGP feature
+# turns it on and names the rendered config, the config of a node without one and, if FRR runs only
+# on nodes whose config holds BGP, the marker that tells them.
 {
   chalkosLib,
   config,
@@ -29,7 +29,7 @@ let
   # credential, fails the unit and leaves the file as it was.
   fill = "${lib.getExe pkgs.chalkos.chalkd} frr-credentials ${cfg.rendered} ${cfg.fallback}";
   # chalkd writes frr.service's credentials once the node has config; in maintenance mode, which
-  # loads none, the node runs no FRR. A layer may name a marker besides, which its output writes
+  # loads none, the node runs no FRR. A flavor may name a marker besides, which its output writes
   # when the node runs BGP.
   condition = {
     ConditionPathIsDirectory = "/run/chalkos/credentials/frr";
@@ -104,7 +104,7 @@ in
       type = lib.types.bool;
       default = false;
       internal = true;
-      description = "Whether the image runs FRR, which a layer's BGP feature sets.";
+      description = "Whether the image runs FRR, which a flavor's BGP feature sets.";
     };
     rendered = lib.mkOption {
       type = lib.types.str;
@@ -164,7 +164,7 @@ in
           "d /var/lib/frr 0750 frr frr -"
         ];
 
-        # chalkd reads the speaker's sessions for the router and Kubernetes layers.
+        # chalkd reads the speaker's sessions for the router and Kubernetes flavors.
         systemd.services.chalkd.path = [ frr ];
 
         # frr.service fills the config in, and the daemons start after it: a stop or restart of

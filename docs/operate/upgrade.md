@@ -68,7 +68,7 @@ chalkctl upgrade cp1 --recover --secrets=secrets.age
 
 The run reaches only the selected nodes, in batches of `--max-unavailable` without coordinator
 ordering. It skips cluster version checks, the guard against config changes that normally need an
-ordered rollout, and the layers' role queries, quorum checks, drains and uncordons. Workloads can
+ordered rollout, and the flavor's role queries, quorum checks, drains and uncordons. Workloads can
 be interrupted and etcd can lose quorum. The node's image and config checks, Secure Boot checks
 and protection of its fallback image still apply. chalkctl still waits for the new boot to pass
 the node's health checks and stops if it falls back. A node cordoned before recovery stays
@@ -232,7 +232,7 @@ registry, and [Registries and mirrors](registries.md) the credentials and mirror
 cannot reach the registry, [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md) writes
 the image into an image directory, which the inventory's `source.directory` or `--image` names.
 
-!!! note "With the Kubernetes layer, chalkctl also drains each node and guards etcd's quorum"
+!!! note "With the Kubernetes flavor, chalkctl also drains each node and guards etcd's quorum"
 
     The `cordoned` and `uncordoned` lines belong to Kubernetes. chalkctl drains a node once its
     image is staged, and activates the image only after the drain, so a refused drain leaves the
@@ -240,7 +240,7 @@ the image into an image directory, which the inventory's `source.directory` or `
     is Ready. Before a control plane is drained, chalkctl checks that etcd keeps its quorum without
     it. The template has three control planes, so etcd keeps its quorum while each reboots. A
     cluster of one or two control planes loses its quorum while one reboots, and its run needs
-    `--allow-downtime`. The Kubernetes layer also adds `--delete-emptydir-data`.
+    `--allow-downtime`. The Kubernetes flavor also adds `--delete-emptydir-data`.
     [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md) covers the drain, the quorum, the
     flags and Kubernetes releases.
 
@@ -362,8 +362,8 @@ chalkctl: cp3: upgrade to <new> failed: rolled back to <old>; it stays cordoned;
 `<old>` is the image the node runs again. `<journal lines>` are the last 30 lines that chalkd and the
 health check logged during the failed boot, such as
 `the node did not become healthy within 5m0s: ...`. `; it stays cordoned` appears on a node
-its layers hold, such as a node of a Kubernetes cluster; a layer without a word of its own makes
-it `; it stays held by its layers`. `chalkctl status cp3`
+its flavor holds, such as a node of a Kubernetes cluster; a flavor without a word of its own makes
+it `; it stays held by its flavor`. `chalkctl status cp3`
 shows the same lines for as long as the failed image stays on the disk.
 
 The node runs its previous image, and that boot is healthy. To go on:

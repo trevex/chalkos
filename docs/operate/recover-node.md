@@ -119,7 +119,7 @@ request. Each one undoes one kind of change:
   --rollback` boots the image the node ran before, which its inactive slot still holds.
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes it.
 
-The node's OS CAs, node certificate, storage and layer payloads stay as they are with either
+The node's OS CAs, node certificate, storage and flavor payloads stay as they are with either
 rollback.
 
 A config change that might cut chalkctl off from the node, such as a firewall change, goes on trial
@@ -162,7 +162,7 @@ chalkctl verifies the expired certificate as of its start date, so it trusts the
 explains the risk. Fix the reason the renewal failed too, or the certificate expires again next
 year.
 
-!!! note "With the Kubernetes layer, two more recoveries concern Kubernetes"
+!!! note "With the Kubernetes flavor, two more recoveries concern Kubernetes"
 
     A worker whose VAR lost its data may hold an expired kubelet certificate.
     [The kubelet certificate was lost with VAR](../kubernetes/troubleshooting.md#the-kubelet-certificate-was-lost-with-var)
@@ -196,7 +196,7 @@ A reinstall gives the node a new disk layout, new keys sealed to its TPM and a f
 config in the inventory's files. Everything on its disks is lost. The node keeps its name and its
 recovery key, and gets new certificates.
 [Reinstall a node on its machine](add-remove-nodes.md#reinstall-a-node-on-its-machine) gives the
-steps, including the steps of the Kubernetes layer.
+steps, including the steps of the Kubernetes flavor.
 
 ## The secrets file is lost
 
@@ -219,7 +219,7 @@ nodes and move the workloads across.
 [Back up what you cannot rebuild](recurring-tasks.md#back-up-what-you-cannot-rebuild) lists the
 secrets file among the files to keep in a second place.
 
-!!! note "With the Kubernetes layer, Kubernetes access runs out too"
+!!! note "With the Kubernetes flavor, Kubernetes access runs out too"
 
     `bootstrap` and the etcd commands keep working with client files, and the kubelets keep
     renewing their certificates. Existing kubeconfigs work until they expire, and no new ones can

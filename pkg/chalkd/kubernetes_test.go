@@ -13,23 +13,22 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/effects"
+	"github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/layers"
-	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 )
 
 // kubernetesServer is an installed node of the kind with the files chalkd reads; with a share
 // when share is set. Its control plane applies 19 objects at once; adjust changes the options
-// its Kubernetes layer is built with.
+// its Kubernetes flavor is built with.
 func kubernetesServer(t *testing.T, kind string, share bool, adjust ...func(*kubernetesplugin.Options)) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := installedServer(t, section("", ""), false)
@@ -37,11 +36,11 @@ func kubernetesServer(t *testing.T, kind string, share bool, adjust ...func(*kub
 	return s, r
 }
 
-// readsWrittenCluster has the Kubernetes layer read the cluster file the server's loader writes.
+// readsWrittenCluster has the Kubernetes flavor read the cluster file the server's loader writes.
 func readsWrittenCluster(o *kubernetesplugin.Options) { o.ClusterFile = o.Paths.Cluster }
 
-// addKubernetes gives s the Kubernetes layer of a node of the kind with the files chalkd reads;
-// with a share when share is set. adjust changes the options the layer is built with.
+// addKubernetes gives s the Kubernetes flavor of a node of the kind with the files chalkd reads;
+// with a share when share is set. adjust changes the options the flavor is built with.
 func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...func(*kubernetesplugin.Options)) *kubernetesplugin.Plugin {
 	t.Helper()
 	root := t.TempDir()
@@ -49,7 +48,7 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 	o := kubernetesplugin.Options{
 		Paths: paths,
 		// The image.json is the test's to write; the cluster file the server writes is not the one
-		// the layer reads unless the test says so.
+		// the flavor reads unless the test says so.
 		ImageFile:   kubernetestest.ImageFile(paths),
 		ClusterFile: kubernetestest.ClusterFile(root),
 		Hooks: kubernetesplugin.Hooks{
@@ -71,15 +70,15 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 	// The loops a test started would run on against its removed files, and load the tests after
 	// it, until the test binary ends.
 	t.Cleanup(k.Stop)
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes), k)
-	addLayerEffects(t, s)
+	s.Plugins = chalkdtest.Plugins(t, s, flavor.Kubernetes, k)
+	addFlavorEffects(t, s)
 	prepareErrorHint(t, s)
-	s.Loader.Layers = []nodeconfig.Layer{k}
+	s.Loader.Writer = k
 	kubernetestest.WriteNode(t, paths, kind, share)
 	return k
 }
 
-// kubernetesOf is the Kubernetes layer of s.
+// kubernetesOf is the Kubernetes flavor of s.
 func kubernetesOf(s *Server) *kubernetesplugin.Plugin {
 	for _, p := range s.Plugins.Compiled() {
 		if k, ok := p.(*kubernetesplugin.Plugin); ok {
@@ -89,22 +88,22 @@ func kubernetesOf(s *Server) *kubernetesplugin.Plugin {
 	return nil
 }
 
-// kubernetesState is the state the Kubernetes layer of s reads and writes.
+// kubernetesState is the state the Kubernetes flavor of s reads and writes.
 func kubernetesState(s *Server) knode.State { return knode.State{Paths: kubernetesOf(s).Paths()} }
 
-// imageFileOf is the image.json the Kubernetes layer of s reads.
+// imageFileOf is the image.json the Kubernetes flavor of s reads.
 func imageFileOf(s *Server) string { return kubernetestest.ImageFile(kubernetesState(s).Paths) }
 
-// kubernetesClient is the client of the Kubernetes layer over c.
+// kubernetesClient is the client of the Kubernetes flavor over c.
 func kubernetesClient(c *client.Conn) kubernetesv1connect.KubernetesServiceClient {
 	return kubernetesv1connect.NewKubernetesServiceClient(c.RPC())
 }
 
-// kubernetesStatus is the state of s's Kubernetes as its layer serves it; nil on an image without
-// the Kubernetes layer.
+// kubernetesStatus is the state of s's Kubernetes as its flavor serves it; nil on an image without
+// the Kubernetes flavor.
 func kubernetesStatus(t *testing.T, s *Server) *kubernetesv1.StatusResponse {
 	t.Helper()
-	if !s.Plugins.Layers().Has(layers.Kubernetes) {
+	if s.Plugins.Flavor() != flavor.Kubernetes {
 		return nil
 	}
 	return kubernetestest.Status(t, kubernetesOf(s))
@@ -199,7 +198,7 @@ func prepareErrorHint(t *testing.T, s *Server) {
 	writeContract(t, s, contract.EffectsFile, string(data))
 }
 
-// startKubernetes runs the loops of the Kubernetes layer of s, as chalkd starts them in normal
+// startKubernetes runs the loops of the Kubernetes flavor of s, as chalkd starts them in normal
 // mode, until the test ends.
 func startKubernetes(t *testing.T, s *Server) {
 	t.Helper()

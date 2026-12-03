@@ -7,7 +7,7 @@ description: "Build a BIRD BGP extension from an empty module, test each part, a
 
 This tutorial builds the BGP extension in
 [`examples/bgp-extension`](https://github.com/trevex/chalkos/tree/main/examples/bgp-extension)
-from an empty module. Its image, `node-bird-metal`, uses BIRD in place of the Kubernetes layer's
+from an empty module. Its image, `node-bird-metal`, uses BIRD in place of the Kubernetes flavor's
 [built-in BGP speaker](../kubernetes/bgp.md). The extension
 runs bird on each node, with two config kinds of its own: `Speaker` for the node's side of its
 sessions and `Peer` for its neighbours. At the end `node-bird-metal` declares both kinds,
@@ -17,7 +17,7 @@ shows how to look at what it produced, and tests it before the next. The last pa
 extension on a running node. Plan about an hour, most of it for builds.
 
 An extension adds to an image, so this tutorial builds images of your own: a published image
-holds only the layers chalkos ships, as
+holds only a flavor as chalkos ships it, as
 [Published images or your own](../get-started/decisions.md#published-images-or-your-own)
 explains.
 
@@ -53,7 +53,7 @@ mkdir extensions
 ```
 
 Add this entry to `images` in the homelab's `flake.nix`. It builds `node-bird-metal` with your
-`extensions/` directory and turns off the Kubernetes layer's built-in BGP in that image.
+`extensions/` directory and turns off the Kubernetes flavor's built-in BGP in that image.
 
 ```nix
 --8<-- "examples/bgp-extension/flake.nix:bird-image"

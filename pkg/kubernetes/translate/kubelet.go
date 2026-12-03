@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -64,7 +64,7 @@ func kubelet(s *config.Set, id *identity.Identity, name string, c kubernetes.Clu
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid Kubernetes settings:\n- %s", strings.Join(errs, "\n- "))
 	}
-	return id.SetLayer(layers.Kubernetes, kubernetes.NodeIdentity{
+	return id.SetFlavor(flavor.Kubernetes, kubernetes.NodeIdentity{
 		NodeName: name, NodeIPs: ips, ValidSubnets: spec.NodeIP.ValidSubnets, ProviderID: deref(spec.ProviderID),
 		Labels: labels, Taints: taints,
 	})

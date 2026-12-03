@@ -21,14 +21,14 @@ checker accepted the node's config. Activating the image gives its UKI a boot en
 fixed number of tries. The node then boots the new image, and an image that does not become
 healthy is replaced by the one before. This page follows one node's upgrade.
 
-!!! note "With the Kubernetes layer, chalkctl rolls the upgrade through the cluster"
+!!! note "With the Kubernetes flavor, chalkctl rolls the upgrade through the cluster"
 
     chalkctl upgrades the control planes first, one at a time, while etcd keeps its quorum, and
     drains each node before it reboots. [Kubernetes upgrades](../kubernetes/upgrades.md) describes
     the roll.
 
 For recovery while chalkd answers but the cluster does not, `chalkctl upgrade <node>
---recover` skips cluster version checks and layer coordination. It still validates the image and
+--recover` skips cluster version checks and flavor coordination. It still validates the image and
 config and waits for a healthy new boot. The node's checks below, including protection of its
 fallback image, are unchanged. [Recover a node whose cluster is unavailable](../../operate/upgrade.md#recover-a-node-whose-cluster-is-unavailable)
 shows the command and the checks it skips.
@@ -283,7 +283,7 @@ between steps, never in the middle of a partition table change.
 
 ## The node boots the new image on trial
 
-Once the image is staged, chalkctl has the node's layers hold it, activates the image, reboots the
+Once the image is staged, chalkctl has the node's flavor hold it, activates the image, reboots the
 node and waits until it runs the new image's root hash in a new boot, as the boot ID in its status
 tells, and its boot was found healthy: the entry is blessed, and the node's status, which runs the
 health check's checks when chalkctl asks, finds the boot itself healthy. The status check also
@@ -319,10 +319,10 @@ chalkctl: w2: upgrade to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6) failed: rolled back
 ```
 
 A run also stops when a node does not come back healthy within `--timeout`, 30 minutes by
-default. On a node its layers hold, the error then ends with
+default. On a node its flavor holds, the error then ends with
 `it stays cordoned; run the command again to wait for it and release it`, in the words of the
-layers that hold it: Kubernetes cordons a node, and a layer that gives no word of its own makes it
-`it stays held by its layers`.
+flavor that holds it: Kubernetes cordons a node, and a flavor that gives no word of its own makes it
+`it stays held by its flavor`.
 
 ## Running the command again continues
 
@@ -365,12 +365,12 @@ A counted rollback that fails its tries falls back to the image the node ran, an
 with `<node>: rollback to <old> failed: it fell back to <new>`. A node whose running image was not
 found healthy yet gets the image before without boot counting. That image was found healthy
 before, so it is the node's known-good image again, and the node never falls back from it.
-chalkctl says so on the `boots next` line, releases the node once its layers report it ready, and
+chalkctl says so on the `boots next` line, releases the node once its flavor reports it ready, and
 ends the node's steps with `<node>: runs <old> (its boots are not counted)`. Until the running boot
 is found healthy, the node keeps the config that image last ran, and refuses `config apply
 --staged` and an upgrade to that image with other config.
 
-The run around it is an upgrade's: the same order, batches, layer hooks, reboot and wait for a
+The run around it is an upgrade's: the same order, batches, flavor hooks, reboot and wait for a
 healthy boot. chalkctl picks one target image for the run at plan time, from the selected nodes'
 status. chalkd records on STATE the image the last rollback went to, `/state/chalkd/rollback`,
 and status reports that record while the node runs or stages the image. A node's vote is that

@@ -155,7 +155,7 @@ func PlanOf(fx Effects, o Outcome) (Plan, error) {
 }
 
 // actions are what an effect does, in the order chalkd does it for every effect together:
-// reloads, commands, restarts, then its layer action.
+// reloads, commands, restarts, then its flavor action.
 func actions(d effects.Definition) []string {
 	var out []string
 	if len(d.Reload) > 0 {

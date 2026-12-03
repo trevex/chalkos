@@ -1,5 +1,5 @@
 # Kea's DHCP servers, kea-dhcp4 and kea-dhcp6, and kea-lfc, which cleans up their lease files,
-# with the lease commands' hook and the run_script hook alone: the router layer keeps its leases
+# with the lease commands' hook and the run_script hook alone: the router flavor keeps its leases
 # in memfiles, and the DHCPv6 servers record the prefixes they delegate with a script. Without the
 # MySQL, PostgreSQL and Kerberos backends, the other hooks, kea-shell's Python, the manuals, the
 # command descriptions and the sample configs, it adds 8 MiB to the router image's compressed

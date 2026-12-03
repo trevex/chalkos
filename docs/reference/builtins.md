@@ -1545,7 +1545,7 @@ A validator checks what several documents mean together, which no rule of one ki
 after the change rules and before the outputs render. [Validate config with a
 program](../build/validate-config.md) describes them. Each table gives the kinds a validator
 reads and the command chalkd runs it as. `chalkctl validate` runs the validators it links, the
-router layer's `router`, whose refusals the pages of [Run a router](../router/index.md) list.
+router flavor's `router`, whose refusals the pages of [Run a router](../router/index.md) list.
 
 ### Every image { #validators-every-image }
 
@@ -1772,6 +1772,6 @@ The diagnostics router images add.
 | `wireguard`{ #diagnostic-wireguard } | The router's WireGuard interfaces and their peers, as wg show prints them: public keys, endpoints, allowed IPs, the latest handshakes and the bytes sent and received. It shows no private or preshared key. Runs `wg show {interface}`. | `interface`, pattern `^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$`, optional | reader | `CAP_NET_ADMIN` |
 
 Sources: the schemas, `facts.json`, `validators.json`, `outputs.json`, `effects.json` and
-`diagnostics.json` that an image holds in `/etc/chalkos`, of an image with the Kubernetes layer,
-of one without a layer and of a router image, which the node modules in `modules/node/`
+`diagnostics.json` that an image holds in `/etc/chalkos`, of an image with the Kubernetes flavor,
+of one without a flavor and of a router image, which the node modules in `modules/node/`
 declare.

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 )
 
@@ -35,7 +35,7 @@ esac
 	if err := os.Chmod(key, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	flags := layer.SecretsFlags{Path: bundle}
+	flags := flavor.SecretsFlags{Path: bundle}
 	if _, err := ta.openSecrets(t.Context(), flags, changeFlags{out: "elsewhere"}); err == nil || !strings.Contains(err.Error(), "in place") {
 		t.Fatalf("open with --out = %v", err)
 	}

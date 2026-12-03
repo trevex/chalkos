@@ -13,7 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// caRotations runs the rotations every node takes part in, whatever its layers: the OS CA's and
+// caRotations runs the rotations every node takes part in, whatever its flavor: the OS CA's and
 // the node CA's, delivered through ApplyConfig.
 type caRotations struct{}
 

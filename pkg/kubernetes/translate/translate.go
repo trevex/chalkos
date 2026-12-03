@@ -15,11 +15,11 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes"
 )
 
-// API is the apiVersion of the Kubernetes layer's kinds.
+// API is the apiVersion of the Kubernetes flavor's kinds.
 var API = constants.APIVersion("kubernetes")
 
 // Target claims facts that are Kubernetes facts and adds the translation of their image to t;
-// it leaves the facts of another layer unclaimed. Claimed facts whose image.json does not parse
+// it leaves the facts of another flavor unclaimed. Claimed facts whose image.json does not parse
 // are an error.
 func Target(facts *anypb.Any, t *config.Target) (claimed bool, err error) {
 	img, ok, err := kubernetes.ImageOfPayload(facts)

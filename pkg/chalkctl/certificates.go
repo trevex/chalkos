@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -32,7 +32,7 @@ func (a *app) nodeRenewCommand() *cobra.Command {
 		Long:        nodeRenewLong,
 		Example:     nodeRenewExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRenew(ctx, f, pos) })
 	f.node.Register(cmd.Flags())
 	cmd.Flags().BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "renew without asking whether the node is revoked")
@@ -48,7 +48,7 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 	if f.ignoreRevoked {
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	} else {
-		for _, d := range compiled[layer.Delivery]() {
+		for _, d := range compiled[flavor.Delivery]() {
 			if err := d.Admit(ctx, t, "node renew issues it a node certificate"); err != nil {
 				return err
 			}
@@ -83,7 +83,7 @@ func (a *app) deliverNodeCertificate(ctx context.Context, conn *client.Conn, t *
 		NodeKey:         []byte(cert.Key),
 	})
 	if err != nil {
-		return &layer.NodeError{Node: t.name, Err: fmt.Errorf("deliver the node certificate of %s: %w", t.name, err), Named: true}
+		return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("deliver the node certificate of %s: %w", t.name, err), Named: true}
 	}
 	a.warnDelivery(t.name, resp)
 	leaf, err := pki.ParseCertificate([]byte(cert.Certificate))

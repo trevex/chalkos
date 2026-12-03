@@ -12,7 +12,7 @@ explains with what each attacker position reaches:
   cluster's db key, and Microsoft's CAs when `--microsoft` enrolled them or the firmware kept them
   in db. dm-verity checks every block of the store.
 - Outside containers, nothing runs that the image did not bring: there is no shell, every writable
-  file system is mounted noexec except the directories a layer runs programs from, such as
+  file system is mounted noexec except the directories a flavor runs programs from, such as
   containerd's root for container images, and with Secure Boot on and the module policy left on,
   as it is by default, kernel modules load only from the signed image.
 - The TPM releases the disk keys only under the Secure Boot state the node was installed under.

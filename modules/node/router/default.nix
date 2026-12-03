@@ -1,4 +1,4 @@
-# The router layer: forwarding, the Router kind and router-sysctl, the router's diagnostics, the
+# The router flavor: forwarding, the Router kind and router-sysctl, the router's diagnostics, the
 # validator router and routerLib. Each part (firewall, VRFs, BGP, …) is a directory below.
 #
 # The images allocate the IDs of users and groups without one statically, from 999 down, so an
@@ -76,9 +76,9 @@ in
     type = lib.types.bool;
     default = false;
     description = ''
-      Whether the image carries the router layer, which forwards IPv4 and IPv6 packets between
+      Whether the image carries the router flavor, which forwards IPv4 and IPv6 packets between
       the node's interfaces and accepts the kinds of `router.chalkos.dev`. An image's modules set
-      it by listing the router layer, `chalkos.nixosModules.router`; an image carries one layer at
+      it by listing the router flavor, `chalkos.nixosModules.router`; an image carries one flavor at
       most, the installer none.
     '';
   };
@@ -117,12 +117,12 @@ in
 
   config = lib.mkMerge [
     # Every image declares the parts' options, which read routerLib, so it is set beside the
-    # condition rather than under it: under it, an image without the router layer fails with
+    # condition rather than under it: under it, an image without the router flavor fails with
     # routerLib missing as soon as anything reads one of those options.
     { _module.args.routerLib = routerLib; }
     (lib.mkIf config.chalkos.router.enable {
       chalkos.kinds = routerLib.kinds ./kinds.nix;
-      chalkos.layers.router = "";
+      chalkos.flavor = "router";
       chalkos.forwarding.enable = true;
       # The examples' tests run as the node r1 and, on an image with every feature of the router,
       # compare each router output with the golden files of tests/<example>/<output>, or with no

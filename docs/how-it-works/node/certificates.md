@@ -26,7 +26,7 @@ page explains what each one issues, how the certificates are renewed, how a CA i
 why a node's clock decides what it accepts. [Certificates](../../reference/certificates.md) in the
 reference lists every CA and certificate with its lifetime and renewal point.
 
-!!! note "With the Kubernetes layer, four more CAs and two keys serve Kubernetes"
+!!! note "With the Kubernetes flavor, four more CAs and two keys serve Kubernetes"
 
     The secrets file also holds the Kubernetes, front-proxy, etcd and kubelet serving CAs, the
     service-account key and the encryption key.
@@ -78,11 +78,11 @@ lives one hour and exists only in memory.
 ## A node renews its certificate through a control plane
 
 chalkd checks its node certificate about hourly on every node in normal mode. Once two thirds of
-its lifetime have passed, the certificate is due. An image whose layer issues node certificates,
-the Kubernetes layer, then renews it, and any other image reports it.
+its lifetime have passed, the certificate is due. An image whose flavor issues node certificates,
+the Kubernetes flavor, then renews it, and any other image reports it.
 
 On a Kubernetes node, chalkd creates a new key and asks a control plane for a certificate through
-the Kubernetes layer's [RenewNodeCertificate](../../reference/api.md#kubernetes-method-renewnodecertificate), on
+the Kubernetes flavor's [RenewNodeCertificate](../../reference/api.md#kubernetes-method-renewnodecertificate), on
 port 50000 of the cluster endpoint's host. It authenticates with its current certificate, and the
 control plane signs exactly the names of that certificate, whatever the request asks for. A
 control plane signs its own with the node CA it holds. A failed attempt keeps the current
@@ -212,7 +212,7 @@ matters.
 `chalkctl rotate node-ca` revokes nothing: chalkd trusts every node CA the OS CA signed, so only
 an `os-ca` rotation retires the certificates of the old node CA.
 
-!!! note "With the Kubernetes layer, chalkctl node revoke shuts out one node"
+!!! note "With the Kubernetes flavor, chalkctl node revoke shuts out one node"
 
     A node is revoked by name with `chalkctl node revoke`. Its certificates then renew no more, and
     the API server denies its kubelet every write. The certificates themselves stay valid until
@@ -223,7 +223,7 @@ an `os-ca` rotation retires the certificates of the old node CA.
 ## Limits
 
 - There is no revocation of a single certificate. Rotating a CA revokes every certificate it issued.
-  With the Kubernetes layer, `chalkctl node revoke` shuts out one node by name.
+  With the Kubernetes flavor, `chalkctl node revoke` shuts out one node by name.
 - The CAs are not renewed automatically. A CA in its last year shows in the status, the node CA
   in its last 18 months, and a rotation replaces it.
 - Nodes whose image runs no Kubernetes renew their node certificates only through

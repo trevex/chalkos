@@ -59,7 +59,7 @@ The output comes from a lab cluster. `...` stands for cp2's and cp3's lines, whi
 
 The image fixes the kubelet's release. The image author sets it in the image's modules, as [Choose
 the kubelet's release](../build/images-and-platforms.md#choose-the-kubelets-release) describes, and
-every image with the Kubernetes layer is built again. The control plane, kube-proxy, CoreDNS and the
+every image with the Kubernetes flavor is built again. The control plane, kube-proxy, CoreDNS and the
 pod sandbox run the images the `Cluster` document names, as [Name the images of the
 components](configure.md#name-the-images-of-the-components) describes.
 
@@ -132,7 +132,7 @@ cp1: delivering config <version> on trial until <deadline>
 restarted chalkos-kubernetes.service
 restarted kubelet.service
 cp1 runs config <version> on trial; it rolls back to config <previous-version> by itself unless confirmed within 10m0s
-cp1: waiting for its layers to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp1: waiting for a new connection and the node's health to confirm config <version>
 cp1 keeps config <version>: the trial is confirmed
 cp2: config 0 added, 0 removed, 1 changed
@@ -181,7 +181,7 @@ not:
 
 ```text
 cp1 runs config <version> already
-cp1: waiting for its layers to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp2: config 0 added, 0 removed, 1 changed
 ...
 ```

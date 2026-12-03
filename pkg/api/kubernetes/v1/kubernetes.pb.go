@@ -4,8 +4,8 @@
 // 	protoc        (unknown)
 // source: chalkos/kubernetes/v1/kubernetes.proto
 
-// The API of chalkd's Kubernetes layer, which chalkd serves beside the node API on images with
-// the Kubernetes layer, on the same port and with the same certificates and roles.
+// The API of chalkd's Kubernetes flavor, which chalkd serves beside the node API on images with
+// the Kubernetes flavor, on the same port and with the same certificates and roles.
 
 package kubernetesv1
 
@@ -2155,7 +2155,7 @@ func (x *PruneRevokedResponse) GetListCapacity() uint32 {
 	return 0
 }
 
-// A node's Kubernetes share, as ApplyConfig and Install deliver it in their layers.
+// A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
 type Share struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The share (JSON): the CAs and keys for a control-plane node, the CA certificate and a kubelet
@@ -2202,7 +2202,7 @@ func (x *Share) GetShare() []byte {
 	return nil
 }
 
-// The Kubernetes facts of an image, as its contract carries them in its layer facts.
+// The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 type ImageFacts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The image's Kubernetes facts: the release of the image's kubelet and the pod network it ships.

@@ -30,7 +30,7 @@ type Node struct {
 	Name string
 	// Address is where its chalkd answers, host:port; a Driver.Call of its own may ignore it.
 	Address string
-	// Documents are the node's config documents, which the layers read the node's part from,
+	// Documents are the node's config documents, which the flavors read the node's part from,
 	// such as its Kubernetes type, and issue its payloads for.
 	Documents []config.Document
 }
@@ -63,7 +63,7 @@ type Request struct {
 	// It never removes an old value data still needs, as an encryption key etcd still holds
 	// objects under.
 	Now bool
-	// IgnoreRevoked has every node passed take part: the layers are not asked which nodes are
+	// IgnoreRevoked has every node passed take part: the flavors are not asked which nodes are
 	// revoked. The caller then refreshes the revocations of the revoked nodes it handed
 	// something, as Driver.BeforePhase lets it find them, and passes KeepRevoked if that fails.
 	IgnoreRevoked bool
@@ -112,7 +112,7 @@ type Gate struct {
 	Phase clustersecrets.Phase
 	// Next is the least Proceed that goes past it.
 	Next Proceed
-	// Notes are what the layer found on the nodes for the operator to act on, such as the
+	// Notes are what the flavor found on the nodes for the operator to act on, such as the
 	// Secrets that hold tokens of the old service-account key; usually none.
 	Notes []string
 }
@@ -154,7 +154,7 @@ type Finished struct {
 	// Advice is what the finish cannot reach, such as client files to issue again; empty
 	// without any.
 	Advice string
-	// Pruned are the lines of the layers' prunes of their revoked nodes, which say what each
+	// Pruned are the lines of the flavors' prunes of their revoked nodes, which say what each
 	// dropped.
 	Pruned []string
 	// PruneFailed are the prunes that failed, as "the revoked nodes were not pruned: <error>",
@@ -168,7 +168,7 @@ type Finished struct {
 type PhaseError struct {
 	Rotation clustersecrets.Rotation
 	// Started is false when the phase stopped before the Step sent any node anything, as when no
-	// layer could say which nodes are revoked.
+	// flavor could say which nodes are revoked.
 	Started bool
 	Err     error
 }
@@ -176,7 +176,7 @@ type PhaseError struct {
 func (e *PhaseError) Error() string { return e.Err.Error() }
 func (e *PhaseError) Unwrap() error { return e.Err }
 
-// RevokedError is the error of a Step whose layer could not say which nodes it lists as revoked:
+// RevokedError is the error of a Step whose flavor could not say which nodes it lists as revoked:
 // no phase runs then, so no revoked node is handed a certificate. Request.IgnoreRevoked runs the
 // rotation on every node passed instead. While the secrets record a rotation, the Step's error
 // is a PhaseError, not Started, that wraps it; before a rotation begins it is the RevokedError
@@ -184,12 +184,12 @@ func (e *PhaseError) Unwrap() error { return e.Err }
 // nodes that read checked go on with its list, and the others wait as NodeWaits until a read
 // passes.
 type RevokedError struct {
-	Layer string
-	Err   error
+	Flavor string
+	Err    error
 }
 
 func (e *RevokedError) Error() string {
-	return e.Err.Error() + "; the rotation runs only once the " + e.Layer + " layer says which nodes are revoked, so it never hands a certificate to a revoked node"
+	return e.Err.Error() + "; the rotation runs only once the " + e.Flavor + " flavor says which nodes are revoked, so it never hands a certificate to a revoked node"
 }
 
 func (e *RevokedError) Unwrap() error { return e.Err }
@@ -214,9 +214,9 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // conflict. As a defence, a Step loads the Store again before each batch of deliveries, and once
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
-	// Layers are the layers the caller knows: they run the kinds besides the OS CA's and the node
+	// Flavors are the flavors the caller knows: they run the kinds besides the OS CA's and the node
 	// CA's, issue the nodes' payloads and say which nodes are revoked and hold the node CA.
-	Layers []sdk.Layer
+	Flavors []sdk.Flavor
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
 	Client string
@@ -280,7 +280,7 @@ type memo struct {
 	delivered map[string]time.Time
 	// once are the lines said once in the phase.
 	once map[string]bool
-	// done is when a layer last did what, by what, as Run.Done records it.
+	// done is when a flavor last did what, by what, as Run.Done records it.
 	done map[string]time.Time
 }
 
@@ -356,9 +356,9 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case rot != nil && rot.Kind != req.Kind:
 		return progressOf(s), &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase}
 	}
-	rotator := rotatorOf(d.Layers, req.Kind)
+	rotator := rotatorOf(d.Flavors, req.Kind)
 	if rotator == nil {
-		return progressOf(s), fmt.Errorf("none of the layers passed rotates the %s", req.Kind.Name())
+		return progressOf(s), fmt.Errorf("none of the flavors passed rotates the %s", req.Kind.Name())
 	}
 	if rk := rotationKeyOf(rot); rk != d.m.rotation {
 		d.m = memo{rotation: rk}
@@ -550,30 +550,30 @@ func rank(p Proceed) int {
 	return max(slices.Index([]Proceed{ProceedAccept, ProceedSwitch, ProceedFinish}, p), 0)
 }
 
-// skipRevoked leaves out of the rotation the nodes the layers list as revoked, and those whose
-// revocations by a layer the secrets record as not refreshed, which the list may have dropped
+// skipRevoked leaves out of the rotation the nodes the flavors list as revoked, and those whose
+// revocations by a flavor the secrets record as not refreshed, which the list may have dropped
 // while they hold what an earlier phase handed them; it remembers every node listed, passed or
-// not, and nameSkipped names those passed. Without a layer's list no phase runs, so no revoked
+// not, and nameSkipped names those passed. Without a flavor's list no phase runs, so no revoked
 // node gets a certificate. A skipped node stays skipped: it missed the earlier phases.
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, nodes []Node) error {
 	r := d.newRun(s, nodes)
 	r.nodes = nodes
 	list := map[string]string{}
-	for _, l := range d.Layers {
-		rl, ok := l.(Revoking)
+	for _, f := range d.Flavors {
+		rv, ok := f.(Revoking)
 		if !ok {
 			continue
 		}
-		revoked, err := rl.RevokedNodes(ctx, r)
+		revoked, err := rv.RevokedNodes(ctx, r)
 		if err != nil {
-			return &RevokedError{Layer: rl.Name(), Err: err}
+			return &RevokedError{Flavor: rv.Name(), Err: err}
 		}
 		for name, since := range revoked {
 			if _, ok := list[name]; !ok {
 				list[name] = "revoked " + since
 			}
 		}
-		for _, name := range s.UnrefreshedOf(rl.Name()) {
+		for _, name := range s.UnrefreshedOf(rv.Name()) {
 			if _, ok := list[name]; !ok {
 				list[name] = "the secrets record its revocation as not refreshed"
 			}

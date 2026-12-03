@@ -1,8 +1,8 @@
 # chalkosLib, the module argument every image's NixOS modules get, and the flake's lib besides
-# mkImage and mkImages: the types of extension kinds' fields, the renderers of chalkos.outputs, the validators
-# of chalkos.validators and the common effects. It holds no store paths, since lib does not depend
-# on pkgs: a renderer is a value that chalkos.outputs.<name>.render turns into its program's
-# command, as a validator is for chalkos.validators.<name>.program.
+# mkImage and mkImages: the types of extension kinds' fields, the renderers of chalkos.outputs, the
+# validators of chalkos.validators and the common effects. It holds no store paths, since lib does
+# not depend on pkgs: a renderer is a value that chalkos.outputs.<name>.render turns into its
+# program's command, as a validator is for chalkos.validators.<name>.program.
 { lib }:
 let
   kindTypes = import ./kinds/types.nix { inherit lib; };
@@ -180,13 +180,13 @@ in
         inherit (api) version;
         builtin = true;
       };
-      # The option <name>.enable of a feature of a layer's images, on unless default is false,
-      # beside options, the feature's other options. Its description says that the layer's images
-      # carry `carries` and accept the kinds named, if any; layer is the layer as the description
+      # The option <name>.enable of a feature of a flavor's images, on unless default is false,
+      # beside options, the feature's other options. Its description says that the flavor's images
+      # carry `carries` and accept the kinds named, if any; flavor is the flavor as the description
       # names it, such as router. enable also carries the declaration as chalkosFeature, from which
       # the documentation's features tables are generated.
       feature =
-        layer: name:
+        flavor: name:
         {
           carries,
           kinds ? [ ],
@@ -213,7 +213,7 @@ in
               lib.mkOption {
                 type = lib.types.bool;
                 inherit default;
-                description = "Whether ${layer} images carry ${carries}${accepts}. Only with the ${layer} layer; ${how}";
+                description = "Whether ${flavor} images carry ${carries}${accepts}. Only with the ${flavor} flavor; ${how}";
               }
               // {
                 chalkosFeature = {
@@ -222,14 +222,14 @@ in
               };
           };
         };
-      # feature of a layer whose features an image may leave out are those of the list features,
+      # feature of a flavor whose features an image may leave out are those of the list features,
       # which listName names, such as routerLib.features: the tests build an image without each.
       # A name missing from the list fails the evaluation.
-      layerFeature =
-        layer: listName: features: name: args:
+      flavorFeature =
+        flavor: listName: features: name: args:
         refuseLib.refuse (lib.optional (
           !lib.elem name features
-        ) "the ${layer} feature ${name} is missing from ${listName}") (feature layer name args);
+        ) "the ${flavor} feature ${name} is missing from ${listName}") (feature flavor name args);
       # The sandbox of a unit that runs as root but needs no capability and no network: Unix
       # sockets alone, which stay reachable on a read-only system and from the private network
       # namespace, as it hides abstract sockets alone; no home; kernel tunables, modules and
@@ -253,8 +253,8 @@ in
         SystemCallArchitectures = "native";
       };
       inherit commandType argv;
-      # The names of chalkos's layers, those of the flake's nixosModules.
-      layerNames = lib.attrNames (import ./layers.nix);
+      # The names of chalkos's flavors, those of the flake's nixosModules.
+      flavorNames = lib.attrNames (import ./flavors.nix);
       # The type of a program option: a value of commandType, or an attribute set of a builder,
       # such as chalkosLib.render's, which the option's module checks.
       programType =

@@ -1,18 +1,18 @@
 ---
 title: "Announce addresses with BGP"
-description: "Announce a Kubernetes node's addresses and the routed VIP with the layer's BGP speaker"
+description: "Announce a Kubernetes node's addresses and the routed VIP with the flavor's BGP speaker"
 ---
 
 # Announce addresses with BGP
 
 This page shows how to announce a Kubernetes node's addresses to the routers of its network over
-BGP. Each node runs FRR, the Kubernetes layer's BGP speaker. It announces the addresses of the
+BGP. Each node runs FRR, the Kubernetes flavor's BGP speaker. It announces the addresses of the
 interfaces its config names, such as the node's own address on a dummy interface and the API's VIP
 while the node holds it, and can take the default route its peers send. Use it when the nodes sit
 on a routed fabric instead of one layer-2 segment, when a node's address should stay reachable
 over whichever of its ports works, or when the VIP runs in the `routed` mode.
 
-Images with the Kubernetes layer carry the speaker by default. FRR does not run until the node's
+Images with the Kubernetes flavor carry the speaker by default. FRR does not run until the node's
 config holds a `BGPSpeaker`, and the firewall opens BFD's port to the `BGPPeer`s with `bfd`
 alone.
 
@@ -20,7 +20,7 @@ alone.
 
 You need:
 
-- nodes installed with an image with the Kubernetes layer, and their files, as
+- nodes installed with an image with the Kubernetes flavor, and their files, as
   [Bootstrap a cluster](bootstrap.md) sets them up;
 - an AS number for the nodes, and the AS numbers and addresses of the routers they peer with;
 - routers that accept the nodes' sessions. A chalkos router does so with a `BGPPeer` of its own,
@@ -371,7 +371,7 @@ builds such an image with bird in place of FRR.
   lifetime of 0, so no host on the link takes the node as its default router.
 - The node's firewall does not accept BGP's TCP port 179, so the node opens every session and
   the neighbour accepts it. A neighbour that only opens sessions itself never reaches the node.
-- `BGPPeer` exists in `router.chalkos.dev` too, with other fields. An image carries one layer, so
+- `BGPPeer` exists in `router.chalkos.dev` too, with other fields. An image carries one flavor, so
   a node accepts one of the two.
 
 ## What next

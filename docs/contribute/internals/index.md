@@ -8,20 +8,20 @@ description: "Where the code carries out each mechanism that How chalkos works e
 Each page maps one mechanism to the code that carries it out. Each opens with a link to the How
 chalkos works page that explains the mechanism, and covers only the code.
 
-<!-- docgen cards: node-api.md layer-plugins.md redaction.md sandbox.md install.md staging.md storage-matching.md -->
+<!-- docgen cards: node-api.md flavors.md redaction.md sandbox.md install.md staging.md storage-matching.md -->
 <div class="grid cards" markdown>
 
 -   __[The node API in code](node-api.md)__
 
     ---
 
-    Where the node API and the layers' APIs are defined, how chalkd serves them and where their permissions live
+    Where the node API and the flavors' APIs are defined, how chalkd serves them and where their permissions live
 
--   __[Layer plugins](layer-plugins.md)__
+-   __[Flavors](flavors.md)__
 
     ---
 
-    The Go plugins of a layer in chalkd, chalkctl, the console and the status view, and the hooks each one implements
+    The Go plugins of a flavor in chalkd, chalkctl, the console and the status view, and the hooks each one implements
 
 -   __[Config redaction in code](redaction.md)__
 

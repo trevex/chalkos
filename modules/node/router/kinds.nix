@@ -1,4 +1,4 @@
-# How a router forwards, on images with the router layer: the families it forwards, its
+# How a router forwards, on images with the router flavor: the families it forwards, its
 # reverse-path filter, its multipath hash, its connection table and the interfaces of its node
 # API, which the output router-sysctl renders (sysctl.nix) and the firewall reads.
 {

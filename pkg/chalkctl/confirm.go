@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
@@ -35,7 +35,7 @@ func declare(root, clientNew *cobra.Command) {
 			cmd.Long = paragraphs(cmd.Long, fill(groupCredentials(cmd)))
 			return
 		}
-		m := layer.MetaOf(cmd)
+		m := flavor.MetaOf(cmd)
 		if m.Credentials.Role() != "" {
 			clientCommands = append(clientCommands, commandName(cmd))
 		}
@@ -68,32 +68,32 @@ func commandName(cmd *cobra.Command) string {
 }
 
 // needs completes "The command needs" with the credentials.
-func needs(c layer.Credentials) string {
+func needs(c flavor.Credentials) string {
 	switch c {
-	case layer.NoCredentials:
+	case flavor.NoCredentials:
 		return "no secrets file or client file"
-	case layer.SecretsFile:
+	case flavor.SecretsFile:
 		return "the secrets file"
-	case layer.Operator, layer.Admin:
+	case flavor.Operator, flavor.Admin:
 		return "an " + string(c) + " client file or the secrets file"
-	case layer.Reader:
+	case flavor.Reader:
 		return "a reader client file or the secrets file"
 	}
 	panic(fmt.Sprintf("chalkctl: a command declares no credentials or unknown ones: %q", c))
 }
 
 // credentialsOrder is the order in which a group's help names its commands' credentials.
-var credentialsOrder = []layer.Credentials{layer.SecretsFile, layer.Admin, layer.Operator, layer.Reader, layer.NoCredentials}
+var credentialsOrder = []flavor.Credentials{flavor.SecretsFile, flavor.Admin, flavor.Operator, flavor.Reader, flavor.NoCredentials}
 
 // groupCredentials is the sentence of a group's help that names the credentials of its commands.
 func groupCredentials(group *cobra.Command) string {
-	by := map[layer.Credentials][]string{}
+	by := map[flavor.Credentials][]string{}
 	n := 0
 	for _, c := range group.Commands() {
 		if c.HasSubCommands() || !c.IsAvailableCommand() {
 			continue
 		}
-		cred := layer.MetaOf(c).Credentials
+		cred := flavor.MetaOf(c).Credentials
 		by[cred] = append(by[cred], commandName(c))
 		n++
 	}

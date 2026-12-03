@@ -17,7 +17,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the inventory, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its layers, such as a Kubernetes node's share. A node that runs its
+keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the inventory, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
@@ -26,7 +26,7 @@ its rules, validators and renderers; a config it refuses leaves a disk that boot
 next install of the image continues there. The node then reboots into the image. See
 [An install turns a machine in maintenance mode into a node](../../how-it-works/node/overview.md#an-install-turns-a-machine-in-maintenance-mode-into-a-node).
 
-A name revoked with chalkctl node revoke is refused, as is any node while a layer cannot say which
+A name revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say which
 names are revoked, as when a bootstrapped Kubernetes cluster's control planes do not answer;
 --ignore-revoked installs without asking, then refreshes the revocation of a revoked name as node
 renew does, reading the list as the check does. A control plane installed while no other one was

@@ -215,7 +215,7 @@ read. Each block of the [store](#store) is hashed into a hash tree whose top is 
 <!-- abbr: nolower, Effects, effects -->
 
 An action on the node's services after a delivery is applied, such as a unit restart. An effect
-restarts or reloads units, runs a command or runs a layer's action in chalkd, as
+restarts or reloads units, runs a command or runs a flavor's action in chalkd, as
 [`chalkos.effects`](extension-api.md#chalkoseffects) declares it. It fires when one of its
 [outputs](#output) or the documents of one of its kinds changed, or when its CEL rule, like a
 [change rule](#change-rule), holds. See
@@ -239,8 +239,8 @@ plane](../how-it-works/kubernetes/control-plane.md).
 ## Exec path { #exec-path }
 <!-- abbr: exec paths, Exec paths -->
 
-A directory that a [layer](#layer) lets programs run from, although its file system is mounted
-`noexec`, such as `/var/lib/kubelet` with the Kubernetes layer. Apart from the store, the exec
+A directory that a [flavor](#flavor) lets programs run from, although its file system is mounted
+`noexec`, such as `/var/lib/kubelet` with the Kubernetes flavor. Apart from the store, the exec
 paths and [volumes](#volume) with `spec.exec`, a node runs no program from any file system. See
 [Programs run from the store alone](../how-it-works/node/security.md#programs-run-from-the-store-alone).
 
@@ -275,7 +275,7 @@ See
 ## Feature { #feature }
 <!-- abbr: nolower, Features, router feature, router features -->
 
-A part of a [layer](#layer) that an image keeps or leaves out with an image option of its own,
+A part of a [flavor](#flavor) that an image keeps or leaves out with an image option of its own,
 such as [`chalkos.router.bgp.enable`](image-options.md#chalkosrouterbgpenable) or
 [`chalkos.kubernetes.longhorn.enable`](image-options.md#chalkoskuberneteslonghornenable). An image
 without a feature carries none of its software and refuses the documents of its kinds. Most
@@ -297,6 +297,16 @@ default. Once one policy goes between zones, the router forwards only what a pol
 A `FirewallZone` document: a named set of a router's interfaces and [VRFs](#vrf) whose
 connections the [firewall policies](#firewall-policy) treat alike. The zone `local` is the router
 itself and has no document. See [Filter and translate traffic](../router/firewall-and-nat.md).
+
+## Flavor { #flavor }
+<!-- abbr: nolower, Flavors, Kubernetes flavor, router flavor -->
+
+A predefined set of NixOS modules that chalkos ships, which an [image](#image) lists in its
+modules like any other module to take on a role. `chalkos.nixosModules.kubernetes` enables
+chalkos's Kubernetes modules, and `chalkos.nixosModules.router` its router modules. An image
+lists one flavor at most, and an image without one runs chalkos's base alone. A flavor's module
+sets `chalkos.flavor`, the image holds its name in `/etc/chalkos/flavor`, and chalkd and chalkctl
+run the flavor's plugin for it. See [mkImages](mkimages.md#flavors).
 
 ## Generation { #generation }
 
@@ -342,7 +352,7 @@ same way to check it. See [Image and partition layout](image-layout.md#files-on-
 
 The whole operating system of a node as one unsigned raw disk image. It has the ESP and slot A
 filled and is built by `chalkos.lib.mkImage`, or `chalkos.lib.mkImages` for a list of images, from a
-name, a [platform](#platform) and NixOS modules, a [layer](#layer) among them. Its name is
+name, a [platform](#platform) and NixOS modules, a [flavor](#flavor) among them. Its name is
 `CHALKOS_IMAGE` in its os-release and `name` in its `metadata.json`, and `chalkctl upgrade --image`
 gives it to the nodes that run an image of that name. Every node that runs it boots the same bytes;
 what differs between nodes travels in their [config](#config). Its build output is an [image
@@ -356,7 +366,7 @@ It is what `chalkos.lib.mkImage` returns, such as `images.node-metal` of `chalko
 and holds the raw image, systemd-repart's report of its partitions, the definitions of the system
 region, `metadata.json`, which names the image's name, platform, [root hash](#root-hash),
 [provenance](#provenance), [OS CA](#os-ca) and kinds, the kinds' JSON Schemas in `schemas/` and
-the facts of its layers in `facts/`. An image with Kubernetes has `facts/kubernetes.json`, which
+the facts of its flavor in `facts/`. An image with Kubernetes has `facts/kubernetes.json`, which
 names the release of its kubelet and its pod network. The [inventory](#inventory) names the image
 directory in an image's `source.directory`, [chalkbuild](#chalkbuild) signs a copy of it, and
 chalkctl reads it to validate config, install and upgrade.
@@ -415,16 +425,6 @@ VM's MAC address, memory, CPUs and disks. The lab's state (disks, firmware varia
 keys, logs, kubeconfig, client file and an inventory that reaches the nodes at forwarded ports)
 lives in `$XDG_STATE_HOME/chalklab/<name>`, after the lab file's `metadata.name`. See the
 [quick start](../get-started/quick-start-kubernetes.md) and [Config kinds](kinds.md#lab).
-
-## Layer { #layer }
-<!-- abbr: nolower, Layers, Kubernetes layer, router layer -->
-
-A predefined set of NixOS modules that chalkos ships, which an [image](#image) lists in its
-modules like any other module to take on a role. `chalkos.nixosModules.kubernetes` enables
-chalkos's Kubernetes modules, and `chalkos.nixosModules.router` its router modules. An image
-lists one layer at most, and an image without one runs chalkos's base alone. A layer marks the
-image in `/etc/chalkos/layers`, and chalkd and chalkctl run the layer's plugin for it. See
-[mkImages](mkimages.md#layers).
 
 ## Maintenance mode { #maintenance-mode }
 

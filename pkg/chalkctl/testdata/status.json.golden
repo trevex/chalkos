@@ -15,11 +15,7 @@
     "certificate node expires in 20 days",
     "certificate Kubernetes share unreadable: parse the Kubernetes share",
     "unit kea-dhcp4@guest.service failed",
-    "control-plane pods: kube-apiserver is not Ready",
-    "BGP peer transit Active",
-    "resolver guest not running",
-    "dhcp4 guest not running",
-    "dhcp-relay guest not running"
+    "control-plane pods: kube-apiserver is not Ready"
   ],
   "inventory": {
     "config": "differs",
@@ -37,10 +33,7 @@
     "image": "test-metal",
     "platform": "metal",
     "rootHash": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s=",
-    "layers": [
-      "kubernetes",
-      "router"
-    ],
+    "flavor": "kubernetes",
     "nodeName": "n1",
     "modulePolicy": {
       "state": "MODULE_POLICY_STATE_ENFORCED",
@@ -166,119 +159,24 @@
       "since": "2026-11-12T08:00:00Z"
     }
   },
-  "layers": {
-    "kubernetes": {
-      "kind": "controlplane",
-      "state": "bootstrapped",
-      "nodeReady": "True",
-      "vip": "holder",
-      "controlPlane": "current",
-      "controlPlaneCurrent": true,
-      "revokedNodes": [
-        {
-          "name": "n7",
-          "revokedAt": "2026-11-02T09:30:00Z"
-        },
-        {
-          "name": "old-worker"
-        }
-      ],
-      "apiServerVersion": "1.37.2",
-      "kubeletVersion": "1.37.1",
-      "controlPlanePods": "kube-apiserver is not Ready"
-    },
-    "router": {
-      "peers": [
-        {
-          "name": "fabric",
-          "neighbor": "eth1",
-          "state": "Established",
-          "uptimeSeconds": "3723",
-          "prefixesReceived": 1,
-          "prefixesSent": 2,
-          "bfd": "up"
-        },
-        {
-          "name": "transit",
-          "neighbor": "203.0.113.254",
-          "state": "Active",
-          "vrf": "tenant"
-        }
-      ],
-      "nat64": [
-        {
-          "name": "edge",
-          "sessions": "3",
-          "bindings": "2",
-          "pools": [
-            {
-              "protocol": "tcp",
-              "size": "4535"
-            },
-            {
-              "protocol": "udp",
-              "size": "4535"
-            },
-            {
-              "protocol": "icmp"
-            }
-          ]
-        }
-      ],
-      "resolver": {
-        "running": true
+  "flavorStatus": {
+    "kind": "controlplane",
+    "state": "bootstrapped",
+    "nodeReady": "True",
+    "vip": "holder",
+    "controlPlane": "current",
+    "controlPlaneCurrent": true,
+    "revokedNodes": [
+      {
+        "name": "n7",
+        "revokedAt": "2026-11-02T09:30:00Z"
       },
-      "vrfResolvers": [
-        {
-          "error": "unbound@guest.service is inactive",
-          "vrf": "guest"
-        }
-      ],
-      "dhcp": [
-        {
-          "vrf": "default",
-          "family": "ipv4",
-          "running": true,
-          "subnets": [
-            {
-              "name": "office",
-              "subnet": "192.0.2.0/24",
-              "leased": "2",
-              "pool": "100"
-            }
-          ]
-        },
-        {
-          "vrf": "default",
-          "family": "ipv6",
-          "running": true,
-          "subnets": [
-            {
-              "name": "office6",
-              "subnet": "2001:db8:1::/64",
-              "leased": "1",
-              "pool": "18446744073709551615",
-              "delegated": "1",
-              "delegable": "256"
-            }
-          ]
-        },
-        {
-          "vrf": "guest",
-          "family": "ipv4",
-          "error": "dial unix /run/kea/dhcp4-guest.sock: connect: no such file or directory"
-        }
-      ],
-      "dhcpRelays": [
-        {
-          "vrf": "default",
-          "running": true
-        },
-        {
-          "vrf": "guest",
-          "error": "dhcrelay@guest.service is failed"
-        }
-      ]
-    }
+      {
+        "name": "old-worker"
+      }
+    ],
+    "apiServerVersion": "1.37.2",
+    "kubeletVersion": "1.37.1",
+    "controlPlanePods": "kube-apiserver is not Ready"
   }
 }

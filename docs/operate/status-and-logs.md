@@ -92,7 +92,7 @@ A problem is a line that needs a look: a config or image that is not the invento
 an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
 policy that failed, a volume missing or not mounted, a disk not found, an output whose renderer
 failed, a certificate with a problem, a clock that is not synchronised, a failed unit, and what
-each layer counts, such as a Kubernetes Node that is not Ready or a BGP session that is not
+each flavor counts, such as a Kubernetes Node that is not Ready or a BGP session that is not
 established. The sections below explain each.
 
 ## Read the config line
@@ -269,7 +269,7 @@ The image author declares the outputs, as
 
 ## Read the Kubernetes line
 
-With the Kubernetes layer, `kubernetes worker: joined, node ready: True` names the node's kind, its
+With the Kubernetes flavor, `kubernetes worker: joined, node ready: True` names the node's kind, its
 state and whether its Node is Ready. A control plane adds its VIP role, `vip holder` or
 `vip standby`, and `control plane current` when its API server and etcd serve the current
 certificates and the API server answers ready. A Node that is not Ready adds the reason and the
@@ -322,7 +322,7 @@ needs doing:
 
 `expiry unknown` in the second column means the node could not read the certificate's expiry.
 
-With the Kubernetes layer, the Kubernetes certificates follow: its CAs, a control plane's own
+With the Kubernetes flavor, the Kubernetes certificates follow: its CAs, a control plane's own
 certificates and the kubelet's. `Kubernetes CA expires <date>` warns a year ahead.
 `less than a tenth of its lifetime remains, though the kubelet renews it itself` means the kubelet
 did not renew its certificate. [Troubleshoot Kubernetes](../kubernetes/troubleshooting.md) and
@@ -385,18 +385,19 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
   "healthy": true,
   "problems": [],
   "inventory": {"config": "same", "image": "same", "platform": "same"},
-  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0"},
+  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0", "flavor": "kubernetes"},
   "status": {"configVersion": "<version>", "boot": {"running": {"rootHash": "<base64>"}, "blessed": true}},
-  "layers": {"kubernetes": {"kind": "controlplane", "nodeReady": "True"}}
+  "flavorStatus": {"kind": "controlplane", "nodeReady": "True"}
 }
 ```
 
 `healthy` is true when the node answered and shows no problem. `problems` are the summary
 line's, whose wording may change. `inventory` compares the node with the inventory: `config`,
 `stagedConfig` while an image is staged, `image` and `platform`, each `same`, `differs` or
-`unknown`. `error` replaces the rest for a node that did not answer. `layerErrors` says, by the
-layer's name, why the status of a layer could not be read; `layers` leaves that layer out.
-`info`, `status` and `layers` are the node's answers in protojson, as the
+`unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the status
+of the flavor that `info.flavor` names, left out for an image without a flavor. `flavorError` says
+why the status of the flavor could not be read, and `flavorStatus` is left out then.
+`info`, `status` and `flavorStatus` are the node's answers in protojson, as the
 [node API](../reference/api.md) names their fields: in lowerCamelCase, with fields at their zero
 value left out, 64-bit numbers as strings and bytes in base64. The example above leaves most
 fields out.
@@ -443,7 +444,7 @@ These units cover most of a node's own work:
 | `chalkos-health.service` | Decides whether a boot after an upgrade is healthy. |
 | `chalkos-chrony-dhcp.service` | Passes time servers that DHCP offers to chrony. |
 
-The Kubernetes layer adds `chalkos-kubernetes.service`, which prepares the node's addresses and
+The Kubernetes flavor adds `chalkos-kubernetes.service`, which prepares the node's addresses and
 Kubernetes files before the kubelet starts, and `kubelet.service` and `containerd.service`.
 `chalkos-registry-credentials.service` and `chalkos-registry-mirrors.service` write the
 credentials and mirrors for the pods' image pulls. `chalkos-registry.service` serves the cluster
@@ -504,7 +505,7 @@ tcp-connect           operator  Opens a TCP connection to an address and port, c
 Each diagnostic names the least role that runs it. Readers run those that read the node's state.
 `ping`, `dns-query` and `tcp-connect` send traffic from the node, and `nft-ruleset` shows its
 firewall, so they need an operator. A parameter in brackets may be left out. `bfd-peers`,
-`bgp-neighbor`, `bgp-route` and `bgp-summary` come with FRR, which the Kubernetes layer's BGP
+`bgp-neighbor`, `bgp-route` and `bgp-summary` come with FRR, which the Kubernetes flavor's BGP
 speaker runs. Every image has the others.
 
 Name the diagnostic and give each parameter as `<parameter>=<value>`:
@@ -583,10 +584,10 @@ The lab's console is read-only, so a lab node cannot answer a passphrase prompt.
 
 Nodes have no logins and no SSH. Every image has systemd, less, nftables and kmod, but no shell.
 An image built with `chalkos.debug.tools` adds bash, coreutils, grep, sed, findutils, procps,
-iproute2 and util-linux, and crictl with the Kubernetes layer. The image author sets the option,
+iproute2 and util-linux, and crictl with the Kubernetes flavor. The image author sets the option,
 and it reaches running nodes with an upgrade to the new image.
 
-With the Kubernetes layer and the debug tools, a privileged pod on the node reaches the tools
+With the Kubernetes flavor and the debug tools, a privileged pod on the node reaches the tools
 through the host's root:
 
 ```sh
@@ -599,7 +600,7 @@ profile leaves the pod without their capabilities. A node has no `/bin/bash` and
 the command names the bash that the debug tools put on the system path.
 
 This needs the node's kubelet and the API server. A node that has not joined the cluster has
-`chalkctl logs`, `chalkctl node diag` and its console. On an image without the Kubernetes layer, the
+`chalkctl logs`, `chalkctl node diag` and its console. On an image without the Kubernetes flavor, the
 image author adds diagnostics for its services, as [Add a diagnostic](../build/add-a-diagnostic.md)
 describes.
 

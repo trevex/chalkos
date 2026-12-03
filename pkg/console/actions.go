@@ -60,7 +60,7 @@ func (m *Model) actions() []action {
 	}
 }
 
-// powerWarning is what the layers' tabs warn of before a reboot, a shutdown or a rollback of the
+// powerWarning is what the flavors' tabs warn of before a reboot, a shutdown or a rollback of the
 // image, which reboots too, as sentences after the question.
 func (m *Model) powerWarning() string {
 	var warning string

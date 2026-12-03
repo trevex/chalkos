@@ -20,18 +20,18 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -280,23 +280,23 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	// The storage rules compare the config with the section STATE records.
 	sdktest.WriteContract(t, s, imagecontract.FactsFile, `{"recorded": {"file": "`+filepath.Join(s.Paths.StateDir, "storage", "storage.json")+`"}}`)
 	writeFile(t, s.Paths.MountInfo, "41 30 253:1 / /var rw - ext4 /dev/mapper/var rw\n")
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of())
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.None)
 	writeEffects(t, s)
 	return s, r
 }
 
 // writeEffects declares the effects of the Kubernetes image, which the node carries out, as
-// chalkdtest.Effects gives them for the layers of s's image.
+// chalkdtest.Effects gives them for the flavor of s's image.
 func writeEffects(t *testing.T, s *chalkd.Server) {
 	t.Helper()
-	data, err := json.Marshal(chalkdtest.Effects(t, s.Plugins.Layers()))
+	data, err := json.Marshal(chalkdtest.Effects(t, s.Plugins.Flavor()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sdktest.WriteContract(t, s, imagecontract.EffectsFile, string(data))
 }
 
-// kubernetesState is the state the Kubernetes layer of s reads and writes.
+// kubernetesState is the state the Kubernetes flavor of s reads and writes.
 func kubernetesState(s *chalkd.Server) knode.State {
 	for _, p := range s.Plugins.Compiled() {
 		if k, ok := p.(*kubernetesplugin.Plugin); ok {
@@ -396,9 +396,9 @@ func imageJSON(t *testing.T) string {
 	return file
 }
 
-// kubernetesImage gives the node s, whose image has no Kubernetes layer, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes layer that reads it, whose files
-// are in a directory of the test.
+// kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
+// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
+// files are in a directory of the test.
 func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	file := imageJSON(t)
@@ -411,6 +411,6 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 		ImageFile:   file,
 		ClusterFile: filepath.Join(root, "cluster.json"),
 	})
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes), k)
-	s.Loader.Layers = layer.Active[nodeconfig.Layer](s.Plugins)
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
+	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
 }

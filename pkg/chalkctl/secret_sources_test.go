@@ -12,7 +12,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 )
 
 func TestParseSecretSource(t *testing.T) {
@@ -119,7 +119,7 @@ func TestSecretSourcesTellAgeByContent(t *testing.T) {
 	}
 	path := filepath.Join(ta.dir, "secrets.json")
 	writeFile(t, path, ciphertext.String())
-	if _, err := ta.loadSecrets(t.Context(), layer.SecretsFlags{Path: path, Identities: []string{identity}}); err != nil {
+	if _, err := ta.loadSecrets(t.Context(), flavor.SecretsFlags{Path: path, Identities: []string{identity}}); err != nil {
 		t.Fatalf("an age file named secrets.json: %v", err)
 	}
 	sources := &secretSources{ctx: t.Context(), app: ta.app, identities: []string{identity}}
@@ -169,7 +169,7 @@ func TestSOPSSelectorsAreForServiceSecrets(t *testing.T) {
 	t.Setenv("PATH", ta.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	sources := &secretSources{ctx: t.Context(), app: ta.app}
 	ctx := context.WithValue(t.Context(), secretSourcesKey{}, sources)
-	selected := layer.SecretsFlags{Path: "sops://" + path + "#/chalkos"}
+	selected := flavor.SecretsFlags{Path: "sops://" + path + "#/chalkos"}
 	if _, err := ta.loadSecrets(ctx, selected); err == nil || !strings.Contains(err.Error(), "dedicated") {
 		t.Fatalf("bundle accepted a selector: %v", err)
 	}

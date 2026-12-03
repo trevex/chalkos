@@ -14,7 +14,7 @@ import "google/protobuf/duration.proto";
 // NodeService is the API chalkd serves on each node. Each method's comment names the modes it is
 // available in, maintenance mode, normal mode or both, and the least role a client certificate
 // needs to call it: reader, operator or admin, where each role may call what the roles before it
-// may. The API of each layer the image carries, such as chalkos.kubernetes.v1.KubernetesService,
+// may. The API of the flavor the image carries, such as chalkos.kubernetes.v1.KubernetesService,
 // is served beside it.
 //
 // chalkd also serves the API to the console on the machine's screen, through the socket
@@ -30,7 +30,7 @@ service NodeService {
   // readers. The console may call it.
   rpc Disks(DisksRequest) returns (DisksResponse);
   // Contract returns the config contract of the image the node runs: its name and the platform it
-  // was built for, its layers, the schemas of the config kinds it accepts and its layers' facts,
+  // was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
   // such as the Kubernetes image.json, which chalkctl checks config against before it delivers
   // it. The installer refuses it: config is for the image it installs, whose contract comes with
   // that image. Available in maintenance and normal mode to readers.
@@ -50,7 +50,7 @@ service NodeService {
   // maintenance mode, where the same Install repeated finishes the install. An install that did
   // not finish continues when run again, from either. Available in maintenance mode to admins.
   rpc Install(stream InstallRequest) returns (InstallResponse);
-  // ApplyConfig replaces the config of an installed node, or delivers it payloads of its layers,
+  // ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
   // such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
   // refused; additive ones are applied live. With try, the config is on trial: the node rolls it
   // back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
@@ -75,7 +75,7 @@ service NodeService {
   // disk. Available in normal mode to admins.
   rpc ResetVolume(ResetVolumeRequest) returns (ResetVolumeResponse);
   // Status reports the state of an installed node: its config versions, storage, failed units,
-  // certificates, trust, clock, boot and outputs; each layer's own state is its service's Status.
+  // certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
   // A section the node cannot read is left empty and named in StatusResponse.errors, and the others
   // answer all the same. Available in normal mode to readers. The console may call it.
   rpc Status(StatusRequest) returns (StatusResponse);
@@ -133,7 +133,7 @@ service NodeService {
   // with the config the node runs and the machine, storage changes, outputs and effects, so a
   // refusal names the rule. The config it replaces becomes the previous one, so a second rollback
   // undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-  // layers' payloads stay as they are. An upgrade's image starts without a previous config.
+  // flavor's payloads stay as they are. An upgrade's image starts without a previous config.
   // During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
   // rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
   // deadline wrote that config and failed after, the node runs it already: RollbackConfig then
@@ -158,8 +158,8 @@ service NodeService {
   rpc RollbackImage(RollbackImageRequest) returns (RollbackImageResponse);
   // ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
   // the config from then on. The node must be healthy as the health check of a boot finds it:
-  // chalkd serves, no unit of the boot failed but those the image ignores, and the image's layers
-  // find their services healthy. It answers UNAVAILABLE while the node is not, and when the trial
+  // chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
+  // finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
   // changed while the node's health was checked, as when the rollback at the deadline was tried
   // meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
   // is open, unless the node runs that version, so a request sent twice confirms once. It answers
@@ -255,9 +255,9 @@ message InfoResponse {
   // The git tag the running image was built from, as the node's record of the images it
   // installed names it; empty when it does not know it.
   string tag = 13;
-  // The layers the running image carries beside the base every image has, such as "kubernetes",
-  // in name order; empty on the installer and on an image of the base alone.
-  repeated string layers = 14;
+  // The flavor the running image carries, such as "kubernetes"; empty on the installer and on a
+  // plain image.
+  string flavor = 14;
   // The node's name, as its node certificate names it; empty in maintenance mode and on the
   // installer.
   string node_name = 15;
@@ -358,12 +358,11 @@ message ContractResponse {
   string image = 2;
   // The platform the image was built for, as its os-release names it.
   string platform = 3;
-  // The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts, which config is
-  // translated with; empty for an image whose layers have none.
-  repeated google.protobuf.Any layer_facts = 4;
-  // The layers the image carries beside the base every image has, such as "kubernetes", in name
-  // order.
-  repeated string layers = 5;
+  // The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts, which config is
+  // translated with; unset for an image whose flavor has none and for a plain image.
+  google.protobuf.Any flavor_facts = 4;
+  // The flavor the image carries, such as "kubernetes"; empty for a plain image.
+  string flavor = 5;
 }
 
 // A message of the Install stream: the header first, then the image's chunks.
@@ -419,9 +418,9 @@ message InstallHeader {
     // installed as without a source.
     ImageSource source = 11;
   }
-  // Payloads of the installed image's layers, such as chalkos.kubernetes.v1.Share, which the
-  // node keeps on STATE. The node refuses a payload no layer takes.
-  repeated google.protobuf.Any layers = 12;
+  // Payloads of the installed image's flavor, such as chalkos.kubernetes.v1.Share, which the
+  // node keeps on STATE. The node refuses a payload its flavor does not take.
+  repeated google.protobuf.Any flavor_payloads = 12;
 }
 
 // The contract of the image an installer writes, as its image directory holds it.
@@ -433,9 +432,9 @@ message ImageContract {
   // The image's schemas by file name, as its image directory's schemas/ holds them, which the
   // installer translates the config with to lay out the target disk.
   map<string, bytes> schemas = 2;
-  // The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts; empty for an image
-  // whose layers have none.
-  repeated google.protobuf.Any layer_facts = 3;
+  // The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image
+  // whose flavor has none.
+  google.protobuf.Any flavor_facts = 3;
 }
 
 // The target of an install in place, which the node's own image runs from its boot disk.
@@ -528,7 +527,8 @@ message ImageChunk {
 // The response of Install, which the node sends before it reboots.
 message InstallResponse {}
 
-// The request of ApplyConfig: a config, or layer payloads, a node certificate or OS CAs to deliver.
+// The request of ApplyConfig: a config, or flavor payloads, a node certificate or OS CAs to
+// deliver.
 message ApplyConfigRequest {
   // Recovery key or password enrolled on the encrypted volumes the config adds; required when it
   // adds one and the node's fallback is not none.
@@ -544,7 +544,7 @@ message ApplyConfigRequest {
   bytes trust = 4;
   // The node's config, as InstallHeader.config holds it, checked against the running image's
   // schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-  // storage, for a request that delivers only layer payloads, a node certificate or OS CAs.
+  // storage, for a request that delivers only flavor payloads, a node certificate or OS CAs.
   //
   // Without staged, the config is for the running image and for the image staged in the inactive
   // slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
@@ -568,14 +568,14 @@ message ApplyConfigRequest {
   // that image with it, unless the upgrade carries config of its own. A pending config takes no
   // fallback secret; the upgrade that adds an encrypted volume carries it.
   bool staged = 6;
-  // Payloads of the image's layers, such as a new chalkos.kubernetes.v1.Share replacing the
-  // node's, each kept by the layer whose type it is; the node refuses a payload no layer of its
-  // image takes. Empty keeps the layers' payloads.
-  repeated google.protobuf.Any layers = 7;
+  // Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the
+  // node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's
+  // payloads.
+  repeated google.protobuf.Any flavor_payloads = 7;
   // How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
   // unless ConfirmConfig confirms it within the duration, and a boot before that restores the
   // config from before it. A trial takes config for the running image alone, without staged,
-  // layer payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
+  // flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
   // with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
   // undo, for the config it runs already and on a node without config. Unset applies the config
   // for good.
@@ -587,7 +587,7 @@ message ApplyConfigRequest {
   // Whether the node only checks the request: it runs every check a delivery runs, the image's
   // renderers and their checks among them, refuses the request as the delivery would, and
   // otherwise answers with the delivery's plan and storage changes. With try, it checks the
-  // trial's conditions too. It changes nothing: no config, storage, layer payload, certificate or
+  // trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate or
   // effect. With staged, the staged image checks the config; without an image staged, the
   // response names the config it would hold pending, and nothing is kept. Without staged, the
   // staged image checks the config too, and the response names its slot as the delivery would
@@ -796,7 +796,7 @@ message ConfirmConfigResponse {
 // The request of Status.
 message StatusRequest {
   // Whether to check the health of the boot the node runs and report it in BootStatus.health. The
-  // node runs the checks a boot's health check runs, the image's layers included, which may take
+  // node runs the checks a boot's health check runs, the image's flavor included, which may take
   // a few seconds; a client that waits for a node it rebooted asks for it.
   bool check_health = 1;
 }
@@ -936,17 +936,17 @@ message BootStatus {
 
 // The health of the boot a node runs.
 message BootHealth {
-  // Whether the node passes the checks of a boot's health check: chalkd serves, and the first of
-  // the image's layers that runs decides or else the config was applied and no unit of the boot
-  // failed, besides those the image ignores.
+  // Whether the node passes the checks of a boot's health check: chalkd serves, and the check of
+  // the image's flavor decides where it has one, or else the config was applied and no unit of
+  // the boot failed, besides those the image ignores.
   bool healthy = 1;
   // Why the node is not healthy; empty when it is.
   string error = 2;
   // Whether the boot has settled: systemd finished starting it, the system running or degraded,
   // and the image's health timeout, the time a counted boot has to become healthy, passed since.
-  // Until then the image's layers may still be starting; a boot that is not healthy once it
+  // Until then the image's flavor may still be starting; a boot that is not healthy once it
   // settled is likely to stay so, and a client stops waiting for it once it stays unhealthy for a
-  // while, as a single check of a layer may fail on a healthy node.
+  // while, as a single check of the flavor's services may fail on a healthy node.
   bool settled = 3;
 }
 
@@ -981,7 +981,7 @@ message BootImage {
 
 // What the node trusts of one kind, and what it issues with.
 message TrustStatus {
-  // What is trusted: "OS CA" on every node; a layer adds what it trusts, such as "Kubernetes
+  // What is trusted: "OS CA" on every node; a flavor adds what it trusts, such as "Kubernetes
   // CA" on a node with Kubernetes.
   string name = 1;
   // The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public
@@ -995,7 +995,7 @@ message TrustStatus {
 
 // A certificate the node holds or issues with.
 message CertificateStatus {
-  // What the certificate is: "node" and "OS CA" on every node; a layer adds its own, such as
+  // What the certificate is: "node" and "OS CA" on every node; a flavor adds its own, such as
   // "node CA" on a node that issues node certificates or "kubelet client".
   string name = 1;
   // When the certificate expires; unset when the expiry is unknown.
@@ -1406,7 +1406,7 @@ enum ErrorReason {
   ERROR_REASON_CONFIG_REFUSED = 3;
   // The revoked nodes' list has no room for another node: the admission policy's map of revoked
   // nodes would grow longer than the API server compiles. RevokeNode refuses so with
-  // FAILED_PRECONDITION. The Kubernetes layer's PruneRevoked, which chalkctl node prune-revoked
+  // FAILED_PRECONDITION. The Kubernetes flavor's PruneRevoked, which chalkctl node prune-revoked
   // calls, makes room: it drops the nodes whose certificates have all expired, and those revoked
   // before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the
   // OS CA and the Kubernetes CA leaves.

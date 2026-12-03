@@ -46,24 +46,24 @@ func greeting(message string) string {
 	return "apiVersion: greeting.example.org/v1alpha1\nkind: Greeting\nmetadata: {name: hello}\nspec: {message: " + message + "}\n"
 }
 
-// schemasContract is the contract of an image of the schema files and the layers' facts given.
-func schemasContract(t *testing.T, files map[string][]byte, facts []*anypb.Any) (sdk.Contract, error) {
+// schemasContract is the contract of an image of the schema files and the flavor facts given.
+func schemasContract(t *testing.T, files map[string][]byte, facts *anypb.Any) (sdk.Contract, error) {
 	t.Helper()
 	image, err := imagecontract.FromSchemas(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sdk.NewContract(sdkLayers(), image, facts)
+	return sdk.NewContract(sdkFlavors(), image, facts)
 }
 
-// A contract whose facts no layer chalkctl knows claims is refused.
+// A contract whose facts no flavor chalkctl knows claims is refused.
 func TestNewContractRefusesUnknownFacts(t *testing.T) {
 	other, err := anypb.New(&nodev1.InfoRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, []*anypb.Any{other})
-	if err == nil || !strings.Contains(err.Error(), "carries facts of type type.googleapis.com/chalkos.node.v1.InfoRequest, which none of the layers given claims") {
+	_, err = schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, other)
+	if err == nil || !strings.Contains(err.Error(), "carries facts of type type.googleapis.com/chalkos.node.v1.InfoRequest, which none of the flavors given claims") {
 		t.Errorf("NewContract = %v, want a refusal", err)
 	}
 }

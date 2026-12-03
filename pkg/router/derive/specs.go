@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// The specs of the router layer's kinds, as Build decodes them: with the defaults of their
+// The specs of the router flavor's kinds, as Build decodes them: with the defaults of their
 // schemas, which give each field the type of its Go field.
 
 // RouterSpec is a Router document's spec.

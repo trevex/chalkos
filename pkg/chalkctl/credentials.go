@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
@@ -72,7 +72,7 @@ func secretCredentials(s clustersecrets.Secrets) (*credentials, error) {
 }
 
 // loadSecretCredentials reads the secrets file for commands that need it.
-func (a *app) loadSecretCredentials(ctx context.Context, s layer.SecretsFlags) (*credentials, error) {
+func (a *app) loadSecretCredentials(ctx context.Context, s flavor.SecretsFlags) (*credentials, error) {
 	secrets, err := a.loadSecrets(ctx, s)
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func expiresSoon(leaf *x509.Certificate, now time.Time) bool {
 // loadCredentials picks the credentials of the commands a client file may run: --config's client
 // file or --secrets's secrets file, not both; else $CHALKOSCONFIG's client file, else
 // ~/.config/chalkos/config.
-func (a *app) loadCredentials(ctx context.Context, s layer.SecretsFlags, config string) (*credentials, error) {
+func (a *app) loadCredentials(ctx context.Context, s flavor.SecretsFlags, config string) (*credentials, error) {
 	switch {
 	case config != "" && s.Path != "":
 		return nil, cli.Usagef("pass --secrets or --config, not both")
@@ -150,7 +150,7 @@ var clientValidity = map[pki.Role]time.Duration{
 }
 
 type clientNewFlags struct {
-	secrets         layer.SecretsFlags
+	secrets         flavor.SecretsFlags
 	name, role, out string
 	ttl             time.Duration
 	overwrite       bool
@@ -164,7 +164,7 @@ func (a *app) clientNewCommand() *cobra.Command {
 		Long:        clientNewLong,
 		Example:     clientNewExample,
 		Args:        cli.NoArgs,
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.clientNew(ctx, f) })
 	fs := cmd.Flags()
 	f.secrets.Register(fs)

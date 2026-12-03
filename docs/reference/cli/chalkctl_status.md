@@ -15,7 +15,7 @@ come the config stored for the running image and whether it is the inventory's, 
 a trial, a staged or pending config, the platform, the image the node booted and whether that boot
 was found healthy, an upgrade staged, active or failed, the previous config and image a rollback
 restores, whether the store is the inventory's image, the module policy, the volumes, the outputs,
-each layer's section, the certificates, the CAs the node trusts, its clock and the failed units.
+each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
 See [Status, logs and the console](../../operate/status-and-logs.md).
 
 Without a node, the command reads every node of the inventory at once, each within 15 seconds, and
@@ -24,8 +24,8 @@ the inventory's or until when it is on trial, and how many problems it shows. A 
 answer is unreachable and stops none of the others.
 
 -o json prints the same for programs: each node's name, whether it is healthy, its problems, how it
-compares with the inventory, and its answers to the node API's Info and Status and the layers'
-statuses in protojson. See
+compares with the inventory, and its answers to the node API's Info and Status and the
+flavor's status in protojson. See
 [Gate a pipeline on chalkctl status](../../operate/status-and-logs.md#gate-a-pipeline-on-chalkctl-status).
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the

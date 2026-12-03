@@ -1,6 +1,6 @@
 ---
 title: "Common changes"
-description: "Checklists for adding an API method, a chalkctl command, a built-in kind, a router feature or a layer, and for updating a Kubernetes release"
+description: "Checklists for adding an API method, a chalkctl command, a built-in kind, a router feature or a flavor, and for updating a Kubernetes release"
 ---
 
 # Common changes
@@ -14,13 +14,13 @@ files.
 
 ## Add a node API method
 
-The node API is `NodeService` in `api/chalkos/node/v1/node.proto`. A layer's API is its own
+The node API is `NodeService` in `api/chalkos/node/v1/node.proto`. A flavor's API is its own
 service, such as `api/chalkos/router/v1/router.proto`; the steps differ where noted.
 
 1. Declare the RPC and its request and response messages in the proto file. Its comment says
    what it does, and ends with the modes and least role it is available in, such as
-   `Available in normal mode to operators.` A layer's RPC adds the layer:
-   `Available in normal mode to admins, on images with the Router layer.` When the console may
+   `Available in normal mode to operators.` A flavor's RPC adds the flavor:
+   `Available in normal mode to admins, on images with the router flavor.` When the console may
    call it, add `The console may call it.`
 2. Generate the Go code and the API reference page:
 
@@ -30,30 +30,30 @@ service, such as `api/chalkos/router/v1/router.proto`; the steps differ where no
 
     This writes `pkg/api/<api>/v1/` and `docs/reference/api.md`.
 
-3. Implement the handler. A node API method is a method of `*Server` in `pkg/chalkd`. A layer's
-   method belongs to its chalkd plugin in `pkg/chalkd/layers/<layer>`.
+3. Implement the handler. A node API method is a method of `*Server` in `pkg/chalkd`. A flavor's
+   method belongs to its chalkd plugin in `pkg/chalkd/flavors/<flavor>`.
 4. Give the procedure its permission: the modes, the least role and the console's access. The
-   node API's are in `permissions` in `pkg/chalkd/server.go`, and a layer's come from its
+   node API's are in `permissions` in `pkg/chalkd/server.go`, and a flavor's come from its
    plugin's `Permissions`. chalkd refuses a procedure without an entry.
 5. Run the permission test of the API: `TestNodeAPIPermissions` in `pkg/chalkd/server_test.go`,
-   or the layer's own, such as `TestRouterAPIPermissions`. Both call `layertest.CheckAPI`, which
+   or the flavor's own, such as `TestRouterAPIPermissions`. Both call `flavortest.CheckAPI`, which
    fails unless each RPC's comment and its permission agree.
 6. Call the method from chalkctl. `client.Conn` embeds the generated `NodeServiceClient`, so a
-   command calls `conn.<Method>`. A layer's chalkctl plugin creates its service's client on the
-   connection, as `pkg/chalkctl/layers/router/routes.go` does.
+   command calls `conn.<Method>`. A flavor's chalkctl plugin creates its service's client on the
+   connection, as `pkg/chalkctl/flavors/router/routes.go` does.
 7. Add the command that uses it, as the next checklist describes, and the tests of the handler.
 8. Build the checks `api-generated`, `docs-generated`, `go-unit` and `go-lint`.
 
 ## Add a chalkctl command
 
-1. Write the command in `pkg/chalkctl`, built with `a.command`, or for a layer's command in
-   `pkg/chalkctl/layers/<layer>`. Give it `Use`, `Short`, `Long` and `Example`. A command that
-   reaches nodes registers its flags through `layer.NodeFlags`: `Register` for the secrets file
+1. Write the command in `pkg/chalkctl`, built with `a.command`, or for a flavor's command in
+   `pkg/chalkctl/flavors/<flavor>`. Give it `Use`, `Short`, `Long` and `Example`. A command that
+   reaches nodes registers its flags through `flavor.NodeFlags`: `Register` for the secrets file
    alone, `RegisterClient` when a client file may run it.
 2. Put its long description and examples in `help.go` of the same package, beside the other
    commands' help. `TestCommandsDescribed` fails for a visible command without a short or long
    description or an example.
-3. Add it to the tree: in `newCommand` in `pkg/chalkctl/chalkctl.go`, or in the layer plugin's
+3. Add it to the tree: in `newCommand` in `pkg/chalkctl/chalkctl.go`, or in the flavor plugin's
    `Commands`, by the group it joins.
 4. A command that takes `--config` goes into the list of `client new`'s help in
    `pkg/chalkctl/help.go`. `TestClientNewNamesClientCommands` compares the two.
@@ -73,8 +73,8 @@ A chalklab or chalkbuild command follows the same steps in `pkg/chalklab` or `pk
 
 ## Add a built-in kind
 
-A built-in kind is one every image accepts, such as `TimeSync`. A layer's kinds live in the
-layer's modules instead.
+A built-in kind is one every image accepts, such as `TimeSync`. A flavor's kinds live in the
+flavor's modules instead.
 
 1. Declare the kind in a file of `modules/node/kinds/builtin/`, as
    `builtin groups.<group> // { description = ...; spec = { ... }; }`, the way `time.nix` declares
@@ -96,7 +96,7 @@ layer's modules instead.
 
 ## Add a router feature
 
-A router feature is a part of the router layer that an image can leave out, such as DHCP or
+A router feature is a part of the router flavor that an image can leave out, such as DHCP or
 WireGuard. Its directory is in dash case, such as `dhcp-relay/`, and its name in camel case, such
 as `dhcpRelay`.
 
@@ -137,31 +137,31 @@ as `dhcpRelay`.
 11. Build the checks `eval`, `eval-kinds`, `rules`, `image-tests`, `docs-generated`, `docs`, the
     feature's namespace check and `e2e-router` when the feature needs a booted router.
 
-## Add a layer
+## Add a flavor
 
-A layer is a set of NixOS modules and a Go plugin in each program that serves it.
-[Layer plugins](internals/layer-plugins.md) describes the hooks of each plugin.
+A flavor is a set of NixOS modules and a Go plugin in each program that serves it.
+[Flavors](internals/flavors.md) describes the hooks of each plugin.
 
-1. Name the layer in `pkg/layers/layers.go`, beside `Kubernetes` and `Router`.
-2. Write its modules in `modules/node/<layer>/`, imported by `modules/node/default.nix`. Its
-   option `chalkos.<layer>.enable` is false by default. Under it, the module sets
-   `chalkos.layers.<layer> = "";`, which writes the marker `/etc/chalkos/layers/<layer>`.
-3. Export the layer in `lib/layers.nix`, which the flake gives as `nixosModules.<layer>`. Its
-   entry sets `chalkos.<layer>.enable = true`.
+1. Name the flavor in `pkg/flavor/flavor.go`, beside `Kubernetes` and `Router`.
+2. Write its modules in `modules/node/<flavor>/`, imported by `modules/node/default.nix`. Its
+   option `chalkos.<flavor>.enable` is false by default. Under it, the module sets
+   `chalkos.flavor = "<flavor>";`, which writes the flavor's name to `/etc/chalkos/flavor`.
+3. Export the flavor in `lib/flavors.nix`, which the flake gives as `nixosModules.<flavor>`. Its
+   entry sets `chalkos.<flavor>.enable = true`.
 4. Declare its kinds in its modules, with a new API group in
-   `pkg/constants/constants.json`. Give each feature its own `chalkos.<layer>.<feature>.enable`, as
+   `pkg/constants/constants.json`. Give each feature its own `chalkos.<flavor>.<feature>.enable`, as
    [Code conventions](conventions.md#features-can-be-left-out) says.
-5. Write its API in `api/chalkos/<layer>/v1/<layer>.proto`, and follow
+5. Write its API in `api/chalkos/<flavor>/v1/<flavor>.proto`, and follow
    [Add a node API method](#add-a-node-api-method) for each method.
-6. Write chalkd's plugin in `pkg/chalkd/layers/<layer>`: a `layer.Plugin` of
-   `pkg/chalkd/layer` with its API's handler, permissions and loops, and the hooks it needs. List
+6. Write chalkd's plugin in `pkg/chalkd/flavors/<flavor>`: a `flavor.Plugin` of
+   `pkg/chalkd/flavor` with its API's handler, permissions and loops, and the hooks it needs. List
    it in `plugins` in `cmd/chalkd/plugins.go`.
-7. Write chalkctl's plugin in `pkg/chalkctl/layers/<layer>`, with its commands' help in its own
-   `help.go`. List it in `plugins` in `pkg/chalkctl/layers.go`.
-8. Write the layer's section of a node's status in `pkg/statusview/layers/<layer>`, which
+7. Write chalkctl's plugin in `pkg/chalkctl/flavors/<flavor>`, with its commands' help in its own
+   `help.go`. List it in `plugins` in `pkg/chalkctl/flavors.go`.
+8. Write the flavor's section of a node's status in `pkg/statusview/flavors/<flavor>`, which
    chalkctl's plugin prints.
-9. Write the console's tab in `pkg/console/layers/<layer>`, and list it in `layerTabs` in
-   `cmd/chalkos-console/layers.go`.
+9. Write the console's tab in `pkg/console/flavors/<flavor>`, and list it in `flavorTabs` in
+   `cmd/chalkos-console/flavors.go`.
 10. Add a row for each new directory of Go code to [Packages and programs](packages.md).
 11. Regenerate the code and pages with `buf generate` and `nix run .#docgen`.
 12. Build the checks `api-generated`, `docs-generated`, `docs`, `go-unit`, `go-lint`, `eval`,

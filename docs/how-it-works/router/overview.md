@@ -1,21 +1,21 @@
 ---
 title: "How a router works"
-description: "What the router layer adds to a node: the router kinds, forwarding set by a Router document, the firewall, policy routing, BGP, NAT64, the resolver, the boot order and the management guard"
+description: "What the router flavor adds to a node: the router kinds, forwarding set by a Router document, the firewall, policy routing, BGP, NAT64, the resolver, the boot order and the management guard"
 ---
 
 # How a router works
 
-The router layer is a predefined set of NixOS modules that chalkos ships,
-[`chalkos.nixosModules.router`](../../reference/mkimages.md#layers), which an image lists in its
+The router flavor is a predefined set of NixOS modules that chalkos ships,
+[`chalkos.nixosModules.router`](../../reference/mkimages.md#flavors), which an image lists in its
 modules like any other module. A node of such an image forwards
 IPv4 and IPv6 packets between its interfaces and accepts the kinds of
 [`router.chalkos.dev`](../../reference/kinds.md#router-chalkos-dev). Its interfaces, addresses and
 static routes stay networkd's `Network` and `NetDev` documents, as on every node.
 
-## The router layer adds kinds, outputs and a firewall
+## The router flavor adds kinds, outputs and a firewall
 
-A router image carries the base of every image and the router layer on top of it. An image
-carries one layer at most, so a router image runs no Kubernetes. The router layer adds these
+A router image carries the base of every image and the router flavor on top of it. An image
+carries one flavor at most, so a router image runs no Kubernetes. The router flavor adds these
 parts:
 
 | Part | What it is |
@@ -171,7 +171,7 @@ unless chalkctl confirms it over a new connection, which the new ruleset must ac
 
 ## Limits
 
-- An image carries the router layer or the Kubernetes layer, not both.
+- An image carries the router flavor or the Kubernetes flavor, not both.
 - The management guard compares the names and prefixes of `Name=` with the management
   interfaces. It does not ask networkd which interfaces a `Network` matches, so it catches a
   removed `Network` and proves nothing more. A `Network` glob that covers a name passes it whether

@@ -12,12 +12,12 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
@@ -267,23 +267,23 @@ func TestParseTrackingReadsTheLeapStatusField(t *testing.T) {
 	}
 }
 
-// certificatesLayer is a layer that reports a certificate and a CA of its own.
-type certificatesLayer struct{}
+// certificatesFlavor is a flavor that reports a certificate and a CA of its own.
+type certificatesFlavor struct{}
 
-func (certificatesLayer) Name() string                             { return "example" }
-func (certificatesLayer) Register(*connect.Server)                 {}
-func (certificatesLayer) Permissions() map[string]layer.Permission { return nil }
-func (certificatesLayer) Start(context.Context) error              { return nil }
-func (certificatesLayer) Certificates(context.Context, time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
+func (certificatesFlavor) Name() string                           { return "example" }
+func (certificatesFlavor) Register(*connect.Server)               {}
+func (certificatesFlavor) Permissions() map[string]rpc.Permission { return nil }
+func (certificatesFlavor) Start(context.Context) error            { return nil }
+func (certificatesFlavor) Certificates(context.Context, time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
 	return []*nodev1.CertificateStatus{{Name: "example"}}, []*nodev1.TrustStatus{{Name: "example CA"}}
 }
 
-// Status reports the node's own certificates and the OS CAs first, and the active layers' after
+// Status reports the node's own certificates and the OS CAs first, and the active flavor's after
 // them.
-func TestStatusAppendsTheLayersCertificates(t *testing.T) {
+func TestStatusAppendsTheFlavorsCertificates(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
-	reg, err := layer.NewRegistry(layers.Of("example"), certificatesLayer{})
+	reg, err := flavor.NewRegistry("example", certificatesFlavor{})
 	if err != nil {
 		t.Fatal(err)
 	}

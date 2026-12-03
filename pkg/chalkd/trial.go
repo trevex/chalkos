@@ -21,7 +21,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/uki"
 )
@@ -152,14 +152,14 @@ func (r trialRecord) state(slots string) (string, trialState, error) {
 }
 
 // ConfirmConfig ends a trial once the node is healthy, and the node keeps the config. The health
-// check runs before s.mu is taken so the layers' slow checks do not hold back a delivery or the
+// check runs before s.mu is taken so the flavor's slow checks do not hold back a delivery or the
 // deadline; a record that changed meanwhile, as a rollback at the deadline rewrites it, is refused
 // with UNAVAILABLE so the client asks again. A trial past its deadline is confirmed only while its
 // rollback failed without changing the node.
 func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
 	version := req.Version
 	if version == "" {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the request names no config version to confirm")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no config version to confirm")
 	}
 	// A record that cannot be read here is reported under the lock, and so is a trial that cannot
 	// be confirmed.
@@ -167,7 +167,7 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 	confirmable := (time.Now().Before(checked.Deadline) || checked.Error != "") && !checked.Changed
 	if err == nil && open && checked.Version == version && confirmable && s.Healthy != nil {
 		if err := s.Healthy(ctx, checked.IgnoreUnits); err != nil {
-			return nil, layer.Errorf(connect.CodeUnavailable, "the node is not healthy: %w", err)
+			return nil, rpc.Errorf(connect.CodeUnavailable, "the node is not healthy: %w", err)
 		}
 	}
 	s.mu.Lock()
@@ -188,26 +188,26 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 		if running == version {
 			return &nodev1.ConfirmConfigResponse{Warnings: s.unwrittenCopy(version)}, nil
 		}
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "no trial is open, and the node runs config %s, not %s", running, version)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "no trial is open, and the node runs config %s, not %s", running, version)
 	}
 	if r.Version != version {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "the trial is of config %s, not %s", r.Version, version)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the trial is of config %s, not %s", r.Version, version)
 	}
 	if !r.sameTrial(checked) {
-		return nil, layer.Errorf(connect.CodeUnavailable, "the trial changed while the node's health was checked")
+		return nil, rpc.Errorf(connect.CodeUnavailable, "the trial changed while the node's health was checked")
 	}
 	if !time.Now().Before(r.Deadline) && r.Error == "" {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "the trial of config %s ended at its deadline, %s", r.Version, r.Deadline.UTC().Format(time.RFC3339))
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the trial of config %s ended at its deadline, %s", r.Version, r.Deadline.UTC().Format(time.RFC3339))
 	}
 	if r.Changed {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "a rollback of config %s failed after it changed the node: %s; chalkd tries again each minute, or chalkctl config rollback %s finishes it now", r.Version, r.Error, s.nodeName())
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "a rollback of config %s failed after it changed the node: %s; chalkd tries again each minute, or chalkctl config rollback %s finishes it now", r.Version, r.Error, s.nodeName())
 	}
 	_, st, err := r.state(s.Loader.Slots)
 	if err != nil {
 		return nil, fmt.Errorf("read the trial's config slot: %w", err)
 	}
 	if st != trialApplied {
-		return nil, layer.Errorf(connect.CodeFailedPrecondition, "the node does not run config %s on trial with config %s as its previous config", r.Version, r.Previous)
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node does not run config %s on trial with config %s as its previous config", r.Version, r.Previous)
 	}
 	// The record goes to disk first: the staged slot or the pending config is written only for a
 	// trial that no boot, deadline or rollback undoes any more. A crash after the record went
@@ -384,7 +384,7 @@ func (s *Server) trialStatus() (*nodev1.ConfigTrial, string) {
 // record stays until RollbackConfig removes it: every trial may end in a rollback. Its reason tells
 // clients, such as chalkctl, that only a rollback helps.
 func (s *Server) unreadableTrial(err error) error {
-	return layer.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE, "read the record of the config's trial: %w; other changes are refused until chalkctl config rollback %s restores the previous config, which removes the record", err, s.nodeName())
+	return rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_TRIAL_RECORD_UNREADABLE, "read the record of the config's trial: %w; other changes are refused until chalkctl config rollback %s restores the previous config, which removes the record", err, s.nodeName())
 }
 
 // lockSlots takes s.upgrading for what, a change of the image slots: it refuses the change with
@@ -392,7 +392,7 @@ func (s *Server) unreadableTrial(err error) error {
 // and takes s.mu only while it reads or writes what s.mu guards.
 func (s *Server) lockSlots(what string) (unlock func(), err error) {
 	if !s.upgrading.TryLock() {
-		return nil, layer.Errorf(connect.CodeAborted, "an upgrade, an image rollback, a config delivery or the rollback at a trial's deadline is running")
+		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback, a config delivery or the rollback at a trial's deadline is running")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -427,7 +427,7 @@ func (s *Server) refuseOnTrial(what string, holdsUpgrading bool) error {
 	} else if st == trialEnded {
 		if !holdsUpgrading {
 			if !s.upgrading.TryLock() {
-				return layer.Errorf(connect.CodeAborted, "the trial of config %s ended, and its record goes once the node delivered config %s again, which waits for the upgrade, the image rollback or the rollback at a trial's deadline that runs; try again once it ended", r.Version, r.Previous)
+				return rpc.Errorf(connect.CodeAborted, "the trial of config %s ended, and its record goes once the node delivered config %s again, which waits for the upgrade, the image rollback or the rollback at a trial's deadline that runs; try again once it ended", r.Version, r.Previous)
 			}
 			defer s.upgrading.Unlock()
 		}
@@ -439,7 +439,7 @@ func (s *Server) refuseOnTrial(what string, holdsUpgrading bool) error {
 		return nil
 	}
 	name := s.nodeName()
-	return layer.Errorf(connect.CodeFailedPrecondition, "config %s is on trial until %s: confirm it with chalkctl config confirm %s, or roll it back with chalkctl config rollback %s, before %s",
+	return rpc.Errorf(connect.CodeFailedPrecondition, "config %s is on trial until %s: confirm it with chalkctl config confirm %s, or roll it back with chalkctl config rollback %s, before %s",
 		r.Version, r.Deadline.UTC().Format(time.RFC3339), name, name, what)
 }
 
@@ -456,22 +456,22 @@ var unitName = regexp.MustCompile(`^[A-Za-z0-9:_.@\\-]+\.(service|socket|device|
 func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 	if m.Try == nil {
 		if len(m.IgnoreUnits) > 0 {
-			return 0, layer.Errorf(connect.CodeInvalidArgument, "ignore_units goes with try")
+			return 0, rpc.Errorf(connect.CodeInvalidArgument, "ignore_units goes with try")
 		}
 		return 0, nil
 	}
 	d := m.Try.AsDuration()
 	switch {
 	case m.Config == "" || m.Staged:
-		return 0, layer.Errorf(connect.CodeInvalidArgument, "a trial delivers config to the running image")
-	case len(m.Layers) > 0 || len(m.NodeCertificate) > 0 || len(m.Trust) > 0:
-		return 0, layer.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the OS CAs, the node certificate and the layers' payloads, so deliver them without a trial")
+		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config to the running image")
+	case len(m.FlavorPayloads) > 0 || len(m.NodeCertificate) > 0 || len(m.Trust) > 0:
+		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the OS CAs, the node certificate and the flavor's payloads, so deliver them without a trial")
 	case !m.Try.IsValid() || d <= 0 || d > maxTrial:
-		return 0, layer.Errorf(connect.CodeInvalidArgument, "a trial lasts more than 0s and at most %v, not %v", maxTrial, d)
+		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial lasts more than 0s and at most %v, not %v", maxTrial, d)
 	}
 	for _, u := range m.IgnoreUnits {
 		if len(u) > 255 || !unitName.MatchString(u) {
-			return 0, layer.Errorf(connect.CodeInvalidArgument, "%q is no unit name, such as demo.service", u)
+			return 0, rpc.Errorf(connect.CodeInvalidArgument, "%q is no unit name, such as demo.service", u)
 		}
 	}
 	return d, nil
@@ -482,12 +482,12 @@ func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 func checkTrial(found bool, running, next string, m machineChange) error {
 	switch {
 	case !found || running == "":
-		return layer.Errorf(connect.CodeFailedPrecondition, "STATE holds no config of the running image to roll back to; deliver the config without a trial")
+		return rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config of the running image to roll back to; deliver the config without a trial")
 	case running == next:
-		return layer.Errorf(connect.CodeFailedPrecondition, "the node runs config %s already; a trial needs a config that changes it", next)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "the node runs config %s already; a trial needs a config that changes it", next)
 	case len(m.changes) > 0:
 		c := m.changes[0]
-		return layer.Errorf(connect.CodeFailedPrecondition, "the config changes the node's storage, volume %s: %s, which a rollback cannot undo; deliver it without a trial", c.Volume, c.Reason)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "the config changes the node's storage, volume %s: %s, which a rollback cannot undo; deliver it without a trial", c.Volume, c.Reason)
 	}
 	return nil
 }
@@ -546,7 +546,7 @@ func (s *Server) applyTrial(ctx context.Context, r applyRequest) (*nodev1.ApplyC
 func checkSecondTrial(w secondWrite) error {
 	if len(w.slot.machine.changes) > 0 {
 		c := w.slot.machine.changes[0]
-		return layer.Errorf(connect.CodeFailedPrecondition, "the config changes the node's storage for the image %x staged in the inactive slot, volume %s: %s, which a rollback cannot undo; deliver it without a trial", w.image[:6], c.Volume, c.Reason)
+		return rpc.Errorf(connect.CodeFailedPrecondition, "the config changes the node's storage for the image %x staged in the inactive slot, volume %s: %s, which a rollback cannot undo; deliver it without a trial", w.image[:6], c.Volume, c.Reason)
 	}
 	return nil
 }

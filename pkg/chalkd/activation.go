@@ -166,7 +166,7 @@ func (d *delivery) beginActivation() *activation {
 		Target: d.stored.Version, State: activationRunning,
 	}
 	checkpoint := d.resumeEffects && boot != "" && len(d.machine.changes) == 0 &&
-		d.msg.FallbackSecret == "" && len(d.msg.Layers) == 0 && len(d.msg.Trust) == 0 &&
+		d.msg.FallbackSecret == "" && len(d.msg.FlavorPayloads) == 0 && len(d.msg.Trust) == 0 &&
 		len(d.msg.NodeCertificate) == 0 && len(d.msg.NodeKey) == 0
 	if prior.Slot == r.Slot {
 		r.Completed, r.CompletedBoot = prior.Completed, prior.CompletedBoot
@@ -258,7 +258,7 @@ func (a *activation) plan(due []string, states map[string]outputs.State, ignoreR
 }
 
 // hooks resume only a contiguous prefix of batches that did declarative unit work. A probe,
-// rule, command, or layer action can depend on live state and must run again.
+// rule, command, or flavor action can depend on live state and must run again.
 func (a *activation) hooks(ctx context.Context, defs map[string]effects.Definition) *effects.BatchProgress {
 	if a == nil {
 		return nil

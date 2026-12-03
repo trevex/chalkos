@@ -412,7 +412,7 @@ const (
 	ErrorReason_ERROR_REASON_CONFIG_REFUSED ErrorReason = 3
 	// The revoked nodes' list has no room for another node: the admission policy's map of revoked
 	// nodes would grow longer than the API server compiles. RevokeNode refuses so with
-	// FAILED_PRECONDITION. The Kubernetes layer's PruneRevoked, which chalkctl node prune-revoked
+	// FAILED_PRECONDITION. The Kubernetes flavor's PruneRevoked, which chalkctl node prune-revoked
 	// calls, makes room: it drops the nodes whose certificates have all expired, and those revoked
 	// before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the
 	// OS CA and the Kubernetes CA leaves.
@@ -545,9 +545,9 @@ type InfoResponse struct {
 	// The git tag the running image was built from, as the node's record of the images it
 	// installed names it; empty when it does not know it.
 	Tag string `protobuf:"bytes,13,opt,name=tag,proto3" json:"tag,omitempty"`
-	// The layers the running image carries beside the base every image has, such as "kubernetes",
-	// in name order; empty on the installer and on an image of the base alone.
-	Layers []string `protobuf:"bytes,14,rep,name=layers,proto3" json:"layers,omitempty"`
+	// The flavor the running image carries, such as "kubernetes"; empty on the installer and on a
+	// plain image.
+	Flavor string `protobuf:"bytes,14,opt,name=flavor,proto3" json:"flavor,omitempty"`
 	// The node's name, as its node certificate names it; empty in maintenance mode and on the
 	// installer.
 	NodeName string `protobuf:"bytes,15,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
@@ -682,11 +682,11 @@ func (x *InfoResponse) GetTag() string {
 	return ""
 }
 
-func (x *InfoResponse) GetLayers() []string {
+func (x *InfoResponse) GetFlavor() string {
 	if x != nil {
-		return x.Layers
+		return x.Flavor
 	}
-	return nil
+	return ""
 }
 
 func (x *InfoResponse) GetNodeName() string {
@@ -1130,12 +1130,11 @@ type ContractResponse struct {
 	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
 	// The platform the image was built for, as its os-release names it.
 	Platform string `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts, which config is
-	// translated with; empty for an image whose layers have none.
-	LayerFacts []*anypb.Any `protobuf:"bytes,4,rep,name=layer_facts,json=layerFacts,proto3" json:"layer_facts,omitempty"`
-	// The layers the image carries beside the base every image has, such as "kubernetes", in name
-	// order.
-	Layers        []string `protobuf:"bytes,5,rep,name=layers,proto3" json:"layers,omitempty"`
+	// The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts, which config is
+	// translated with; unset for an image whose flavor has none and for a plain image.
+	FlavorFacts *anypb.Any `protobuf:"bytes,4,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
+	// The flavor the image carries, such as "kubernetes"; empty for a plain image.
+	Flavor        string `protobuf:"bytes,5,opt,name=flavor,proto3" json:"flavor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1191,18 +1190,18 @@ func (x *ContractResponse) GetPlatform() string {
 	return ""
 }
 
-func (x *ContractResponse) GetLayerFacts() []*anypb.Any {
+func (x *ContractResponse) GetFlavorFacts() *anypb.Any {
 	if x != nil {
-		return x.LayerFacts
+		return x.FlavorFacts
 	}
 	return nil
 }
 
-func (x *ContractResponse) GetLayers() []string {
+func (x *ContractResponse) GetFlavor() string {
 	if x != nil {
-		return x.Layers
+		return x.Flavor
 	}
-	return nil
+	return ""
 }
 
 // A message of the Install stream: the header first, then the image's chunks.
@@ -1327,11 +1326,11 @@ type InstallHeader struct {
 	//	*InstallHeader_Contract
 	//	*InstallHeader_Source
 	Origin isInstallHeader_Origin `protobuf_oneof:"origin"`
-	// Payloads of the installed image's layers, such as chalkos.kubernetes.v1.Share, which the
-	// node keeps on STATE. The node refuses a payload no layer takes.
-	Layers        []*anypb.Any `protobuf:"bytes,12,rep,name=layers,proto3" json:"layers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Payloads of the installed image's flavor, such as chalkos.kubernetes.v1.Share, which the
+	// node keeps on STATE. The node refuses a payload its flavor does not take.
+	FlavorPayloads []*anypb.Any `protobuf:"bytes,12,rep,name=flavor_payloads,json=flavorPayloads,proto3" json:"flavor_payloads,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InstallHeader) Reset() {
@@ -1463,9 +1462,9 @@ func (x *InstallHeader) GetSource() *ImageSource {
 	return nil
 }
 
-func (x *InstallHeader) GetLayers() []*anypb.Any {
+func (x *InstallHeader) GetFlavorPayloads() []*anypb.Any {
 	if x != nil {
-		return x.Layers
+		return x.FlavorPayloads
 	}
 	return nil
 }
@@ -1522,9 +1521,9 @@ type ImageContract struct {
 	// The image's schemas by file name, as its image directory's schemas/ holds them, which the
 	// installer translates the config with to lay out the target disk.
 	Schemas map[string][]byte `protobuf:"bytes,2,rep,name=schemas,proto3" json:"schemas,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts; empty for an image
-	// whose layers have none.
-	LayerFacts    []*anypb.Any `protobuf:"bytes,3,rep,name=layer_facts,json=layerFacts,proto3" json:"layer_facts,omitempty"`
+	// The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image
+	// whose flavor has none.
+	FlavorFacts   *anypb.Any `protobuf:"bytes,3,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1573,9 +1572,9 @@ func (x *ImageContract) GetSchemas() map[string][]byte {
 	return nil
 }
 
-func (x *ImageContract) GetLayerFacts() []*anypb.Any {
+func (x *ImageContract) GetFlavorFacts() *anypb.Any {
 	if x != nil {
-		return x.LayerFacts
+		return x.FlavorFacts
 	}
 	return nil
 }
@@ -2103,7 +2102,8 @@ func (*InstallResponse) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{19}
 }
 
-// The request of ApplyConfig: a config, or layer payloads, a node certificate or OS CAs to deliver.
+// The request of ApplyConfig: a config, or flavor payloads, a node certificate or OS CAs to
+// deliver.
 type ApplyConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Recovery key or password enrolled on the encrypted volumes the config adds; required when it
@@ -2120,7 +2120,7 @@ type ApplyConfigRequest struct {
 	Trust []byte `protobuf:"bytes,4,opt,name=trust,proto3" json:"trust,omitempty"`
 	// The node's config, as InstallHeader.config holds it, checked against the running image's
 	// schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-	// storage, for a request that delivers only layer payloads, a node certificate or OS CAs.
+	// storage, for a request that delivers only flavor payloads, a node certificate or OS CAs.
 	//
 	// Without staged, the config is for the running image and for the image staged in the inactive
 	// slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
@@ -2144,14 +2144,14 @@ type ApplyConfigRequest struct {
 	// that image with it, unless the upgrade carries config of its own. A pending config takes no
 	// fallback secret; the upgrade that adds an encrypted volume carries it.
 	Staged bool `protobuf:"varint,6,opt,name=staged,proto3" json:"staged,omitempty"`
-	// Payloads of the image's layers, such as a new chalkos.kubernetes.v1.Share replacing the
-	// node's, each kept by the layer whose type it is; the node refuses a payload no layer of its
-	// image takes. Empty keeps the layers' payloads.
-	Layers []*anypb.Any `protobuf:"bytes,7,rep,name=layers,proto3" json:"layers,omitempty"`
+	// Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the
+	// node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's
+	// payloads.
+	FlavorPayloads []*anypb.Any `protobuf:"bytes,7,rep,name=flavor_payloads,json=flavorPayloads,proto3" json:"flavor_payloads,omitempty"`
 	// How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
 	// unless ConfirmConfig confirms it within the duration, and a boot before that restores the
 	// config from before it. A trial takes config for the running image alone, without staged,
-	// layer payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
+	// flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
 	// with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
 	// undo, for the config it runs already and on a node without config. Unset applies the config
 	// for good.
@@ -2163,7 +2163,7 @@ type ApplyConfigRequest struct {
 	// Whether the node only checks the request: it runs every check a delivery runs, the image's
 	// renderers and their checks among them, refuses the request as the delivery would, and
 	// otherwise answers with the delivery's plan and storage changes. With try, it checks the
-	// trial's conditions too. It changes nothing: no config, storage, layer payload, certificate or
+	// trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate or
 	// effect. With staged, the staged image checks the config; without an image staged, the
 	// response names the config it would hold pending, and nothing is kept. Without staged, the
 	// staged image checks the config too, and the response names its slot as the delivery would
@@ -2253,9 +2253,9 @@ func (x *ApplyConfigRequest) GetStaged() bool {
 	return false
 }
 
-func (x *ApplyConfigRequest) GetLayers() []*anypb.Any {
+func (x *ApplyConfigRequest) GetFlavorPayloads() []*anypb.Any {
 	if x != nil {
-		return x.Layers
+		return x.FlavorPayloads
 	}
 	return nil
 }
@@ -3378,7 +3378,7 @@ func (x *ConfirmConfigResponse) GetWarnings() []string {
 type StatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether to check the health of the boot the node runs and report it in BootStatus.health. The
-	// node runs the checks a boot's health check runs, the image's layers included, which may take
+	// node runs the checks a boot's health check runs, the image's flavor included, which may take
 	// a few seconds; a client that waits for a node it rebooted asks for it.
 	CheckHealth   bool `protobuf:"varint,1,opt,name=check_health,json=checkHealth,proto3" json:"check_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3963,17 +3963,17 @@ func (x *BootStatus) GetStagedKnownGood() bool {
 // The health of the boot a node runs.
 type BootHealth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the node passes the checks of a boot's health check: chalkd serves, and the first of
-	// the image's layers that runs decides or else the config was applied and no unit of the boot
-	// failed, besides those the image ignores.
+	// Whether the node passes the checks of a boot's health check: chalkd serves, and the check of
+	// the image's flavor decides where it has one, or else the config was applied and no unit of
+	// the boot failed, besides those the image ignores.
 	Healthy bool `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	// Why the node is not healthy; empty when it is.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
 	// Whether the boot has settled: systemd finished starting it, the system running or degraded,
 	// and the image's health timeout, the time a counted boot has to become healthy, passed since.
-	// Until then the image's layers may still be starting; a boot that is not healthy once it
+	// Until then the image's flavor may still be starting; a boot that is not healthy once it
 	// settled is likely to stay so, and a client stops waiting for it once it stays unhealthy for a
-	// while, as a single check of a layer may fail on a healthy node.
+	// while, as a single check of the flavor's services may fail on a healthy node.
 	Settled       bool `protobuf:"varint,3,opt,name=settled,proto3" json:"settled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4110,7 +4110,7 @@ func (x *BootImage) GetTag() string {
 // What the node trusts of one kind, and what it issues with.
 type TrustStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What is trusted: "OS CA" on every node; a layer adds what it trusts, such as "Kubernetes
+	// What is trusted: "OS CA" on every node; a flavor adds what it trusts, such as "Kubernetes
 	// CA" on a node with Kubernetes.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public
@@ -4178,7 +4178,7 @@ func (x *TrustStatus) GetIssuing() string {
 // A certificate the node holds or issues with.
 type CertificateStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What the certificate is: "node" and "OS CA" on every node; a layer adds its own, such as
+	// What the certificate is: "node" and "OS CA" on every node; a flavor adds its own, such as
 	// "node CA" on a node that issues node certificates or "kubelet client".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When the certificate expires; unset when the expiry is unknown.
@@ -6338,7 +6338,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\troot_hash\x18\v \x01(\fR\brootHash\x12\x1a\n" +
 	"\brevision\x18\f \x01(\tR\brevision\x12\x10\n" +
 	"\x03tag\x18\r \x01(\tR\x03tag\x12\x16\n" +
-	"\x06layers\x18\x0e \x03(\tR\x06layers\x12\x1b\n" +
+	"\x06flavor\x18\x0e \x01(\tR\x06flavor\x12\x1b\n" +
 	"\tnode_name\x18\x0f \x01(\tR\bnodeName\x12H\n" +
 	"\rmodule_policy\x18\x10 \x01(\v2#.chalkos.node.v1.ModulePolicyStatusR\fmodulePolicy\x12'\n" +
 	"\x0fchalkos_version\x18\x11 \x01(\tR\x0echalkosVersion\"\x80\x01\n" +
@@ -6371,21 +6371,20 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x05label\x18\x05 \x01(\tR\x05label\x12\x12\n" +
 	"\x04uuid\x18\x06 \x01(\tR\x04uuid\x12\x18\n" +
 	"\acontent\x18\a \x01(\tR\acontent\"\x11\n" +
-	"\x0fContractRequest\"\x99\x02\n" +
+	"\x0fContractRequest\"\x9b\x02\n" +
 	"\x10ContractResponse\x12H\n" +
 	"\aschemas\x18\x01 \x03(\v2..chalkos.node.v1.ContractResponse.SchemasEntryR\aschemas\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x1a\n" +
-	"\bplatform\x18\x03 \x01(\tR\bplatform\x125\n" +
-	"\vlayer_facts\x18\x04 \x03(\v2\x14.google.protobuf.AnyR\n" +
-	"layerFacts\x12\x16\n" +
-	"\x06layers\x18\x05 \x03(\tR\x06layers\x1a:\n" +
+	"\bplatform\x18\x03 \x01(\tR\bplatform\x127\n" +
+	"\fflavor_facts\x18\x04 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x12\x16\n" +
+	"\x06flavor\x18\x05 \x01(\tR\x06flavor\x1a:\n" +
 	"\fSchemasEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\x8a\x01\n" +
 	"\x0eInstallRequest\x128\n" +
 	"\x06header\x18\x01 \x01(\v2\x1e.chalkos.node.v1.InstallHeaderH\x00R\x06header\x123\n" +
 	"\x05chunk\x18\x02 \x01(\v2\x1b.chalkos.node.v1.ImageChunkH\x00R\x05chunkB\t\n" +
-	"\amessage\"\xb3\x04\n" +
+	"\amessage\"\xc4\x04\n" +
 	"\rInstallHeader\x12)\n" +
 	"\x10node_certificate\x18\x01 \x01(\fR\x0fnodeCertificate\x12\x19\n" +
 	"\bnode_key\x18\x02 \x01(\fR\anodeKey\x12%\n" +
@@ -6398,15 +6397,14 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x06config\x18\t \x01(\tR\x06config\x12<\n" +
 	"\bcontract\x18\n" +
 	" \x01(\v2\x1e.chalkos.node.v1.ImageContractH\x01R\bcontract\x126\n" +
-	"\x06source\x18\v \x01(\v2\x1c.chalkos.node.v1.ImageSourceH\x01R\x06source\x12,\n" +
-	"\x06layers\x18\f \x03(\v2\x14.google.protobuf.AnyR\x06layersB\b\n" +
+	"\x06source\x18\v \x01(\v2\x1c.chalkos.node.v1.ImageSourceH\x01R\x06source\x12=\n" +
+	"\x0fflavor_payloads\x18\f \x03(\v2\x14.google.protobuf.AnyR\x0eflavorPayloadsB\b\n" +
 	"\x06targetB\b\n" +
-	"\x06origin\"\xf5\x02\n" +
+	"\x06origin\"\xf7\x02\n" +
 	"\rImageContract\x12d\n" +
 	"\x12system_definitions\x18\x01 \x03(\v25.chalkos.node.v1.ImageContract.SystemDefinitionsEntryR\x11systemDefinitions\x12E\n" +
-	"\aschemas\x18\x02 \x03(\v2+.chalkos.node.v1.ImageContract.SchemasEntryR\aschemas\x125\n" +
-	"\vlayer_facts\x18\x03 \x03(\v2\x14.google.protobuf.AnyR\n" +
-	"layerFacts\x1aD\n" +
+	"\aschemas\x18\x02 \x03(\v2+.chalkos.node.v1.ImageContract.SchemasEntryR\aschemas\x127\n" +
+	"\fflavor_facts\x18\x03 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x1aD\n" +
 	"\x16SystemDefinitionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
@@ -6445,15 +6443,15 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"ImageChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"\x11\n" +
-	"\x0fInstallResponse\"\xb4\x03\n" +
+	"\x0fInstallResponse\"\xc5\x03\n" +
 	"\x12ApplyConfigRequest\x12'\n" +
 	"\x0ffallback_secret\x18\x01 \x01(\tR\x0efallbackSecret\x12)\n" +
 	"\x10node_certificate\x18\x02 \x01(\fR\x0fnodeCertificate\x12\x19\n" +
 	"\bnode_key\x18\x03 \x01(\fR\anodeKey\x12\x14\n" +
 	"\x05trust\x18\x04 \x01(\fR\x05trust\x12\x16\n" +
 	"\x06config\x18\x05 \x01(\tR\x06config\x12\x16\n" +
-	"\x06staged\x18\x06 \x01(\bR\x06staged\x12,\n" +
-	"\x06layers\x18\a \x03(\v2\x14.google.protobuf.AnyR\x06layers\x12+\n" +
+	"\x06staged\x18\x06 \x01(\bR\x06staged\x12=\n" +
+	"\x0fflavor_payloads\x18\a \x03(\v2\x14.google.protobuf.AnyR\x0eflavorPayloads\x12+\n" +
 	"\x03try\x18\b \x01(\v2\x19.google.protobuf.DurationR\x03try\x12!\n" +
 	"\fignore_units\x18\t \x03(\tR\vignoreUnits\x12\x17\n" +
 	"\adry_run\x18\n" +
@@ -6917,7 +6915,7 @@ var file_chalkos_node_v1_node_proto_depIdxs = []int32{
 	12, // 4: chalkos.node.v1.DisksResponse.disks:type_name -> chalkos.node.v1.Disk
 	13, // 5: chalkos.node.v1.Disk.partitions:type_name -> chalkos.node.v1.Partition
 	85, // 6: chalkos.node.v1.ContractResponse.schemas:type_name -> chalkos.node.v1.ContractResponse.SchemasEntry
-	89, // 7: chalkos.node.v1.ContractResponse.layer_facts:type_name -> google.protobuf.Any
+	89, // 7: chalkos.node.v1.ContractResponse.flavor_facts:type_name -> google.protobuf.Any
 	17, // 8: chalkos.node.v1.InstallRequest.header:type_name -> chalkos.node.v1.InstallHeader
 	25, // 9: chalkos.node.v1.InstallRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
 	19, // 10: chalkos.node.v1.InstallHeader.in_place:type_name -> chalkos.node.v1.InPlace
@@ -6925,16 +6923,16 @@ var file_chalkos_node_v1_node_proto_depIdxs = []int32{
 	21, // 12: chalkos.node.v1.InstallHeader.image:type_name -> chalkos.node.v1.ImageHeader
 	18, // 13: chalkos.node.v1.InstallHeader.contract:type_name -> chalkos.node.v1.ImageContract
 	23, // 14: chalkos.node.v1.InstallHeader.source:type_name -> chalkos.node.v1.ImageSource
-	89, // 15: chalkos.node.v1.InstallHeader.layers:type_name -> google.protobuf.Any
+	89, // 15: chalkos.node.v1.InstallHeader.flavor_payloads:type_name -> google.protobuf.Any
 	86, // 16: chalkos.node.v1.ImageContract.system_definitions:type_name -> chalkos.node.v1.ImageContract.SystemDefinitionsEntry
 	87, // 17: chalkos.node.v1.ImageContract.schemas:type_name -> chalkos.node.v1.ImageContract.SchemasEntry
-	89, // 18: chalkos.node.v1.ImageContract.layer_facts:type_name -> google.protobuf.Any
+	89, // 18: chalkos.node.v1.ImageContract.flavor_facts:type_name -> google.protobuf.Any
 	22, // 19: chalkos.node.v1.ImageHeader.store:type_name -> chalkos.node.v1.ImagePart
 	22, // 20: chalkos.node.v1.ImageHeader.hash_tree:type_name -> chalkos.node.v1.ImagePart
 	22, // 21: chalkos.node.v1.ImageHeader.uki:type_name -> chalkos.node.v1.ImagePart
 	22, // 22: chalkos.node.v1.ImageHeader.boot_loader:type_name -> chalkos.node.v1.ImagePart
 	24, // 23: chalkos.node.v1.ImageSource.oci:type_name -> chalkos.node.v1.RegistryImage
-	89, // 24: chalkos.node.v1.ApplyConfigRequest.layers:type_name -> google.protobuf.Any
+	89, // 24: chalkos.node.v1.ApplyConfigRequest.flavor_payloads:type_name -> google.protobuf.Any
 	90, // 25: chalkos.node.v1.ApplyConfigRequest.try:type_name -> google.protobuf.Duration
 	35, // 26: chalkos.node.v1.ApplyConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
 	33, // 27: chalkos.node.v1.ApplyConfigResponse.plan:type_name -> chalkos.node.v1.Plan

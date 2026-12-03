@@ -18,7 +18,7 @@
   # The running system lives in tmpfs; persistent data goes to /state and /var (see storage.nix).
   # Programs run from the store alone: no writable file system lets a file run as a program, take
   # set-user-ID effect or open as a device. The root holds /tmp, /opt and, until the node is
-  # installed, /var. The exec paths a layer declares (storage.nix) are the exceptions.
+  # installed, /var. The exec paths a flavor declares (storage.nix) are the exceptions.
   # systemd mounts /run, /dev and /dev/shm before it reads fstab, and systemd-remount-fs mounts
   # them again with the options fstab gives: NixOS's, which boot.specialFileSystems holds but the
   # systemd initrd does not read, with noexec added.

@@ -247,7 +247,7 @@ The command needs the secrets file but no inventory: without one, give the node'
 `--address`. The previous config goes through the same checks, storage changes and restarts as any
 delivery. The config a rollback replaces becomes the previous one, so a second rollback undoes the
 first. A rollback restores the config documents alone. The OS CAs, the node certificate and the payloads of
-the node's layers, such as a Kubernetes share, stay as they are.
+the node's flavor, such as a Kubernetes share, stay as they are.
 
 `chalkctl status` names the config a rollback restores, below the `config` line:
 
@@ -271,12 +271,12 @@ cp1: config 1 added, 0 removed, 0 changed
 cp1: delivering config <version> on trial until <deadline>
 restarted <unit>
 cp1 runs config <version> on trial; it rolls back to config <previous-version> by itself unless confirmed within 5m0s
-cp1: waiting for its layers to serve with the config
+cp1: waiting for kubernetes to serve with the config
 cp1: waiting for a new connection and the node's health to confirm config <version>
 cp1 keeps config <version>: the trial is confirmed
 ```
 
-chalkctl confirms the config over a new connection, once the image's layers find the node serving
+chalkctl confirms the config over a new connection, once the image's flavor finds the node serving
 with it and the node is healthy. A trial delivers config documents alone, and the node takes no
 other change while it is open.
 [A trial rolls a config back unless it is confirmed](../how-it-works/node/config.md#a-trial-rolls-a-config-back-unless-it-is-confirmed)

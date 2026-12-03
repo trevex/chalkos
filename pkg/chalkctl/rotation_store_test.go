@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
@@ -16,7 +16,7 @@ import (
 // on, and a Save of a version that moved on is a conflict that writes nothing.
 func TestFileStore(t *testing.T) {
 	ta := newTestApp(t)
-	file, err := ta.openSecrets(context.Background(), layer.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{})
+	file, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestFileStore(t *testing.T) {
 func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 	ta := newTestApp(t)
 	publicOut := filepath.Join(ta.dir, "missing", "secrets.pub.json")
-	file, err := ta.openSecrets(context.Background(), layer.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{publicOut: publicOut})
+	file, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{publicOut: publicOut})
 	if err != nil {
 		t.Fatal(err)
 	}

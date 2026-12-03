@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -29,7 +29,7 @@ func (a *app) nodeActivateCommand() *cobra.Command {
 		Long:        nodeActivateLong,
 		Example:     nodeActivateExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.Operator}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Operator}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeActivate(ctx, f, pos[0]) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
@@ -66,7 +66,7 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 	}
 	image := statusview.ImageName(root, revision, tag)
 	var resp *nodev1.ActivateImageResponse
-	if err := callNode(t, layer.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+	if err := callNode(t, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
 		return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: root})
 	})); err != nil {
 		return err

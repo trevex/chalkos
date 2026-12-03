@@ -6,7 +6,7 @@ description: "What a Kubernetes node adds to the node OS: its components by node
 # How Kubernetes runs on a node
 
 chalkos runs upstream Kubernetes in the layout kubeadm uses, without kubeadm, on images with the
-Kubernetes layer. The layer is a predefined set of NixOS modules that chalkos ships,
+Kubernetes flavor. The flavor is a predefined set of NixOS modules that chalkos ships,
 `chalkos.nixosModules.kubernetes`, which an image lists in its modules like any other module. The
 `Node` document of a node gives its type, and the type decides which components run. The diagram
 shows the components of each type of node.
@@ -23,7 +23,7 @@ flowchart TB
     subgraph worker["Worker"]
         wkubelet["containerd and the kubelet"]
     end
-    subgraph plain["Node of an image without the Kubernetes layer"]
+    subgraph plain["Node of an image without the Kubernetes flavor"]
         pchalkd["chalkd, no Kubernetes"]
     end
     wkubelet -->|registers at the cluster endpoint| pods
@@ -63,9 +63,9 @@ lists the rules. An upgrade of the kubelet is an image upgrade, which
 in Kubernetes, so control planes and workers boot the same image. A `controlplane` runs
 containerd, the kubelet, and etcd and the control plane as static pods. A `worker` runs containerd
 and the kubelet. Images whose modules do not list the
-[Kubernetes layer](../../reference/mkimages.md#layers), `chalkos.nixosModules.kubernetes`, lack it.
+[Kubernetes flavor](../../reference/mkimages.md#flavors), `chalkos.nixosModules.kubernetes`, lack it.
 They run no Kubernetes and have no `Node` kind, so their nodes have no type. Their chalkd answers
-the methods of KubernetesService, the Kubernetes layer's API, such as Bootstrap, with
+the methods of KubernetesService, the Kubernetes flavor's API, such as Bootstrap, with
 `UNIMPLEMENTED`. [Components by node type](../../reference/kubernetes.md#components-by-node-type)
 lists them in one table.
 

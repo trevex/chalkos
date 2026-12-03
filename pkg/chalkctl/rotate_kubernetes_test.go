@@ -495,7 +495,7 @@ func TestRotateIgnoreRevokedRefreshesAfterALateDelivery(t *testing.T) {
 	}
 }
 
-// with adds revocations to those pending, each node once per layer, Listed when either lists it.
+// with adds revocations to those pending, each node once per flavor, Listed when either lists it.
 func TestRefreshesWith(t *testing.T) {
 	rs := refreshes{"kubernetes": {{Node: "w1"}, {Node: "w2", Listed: true}}}
 	got := rs.with(refreshes{"kubernetes": {{Node: "w1", Listed: true}, {Node: "w3"}}, "other": {{Node: "w1"}}})
@@ -550,7 +550,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the secrets file records the revocations not refreshed") {
 		t.Errorf("err = %v, want the record named", err)
 	}
-	want := []clustersecrets.Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true}}
+	want := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}}
 	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
 		t.Fatalf("the secrets file records %v, want %v", got, want)
 	}
@@ -568,7 +568,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if l.secrets().Rotation != nil {
 		t.Error("the secrets file still records the rotation")
 	}
-	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes layer was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
+	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes flavor was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
 		t.Errorf("stderr = %q, want the prune skipped for the record", got)
 	}
 	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
@@ -621,7 +621,7 @@ func TestRotateIgnoreRevokedRecordsAnInterruptedPhase(t *testing.T) {
 	if l.phase() != string(clustersecrets.PhaseAccept) {
 		t.Fatalf("the secrets file records %q, want the accept phase not applied", l.phase())
 	}
-	want := []clustersecrets.Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true}}
+	want := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}}
 	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
 		t.Errorf("the secrets file records %v, want %v", got, want)
 	}
@@ -665,7 +665,7 @@ func (l *rotationLab) run(args ...string) error {
 // fails: the node may hold what an earlier run handed it.
 func TestRotateSkipsARecordedNode(t *testing.T) {
 	l := newRotationLab(t)
-	l.ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Layer: "kubernetes", Node: "w1", Listed: true}})
+	l.ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}})
 	l.RefreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
 	l.TakeEvents()
 	if err := l.rotate("os-ca"); err != nil {

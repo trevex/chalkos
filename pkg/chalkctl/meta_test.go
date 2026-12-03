@@ -13,10 +13,10 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	routerplugin "github.com/trevex/chalkos/pkg/chalkd/layers/router"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	routerplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/router"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
@@ -47,7 +47,7 @@ func commands(t *testing.T) map[string]*cobra.Command {
 func TestCommandMeta(t *testing.T) {
 	var clientCommands []string
 	for name, cmd := range commands(t) {
-		m := layer.MetaOf(cmd)
+		m := flavor.MetaOf(cmd)
 		if !slices.Contains(credentialsOrder, m.Credentials) {
 			t.Errorf("%s declares the credentials %q", name, m.Credentials)
 		}
@@ -142,12 +142,12 @@ func TestCredentialsMatchChalkdRoles(t *testing.T) {
 				need = role
 			}
 		}
-		if got := layer.MetaOf(cmd).Credentials.Role(); got != need {
+		if got := flavor.MetaOf(cmd).Credentials.Role(); got != need {
 			t.Errorf("%s declares the %q role, its procedures need %s", name, got, need)
 		}
 	}
 	for name, cmd := range all {
-		if _, ok := procedures[name]; !ok && layer.MetaOf(cmd).Credentials.Role() != "" {
+		if _, ok := procedures[name]; !ok && flavor.MetaOf(cmd).Credentials.Role() != "" {
 			t.Errorf("%s takes a client file; name the procedures it calls", name)
 		}
 	}

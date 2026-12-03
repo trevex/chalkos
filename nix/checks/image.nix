@@ -20,7 +20,7 @@ let
   testLib = import ../../test/nix/lib.nix {
     inherit lib;
     flakeLib = self.lib;
-    layers = self.nixosModules;
+    flavors = self.nixosModules;
   };
   examples = fixtures.examples-metal.nixos.config;
   # The router features an image may leave out.
@@ -90,7 +90,7 @@ in
         done
         if has ${tree} amdgpu; then fail "the worker's tree holds amdgpu"; fi
         has ${gpu} amdgpu || fail "the gpu group's tree lacks amdgpu"
-        # The Kubernetes layer's group holds what pod networks load, such as Open vSwitch and SCTP;
+        # The Kubernetes flavor's group holds what pod networks load, such as Open vSwitch and SCTP;
         # a router image carries the netfilter and queueing modules every image does, without it.
         for module in openvswitch sctp; do
           has ${tree} $module || fail "the worker's tree lacks $module"
@@ -449,7 +449,7 @@ in
         sed -i 's/^ neighbor peer-fabric bfd$/ neighbor peer-fabric bfd sometimes/' frr/frr.conf
         refuses "the router's FRR check" 'Unknown command' env OUT=$PWD/frr "''${check[@]}" </dev/null
         grep -qF 'neighbor peer-fabric bfd sometimes' refused.log || fail "the router's FRR check refused another command: $(cat refused.log)"
-        # The check of the Kubernetes layer's FRR config passes the homelab's nodes' and that of
+        # The check of the Kubernetes flavor's FRR config passes the homelab's nodes' and that of
         # unnumbered and address sessions side by side, and refuses a command no daemon takes,
         # with vtysh alone.
         mapfile -t check < <(jq -r '.bgp.check[]' ${examplesBuild.chalkosOutputs})

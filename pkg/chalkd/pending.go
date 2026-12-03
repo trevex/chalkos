@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -26,17 +26,17 @@ import (
 // pending config while it is replaced.
 func (s *Server) holdPending(m *nodev1.ApplyConfigRequest, docs []config.Document) (*nodev1.ApplyConfigResponse, error) {
 	if m.FallbackSecret != "" {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "no image is staged, so the config is held pending for the next upgrade, which is stored without the fallback secret; the upgrade that adds an encrypted volume carries it")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "no image is staged, so the config is held pending for the next upgrade, which is stored without the fallback secret; the upgrade that adds an encrypted volume carries it")
 	}
 	if len(docs) == 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the config holds no documents")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the config holds no documents")
 	}
 	if err := secretValues(docs); err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	version, err := config.Hash(docs)
 	if err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
 	}
 	if m.DryRun {
 		return &nodev1.ApplyConfigResponse{Pending: &nodev1.PendingConfig{Version: version}}, nil
@@ -86,8 +86,8 @@ func (s *Server) storePending(next slot.Stored) (*nodev1.PendingConfig, error) {
 // discardPending drops the node's pending config and answers with the one it dropped; a node
 // without one answers with none. The caller holds s.mu and s.upgrading.
 func (s *Server) discardPending(m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
-	if !m.Staged || m.Config != "" || m.DryRun || m.FallbackSecret != "" || len(m.Layers) > 0 || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 || m.Try != nil || len(m.IgnoreUnits) > 0 {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "discard_pending goes with staged alone")
+	if !m.Staged || m.Config != "" || m.DryRun || m.FallbackSecret != "" || len(m.FlavorPayloads) > 0 || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 || m.Try != nil || len(m.IgnoreUnits) > 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "discard_pending goes with staged alone")
 	}
 	p, err := s.pendingConfig()
 	if err != nil {

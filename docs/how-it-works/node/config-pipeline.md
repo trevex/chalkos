@@ -157,7 +157,7 @@ flowchart TD
     run --> failed["3. reset-failed the failed units of restart and reload"]
     failed --> start["4. restart them and the units of an effect with start"]
     start --> try["5. try-restart the other units of restart"]
-    try --> loops["6. Run the layers' actions"]
+    try --> loops["6. Run the flavor's actions"]
 ```
 
 The diagram shows the decision for each effect and the order of the actions of all due effects:
@@ -179,17 +179,17 @@ The diagram shows the decision for each effect and the order of the actions of a
    `start`. `systemctl restart` starts a unit that does not run.
 5. It restarts the other units in one `systemctl try-restart`. A unit that runs, or ran and stays
    active, restarts. A unit that never started or was stopped stays so.
-6. It runs the layers' actions that the effects' `chalkd` options name, each once, on what
+6. It runs the flavor's actions that the effects' `chalkd` options name, each once, on what
    chalkd itself holds.
 
 !!! note "Kubernetes: chalkd's own loops"
 
-    The Kubernetes layer's loops run inside chalkd and have no unit, so an effect acts on them
+    The Kubernetes flavor's loops run inside chalkd and have no unit, so an effect acts on them
     through its `chalkd` option. `kubernetes:restart` starts every Kubernetes loop again, and
     each reads the cluster when it starts. `kubernetes:reload` starts the control plane's loop
     again, which reads the share and applies the control plane's objects. chalkd runs each due
     action once, however many effects name it. chalkos's own Kubernetes effects use them; an
-    image without the Kubernetes layer has neither.
+    image without the Kubernetes flavor has neither.
 
 chalkd takes the due effects in batches and uses this action order within each batch. A batch
 holds the effects whose due prerequisites ran in an earlier batch, so a delivery whose effects
@@ -206,11 +206,11 @@ therefore reloads no networkd, and no effect that runs after `networkd`, such as
 `resolvers`. The delivery fails, and a retry takes those effects again.
 
 Once chalkd writes the slot, the node runs the delivered config, and the rest of the delivery
-goes on when chalkctl goes away: a layer action left out would leave chalkd's loops on the config
+goes on when chalkctl goes away: a flavor action left out would leave chalkd's loops on the config
 from before. chalkd stopping ends it, and so does the earliest of 10 minutes, the deadline of the
 request and, for `--try`, the trial's deadline. The rollback at a trial's deadline keeps its own bound
 of 5 minutes. When the effects end early or a batch fails,
-chalkd still runs the layer actions of the due effects that did not run, and the error says
+chalkd still runs the flavor actions of the due effects that did not run, and the error says
 whether the time ran out or chalkd stopped.
 
 ## Built-in outputs and effects
@@ -284,7 +284,7 @@ boot.
 On an ordinary retry of the identical stored config in the same boot, chalkd can skip a
 contiguous prefix of completed effect batches. The due effects and rendered output hashes
 must still match, and the units in each skipped batch must still be active. Only batches
-containing declarative unit actions qualify. Commands, layer actions, runtime rules, and
+containing declarative unit actions qualify. Commands, flavor actions, runtime rules, and
 readiness probes run again. Any unfinished batch is retried. A changed plan, reboot, or
 rollback uses the usual effect replay rules.
 
@@ -345,7 +345,7 @@ match the storage the image's checker gets from the config.
 - A renderer reads documents and the node's name alone.
 - chalkctl cannot run an image's renderers, so `chalkctl config apply --diff` shows the documents
   a delivery changes, not the rendered files. It runs only the validators it links, the router
-  layer's `router` on router images, so `chalkctl validate` accepts a config that another
+  flavor's `router` on router images, so `chalkctl validate` accepts a config that another
   validator of the image refuses on the node.
 - An effect's `when` compares documents as written, so a change that makes no difference to the
   unit still fires the effect, such as a value spelt another way that means the same.

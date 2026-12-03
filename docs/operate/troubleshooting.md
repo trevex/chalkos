@@ -111,9 +111,9 @@ config from before the trial again.
   `the node is not healthy: units failed: demo.service`. Fix the cause and try again.
   `the answer to its delivery did not come` means the config cut chalkctl off.
 - `cp1 runs config <previous-version> again: config <version> was rolled back`: the image's
-  layers did not find the node serving by the deadline. On a Kubernetes node whose Node is not
+  flavor did not find the node serving by the deadline. On a Kubernetes node whose Node is not
   Ready for another reason than a missing CNI, deliver a config meant to fix the node without
-  `--try`: the node then applies the config for good, and chalkctl waits for no layer and no
+  `--try`: the node then applies the config for good, and chalkctl waits for no flavor and no
   health check. A config that changes the API server's version goes to a control plane on trial even
   then, so mend the node with a config that keeps the version first.
 - `chalkctl: warning: cp1: units failed already: late.service; the trial rolls back at its deadline unless they recover, the image ignores them or --ignore-unit leaves them out`:
@@ -184,8 +184,8 @@ how to go on. The run also stops with one of these messages:
 - `cp3: its boot of <image> settled and is not healthy: ...`: the node runs the image, but its
   boot failed the node's health checks for a minute in a row, after systemd finished starting it
   and the image's health timeout passed. The checks are that chalkd serves and then those of the
-  image's layer: on Kubernetes, the etcd member, the API server and the kubelet of a control
-  plane, or the kubelet and the Node of a worker. A node whose layer does not decide fails on a
+  image's flavor: on Kubernetes, the etcd member, the API server and the kubelet of a control
+  plane, or the kubelet and the Node of a worker. A node whose flavor does not decide fails on a
   failed unit or an identity that was not applied. The message names the check that failed. A
   boot of a blessed entry is not counted, so the node does not fall back. `chalkctl status cp3`
   lists failed units, and `chalkctl logs cp3` shows the boot's journal. A boot that is still
@@ -193,12 +193,12 @@ how to go on. The run also stops with one of these messages:
   `cp3: waiting for <image> to be found healthy: its boot is not healthy yet: ...` instead. When
   the node's status gave no boot ID before the reboot, chalkctl cannot tell the new boot from the
   old one and waits until `--timeout`, ending with `its boot settled and is not healthy: ...`. On
-  a node its layers hold, each of these ends with
+  a node its flavor holds, each of these ends with
   `it stays cordoned; run the command again to wait for it and release it`: the same
   command run again releases the node once its boot is healthy.
 - `cp3: activate: ...; <image> boots next all the same, so it stays cordoned: ...`: the
   node's activation failed after it made the image boot next. Released, the node would boot the
-  image at its next reboot without a drain, so its layers hold it, as Kubernetes keeps it
+  image at its next reboot without a drain, so its flavor holds it, as Kubernetes keeps it
   cordoned. `chalkctl node reboot cp3` boots the image and releases the node.
 - `no node keeps a previous image to roll back to: ...`: `--rollback` found no node with an image
   to boot again. A node keeps none after an install, after an upgrade or rollback it fell back
@@ -211,7 +211,7 @@ how to go on. The run also stops with one of these messages:
   it out by naming the other nodes`: the node was installed with the image the others run now and never
   upgraded. Name the other nodes to leave it out.
 
-With the Kubernetes layer, the run also stops at a control plane whose reboot would cost etcd its
+With the Kubernetes flavor, the run also stops at a control plane whose reboot would cost etcd its
 quorum, and at a drain that does not finish.
 [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md#if-something-goes-wrong) covers those.
 
@@ -267,7 +267,7 @@ An install or upgrade from a registry fails, with an error that names the source
 endpoint needs a `Registry` of its host with `insecure: true`.
 [Registries and mirrors](registries.md) covers credentials and mirrors.
 
-!!! note "With the Kubernetes layer, pods pull with the same documents"
+!!! note "With the Kubernetes flavor, pods pull with the same documents"
 
     Pods that stay in `ErrImagePull` or `ImagePullBackOff` pull through containerd. Read
     `containerd.service`'s log for the URL that failed. `chalkos-registry-mirrors.service` writes
@@ -279,7 +279,7 @@ endpoint needs a `Registry` of its host with `insecure: true`.
 
 ## A Kubernetes symptom
 
-With the Kubernetes layer, symptoms of Kubernetes show in the status's Kubernetes line or in
+With the Kubernetes flavor, symptoms of Kubernetes show in the status's Kubernetes line or in
 kubectl: a node with no address, a control plane that waits for bootstrap or does not finish
 joining, failing `kubectl logs`, pending kubelet certificate requests, pods that cannot reach each
 other, a Node without a pod range, a control plane that refuses the cluster's families, and a

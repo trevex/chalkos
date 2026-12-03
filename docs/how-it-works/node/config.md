@@ -32,7 +32,7 @@ spec:
 ```
 
 A node's config is the set of YAML documents that makes it this node. It gives the host name,
-disks, network, time servers and the values of extensions, and with the Kubernetes layer the
+disks, network, time servers and the values of extensions, and with the Kubernetes flavor the
 Kubernetes settings. The image is the same on many nodes, and the config is what differs. An
 inventory names the cluster's nodes and, for each, the address chalkctl reaches it at, the image
 it runs and the files whose documents form its config. chalkctl checks the config against the
@@ -81,7 +81,7 @@ mirror networkd's units one to one, as
 [Network documents map one to one onto networkd units](networking.md#network-documents-map-one-to-one-onto-networkd-units)
 describes.
 
-!!! note "With the Kubernetes layer, four kinds describe the cluster"
+!!! note "With the Kubernetes flavor, four kinds describe the cluster"
 
     Images with Kubernetes also accept the kinds of the group `kubernetes.chalkos.dev`. A node holds
     exactly one `Cluster`, with the cluster's endpoint, families, ranges and VIP, and exactly one
@@ -157,7 +157,7 @@ The name feeds:
 - the node's recovery key, derived from the secrets file and the name;
 - the `node.name` of the [change rules](../../build/guard-changes.md), the effects and the renderers
   of outputs;
-- with the Kubernetes layer, the Kubernetes node name, by which the kubelet registers and the node's
+- with the Kubernetes flavor, the Kubernetes node name, by which the kubelet registers and the node's
   etcd member is called.
 
 A node keeps its name for its whole life. Renaming one takes a reinstall, because its certificates
@@ -194,11 +194,11 @@ Beyond the schemas, chalkctl and chalkd translate the set as the node will use i
 what a schema cannot express: overlapping ranges, a VIP outside the node's networks, a volume that
 does not fit its disk, an extra flag that would override one chalkos sets.
 
-!!! note "With the Kubernetes layer, every node holds the same cluster documents"
+!!! note "With the Kubernetes flavor, every node holds the same cluster documents"
 
     Each node builds the cluster from its own documents, so chalkctl refuses an inventory whose
     nodes hold different `Cluster`, `Flannel` or `ClusterRegistry` specs, naming the first field
-    that differs. Beyond a layer's own comparison, chalkctl refuses nodes that hold different
+    that differs. Beyond a flavor's own comparison, chalkctl refuses nodes that hold different
     values of a field that either node's image marks with `x-chalkos-fixed`: `chalkctl validate`
     compares each node whose config is valid with the inventory's other nodes, and
     `chalkctl config apply` checks the node it delivers to against every other node, as
@@ -287,7 +287,7 @@ STATE holds the complete set while the files stay as short as their authors wrot
 Both also check the image's [change rules](../../build/guard-changes.md). chalkd runs every rule.
 chalkctl runs those that read no facts about the node, `validate` without the node's config and
 `config apply` with the config the node serves, so a change a rule refuses fails before it is sent.
-Both run the router layer's [validator](../../build/validate-config.md) `router` on a router image:
+Both run the router flavor's [validator](../../build/validate-config.md) `router` on a router image:
 chalkd runs the image's program, and chalkctl the same code, which it links, on the same
 documents.
 
@@ -396,7 +396,7 @@ changes:
 2. The staged image checks the config against the running slot's documents as they were
    delivered, and against the storage that `storage.json` records once the running image applied
    the config.
-3. The running image applies the config: storage changes, identity, layers' config, its slot and
+3. The running image applies the config: storage changes, identity, the flavor's config, its slot and
    the effects.
 4. chalkd makes the storage changes the staged image's config makes on top of those, if any, and
    writes the staged image's slot.
@@ -481,7 +481,7 @@ the next upgrade takes the pending config.
 [Try a config change](../../operate/change-config.md#try-a-config-change) shows. The trial's
 rollback is the slot's previous config, which every `config apply` keeps. A trial therefore
 delivers config documents alone and to the running image. chalkd refuses a trial that changes the
-node's storage, or that carries OS CAs, a node certificate or a layer's payload, because the
+node's storage, or that carries OS CAs, a node certificate or a flavor's payload, because the
 previous config does not restore them.
 
 Before the delivery changes anything, chalkd writes the trial's record to `/state/chalkd/trial`
@@ -512,7 +512,7 @@ and `chalkctl rotate` deliver included, with
 `config <version> is on trial until <deadline>: confirm it with chalkctl config confirm
 <node>, or roll it back with chalkctl config rollback <node>, before ...`. A rollback to
 the config from before the trial ends the trial. A volume reset, a reboot and the requests of the
-image's layers go ahead.
+image's flavor go ahead.
 
 A record that chalkd cannot read refuses every change and every confirmation until a rollback
 removes it. Neither the deadline nor a reboot ends such a trial. `config rollback` delivers the
@@ -541,18 +541,18 @@ describes.
 
 ## chalkctl confirms a trial over a new connection
 
-After a delivery on trial, chalkctl waits until the image's layers find the node serving with the
+After a delivery on trial, chalkctl waits until the image's flavor finds the node serving with the
 config. On a Kubernetes node, that means its Node is Ready. On a control plane, its API server,
 controller-manager and scheduler must also run the images the config names and be Ready. A Node
 that is not Ready only because no CNI runs yet passes: its Ready condition names
-`NetworkReady=false` as its only cause. When the layers do not find the node serving by the
+`NetworkReady=false` as its only cause. When the flavor does not find the node serving by the
 deadline, chalkctl rolls the config back at once.
 
 Then chalkctl closes the delivery's connection and asks the node to confirm over a new one, every 3
 seconds until the deadline. The connection that delivered the change can survive a firewall that
 drops new connections, so only a new one proves that the node is still reachable. `chalkctl config
 confirm` confirms in the same way. The node confirms once it is healthy, as the health check of a
-new image's boot finds it: chalkd serves, no unit of the boot has failed, and the image's layers
+new image's boot finds it: chalkd serves, no unit of the boot has failed, and the image's flavor
 find their services healthy.
 [The health check decides whether a counted boot is good](boot-and-rollback.md#the-health-check-decides-whether-a-counted-boot-is-good)
 describes the check.
@@ -580,7 +580,7 @@ stays on trial until the deadline, the error says `config <version> stays on tri
 config ends the trial: the node delivers the config from before it again, and the error says
 `config <previous-version> is delivered again, and no trial is open`.
 
-chalkctl refuses `--try` with `--staged`, `--diff` and the layers' payload flags such as
+chalkctl refuses `--try` with `--staged`, `--diff` and the flavor's payload flags such as
 `--kubernetes-share`, and with the config that the node runs already.
 
 ## Change rules decide which changes a node accepts
@@ -602,7 +602,7 @@ storage kinds' rules take:
 A node refuses the whole set when one of its rules fails, applies none of it, and names what the
 change needs, as [Guard changes with rules and facts](../../build/guard-changes.md) shows.
 
-!!! note "With the Kubernetes layer, the Kubernetes share fixes a node's type and the cluster's ranges"
+!!! note "With the Kubernetes flavor, the Kubernetes share fixes a node's type and the cluster's ranges"
 
     The Kubernetes share is machine state too. Once a node holds it, the rules refuse a
     `Node.spec.type` other than the one the node was installed with, which takes a reinstall as the
@@ -654,7 +654,7 @@ document of a withheld kind.
 
 ## Withheld kinds stay out of /run
 
-A layer of chalkos can declare a kind withheld, for documents that chalkd alone reads. The kind's
+A flavor of chalkos can declare a kind withheld, for documents that chalkd alone reads. The kind's
 schema says so with `withheld: true` in its `x-chalkos-kind`, and chalkd, chalkcfg and the image's
 build read it there:
 
@@ -665,7 +665,7 @@ build read it there:
   an effect that fires on it. A `when` rule reads the documents, with the values of the Secret
   objects they embed hashed.
 
-The Kubernetes layer withholds `Addon`. Its objects may include Secrets, and only a control
+The Kubernetes flavor withholds `Addon`. Its objects may include Secrets, and only a control
 plane's chalkd applies them.
 
 ## Secrets reach only the units granted their kind
@@ -692,7 +692,7 @@ value as a systemd credential, and no other service sees it, as
 [Pass secrets to a service](../../build/pass-secrets.md) describes. Status, chalkcfg and the
 config's hash never show a secret value.
 
-!!! note "With the Kubernetes layer, a Registry's password reaches the kubelet"
+!!! note "With the Kubernetes flavor, a Registry's password reaches the kubelet"
 
     `chalkos-registry-credentials.service` writes a `Registry`'s password to a file only root
     reads, and the kubelet uses it for every pod's pulls from the `Registry`'s host.

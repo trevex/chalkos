@@ -1,6 +1,6 @@
 ---
 title: "Code conventions"
-description: "The rules chalkos's Go, Nix and proto code follow: compatibility, layout, layers, refusals, comments, generated files, commit messages and sign-off"
+description: "The rules chalkos's Go, Nix and proto code follow: compatibility, layout, flavors, refusals, comments, generated files, commit messages and sign-off"
 ---
 
 # Code conventions
@@ -28,19 +28,19 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
   loses its Go code loses its row. The `docs` check fails otherwise.
 - A new Nix helper goes where [Nix code](nix.md#where-a-new-helper-goes) says.
 
-## Layers own their names
+## Flavors own their names
 
-Common code names no layer. The node API, chalkd, chalkctl, the inventory and the identity carry
-no Kubernetes or router specifics. A layer plugs in through a plugin of each program instead, as
-[Layer plugins](internals/layer-plugins.md) describes.
+Common code names no flavor. The node API, chalkd, chalkctl, the inventory and the identity carry
+no Kubernetes or router specifics. A flavor plugs in through a plugin of each program instead, as
+[Flavors](internals/flavors.md) describes.
 
-A layer reacts to a change through its Nix effects. Its chalkd plugin adds subcommands, run as
-`chalkd <layer> <command>`, and actions, named `<layer>:<action>`, and the effects call them.
+A flavor reacts to a change through its Nix effects. Its chalkd plugin adds subcommands, run as
+`chalkd <flavor> <command>`, and actions, named `<flavor>:<action>`, and the effects call them.
 
 ## Features can be left out
 
-A feature of a layer is on by default, and an image can leave it out. Each feature has the option
-`chalkos.<layer>.<feature>.enable`, true by default and effective only with the layer, such as
+A feature of a flavor is on by default, and an image can leave it out. Each feature has the option
+`chalkos.<flavor>.<feature>.enable`, true by default and effective only with the flavor, such as
 `chalkos.router.dhcp.enable`. Setting it false in an image's `modules` removes everything of the
 feature: its packages, units, outputs, effects, diagnostics and kinds. An image without the
 feature refuses its kinds' documents.

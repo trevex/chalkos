@@ -22,7 +22,7 @@ A chalkos node configures its interfaces with systemd-networkd from documents li
 filters traffic with nftables, and keeps its clock with chrony. All three come from the node's
 config and the image, and none of them needs Kubernetes.
 
-!!! note "With the Kubernetes layer, Kubernetes picks its addresses from these interfaces"
+!!! note "With the Kubernetes flavor, Kubernetes picks its addresses from these interfaces"
 
     A node with Kubernetes picks one address per IP family of the cluster from the addresses its
     interfaces hold, and control planes can share a VIP. flannel connects pods across nodes with
@@ -95,10 +95,10 @@ to link-local addresses. A reverse-path check drops packets from a source addres
 route back to.
 [Ports and firewall](../../reference/ports-and-firewall.md) lists each port and who needs it.
 
-A router image has no NixOS firewall. The router layer's own table, rendered from the node's
+A router image has no NixOS firewall. The router flavor's own table, rendered from the node's
 router documents, takes its place, as [The router's firewall](../router/firewall.md) describes.
 
-!!! note "With the Kubernetes layer, Kubernetes opens more ports"
+!!! note "With the Kubernetes flavor, Kubernetes opens more ports"
 
     A node with Kubernetes also accepts the kubelet's port, the NodePort range and VXLAN sent to its
     own addresses. A control plane accepts the API server's and etcd's ports.

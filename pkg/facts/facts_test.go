@@ -315,7 +315,7 @@ func TestSandboxed(t *testing.T) {
 	if got, err := (Sandbox{}).command(unit, fallback, 5*time.Second); err != nil || !slices.Equal(got, wantFallback) {
 		t.Errorf("command = %q, %v\nwant %q", got, err, wantFallback)
 	}
-	// No property names a directory of a layer: command.Hardened hides /run/chalkos whole.
+	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole.
 	for _, arg := range slices.Concat(want, wantFallback) {
 		if strings.Contains(arg, "/run/chalkos/") {
 			t.Errorf("the sandbox names %s", arg)

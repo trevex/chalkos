@@ -61,7 +61,7 @@ in
           ++ lib.mapAttrsToList (name: _: "interfaces.${name}") (lib.filterAttrs (_: ports) fw.interfaces);
       in
       lib.optional (ignored != [ ])
-        "the router layer filters with the table its router documents render and ignores ${
+        "the router flavor filters with the table its router documents render and ignores ${
           lib.concatMapStringsSep ", " (o: "networking.firewall.${o}") ignored
         }; accept a port with a FirewallPolicy to local";
     # The modules of what the rulesets use: conntrack, fib, NAT, reject and log. The kernel would

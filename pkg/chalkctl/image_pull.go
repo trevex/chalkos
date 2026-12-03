@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/imagepull"
 )
@@ -19,7 +19,7 @@ func (a *app) imagePullCommand() *cobra.Command {
 		Long:        imagePullLong,
 		Example:     imagePullExample,
 		Args:        cli.ExactArgs(2),
-		Annotations: layer.Meta{Credentials: layer.NoCredentials}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.imagePull(ctx, pos[0], pos[1], layout) })
 	cmd.Flags().BoolVar(&layout, "layout", false, "write the OCI layout the registry serves, whose manifest keeps its digest, instead of an image directory")
 	return cmd

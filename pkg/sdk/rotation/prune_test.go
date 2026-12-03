@@ -12,8 +12,8 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// pruningLayer records its prunes; err, when set, fails them.
-type pruningLayer struct {
+// pruningFlavor records its prunes; err, when set, fails them.
+type pruningFlavor struct {
 	name   string
 	pruned *[]clustersecrets.RotationKind
 	// ended is set when the store recorded no rotation at the prune.
@@ -22,16 +22,16 @@ type pruningLayer struct {
 	err   error
 }
 
-func (l pruningLayer) Name() string { return l.name }
-func (pruningLayer) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
+func (f pruningFlavor) Name() string { return f.name }
+func (pruningFlavor) RevokedNodes(context.Context, *rotation.Run) (map[string]string, error) {
 	return nil, nil
 }
-func (pruningLayer) NodeCAHolders([]rotation.Node) []string { return nil }
-func (l pruningLayer) PruneRevoked(_ context.Context, _ *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
-	*l.pruned = append(*l.pruned, kind)
-	*l.ended = l.store.Secrets().Rotation == nil
-	if l.err != nil {
-		return "", l.err
+func (pruningFlavor) NodeCAHolders([]rotation.Node) []string { return nil }
+func (f pruningFlavor) PruneRevoked(_ context.Context, _ *rotation.Run, kind clustersecrets.RotationKind) (string, error) {
+	*f.pruned = append(*f.pruned, kind)
+	*f.ended = f.store.Secrets().Rotation == nil
+	if f.err != nil {
+		return "", f.err
 	}
 	return "dropped 1 node from the revoked nodes", nil
 }
@@ -72,13 +72,13 @@ func recordUnrefreshed(t *testing.T, store *rotationtest.Store, u ...clustersecr
 	}
 }
 
-// The Step that ends a rotation has the layers prune once the store records its end, and says
+// The Step that ends a rotation has the flavors prune once the store records its end, and says
 // what they dropped.
 func TestStepPrunesWhenARotationEnds(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateOSCA})
 	if len(pruned) != 1 || pruned[0] != clustersecrets.RotateOSCA || !ended {
 		t.Errorf("pruned %v, after the end %v; want one prune of the OS CA's rotation once it ended", pruned, ended)
@@ -94,7 +94,7 @@ func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
 	nodes := c.RotationNodes("a")
 	req := rotation.Request{Kind: clustersecrets.RotateOSCA}
 	stepTo(t, d, store, nodes, req, func(p rotation.Progress) bool {
@@ -125,7 +125,7 @@ func TestStepReportsAFailedPrune(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Layers = []sdk.Layer{pruningLayer{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
+	d.Flavors = []sdk.Flavor{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
 	if f := p.Finished.PruneFailed; len(f) != 1 || f[0] != "the revoked nodes were not pruned: the API server does not answer" || len(p.Warnings) != 0 {
 		t.Errorf("PruneFailed %q, warnings %q", f, p.Warnings)
@@ -138,27 +138,27 @@ func TestStepReportsAFailedPrune(t *testing.T) {
 	}
 }
 
-// KeepRevoked prunes nothing and says why; a layer whose revocations the secrets record as not
+// KeepRevoked prunes nothing and says why; a flavor whose revocations the secrets record as not
 // refreshed is not asked to prune, though it does not check that itself, while another is.
 func TestStepKeepsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	var pruned []clustersecrets.RotationKind
 	var ended bool
-	d.Layers = []sdk.Layer{pruningLayer{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
+	d.Flavors = []sdk.Flavor{pruningFlavor{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
 	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA, KeepRevoked: true})
 	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: their revocations were not refreshed") {
 		t.Errorf("KeepRevoked: pruned %v, warnings %q", pruned, p.Warnings)
 	}
 
-	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Layer: "forgetful", Node: "w1", Listed: true})
+	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Flavor: "forgetful", Node: "w1", Listed: true})
 	p = runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
-	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the forgetful layer was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
-		t.Errorf("a recorded layer: pruned %v, warnings %q", pruned, p.Warnings)
+	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the forgetful flavor was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
+		t.Errorf("a recorded flavor: pruned %v, warnings %q", pruned, p.Warnings)
 	}
 
-	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Layer: "other", Node: "w1"})
+	recordUnrefreshed(t, store, clustersecrets.Unrefreshed{Flavor: "other", Node: "w1"})
 	runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Kind: clustersecrets.RotateNodeCA})
 	if len(pruned) != 1 {
-		t.Error("the layer was not asked to prune though the secrets record none of its revocations")
+		t.Error("the flavor was not asked to prune though the secrets record none of its revocations")
 	}
 }

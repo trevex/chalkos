@@ -89,8 +89,8 @@ let
     image
     // {
       inherit (cfg) name platform;
-      # The layer the image carries; modules/node/layers.nix refuses more than one.
-      layer = lib.findFirst (_: true) null (lib.attrNames system.config.chalkos.layers);
+      # The flavor the image carries; null for a plain image.
+      flavor = system.config.chalkos.flavor;
       nixos = system;
       # The image directory as an OCI image layout, which the image's own nixpkgs builds as it
       # builds chalkd.
@@ -191,14 +191,14 @@ in
 {
   inherit mkImage mkImages mkInstaller;
 
-  # The images matching every field given, platform or layer.
+  # The images matching every field given, platform or flavor.
   selectImages =
     selection: images:
     refuse
-      (map (k: "selectImages: an image has no field ${k} to select by; select by platform or layer") (
+      (map (k: "selectImages: an image has no field ${k} to select by; select by platform or flavor") (
         lib.attrNames (
           removeAttrs selection [
-            "layer"
+            "flavor"
             "platform"
           ]
         )

@@ -23,7 +23,7 @@ in
   config = lib.mkIf (config.chalkos.router.enable && cfg.enable) {
     chalkos.kinds = kinds;
 
-    # The router layer renders the interfaces' units into networkd's output, whose effect reloads
+    # The router flavor renders the interfaces' units into networkd's output, whose effect reloads
     # networkd.
     chalkos.outputs.networkd.inputs = lib.attrNames kinds;
 

@@ -340,7 +340,7 @@ Without a shell, look at a node through chalkos's own tools:
   [Add a diagnostic](add-a-diagnostic.md) declares one for each service whose state an operator
   needs.
 
-On an image with the Kubernetes layer and the debug tools, a privileged pod reaches the node's
+On an image with the Kubernetes flavor and the debug tools, a privileged pod reaches the node's
 tools through the host's root:
 
 ```sh

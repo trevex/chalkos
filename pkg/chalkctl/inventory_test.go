@@ -15,8 +15,8 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/inventory"
@@ -147,7 +147,7 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestValidateUnparsableNodeFile: a node whose own file does not parse passes the layers' check
+// TestValidateUnparsableNodeFile: a node whose own file does not parse passes the flavors' check
 // of the inventory, which skips it, and validate names it as that node's failure, checks the
 // other node all the same and exits nonzero.
 func TestValidateUnparsableNodeFile(t *testing.T) {
@@ -642,7 +642,7 @@ func TestInventoryFromEnvironment(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv(inventory.Env, path)
-	if c, err := loadCluster(ctx, layer.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
+	if c, err := loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
 		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", inventory.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err != nil {
@@ -650,13 +650,13 @@ func TestInventoryFromEnvironment(t *testing.T) {
 	}
 
 	t.Setenv(inventory.Env, missing)
-	if _, err := loadCluster(ctx, layer.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
+	if _, err := loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", inventory.Env, err)
 	}
-	if c, err := loadCluster(ctx, layer.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
+	if c, err := loadCluster(ctx, flavor.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
 		t.Errorf("loadCluster with --inventory over $%s = %+v, %v, want the lab", inventory.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate", "--inventory", path}); err != nil {

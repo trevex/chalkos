@@ -13,7 +13,7 @@ details.
 3. [Testing](https://trevex.github.io/chalkos/contribute/testing/), for which test to write and
    which checks to run.
 4. [Common changes](https://trevex.github.io/chalkos/contribute/common-changes/), for the
-   steps of an API method, a command, a kind, a router feature or a layer, and
+   steps of an API method, a command, a kind, a router feature or a flavor, and
    [Code conventions](https://trevex.github.io/chalkos/contribute/conventions/).
 5. The [roadmap](https://trevex.github.io/chalkos/contribute/roadmap/), for good first changes and
    what chalkos does not do yet.
@@ -92,7 +92,7 @@ shows.
 
 CI checks the title and every commit's sign-off, and runs the fast and image checks on every pull
 request. Add the label `e2e`, or `e2e:<name>` for one check, when the change touches boot, the
-install, upgrades or a layer, and `e2e:examples` when it touches `examples/`.
+install, upgrades or a flavor, and `e2e:examples` when it touches `examples/`.
 [Continuous integration](https://trevex.github.io/chalkos/contribute/ci/) explains the tiers and
 labels.
 

@@ -82,7 +82,7 @@ let
       };
     };
   };
-  # The Kubernetes layer's state on a node: the share it holds once it bootstrapped or joined a
+  # The Kubernetes flavor's state on a node: the share it holds once it bootstrapped or joined a
   # cluster, from which the fields marked fixed = "node" keep their value.
   kubernetesState = {
     fact = "share";

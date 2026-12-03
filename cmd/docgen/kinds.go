@@ -22,7 +22,7 @@ const kindsDescription = "The fields of the config kinds of chalkos's images, of
 // kindsIntro opens the page of config kinds, after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
 	"This page is for operators who write a node's config documents, an inventory or a lab file. It\n" +
-	"lists the config kinds that an image with the Kubernetes layer accepts, and those a router\n" +
+	"lists the config kinds that an image with the Kubernetes flavor accepts, and those a router\n" +
 	"image adds, by API group, and the fields of the inventory and the lab file that chalkctl and\n" +
 	"chalklab read. An image whose modules declare kinds of their own under\n" +
 	"[`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
@@ -37,7 +37,7 @@ const kindsIntro = "# Config kinds\n\n" +
 
 // kindsSources closes the page of config kinds.
 const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of an image\n" +
-	"[build](image-layout.md#outputs-of-an-image-build) with the Kubernetes layer and of a\n" +
+	"[build](image-layout.md#outputs-of-an-image-build) with the Kubernetes flavor and of a\n" +
 	"router image, from `modules/node/kinds/builtin/`, `modules/node/kubernetes/kinds.nix`, the\n" +
 	"`kinds.nix` files of `modules/node/router/` and the tables of the image's systemd-networkd, and\n" +
 	"`pkg/inventory/chalkctl.chalkos.dev_v1alpha1_Inventory.json` and\n" +

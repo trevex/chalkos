@@ -151,7 +151,7 @@ must not use it.
 
 ## Router images
 
-A router image has no NixOS firewall. The router layer's table `inet chalkos` filters instead, and
+A router image has no NixOS firewall. The router flavor's table `inet chalkos` filters instead, and
 no other table of chalkos filters the router's traffic.
 [The router's firewall](../how-it-works/router/firewall.md) describes its chains.
 

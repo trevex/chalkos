@@ -3,8 +3,8 @@
 // an image, the check of a node's config against it, as the node would check it, and the expiry
 // of a cluster's CAs.
 //
-// A layer takes part through a Layer, which a caller passes to the functions that ask layers; the
-// package names no layer itself. A Layer adds what it does through optional interfaces: the facts
-// its images carry, the validators it links, the documents a node gets, the payloads it issues
-// and `CAs` for the CAs it holds. The layers' own parts live in pkg/sdk/layers/<layer>.
+// A flavor takes part through a Flavor, which a caller passes to the functions that ask flavors;
+// the package names no flavor itself. A Flavor adds what it does through optional interfaces: the
+// facts its images carry, the validators it links, the documents a node gets, the payloads it
+// issues and `CAs` for the CAs it holds. The flavors' own parts live in pkg/sdk/flavors/<flavor>.
 package sdk

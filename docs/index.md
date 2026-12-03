@@ -10,9 +10,9 @@ description: "A toolkit that builds API-driven, immutable Linux distributions fr
 # chalkos
 
 <p class="chalkos-hero__tagline" markdown>
-chalkos builds API-driven, immutable Linux distributions from NixOS modules. It ships layers for
+chalkos builds API-driven, immutable Linux distributions from NixOS modules. It ships flavors for
 Kubernetes nodes and routers, and its images carry the schemas of the config they accept. Each
-release publishes signed OCI images of both layers that you can run as they are.
+release publishes signed OCI images of both flavors that you can run as they are.
 </p>
 
 [Get started :material-arrow-right:](get-started/quick-start-kubernetes.md){ .md-button .md-button--primary }
@@ -25,7 +25,7 @@ A machine that is changed in place drifts. Packages, hand edits and half-done up
 until nobody can say what a node runs. [Talos Linux](https://www.talos.dev/) answers this for
 Kubernetes with a read-only image, no logins and an API that manages each node. chalkos takes that
 operating model and makes the distribution itself something an image author builds. An image is a
-set of NixOS modules: a layer that chalkos ships, such as Kubernetes or the router, the services
+set of NixOS modules: a flavor that chalkos ships, such as Kubernetes or the router, the services
 and drivers the nodes need, and config kinds of the image's own. Each node boots the exact image
 that was built and signed, and changes only through its API.
 
@@ -85,8 +85,8 @@ image does not boot healthy, the node returns to the image before.
 
 :material-hammer-wrench: A distribution builder
 :   An image is built from ordinary NixOS modules and the packages of nixpkgs, so it can add any
-    software, driver or kernel setting. The Kubernetes layer makes a node much like a Talos node; the
-    router layer makes it a router in the manner of VyOS, managed the same way.
+    software, driver or kernel setting. The Kubernetes flavor makes a node much like a Talos node; the
+    router flavor makes it a router in the manner of VyOS, managed the same way.
 
 :material-file-check: Config the image checks
 :   A module declares a config kind as Kubernetes declares a custom resource: fields, defaults and
@@ -106,7 +106,7 @@ image does not boot healthy, the node returns to the image before.
 
 :material-lock-check: Outside containers, nothing runs that the image did not bring
 :   Nodes carry no shell, every writable file system is mounted noexec except the directories a
-    layer runs programs from, such as containerd's root, and with Secure Boot on and the module
+    flavor runs programs from, such as containerd's root, and with Secure Boot on and the module
     policy left on, as it is by default, the kernel loads modules only from the signed image. The
     [security model](how-it-works/node/security.md) lists what each attacker position reaches.
 

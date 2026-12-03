@@ -19,7 +19,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/identity"
@@ -34,7 +35,7 @@ import (
 // follows the header in chunks. An image the header names in a registry is pulled by the digest it
 // names, with the credentials of the delivered config's Registry of its host, and checked against
 // the header as a streamed one; its contract layer gives the repart definitions, schemas and
-// layers' facts. In place, the node installs the image it runs or one it pulls, which goes into
+// flavor facts. In place, the node installs the image it runs or one it pulls, which goes into
 // the inactive slot as an upgrade's does and boots once the node is installed; the pulled image's
 // own checker checks the config.
 func (s *Server) Install(ctx context.Context, stream nodev1connect.NodeServiceInstallServerStream) (*nodev1.InstallResponse, error) {
@@ -52,35 +53,35 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	switch h.Target.(type) {
 	case *nodev1.InstallHeader_InPlace:
 		if s.Installer {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "the installer installs nodes onto a disk; name the target disk")
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the installer installs nodes onto a disk; name the target disk")
 		}
 		// The node installs in place the image it runs, or one it pulls from a registry.
 		if h.Image != nil && h.GetSource() == nil {
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "an install in place takes no streamed image: name the image in a registry, which the node pulls")
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "an install in place takes no streamed image: name the image in a registry, which the node pulls")
 		}
 		if h.GetSource() != nil && h.Image == nil {
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "the header describes no image of the source it names")
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the header describes no image of the source it names")
 		}
 	case *nodev1.InstallHeader_Disk:
 		if !s.Installer {
-			return nil, layer.Errorf(connect.CodeFailedPrecondition, "the node runs its image already; install it in place")
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node runs its image already; install it in place")
 		}
 		if h.Image == nil {
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "the installer needs the node's image to write to the target disk")
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the installer needs the node's image to write to the target disk")
 		}
 	default:
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the install header names no target")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the install header names no target")
 	}
 	if h.Config == "" {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "the header delivers no config")
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the header delivers no config")
 	}
 	if !s.mu.TryLock() {
-		return nil, layer.Errorf(connect.CodeAborted, "another install is running")
+		return nil, rpc.Errorf(connect.CodeAborted, "another install is running")
 	}
 	defer s.mu.Unlock()
 	defer s.muBy.hold("an install")()
 	if s.installed {
-		return nil, layer.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
+		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, nodev1.ErrorReason_ERROR_REASON_INSTALLED_AND_REBOOTS, "the node is installed and reboots")
 	}
 	// An image the node pulls brings the contract the config is translated with.
 	contract := h.GetContract()
@@ -132,7 +133,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		if placing {
 			// The payloads are planned against chalkd's own translation before anything changes,
 			// as from the installer.
-			if _, err := s.installPayloads(ctx, layer.Compiled[layer.Delivery](s.Plugins), h, stored.Identity); err != nil {
+			if _, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 				return nil, err
 			}
 			log.Printf("installing in place %q with the root hash %x, pulled from %s", h.Image.GetImageId(), h.Image.GetRootHash(), h.GetSource().GetOci().GetReference())
@@ -140,7 +141,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 			break
 		}
 		req.Config = stored
-		if req.Layers, err = s.installPayloads(ctx, layer.Active[layer.Delivery](s.Plugins), h, stored.Identity); err != nil {
+		if req.FlavorPayloads, err = s.installPayloads(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 			return nil, err
 		}
 		log.Print("installing in place")
@@ -149,10 +150,10 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		d := target.Disk
 		ref := storage.Ref{Path: d.Path, Selector: storage.Selector{Model: d.Model, Serial: d.Serial, WWN: d.Wwn, Size: d.Size, Type: d.Type}}
 		// The payloads are planned against the installer's own translation before the disk
-		// changes, so one no layer takes, or a share for another node or kind, is refused with the
+		// changes, so one no flavor takes, or a share for another node or kind, is refused with the
 		// disk untouched. installCheck plans them again against the identity the image's checker
 		// gives, which STATE records them with.
-		if _, err := s.installPayloads(ctx, layer.Compiled[layer.Delivery](s.Plugins), h, stored.Identity); err != nil {
+		if _, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
 			return nil, err
 		}
 		img := imageHeader(h.Image)
@@ -194,8 +195,8 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 // inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
 // read null; its hardware is the node's. In place every fact reads null, as the running image
 // reads them there. It returns the image's config slot, Secret values restored, and the header's
-// payloads, checked against the checker's identity by the layers compiled into chalkd, as the
-// image's layers need not run. Install holds s.mu.
+// payloads, checked against the checker's identity by the flavors compiled into chalkd, as the
+// image's flavor need not run. Install holds s.mu.
 func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
 	next, warnings, err := s.checkWithImage(ctx, st, system, h.GetImage().GetPlatform(), name, imageCheck{delivered: docs, secret: h.FallbackSecret, image: root, writing: root, install: !s.Installer})
@@ -203,11 +204,11 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 		return install.Checked{}, err
 	}
 	logWarnings(root, warnings)
-	payloads, err := s.installPayloads(ctx, layer.Compiled[layer.Delivery](s.Plugins), h, next.Identity)
+	payloads, err := s.installPayloads(ctx, flavor.Compiled[flavor.Delivery](s.Plugins), h, next.Identity)
 	if err != nil {
 		return install.Checked{}, err
 	}
-	return install.Checked{Config: next, Layers: payloads}, nil
+	return install.Checked{Config: next, FlavorPayloads: payloads}, nil
 }
 
 // placeInPlace installs the node in place with the image pull, which the node does not run, with
@@ -256,10 +257,10 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, name
 	return s.InPlace(ctx, req, img.RootHash)
 }
 
-// installPayloads hands the header's payloads to the layers among deliveries that take them,
+// installPayloads hands the header's payloads to the flavors among deliveries that take them,
 // planned as an install with the identity the node is installed with, and returns their writers.
-func (s *Server) installPayloads(ctx context.Context, deliveries []layer.Delivery, h *nodev1.InstallHeader, identity []byte) ([]func(stateDir string) error, error) {
-	commits, err := layer.Plan(ctx, deliveries, h.Layers, layer.Planned{Identity: identity, OSCA: string(h.CaCertificate), Install: true})
+func (s *Server) installPayloads(ctx context.Context, deliveries []flavor.Delivery, h *nodev1.InstallHeader, identity []byte) ([]func(stateDir string) error, error) {
+	commits, err := flavor.Plan(ctx, deliveries, h.FlavorPayloads, flavor.Planned{Identity: identity, OSCA: string(h.CaCertificate), Install: true})
 	if err != nil {
 		return nil, err
 	}
@@ -282,36 +283,36 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 	ref := h.GetSource().GetOci().GetReference()
 	img := imageHeader(h.Image)
 	if ref == "" {
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "the header's source names no image in a registry")
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header's source names no image in a registry")
 	}
 	if err := img.Validate(); err != nil {
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "the image: %w", err)
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the image: %w", err)
 	}
 	switch {
 	case s.Installer && img.BootLoader.Size == 0:
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "the image brings no boot loader, which an install writes to the ESP")
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the image brings no boot loader, which an install writes to the ESP")
 	case !s.Installer && img.BootLoader.Size != 0:
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "an install in place keeps the node's boot loader: the header must describe none")
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "an install in place keeps the node's boot loader: the header must describe none")
 	}
 	if err := noChunks(stream, "an install"); err != nil {
 		return nil, nil, err
 	}
 	docs, err := config.Parse(strings.NewReader(h.Config))
 	if err != nil {
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "install: pull %s: parse the config: %w", ref, err)
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: pull %s: parse the config: %w", ref, err)
 	}
 	pull, err := newPull(ctx, ref, img, docs)
 	if err != nil {
-		return nil, nil, layer.Errorf(connect.CodeInvalidArgument, "install: %w", err)
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: %w", err)
 	}
 	c, err := pull.Contract()
 	if err != nil {
 		pull.Close()
-		return nil, nil, layer.Errorf(connect.CodeFailedPrecondition, "install: %w", err)
+		return nil, nil, rpc.Errorf(connect.CodeFailedPrecondition, "install: %w", err)
 	}
 	contract := &nodev1.ImageContract{Schemas: c.Schemas, SystemDefinitions: make(map[string]string, len(c.Definitions))}
 	// The pulled image is not the one that runs, so every compiled plugin reads its facts.
-	if contract.LayerFacts, err = imageFacts(layer.Compiled[layer.ImageFacts](s.Plugins), func(h layer.ImageFacts) (*anypb.Any, error) {
+	if contract.FlavorFacts, err = imageFacts(flavor.Compiled[flavor.ImageFacts](s.Plugins), func(h flavor.ImageFacts) (*anypb.Any, error) {
 		return h.ContractFacts(c.ReadFile)
 	}); err != nil {
 		pull.Close()
@@ -368,7 +369,7 @@ func (r idleRequests[M]) Receive() (M, error) {
 	// The call may run on for long before it reads again, or without reading at all.
 	_ = r.rc.SetReadDeadline(time.Time{})
 	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return msg, layer.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for %v", r.idle)
+		return msg, rpc.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for %v", r.idle)
 	}
 	return msg, err
 }
@@ -376,10 +377,10 @@ func (r idleRequests[M]) Receive() (M, error) {
 // refused is the error of an install (what) that failed with err: FAILED_PRECONDITION, unless the
 // client's idle bound ended it, which keeps DEADLINE_EXCEEDED.
 func refused(what string, err error) error {
-	if layer.CodeOf(err) == connect.CodeDeadlineExceeded {
+	if rpc.CodeOf(err) == connect.CodeDeadlineExceeded {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	return layer.Errorf(connect.CodeFailedPrecondition, "%s: %w", what, err)
+	return rpc.Errorf(connect.CodeFailedPrecondition, "%s: %w", what, err)
 }
 
 // chunks reads the image the requests after the header of stream carry.
@@ -398,14 +399,14 @@ func readHeader[M any, H comparable](stream requests[M], get func(M) H, what str
 	var none H
 	msg, err := stream.Receive()
 	if errors.Is(err, io.EOF) {
-		return none, layer.Errorf(connect.CodeInvalidArgument, "the %s request has no header", what)
+		return none, rpc.Errorf(connect.CodeInvalidArgument, "the %s request has no header", what)
 	}
 	if err != nil {
 		return none, err
 	}
 	h := get(msg)
 	if h == none {
-		return none, layer.Errorf(connect.CodeInvalidArgument, "the first %s message must be the header", what)
+		return none, rpc.Errorf(connect.CodeInvalidArgument, "the first %s message must be the header", what)
 	}
 	return h, nil
 }
@@ -425,7 +426,7 @@ func noChunks[M any](stream requests[M], what string) error {
 	_, err := stream.Receive()
 	switch {
 	case err == nil:
-		return layer.Errorf(connect.CodeInvalidArgument, "%s that pulls its image carries no chunks", what)
+		return rpc.Errorf(connect.CodeInvalidArgument, "%s that pulls its image carries no chunks", what)
 	case errors.Is(err, io.EOF):
 		return nil
 	}

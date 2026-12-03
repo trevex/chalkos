@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -35,7 +35,7 @@ func (c *cluster) Partial() bool { return c.inv == nil }
 
 // loadCluster reads the inventory --inventory or $CHALKOSINVENTORY names, or else ./chalkos.yaml;
 // without any the cluster is partial.
-func loadCluster(ctx context.Context, f layer.ClusterFlags) (*cluster, error) {
+func loadCluster(ctx context.Context, f flavor.ClusterFlags) (*cluster, error) {
 	if path := f.Path(); path != "" {
 		return loadInventory(ctx, path)
 	}
@@ -48,8 +48,8 @@ func loadCluster(ctx context.Context, f layer.ClusterFlags) (*cluster, error) {
 	return &cluster{}, nil
 }
 
-// loadInventory reads and checks the inventory at path. A compiled layer may refuse its nodes, such
-// as nodes with different Cluster, Flannel or ClusterRegistry specs.
+// loadInventory reads and checks the inventory at path. A compiled flavor may refuse its nodes,
+// such as nodes with different Cluster, Flannel or ClusterRegistry specs.
 func loadInventory(ctx context.Context, path string) (*cluster, error) {
 	c, err := readInventory(ctx, path)
 	if err != nil {
@@ -62,9 +62,9 @@ func loadInventory(ctx context.Context, path string) (*cluster, error) {
 }
 
 // readInventory reads the inventory at path, each node's documents filtered by the compiled
-// layers, without checking it.
+// flavors, without checking it.
 func readInventory(ctx context.Context, path string) (*cluster, error) {
-	ls := sdkLayers()
+	ls := sdkFlavors()
 	inv, err := inventory.Load(path, func(docs []config.Document) []config.Document { return sdk.NodeDocuments(ls, docs) })
 	if err != nil {
 		return nil, err
@@ -73,9 +73,9 @@ func readInventory(ctx context.Context, path string) (*cluster, error) {
 	return &cluster{name: inv.Name, inv: inv, configs: map[string]*inventory.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx)}, nil
 }
 
-// check refuses the inventory's nodes when a compiled layer refuses them together.
+// check refuses the inventory's nodes when a compiled flavor refuses them together.
 func (c *cluster) check() error {
-	for _, p := range compiled[layer.Inventory]() {
+	for _, p := range compiled[flavor.Inventory]() {
 		if err := p.CheckInventory(c); err != nil {
 			return err
 		}

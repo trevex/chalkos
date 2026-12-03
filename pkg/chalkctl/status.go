@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -22,7 +22,7 @@ import (
 
 type statusFlags struct {
 	node   nodeFlags
-	output layer.Output
+	output flavor.Output
 }
 
 func (a *app) statusCommand() *cobra.Command {
@@ -33,7 +33,7 @@ func (a *app) statusCommand() *cobra.Command {
 		Long:        statusLong,
 		Example:     statusExample,
 		Args:        cli.RangeArgs(0, 1),
-		Annotations: layer.Meta{Credentials: layer.Reader}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.status(ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
 	f.output.Register(cmd.Flags())
@@ -60,34 +60,35 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 		if err != nil {
 			return err
 		}
-		return layer.WriteJSON(a.stdout, s)
+		return flavor.WriteJSON(a.stdout, s)
 	}
 	fmt.Fprintln(a.stdout, statusview.SummaryLine(t.name, r.problems))
 	return statusview.Write(a.stdout, r.status, r.options)
 }
 
-// statusRead is what status read of a node: its Status and Info, the sections of its layers, the
+// statusRead is what status read of a node: its Status and Info, the section of its flavor, the
 // options statusview writes the status with and the problems the status shows.
 type statusRead struct {
-	name     string
-	status   *nodev1.StatusResponse
-	info     *nodev1.InfoResponse
-	layers   []layerSection
+	name   string
+	status *nodev1.StatusResponse
+	info   *nodev1.InfoResponse
+	// flavor is the section of the node's flavor; nil when chalkctl reads no status of it.
+	flavor   *flavorSection
 	options  statusview.Options
 	problems []string
 	// compared is set when an inventory compares the node.
 	compared bool
 }
 
-// layerSection is a layer's section of a node's status, by the layer's name.
-type layerSection struct {
+// flavorSection is a flavor's section of a node's status, by the flavor's name.
+type flavorSection struct {
 	name string
-	// err says why the layer's status could not be read; nil when it was.
+	// err says why the flavor's status could not be read; nil when it was.
 	err error
-	layer.StatusSection
+	flavor.StatusSection
 }
 
-// readStatus reads the status of the node t over conn, with the sections of the layers its Info
+// readStatus reads the status of the node t over conn, with the section of the flavor its Info
 // names.
 func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
@@ -99,42 +100,36 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		return nil, err
 	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
-	for _, p := range plugins {
-		s, ok := p.(layer.Status)
-		if !ok || !slices.Contains(info.Layers, p.Name()) {
-			continue
-		}
+	if s, ok := pluginOf[flavor.Status](info.GetFlavor()); ok {
 		section, err := s.ReadStatus(ctx, conn)
 		if err != nil {
-			// A layer's section the node could not answer shows in its place, as chalkd's own do.
-			r.layers = append(r.layers, unreadLayer(p.Name(), client.Describe(err, t.hints())))
-			continue
+			// A flavor's section the node could not answer shows in its place, as chalkd's own do.
+			r.flavor = unreadFlavor(info.GetFlavor(), client.Describe(err, t.hints()))
+		} else {
+			r.flavor = &flavorSection{name: info.GetFlavor(), StatusSection: section}
 		}
-		r.layers = append(r.layers, layerSection{name: p.Name(), StatusSection: section})
 	}
 	r.options = statusview.Options{
 		Node:         t.name,
 		Inventory:    nodeInventory{c: t.cluster, name: t.name},
 		ModulePolicy: info.ModulePolicy,
-		Layers: func(w io.Writer) error {
-			for _, l := range r.layers {
-				if err := l.Write(w); err != nil {
-					return err
-				}
+		Flavor: func(w io.Writer) error {
+			if r.flavor == nil {
+				return nil
 			}
-			return nil
+			return r.flavor.Write(w)
 		},
 	}
 	r.problems = statusview.Problems(st, r.options)
-	for _, l := range r.layers {
-		r.problems = append(r.problems, l.Problems...)
+	if r.flavor != nil {
+		r.problems = append(r.problems, r.flavor.Problems...)
 	}
 	return r, nil
 }
 
-// unreadLayer is the section of the layer called name, whose status could not be read for err.
-func unreadLayer(name string, err error) layerSection {
-	return layerSection{name: name, err: err, StatusSection: layer.StatusSection{
+// unreadFlavor is the section of the flavor called name, whose status could not be read for err.
+func unreadFlavor(name string, err error) *flavorSection {
+	return &flavorSection{name: name, err: err, StatusSection: flavor.StatusSection{
 		Write: func(w io.Writer) error {
 			_, werr := fmt.Fprintln(w, statusview.SectionErrorLine(name, err.Error()))
 			return werr
@@ -160,11 +155,10 @@ type statusJSON struct {
 	// Info and Status are the node's answers to the node API's Info and Status, in protojson.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
-	// Layers are the layers' statuses by the layer's name, each in protojson.
-	Layers map[string]json.RawMessage `json:"layers,omitempty"`
-	// LayerErrors say why the statuses of layers could not be read, by the layer's name; Layers
-	// leaves those layers out.
-	LayerErrors map[string]string `json:"layerErrors,omitempty"`
+	// FlavorStatus is the status of the node's flavor, which Info names, in protojson.
+	FlavorStatus json.RawMessage `json:"flavorStatus,omitempty"`
+	// FlavorError says why the flavor's status could not be read; FlavorStatus is left out then.
+	FlavorError string `json:"flavorError,omitempty"`
 }
 
 // json is the node's status as status -o json prints it.
@@ -178,27 +172,20 @@ func (r *statusRead) json() (statusJSON, error) {
 		s.Inventory = &c
 	}
 	var err error
-	if s.Info, err = layer.ProtoJSON(r.info); err != nil {
+	if s.Info, err = flavor.ProtoJSON(r.info); err != nil {
 		return statusJSON{}, err
 	}
-	if s.Status, err = layer.ProtoJSON(r.status); err != nil {
+	if s.Status, err = flavor.ProtoJSON(r.status); err != nil {
 		return statusJSON{}, err
 	}
-	for _, l := range r.layers {
-		if l.err != nil {
-			if s.LayerErrors == nil {
-				s.LayerErrors = map[string]string{}
+	if f := r.flavor; f != nil {
+		switch {
+		case f.err != nil:
+			s.FlavorError = f.err.Error()
+		case f.Message != nil:
+			if s.FlavorStatus, err = flavor.ProtoJSON(f.Message); err != nil {
+				return statusJSON{}, err
 			}
-			s.LayerErrors[l.name] = l.err.Error()
-		}
-		if l.Message == nil {
-			continue
-		}
-		if s.Layers == nil {
-			s.Layers = map[string]json.RawMessage{}
-		}
-		if s.Layers[l.name], err = layer.ProtoJSON(l.Message); err != nil {
-			return statusJSON{}, err
 		}
 	}
 	return s, nil
@@ -248,14 +235,14 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 		}{Nodes: make([]statusJSON, len(names))}
 		for i, name := range names {
 			if errs[i] != nil {
-				out.Nodes[i] = statusJSON{Node: name, Error: layer.Unnamed(name, errs[i]).Error(), Problems: []string{}}
+				out.Nodes[i] = statusJSON{Node: name, Error: flavor.Unnamed(name, errs[i]).Error(), Problems: []string{}}
 				continue
 			}
 			if out.Nodes[i], err = reads[i].json(); err != nil {
 				return err
 			}
 		}
-		return layer.WriteJSON(a.stdout, out)
+		return flavor.WriteJSON(a.stdout, out)
 	}
 	w := a.table()
 	fmt.Fprintln(w, "NODE\tIMAGE\tBOOT\tCONFIG\tPROBLEMS")
@@ -272,7 +259,7 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 	}
 	for i, err := range errs {
 		if err != nil {
-			fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", names[i], layer.Unnamed(names[i], err))
+			fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", names[i], flavor.Unnamed(names[i], err))
 		}
 	}
 	return nil

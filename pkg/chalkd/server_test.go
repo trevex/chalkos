@@ -36,16 +36,16 @@ import (
 	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
 	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	"github.com/trevex/chalkos/pkg/chalkd/layer/layertest"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/facts"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -149,28 +149,28 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	writeFacts(t, s, "")
 	writeServices(t, s, "{}")
 	writeEffects(t, s, "{}")
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of())
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.None)
 	return s, r
 }
 
 // writeEffects declares the effects of the Kubernetes image, which the tests carry out, and those
 // of extra, a JSON object of effects by name, at the test server's path. An effect of the
-// Kubernetes image that runs an action of a layer s's image does not carry is left out, as an
-// image without the layer has none; addLayerEffects adds it once s has the layer.
+// Kubernetes image that runs an action of a flavor s's image does not carry is left out, as an
+// image without the flavor has none; addFlavorEffects adds it once s has the flavor.
 func writeEffects(t *testing.T, s *Server, extra string) {
 	t.Helper()
-	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t, s.Plugins.Layers()), extra)
+	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t, s.Plugins.Flavor()), extra)
 }
 
-// addLayerEffects adds the Kubernetes image's effects that run an action of a layer s's image
-// carries, which writeEffects left out before s had the layer, to the effects s declares.
-func addLayerEffects(t *testing.T, s *Server) {
+// addFlavorEffects adds the Kubernetes image's effects that run an action of a flavor s's image
+// carries, which writeEffects left out before s had the flavor, to the effects s declares.
+func addFlavorEffects(t *testing.T, s *Server) {
 	t.Helper()
 	var declared map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(readFile(t, contractFile(s, contract.EffectsFile))), &declared); err != nil {
 		t.Fatal(err)
 	}
-	for name, raw := range chalkdtest.Effects(t, s.Plugins.Layers()) {
+	for name, raw := range chalkdtest.Effects(t, s.Plugins.Flavor()) {
 		if _, ok := declared[name]; !ok {
 			declared[name] = raw
 		}
@@ -249,7 +249,7 @@ func (f storageFacts) Run(ctx context.Context, c facts.Command, stdin []byte, _ 
 
 // writeFacts declares the facts of the built-in kinds' rules and effects as an image does, at
 // the test server's paths; the cluster file, when given, is the one the server writes and its
-// Kubernetes layer reads.
+// Kubernetes flavor reads.
 func writeFacts(t *testing.T, s *Server, cluster string) {
 	t.Helper()
 	defined := map[string]facts.Definition{
@@ -382,7 +382,7 @@ const (
 )
 
 // deniedEverything is what a client without a role gets in normal mode; the RPCs of the
-// Kubernetes layer, which the test image lacks, are unimplemented before any role is checked.
+// Kubernetes flavor, which the test image lacks, are unimplemented before any role is checked.
 var deniedEverything = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Disks": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied,
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
@@ -393,8 +393,8 @@ var deniedEverything = map[string]connect.Code{
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 }
 
-// nodeRole is what a node gets in normal mode on an image without layers: nothing of the node
-// API, and the unimplemented RPCs of the layers, RenewNodeCertificate among them.
+// nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
+// API, and the unimplemented RPCs of the flavors, RenewNodeCertificate among them.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
 	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
@@ -639,7 +639,7 @@ func TestAuthorisation(t *testing.T) {
 		codes map[pki.Role]map[string]connect.Code
 	}{
 		{"normal", normal, true, map[pki.Role]map[string]connect.Code{
-			// The test image has no layers, whose RPCs are unimplemented for every role.
+			// The test image has no flavor, so every flavor's RPC is unimplemented for every role.
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
 				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
@@ -907,7 +907,7 @@ func TestShutdownAfterResponse(t *testing.T) {
 // actions are those named here alone.
 func TestNodeAPIPermissions(t *testing.T) {
 	service := nodev1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService")
-	layertest.CheckAPI(t, filepath.Join("..", "..", "api", "chalkos", "node", "v1", "node.proto"), service, permissions, "", nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceShutdownProcedure, nodev1connect.NodeServiceRollbackImageProcedure, nodev1connect.NodeServiceRollbackConfigProcedure)
+	flavortest.CheckAPI(t, filepath.Join("..", "..", "api", "chalkos", "node", "v1", "node.proto"), service, permissions, "", nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceShutdownProcedure, nodev1connect.NodeServiceRollbackImageProcedure, nodev1connect.NodeServiceRollbackConfigProcedure)
 }
 
 func TestRequestSizeLimit(t *testing.T) {
@@ -1039,7 +1039,7 @@ func TestErrorCodes(t *testing.T) {
 		want connect.Code
 	}{
 		"plain":   {fmt.Errorf("read the slot: %w", fs.ErrNotExist), connect.CodeInternal},
-		"coded":   {fmt.Errorf("upgrade: %w", layer.Errorf(connect.CodeInvalidArgument, "no image")), connect.CodeInvalidArgument},
+		"coded":   {fmt.Errorf("upgrade: %w", rpc.Errorf(connect.CodeInvalidArgument, "no image")), connect.CodeInvalidArgument},
 		"refusal": {fmt.Errorf("activate: %w", &upgrade.RefusalError{Err: errors.New("no staged UKI")}), connect.CodeFailedPrecondition},
 		"trust":   {refusedTrust{errors.New("the OS CAs do not verify the node's certificate")}, connect.CodeInvalidArgument},
 	} {

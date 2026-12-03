@@ -7,7 +7,7 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -33,11 +33,11 @@ func (s *Server) trust() []*nodev1.TrustStatus {
 func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 	var list []*nodev1.CertificateStatus
 	add := func(name string, cert, issuer *x509.Certificate, problem string) {
-		list = append(list, layer.CertificateStatus(name, cert, issuer, problem))
+		list = append(list, flavor.CertificateStatus(name, cert, issuer, problem))
 	}
 	if s.Certificate != nil {
 		leaf := s.Certificate.Current().Leaf
-		problem := layer.LeafProblem(leaf, now)
+		problem := flavor.LeafProblem(leaf, now)
 		switch {
 		case s.Renewal != nil && s.Renewal.Problem() != "":
 			problem = s.Renewal.Problem()
@@ -53,7 +53,7 @@ func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 	}
 	if osCAs, err := pki.ParseBundle(s.osCAs()); err == nil {
 		for _, osCA := range osCAs {
-			problem := layer.CAProblem(osCA, now, pki.CAWarning)
+			problem := flavor.CAProblem(osCA, now, pki.CAWarning)
 			if problem != "" {
 				problem = client.NameOSCA + " " + problem
 			}

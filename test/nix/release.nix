@@ -10,7 +10,7 @@ let
   inherit (self.lib) version kubernetesReleases;
   tag = "v${version}";
   published = lib.attrNames (lib.filterAttrs (_: release: release.publish) kubernetesReleases);
-  # Each published image by its repository's name: its image name, platform, layer and Kubernetes
+  # Each published image by its repository's name: its image name, platform, flavor and Kubernetes
   # release.
   expected = lib.listToAttrs (
     lib.concatMap
@@ -22,7 +22,7 @@ let
             lib.nameValuePair "${kind.repository}-${platform}" {
               name = "${kind.name}-${platform}";
               inherit platform;
-              inherit (kind) layer kubernetes;
+              inherit (kind) flavor kubernetes;
             }
           )
           [
@@ -34,14 +34,14 @@ let
         map (minor: {
           repository = "kubernetes-${minor}";
           name = "kubernetes";
-          layer = "kubernetes";
+          flavor = "kubernetes";
           kubernetes = kubernetesReleases.${minor}.version;
         }) published
         ++ [
           {
             repository = "router";
             name = "router";
-            layer = "router";
+            flavor = "router";
             kubernetes = null;
           }
         ]
@@ -101,9 +101,9 @@ in
   # its repository below ghcr.io/trevex/chalkos and tagged v<version>.
   testImages = {
     expr = lib.mapAttrs (_: i: {
-      inherit (i) name platform layer;
+      inherit (i) name platform flavor;
       kubernetes =
-        if i.layer == "kubernetes" then (config i).chalkos.kubernetes.package.version else null;
+        if i.flavor == "kubernetes" then (config i).chalkos.kubernetes.package.version else null;
     }) images;
     inherit expected;
   };

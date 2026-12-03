@@ -9,9 +9,9 @@ This page is for authors of clients of the node API, the API chalkd serves on ev
 readers want [chalkctl](cli/chalkctl.md), its client, instead. chalkd serves the API on TCP port
 50000 over TLS, as a Connect service that also answers gRPC and gRPC-Web.
 
-Beside NodeService, which every image serves, chalkd serves the API of each layer the image
-carries: KubernetesService on images with the Kubernetes layer, RouterService on images with the
-router layer. On an image without the layer their methods fail with UNIMPLEMENTED.
+Beside NodeService, which every image serves, chalkd serves the API of the flavor the image
+carries: KubernetesService on images with the Kubernetes flavor, RouterService on images with the
+router flavor. On an image without the flavor their methods fail with UNIMPLEMENTED.
 
 Each method names the modes it is available in and the least role it needs, which
 [Roles and credentials](access.md) explains, followed by its request and response messages. The
@@ -27,7 +27,7 @@ The definition is `api/chalkos/node/v1/node.proto`, package `chalkos.node.v1`.
 NodeService is the API chalkd serves on each node. Each method's comment names the modes it is
 available in, maintenance mode, normal mode or both, and the least role a client certificate
 needs to call it: reader, operator or admin, where each role may call what the roles before it
-may. The API of each layer the image carries, such as chalkos.kubernetes.v1.KubernetesService,
+may. The API of the flavor the image carries, such as chalkos.kubernetes.v1.KubernetesService,
 is served beside it.
 
 chalkd also serves the API to the console on the machine's screen, through the socket
@@ -68,7 +68,7 @@ The response of Info.
 | `root_hash` | bytes | The verity root hash of the store the node runs, as its kernel command line's usrhash= names it, which identifies the running image; empty when it could not be read. |
 | `revision` | string | The git revision the running image was built from, as the node's record of the images it installed names it; empty when it does not know it. |
 | `tag` | string | The git tag the running image was built from, as the node's record of the images it installed names it; empty when it does not know it. |
-| `layers` | list of string | The layers the running image carries beside the base every image has, such as "kubernetes", in name order; empty on the installer and on an image of the base alone. |
+| `flavor` | string | The flavor the running image carries, such as "kubernetes"; empty on the installer and on a plain image. |
 | `node_name` | string | The node's name, as its node certificate names it; empty in maintenance mode and on the installer. |
 | `module_policy` | ModulePolicyStatus | Whether the kernel loads modules from the running image alone. |
 | `chalkos_version` | string | The release of chalkos that chalkd belongs to, as its version command prints it, such as 0.6.0; chalkctl of another release warns, as the two keep no compatibility between releases. A build without a release, whose version reads unknown, on either side draws no warning. |
@@ -101,7 +101,7 @@ Field types: [Disk](#message-disk).
 ### Contract { #method-contract }
 
 Contract returns the config contract of the image the node runs: its name and the platform it
-was built for, its layers, the schemas of the config kinds it accepts and its layers' facts,
+was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
 such as the Kubernetes image.json, which chalkctl checks config against before it delivers
 it. The installer refuses it: config is for the image it installs, whose contract comes with
 that image. Available in maintenance and normal mode to readers.
@@ -123,8 +123,8 @@ The response of Contract: the config contract of the image the node runs.
 | `schemas` | map of bytes | The image's schemas by file name, as /etc/chalkos/schemas holds them. |
 | `image` | string | The image's name, as its os-release names it. |
 | `platform` | string | The platform the image was built for, as its os-release names it. |
-| `layer_facts` | list of google.protobuf.Any | The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts, which config is translated with; empty for an image whose layers have none. |
-| `layers` | list of string | The layers the image carries beside the base every image has, such as "kubernetes", in name order. |
+| `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts, which config is translated with; unset for an image whose flavor has none and for a plain image. |
+| `flavor` | string | The flavor the image carries, such as "kubernetes"; empty for a plain image. |
 
 ### Install { #method-install }
 
@@ -164,7 +164,7 @@ No fields.
 
 ### ApplyConfig { #method-applyconfig }
 
-ApplyConfig replaces the config of an installed node, or delivers it payloads of its layers,
+ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
 such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
 refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
@@ -184,7 +184,8 @@ Request: ApplyConfigRequest. Response: ApplyConfigResponse.
 
 #### ApplyConfigRequest { #message-applyconfigrequest }
 
-The request of ApplyConfig: a config, or layer payloads, a node certificate or OS CAs to deliver.
+The request of ApplyConfig: a config, or flavor payloads, a node certificate or OS CAs to
+deliver.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -192,14 +193,14 @@ The request of ApplyConfig: a config, or layer payloads, a node certificate or O
 | `node_certificate` | bytes | A new node certificate for the node, followed by the certificate of the node CA that issued it (PEM), which chalkd serves from then on; empty keeps the node's. |
 | `node_key` | bytes | PEM key of node_certificate; empty keeps the node's. |
 | `trust` | bytes | The OS CAs the node trusts from now on (PEM), as InstallHeader.ca_certificate holds them; empty keeps the node's. They must verify the node's certificate, the caller's and a control plane's node CA. Not together with a node certificate. |
-| `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only layer payloads, a node certificate or OS CAs.
+| `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only flavor payloads, a node certificate or OS CAs.
 
 Without staged, the config is for the running image and for the image staged in the inactive slot, staged or active, as BootStatus.staged names it, unless that image is the known-good one a rollback staged, which keeps the config it last ran. Both images check the config, the staged one with its own checker as for staged, before anything changes, and a refusal of either refuses the request. The running image applies the config, and then the staged image's config slot is written. When that write fails, the slot keeps its earlier config and the request fails naming it; the request sent again writes it. On a node without a staged image that holds a pending config, the config replaces the pending config, unchecked, once the running image applied it, so the next upgrade boots the config delivered last. With try, the staged image's slot or the pending config is written once ConfirmConfig confirms the trial. |
 | `staged` | bool | Whether the config is for the image in the inactive slot, staged or active, as BootStatus.staged names it: chalkd checks it against that image and keeps it in that image's config slot, changing nothing the running image runs but the machine's storage. The config meets that image's change rules, compared with the running slot's config and the machine as for the running image, and the storage changes they accept are made at once, with fallback_secret. It takes the config and the fallback secret alone. Without an image staged, chalkd parses the config and keeps it as the node's pending config, unchecked, in place of any it held: the next upgrade checks it against its image and boots that image with it, unless the upgrade carries config of its own. A pending config takes no fallback secret; the upgrade that adds an encrypted volume carries it. |
-| `layers` | list of google.protobuf.Any | Payloads of the image's layers, such as a new chalkos.kubernetes.v1.Share replacing the node's, each kept by the layer whose type it is; the node refuses a payload no layer of its image takes. Empty keeps the layers' payloads. |
-| `try` | google.protobuf.Duration | How long the config is on trial: the node rolls it back by itself, as RollbackConfig does, unless ConfirmConfig confirms it within the duration, and a boot before that restores the config from before it. A trial takes config for the running image alone, without staged, layer payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot undo, for the config it runs already and on a node without config. Unset applies the config for good. |
+| `flavor_payloads` | list of google.protobuf.Any | Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's payloads. |
+| `try` | google.protobuf.Duration | How long the config is on trial: the node rolls it back by itself, as RollbackConfig does, unless ConfirmConfig confirms it within the duration, and a boot before that restores the config from before it. A trial takes config for the running image alone, without staged, flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot undo, for the config it runs already and on a node without config. Unset applies the config for good. |
 | `ignore_units` | list of string | With try, systemd units the health check that ConfirmConfig waits for leaves out, besides those the image ignores, such as demo.service: a unit that failed before the trial and is not the trial's concern. Each must be a unit name. The node keeps them with the trial. |
-| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, layer payload, certificate or effect. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
+| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate or effect. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
 | `discard_pending` | bool | Whether chalkd drops the node's pending config, which staged without an image staged keeps. It goes with staged alone, without config. The response names the config dropped. |
 | `ignore_readiness` | bool | For a config delivery to the running image, ignore failed runtime readiness probes: an ignored readiness failure is a warning, and its effect continues. Validation, prerequisite actions and the trial's confirmation still apply, and a later rollback runs its readiness probes as usual. |
 
@@ -271,7 +272,7 @@ No fields.
 ### Status { #method-status }
 
 Status reports the state of an installed node: its config versions, storage, failed units,
-certificates, trust, clock, boot and outputs; each layer's own state is its service's Status.
+certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
 A section the node cannot read is left empty and named in StatusResponse.errors, and the others
 answer all the same. Available in normal mode to readers. The console may call it.
 
@@ -283,7 +284,7 @@ The request of Status.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `check_health` | bool | Whether to check the health of the boot the node runs and report it in BootStatus.health. The node runs the checks a boot's health check runs, the image's layers included, which may take a few seconds; a client that waits for a node it rebooted asks for it. |
+| `check_health` | bool | Whether to check the health of the boot the node runs and report it in BootStatus.health. The node runs the checks a boot's health check runs, the image's flavor included, which may take a few seconds; a client that waits for a node it rebooted asks for it. |
 
 #### StatusResponse { #message-statusresponse }
 
@@ -504,7 +505,7 @@ it in turn. It goes through ApplyConfig's checks and steps: the image's change r
 with the config the node runs and the machine, storage changes, outputs and effects, so a
 refusal names the rule. The config it replaces becomes the previous one, so a second rollback
 undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-layers' payloads stay as they are. An upgrade's image starts without a previous config.
+flavor's payloads stay as they are. An upgrade's image starts without a previous config.
 During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
 rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
 deadline wrote that config and failed after, the node runs it already: RollbackConfig then
@@ -578,8 +579,8 @@ The response of RollbackImage.
 
 ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
 the config from then on. The node must be healthy as the health check of a boot finds it:
-chalkd serves, no unit of the boot failed but those the image ignores, and the image's layers
-find their services healthy. It answers UNAVAILABLE while the node is not, and when the trial
+chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
+finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 changed while the node's health was checked, as when the rollback at the deadline was tried
 meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
 is open, unless the node runs that version, so a request sent twice confirms once. It answers
@@ -738,9 +739,9 @@ The health of the boot a node runs.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `healthy` | bool | Whether the node passes the checks of a boot's health check: chalkd serves, and the first of the image's layers that runs decides or else the config was applied and no unit of the boot failed, besides those the image ignores. |
+| `healthy` | bool | Whether the node passes the checks of a boot's health check: chalkd serves, and the check of the image's flavor decides where it has one, or else the config was applied and no unit of the boot failed, besides those the image ignores. |
 | `error` | string | Why the node is not healthy; empty when it is. |
-| `settled` | bool | Whether the boot has settled: systemd finished starting it, the system running or degraded, and the image's health timeout, the time a counted boot has to become healthy, passed since. Until then the image's layers may still be starting; a boot that is not healthy once it settled is likely to stay so, and a client stops waiting for it once it stays unhealthy for a while, as a single check of a layer may fail on a healthy node. |
+| `settled` | bool | Whether the boot has settled: systemd finished starting it, the system running or degraded, and the image's health timeout, the time a counted boot has to become healthy, passed since. Until then the image's flavor may still be starting; a boot that is not healthy once it settled is likely to stay so, and a client stops waiting for it once it stays unhealthy for a while, as a single check of the flavor's services may fail on a healthy node. |
 
 ### BootImage { #message-bootimage }
 
@@ -781,7 +782,7 @@ A certificate the node holds or issues with.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `name` | string | What the certificate is: "node" and "OS CA" on every node; a layer adds its own, such as "node CA" on a node that issues node certificates or "kubelet client". |
+| `name` | string | What the certificate is: "node" and "OS CA" on every node; a flavor adds its own, such as "node CA" on a node that issues node certificates or "kubelet client". |
 | `not_after` | google.protobuf.Timestamp | When the certificate expires; unset when the expiry is unknown. |
 | `problem` | string | Why a renewal fails, such as "renewal failing: &lt;reason>; expires &lt;date>", or a warning, such as "less than a third of its lifetime remains" or "the node certificate expires on &lt;date>; this image cannot renew it on its own; run chalkctl node renew &lt;node>"; empty when there is nothing to do. A command it advises names the node, or says &lt;node> when the node cannot tell its name. |
 | `fingerprint` | string | The SHA-256 fingerprint of the certificate, in lower-case hex. |
@@ -915,7 +916,7 @@ The contract of the image an installer writes, as its image directory holds it.
 | ----- | ---- | ----------- |
 | `system_definitions` | map of string | The image's repart definitions of the system region (ESP, slots A and B, STATE) by file name, which the installer lays out the target disk with. Each image chooses its partition sizes, so the installer's own may not fit. |
 | `schemas` | map of bytes | The image's schemas by file name, as its image directory's schemas/ holds them, which the installer translates the config with to lay out the target disk. |
-| `layer_facts` | list of google.protobuf.Any | The facts of the image's layers, such as chalkos.kubernetes.v1.ImageFacts; empty for an image whose layers have none. |
+| `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image whose flavor has none. |
 
 ### ImageHeader { #message-imageheader }
 
@@ -980,7 +981,7 @@ What an install delivers: the node's credentials and config, the target and the 
 | `config` | string | The node's config: YAML documents separated by ---. The image the node boots checks them as a set, fills in their defaults and translates them into what the node applies at boot, which STATE keeps with them: in place the running image, or the pulled image's own checker once its store is in the inactive slot, and from the installer the image's own checker, once its store is on the target disk. Required. |
 | `contract` | ImageContract, oneof origin | The contract of an image whose parts follow the header as chunks. Installer only: in place, chalkd checks the config against the running image or the pulled one. |
 | `source` | ImageSource, oneof origin | An image in a registry by digest, which the node pulls with the credentials of the Registry of its host in config. Its contract layer holds the image's contract, and the request carries nothing after the header. In place, an image the node runs already is installed as without a source. |
-| `layers` | list of google.protobuf.Any | Payloads of the installed image's layers, such as chalkos.kubernetes.v1.Share, which the node keeps on STATE. The node refuses a payload no layer takes. |
+| `flavor_payloads` | list of google.protobuf.Any | Payloads of the installed image's flavor, such as chalkos.kubernetes.v1.Share, which the node keeps on STATE. The node refuses a payload its flavor does not take. |
 
 Field types: [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource).
 
@@ -1136,7 +1137,7 @@ What the node trusts of one kind, and what it issues with.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `name` | string | What is trusted: "OS CA" on every node; a layer adds what it trusts, such as "Kubernetes CA" on a node with Kubernetes. |
+| `name` | string | What is trusted: "OS CA" on every node; a flavor adds what it trusts, such as "Kubernetes CA" on a node with Kubernetes. |
 | `fingerprints` | list of string | The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public keys in DER, and of encryption keys hashed apart from both. The one that issues or signs comes first. |
 | `issuing` | string | The fingerprint of the value the node issues, signs or encrypts with; empty where it does none of these. |
 
@@ -1197,7 +1198,7 @@ the error as a ReasonDetail. Clients match on the reason, never on the message.
 | `ERROR_REASON_TRIAL_RECORD_UNREADABLE` | 1 | The record of the config's trial cannot be read. The node refuses other changes until RollbackConfig restores the previous config, which removes the record. The code is FAILED_PRECONDITION. |
 | `ERROR_REASON_NO_FALLBACK_SECRET` | 2 | A new TPM2-encrypted volume needs the fallback secret, and the request sent none. |
 | `ERROR_REASON_CONFIG_REFUSED` | 3 | The image refused the config itself, and the request fails the same way until the config or the image changes: the image's schemas or translation do not accept the set, its change rules, the storage change rules among them, are not met, or one of its validators or outputs reports refusals of the documents. A rule that cannot be evaluated, a fact that cannot be loaded and a program that fails without saying what it refuses refuse with no reason. A refusal by a change rule that names a reason of its own, such as NO_FALLBACK_SECRET, carries that reason instead. The code is INVALID_ARGUMENT for a set the schemas or translation refuse and FAILED_PRECONDITION otherwise. |
-| `ERROR_REASON_REVOKED_LIST_FULL` | 4 | The revoked nodes' list has no room for another node: the admission policy's map of revoked nodes would grow longer than the API server compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes layer's PruneRevoked, which chalkctl node prune-revoked calls, makes room: it drops the nodes whose certificates have all expired, and those revoked before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the OS CA and the Kubernetes CA leaves. |
+| `ERROR_REASON_REVOKED_LIST_FULL` | 4 | The revoked nodes' list has no room for another node: the admission policy's map of revoked nodes would grow longer than the API server compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's PruneRevoked, which chalkctl node prune-revoked calls, makes room: it drops the nodes whose certificates have all expired, and those revoked before every trusted OS CA and Kubernetes CA was made, which chalkctl rotate --finish of the OS CA and the Kubernetes CA leaves. |
 | `ERROR_REASON_BOOTSTRAPPED_ALREADY` | 5 | The node is an etcd member of a cluster already: it bootstrapped the cluster or joined it. Bootstrap refuses so with FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the refusal as done. |
 | `ERROR_REASON_INSTALLED_AND_REBOOTS` | 6 | The node accepted an install and reboots into it. Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from the installed image. |
 
@@ -1264,13 +1265,13 @@ The definition is `api/chalkos/kubernetes/v1/kubernetes.proto`, package `chalkos
 KubernetesService is the API of the node's Kubernetes side. Each method's comment names the
 modes it is available in and the least role a client certificate needs, as on NodeService.
 Only nodes call RenewNodeCertificate, with the node role. On an image without the Kubernetes
-layer every method fails with UNIMPLEMENTED, before the mode and the role are checked.
+flavor every method fails with UNIMPLEMENTED, before the mode and the role are checked.
 
 ### Status { #kubernetes-method-status }
 
 Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
 its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
-mode to readers, on images with the Kubernetes layer. The console may call it.
+mode to readers, on images with the Kubernetes flavor. The console may call it.
 
 Request: StatusRequest. Response: StatusResponse.
 
@@ -1314,7 +1315,7 @@ Field types: [Phase](#kubernetes-enum-phase), [RevokedNode](#kubernetes-message-
 ### BGPStatus { #kubernetes-method-bgpstatus }
 
 BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in
-normal mode to readers, on images with the Kubernetes layer. The console may call it.
+normal mode to readers, on images with the Kubernetes flavor. The console may call it.
 
 Request: BGPStatusRequest. Response: BGPStatusResponse.
 
@@ -1337,7 +1338,7 @@ The response of BGPStatus.
 Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
 chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
 is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-normal mode to admins, on images with the Kubernetes layer.
+normal mode to admins, on images with the Kubernetes flavor.
 
 Request: BootstrapRequest. Response: BootstrapResponse.
 
@@ -1359,7 +1360,7 @@ The response of Bootstrap, once the add-ons are applied.
 
 EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
 answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-images with the Kubernetes layer.
+images with the Kubernetes flavor.
 
 Request: EtcdMembersRequest. Response: EtcdMembersResponse.
 
@@ -1385,7 +1386,7 @@ EtcdRemoveMember removes another node's etcd member. A member that leads hands e
 leadership to another healthy voter first, the one the request names when it can. It is
 refused when the voters left would have fewer healthy members than their quorum, unless
 forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-admins, on images with the Kubernetes layer.
+admins, on images with the Kubernetes flavor.
 
 Request: EtcdRemoveMemberRequest. Response: EtcdRemoveMemberResponse.
 
@@ -1416,7 +1417,7 @@ still has it, with the same quorum guard, stops its control plane, deletes its e
 unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
 first, the one the request names when it can. The node joins the cluster again only once it
 is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-Available in normal mode to admins, on images with the Kubernetes layer.
+Available in normal mode to admins, on images with the Kubernetes flavor.
 
 Request: EtcdLeaveRequest. Response: EtcdLeaveResponse.
 
@@ -1440,7 +1441,7 @@ No fields.
 RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 the names of the node certificate it authenticated with. It answers on control-plane nodes
 and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-layer.
+flavor.
 
 Request: RenewNodeCertificateRequest. Response: RenewNodeCertificateResponse.
 
@@ -1464,7 +1465,7 @@ The response of RenewNodeCertificate.
 
 RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-Kubernetes layer.
+Kubernetes flavor.
 
 Request: RotationStepRequest. Response: RotationStepResponse.
 
@@ -1502,7 +1503,7 @@ terminate already, as those an earlier drain evicted, are not evicted again, but
 returns only once they and the pods it evicted have stopped. A node that was cordoned already
 stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
 answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-with the Kubernetes layer. An eviction refused for good, or one a PodDisruptionBudget holds
+with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
 back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
 time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
 
@@ -1533,7 +1534,7 @@ The response of DrainNode: the pods evicted and the pods that stay.
 
 UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
 a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-in normal mode to operators, on images with the Kubernetes layer.
+in normal mode to operators, on images with the Kubernetes flavor.
 
 Request: UncordonNodeRequest. Response: UncordonNodeResponse.
 
@@ -1564,7 +1565,7 @@ listing the node says so; calling again finishes it. A node not revoked yet is r
 FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
 would grow too long for the API server to compile with it; PruneRevoked makes room. It
 answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-with the Kubernetes layer.
+with the Kubernetes flavor.
 
 Request: RevokeNodeRequest. Response: RevokeNodeResponse.
 
@@ -1596,7 +1597,7 @@ the CAs they chain to were rotated after the revocation: the call is refused wit
 FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
 that fails after removing the node says so; calling again applies the policy. It answers on
 bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes layer.
+Kubernetes flavor.
 
 Request: UnrevokeNodeRequest. Response: UnrevokeNodeResponse.
 
@@ -1627,7 +1628,7 @@ admission policy again. Only this call drops revoked nodes. Control planes finis
 one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
 once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
 on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes layer.
+Kubernetes flavor.
 
 Request: PruneRevokedRequest. Response: PruneRevokedResponse.
 
@@ -1686,7 +1687,7 @@ A member of etcd.
 
 ### ImageFacts { #kubernetes-message-imagefacts }
 
-The Kubernetes facts of an image, as its contract carries them in its layer facts.
+The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -1726,7 +1727,7 @@ A node revoked in the cluster.
 
 ### Share { #kubernetes-message-share }
 
-A node's Kubernetes share, as ApplyConfig and Install deliver it in their layers.
+A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -1771,14 +1772,14 @@ The definition is `api/chalkos/router/v1/router.proto`, package `chalkos.router.
 
 RouterService is the API of the node's router side. Each method's comment names the modes it is
 available in and the least role a client certificate needs, as on NodeService. On an image
-without the router layer every method fails with UNIMPLEMENTED, before the mode and the role are
+without the router flavor every method fails with UNIMPLEMENTED, before the mode and the role are
 checked.
 
 ### Status { #router-method-status }
 
 Status reports the state of the router's routing daemons, its NAT64 instances, its resolvers
 and its DHCP servers and relays. Available in normal mode to readers, on images with the
-router layer. The console may call it.
+router flavor. The console may call it.
 
 Request: StatusRequest. Response: StatusResponse.
 
@@ -1812,7 +1813,7 @@ Field types: [NAT64Status](#router-message-nat64status), [ResolverStatus](#route
 Routes lists the routes in the node's kernel, of the main table unless a VRF or another table
 is asked for, and the paths the BGP instance of that VRF selected, each within an address
 range when one is given. Available in normal mode to readers, on images with the router
-layer.
+flavor.
 
 Request: RoutesRequest. Response: RoutesResponse.
 
@@ -1958,4 +1959,4 @@ The state of a router's resolver.
 Sources: `api/chalkos/node/v1/node.proto`, `api/chalkos/kubernetes/v1/kubernetes.proto` and
 `api/chalkos/router/v1/router.proto`, rendered by protoc-gen-doc with `api/markdown.tmpl`. The
 modes and roles the methods name are those of the permissions in `pkg/chalkd/server.go` and of
-each layer's plugin in `pkg/chalkd/layers`.
+each flavor's plugin in `pkg/chalkd/flavors`.

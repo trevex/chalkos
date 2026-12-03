@@ -19,7 +19,7 @@ explains.
 1. [Upgrade the lab to your own image](upgrade-the-lab.md) builds, signs and rolls out a first
    image on the quick start's lab.
 2. [Your first image flake](first-image.md) explains the flake every later page builds on.
-3. [Images and platforms](images-and-platforms.md) adds images, layers and features.
+3. [Images and platforms](images-and-platforms.md) adds images, flavors and features.
 4. [Add software, drivers and kernel modules](add-software.md) puts your own packages in an image.
 5. [Write your first extension](first-extension.md) adds a config kind and a unit that reads it.
 6. [Release your own images](../guides/release-your-images.md) publishes the images on every tag.
@@ -58,7 +58,7 @@ anything reaches the node.
 | `chalkos.kinds` | chalkctl and the node, against the kind's schema | yes | Declare a config kind |
 | `chalkos.kinds.<name>.rules`, `specRules` | chalkctl, for the rules that read no facts; the node, for every rule | yes | Guard changes with rules and facts |
 | `chalkos.facts` | the node, when a rule or an effect's `when` reads the fact | no | Guard changes with rules and facts |
-| `chalkos.validators` | the node; chalkctl runs only the router layer's `router` | yes | Validate config with a program |
+| `chalkos.validators` | the node; chalkctl runs only the router flavor's `router` | yes | Validate config with a program |
 | `chalkos.outputs` | the node, before a delivery changes anything, and at boot | yes | Render config files |
 | `chalkos.effects` | the node, once a delivery is applied | no | React to changes |
 | `systemd.services.<unit>.chalkos.kinds` | the node, for the unit the grant names | no | Read config in a service, Pass secrets to a service |

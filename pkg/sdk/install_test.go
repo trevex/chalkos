@@ -21,25 +21,25 @@ import (
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	"github.com/trevex/chalkos/pkg/layers"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
-	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes"
+	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -52,7 +52,7 @@ const (
 )
 
 // An install in place sends the node its certificate, the OS CA bundle, its fallback secret, its
-// layers' payloads and the documents a worker gets, without the Addon documents.
+// flavor's payloads and the documents a worker gets, without the Addon documents.
 func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
@@ -90,8 +90,8 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Addon %s", d.Name)
 		}
 	}
-	if len(got.Layers) != 1 {
-		t.Errorf("%d layer payloads, want the Kubernetes share", len(got.Layers))
+	if len(got.FlavorPayloads) != 1 {
+		t.Errorf("%d flavor payloads, want the Kubernetes share", len(got.FlavorPayloads))
 	}
 }
 
@@ -194,11 +194,11 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 	return conn
 }
 
-// installRequest installs w1 with docs and the Kubernetes layer, issued at the time it is sent.
+// installRequest installs w1 with docs and the Kubernetes flavor, issued at the time it is sent.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Documents: docs, Secrets: secrets,
-		Layers: []sdk.Layer{sdkkubernetes.Layer{}},
+		Flavors: []sdk.Flavor{sdkkubernetes.Flavor{}},
 	}
 }
 
@@ -211,9 +211,9 @@ func parseDocuments(t *testing.T, docs ...string) []config.Document {
 	return parsed
 }
 
-// kubernetesImage gives the node s, whose image has no Kubernetes layer, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes layer that reads it, whose files
-// are in a directory of the test.
+// kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
+// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
+// files are in a directory of the test.
 func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	root := t.TempDir()
@@ -229,8 +229,8 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 		ImageFile:   file,
 		ClusterFile: filepath.Join(root, "cluster.json"),
 	})
-	s.Plugins = chalkdtest.Plugins(t, s, layers.Of(layers.Kubernetes), k)
-	s.Loader.Layers = layer.Active[nodeconfig.Layer](s.Plugins)
+	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
+	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
 }
 
 // TestInstallFromAnOCIImageSendsTheSource installs in place from an image in a registry: the

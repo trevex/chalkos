@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/internal/golden"
 )
 
 // TestRootHelp holds chalkctl --help: the commands in groups, set up and operate apart from each
-// layer's.
+// flavor's.
 func TestRootHelp(t *testing.T) {
 	ta := newTestApp(t)
 	if got := ta.execute(context.Background(), "--help"); got != 0 {
@@ -52,21 +52,21 @@ func TestHelpFitsAScreen(t *testing.T) {
 	}
 }
 
-// A node stays held in the words of the layers that hold it, or by its layers when one gives none.
+// A node stays held in the words of the flavor that holds it, or by its flavor when it gives none.
 func TestHeldNote(t *testing.T) {
-	member := func(held string) upgradeRole { return upgradeRole{role: layer.UpgradeRole{Member: true, Held: held}} }
+	member := func(held string) *upgradeRole {
+		return &upgradeRole{role: flavor.UpgradeRole{Member: true, Held: held}}
+	}
 	for _, tc := range []struct {
-		roles upgradeRoles
-		want  string
+		role *upgradeRole
+		want string
 	}{
-		{upgradeRoles{member("cordoned")}, "it stays cordoned"},
-		{upgradeRoles{member("cordoned"), member("cordoned")}, "it stays cordoned"},
-		{upgradeRoles{member("cordoned"), member("fenced")}, "it stays cordoned and fenced"},
-		{upgradeRoles{member("cordoned"), member("")}, "it stays held by its layers"},
-		{upgradeRoles{member("cordoned"), {role: layer.UpgradeRole{Coordinator: true}}}, "it stays cordoned"},
+		{member("cordoned"), "it stays cordoned"},
+		{member(""), "it stays held by its flavor"},
+		{nil, "it stays held by its flavor"},
 	} {
-		if got := tc.roles.heldNote(); got != tc.want {
-			t.Errorf("%+v: %q, want %q", tc.roles, got, tc.want)
+		if got := tc.role.heldNote(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.role, got, tc.want)
 		}
 	}
 }

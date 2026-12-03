@@ -1,6 +1,6 @@
 // Package identity holds a node's identity: the form its config translates to, which the node
-// applies at boot from identity.json in its config slot. Each layer keeps an opaque part below
-// Layers. It imports only the storage section of chalkos, so every package on the node may use it.
+// applies at boot from identity.json in its config slot. Each flavor keeps an opaque part below
+// Flavors. It imports only the storage section of chalkos, so every package on the node may use it.
 package identity
 
 import (
@@ -22,32 +22,33 @@ type Identity struct {
 	Network  map[string]any `json:"network"`
 	// Storage is how the node partitions, encrypts and mounts its disks.
 	Storage storage.Section `json:"storage"`
-	// Layers are the parts of the identity the image's layers add, by layer name; a layer that
-	// adds nothing has no entry.
-	Layers map[string]json.RawMessage `json:"layers"`
+	// Flavors are the part of the identity the image's flavor adds, by flavor name; a flavor that
+	// adds nothing has no entry. The JSON key stays layers, the key of the identities nodes
+	// already keep in their config slots.
+	Flavors map[string]json.RawMessage `json:"layers"`
 }
 
-// SetLayer stores v as the part of the layer called name, replacing what the layer had. It
-// refuses a v that encodes as null, such as a nil pointer: a layer without a part has no entry.
-func (id *Identity) SetLayer(name string, v any) error {
+// SetFlavor stores v as the part of the flavor called name, replacing what the flavor had. It
+// refuses a v that encodes as null, such as a nil pointer: a flavor without a part has no entry.
+func (id *Identity) SetFlavor(name string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("the identity's %s part: %w", name, err)
 	}
 	if string(data) == "null" {
-		return fmt.Errorf("the identity's %s part is null; a layer without a part sets none", name)
+		return fmt.Errorf("the identity's %s part is null; a flavor without a part sets none", name)
 	}
-	if id.Layers == nil {
-		id.Layers = map[string]json.RawMessage{}
+	if id.Flavors == nil {
+		id.Flavors = map[string]json.RawMessage{}
 	}
-	id.Layers[name] = data
+	id.Flavors[name] = data
 	return nil
 }
 
-// Layer decodes the part of the layer called name into v and tells whether the identity has
+// Flavor decodes the part of the flavor called name into v and tells whether the identity has
 // one; v stays as it is when it has none.
-func (id Identity) Layer(name string, v any) (bool, error) {
-	data, ok := id.Layers[name]
+func (id Identity) Flavor(name string, v any) (bool, error) {
+	data, ok := id.Flavors[name]
 	if !ok {
 		return false, nil
 	}

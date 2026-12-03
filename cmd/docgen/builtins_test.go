@@ -198,8 +198,8 @@ func TestWriteFactsAnchorsAChangedFactInTheSection(t *testing.T) {
 	}
 }
 
-// The intro of a layer's section names the built-ins the layer's images declare otherwise.
-func TestLayerIntro(t *testing.T) {
+// The intro of a flavor's section names the built-ins the flavor's images declare otherwise.
+func TestFlavorIntro(t *testing.T) {
 	for _, c := range []struct {
 		changed []string
 		want    string
@@ -207,8 +207,8 @@ func TestLayerIntro(t *testing.T) {
 		{nil, "The outputs router images add."},
 		{[]string{"networkd", "sysctl"}, "The outputs router images add, and the outputs `networkd` and `sysctl` of every image as router images declare them."},
 	} {
-		if got := layerIntro("The outputs router images add", "output", "router images", c.changed); got != c.want {
-			t.Errorf("layerIntro(%q) = %q, want %q", c.changed, got, c.want)
+		if got := flavorIntro("The outputs router images add", "output", "router images", c.changed); got != c.want {
+			t.Errorf("flavorIntro(%q) = %q, want %q", c.changed, got, c.want)
 		}
 	}
 }
@@ -231,9 +231,9 @@ func editedImage(t *testing.T, name, file string, edit func(string) string) stri
 	return dir
 }
 
-// A diagnostic both layers add keeps the plain anchor with images with Kubernetes and takes the
+// A diagnostic both flavors add keeps the plain anchor with images with Kubernetes and takes the
 // section's with router images.
-func TestWritePartAnchorsWhatBothLayersAdd(t *testing.T) {
+func TestWritePartAnchorsWhatBothFlavorsAdd(t *testing.T) {
 	def := diagnostics.Definition{Description: "Sessions.", Command: []string{"/bin/vtysh"}, Role: "reader"}
 	d := builtinImage{diagnostics: map[string]diagnostics.Definition{"bgp-summary": def}}
 	r := builtinImage{diagnostics: map[string]diagnostics.Definition{"bgp-summary": def}}

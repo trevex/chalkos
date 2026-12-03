@@ -21,7 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/sdk"
-	sdklayers "github.com/trevex/chalkos/pkg/sdk/layers"
+	sdkflavors "github.com/trevex/chalkos/pkg/sdk/flavors"
 )
 
 // TestUpgrade installs the signed test image under Secure Boot and upgrades it step by step to the
@@ -243,8 +243,8 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 	if err != nil {
 		t.Fatal(err)
 	}
-	layers := sdklayers.All()
-	inv, err := inventory.Load(inventoryFile, func(docs []config.Document) []config.Document { return sdk.NodeDocuments(layers, docs) })
+	flavors := sdkflavors.All()
+	inv, err := inventory.Load(inventoryFile, func(docs []config.Document) []config.Document { return sdk.NodeDocuments(flavors, docs) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Layers: layers, Image: a.Reference}); err != nil {
+	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Flavors: flavors, Image: a.Reference}); err != nil {
 		t.Fatal(err)
 	}
 }

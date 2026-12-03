@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -30,7 +30,7 @@ func (a *app) securebootNewCommand() *cobra.Command {
 		Long:        securebootNewLong,
 		Example:     securebootNewExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.NoCredentials}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.securebootNew(pos[0], name) })
 	cmd.Flags().StringVar(&name, "name", "", "name the certificates' common names begin with (default the directory's base name)")
 	return cmd
@@ -54,7 +54,7 @@ func (a *app) securebootNew(dir, name string) error {
 }
 
 type securebootEnrollFlags struct {
-	secrets               layer.SecretsFlags
+	secrets               flavor.SecretsFlags
 	config, address       string
 	pin                   pinFlags
 	keys                  string
@@ -72,7 +72,7 @@ func (a *app) securebootEnrollCommand() *cobra.Command {
 		Long:        securebootEnrollLong,
 		Example:     securebootEnrollExample,
 		Args:        cli.NoArgs,
-		Annotations: layer.Meta{Credentials: layer.Admin}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.securebootEnroll(ctx, f) })
 	cli.Details(cmd, securebootEnrollDetails)
 	fs := cmd.Flags()

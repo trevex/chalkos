@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkctl/layer"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
@@ -31,12 +31,12 @@ type applyConfigFlags struct {
 	staged, diff bool
 	// dryRun has the node check the config and print the delivery's plan in place of applying it.
 	dryRun bool
-	// ignoreRevoked delivers the layers' payloads without asking whether the node is revoked.
+	// ignoreRevoked delivers the flavor's payloads without asking whether the node is revoked.
 	ignoreRevoked bool
 	// ignoreReadiness makes failed runtime readiness checks warnings.
 	ignoreReadiness bool
-	layers          []layerFlags
-	// payloadFlags lists the layers' flags that request payloads.
+	flavors         []flavorFlags
+	// payloadFlags lists the flavors' flags that request payloads.
 	payloadFlags string
 	// try is how long the config is on trial; zero applies it for good. noConfirm leaves the
 	// trial open. ignoreUnits are the units the trial's health check leaves out.
@@ -46,19 +46,19 @@ type applyConfigFlags struct {
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
-	// rollout are the values of the Rollout layers' flags, by layer.
+	// rollout are the values of the Rollout flavors' flags, by flavor.
 	rollout map[string]any
 }
 
-// payloads reports whether a layer's flag asks for payloads.
+// payloads reports whether a flavor's flag asks for payloads.
 func (f applyConfigFlags) payloads() bool {
-	return slices.ContainsFunc(f.layers, func(l layerFlags) bool { return l.f.Requested() })
+	return slices.ContainsFunc(f.flavors, func(fl flavorFlags) bool { return fl.f.Requested() })
 }
 
-// layerFlags are a layer's flags of config apply with the layer that registered them.
-type layerFlags struct {
-	d layer.Delivery
-	f layer.ApplyFlags
+// flavorFlags are a flavor's flags of config apply with the flavor that registered them.
+type flavorFlags struct {
+	d flavor.Delivery
+	f flavor.ApplyFlags
 }
 
 // applyConfigCommand returns config apply, or with short its short form, chalkctl apply. Each call
@@ -71,7 +71,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 		Long:        applyConfigLong,
 		Example:     applyConfigExample,
 		Args:        cli.MinimumNArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}
 	if short {
 		f.node.needs = "apply"
@@ -86,9 +86,9 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
 	var payloadFlags, payloadNames []string
-	for _, d := range compiled[layer.Delivery]() {
+	for _, d := range compiled[flavor.Delivery]() {
 		lf := d.ApplyFlags(fs)
-		f.layers = append(f.layers, layerFlags{d, lf})
+		f.flavors = append(f.flavors, flavorFlags{d, lf})
 		payloadFlags = append(payloadFlags, lf.Flag())
 		payloadNames = append(payloadNames, strings.TrimPrefix(lf.Flag(), "--"))
 	}
@@ -105,8 +105,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	for _, p := range plugins {
-		if l, ok := p.(layer.Rollout); ok {
-			f.rollout[p.Name()] = l.RolloutFlags(fs)
+		if r, ok := p.(flavor.Rollout); ok {
+			f.rollout[p.Name()] = r.RolloutFlags(fs)
 		}
 	}
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
@@ -148,10 +148,10 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	case f.ignoreRevoked && !f.payloads():
 		return cli.Usagef("--ignore-revoked goes with %s; --ignore-readiness ignores failed readiness checks", f.payloadFlags)
 	case f.ignoreReadiness && (f.staged || f.diff || f.payloads()):
-		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or a layer's payload flag")
+		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or a flavor's payload flag")
 	}
-	for _, l := range f.layers {
-		if err := l.f.Check(f.staged); err != nil {
+	for _, fl := range f.flavors {
+		if err := fl.f.Check(f.staged); err != nil {
 			return err
 		}
 	}
@@ -185,7 +185,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 		case err != nil && len(names) == 1:
 			return err
 		case err != nil:
-			fmt.Fprintf(a.stderr, "chalkctl: %s\n", layer.Named(name, err))
+			fmt.Fprintf(a.stderr, "chalkctl: %s\n", flavor.Named(name, err))
 			if refusesConfig(err) {
 				refused = append(refused, name)
 			} else {
@@ -209,7 +209,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 // refusesConfig reports whether err refuses a node's config, which a dry run counts apart from
 // other failures, such as a node missing from the inventory, unreachable or on trial.
 func refusesConfig(err error) bool {
-	for e, ok := errors.AsType[*layer.NodeError](err); ok; e, ok = errors.AsType[*layer.NodeError](e.Err) {
+	for e, ok := errors.AsType[*flavor.NodeError](err); ok; e, ok = errors.AsType[*flavor.NodeError](e.Err) {
 		if e.Refused {
 			return true
 		}
@@ -237,9 +237,9 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	case handsOut && f.ignoreRevoked:
 		before = revokedBefore(ctx, t.nodes, []string{t.name}, false)
 	case !f.diff:
-		for _, l := range f.layers {
-			if l.f.Requested() && !f.ignoreRevoked {
-				if err := l.d.Admit(ctx, t, l.f.Does()); err != nil {
+		for _, fl := range f.flavors {
+			if fl.f.Requested() && !f.ignoreRevoked {
+				if err := fl.d.Admit(ctx, t, fl.f.Does()); err != nil {
 					return err
 				}
 			}
@@ -256,7 +256,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	if f.staged {
 		c, err = t.cluster.imageContractOf(t.name)
 	} else {
-		c, err = sdk.NodeContract(ctx, conn, sdkLayers(), t.name)
+		c, err = sdk.NodeContract(ctx, conn, sdkFlavors(), t.name)
 	}
 	if err != nil {
 		return err
@@ -277,7 +277,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		}
 	}
 	if f.try > 0 && st.ConfigVersion == d.Version {
-		return &layer.NodeError{Node: t.name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", t.name, d.Version), Named: true}
+		return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", t.name, d.Version), Named: true}
 	}
 	// A unit that failed before the trial keeps its confirmation from passing, also later with
 	// config confirm, unless it recovers or is left out.
@@ -294,7 +294,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		nodeDocs, err = slotConfig(ctx, conn, false)
 	}
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	changes := diffConfig(nodeDocs, config.Redact(d.Documents))
 	fmt.Fprintf(a.stdout, "%s: %s\n", t.name, changes.summary())
@@ -309,11 +309,11 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	baseline := nodeDocs
 	if f.staged {
 		if baseline, err = slotConfig(ctx, conn, false); err != nil {
-			return layer.Named(t.name, err)
+			return flavor.Named(t.name, err)
 		}
 	}
 	if err := sdk.CheckRules(c, d.Redacted, baseline, t.name); err != nil {
-		return &layer.NodeError{Node: t.name, Err: err, Refused: true}
+		return &flavor.NodeError{Node: t.name, Err: err, Refused: true}
 	}
 	// The node holds the fields that every node of a cluster holds alike, as its image or another
 	// node's marks them, with the values the inventory gives every other node, whichever nodes the
@@ -323,7 +323,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", t.name, w)
 	}
 	if err != nil {
-		return &layer.NodeError{Node: t.name, Err: err, Refused: true}
+		return &flavor.NodeError{Node: t.name, Err: err, Refused: true}
 	}
 	// A pending config carries no fallback secret; the upgrade that adds an encrypted volume brings
 	// it. If the staged image is gone by now, the node holds the config pending and refuses the
@@ -339,21 +339,21 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		return err
 	}
 	var payloads []*anypb.Any
-	for _, l := range f.layers {
-		if !l.f.Requested() {
+	for _, fl := range f.flavors {
+		if !fl.f.Requested() {
 			continue
 		}
-		p, err := l.d.Payloads(t.secrets, t.name, docs, time.Now())
+		p, err := fl.d.Payloads(t.secrets, t.name, docs, time.Now())
 		if err != nil {
 			return err
 		}
 		if len(p) == 0 {
-			return l.f.None(t.name)
+			return fl.f.None(t.name)
 		}
 		payloads = append(payloads, p...)
 	}
 	req := &nodev1.ApplyConfigRequest{
-		Config: d.Text, FallbackSecret: fallback, Layers: payloads,
+		Config: d.Text, FallbackSecret: fallback, FlavorPayloads: payloads,
 		Staged: f.staged, DryRun: f.dryRun, IgnoreReadiness: f.ignoreReadiness,
 	}
 	// chalkctl's deadline starts before the node's, so it falls before it. An answer that comes
@@ -379,9 +379,9 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 			return a.failedTrial(ctx, conn, t, d.Version, st.ConfigVersion, deadline, err)
 		}
 		if f.dryRun && refusedByNode(err) {
-			return &layer.NodeError{Node: t.name, Err: err, Refused: true}
+			return &flavor.NodeError{Node: t.name, Err: err, Refused: true}
 		}
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	// The node answers by what it found: an image staged in between takes the config as any
 	// --staged delivery, and a pending config is named whatever chalkctl expected.
@@ -434,7 +434,7 @@ func (a *app) failedTrial(ctx context.Context, conn *client.Conn, t *target, ver
 		conn.Close()
 		return a.trialRolledBack(ctx, t, version, previous, deadline, fmt.Errorf("%s: config %s was not confirmed within its trial: the answer to its delivery did not come: %w", t.name, version, err))
 	}
-	err = layer.Named(t.name, err)
+	err = flavor.Named(t.name, err)
 	st, serr := conn.Status(ctx, &nodev1.StatusRequest{})
 	if serr != nil {
 		if c, derr := dialInstalled(t); derr == nil {
@@ -524,7 +524,7 @@ func (a *app) rollbackConfigCommand() *cobra.Command {
 		Long:        rollbackConfigLong,
 		Example:     rollbackConfigExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.rollbackConfig(ctx, f, pos[0]) })
 	f.node.Register(cmd.Flags())
 	cmd.Flags().BoolVar(&f.diff, "diff", false, "print what the rollback changes in the node's config, document by document and field by field, and change nothing")
@@ -545,7 +545,7 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	defer conn.Close()
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	version, replaced := st.PreviousConfigVersion, st.ConfigVersion
 	// During a trial, roll back to the config from before it; a node that runs it already, after
@@ -573,12 +573,12 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	}
 	running, err := slotConfig(ctx, conn, false)
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	previous := running
 	if version != st.ConfigVersion {
 		if previous, err = getConfig(ctx, conn, &nodev1.GetConfigRequest{Previous: true}); err != nil {
-			return layer.Named(t.name, err)
+			return flavor.Named(t.name, err)
 		}
 	}
 	changes := diffConfig(running, previous)
@@ -589,7 +589,7 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	}
 	resp, err := conn.RollbackConfig(client.Unbounded(ctx), &nodev1.RollbackConfigRequest{Version: version})
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	printApplied(a.stdout, resp.Changes, resp.RestartedUnits)
 	a.warnDelivery(t.name, &nodev1.ApplyConfigResponse{Warnings: resp.Warnings})
@@ -634,7 +634,7 @@ func (a *app) resetVolumeCommand() *cobra.Command {
 		Long:        resetVolumeLong,
 		Example:     resetVolumeExample,
 		Args:        cli.ExactArgs(2),
-		Annotations: layer.Meta{Credentials: layer.Admin, Confirms: resetVolumeConfirms}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.Admin, Confirms: resetVolumeConfirms}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.resetVolume(ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
 	registerPasswordFile(cmd.Flags(), &f.passwordFile)
@@ -651,7 +651,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 		return err
 	}
 	defer conn.Close()
-	c, err := sdk.NodeContract(ctx, conn, sdkLayers(), t.name)
+	c, err := sdk.NodeContract(ctx, conn, sdkFlavors(), t.name)
 	if err != nil {
 		return err
 	}
@@ -674,7 +674,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 		}
 	}
 	if _, err := conn.ResetVolume(client.Unbounded(ctx), &nodev1.ResetVolumeRequest{Volume: pos[1], Config: d.Text, FallbackSecret: fallback}); err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	fmt.Fprintf(a.stdout, "volume %s of %s was wiped and created again\n", pos[1], t.name)
 	return nil
@@ -689,7 +689,7 @@ func (a *app) discardPendingCommand() *cobra.Command {
 		Long:        discardPendingLong,
 		Example:     discardPendingExample,
 		Args:        cli.ExactArgs(1),
-		Annotations: layer.Meta{Credentials: layer.SecretsFile}.Annotations(),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.discardPending(ctx, n, pos[0]) })
 	n.Register(cmd.Flags())
 	return cmd
@@ -708,7 +708,7 @@ func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) erro
 	defer conn.Close()
 	resp, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Staged: true, DiscardPending: true})
 	if err != nil {
-		return layer.Named(t.name, err)
+		return flavor.Named(t.name, err)
 	}
 	if p := resp.Pending; p != nil {
 		fmt.Fprintf(a.stdout, "%s dropped its pending config %s\n", t.name, p.Version)

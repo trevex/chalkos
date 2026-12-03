@@ -193,9 +193,9 @@ func TestScheduleRejectsInvalidPrerequisites(t *testing.T) {
 func TestScheduleRunsEffectsWithoutPrerequisitesInOneBatch(t *testing.T) {
 	defs := map[string]Definition{
 		"resolver": {Reload: []string{"resolver.service"}},
-		"layer":    {Chalkd: "refresh"},
+		"flavor":   {Chalkd: "refresh"},
 	}
-	s, err := PlanSchedule(defs, []string{"resolver", "layer"})
+	s, err := PlanSchedule(defs, []string{"resolver", "flavor"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,15 +204,15 @@ func TestScheduleRunsEffectsWithoutPrerequisitesInOneBatch(t *testing.T) {
 	}
 	r := &tooltest.Runner{}
 	var ran []string
-	layer := func(_ context.Context, name string) error {
+	flavor := func(_ context.Context, name string) error {
 		ran = append(ran, name)
 		return errors.New("refused")
 	}
-	if _, err := s.Apply(t.Context(), r, defs, layer, nil, nil); err == nil || !strings.Contains(err.Error(), "layer action refresh: refused") {
+	if _, err := s.Apply(t.Context(), r, defs, flavor, nil, nil); err == nil || !strings.Contains(err.Error(), "flavor action refresh: refused") {
 		t.Fatalf("Apply = %v", err)
 	}
 	if !slices.Equal(ran, []string{"refresh"}) || !slices.Contains(r.Calls, "systemctl reload resolver.service") {
-		t.Fatalf("layer actions = %v, commands = %v", ran, r.Calls)
+		t.Fatalf("flavor actions = %v, commands = %v", ran, r.Calls)
 	}
 }
 

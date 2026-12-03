@@ -73,7 +73,7 @@ The files:
 | File | Holds |
 | --- | --- |
 | `chalkos.yaml` | The inventory: the nodes `router` and `client`, the image each runs and its file. |
-| `flake.nix` | The development shell with the tools, and images of your own: `router-kvm`, with the router layer, and `client-kvm`, without a layer. |
+| `flake.nix` | The development shell with the tools, and images of your own: `router-kvm`, with the router flavor, and `client-kvm`, without a flavor. |
 | `nodes/router.yaml` | The router's interfaces, firewall, NAT, DHCP server and resolver. |
 | `nodes/client.yaml` | The client's interfaces. |
 | `chalklab.yaml` | The lab file: the nodes chalklab runs, with their memory and MAC addresses. |

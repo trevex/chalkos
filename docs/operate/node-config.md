@@ -287,7 +287,7 @@ spec: {hostname: cp1-shelf-a}
 ```
 
 The `Host` document changes the hostname alone. The node's name, its certificate and, with the
-Kubernetes layer, its Kubernetes node name stay as the inventory gives them.
+Kubernetes flavor, its Kubernetes node name stay as the inventory gives them.
 
 ## Name the time servers
 
@@ -342,9 +342,9 @@ refuses a set in which a reference names a `Secret` or a key that the set lacks.
 [Keep the services' secrets in Secret documents](secrets.md#keep-the-services-secrets-in-secret-documents)
 says where to keep the files that hold them.
 
-!!! note "With the Kubernetes layer, every node also holds a Cluster and a Node document"
+!!! note "With the Kubernetes flavor, every node also holds a Cluster and a Node document"
 
-    An image with the Kubernetes layer runs Kubernetes. Each node's set then holds exactly one
+    An image with the Kubernetes flavor runs Kubernetes. Each node's set then holds exactly one
     `Cluster` document, the same on every node, and one `Node` document with the node's type,
     `controlplane` or `worker`. The template puts the `Cluster` in `cluster/cluster.yaml` and each
     `Node` in the node's own file.

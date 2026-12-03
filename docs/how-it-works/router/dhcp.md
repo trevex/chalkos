@@ -175,7 +175,7 @@ the router that asked for it, at its link-local address on the link. Kea's run_s
 loaded by a DHCPv6 server whose subnets delegate prefixes, runs `chalkd router dhcp6-pd` as the
 user `kea` on each committed, released, declined and expired lease. Kea runs a path with the hook
 point's name as its only argument, so the hook's path is a link to chalkd named
-`chalkd-router-dhcp6-pd`, and chalkd takes the layer and command from the link's name. For a
+`chalkd-router-dhcp6-pd`, and chalkd takes the flavor and command from the link's name. For a
 committed prefix it writes a record in `/var/lib/chalkos-dhcp6-pd/records`, named
 `<link>_<prefix>_<length>`, readable by every user. The record holds the address the request
 came from and when the lease ends. The hook writes it in `/var/lib/chalkos-dhcp6-pd/records.new`

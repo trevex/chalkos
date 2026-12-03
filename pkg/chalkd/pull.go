@@ -11,7 +11,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/ociimage"
@@ -30,7 +30,7 @@ func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, te
 	}
 	pull, err := newPull(ctx, ref, h, docs)
 	if err != nil {
-		return nil, layer.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	return pull, nil
 }
@@ -67,7 +67,7 @@ func (s *Server) registryDocuments(ref, text string) ([]config.Document, error) 
 	if text != "" {
 		docs, err := config.Parse(strings.NewReader(text))
 		if err != nil {
-			return nil, layer.Errorf(connect.CodeInvalidArgument, "pull %s: parse the config: %w", ref, err)
+			return nil, rpc.Errorf(connect.CodeInvalidArgument, "pull %s: parse the config: %w", ref, err)
 		}
 		return docs, nil
 	}

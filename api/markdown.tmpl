@@ -9,9 +9,9 @@ This page is for authors of clients of the node API, the API chalkd serves on ev
 readers want [chalkctl](cli/chalkctl.md), its client, instead. chalkd serves the API on TCP port
 50000 over TLS, as a Connect service that also answers gRPC and gRPC-Web.
 
-Beside NodeService, which every image serves, chalkd serves the API of each layer the image
-carries: KubernetesService on images with the Kubernetes layer, RouterService on images with the
-router layer. On an image without the layer their methods fail with UNIMPLEMENTED.
+Beside NodeService, which every image serves, chalkd serves the API of the flavor the image
+carries: KubernetesService on images with the Kubernetes flavor, RouterService on images with the
+router flavor. On an image without the flavor their methods fail with UNIMPLEMENTED.
 
 Each method names the modes it is available in and the least role it needs, which
 [Roles and credentials](access.md) explains, followed by its request and response messages. The
@@ -23,7 +23,7 @@ type names a oneof, a message sets at most one.
 Sources: `api/chalkos/node/v1/node.proto`, `api/chalkos/kubernetes/v1/kubernetes.proto` and
 `api/chalkos/router/v1/router.proto`, rendered by protoc-gen-doc with `api/markdown.tmpl`. The
 modes and roles the methods name are those of the permissions in `pkg/chalkd/server.go` and of
-each layer's plugin in `pkg/chalkd/layers`.
+each flavor's plugin in `pkg/chalkd/flavors`.
 {{- /* A message: its heading, description and fields, then links to the messages and enums its
 fields hold. */ -}}
 {{define "message"}}{{$m := .m}}{{$kinds := .kinds}}{{$entries := .entries}}{{$names := .names}}{{$msgs := .msgs}}{{$p := .p}}
@@ -42,7 +42,7 @@ No fields.
 {{- /* A field's type, in the words of the config kinds page. */ -}}
 {{define "type"}}{{$f := .f}}{{if $f.IsMap}}map of {{range (index .msgs $f.FullType).Fields}}{{if eq .Name "value"}}{{.LongType}}{{end}}{{end}}{{else if eq $f.Label "repeated"}}list of {{$f.LongType}}{{else}}{{$f.LongType}}{{end}}{{if eq $f.Label "optional"}} or unset{{else if $f.IsOneof}}, oneof {{$f.OneofDecl}}{{end}}{{end}}
 {{- /* A file of the API: its services and methods, then the messages and enums no method takes
-or returns. The anchors of a layer's file carry the layer's name, so they differ from the node
+or returns. The anchors of a flavor's file carry the flavor's name, so they differ from the node
 API's. */ -}}
 {{define "file"}}
 {{- $kinds := dict}}{{$names := dict}}{{$msgs := dict}}{{$entries := dict}}{{$methodTypes := dict}}

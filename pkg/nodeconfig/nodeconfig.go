@@ -1,6 +1,6 @@
 // Package nodeconfig applies the running image's config slot on the node: it writes the identity
 // as /run/chalkos/node.json and sets the hostname, writes the documents for the units granted
-// config kinds, has the layers derive their files and, at boot, renders the image's outputs.
+// config kinds, has the flavor derive its files and, at boot, renders the image's outputs.
 package nodeconfig
 
 import (
@@ -23,9 +23,9 @@ import (
 	"github.com/trevex/chalkos/pkg/uki"
 )
 
-// Layer writes what an image layer derives from the running slot's documents, such as the
+// Writer writes what the image's flavor derives from the running slot's documents, such as the
 // Kubernetes cluster file chalkd's Kubernetes side reads.
-type Layer interface {
+type Writer interface {
 	// WriteConfig writes it from docs; nil for a slot without documents.
 	WriteConfig(docs config.Documents) error
 }
@@ -44,9 +44,8 @@ type Loader struct {
 	// root, and its validators, whose programs Render runs too.
 	Contract    *contract.Contract
 	SetHostname func(string) error
-	// Layers are the image's layers, each of which writes what it derives from the documents
-	// after them.
-	Layers []Layer
+	// Writer writes what the image's flavor derives from the documents; nil on a plain image.
+	Writer Writer
 	// Render runs the programs of the outputs and of the validators. NodeCertificate is the node
 	// certificate on STATE, whose subject is the node's name, which renderers read.
 	Render          outputs.Renderer
@@ -134,7 +133,7 @@ func (l Loader) readSlot() (slot.Stored, error) {
 
 // LoadConfig writes the running image's slot for the units that read it: documents without
 // Secrets below RunDir/config and each granted unit's secret values below
-// RunDir/credentials/<unit>. The image's layers then write what they derive from the documents.
+// RunDir/credentials/<unit>. The image's flavor then writes what it derives from the documents.
 func (l Loader) LoadConfig() error {
 	stored, err := l.readSlot()
 	if err != nil {
@@ -162,8 +161,8 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 		docs = stored.Documents
 	}
 	var errs []error
-	for _, layer := range l.Layers {
-		errs = append(errs, layer.WriteConfig(docs))
+	if l.Writer != nil {
+		errs = append(errs, l.Writer.WriteConfig(docs))
 	}
 	return errors.Join(errs...)
 }

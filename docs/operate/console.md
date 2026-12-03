@@ -1,6 +1,6 @@
 ---
 title: "The console on the machine's screen"
-description: "Read a node at its screen: its identity and health, its status, network, storage, logs and layers, and the actions for a node chalkctl cannot reach"
+description: "Read a node at its screen: its identity and health, its status, network, storage, logs and flavor, and the actions for a node chalkctl cannot reach"
 ---
 
 # The console on the machine's screen
@@ -8,7 +8,7 @@ description: "Read a node at its screen: its identity and health, its status, ne
 This page is for an operator at a node's machine: in person, through a BMC's remote screen, or
 through a hypervisor's display. The machine's screen, tty1, shows the console in place of a login
 prompt. It shows the node's identity and health, its status, network, storage and logs, and the
-tabs of the image's layers. Its actions reboot, shut down or roll back a node that chalkctl cannot
+tab of the image's flavor. Its actions reboot, shut down or roll back a node that chalkctl cannot
 reach.
 
 Every image and the installer run the console. It is the program `chalkos-console`, which reads
@@ -101,7 +101,7 @@ trust:
 time: synchronised to 192.168.1.1, offset +0.000123 s
 ```
 
-The console has no inventory, so the lines do not compare the node with it. The layers' sections
+The console has no inventory, so the lines do not compare the node with it. The flavor's section
 are on their own tabs. [Status, logs and the console](status-and-logs.md) explains each line. A
 node in maintenance mode or the installer has no status, and Overview says so.
 
@@ -186,8 +186,8 @@ and goes back to chalkd's journal once chalkd sends it.
 
 ## Kubernetes shows the node's part in the cluster
 
-Images with the Kubernetes layer add a Kubernetes tab. Once the node is installed, it shows the
-layer's section of `chalkctl status`, the revoked nodes a control plane lists, and the pods on the
+Images with the Kubernetes flavor add a Kubernetes tab. Once the node is installed, it shows the
+flavor's section of `chalkctl status`, the revoked nodes a control plane lists, and the pods on the
 node that do not run:
 
 ```text
@@ -351,7 +351,7 @@ the result, such as `config rolled back to 1b2c3d4e5f60; 1 unit restarted`, or t
 `reboot failed: ...`. One action runs at a time: while one runs, `a` shows
 `an action runs; its result comes here`.
 
-On an image with the Kubernetes layer, the confirmations of a reboot, a shutdown and a rollback of
+On an image with the Kubernetes flavor, the confirmations of a reboot, a shutdown and a rollback of
 the image warn that the console does not drain the node. On a control plane they name etcd's
 quorum check too:
 
@@ -372,7 +372,7 @@ control plane check etcd's quorum first.
 ## The console reads less while nobody types
 
 After 5 minutes without a key, the console counts as idle. It then reads the node every 30
-seconds and stops following the journal. The tabs read no diagnostics and no layer status. The
+seconds and stops following the journal. The tabs read no diagnostics and no flavor status. The
 row above the keys says:
 
 ```text

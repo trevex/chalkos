@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/secureboot/secureboottest"
@@ -206,7 +206,7 @@ func TestEnrollSecureBootRefuses(t *testing.T) {
 			r := &nodev1.EnrollSecureBootRequest{Db: good.Db, Kek: good.Kek, Pk: good.Pk}
 			tc.change(r)
 			_, err := s.EnrollSecureBoot(context.Background(), r)
-			if layer.CodeOf(err) != tc.code || err == nil || !strings.Contains(err.Error(), tc.want) {
+			if rpc.CodeOf(err) != tc.code || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("EnrollSecureBoot = %v, want %v naming %q", err, tc.code, tc.want)
 			}
 			if len(fw.writes) > 0 || fw.stateRemoved {
@@ -313,7 +313,7 @@ func TestEnrollSecureBootWithoutESP(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := s.EnrollSecureBoot(context.Background(), enrolRequest(t, k))
-	if layer.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "udev found no ESP on the disk the machine booted from") || !strings.Contains(err.Error(), "--skip-checks") {
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "udev found no ESP on the disk the machine booted from") || !strings.Contains(err.Error(), "--skip-checks") {
 		t.Errorf("EnrollSecureBoot = %v", err)
 	}
 	if len(fw.writes) > 0 {
@@ -327,12 +327,12 @@ func TestEnrollSecureBootWithoutESP(t *testing.T) {
 func TestBootedBinariesErrorWhenTheESPDidNotMount(t *testing.T) {
 	notMounted := fmt.Errorf("list the UKIs on the ESP: %w", &fs.PathError{Op: "open", Path: "/efi/EFI/Linux", Err: unix.ENODEV})
 	err := bootedBinariesError("/efi", notMounted)
-	if layer.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "the ESP did not mount at /efi") || !strings.Contains(err.Error(), "efi.mount") || strings.Contains(err.Error(), "--skip-checks") {
+	if rpc.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "the ESP did not mount at /efi") || !strings.Contains(err.Error(), "efi.mount") || strings.Contains(err.Error(), "--skip-checks") {
 		t.Errorf("bootedBinariesError(ENODEV) = %v", err)
 	}
 	other := fmt.Errorf("list the UKIs on the ESP: %w", &fs.PathError{Op: "open", Path: "/efi/EFI/Linux", Err: unix.EIO})
 	err = bootedBinariesError("/efi", other)
-	if layer.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "--skip-checks") {
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "--skip-checks") {
 		t.Errorf("bootedBinariesError(EIO) = %v", err)
 	}
 }
@@ -496,7 +496,7 @@ func TestEnrollSecureBootChecksDrivers(t *testing.T) {
 				}
 				return
 			}
-			if layer.CodeOf(err) != tc.code || err == nil || !strings.Contains(err.Error(), tc.want) {
+			if rpc.CodeOf(err) != tc.code || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("EnrollSecureBoot = %v, want %v naming %q", err, tc.code, tc.want)
 			}
 			if len(fw.writes) > 0 {

@@ -13,7 +13,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/contract"
@@ -203,7 +203,7 @@ func (s *Server) recordAttempt(e *pendingEffects, states map[string]outputs.Stat
 const effectsTimeout = 10 * time.Minute
 
 // deliveryContext is the context a delivery runs in from the write of its slot on. The node runs
-// the delivered config by then, and a layer action left out would leave chalkd's loops on the
+// the delivered config by then, and a flavor action left out would leave chalkd's loops on the
 // config from before, so the client going away cancels nothing. lifetime, which ends when chalkd
 // stops, does, and so does the earliest of ctx's deadline, until when set, as a trial's deadline,
 // and effectsTimeout from now.
@@ -252,7 +252,7 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	if stored || e.baselined {
 		activation.step("publish unit config")
 		if err := s.Loader.LoadConfig(); err != nil {
-			// What the layer actions read, the slot and the layers' files, is in place.
+			// What the flavor actions read, the slot and the flavor's files, is in place.
 			a := effects.ActionsOf(e.defs, due)
 			s.actOnSelf(a.Chalkd)
 			return nil, nil, fmt.Errorf("write the config for the granted units: %w%s", err, a.ByHand())
@@ -281,11 +281,11 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	ran := map[string]bool{}
 	act := func(ctx context.Context, name string) error {
 		ran[name] = true
-		return s.runLayerAction(ctx, name)
+		return s.runFlavorAction(ctx, name)
 	}
 	restarted, err := schedule.Apply(ctx, s.Run, e.defs, act, warnReadiness, activation.hooks(ctx, e.defs))
 	if err != nil {
-		// The slot and the layers' files are in place, so chalkd's loops read them also when a
+		// The slot and the flavor's files are in place, so chalkd's loops read them also when a
 		// batch failed or the effects were cut short.
 		var rest []string
 		for _, name := range effects.ActionsOf(e.defs, due).Chalkd {
@@ -302,7 +302,7 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 		err = fmt.Errorf("chalkd stopped before the effects finished: %w", err)
 	}
 	if ae, ok := errors.AsType[*effects.ApplyError](err); ok && ae.Why != "" {
-		err = layer.Errorf(connect.CodeFailedPrecondition, "%w", err)
+		err = rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -326,8 +326,8 @@ func (s *Server) refused(e *pendingEffects) {
 	}
 }
 
-// failedPartWay runs the layer actions of the effects for a delivery that failed once it changed
-// the node and before its slot was written: the files they read besides the slot, the layers'
+// failedPartWay runs the flavor actions of the effects for a delivery that failed once it changed
+// the node and before its slot was written: the files they read besides the slot, the flavor's
 // files, may be written by then, and the rules compare them as they are.
 // The baseline stays, so a retry takes every effect of the delivery.
 func (s *Server) failedPartWay(ctx context.Context, e *pendingEffects, secret string) {
@@ -340,17 +340,17 @@ func (s *Server) failedPartWay(ctx context.Context, e *pendingEffects, secret st
 	s.actOnSelf(a.Chalkd)
 }
 
-// actOnSelf runs the layer actions of a delivery that failed before its effects, on what only the
+// actOnSelf runs the flavor actions of a delivery that failed before its effects, on what only the
 // running chalkd holds, and logs their failures.
 func (s *Server) actOnSelf(names []string) {
 	for _, name := range names {
-		if err := s.runLayerAction(context.Background(), name); err != nil {
-			log.Printf("layer action %s: %v", name, err)
+		if err := s.runFlavorAction(context.Background(), name); err != nil {
+			log.Printf("flavor action %s: %v", name, err)
 		}
 	}
 }
 
-func (s *Server) runLayerAction(ctx context.Context, name string) error {
+func (s *Server) runFlavorAction(ctx context.Context, name string) error {
 	if s.actedOnSelf != nil {
 		s.actedOnSelf(name)
 	}

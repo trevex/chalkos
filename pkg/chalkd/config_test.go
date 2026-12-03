@@ -413,7 +413,7 @@ func TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig(t *testing.T) {
 }
 
 // TestApplyConfigUndoesADeliveryFailedBeforeItsSlot: a delivery that fails before it writes the
-// slot runs the layer action its rule asks for on the identity and the layers' files of its
+// slot runs the flavor action its rule asks for on the identity and the flavor's files of its
 // config. The delivery of the config from before it runs the action again.
 func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -534,8 +534,8 @@ func TestApplyConfigRefusesMalformedImageFacts(t *testing.T) {
 	kubernetesImage(t, s)
 	write(t, imageFileOf(s), `{"version": "1.37.1"`)
 	_, err := sendConfig(s, workerConfig)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "the image's layer facts") {
-		t.Fatalf("err = %v, want a failure naming the image's layer facts", err)
+	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "the image's flavor facts") {
+		t.Fatalf("err = %v, want a failure naming the image's flavor facts", err)
 	}
 	if len(r.Calls) != 0 {
 		t.Errorf("ran %v", r.Calls)
@@ -763,7 +763,7 @@ func TestApplyConfigReloadsTimeServers(t *testing.T) {
 	}
 }
 
-// TestApplyConfigActsOnItselfInProcess: chalkd runs the layer actions of the due effects itself,
+// TestApplyConfigActsOnItselfInProcess: chalkd runs the flavor actions of the due effects itself,
 // each once and in the order of their names, and neither asks systemd nor names itself as
 // restarted.
 func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
@@ -786,7 +786,7 @@ func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
 }
 
 // TestApplyConfigTakesEffectsAfterTheClientCancels: a client that goes away while an effect waits
-// for readiness does not stop the effects; the layer action still runs.
+// for readiness does not stop the effects; the flavor action still runs.
 func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
@@ -852,7 +852,7 @@ func TestDeliveryContext(t *testing.T) {
 }
 
 // TestTrialWithAHangingEffectRollsBackAtItsDeadline: an effect that waits past the trial's
-// deadline is cut there, its layer action still runs, and the trial rolls back.
+// deadline is cut there, its flavor action still runs, and the trial rolls back.
 func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
@@ -879,7 +879,7 @@ func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	})
 }
 
-// TestChalkdStopCancelsTheEffects: chalkd stopping ends a delivery's effects, whose layer actions
+// TestChalkdStopCancelsTheEffects: chalkd stopping ends a delivery's effects, whose flavor actions
 // still run.
 func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
@@ -906,14 +906,14 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	})
 }
 
-// TestApplyConfigRefusesAnUnknownAction: an effect that names an action no layer of the image has
-// is the image's failure, which refuses the delivery before it changes anything.
+// TestApplyConfigRefusesAnUnknownAction: an effect that names an action of a flavor the image does
+// not carry is the image's failure, which refuses the delivery before it changes anything.
 func TestApplyConfigRefusesAnUnknownAction(t *testing.T) {
 	s, r := configServer(t)
 	writeEffects(t, s, `{"routes": {"when": "true", "chalkd": "router:reload"}}`)
 	renamed := strings.Replace(baseConfig, "name: first", "name: second", 1)
 	_, err := sendConfig(s, renamed)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no layer of this image has the action router:reload") {
+	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no action router:reload: this image carries no flavor") {
 		t.Fatalf("err = %v, want the unknown action", err)
 	}
 	if v, err := slot.Version(slotOf(t, s)); err != nil || v != hashOf(t, baseConfig) {

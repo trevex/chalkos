@@ -22,7 +22,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
-	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/layers/kubernetes/kuberotationtest"
+	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -632,15 +632,15 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	}
 }
 
-// TestRotateRefusesAKindNoLayerRotates checks that a kind no compiled layer rotates is refused
+// TestRotateRefusesAKindNoFlavorRotates checks that a kind no compiled flavor rotates is refused
 // before anything is read or sent.
-func TestRotateRefusesAKindNoLayerRotates(t *testing.T) {
+func TestRotateRefusesAKindNoFlavorRotates(t *testing.T) {
 	saved := plugins
 	plugins = nil
 	t.Cleanup(func() { plugins = saved })
 	ta := newTestApp(t)
 	err := ta.run(context.Background(), []string{"rotate", "kubernetes-ca"})
-	if err == nil || !strings.Contains(err.Error(), "no layer of chalkctl rotates") {
+	if err == nil || !strings.Contains(err.Error(), "no flavor of chalkctl rotates") {
 		t.Fatalf("err = %v, want the kind refused", err)
 	}
 }
@@ -793,7 +793,7 @@ func TestAgainKeepsNow(t *testing.T) {
 	}
 }
 
-// A node the layers list as revoked needs no address: rotate leaves it out before it reaches any
+// A node the flavors list as revoked needs no address: rotate leaves it out before it reaches any
 // node, so an inventory that names no address of it, without --address, rotates.
 func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
 	l := newRotationLab(t)

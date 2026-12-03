@@ -223,7 +223,7 @@ type NodeServiceClient interface {
 	// readers. The console may call it.
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
 	// Contract returns the config contract of the image the node runs: its name and the platform it
-	// was built for, its layers, the schemas of the config kinds it accepts and its layers' facts,
+	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
 	// such as the Kubernetes image.json, which chalkctl checks config against before it delivers
 	// it. The installer refuses it: config is for the image it installs, whose contract comes with
 	// that image. Available in maintenance and normal mode to readers.
@@ -243,7 +243,7 @@ type NodeServiceClient interface {
 	// maintenance mode, where the same Install repeated finishes the install. An install that did
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context) (NodeServiceInstallClientStream, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its layers,
+	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
 	// such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
@@ -268,7 +268,7 @@ type NodeServiceClient interface {
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs; each layer's own state is its service's Status.
+	// certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
 	// A section the node cannot read is left empty and named in StatusResponse.errors, and the others
 	// answer all the same. Available in normal mode to readers. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
@@ -326,7 +326,7 @@ type NodeServiceClient interface {
 	// with the config the node runs and the machine, storage changes, outputs and effects, so a
 	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
 	// undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-	// layers' payloads stay as they are. An upgrade's image starts without a previous config.
+	// flavor's payloads stay as they are. An upgrade's image starts without a previous config.
 	// During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
 	// rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
 	// deadline wrote that config and failed after, the node runs it already: RollbackConfig then
@@ -351,8 +351,8 @@ type NodeServiceClient interface {
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
 	// the config from then on. The node must be healthy as the health check of a boot finds it:
-	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's layers
-	// find their services healthy. It answers UNAVAILABLE while the node is not, and when the trial
+	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
+	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 	// changed while the node's health was checked, as when the rollback at the deadline was tried
 	// meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
 	// is open, unless the node runs that version, so a request sent twice confirms once. It answers
@@ -505,7 +505,7 @@ type NodeServiceHandler interface {
 	// readers. The console may call it.
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
 	// Contract returns the config contract of the image the node runs: its name and the platform it
-	// was built for, its layers, the schemas of the config kinds it accepts and its layers' facts,
+	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
 	// such as the Kubernetes image.json, which chalkctl checks config against before it delivers
 	// it. The installer refuses it: config is for the image it installs, whose contract comes with
 	// that image. Available in maintenance and normal mode to readers.
@@ -525,7 +525,7 @@ type NodeServiceHandler interface {
 	// maintenance mode, where the same Install repeated finishes the install. An install that did
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context, NodeServiceInstallServerStream) (*v1.InstallResponse, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its layers,
+	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
 	// such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
@@ -550,7 +550,7 @@ type NodeServiceHandler interface {
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs; each layer's own state is its service's Status.
+	// certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
 	// A section the node cannot read is left empty and named in StatusResponse.errors, and the others
 	// answer all the same. Available in normal mode to readers. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
@@ -608,7 +608,7 @@ type NodeServiceHandler interface {
 	// with the config the node runs and the machine, storage changes, outputs and effects, so a
 	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
 	// undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-	// layers' payloads stay as they are. An upgrade's image starts without a previous config.
+	// flavor's payloads stay as they are. An upgrade's image starts without a previous config.
 	// During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
 	// rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
 	// deadline wrote that config and failed after, the node runs it already: RollbackConfig then
@@ -633,8 +633,8 @@ type NodeServiceHandler interface {
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
 	// the config from then on. The node must be healthy as the health check of a boot finds it:
-	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's layers
-	// find their services healthy. It answers UNAVAILABLE while the node is not, and when the trial
+	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
+	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 	// changed while the node's health was checked, as when the rollback at the deadline was tried
 	// meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
 	// is open, unless the node runs that version, so a request sent twice confirms once. It answers

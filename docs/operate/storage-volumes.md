@@ -148,7 +148,7 @@ The mounts are `nofail`, so a missing disk does not stop the boot. They are not 
 `local-fs.target`, so nothing waits for them. A service that writes below a mount point needs
 `RequiresMountsFor=` on that path in its image, or it writes into the directory on VAR underneath.
 
-!!! note "With the Kubernetes layer, a pod can start before a volume is mounted"
+!!! note "With the Kubernetes flavor, a pod can start before a volume is mounted"
 
     The kubelet is not ordered after the mounts. A pod with a host path below a mount point can
     start before its volume is mounted, and write to VAR.
@@ -167,7 +167,7 @@ spec:
 ```
 
 The volume is then mounted `exec,nosuid,nodev`. A volume mounted at one of the image's exec paths
-takes that path's options and ignores `exec`. With the Kubernetes layer, a volume at
+takes that path's options and ignores `exec`. With the Kubernetes flavor, a volume at
 `/var/lib/containerd` is mounted `exec,suid,nodev` and one at `/var/lib/kubelet` `exec,nosuid,dev`,
 as [Mount options](../reference/image-layout.md#mount-options) lists. Changing `exec` is an
 additive change: the node mounts the volume again with the new options.

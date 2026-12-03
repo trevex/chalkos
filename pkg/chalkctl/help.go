@@ -52,7 +52,7 @@ const genSecretsExample = `  # Encrypt the secrets to an age key and an SSH key.
     --out - --public-out secrets.pub.json | pass insert --multiline chalkos/secrets`
 
 const nodeLong = `Manages one node: renews its node certificate, makes the image staged on it boot next, reboots it
-held by its layers, and lists and runs the diagnostics its image declares. Layers add commands of
+held by its flavor, and lists and runs the diagnostics its image declares. Flavors add commands of
 their own.`
 
 const nodeExample = `  chalkctl node renew w1
@@ -69,7 +69,7 @@ prints on standard output and standard error. It fails when the command fails, r
 its timeout or prints more than 1 MiB.
 
 Every image declares addresses, links, routes, route-get, neighbours, ping, dns-query,
-tcp-connect and nft-ruleset; layers and extensions add more. Running a diagnostic needs the role
+tcp-connect and nft-ruleset; flavors and extensions add more. Running a diagnostic needs the role
 it lists. A node in maintenance mode is reached with --fingerprint or --insecure as well.`
 
 const nodeDiagExample = `  # List w1's diagnostics.
@@ -87,7 +87,7 @@ start, so chalkctl trusts the node's old key: someone holding a leaked, expired 
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
 
-A node revoked with chalkctl node revoke is refused, as is any node while a layer cannot say
+A node revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say
 which nodes are revoked: in a Kubernetes cluster the control planes are asked first, and one
 whose own certificate expired cannot answer. --ignore-revoked renews without asking whether to:
 it reads which nodes are revoked beforehand, and after the delivery, also a failed one, has a
@@ -173,7 +173,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the inventory, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its layers, such as a Kubernetes node's share. A node that runs its
+keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the inventory, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
@@ -182,7 +182,7 @@ its rules, validators and renderers; a config it refuses leaves a disk that boot
 next install of the image continues there. The node then reboots into the image. See
 https://trevex.github.io/chalkos/how-it-works/node/overview/#an-install-turns-a-machine-in-maintenance-mode-into-a-node.
 
-A name revoked with chalkctl node revoke is refused, as is any node while a layer cannot say which
+A name revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say which
 names are revoked, as when a bootstrapped Kubernetes cluster's control planes do not answer;
 --ignore-revoked installs without asking, then refreshes the revocation of a revoked name as node
 renew does, reading the list as the check does. A control plane installed while no other one was
@@ -223,7 +223,7 @@ const applyConfigLong = `Delivers a node's config from the inventory to the inst
 contract of the image the node runs, and the node checks it again, replaces its config as a whole,
 applies additive storage changes and restarts the units that read what changed. Several nodes get
 it one after the other, and a node that runs it already is left alone, so the command run again
-continues a run that stopped. A config that changes a version a layer bounds across the cluster
+continues a run that stopped. A config that changes a version a flavor bounds across the cluster
 runs ordered: the nodes that act for the others first, each on trial. See
 https://trevex.github.io/chalkos/operate/change-config/.
 
@@ -256,19 +256,19 @@ once. --address gives each node's address as NODE=ADDR where it is not the inven
 checks every node's status and config before the first node gets anything. --staged, --diff and
 --no-confirm take one node.
 
-In an ordered run the layer reads the versions every node runs and refuses a config that breaks
+In an ordered run the flavor reads the versions every node runs and refuses a config that breaks
 its bounds, as Kubernetes's version skew policy does. The nodes that act for the others, such as
-Kubernetes control planes, go one at a time, each held by its layers and on trial, for --try or
-else 10 minutes, until its layers find it serving with the config; then the other nodes. The first
+Kubernetes control planes, go one at a time, each held by its flavor and on trial, for --try or
+else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
-the layers' payload flags. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
+the flavors' payload flags. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and its error names the nodes whose
 config is refused apart from those it could not check, such as a node on trial. It goes without
---diff, --try, --no-confirm, --ignore-unit and the layers' payload flags. With --staged the plan
+--diff, --try, --no-confirm, --ignore-unit and the flavors' payload flags. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 
 For config delivered to the running image, --ignore-readiness makes failed runtime readiness
@@ -287,7 +287,7 @@ config carries no fallback secret. A delivery to the running image replaces a pe
 and config discard drops it.
 
 --try takes a duration from 10s to 24h. chalkctl confirms over a new connection, once the node is
-healthy and its layers find it serving with the config; --ignore-unit leaves a unit out of the
+healthy and its flavor finds it serving with the config; --ignore-unit leaves a unit out of the
 health check, one unit per flag, and chalkctl warns of units that failed before the trial. When
 the config is not confirmed, or the answer to its delivery is lost, chalkctl waits up to two
 minutes after the deadline for the node's rollback, reports it and exits non-zero. Interrupting
@@ -296,8 +296,8 @@ changes the node's storage; while it is open, the node refuses other deliveries,
 image rollbacks. --no-confirm leaves the trial open for config confirm, and config rollback ends
 it at once.
 
-A layer's payload flag, such as --kubernetes-share, delivers the layer's payload too. It is refused
-to a node revoked with chalkctl node revoke, and while the layer cannot say which nodes are revoked;
+A flavor's payload flag, such as --kubernetes-share, delivers the flavor's payload too. It is refused
+to a node revoked with chalkctl node revoke, and while the flavor cannot say which nodes are revoked;
 --ignore-revoked delivers it without asking, then refreshes the revocation of a revoked node as
 node renew does.`
 
@@ -343,7 +343,7 @@ const confirmConfigLong = `Confirms the open trial of a node's config, as config
 the node keeps the config. A trial stays open after config apply --try --no-confirm, after
 config apply --until deliver, and when chalkctl was interrupted.
 
-chalkctl first waits for the image's layers to find the node serving with the config, as
+chalkctl first waits for the image's flavor to find the node serving with the config, as
 Kubernetes finds its Node Ready and a control plane's static pods on the images its config names;
 when they do not by the deadline, chalkctl rolls the config back at once. It then confirms over a
 new connection once the node is healthy, trying until the trial's deadline while it is not, or for
@@ -361,7 +361,7 @@ const rollbackConfigLong = `Delivers a node's previous config again: the config 
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and layer payloads such as a
+the config documents alone: the OS CAs, the node certificate and flavor payloads such as a
 Kubernetes share stay as they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
@@ -389,7 +389,7 @@ come the config stored for the running image and whether it is the inventory's, 
 a trial, a staged or pending config, the platform, the image the node booted and whether that boot
 was found healthy, an upgrade staged, active or failed, the previous config and image a rollback
 restores, whether the store is the inventory's image, the module policy, the volumes, the outputs,
-each layer's section, the certificates, the CAs the node trusts, its clock and the failed units.
+each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
 See https://trevex.github.io/chalkos/operate/status-and-logs/.
 
 Without a node, the command reads every node of the inventory at once, each within 15 seconds, and
@@ -398,8 +398,8 @@ the inventory's or until when it is on trial, and how many problems it shows. A 
 answer is unreachable and stops none of the others.
 
 -o json prints the same for programs: each node's name, whether it is healthy, its problems, how it
-compares with the inventory, and its answers to the node API's Info and Status and the layers'
-statuses in protojson. See
+compares with the inventory, and its answers to the node API's Info and Status and the
+flavor's status in protojson. See
 https://trevex.github.io/chalkos/operate/status-and-logs/#gate-a-pipeline-on-chalkctl-status.
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the
@@ -447,14 +447,14 @@ const nodeActivateExample = `  chalkctl upgrade w1 --until stage
   chalkctl upgrade w1 --image ./worker-image --until stage
   chalkctl node activate w1 --image ./worker-image`
 
-const nodeRebootLong = `Reboots a node as chalkctl upgrade does once the node's image is active: its layers hold it
+const nodeRebootLong = `Reboots a node as chalkctl upgrade does once the node's image is active: its flavor holds it
 first, as Kubernetes keeps etcd's quorum while a control plane reboots and drains the node; then
 the node reboots into the image it boots next, and chalkctl waits until that boot was found healthy
-and its layers release it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
+and its flavor releases it, as Kubernetes uncordons it once its Node is Ready. A node that falls back
 or stays unhealthy stops the command and stays held; the command run again waits for it and
 releases it. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#the-node-boots-the-new-image-on-trial.
 
---no-drain reboots the node without its layers holding or releasing it, and still waits. A node in
+--no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.`
 
 // nodeRebootDetails is the rest of node reboot's description, which the reference page shows and
@@ -489,7 +489,7 @@ secrets file, holding <file>.lock. With --secrets - and --out, rotate reads the 
 standard input and locks no file, so it cannot tell when another rotation of the same cluster
 runs: run one at a time.
 
-Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a layer cannot
+Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a flavor cannot
 say which nodes are revoked, as when no Kubernetes control plane answers, unless none was
 bootstrapped yet. --ignore-revoked rotates every node of the inventory, revoked or not; after each
 phase it refreshes the revocations of those read as revoked before it, so they stay revoked until
@@ -516,7 +516,7 @@ const upgradeLong = `Installs a new image on the nodes named, or on every node o
 for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
 of --max-unavailable. Without --image each node gets the image the inventory names for it; with
 --image, the nodes named or else those running an image of its name get it. Each node stages the
-image, activates it and reboots into it, held by its layers until its boot was found healthy. A
+image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
 node that falls back, or is not found healthy within --timeout, stops the run; the command run
 again continues where it stopped. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/.
 
@@ -524,7 +524,7 @@ again continues where it stopped. See https://trevex.github.io/chalkos/how-it-wo
 https://trevex.github.io/chalkos/operate/upgrade/#upgrade-step-by-step.
 
 --recover recovers the nodes named when their cluster cannot serve an ordinary upgrade, leaving
-the layers out. It may interrupt workloads or lose etcd quorum. See
+the flavors out. It may interrupt workloads or lose etcd quorum. See
 https://trevex.github.io/chalkos/operate/upgrade/#recover-a-node-whose-cluster-is-unavailable.
 
 --rollback boots the image the nodes ran before their last upgrade again instead of installing one.
@@ -535,22 +535,22 @@ See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#a-rollback-boot
 const upgradeDetails = `Each node goes through the steps the step-by-step path runs one at a time: the node stages the
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
-and it reboots into the image as chalkctl node reboot does. Its layers hold it before the reboot
+and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
 and release it once its boot was found healthy: Kubernetes keeps etcd's quorum, drains the node and
 uncordons it once it is Ready. A node that falls back to the image before stops the run. A node
 not found healthy within --timeout stops it too and stays held; the command run again waits for it
 and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
 held until a run reboots it into a fixed image, or into the same image once more with
---retry-failed, finds that boot healthy and has its layers release it. Staging or activating an
-image does not release it, nor does a run with --recover, which leaves the layers out.
+--retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
+image does not release it, nor does a run with --recover, which leaves the flavors out.
 
-Before any node gets its image, the image's layers check the versions it brings against what the
+Before any node gets its image, the image's flavor checks the versions it brings against what the
 cluster runs and refuse an image that would break their bounds, as Kubernetes refuses a kubelet
 newer than the oldest API server the control planes run. An upgrade also refuses a config that
-changes a version the layers bound against the config a node runs, such as the Kubernetes API
-server's: chalkctl config apply delivers that change first, in the order the layers need.
+changes a version the flavors bound against the config a node runs, such as the Kubernetes API
+server's: chalkctl config apply delivers that change first, in the order the flavors need.
 
---recover skips cluster version checks, config rollout guards and layer coordination: no layer
+--recover skips cluster version checks, config rollout guards and flavor coordination: no flavor
 role queries, quorum checks, draining or uncordoning. It needs only the named nodes' chalkd
 endpoints, processes them in --max-unavailable batches without coordinator ordering, and still
 checks credentials, image integrity and config, and waits for the new boot to pass the node's
@@ -616,7 +616,7 @@ https://trevex.github.io/chalkos/how-it-works/node/config/#chalkctl-and-chalkd-b
 The command prints a line for each node whose config is valid, with the digest of an image in a
 registry, names each node whose config is not, and warns of a node whose SystemDisk leaves STATE,
 which holds its keys and secrets, unencrypted, and of each image reference that names a tag but no
-digest, which nodes pull by whatever the tag points to when they pull. A layer warns of what the
+digest, which nodes pull by whatever the tag points to when they pull. A flavor warns of what the
 nodes' config together leaves open, such as flannel's VXLAN taken from any source, with the
 ranges of the nodes' addresses to set instead. It reaches no node.
 
@@ -633,7 +633,7 @@ changes nothing.
 
 -o json prints the result as an object: nodes holds each node's node, valid, error when it is not,
 the image it was checked against as image, imageReference, imageName, platform and rootHash, its
-configVersion and its warnings; warnings holds the layers' warnings and those of the nodes compared
+configVersion and its warnings; warnings holds the flavors' warnings and those of the nodes compared
 with a node whose image cannot be read. It exits as the lines do.`
 
 const validateExample = `  # Check every node of chalkos.yaml.

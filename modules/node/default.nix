@@ -13,7 +13,7 @@
     ./time.nix
     ./network.nix
     ./frr
-    ./layers.nix
+    ./flavor.nix
     ./kubernetes
     ./router
     ./upgrade.nix

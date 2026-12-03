@@ -11,7 +11,7 @@ buildGoProgram {
     ../../pkg/console
     ../../pkg/strs
     ../../pkg/jsonfile
-    ../../pkg/layers
+    ../../pkg/flavor
     ../../pkg/pki
     ../../pkg/statusview
   ];

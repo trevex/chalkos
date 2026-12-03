@@ -6,7 +6,7 @@ import (
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 )
 
-// Payload is an encoded share as ApplyConfig and Install deliver it among their layers.
+// Payload is an encoded share as ApplyConfig and Install deliver it among their flavors.
 func Payload(share []byte) (*anypb.Any, error) {
 	return anypb.New(&kubernetesv1.Share{Share: share})
 }

@@ -31,8 +31,8 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
+	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
@@ -159,7 +159,7 @@ func TestRenewNodeCertificateOnControlPlanesOnly(t *testing.T) {
 		want string
 	}{
 		"a worker":                  {worker, connect.CodeFailedPrecondition, "not a control plane"},
-		"a node without Kubernetes": {plain, connect.CodeUnimplemented, "the kubernetes layer is not in this image"},
+		"a node without Kubernetes": {plain, connect.CodeUnimplemented, "the kubernetes flavor is not in this image"},
 	} {
 		addr := serve(t, tc.s, c, c.pool)
 		_, err := kubernetesClient(dial(t, addr, c.clients[pki.RoleNode])).RenewNodeCertificate(context.Background(), &kubernetesv1.RenewNodeCertificateRequest{CertificateRequest: request})

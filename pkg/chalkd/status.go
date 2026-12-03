@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -69,8 +69,8 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	now := time.Now()
 	resp.Certificates = s.certificates(now)
 	resp.Trust = s.trust()
-	for _, h := range layer.Active[layer.Certificates](s.Plugins) {
-		certs, trust := h.Certificates(ctx, now)
+	if c, ok := flavor.Active[flavor.Certificates](s.Plugins); ok {
+		certs, trust := c.Certificates(ctx, now)
 		resp.Certificates = append(resp.Certificates, certs...)
 		resp.Trust = append(resp.Trust, trust...)
 	}
@@ -219,9 +219,10 @@ func (s *Server) bootHealth(ctx context.Context) *nodev1.BootHealth {
 }
 
 // bootSettled reports whether systemd finished starting the boot, the system running or degraded,
-// and the image's health timeout passed since: the layers, such as Kubernetes's API server, come
-// up after the units that start them, within the time a counted boot has to become healthy. A
-// state that cannot be read counts as not settled, so a client keeps waiting until its timeout.
+// and the image's health timeout passed since: the flavor's services, such as Kubernetes's API
+// server, come up after the units that start them, within the time a counted boot has to become
+// healthy. A state that cannot be read counts as not settled, so a client keeps waiting until its
+// timeout.
 func (s *Server) bootSettled(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()

@@ -152,7 +152,7 @@ let
           type = lib.types.bool;
           default = false;
           internal = true;
-          description = "Whether the node withholds the kind's documents from its services: they stay in the node's stored config, readable by root alone, for a layer's code in chalkd to read, and no unit, output, validator or effect reads them. The kind's schema declares it as `withheld` in its `x-chalkos-kind`.";
+          description = "Whether the node withholds the kind's documents from its services: they stay in the node's stored config, readable by root alone, for a flavor's code in chalkd to read, and no unit, output, validator or effect reads them. The kind's schema declares it as `withheld` in its `x-chalkos-kind`.";
         };
         state = lib.mkOption {
           type = lib.types.nullOr (
@@ -161,7 +161,7 @@ let
                 fact = lib.mkOption {
                   type = lib.types.strMatching "[a-z][A-Za-z0-9]*";
                   example = "share";
-                  description = "Fact of `chalkos.facts` that is null until the node holds the state of the kind's layer, such as the cluster it joined.";
+                  description = "Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined.";
                 };
                 description = lib.mkOption {
                   type = lib.types.strMatching "[^\"\\\\[:cntrl:]]+";
@@ -179,7 +179,7 @@ let
           );
           default = null;
           description = ''
-            State of the kind's layer on a node, from which the fields that
+            State of the kind's flavor on a node, from which the fields that
             `chalkosLib.mkOption` marks `fixed = "node"` keep their value: each such field gets the
             rule `facts.<fact> == null || self == oldSelf`, whose message names the field. A field
             marked `fixed = "node"` in a kind without a state fails the evaluation.

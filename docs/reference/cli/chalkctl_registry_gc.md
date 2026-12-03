@@ -15,7 +15,7 @@ and reports the space it freed. Nothing collects garbage on its own, so run the 
 registry delete of a digest; deleting a tag frees nothing, since its manifest stays.
 
 While an endpoint collects, it serves pulls and refuses pushes and deletes, and a push whose
-layers went up before the collection started may fail on them, so run the command when no push
+flavors went up before the collection started may fail on them, so run the command when no push
 is in progress. An endpoint that collects already says so, and the command fails for it. A
 collection runs to its end on the endpoint once begun: Ctrl-C stops chalkctl, not the
 collection.
