@@ -38,6 +38,13 @@ var (
 	ConfigRefused = Reason{Core, "CONFIG_REFUSED"}
 	// InstalledAndReboots: the node accepted an install and reboots into it.
 	InstalledAndReboots = Reason{Core, "INSTALLED_AND_REBOOTS"}
+	// StaleFence: a call that changes the node carried a fencing token older than the newest the
+	// node accepted, from an executor whose run another one took over. The metadata names the
+	// token (fence), the node's (accepted) and when it accepted it (acceptedAt).
+	StaleFence = Reason{Core, "STALE_FENCE"}
+	// FenceRequired: a call that changes the node carried no fencing token while the node holds
+	// one. The metadata names the node's token (accepted) and when it accepted it (acceptedAt).
+	FenceRequired = Reason{Core, "FENCE_REQUIRED"}
 )
 
 // String is domain/NAME, such as kubernetes.chalkos.dev/REVOKED_LIST_FULL; NAME alone without a

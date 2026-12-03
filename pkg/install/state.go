@@ -13,6 +13,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/fencefile"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/storage/hostops"
 	"github.com/trevex/chalkos/pkg/storage/node"
@@ -178,8 +179,8 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 }
 
 // writeIdentity writes what makes the machine this node to STATE: the node certificate and the
-// OS CAs chalkd serves with, the provenance record, the config slot of the image whose store has
-// the root hash, with the identity, and the flavor's payloads.
+// OS CAs chalkd serves with, the provenance record, the fence, the config slot of the image whose
+// store has the root hash, with the identity, and the flavor's payloads.
 func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := i.change("write the identity"); err != nil {
 		return err
@@ -212,6 +213,11 @@ func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	}
 	if len(req.Images) > 0 {
 		if err := atomicfile.WriteFile(filepath.Join(i.StateDir, upgrade.ImagesRecord), req.Images, 0o644); err != nil {
+			return err
+		}
+	}
+	if req.Fence != nil {
+		if err := fencefile.Write(i.StateDir, *req.Fence); err != nil {
 			return err
 		}
 	}

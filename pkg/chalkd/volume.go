@@ -135,6 +135,9 @@ func (s *Server) ResetVolume(ctx context.Context, m *nodev1.ResetVolumeRequest) 
 	defer s.upgrading.Unlock()
 	defer s.muBy.hold("a volume reset")()
 	defer s.upgradingBy.hold("a volume reset")()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.refuseOnTrial("a volume reset", true); err != nil {
 		return nil, err
 	}

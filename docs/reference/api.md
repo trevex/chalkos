@@ -36,6 +36,20 @@ certificate; each method's comment says whether the console may call it, and cha
 PERMISSION_DENIED otherwise. The console's actions are refused while the image turns them off
 with chalkos.console.actions.enable.
 
+Calls that change a node in normal mode carry a fencing token in the chalkos-fence header, as
+"lab/43": the cluster an executor runs and the token's generation, higher being newer, with the
+executor in the chalkos-executor header. The node keeps the newest token it accepted on STATE and
+refuses older tokens with the reason chalkos.dev/STALE_FENCE, and, once it holds one, calls
+without a token with chalkos.dev/FENCE_REQUIRED. A newer token is stored before the call runs.
+Only generations order tokens: the cluster is kept for messages, and a newer token of another
+cluster replaces it. A call's token is checked when the call is admitted and again before the
+call changes anything, as a newer token may arrive while it waits for another change to end;
+once it has begun changing the node it finishes. An Upgrade is checked again before it
+activates the image it wrote, which stays staged when refused then.
+Fenced: ApplyConfig, ConfirmConfig, RollbackConfig, ResetVolume, Reboot, Shutdown, Upgrade,
+ActivateImage, RollbackImage and Fence, and the flavor services' calls that change the cluster,
+as each says. Reads are never fenced, nor are maintenance mode's calls and the console's.
+
 ### Info { #method-info }
 
 Info describes the node and the agent. Available in maintenance and normal mode to readers.
@@ -309,8 +323,9 @@ The response of Status: the state of an installed node.
 | `pending_config` | PendingConfig | The config the node holds pending for its next upgrade, unchecked; unset without one. |
 | `config_activation` | ConfigActivation | Progress of live activation for the running image. Older nodes omit this field. |
 | `errors` | list of SectionError | The sections of the status the node could not read, each with why: their fields are left empty, and the other sections answer all the same. Empty while every section was read. |
+| `fence` | Fence | The newest fence the node accepted; unset until the first. |
 
-Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror).
+Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence).
 
 ### Logs { #method-logs }
 
@@ -703,6 +718,38 @@ The response of Shutdown, which the node sends before it powers off.
 
 No fields.
 
+### Fence { #method-fence }
+
+Fence raises the node's fence to the request's chalkos-fence header, as every call that
+changes the node does, and returns the fence the node holds then; unset when the request
+carries no token and the node holds none. An executor that takes a token calls it on the nodes
+it does not otherwise change, so their older executors stop. Refused with
+chalkos.dev/STALE_FENCE for an older token. With clear, which only the console sends, it
+removes the node's fence, also one the node cannot read, so calls without a token are
+admitted again: the break-glass way out of a fence no executor holds any more. Available in
+normal mode to operators. The console may call it while the image allows the console's
+actions.
+
+Request: FenceRequest. Response: FenceResponse.
+
+#### FenceRequest { #message-fencerequest }
+
+The request of Fence: the token is the chalkos-fence header.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `clear` | bool | Remove the node's fence instead of raising it. Only the console may. |
+
+#### FenceResponse { #message-fenceresponse }
+
+The response of Fence.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `fence` | Fence | The fence the node holds once it admitted the request. |
+
+Field types: [Fence](#message-fence).
+
 ## Messages { #messages }
 
 These messages are held by fields of other messages.
@@ -900,6 +947,17 @@ A disk of the node's storage, as the boot's storage setup left it.
 | `device` | string | Device node the disk was found at, such as /dev/nvme0n1; empty when it was not found. |
 | `error` | string | Why the disk's volumes could not be created or opened at boot; empty when they were. |
 
+### Fence { #message-fence }
+
+The newest fencing token a node accepted: calls that change it with an older one are refused.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `cluster` | string | The cluster the token's executor runs, such as "lab"; for messages. Generations alone order tokens, so a newer token of another cluster replaces it. |
+| `generation` | uint64 | The token's generation; higher is newer. |
+| `accepted` | google.protobuf.Timestamp | When the node first accepted the token. |
+| `executor` | string | Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1"; for messages. |
+
 ### ImageChunk { #message-imagechunk }
 
 A piece of an image's parts, which follow the header back to back in the header's order.
@@ -1081,6 +1139,12 @@ the error. Clients match on domain and reason, never on the message. The node's 
   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it.
     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
     the installed image.
+  - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
+    accepted. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+    3339). The code is FAILED_PRECONDITION.
+  - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
+    while the node holds a token. Metadata: accepted and acceptedAt. The code is
+    FAILED_PRECONDITION.
   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
     secret, and the request sent none.
   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
@@ -1352,7 +1416,7 @@ The response of BGPStatus.
 Bootstrap initialises etcd on a control-plane node, starts the control plane and applies
 chalkos's add-ons and the objects of the node's Addon documents. It is refused on a node that
 is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
-normal mode to admins, on images with the Kubernetes flavor.
+normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: BootstrapRequest. Response: BootstrapResponse.
 
@@ -1400,7 +1464,7 @@ EtcdRemoveMember removes another node's etcd member. A member that leads hands e
 leadership to another healthy voter first, the one the request names when it can. It is
 refused when the voters left would have fewer healthy members than their quorum, unless
 forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-admins, on images with the Kubernetes flavor.
+admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: EtcdRemoveMemberRequest. Response: EtcdRemoveMemberResponse.
 
@@ -1431,7 +1495,7 @@ still has it, with the same quorum guard, stops its control plane, deletes its e
 unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
 first, the one the request names when it can. The node joins the cluster again only once it
 is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-Available in normal mode to admins, on images with the Kubernetes flavor.
+Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 
 Request: EtcdLeaveRequest. Response: EtcdLeaveResponse.
 
@@ -1479,7 +1543,7 @@ The response of RenewNodeCertificate.
 
 RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: RotationStepRequest. Response: RotationStepResponse.
 
@@ -1520,6 +1584,7 @@ answers on bootstrapped control-plane nodes. Available in normal mode to operato
 with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
 back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
 time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
+The call is fenced.
 
 Request: DrainNodeRequest. Response: DrainNodeResponse.
 
@@ -1548,7 +1613,7 @@ The response of DrainNode: the pods evicted and the pods that stay.
 
 UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
 a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-in normal mode to operators, on images with the Kubernetes flavor.
+in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
 
 Request: UncordonNodeRequest. Response: UncordonNodeResponse.
 
@@ -1579,7 +1644,7 @@ listing the node says so; calling again finishes it. A node not revoked yet is r
 FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
 would grow too long for the API server to compile with it; PruneRevoked makes room. It
 answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-with the Kubernetes flavor.
+with the Kubernetes flavor. The call is fenced.
 
 Request: RevokeNodeRequest. Response: RevokeNodeResponse.
 
@@ -1611,7 +1676,7 @@ the CAs they chain to were rotated after the revocation: the call is refused wit
 FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
 that fails after removing the node says so; calling again applies the policy. It answers on
 bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: UnrevokeNodeRequest. Response: UnrevokeNodeResponse.
 
@@ -1642,7 +1707,7 @@ admission policy again. Only this call drops revoked nodes. Control planes finis
 one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
 once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
 on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor.
+Kubernetes flavor. The call is fenced.
 
 Request: PruneRevokedRequest. Response: PruneRevokedResponse.
 

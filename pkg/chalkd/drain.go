@@ -75,6 +75,9 @@ func (s *Server) lockChanges(ctx context.Context) (unlock func(), err error) {
 // force calls f without waiting, which interrupts the change.
 func (s *Server) afterChanges(ctx context.Context, force bool, verb string, f func() error) error {
 	if force {
+		if err := rpc.FenceStill(ctx); err != nil {
+			return err
+		}
 		s.afterResponse(func() { goDown(verb, f) })
 		return nil
 	}
@@ -88,6 +91,10 @@ func (s *Server) afterChanges(ctx context.Context, force bool, verb string, f fu
 		return ctx.Err()
 	case err != nil:
 		return rpc.Errorf(connect.CodeAborted, "%s is running; %s once it ended", s.runningChange(), verb)
+	}
+	if err := rpc.FenceStill(ctx); err != nil {
+		unlock()
+		return err
 	}
 	s.afterResponse(func() {
 		if goDown(verb, f) != nil {

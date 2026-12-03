@@ -22,6 +22,20 @@ import "google/protobuf/duration.proto";
 // certificate; each method's comment says whether the console may call it, and chalkd refuses it
 // PERMISSION_DENIED otherwise. The console's actions are refused while the image turns them off
 // with chalkos.console.actions.enable.
+//
+// Calls that change a node in normal mode carry a fencing token in the chalkos-fence header, as
+// "lab/43": the cluster an executor runs and the token's generation, higher being newer, with the
+// executor in the chalkos-executor header. The node keeps the newest token it accepted on STATE and
+// refuses older tokens with the reason chalkos.dev/STALE_FENCE, and, once it holds one, calls
+// without a token with chalkos.dev/FENCE_REQUIRED. A newer token is stored before the call runs.
+// Only generations order tokens: the cluster is kept for messages, and a newer token of another
+// cluster replaces it. A call's token is checked when the call is admitted and again before the
+// call changes anything, as a newer token may arrive while it waits for another change to end;
+// once it has begun changing the node it finishes. An Upgrade is checked again before it
+// activates the image it wrote, which stays staged when refused then.
+// Fenced: ApplyConfig, ConfirmConfig, RollbackConfig, ResetVolume, Reboot, Shutdown, Upgrade,
+// ActivateImage, RollbackImage and Fence, and the flavor services' calls that change the cluster,
+// as each says. Reads are never fenced, nor are maintenance mode's calls and the console's.
 service NodeService {
   // Info describes the node and the agent. Available in maintenance and normal mode to readers.
   // The console may call it.
@@ -196,6 +210,16 @@ service NodeService {
   // Reboot reboots it. Available in maintenance and normal mode to operators. The console may call
   // it while the image allows the console's actions.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+  // Fence raises the node's fence to the request's chalkos-fence header, as every call that
+  // changes the node does, and returns the fence the node holds then; unset when the request
+  // carries no token and the node holds none. An executor that takes a token calls it on the nodes
+  // it does not otherwise change, so their older executors stop. Refused with
+  // chalkos.dev/STALE_FENCE for an older token. With clear, which only the console sends, it
+  // removes the node's fence, also one the node cannot read, so calls without a token are
+  // admitted again: the break-glass way out of a fence no executor holds any more. Available in
+  // normal mode to operators. The console may call it while the image allows the console's
+  // actions.
+  rpc Fence(FenceRequest) returns (FenceResponse);
 }
 
 // The mode chalkd serves the node in.
@@ -845,6 +869,8 @@ message StatusResponse {
   // The sections of the status the node could not read, each with why: their fields are left
   // empty, and the other sections answer all the same. Empty while every section was read.
   repeated SectionError errors = 17;
+  // The newest fence the node accepted; unset until the first.
+  Fence fence = 18;
 }
 
 // A config on trial, which the node rolls back by itself at the deadline unless ConfirmConfig
@@ -1308,6 +1334,31 @@ message ShutdownRequest {
 // The response of Shutdown, which the node sends before it powers off.
 message ShutdownResponse {}
 
+// The request of Fence: the token is the chalkos-fence header.
+message FenceRequest {
+  // Remove the node's fence instead of raising it. Only the console may.
+  bool clear = 1;
+}
+
+// The response of Fence.
+message FenceResponse {
+  // The fence the node holds once it admitted the request.
+  Fence fence = 1;
+}
+
+// The newest fencing token a node accepted: calls that change it with an older one are refused.
+message Fence {
+  // The cluster the token's executor runs, such as "lab"; for messages. Generations alone order
+  // tokens, so a newer token of another cluster replaces it.
+  string cluster = 1;
+  // The token's generation; higher is newer.
+  uint64 generation = 2;
+  // When the node first accepted the token.
+  google.protobuf.Timestamp accepted = 3;
+  // Who sent it, from the chalkos-executor header, such as "chalkctl/alice@x1"; for messages.
+  string executor = 4;
+}
+
 // One BGP session: a BGPPeer's address, or one of its interfaces.
 message BGPPeerStatus {
   // Name of the BGPPeer document.
@@ -1398,6 +1449,12 @@ message SectionError {
 //   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it.
 //     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
 //     the installed image.
+//   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
+//     accepted. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+//     3339). The code is FAILED_PRECONDITION.
+//   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
+//     while the node holds a token. Metadata: accepted and acceptedAt. The code is
+//     FAILED_PRECONDITION.
 //   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
 //     secret, and the request sent none.
 //   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another

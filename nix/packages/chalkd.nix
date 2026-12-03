@@ -26,6 +26,7 @@ buildGoProgram {
     ../../pkg/effects
     ../../pkg/esp
     ../../pkg/facts
+    ../../pkg/fencefile
     ../../pkg/fatfs
     ../../pkg/identity
     ../../pkg/image

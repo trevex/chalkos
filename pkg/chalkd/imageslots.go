@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/trevex/chalkos/pkg/arch"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/storeslot"
 	"github.com/trevex/chalkos/pkg/upgrade"
 )
@@ -16,7 +17,9 @@ import (
 // bootDisk is the node's; tests supply their own.
 type imageSlots interface {
 	// Install installs an upgrade's image with the config and the fallback secret the upgrade
-	// delivers, stages it and, unless stageOnly is set, activates it. Next to the result it returns
+	// delivers, stages it and, unless stageOnly is set, activates it once rpc.FenceStill(ctx)
+	// passes, which refuses the activation and keeps the image staged once a newer fencing token
+	// arrived during the upload. Next to the result it returns
 	// the config it wrote to the image's slot; none when no slot was written, as for an image the
 	// node runs already or the known-good image kept with its config.
 	Install(ctx context.Context, h upgrade.Header, config, secret string, stageOnly bool, image io.Reader) (upgrade.Result, imageConfig, error)
@@ -56,7 +59,7 @@ type bootDisk struct{ s *Server }
 
 func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret string, stageOnly bool, image io.Reader) (upgrade.Result, imageConfig, error) {
 	s := d.s
-	n, err := s.upgradeNode()
+	n, err := d.installNode(ctx)
 	if err != nil {
 		return upgrade.Result{}, imageConfig{}, err
 	}
@@ -75,6 +78,17 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 	}
 	res, err := install(ctx, h, image)
 	return res, staged, err
+}
+
+// installNode is the node Install changes: it activates the image it wrote only while the call's
+// token is the node's newest.
+func (d bootDisk) installNode(ctx context.Context) (*upgrade.Node, error) {
+	n, err := d.s.upgradeNode()
+	if err != nil {
+		return nil, err
+	}
+	n.CheckStaged = func([]byte) error { return rpc.FenceStill(ctx) }
+	return n, nil
 }
 
 func (d bootDisk) Activate(ctx context.Context, rootHash []byte) (upgrade.Result, error) {

@@ -108,3 +108,13 @@ func TestErrorCarriesTheReason(t *testing.T) {
 		t.Errorf("an error without a reason gives %v", r)
 	}
 }
+
+// ReasonWith carries its metadata to the client with the reason.
+func TestReasonWithCarriesMetadata(t *testing.T) {
+	md := map[string]string{"fence": "lab/42", "accepted": "lab/43"}
+	ce := Codes(nil).Error(ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence, md, "fence %s is old", "lab/42"))
+	got, gotMD := client.ReasonOf(withDetails(connect.NewError(ce.Code(), ce.Message()), ce.Details()))
+	if got != reason.StaleFence || gotMD["fence"] != "lab/42" || gotMD["accepted"] != "lab/43" || ce.Message() != "fence lab/42 is old" {
+		t.Errorf("got %v %v %q", got, gotMD, ce.Message())
+	}
+}

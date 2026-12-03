@@ -25,6 +25,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/esp"
+	"github.com/trevex/chalkos/pkg/fencefile"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
 	"github.com/trevex/chalkos/pkg/imagepart"
 	"github.com/trevex/chalkos/pkg/secureboot"
@@ -1200,6 +1201,27 @@ func TestFromPartsRecordsTheImage(t *testing.T) {
 		}
 		if got, err := os.ReadFile(filepath.Join(l.fs, p.UUID, upgrade.ImagesRecord)); err != nil || !bytes.Equal(got, record) {
 			t.Errorf("STATE's %s = %q, %v; want %q", upgrade.ImagesRecord, got, err, record)
+		}
+	}
+}
+
+// TestFromPartsSeedsTheFence writes the fence file the request carries to STATE, where chalkd
+// reads it.
+func TestFromPartsSeedsTheFence(t *testing.T) {
+	img := newPartsImage(t, "a")
+	l := newPartsLab(t)
+	req := l.request(img)
+	fence := fencefile.Record{Cluster: "lab", Generation: 3, Accepted: time.Date(2026, 12, 2, 10, 44, 31, 0, time.UTC)}
+	req.Fence = &fence
+	if err := l.i.FromParts(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range l.table() {
+		if p.Name != stateLabel {
+			continue
+		}
+		if got, err := fencefile.Read(filepath.Join(l.fs, p.UUID)); err != nil || got == nil || *got != fence {
+			t.Errorf("STATE's %s = %+v, %v; want %+v", fencefile.Path, got, err, fence)
 		}
 	}
 }

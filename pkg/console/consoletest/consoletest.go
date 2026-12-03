@@ -155,8 +155,9 @@ func (c *Client) act(call string) error {
 	return err
 }
 
-func (c *Client) Reboot(context.Context) error   { return c.act("Reboot") }
-func (c *Client) Shutdown(context.Context) error { return c.act("Shutdown") }
+func (c *Client) Reboot(context.Context) error     { return c.act("Reboot") }
+func (c *Client) Shutdown(context.Context) error   { return c.act("Shutdown") }
+func (c *Client) ClearFence(context.Context) error { return c.act("ClearFence") }
 
 func (c *Client) RollbackImage(_ context.Context, root []byte) (*nodev1.RollbackImageResponse, error) {
 	if err := c.act(fmt.Sprintf("RollbackImage %x", root)); err != nil {

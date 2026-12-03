@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +59,7 @@ func (m *Model) actions() []action {
 		},
 		m.rollbackImage(info, st, name, warning),
 		m.rollbackConfig(info, st, name),
+		m.clearFence(info, st, name),
 	}
 }
 
@@ -126,6 +129,28 @@ func (m *Model) rollbackConfig(info *nodev1.InfoResponse, st *nodev1.StatusRespo
 		resp, err := c.RollbackConfig(ctx, version)
 		return fmt.Sprintf("config rolled back to %s; %s restarted", short, strs.Count(len(resp.GetRestartedUnits()), "unit")), err
 	}
+	return a
+}
+
+func (m *Model) clearFence(info *nodev1.InfoResponse, st *nodev1.StatusResponse, name string) action {
+	a := action{key: "f", title: "Clear the fence", verb: "clear the fence", unavailable: m.unavailableBeforeStatus(info)}
+	f := st.GetFence()
+	unreadable := slices.ContainsFunc(st.GetErrors(), func(e *nodev1.SectionError) bool { return e.GetSection() == "fence" })
+	if a.unavailable == "" && f == nil && !unreadable {
+		a.unavailable = "the node holds no fence"
+	}
+	if a.unavailable != "" {
+		return a
+	}
+	held := "a fence it cannot read"
+	if f != nil {
+		held = "fence " + OneLine(f.GetCluster()) + "/" + strconv.FormatUint(f.GetGeneration(), 10)
+		if e := f.GetExecutor(); e != "" {
+			held += " from " + OneLine(e)
+		}
+	}
+	a.confirm = "Clear the fence of " + name + "? It holds " + held + ". Calls without a fencing token are admitted again, also from an executor another took over from, until an executor raises the fence again."
+	a.run = func(ctx context.Context, c Client) (string, error) { return "the fence is cleared", c.ClearFence(ctx) }
 	return a
 }
 

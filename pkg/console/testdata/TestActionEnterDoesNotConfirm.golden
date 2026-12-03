@@ -8,9 +8,9 @@ Actions
   s  Shut down
   i  Roll back the image
   c  Roll back the config
+  f  Clear the fence         the node holds no fence
 
 Enter or a letter: choose   Esc: close
-
 
 
 

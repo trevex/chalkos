@@ -59,7 +59,7 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	case h.GetStageOnly() && h.GetReboot():
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "an upgrade that stops once the image is staged does not reboot: the node boots a staged image only once ActivateImage activated it")
 	}
-	unlock, err := s.lockSlots("an upgrade")
+	unlock, err := s.lockSlots(ctx, "an upgrade")
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +338,7 @@ func (s *Server) ActivateImage(ctx context.Context, req *nodev1.ActivateImageReq
 	if len(root) == 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to activate")
 	}
-	unlock, err := s.lockSlots("an image's activation")
+	unlock, err := s.lockSlots(ctx, "an image's activation")
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,8 +23,10 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -395,4 +398,36 @@ func TestDrainWaitsForStoppingPods(t *testing.T) {
 			t.Errorf("the drain finished after %v, before the pods stopped", d)
 		}
 	})
+}
+
+// TestDrainStopsOnceTheFenceRises checks the call's token before each round of evictions: a drain
+// whose executor was replaced while it waited for a PodDisruptionBudget stops with the newer
+// executor's refusal and asks for no further eviction, and the node stays cordoned.
+func TestDrainStopsOnceTheFenceRises(t *testing.T) {
+	l := newDrainLab(t, 1000, w1(false))
+	var raised atomic.Bool
+	asked := 0
+	l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
+		if ev.Name == "guarded" {
+			asked++
+			raised.Store(true)
+		}
+		return false, nil
+	})
+	ctx := rpc.WithFenceCheck(context.Background(), func() error {
+		if raised.Load() {
+			return rpc.Reasonf(connect.CodeFailedPrecondition, reason.StaleFence, "fence lab/5 is older than lab/6")
+		}
+		return nil
+	})
+	_, err := l.s.DrainNode(ctx, &kubernetesv1.DrainNodeRequest{Node: "w1", TimeoutSeconds: 30})
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !client.IsReason(err, reason.StaleFence) || !strings.Contains(err.Error(), "stays cordoned") {
+		t.Errorf("drain = %v", err)
+	}
+	if asked != 1 {
+		t.Errorf("the guarded pod's eviction was asked %d times, want once", asked)
+	}
+	if !l.node(t).Spec.Unschedulable {
+		t.Error("w1 is not cordoned")
+	}
 }

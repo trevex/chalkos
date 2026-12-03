@@ -7,13 +7,19 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// Permission is where a procedure may be called, the least role it needs, and whether the console
-// may call it.
+// Permission is where a procedure may be called, the least role it needs, whether the console
+// may call it, and whether it changes the node, so a call in normal mode must carry a fencing
+// token at least as new as the node's.
 type Permission struct {
 	Modes []nodev1.Mode
 	Role  pki.Role
 	// Console says whether the console, on chalkd's local socket, may call the procedure.
 	Console Console
+	// Fenced says that the procedure changes the node or its cluster: chalkd admits a call to it
+	// in normal mode only with a fencing token at least as new as the one it holds, and stores a
+	// newer one first. The handler calls FenceStill once it holds the lock that serialises its
+	// changes and before it changes anything. The console's calls are not fenced.
+	Fenced bool
 }
 
 // Console is whether the console may call a procedure. The console holds no certificate: chalkd

@@ -68,3 +68,15 @@ func TestConfigRefusedMetadata(t *testing.T) {
 		}
 	}
 }
+
+// The fencing reasons are the node's own, in the core domain.
+func TestFenceReasons(t *testing.T) {
+	for r, want := range map[Reason]string{
+		StaleFence:    "chalkos.dev/STALE_FENCE",
+		FenceRequired: "chalkos.dev/FENCE_REQUIRED",
+	} {
+		if r.String() != want {
+			t.Errorf("%v prints as %q, want %q", r, r.String(), want)
+		}
+	}
+}

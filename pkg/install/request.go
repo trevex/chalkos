@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/fencefile"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/upgrade"
@@ -34,6 +35,9 @@ type Request struct {
 	// Images is the provenance record STATE starts with, as chalkd keeps it in
 	// chalkd/images.json; nil writes none.
 	Images []byte
+	// Fence is the fence STATE starts with, in fencefile.Path: the token of the installing call, so
+	// the node refuses older executors from its first boot; nil writes none.
+	Fence *fencefile.Record
 	// Place, when set, places the image an install in place installs, which the node does not run,
 	// in the inactive slot once the install's checks of the request passed and before anything
 	// else changes, and returns the config slot and the payloads that image's checker passed. The

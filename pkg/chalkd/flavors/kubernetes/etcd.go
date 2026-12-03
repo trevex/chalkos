@@ -159,6 +159,9 @@ func (p *Plugin) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersReq
 func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRemoveMemberRequest) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	k := p.k
 	cp, err := k.etcdMember()
 	if err != nil {
@@ -246,6 +249,9 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sha
 func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, err
+	}
 	k := p.k
 	cp, err := k.controlPlane()
 	if err != nil {

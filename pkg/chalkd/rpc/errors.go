@@ -22,6 +22,12 @@ func Reasonf(code connect.Code, r reason.Reason, format string, args ...any) err
 	return &codedError{code: code, reason: r, err: fmt.Errorf(format, args...)}
 }
 
+// ReasonWith is Reasonf with metadata a client may print or act on, such as the fence a node
+// accepted. Keys are camelCase.
+func ReasonWith(code connect.Code, r reason.Reason, metadata map[string]string, format string, args ...any) error {
+	return &codedError{code: code, reason: r, metadata: metadata, err: fmt.Errorf(format, args...)}
+}
+
 // ConfigRefusedf is Reasonf for a refusal of the config by chalkd's own check that stands until the
 // config or the image changes, as a refusal by the image's checks does: it carries
 // reason.ConfigRefusedMetadata, so a client that retries stops.
