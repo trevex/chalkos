@@ -70,13 +70,13 @@ and to the SDK otherwise.
 | Image facts | `ImageFacts` | chalkd's `NodeFacts`: the facts of the running image and of an image's files. |
 | Validators | `Validators`; the router's `Linked`, from the table in `router/derive` that chalkos-render runs | Nix declares the validator program in the image. |
 | Status | `Status` reads the section | chalkctl's `StatusWriter` prints it; the console's tab reads and shows it itself. |
-| Roles | `Roles` | chalkctl's `Upgrade` hooks take the observed `Role`. |
+| Roles | `Roles` | The engine's policies hold and order the nodes by the observed `Role`. |
 | Revocation | `Revocation` | chalkctl's `RevocationAdvice` words its errors and what its `Refresh` did; chalkctl keeps `--ignore-revoked` and the secrets file's record of revocations not refreshed. |
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
 | Payloads | `Payloads` issues them | chalkd's `Delivery` takes them; chalkctl's `Delivery` registers the flags that ask for them. |
 | Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
-| Upgrade and rollout | none yet | chalkctl's `Upgrade`, `UpgradeFlags` and `Rollout`. |
+| Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine` | chalkctl's `Options` registers the policy's flags; `Rollout` orders `config apply`. |
 
 ## chalkd's plugins
 
@@ -136,8 +136,10 @@ add what needs chalkctl's commands or terminal:
 - `Delivery` registers the `config apply` flags that ask for the SDK flavor's payloads.
 - `RevocationAdvice` words the SDK flavor's revocation errors, and the line of each revocation
   its `Refresh` refreshed, with chalkctl's commands, such as `chalkctl node unrevoke`.
-- `Upgrade`, `UpgradeFlags` and `Rollout` take part in `chalkctl upgrade`, `chalkctl node reboot`
-  and `config apply`, such as the Kubernetes plugin's drain and its `--allow-downtime` flag.
+- `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot` that fill the
+  run's options of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
+- `Rollout` takes part in `config apply`, which orders a delivery that changes a version the
+  flavor bounds.
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
 chalkctl refuses to hand a node a flavor's payloads or certificates while the SDK flavor's
@@ -184,6 +186,61 @@ Which plugins chalkctl asks depends on where the answer comes from:
 A plugin reaches the cluster and its nodes through the `Host` chalkctl gives it. `chalkctl.New`
 takes the plugins in `Options.Flavors`; `Builtin` in `pkg/chalkctl/flavors` returns chalkos's own,
 which live in `pkg/chalkctl/flavors/kubernetes` and `pkg/chalkctl/flavors/router`.
+
+## The engine's policies
+
+`chalkctl upgrade` and `chalkctl node reboot` run on the orchestration engine in
+`pkg/sdk/engine`. An SDK flavor takes part in a run by implementing `engine.Orchestrated`, whose
+`Policy` returns the flavor's `engine.Policy` for the run's `PolicyParams`: its options, its
+timeout and how long gates are retried. A node whose flavor has no policy has no role. The engine
+neither holds nor checks it, and puts it in a batch by name.
+
+A policy gives each phase of a node's steps its hooks. Gates are retried until the phase's timeout
+and must all pass, and actions then run once each. A hook's `When` selects the nodes it runs for,
+by the role the flavor's `Roles` observes. A hook reaches the cluster through `engine.Exec`. Its
+`Call` calls a node and its `Via` calls a coordinator, which the engine pins in the run's record
+before the call. The Kubernetes flavor's policy in `pkg/sdk/flavors/kubernetes/policy.go`:
+
+```go
+func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
+	switch ph {
+	case engine.BeforeReboot:
+		return engine.PhaseSpec{
+			Gates:   []engine.Hook{{Name: "etcd-quorum", When: coordinator, Run: p.quorum(true)}},
+			Actions: []engine.Hook{{Name: "drain", When: member, Run: p.drain}},
+			Timeout: p.GateWait,
+		}
+	case engine.Ready:
+		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "node-ready", When: member, Run: nodeReady}}}
+	case engine.AfterReboot:
+		return engine.PhaseSpec{Actions: []engine.Hook{{Name: "uncordon", When: member, Completion: true, Run: uncordon}}}
+	}
+	return engine.PhaseSpec{}
+}
+```
+
+`Completion` marks the uncordon as an action that releases a node. It runs after a stop request
+or another node's failure too, but not after another executor took the cluster over. A gate
+denies at once with a `poll.Permanent` error, such as the quorum gate when etcd would lose its
+quorum without `--allow-downtime`. Any other error is retried.
+
+chalkctl's `Options` fills the policy's options from flags. The Kubernetes plugin registers
+`--allow-downtime` and `--delete-emptydir-data`, and the policy reads them as `allowDowntime` and
+`deleteEmptydirData`, `"true"` or `"false"`:
+
+```go
+func (p *Plugin) UpgradeOptions(fs *pflag.FlagSet) func() map[string]string {
+	var allowDowntime, deleteEmptyDir bool
+	fs.BoolVar(&allowDowntime, "allow-downtime", false, "...")
+	fs.BoolVar(&deleteEmptyDir, "delete-emptydir-data", false, "...")
+	return func() map[string]string {
+		return map[string]string{
+			"allowDowntime":      strconv.FormatBool(allowDowntime),
+			"deleteEmptydirData": strconv.FormatBool(deleteEmptyDir),
+		}
+	}
+}
+```
 
 ## The console's and the status view's plugins
 
