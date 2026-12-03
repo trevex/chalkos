@@ -724,7 +724,11 @@ Fence raises the node's fence to the request's chalkos-fence header, as every ca
 changes the node does, and returns the fence the node holds then; unset when the request
 carries no token and the node holds none. An executor that takes a token calls it on the nodes
 it does not otherwise change, so their older executors stop. Refused with
-chalkos.dev/STALE_FENCE for an older token. Available in normal mode to operators.
+chalkos.dev/STALE_FENCE for an older token. With clear, which only the console sends, it
+removes the node's fence, also one the node cannot read, so calls without a token are
+admitted again: the break-glass way out of a fence no executor holds any more. Available in
+normal mode to operators. The console may call it while the image allows the console's
+actions.
 
 Request: FenceRequest. Response: FenceResponse.
 
@@ -732,7 +736,9 @@ Request: FenceRequest. Response: FenceResponse.
 
 The request of Fence: the token is the chalkos-fence header.
 
-No fields.
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `clear` | bool | Remove the node's fence instead of raising it. Only the console may. |
 
 #### FenceResponse { #message-fenceresponse }
 

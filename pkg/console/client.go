@@ -31,6 +31,9 @@ type Client interface {
 	// RollbackImage rolls the node back to the image of rootHash and reboots it.
 	RollbackImage(ctx context.Context, rootHash []byte) (*nodev1.RollbackImageResponse, error)
 	RollbackConfig(ctx context.Context, version string) (*nodev1.RollbackConfigResponse, error)
+	// ClearFence removes the node's fencing token, also one the node cannot read, so calls
+	// without a token are admitted again.
+	ClearFence(ctx context.Context) error
 }
 
 // NewClient is the Client of the node conn reaches.
@@ -68,6 +71,11 @@ func (c nodeClient) RollbackImage(ctx context.Context, rootHash []byte) (*nodev1
 
 func (c nodeClient) RollbackConfig(ctx context.Context, version string) (*nodev1.RollbackConfigResponse, error) {
 	return c.node.RollbackConfig(ctx, &nodev1.RollbackConfigRequest{Version: version})
+}
+
+func (c nodeClient) ClearFence(ctx context.Context) error {
+	_, err := c.node.Fence(ctx, &nodev1.FenceRequest{Clear: true})
+	return err
 }
 
 func (c nodeClient) Diagnostic(ctx context.Context, name string, args map[string]string) ([]byte, error) {

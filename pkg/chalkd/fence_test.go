@@ -2,7 +2,9 @@ package chalkd
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,8 +179,9 @@ func TestFenceCheckedAgainOnceTheCallHoldsTheLock(t *testing.T) {
 	}
 }
 
-// The check of a call admitted without a token refuses it once the node accepted one; the check of
-// one admitted with a token passes while the node holds that token.
+// The check of a call admitted without a token refuses it once the node accepted one, and passes
+// once the console cleared it; the check of one admitted with a token passes while the node holds
+// that token or none.
 func TestFenceStill(t *testing.T) {
 	s, _ := fencedNode(t)
 	none, err := s.admitFence("", "")
@@ -194,6 +197,12 @@ func TestFenceStill(t *testing.T) {
 	five, _ := client.ParseFence("lab/5")
 	if err := s.fenceStill(five); err != nil {
 		t.Errorf("admitted with lab/5, which the node holds: %v", err)
+	}
+	if err := s.clearFence(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.fenceStill(none); err != nil {
+		t.Errorf("admitted without a token, the fence cleared: %v", err)
 	}
 }
 
@@ -259,14 +268,65 @@ func TestFenceCheckedAgainBeforeAnUpgradeActivates(t *testing.T) {
 	}
 }
 
-// A fence file that cannot be read refuses every fenced call, names the file and the console's way
-// out.
+// A fence file that cannot be read refuses every fenced call and names the file and the way out:
+// the console's action where the image allows it, a reinstall where it does not.
 func TestFenceRefusesWhileTheFileIsUnreadable(t *testing.T) {
-	s, conn := fencedNode(t)
-	write(t, s.fenceFile(), "{\"cluster\":")
-	err := fence(fencedCtx("lab/1"), conn)
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), s.fenceFile()) || !strings.Contains(err.Error(), "console") {
-		t.Errorf("a fenced call: %v", err)
+	for _, tc := range []struct {
+		actions   bool
+		way, none string
+	}{
+		{true, `the console's "Clear the fence" action removes`, "reinstall"},
+		{false, "until it is reinstalled from the installer", "Clear the fence"},
+	} {
+		s, conn := fencedNode(t)
+		s.ConsoleActions = tc.actions
+		write(t, s.fenceFile(), "{\"cluster\":")
+		err := fence(fencedCtx("lab/1"), conn)
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), s.fenceFile()) ||
+			!strings.Contains(err.Error(), tc.way) || strings.Contains(err.Error(), tc.none) {
+			t.Errorf("a fenced call with the console's actions %v: %v", tc.actions, err)
+		}
+	}
+}
+
+// The console clears the fence, also one the node cannot read, and calls without a token pass
+// again; a call over the network may not clear it.
+func TestConsoleClearsTheFence(t *testing.T) {
+	for _, corrupt := range []bool{false, true} {
+		s, conn := fencedNode(t)
+		s.ConsoleActions = true
+		if err := fence(fencedCtx("lab/43"), conn); err != nil {
+			t.Fatal(err)
+		}
+		_, err := conn.Fence(fencedCtx("lab/43"), &nodev1.FenceRequest{Clear: true})
+		if connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Errorf("a clear over the network: %v", err)
+		}
+		if corrupt {
+			write(t, s.fenceFile(), "not json")
+		}
+		resp, err := serveConsole(t, s).Fence(context.Background(), &nodev1.FenceRequest{Clear: true})
+		if err != nil || resp.Fence != nil {
+			t.Fatalf("the console's clear (corrupt %v): %v, %v", corrupt, resp, err)
+		}
+		if _, err := os.Stat(s.fenceFile()); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the fence file after a clear: %v", err)
+		}
+		if err := fence(context.Background(), conn); err != nil {
+			t.Errorf("a call without a token after a clear: %v", err)
+		}
+		if err := fence(fencedCtx("lab/2"), conn); err != nil {
+			t.Errorf("an older token after a clear: %v", err)
+		}
+	}
+}
+
+// The console may not clear the fence while the image turns its actions off.
+func TestConsoleClearsTheFenceOnlyWithActions(t *testing.T) {
+	s, _ := fencedNode(t)
+	_, err := serveConsole(t, s).Fence(context.Background(), &nodev1.FenceRequest{Clear: true})
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("a clear with the console's actions off: %v", err)
 	}
 }
 

@@ -199,9 +199,9 @@ type Server struct {
 	// ApplyConfig that delivers config, due or not. Only test images set it, to renew within a
 	// test's time.
 	RenewOnApplyConfig bool
-	// ConsoleActions lets the console reboot and shut down the node and roll back its image and
-	// config, and run the diagnostics of operators, as the image's chalkos.console.actions.enable
-	// says.
+	// ConsoleActions lets the console reboot and shut down the node, roll back its image and
+	// config, clear its fence, and run the diagnostics of operators, as the image's
+	// chalkos.console.actions.enable says.
 	ConsoleActions bool
 	// Stopping ends once chalkd stops, and the Logs streams with it; nil never ends.
 	Stopping context.Context
@@ -276,8 +276,9 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	nodev1connect.NodeServiceActivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
-	// Fence raises the node's fence; the authorizer stores the token before the handler runs.
-	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
+	// console clears it with Fence, as only the console may.
+	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 }
 
 // Permissions are the permissions of the node API's procedures, for the tests of its clients.

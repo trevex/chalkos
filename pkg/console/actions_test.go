@@ -164,3 +164,35 @@ func TestActionErrorOfManyLines(t *testing.T) {
 		t.Errorf("the screen has %d rows, the first %q", len(rows), rows[0])
 	}
 }
+
+// The console clears the node's fence after it names the fence; a node that holds none, and can
+// read that, has nothing to clear.
+func TestActionClearFence(t *testing.T) {
+	c := consoletest.Normal()
+	c.StatusResp.Fence = &nodev1.Fence{Cluster: "lab", Generation: 43, Executor: "chalkctl/alice@x1"}
+	o := consoletest.Options()
+	o.Actions = true
+	tm := consoletest.Start(t, console.New(c, o))
+	consoletest.WaitFor(t, tm, "healthy")
+	consoletest.Press(tm, "a")
+	consoletest.Press(tm, "f")
+	consoletest.WaitFor(t, tm, "y: clear the fence", "fence lab/43 from chalkctl/alice@x1")
+	consoletest.Press(tm, "y")
+	consoletest.WaitFor(t, tm, "the fence is cleared")
+	if calls := c.Calls(); !slices.Equal(calls, []string{"ClearFence"}) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// A fence the node cannot read is cleared too.
+func TestActionClearUnreadableFence(t *testing.T) {
+	c := consoletest.Normal()
+	c.StatusResp.Errors = []*nodev1.SectionError{{Section: "fence", Message: "read the fence: unexpected end of JSON input"}}
+	o := consoletest.Options()
+	o.Actions = true
+	tm := consoletest.Start(t, console.New(c, o))
+	consoletest.WaitFor(t, tm, "healthy")
+	consoletest.Press(tm, "a")
+	consoletest.Press(tm, "f")
+	consoletest.WaitFor(t, tm, "a fence it cannot read")
+}

@@ -311,7 +311,7 @@ The prompts of the boot come before the console starts.
 [The console asks for a passphrase at boot](recover-node.md#the-console-asks-for-a-passphrase-at-boot)
 explains them.
 
-## Actions reboot, shut down or roll back the node
+## Actions reboot, shut down, roll back or unfence the node
 
 Press `a` or F10 to open the actions menu:
 
@@ -321,6 +321,7 @@ Actions
   s  Shut down
   i  Roll back the image     the node keeps no previous image
   c  Roll back the config
+  f  Clear the fence         the node holds no fence
 
 Enter or a letter: choose   Esc: close
 ```
@@ -331,10 +332,11 @@ Enter or a letter: choose   Esc: close
 | Shut down | The node powers off and stays off until someone powers it on. | maintenance and normal mode, the installer |
 | Roll back the image | The node reboots into the image it ran before, with the config it last ran. [`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image) does the same and drains the node first. | normal mode |
 | Roll back the config | The node delivers its previous config again, and the units its effects name restart, as [`chalkctl config rollback`](change-config.md#roll-back-a-config-change) does. During a trial, it restores the config from before the trial. | normal mode |
+| Clear the fence | The node forgets the newest fencing token it accepted, so calls without a token, or with an older one, are admitted again. Use it when no executor holds the token any more, or when the node cannot read its fence file and refuses every change. | normal mode |
 
 An action that does not apply is grey, with the reason beside it:
 `the node keeps no previous image`, `the node keeps no previous config`,
-`the node is not installed`, `the installer runs no image of its own`, or
+`the node holds no fence`, `the node is not installed`, `the installer runs no image of its own`, or
 `the node's status is not read yet`.
 
 Picking an action asks for a confirmation that names the node and what the action does:
@@ -409,6 +411,10 @@ The image author turns the console off, or its actions alone, with two image opt
   `the image turns the console's actions off (chalkos.console.actions.enable)`, and chalkd refuses
   the actions on its console socket. It also refuses the diagnostics of operators there, so the
   router tab shows `the diagnostic dhcp-leases needs the operator role` in place of the leases.
+
+With either option false, nothing clears the node's fence. A node that cannot read its fence file
+then refuses every change until it is
+[reinstalled](add-remove-nodes.md#reinstall-a-node-on-its-machine), and chalkd's error says so.
 
 Each option takes effect on a node with an upgrade to an image built with it.
 [Images and platforms](../build/images-and-platforms.md) shows where an image's options are

@@ -2,6 +2,10 @@ package chalkd
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"log"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -47,10 +51,14 @@ func (s *Server) fenceRequired(stored *fencefile.Record) error {
 }
 
 // readFence reads the fence file; nil without one. A file that cannot be read refuses every fenced
-// call until the console clears it.
+// call until the console clears it or, on an image that turns the console's actions off, until the
+// node is reinstalled.
 func (s *Server) readFence() (*fencefile.Record, error) {
 	f, err := fencefile.Read(s.Paths.StateDir)
 	if err != nil {
+		if !s.ConsoleActions {
+			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "read the fence: %w; %s refuses every change until it is reinstalled from the installer, as its image turns off the console's action that removes %s", err, s.nodeName(), s.fenceFile())
+		}
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "read the fence: %w; %s refuses every change until the console's \"Clear the fence\" action removes %s", err, s.nodeName(), s.fenceFile())
 	}
 	return f, nil
@@ -103,7 +111,8 @@ func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 
 // fenceStill refuses a call admitted with the token admitted, zero without one, once the node
 // accepted a newer token, as admitFence would refuse it now. The authorizer gives it to the call
-// as rpc.FenceStill.
+// as rpc.FenceStill. A call that waited while the console cleared the fence passes, and its token
+// is not stored again: the node holds no fence until the next call with a token.
 func (s *Server) fenceStill(admitted client.Fence) error {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -115,6 +124,23 @@ func (s *Server) fenceStill(admitted client.Fence) error {
 	default:
 		return s.staleFence(admitted, cur)
 	}
+}
+
+// clearFence removes the node's fence, also one it cannot read, so calls without a token are
+// admitted again. Only the console clears it.
+func (s *Server) clearFence() error {
+	s.fenceMu.Lock()
+	defer s.fenceMu.Unlock()
+	if err := os.Remove(s.fenceFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return rpc.Errorf(connect.CodeInternal, "clear the fence: %w", err)
+	}
+	if s.fence != nil {
+		log.Printf("the console cleared the fence %s", s.fence.Token())
+	} else {
+		log.Printf("the console cleared the fence")
+	}
+	s.fence = nil
+	return nil
 }
 
 // fenceStatus is the fence Status reports; nil until the node accepted one.
@@ -129,8 +155,16 @@ func (s *Server) fenceStatus() (*nodev1.Fence, error) {
 }
 
 // Fence answers with the fence the node holds: the authorizer admitted, and stored, the call's
-// token before Fence runs.
-func (s *Server) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+// token before Fence runs. With clear, only on the console, it removes the fence instead. A clear
+// over the network is refused here, after the authorizer admitted it, so its token, when newer,
+// raises the fence before the refusal.
+func (s *Server) Fence(ctx context.Context, req *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	if req.Clear {
+		if !onConsole(ctx) {
+			return nil, rpc.Errorf(connect.CodePermissionDenied, "only the console on %s's screen clears its fence", s.nodeName())
+		}
+		return &nodev1.FenceResponse{}, s.clearFence()
+	}
 	f, err := s.fenceStatus()
 	if err != nil {
 		return nil, err

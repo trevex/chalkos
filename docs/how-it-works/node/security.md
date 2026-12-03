@@ -356,10 +356,12 @@ diagnostics of readers, those of operators while its actions are on, and none of
 console runs the ones its tabs show, such as the DHCP leases of a router, which need the operator
 role through chalkctl.
 
-Its actions reboot and shut down the node, and roll back its image and its config. Through
-chalkctl, the first three need the operator role and the config rollback the admin role. Physical
-access gives a reset and a power-off through the machine's buttons already. The rollbacks also
-return the node to the image or the config it ran before, which the node still holds. The console
+Its actions reboot and shut down the node, roll back its image and its config, and clear its
+fence. Through chalkctl, the first three need the operator role and the config rollback the admin
+role. Physical access gives a reset and a power-off through the machine's buttons already. The
+rollbacks also return the node to the image or the config it ran before, which the node still
+holds. Clearing the fence lets calls without a fencing token change the node again; only the
+console may clear it, and the console's calls are never fenced. The console
 calls no method that installs a node, delivers or reads config, upgrades or issues certificates.
 
 An image built with

@@ -5865,7 +5865,9 @@ func (*ShutdownResponse) Descriptor() ([]byte, []int) {
 
 // The request of Fence: the token is the chalkos-fence header.
 type FenceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Remove the node's fence instead of raising it. Only the console may.
+	Clear         bool `protobuf:"varint,1,opt,name=clear,proto3" json:"clear,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5898,6 +5900,13 @@ func (x *FenceRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use FenceRequest.ProtoReflect.Descriptor instead.
 func (*FenceRequest) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *FenceRequest) GetClear() bool {
+	if x != nil {
+		return x.Clear
+	}
+	return false
 }
 
 // The response of Fence.
@@ -6842,8 +6851,9 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"devicePath\"'\n" +
 	"\x0fShutdownRequest\x12\x14\n" +
 	"\x05force\x18\x01 \x01(\bR\x05force\"\x12\n" +
-	"\x10ShutdownResponse\"\x0e\n" +
-	"\fFenceRequest\"=\n" +
+	"\x10ShutdownResponse\"$\n" +
+	"\fFenceRequest\x12\x14\n" +
+	"\x05clear\x18\x01 \x01(\bR\x05clear\"=\n" +
 	"\rFenceResponse\x12,\n" +
 	"\x05fence\x18\x01 \x01(\v2\x16.chalkos.node.v1.FenceR\x05fence\"\x95\x01\n" +
 	"\x05Fence\x12\x18\n" +
