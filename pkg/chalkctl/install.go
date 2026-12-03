@@ -193,9 +193,9 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 		Wwn: ref.Selector.WWN, Size: ref.Selector.Size, Type: ref.Selector.Type,
 	}}
 	if src := img.source.GetOci().GetReference(); src != "" {
-		fmt.Fprintf(a.stdout, "installing %s onto %s: %s %s, which the installer pulls from %s\n", t.name, ref, img.header.GetImageId(), img.name(), src)
+		fmt.Fprintf(a.stdout, "installing %s onto %s: %s %s, which the installer pulls from %s\n", t.name, ref, img.header.GetImageId(), img.Name(), src)
 	} else {
-		fmt.Fprintf(a.stdout, "installing %s onto %s from %s: %s %s, sending %s of store, hash tree, UKI and boot loader\n", t.name, ref, img.path, img.header.GetImageId(), img.name(), binarySize(img.size()))
+		fmt.Fprintf(a.stdout, "installing %s onto %s from %s: %s %s, sending %s of store, hash tree, UKI and boot loader\n", t.name, ref, img.path, img.header.GetImageId(), img.Name(), binarySize(img.Size()))
 	}
 	if wipeDisk {
 		if err := a.confirm(ctx, fmt.Sprintf("with --wipe-disk, the installer replaces whatever the disk %s of the machine at %s holds, an installed node included", ref, t.addr), t.name); err != nil {
@@ -210,14 +210,14 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 		return err
 	}
 	if img.source == nil {
-		parts, done, err := img.stream()
+		parts, done, err := img.Stream()
 		if err != nil {
 			return err
 		}
 		defer done()
-		if err := sendChunks(parts, func(c *nodev1.ImageChunk) error {
+		if err := engine.SendChunks(parts, func(c *nodev1.ImageChunk) error {
 			return stream.Send(&nodev1.InstallRequest{Message: &nodev1.InstallRequest_Chunk{Chunk: c}})
-		}, a.sendProgress(func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) }, t.name, img.size())); err != nil {
+		}, a.sendProgress(func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) }, t.name, img.Size())); err != nil {
 			return err
 		}
 	}

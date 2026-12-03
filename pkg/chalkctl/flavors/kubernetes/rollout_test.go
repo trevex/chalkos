@@ -14,6 +14,14 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
+// fakeUpgrading is a run whose Flags are flags.
+type fakeUpgrading struct {
+	flavor.Upgrading
+	flags any
+}
+
+func (u fakeUpgrading) Flags(string) any { return u.flags }
+
 // runs is a node of a test cluster: its Kubernetes kind ("" for a node without a Node document),
 // the API server and kubelet it runs, or why its versions could not be read.
 type runs struct {

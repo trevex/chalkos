@@ -1,40 +1,15 @@
 package chalkctl
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/statusview"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
-
-// upgradeNode is a node to upgrade, by its role in the cluster of its flavor; the image it gets;
-// and the config it gets for the image, the inventory's, checked against the image; nil on a
-// partial cluster, where the node gives the image its pending config, else carries its own over.
-type upgradeNode struct {
-	rebootNode
-	image    *diskImage
-	delivery *sdk.Delivery
-	// secret is the fallback secret the delivery's new encrypted volumes are enrolled with, asked
-	// for before any node is drained; empty when it adds none.
-	secret string
-}
-
-// target is the image the node gets: the image to install, or the one a rollback boots; by its
-// name in messages and its root hash.
-func (r *upgradeRun) target(n *upgradeNode) (string, []byte) {
-	if r.rollback {
-		return statusview.BootImageName(r.rollbackTo), r.rollbackTo.GetRootHash()
-	}
-	return n.image.name(), n.image.header.RootHash
-}
 
 // upgradeGroup is the nodes that get one image: the image given, or the one an image directory of
 // the inventory holds.
@@ -47,41 +22,9 @@ type upgradeGroup struct {
 	image          *diskImage
 }
 
-// upgradePlan is what a run upgrades, as the nodes were when it started.
-type upgradePlan struct {
-	// nodes are the nodes to upgrade, and groups the same nodes by the image they get.
-	nodes  map[string]*upgradeNode
-	groups []*upgradeGroup
-	// rollbackTo is the image a rollback run boots on its nodes; nil for an upgrade.
-	rollbackTo *nodev1.BootImage
-}
-
-// plan finds the nodes to upgrade and opens the image of each group from its directory, which
-// must hold the build its metadata.json names.
-func (r *upgradeRun) plan(ctx context.Context, named []string, img *diskImage) error {
-	if err := r.find(ctx, named, img); err != nil {
-		return err
-	}
+// closeImages closes the images find opened from the groups' directories.
+func (r *upgradeRun) closeImages() {
 	for _, g := range r.groups {
-		if g.image == nil {
-			var err error
-			if g.image, err = openImage(ctx, r.cluster.flavors, g.dir, false, r.a.stderr); err != nil {
-				return err
-			}
-			if err := r.cluster.sameBuild(g.nodes[0], g.image); err != nil {
-				return err
-			}
-		}
-		for _, name := range g.nodes {
-			r.nodes[name].image = g.image
-		}
-	}
-	return nil
-}
-
-// closeImages closes the images plan opened from the groups' directories.
-func (p *upgradePlan) closeImages() {
-	for _, g := range p.groups {
 		if g.dir != "" && g.image != nil {
 			g.image.Close()
 		}
@@ -97,11 +40,17 @@ func (p *upgradePlan) closeImages() {
 //   - With an image, a node on another platform is skipped and named, or stops the run when named.
 //   - A node may get an image of another name than the one it runs, which is printed. The node
 //     checks its config against the image before the image becomes the next boot.
-func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) error {
-	c := r.cluster
-	candidates, err := r.candidates(named)
-	if err != nil {
-		return err
+//
+// It opens the image of each group from its directory, which must hold the build its
+// metadata.json names, and returns the nodes to upgrade and what it read of every node it asked.
+func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (nodes []string, observed map[string]engine.Observation, err error) {
+	c := r.base.cluster
+	candidates := named
+	if len(candidates) == 0 {
+		candidates = r.base.reach.names()
+	}
+	if len(candidates) == 0 && c.Partial() {
+		return nil, nil, errors.New("without an inventory, give each node's address with --address NODE=ADDR")
 	}
 	groups := map[string]*upgradeGroup{}
 	var skipped []string
@@ -113,185 +62,77 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) e
 		return nil
 	}
 	// The coordinators a partial cluster has are known by asking them.
-	probed := map[string]bool{}
+	observed = map[string]engine.Observation{}
 	for _, name := range candidates {
 		if err := c.node(name); err != nil {
-			return err
+			return nil, nil, err
 		}
-		info, st, role, err := r.probe(ctx, name)
+		o, err := r.e.Observe(ctx, name, !r.recovery)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
+		info, st := o.Info, o.Status
+		observed[name] = o
 		// Without an image a node gets its image in the inventory, which must be built for the platform
 		// it runs.
 		if img == nil {
 			if err := c.samePlatform(name, info.Platform); err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
-		n := &upgradeNode{rebootNode: rebootNode{name: name, role: role}}
-		probed[name] = role.coordinator()
 		if img != nil && len(named) == 0 && info.Image != img.Info.Name() {
 			continue
 		}
 		if img != nil && info.Platform != img.Info.Platform() {
 			if err := skip(name, info.Platform); err != nil {
-				return err
+				return nil, nil, err
 			}
 			continue
 		}
 		g, err := r.groupOf(name, img)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if groups[g.key] == nil {
 			groups[g.key] = g
 		}
 		g = groups[g.key]
 		// The node refuses an upgrade while a config is on trial.
-		if err := trialOpen(name, st); err != nil {
-			return err
+		if err := engine.TrialOpen(name, st); err != nil {
+			return nil, nil, err
 		}
-		r.nodes[name] = n
+		nodes = append(nodes, name)
 		if info.Image != "" && info.Image != g.name {
-			r.Say("%s runs the image %s; it gets %s", name, info.Image, g.name)
+			r.base.Say("%s runs the image %s; it gets %s", name, info.Image, g.name)
 		}
 		g.nodes = append(g.nodes, name)
 	}
 	if len(skipped) > 0 {
-		r.Say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), img.Info.Platform())
+		r.base.Say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), img.Info.Platform())
 	}
-	if len(r.nodes) == 0 {
+	if len(nodes) == 0 {
 		if img != nil {
-			return fmt.Errorf("the cluster has no node running the image %s", img.Info.Name())
+			return nil, nil, fmt.Errorf("the cluster has no node running the image %s", img.Info.Name())
 		}
-		return errors.New("the cluster has no node to upgrade")
+		return nil, nil, errors.New("the cluster has no node to upgrade")
 	}
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
 		r.groups = append(r.groups, groups[key])
 	}
-	return r.coordinate(ctx, probed)
-}
-
-// coordinate names the cluster's coordinators, as rebooter.findCoordinators does; a run that
-// reboots its nodes holds each of them, so it stops when one needs a coordinator the cluster
-// lacks.
-func (r *upgradeRun) coordinate(ctx context.Context, probed map[string]bool) error {
-	if r.recovery {
-		return nil
-	}
-	var held []*rebootNode
-	if r.until == untilReboot {
-		for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
-			held = append(held, &r.nodes[name].rebootNode)
-		}
-	}
-	return r.findCoordinators(ctx, probed, held)
-}
-
-// candidates are the nodes named, else every node, and start the run's nodes afresh.
-func (r *upgradeRun) candidates(named []string) ([]string, error) {
-	candidates := named
-	if len(candidates) == 0 {
-		candidates = r.nodeNames()
-	}
-	if len(candidates) == 0 && r.cluster.Partial() {
-		return nil, errors.New("without an inventory, give each node's address with --address NODE=ADDR")
-	}
-	r.nodes = map[string]*upgradeNode{}
-	return candidates, nil
-}
-
-// planRollback chooses the image a rollback boots, before any node is sent anything: the one image
-// the nodes vote for, as rollbackVote reads it. A node without a vote must run that image already.
-// A rerun after a stopped run picks the same image, so it continues rather than rolling nodes
-// forward.
-func (r *upgradeRun) planRollback(ctx context.Context, named []string) error {
-	candidates, err := r.candidates(named)
-	if err != nil {
-		return err
-	}
-	probed := map[string]bool{}
-	boots := map[string]*nodev1.BootStatus{}
-	// votes are the nodes by the root hash, in hex, of the image they roll back to, and images
-	// that image as a node's status names it.
-	votes := map[string][]string{}
-	images := map[string]*nodev1.BootImage{}
-	for _, name := range candidates {
-		if err := r.cluster.node(name); err != nil {
-			return err
-		}
-		_, st, role, err := r.probe(ctx, name)
-		if err != nil {
-			return err
-		}
-		b := st.GetBoot()
-		if b.GetError() != "" {
-			return fmt.Errorf("%s: its boot is unknown: %s", name, b.GetError())
-		}
-		if err := trialOpen(name, st); err != nil {
-			return err
-		}
-		probed[name], boots[name] = role.coordinator(), b
-		r.nodes[name] = &upgradeNode{rebootNode: rebootNode{name: name, role: role}}
-		if v := rollbackVote(b); v != nil {
-			key := hex.EncodeToString(v.GetRootHash())
-			votes[key] = append(votes[key], name)
-			// A status that names the image's provenance names it best.
-			if images[key] == nil || images[key].GetRevision() == "" && images[key].GetTag() == "" {
-				images[key] = v
+	for _, g := range r.groups {
+		if g.image == nil {
+			if g.image, err = openImage(ctx, r.base.cluster.flavors, g.dir, false, r.base.a.stderr); err != nil {
+				return nil, nil, err
+			}
+			if err := r.base.cluster.sameBuild(g.nodes[0], g.image); err != nil {
+				return nil, nil, err
 			}
 		}
-	}
-	target, err := rollbackTarget(votes, images)
-	if err != nil {
-		return err
-	}
-	for _, name := range candidates {
-		if b := boots[name]; rollbackVote(b) == nil && !bytes.Equal(b.GetRunning().GetRootHash(), target.GetRootHash()) {
-			return fmt.Errorf("%s does not run %s, which the other nodes roll back to, and keeps no previous image: %s; leave it out by naming the other nodes", name, statusview.BootImageName(target), noPrevious(b))
+		for _, name := range g.nodes {
+			r.images[name] = g.image
 		}
 	}
-	r.rollbackTo = target
-	return r.coordinate(ctx, probed)
-}
-
-// rollbackVote is the image a rollback boots on a node, as its status names it: the image a
-// rollback got it to already, which it runs or boots next, or else its previous image; nil
-// without either.
-func rollbackVote(b *nodev1.BootStatus) *nodev1.BootImage {
-	if b.GetRollback() != nil {
-		return b.GetRollback()
-	}
-	return b.GetPrevious()
-}
-
-// rollbackTarget is the one image the votes name; an error when they name none or several.
-func rollbackTarget(votes map[string][]string, images map[string]*nodev1.BootImage) (*nodev1.BootImage, error) {
-	switch len(votes) {
-	case 0:
-		return nil, errors.New("no node keeps a previous image to roll back to: an upgrade found healthy keeps the image before it, until the next upgrade")
-	case 1:
-		for key := range images {
-			return images[key], nil
-		}
-	}
-	var parts []string
-	for _, key := range slices.Sorted(maps.Keys(votes)) {
-		parts = append(parts, strings.Join(votes[key], ", ")+" to "+statusview.BootImageName(images[key]))
-	}
-	return nil, fmt.Errorf("the nodes roll back to different images: %s; roll them back separately by naming their nodes", strings.Join(parts, "; "))
-}
-
-// noPrevious says why a node's status names no previous image.
-func noPrevious(b *nodev1.BootStatus) string {
-	switch {
-	case b.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED:
-		return "its inactive slot holds " + statusview.BootImageName(b.GetStaged()) + ", staged; chalkctl node activate makes it boot next"
-	case b.GetStaged() != nil:
-		return "its inactive slot holds " + statusview.BootImageName(b.GetStaged()) + ", which boots next; chalkctl node reboot boots it"
-	}
-	return "its inactive slot holds no image it booted before, as after an install, or an upgrade or rollback it fell back from"
+	return nodes, observed, nil
 }
 
 // groupOf is the group of the image a node gets: the image given, or the one the inventory names
@@ -300,33 +141,16 @@ func (r *upgradeRun) groupOf(name string, img *diskImage) (*upgradeGroup, error)
 	if img != nil {
 		return &upgradeGroup{name: img.Info.Name(), platform: img.Info.Platform(), image: img}, nil
 	}
-	nc, md, err := r.cluster.image(name)
+	nc, md, err := r.base.cluster.image(name)
 	if err != nil {
 		return nil, err
 	}
 	if nc.ImageOCI != "" {
-		img, err := ociImage(r.cluster.flavors, nc, false)
+		img, err := ociImage(r.base.cluster.flavors, nc, false)
 		if err != nil {
 			return nil, err
 		}
 		return &upgradeGroup{key: img.source.GetOci().GetReference(), name: md.Name, platform: md.Platform, image: img}, nil
 	}
 	return &upgradeGroup{key: nc.ImageDir, dir: nc.ImageDir, name: md.Name, platform: md.Platform}, nil
-}
-
-// split sorts the nodes to upgrade into the coordinators and the others, each by name.
-func (r *upgradeRun) split() (coordinators, others []string) {
-	for _, name := range slices.Sorted(maps.Keys(r.nodes)) {
-		if r.nodes[name].role.coordinator() {
-			coordinators = append(coordinators, name)
-		} else {
-			others = append(others, name)
-		}
-	}
-	return coordinators, others
-}
-
-func (r *upgradeRun) order() []string {
-	coordinators, others := r.split()
-	return append(coordinators, others...)
 }

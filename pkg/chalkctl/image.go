@@ -15,8 +15,10 @@ import (
 	"github.com/trevex/chalkos/pkg/image"
 	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // diskImage is what install and upgrade send of a disk image: its parts, the UKI and the boot
@@ -134,14 +136,36 @@ func ociImage(flavors sdkflavor.Set, nc *inventory.NodeConfig, bootLoader bool) 
 	return &diskImage{header: h, contract: &c, source: &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: a.Reference}}}}, nil
 }
 
-// size is how many bytes of the image follow its header.
-func (img *diskImage) size() uint64 {
+var _ engine.Image = (*diskImage)(nil)
+
+func (img *diskImage) Header() *nodev1.ImageHeader { return img.header }
+func (img *diskImage) Source() *nodev1.ImageSource { return img.source }
+
+// Facts are the image's flavor facts, from its contract; nil without.
+func (img *diskImage) Facts() *anypb.Any {
+	if img.contract == nil {
+		return nil
+	}
+	return img.contract.Facts
+}
+
+// Origin is the image directory or raw image the image was read from, or the reference of an
+// image in a registry.
+func (img *diskImage) Origin() string {
+	if img.path != "" {
+		return img.path
+	}
+	return img.source.GetOci().GetReference()
+}
+
+// Size is how many bytes of the image follow its header.
+func (img *diskImage) Size() uint64 {
 	h := img.header
 	return h.Store.GetSize() + h.HashTree.GetSize() + h.Uki.GetSize() + h.BootLoader.GetSize()
 }
 
-// stream is the image's store, hash tree, UKI and boot loader as install and upgrade send them.
-func (img *diskImage) stream() (io.Reader, func(), error) {
+// Stream is the image's store, hash tree, UKI and boot loader as install and upgrade send them.
+func (img *diskImage) Stream() (io.Reader, func(), error) {
 	u, err := os.Open(img.UKI)
 	if err != nil {
 		return nil, nil, err
@@ -178,34 +202,6 @@ func checkInstallImage(t *target, img *diskImage) error {
 	return nil
 }
 
-// sendChunks sends what r holds in chunks and reports to progress, unless nil, how much it sent. A
-// send that finds the stream closed ends it: the node refused the image already, and closing the
-// stream returns why.
-func sendChunks(r io.Reader, send func(*nodev1.ImageChunk) error, progress func(sent uint64)) error {
-	buf := make([]byte, chunkSize)
-	var sent uint64
-	for {
-		n, rerr := io.ReadFull(r, buf)
-		if n > 0 {
-			if err := send(&nodev1.ImageChunk{Data: buf[:n]}); errors.Is(err, io.EOF) {
-				return nil
-			} else if err != nil {
-				return err
-			}
-			sent += uint64(n)
-			if progress != nil {
-				progress(sent)
-			}
-		}
-		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
-			return nil
-		}
-		if rerr != nil {
-			return rerr
-		}
-	}
-}
-
 // provenance is the revision and tag dir's metadata.json names for the image of the root hash.
 // Metadata that is there but ignored draws a warning on stderr; no metadata draws none.
 func provenance(dir string, rootHash []byte, stderr io.Writer) (revision, tag string) {
@@ -215,9 +211,6 @@ func provenance(dir string, rootHash []byte, stderr io.Writer) (revision, tag st
 	}
 	return revision, tag
 }
-
-// chunkSize is how much of an image one install or upgrade message carries.
-const chunkSize = 1 << 20
 
 // openParts opens the parts of the raw image at path, or of an image directory's, as its
 // repart-output.json lays them out; definitions is the image's repart.d beside it.
@@ -235,8 +228,8 @@ func openParts(path string, bootLoader bool) (p *image.Parts, raw, definitions s
 	return p, raw, filepath.Join(filepath.Dir(raw), "repart.d"), nil
 }
 
-// name names the image chalkctl sends.
-func (img *diskImage) name() string {
+// Name names the image chalkctl sends.
+func (img *diskImage) Name() string {
 	return statusview.ImageName(img.header.GetRootHash(), img.header.GetRevision(), img.header.GetTag())
 }
 
@@ -248,9 +241,9 @@ func binarySize(n uint64) string {
 	return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
 }
 
-// sendProgress is what sendChunks reports to while it sends the node called name total bytes: a
-// line through say about each tenth of total, while standard output is a terminal. A log, as of
-// CI, gets no progress lines; nil reports nothing.
+// sendProgress is what engine.SendChunks reports to while it sends the node called name total
+// bytes: a line through say about each tenth of total, while standard output is a terminal. A log,
+// as of CI, gets no progress lines; nil reports nothing.
 func (a *app) sendProgress(say func(format string, args ...any), name string, total uint64) func(sent uint64) {
 	if !isTerminal(a.stdout) {
 		return nil
