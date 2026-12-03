@@ -65,3 +65,22 @@ func TestPolicyRebootPhases(t *testing.T) {
 		t.Errorf("NoCoordinator = %v", err)
 	}
 }
+
+// The delivery phases: the quorum gate for coordinators before an ordered delivery, within the
+// gate wait, and the components' check for every node once delivered; the version-skew
+// constraint orders deliveries.
+func TestPolicyDeliveryPhases(t *testing.T) {
+	p := Flavor{}.Policy(engine.PolicyParams{GateWait: 7})
+	cp, w := sdkflavor.Role{Coordinator: true, Member: true}, sdkflavor.Role{Member: true}
+	before := p.Phase(engine.BeforeDelivery)
+	if len(before.Gates) != 1 || before.Gates[0].Name != "etcd-quorum" || !before.Gates[0].When(cp) || before.Gates[0].When(w) || before.Timeout != 7 || len(before.Actions) != 0 {
+		t.Errorf("beforeDelivery %+v", before)
+	}
+	delivered := p.Phase(engine.Delivered)
+	if len(delivered.Gates) != 1 || delivered.Gates[0].Name != "components-current" || delivered.Gates[0].When != nil {
+		t.Errorf("delivered %+v", delivered)
+	}
+	if c := p.Constraints(); len(c) != 1 || c[0].Name() != "version-skew" {
+		t.Errorf("constraints %v", c)
+	}
+}

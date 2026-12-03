@@ -22,15 +22,17 @@ var _ engine.Orchestrated = Flavor{}
 
 // Policy is the Kubernetes flavor's part in a run: control planes coordinate, one at a time, and
 // keep etcd's quorum; nodes of the cluster are drained before a reboot, waited for until their
-// Node is Ready, and uncordoned after. Its options are allowDowntime and deleteEmptydirData,
-// "true" or "false".
+// Node is Ready, and uncordoned after. Its version-skew constraint orders a delivery that changes
+// the API server: control planes first, each held for etcd's quorum and on trial until its
+// components run the new images. Its options are allowDowntime, allowDowngrade and
+// deleteEmptydirData, "true" or "false".
 func (Flavor) Policy(p engine.PolicyParams) engine.Policy { return policy{p} }
 
 type policy struct{ engine.PolicyParams }
 
 func (policy) Flavor() string { return imageflavor.Kubernetes }
 
-func (policy) Constraints() []engine.Constraint { return nil }
+func (p policy) Constraints() []engine.Constraint { return []engine.Constraint{skew{p}} }
 
 // NoCoordinator says that the node is drained through a control plane, which the cluster lacks.
 func (policy) NoCoordinator(name string) error {
@@ -55,6 +57,13 @@ func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
 		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "node-ready", When: member, Run: nodeReady}}}
 	case engine.AfterReboot:
 		return engine.PhaseSpec{Actions: []engine.Hook{{Name: "uncordon", When: member, Completion: true, Run: uncordon}}}
+	case engine.BeforeDelivery:
+		return engine.PhaseSpec{
+			Gates:   []engine.Hook{{Name: "etcd-quorum", When: coordinator, Run: p.quorum(false)}},
+			Timeout: p.GateWait,
+		}
+	case engine.Delivered:
+		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "components-current", Run: componentsCurrent}}}
 	}
 	return engine.PhaseSpec{}
 }
@@ -176,5 +185,18 @@ func nodeReady(ctx context.Context, x engine.Exec, name string) error {
 			return fmt.Errorf("its Node is not Ready: %s", k.GetNodeReady())
 		}
 		return nil
+	})
+}
+
+// componentsCurrent checks that a node of the cluster has its Node Ready, or held back by its
+// container network alone, and on a control plane that its static pods run the images its config
+// names and are Ready. A node that is no part of the cluster yet has nothing to check.
+func componentsCurrent(ctx context.Context, x engine.Exec, name string) error {
+	return x.Call(ctx, name, func(conn *client.Conn) error {
+		k, err := Status(ctx, conn)
+		if err != nil {
+			return err
+		}
+		return deliveredOf(k)
 	})
 }
