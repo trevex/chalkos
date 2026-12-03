@@ -118,6 +118,7 @@ nav = [
       "build/read-config.md",
       "build/render-config.md",
       "build/test-an-extension.md",
+      "build/write-a-hook.md",
       "build/react-to-changes.md",
       "build/pass-secrets.md",
       "build/validate-config.md",

@@ -1,0 +1,5 @@
+{"apiVersion":"hook.chalkos.dev/v1","method":"METHOD_RUN","callId":"7f3a91c2",
+ "deadline":"DEADLINE","self":"db-1",
+ "run":{"hook":"leader-transfer","cluster":"db-a","run":"db-a-20261204-3",
+        "step":"upgrade/db-1/beforeReboot/leader-transfer","target":"db-1",
+        "args":{"away":"db-1"},"attempt":3}}

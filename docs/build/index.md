@@ -130,7 +130,7 @@ YAML, the files a unit reads, the tests that check them, the effects of a change
 checks that refuse a config a node cannot run, a change of a kind between images and the
 diagnostics operators run.
 
-<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md test-an-extension.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md -->
+<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md test-an-extension.md write-a-hook.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md -->
 <div class="grid cards" markdown>
 
 -   __[Write your first extension](first-extension.md)__
@@ -168,6 +168,12 @@ diagnostics operators run.
     ---
 
     Check what an image renders, refuses and reloads for a config, with tests that nix flake check runs
+
+-   __[Write a hook](write-a-hook.md)__
+
+    ---
+
+    Write a flavor's gates, actions and checks as a Go hook program, and test it with the conformance kit
 
 -   __[React to changes](react-to-changes.md)__
 

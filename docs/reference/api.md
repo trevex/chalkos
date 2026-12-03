@@ -1340,6 +1340,149 @@ The state of the image in the node's inactive slot.
 | `SLOT_STATE_STAGED` | 1 | The image's store is written and its own checker accepted its config, which STATE keeps in its config slot; its UKI is on the ESP under a name the boot loader does not boot. ActivateImage makes it boot next; a reboot boots the running image again. |
 | `SLOT_STATE_ACTIVE` | 2 | The image boots next: its UKI has its boot entry's name, counted after an upgrade and uncounted after a rollback from a boot that was not found healthy. |
 
+The definition is `api/chalkos/hook/v1/hook.proto`, package `chalkos.hook.v1`.
+
+## HookService { #hookservice }
+
+HookService runs the hooks of the image's flavor: Go hooks built into chalkd's flavor plugin and
+hook programs the image ships. Fleet tools drive flavor behaviour through it; none links flavor
+code. Discovery is NodeService.Contract's job.
+
+### Run { #hook-method-run }
+
+Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
+hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older
+token; chalkd keeps their final result (RESULT_OK or RESULT_DENIED) per (run, step) for 7 days
+and answers a repeated call with it and replayed set, without running the hook. The role each
+hook declares is required: operator by default. Available in normal mode to readers. The
+console may call it.
+
+Request: RunRequest. Response: RunResponse.
+
+#### RunRequest { #hook-message-runrequest }
+
+A call of one hook.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `hook` | string | The hook, as the image's hooks.json names it, such as "etcd-quorum". |
+| `cluster` | string | The cluster the call belongs to. |
+| `run` | string | The run the call belongs to; run and step are the result cache's key. |
+| `step` | string | Names the call within the run, with the node it is about: "upgrade/cp3/beforeReboot/etcd-quorum". |
+| `target` | string | The node the hook is about; empty for a cluster-wide hook such as a health check. |
+| `args` | google.protobuf.Struct | Checked by chalkd against the hook's argument schema before the hook runs. |
+| `attempt` | uint32 | How often the caller asked for this step before, counting from 1. |
+| `staged` | bool | Run the hook from the image staged in the inactive slot, as a plan hook runs. |
+| `call_id` | string | The call's ID in the journal, 8 to 32 lower-case hex digits, which a caller that follows the hook's log lines chooses; empty lets chalkd choose one. |
+
+#### RunResponse { #hook-message-runresponse }
+
+What a hook answered.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `result` | RunResponse.Result |  |
+| `retry_after` | google.protobuf.Duration |  |
+| `message` | string | Shown to the operator and recorded in the trail; credential values are masked. |
+| `facts` | google.protobuf.Struct | Output a later step reads; checked against the hook's facts schema, credentials redacted in every record. |
+| `reason` | chalkos.node.v1.ReasonDetail | Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema. |
+| `replayed` | bool | The result chalkd recorded for (run, step) earlier. |
+| `log_tail` | list of string | The last lines of the hook's log, for RESULT_DENIED and errors, masked. |
+| `call_id` | string | The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged. |
+
+Field types: [RunResponse.Result](#hook-enum-runresponseresult).
+
+## Messages of chalkos.hook.v1 { #hook-messages }
+
+These messages are held by fields of other messages.
+
+### Description { #hook-message-description }
+
+What a program answers to METHOD_DESCRIBE, and chalkd hooks describe prints of chalkd's built-in
+hooks: the interface they implement, from their own code.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `api_versions` | list of string |  |
+| `hooks` | list of HookSchema |  |
+
+Field types: [HookSchema](#hook-message-hookschema).
+
+### HookSchema { #hook-message-hookschema }
+
+One hook's interface.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | string |  |
+| `effect` | HookSchema.Effect |  |
+| `args` | google.protobuf.Struct | JSON Schema of the arguments. |
+| `facts` | google.protobuf.Struct | JSON Schema of the facts. |
+| `timeout` | google.protobuf.Duration | How long one call may run; the caller's deadline is the shorter of the two. |
+| `reasons` | list of string | Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME". |
+| `credentials` | list of string | JSON pointers of arguments and facts of type credential, masked everywhere but their target, as "/args/password" or "/facts/users/*/token". |
+
+Field types: [HookSchema.Effect](#hook-enum-hookschemaeffect).
+
+### ProgramRequest { #hook-message-programrequest }
+
+What chalkd writes to a hook program's standard input, as JSON.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `api_version` | string | "hook.chalkos.dev/v1". |
+| `method` | ProgramRequest.Method |  |
+| `call_id` | string | Also $CHALKOS_CALL_ID. |
+| `deadline` | google.protobuf.Timestamp | When the call's answer is of no more use: a program that starts later exits 3 without running the hook. Unset, the call has no deadline. |
+| `run` | RunRequest | The call, for METHOD_RUN. |
+| `self` | string | The node the program runs on. |
+
+Field types: [ProgramRequest.Method](#hook-enum-programrequestmethod), [RunRequest](#hook-message-runrequest).
+
+### ProgramResponse { #hook-message-programresponse }
+
+What a hook program writes to its standard output, as JSON: exactly one, then it exits 0.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `run` | RunResponse, oneof response |  |
+| `description` | Description, oneof response |  |
+
+Field types: [RunResponse](#hook-message-runresponse), [Description](#hook-message-description).
+
+## Enums of chalkos.hook.v1 { #hook-enums }
+
+### HookSchema.Effect { #hook-enum-hookschemaeffect }
+
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `EFFECT_UNSPECIFIED` | 0 |  |
+| `EFFECT_READ` | 1 | Reads alone: gates, facts, health and plan hooks. Never fenced, never cached. |
+| `EFFECT_WRITE` | 2 | May change something: actions. Fenced, and chalkd caches its final result per (run, step). |
+
+### ProgramRequest.Method { #hook-enum-programrequestmethod }
+
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `METHOD_UNSPECIFIED` | 0 |  |
+| `METHOD_DESCRIBE` | 1 |  |
+| `METHOD_RUN` | 2 |  |
+
+### RunResponse.Result { #hook-enum-runresponseresult }
+
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `RESULT_UNSPECIFIED` | 0 |  |
+| `RESULT_OK` | 1 | Done; continue. |
+| `RESULT_RETRY` | 2 | Not yet; ask again after retry_after. |
+| `RESULT_DENIED` | 3 | Must not proceed; reason says why. |
+
 The definition is `api/chalkos/kubernetes/v1/kubernetes.proto`, package `chalkos.kubernetes.v1`.
 
 ## KubernetesService { #kubernetesservice }
@@ -2039,7 +2182,7 @@ The state of a router's resolver.
 | `error` | string | Why Unbound does not run, such as unbound-control's error or the state of a VRF's unit; empty while it runs. |
 | `vrf` | string | The VRF whose resolver this is; empty for the default VRF's. |
 
-Sources: `api/chalkos/node/v1/node.proto`, `api/chalkos/kubernetes/v1/kubernetes.proto` and
-`api/chalkos/router/v1/router.proto`, rendered by protoc-gen-doc with `api/markdown.tmpl`. The
-modes and roles the methods name are those of the permissions in `pkg/chalkd/server.go` and of
-each flavor's plugin in `pkg/chalkd/flavors`.
+Sources: `api/chalkos/node/v1/node.proto`, `api/chalkos/hook/v1/hook.proto`,
+`api/chalkos/kubernetes/v1/kubernetes.proto` and `api/chalkos/router/v1/router.proto`, rendered
+by protoc-gen-doc with `api/markdown.tmpl`. The modes and roles the methods name are those of the
+permissions in `pkg/chalkd/server.go` and of each flavor's plugin in `pkg/chalkd/flavors`.
