@@ -8,11 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/sdk"
 )
 
 // docChange is a document that differs between a node's config slot and the inventory: added
@@ -137,21 +136,12 @@ func (c configDiff) writeRemoved(w io.Writer, removed string) {
 	}
 }
 
-// slotConfig asks a node for the documents of a slot, the running image's or with staged the
-// staged image's; none when the node holds none for the image.
+// slotConfig asks a node for its slot's config, as sdk.SlotConfig does.
 func slotConfig(ctx context.Context, conn *client.Conn, staged bool) (config.Redacted, error) {
-	return getConfig(ctx, conn, &nodev1.GetConfigRequest{Staged: staged})
+	return sdk.SlotConfig(ctx, conn, staged)
 }
 
-// getConfig asks a node for the documents the request names, which it serves redacted; none when
-// the node holds none.
+// getConfig asks a node for the documents the request names, as sdk.GetConfig does.
 func getConfig(ctx context.Context, conn *client.Conn, req *nodev1.GetConfigRequest) (config.Redacted, error) {
-	resp, err := conn.GetConfig(ctx, req)
-	if connect.CodeOf(err) == connect.CodeNotFound {
-		return config.Redacted{}, nil
-	}
-	if err != nil {
-		return config.Redacted{}, fmt.Errorf("ask for the config it holds: %w", err)
-	}
-	return config.ParseRedacted(strings.NewReader(resp.Documents))
+	return sdk.GetConfig(ctx, conn, req)
 }
