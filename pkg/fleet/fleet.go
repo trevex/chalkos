@@ -147,8 +147,10 @@ type Set struct {
 	ctx context.Context
 	// dir is the directory paths in messages are relative to: Path's, or Path when it is one.
 	dir string
-	// parsed holds the documents of each config file read so far, by path.
-	parsed map[string][]config.Document
+	// parsed holds the documents of each config file read so far, by path; parsedMu guards it, as
+	// chalkctl builds nodes' configs side by side.
+	parsedMu sync.Mutex
+	parsed   map[string][]config.Document
 	// mu guards artifacts, each OCI image read so far, or why it could not be read, by reference.
 	mu        sync.Mutex
 	artifacts map[string]artifactRead

@@ -246,9 +246,12 @@ func (s *Set) expand(patterns []string) ([]string, error) {
 	return files, nil
 }
 
-// read parses a config file once.
+// read parses a config file once; nodes that read it side by side may each parse it.
 func (s *Set) read(file string) ([]config.Document, error) {
-	if docs, ok := s.parsed[file]; ok {
+	s.parsedMu.Lock()
+	docs, ok := s.parsed[file]
+	s.parsedMu.Unlock()
+	if ok {
 		return docs, nil
 	}
 	f, err := os.Open(file)
@@ -256,11 +259,13 @@ func (s *Set) read(file string) ([]config.Document, error) {
 		return nil, err
 	}
 	defer f.Close()
-	docs, err := config.Parse(f)
+	docs, err = config.Parse(f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.rel(file), err)
 	}
+	s.parsedMu.Lock()
 	s.parsed[file] = docs
+	s.parsedMu.Unlock()
 	return docs, nil
 }
 
