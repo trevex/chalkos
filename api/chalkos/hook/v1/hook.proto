@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+// The hook protocol: how fleet tools run a flavor's hooks on a node, and how chalkd runs a hook
+// program. A hook is a gate, an action, a facts or health check or a plan step of the flavor's
+// orchestration descriptor. chalkd runs built-in hooks, written in Go in its flavor plugin, in its
+// own process, and hook programs, which the image ships, one process per call in a transient
+// systemd unit, writing a ProgramRequest as JSON to the program's standard input and reading one
+// ProgramResponse from its standard output. Both kinds describe themselves with a Description.
+package chalkos.hook.v1;
+
+import "chalkos/node/v1/node.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/trevex/chalkos/pkg/api/hook/v1;hookv1";
+
+// HookService runs the hooks of the image's flavor: Go hooks built into chalkd's flavor plugin and
+// hook programs the image ships. Fleet tools drive flavor behaviour through it; none links flavor
+// code. Discovery is NodeService.Contract's job.
+service HookService {
+  // Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
+  // hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older
+  // token; chalkd keeps their final result (RESULT_OK or RESULT_DENIED) per (run, step) for 7 days
+  // and answers a repeated call with it and replayed set, without running the hook. The role each
+  // hook declares is required: operator by default. Available in normal mode to readers. The
+  // console may call it.
+  rpc Run(RunRequest) returns (RunResponse);
+}
+
+// A call of one hook.
+message RunRequest {
+  // The hook, as the image's hooks.json names it, such as "etcd-quorum".
+  string hook = 1;
+  // The cluster the call belongs to.
+  string cluster = 2;
+  // The run the call belongs to; run and step are the result cache's key.
+  string run = 3;
+  // Names the call within the run, with the node it is about: "upgrade/cp3/beforeReboot/etcd-quorum".
+  string step = 4;
+  // The node the hook is about; empty for a cluster-wide hook such as a health check.
+  string target = 5;
+  // Checked by chalkd against the hook's argument schema before the hook runs.
+  google.protobuf.Struct args = 6;
+  // How often the caller asked for this step before, counting from 1.
+  uint32 attempt = 7;
+  // Run the hook from the image staged in the inactive slot, as a plan hook runs.
+  bool staged = 8;
+  // The call's ID in the journal, 8 to 32 lower-case hex digits, which a caller that follows the
+  // hook's log lines chooses; empty lets chalkd choose one.
+  string call_id = 9;
+}
+
+// What a hook answered.
+message RunResponse {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    // Done; continue.
+    RESULT_OK = 1;
+    // Not yet; ask again after retry_after.
+    RESULT_RETRY = 2;
+    // Must not proceed; reason says why.
+    RESULT_DENIED = 3;
+  }
+  Result result = 1;
+  google.protobuf.Duration retry_after = 2;
+  // Shown to the operator and recorded in the trail; credential values are masked.
+  string message = 3;
+  // Output a later step reads; checked against the hook's facts schema, credentials redacted in
+  // every record.
+  google.protobuf.Struct facts = 4;
+  // Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema.
+  chalkos.node.v1.ReasonDetail reason = 5;
+  // The result chalkd recorded for (run, step) earlier.
+  bool replayed = 6;
+  // The last lines of the hook's log, for RESULT_DENIED and errors, masked.
+  repeated string log_tail = 7;
+  // The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged.
+  string call_id = 8;
+}
+
+// What chalkd writes to a hook program's standard input, as JSON.
+message ProgramRequest {
+  enum Method {
+    METHOD_UNSPECIFIED = 0;
+    METHOD_DESCRIBE = 1;
+    METHOD_RUN = 2;
+  }
+  // "hook.chalkos.dev/v1".
+  string api_version = 1;
+  Method method = 2;
+  // Also $CHALKOS_CALL_ID.
+  string call_id = 3;
+  // When the call's answer is of no more use: a program that starts later exits 3 without running
+  // the hook. Unset, the call has no deadline.
+  google.protobuf.Timestamp deadline = 4;
+  // The call, for METHOD_RUN.
+  RunRequest run = 5;
+  // The node the program runs on.
+  string self = 6;
+}
+
+// What a hook program writes to its standard output, as JSON: exactly one, then it exits 0.
+message ProgramResponse {
+  oneof response {
+    RunResponse run = 1;
+    Description description = 2;
+  }
+}
+
+// What a program answers to METHOD_DESCRIBE, and chalkd hooks describe prints of chalkd's built-in
+// hooks: the interface they implement, from their own code.
+message Description {
+  repeated string api_versions = 1;
+  repeated HookSchema hooks = 2;
+}
+
+// One hook's interface.
+message HookSchema {
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    // Reads alone: gates, facts, health and plan hooks. Never fenced, never cached.
+    EFFECT_READ = 1;
+    // May change something: actions. Fenced, and chalkd caches its final result per (run, step).
+    EFFECT_WRITE = 2;
+  }
+  string name = 1;
+  Effect effect = 2;
+  // JSON Schema of the arguments.
+  google.protobuf.Struct args = 3;
+  // JSON Schema of the facts.
+  google.protobuf.Struct facts = 4;
+  // How long one call may run; the caller's deadline is the shorter of the two.
+  google.protobuf.Duration timeout = 5;
+  // Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME".
+  repeated string reasons = 6;
+  // JSON pointers of arguments and facts of type credential, masked everywhere but their target,
+  // as "/args/password" or "/facts/users/*/token".
+  repeated string credentials = 7;
+}
