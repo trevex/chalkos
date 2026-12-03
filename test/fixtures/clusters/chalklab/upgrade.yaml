@@ -1,15 +1,24 @@
 # The main cluster with chalklab on the upgrade image of the e2e upgrade test, whose Farewell kind
 # the test image does not have: config only the upgrade image accepts.
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: chalklab}
 spec:
   images:
     test-upgrade-metal: {source: {directory: images/test-upgrade-metal}}
-  all: {files: [cluster/*.yaml]}
-  groups:
-    test-upgrade: {imageName: test-upgrade-metal}
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: test}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: test}
+spec:
+  clusterRef: {name: test}
+  imageName: test-upgrade-metal
   nodes:
     chalklab:
-      groups: [test-upgrade]
       files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml]

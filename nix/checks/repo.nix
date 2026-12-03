@@ -25,14 +25,14 @@ let
         );
     in
     walk ../.. "";
-  # The image directories the e2e fixtures' inventories name, by their paths below
+  # The image directories the e2e fixtures' fleet documents name, by their paths below
   # test/fixtures/clusters. images.json there names, for each path, the variable that names the
   # image in the e2e tests, which read it too.
   fixtureImages = lib.mapAttrs (_: variable: testEnv.imageDirs.${variable}) (
     lib.importJSON ../../test/fixtures/clusters/images.json
   );
-  # The inventories of the e2e fixtures that chalkctl validate refuses, each with the refusal it
-  # wants.
+  # The fleet documents of the e2e fixtures that chalkctl validate refuses, each with the refusal
+  # it wants.
   refusedFixtures = {
     "chalklab/router-twice.yaml" =
       "the config is refused: BGPPeer/fabric: spec.interfaces: BGPPeer again and BGPPeer fabric both name enp0s3 in the VRF default; give each session one peer";
@@ -585,31 +585,31 @@ in
   docs-generated = docs.generated;
 
   # Every node of the e2e fixtures has config its image accepts, as chalkctl validate checks it
-  # against the directory of its image in the inventory, but for the inventories the e2e tests
-  # want refused, which chalkctl validate refuses with their message.
+  # against the directory of its image in the fleet documents, but for the fleet documents the e2e
+  # tests want refused, which chalkctl validate refuses with their message.
   fixtures = checkLib.validateDirectory {
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
-    # Every inventory of every cluster; the clusters' other files at the top, such as lab files,
-    # are no inventories. Every image the clusters name is one the e2e tests' registry serves.
+    # Every file of fleet documents of every cluster; the clusters' other files at the top, such as
+    # lab files, hold none. Every image the clusters name is one the e2e tests' registry serves.
     command = ''
-      inventories=$(grep -l '^kind: Inventory$' */*.yaml)
-      test -n "$inventories"
-      for inventory in $inventories; do
-        case "$inventory" in
+      fleets=$(grep -l '^kind: Fleet$' */*.yaml)
+      test -n "$fleets"
+      for docs in $fleets; do
+        case "$docs" in
           ${lib.concatStrings (
-            lib.mapAttrsToList (inventory: message: ''
-              ${inventory})
-                if refusal=$(chalkctl validate --inventory "$inventory" 2>&1); then
-                  echo "$inventory: chalkctl validate accepts it" >&2
+            lib.mapAttrsToList (docs: message: ''
+              ${docs})
+                if refusal=$(chalkctl validate --inventory "$docs" 2>&1); then
+                  echo "$docs: chalkctl validate accepts it" >&2
                   exit 1
                 fi
                 grep -qF ${lib.escapeShellArg message} <<<"$refusal" || { echo "$refusal" >&2; exit 1; }
                 ;;
             '') refusedFixtures
           )}
-          *) chalkctl validate --inventory "$inventory" ;;
+          *) chalkctl validate --inventory "$docs" ;;
         esac
       done
       # The images the clusters name, and every image they name by its digest, are those the e2e

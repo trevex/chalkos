@@ -22,9 +22,9 @@ import (
 
 // chalkctlWith runs chalkctl for the node, or for the cluster when n is nil, with a client file
 // instead of the secrets file, which chalkctl refuses beside it.
-func chalkctlWith(t *testing.T, n *node, inventory, config string, args ...string) (string, error) {
+func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
 	t.Helper()
-	args = append(args, "--inventory", inventoryPath(inventory), "--config", config)
+	args = append(args, "--inventory", fleetPath(fleetName), "--config", config)
 	if n != nil {
 		args = append(args, "--address", n.addr)
 	}
@@ -37,14 +37,14 @@ func chalkctlWith(t *testing.T, n *node, inventory, config string, args ...strin
 }
 
 // synchronised waits until chrony on the node follows the NTP server at the address server, as its
-// status with the inventory shows it.
-func synchronised(t *testing.T, n *node, inventory, name, server string) {
+// status with the fleet documents shows it.
+func synchronised(t *testing.T, n *node, fleetName, name, server string) {
 	t.Helper()
 	// A status that hangs ends with the wait rather than after it.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	waitFor(t, 5*time.Minute, name+"'s clock to follow "+server, func() error {
-		out, err := chalkctlContext(ctx, t, n, inventory, "status", name)
+		out, err := chalkctlContext(ctx, t, n, fleetName, "status", name)
 		if err != nil {
 			return err
 		}

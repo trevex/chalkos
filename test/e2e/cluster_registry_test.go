@@ -63,7 +63,7 @@ func clusterRegistry(t *testing.T, ctx context.Context, cs kubernetes.Interface,
 	if online {
 		t.Skip("the cluster registry's phase pushes the offline images")
 	}
-	group := filepath.Join(filepath.Dir(inventoryPath("base")), "groups", "registries.yaml")
+	group := filepath.Join(filepath.Dir(fleetPath("base")), "groups", "registries.yaml")
 	data, err := os.ReadFile(group)
 	if err != nil {
 		t.Fatal(err)

@@ -44,9 +44,9 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// fixtures is a copy of CHALKLAB_FIXTURES, the e2e clusters' inventories and config files, with
-// the image directories the environment names linked where their inventories point; empty without
-// CHALKLAB_FIXTURES.
+// fixtures is a copy of CHALKLAB_FIXTURES, the e2e clusters' fleet documents and config files,
+// with the image directories the environment names linked where their fleet documents point; empty
+// without CHALKLAB_FIXTURES.
 var fixtures string
 
 // fixtureImagesFile names, by where each of the fixtures' images points, the variable that names
@@ -107,8 +107,9 @@ func copyFixtures() (dir string, err error) {
 	return dir, nil
 }
 
-// inventories maps the tests' short names to the fixtures' inventory files.
-var inventories = map[string]string{
+// fleet documents maps the tests' short names to the fixtures' files of fleet documents, which
+// chalkctl takes with --inventory.
+var fleetFiles = map[string]string{
 	"base":           "chalklab/chalkos.yaml",
 	"added":          "chalklab/added.yaml",
 	"destructive":    "chalklab/destructive.yaml",
@@ -128,9 +129,9 @@ var inventories = map[string]string{
 	"ha":             "chalklab-ha/chalkos.yaml",
 }
 
-// inventoryPath is the copied inventory of the name.
-func inventoryPath(name string) string {
-	return filepath.Join(fixtures, inventories[name])
+// fleetPath is the copied file of fleet documents of the name.
+func fleetPath(name string) string {
+	return filepath.Join(fixtures, fleetFiles[name])
 }
 
 // rootHash is the root hash of the store of the image directory the variable names, in hex, as

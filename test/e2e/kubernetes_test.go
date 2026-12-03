@@ -855,10 +855,11 @@ var (
 )
 
 // vxlanRules returns the marking and the dropping rules of the node's VXLAN table, as the node's
-// preparation logged them last in this boot; inventory names the cluster's inventory, base or ha.
-func vxlanRules(t *testing.T, n *node, inventory, name string) (marks, drops []string) {
+// preparation logged them last in this boot; fleetName names the cluster's fleet documents, base or
+// ha.
+func vxlanRules(t *testing.T, n *node, fleetName, name string) (marks, drops []string) {
 	t.Helper()
-	out, err := chalkctl(t, n, inventory, "logs", name, "--unit", "chalkos-kubernetes")
+	out, err := chalkctl(t, n, fleetName, "logs", name, "--unit", "chalkos-kubernetes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +881,7 @@ func vxlanRules(t *testing.T, n *node, inventory, name string) (marks, drops []s
 // createLab creates the main cluster's lab of chalklab/lab.yaml through startLab; chalklab
 // bootstraps cp1, and createLab returns the nodes, the forwarded ports of cp1's API server and
 // of its cluster registry, and the lab's kubeconfig. chalklab printed the endpoint cp1 waited for,
-// and chalkctl reaches cp1 with the lab's inventory and client file.
+// and chalkctl reaches cp1 with the lab's fleet documents and client file.
 func createLab(t *testing.T, dir string, args ...string) (nodes map[string]*node, apiPort, registryPort int, kubeconfig string) {
 	t.Helper()
 	nodes, l, out, state := startLab(t, dir, labName, "lab.yaml", args...)
@@ -908,15 +909,15 @@ func createLab(t *testing.T, dir string, args ...string) (nodes map[string]*node
 	} else if forward := fmt.Sprintf("%d=127.0.0.1:%d", clusterRegistryPort, registryPort); !strings.Contains(out, forward) {
 		t.Errorf("chalklab status does not list cp1's forward %s", forward)
 	}
-	// The lab's inventory names cp1 at its forwarded port, not at its address on the cluster
+	// The lab's fleet documents name cp1 at its forwarded port, not at its address on the cluster
 	// network, which the host does not reach.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	statusOut, err := runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", "cp1", "--config", filepath.Join(state, "chalkctl.json"), "--inventory", filepath.Join(state, "chalkos.yaml")))
 	if err != nil {
-		t.Errorf("chalkctl status with the lab's inventory and client file: %v", err)
+		t.Errorf("chalkctl status with the lab's fleet documents and client file: %v", err)
 	} else if !strings.Contains(statusOut, "kubernetes controlplane: ") {
-		t.Error("chalkctl status with the lab's inventory and client file shows no Kubernetes status of cp1")
+		t.Error("chalkctl status with the lab's fleet documents and client file shows no Kubernetes status of cp1")
 	}
 	return nodes, apiPort, registryPort, filepath.Join(state, "kubeconfig")
 }

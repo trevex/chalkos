@@ -155,45 +155,45 @@ func (rl *routerLab) inTable(name, prefix, link string, table uint32) error {
 
 // failedUnit tells whether the router's status out shows a failed unit, and logs the journal of
 // each one it shows.
-func (rl *routerLab) failedUnit(name, inventory, out string) bool {
+func (rl *routerLab) failedUnit(name, fleetName, out string) bool {
 	rl.t.Helper()
 	units := regexp.MustCompile(`(?m)^failed unit (\S+)$`).FindAllStringSubmatch(out, -1)
 	for _, u := range units {
-		_, _ = chalkctl(rl.t, rl.nodes[name], inventory, "logs", name, "--unit", u[1])
+		_, _ = chalkctl(rl.t, rl.nodes[name], fleetName, "logs", name, "--unit", u[1])
 	}
 	return len(units) > 0
 }
 
 // failedJobs logs the journal of each unit whose job failed, as systemctl names it in the output
 // out of a delivery that failed, which may repeat it.
-func (rl *routerLab) failedJobs(name, inventory, out string) {
+func (rl *routerLab) failedJobs(name, fleetName, out string) {
 	rl.t.Helper()
 	logged := map[string]bool{}
 	for _, u := range regexp.MustCompile(`Job for (\S+) failed`).FindAllStringSubmatch(out, -1) {
 		if !logged[u[1]] {
 			logged[u[1]] = true
-			_, _ = chalkctl(rl.t, rl.nodes[name], inventory, "logs", name, "--unit", u[1])
+			_, _ = chalkctl(rl.t, rl.nodes[name], fleetName, "logs", name, "--unit", u[1])
 		}
 	}
 }
 
-// apply delivers the inventory's config to the routers in the order given, logs the journal of
+// apply delivers the fleet documents' config to the routers in the order given, logs the journal of
 // each unit whose job failed and stops the phase at the first refusal.
-func (rl *routerLab) apply(inventory string, names ...string) {
+func (rl *routerLab) apply(fleetName string, names ...string) {
 	rl.t.Helper()
 	for _, name := range names {
-		if out, err := chalkctl(rl.t, rl.nodes[name], inventory, "config", "apply", name); err != nil {
-			rl.failedJobs(name, inventory, out)
-			rl.t.Fatalf("config apply of %s with the inventory %s: %v\n%s", name, inventory, err, out)
+		if out, err := chalkctl(rl.t, rl.nodes[name], fleetName, "config", "apply", name); err != nil {
+			rl.failedJobs(name, fleetName, out)
+			rl.t.Fatalf("config apply of %s with the fleet documents %s: %v\n%s", name, fleetName, err, out)
 		}
 	}
 }
 
 // noFailedUnits checks that the routers' status shows no failed unit.
-func (rl *routerLab) noFailedUnits(inventory string, names ...string) {
+func (rl *routerLab) noFailedUnits(fleetName string, names ...string) {
 	rl.t.Helper()
 	for _, name := range names {
-		if out, err := chalkctl(rl.t, rl.nodes[name], inventory, "status", name); err != nil || rl.failedUnit(name, inventory, out) {
+		if out, err := chalkctl(rl.t, rl.nodes[name], fleetName, "status", name); err != nil || rl.failedUnit(name, fleetName, out) {
 			rl.t.Errorf("status of %s shows a failed unit: %v\n%s", name, err, out)
 		}
 	}
@@ -456,8 +456,8 @@ func (rl *routerLab) trial(t *testing.T) {
 		t.Fatal(err)
 	}
 	announced := before.ConfigVersion
-	// A trial that leaves r1 reachable is confirmed: r1 runs the base inventory's config again,
-	// without the address of edge0.
+	// A trial that leaves r1 reachable is confirmed: r1 runs the base fleet documents' config
+	// again, without the address of edge0.
 	out, err := chalkctl(t, rl.nodes["r1"], "base", "config", "apply", "--try", "1m", "r1")
 	if err != nil || !regexp.MustCompile(`(?m)^r1 keeps config \S+: the trial is confirmed$`).MatchString(out) {
 		t.Fatalf("config apply --try: %v\n%s", err, out)
@@ -489,7 +489,7 @@ func (rl *routerLab) trial(t *testing.T) {
 // with confirmed trials: the routes in fabric and imported into the default VRF, the unreachable
 // defaults, r2's resolver of fabric, and r1's PolicyRoute's rules, table 300 and chain, before
 // and after a boot of r1. r2's fabric then moves to table 200, which recreates the VRF, and the
-// base inventory brings everything back to the default VRF.
+// base fleet documents brings everything back to the default VRF.
 func (rl *routerLab) vrf(t *testing.T) {
 	// A confirmed trial proves that chalkctl's new connections reach chalkd on enp0s2, in the
 	// default VRF, once enp0s3 is in fabric. r1's BGP instance of r2's session moves from the
@@ -508,16 +508,16 @@ func (rl *routerLab) vrf(t *testing.T) {
 	// fabric's resolver runs bound to the VRF's device, which chalkos-resolvers started, and
 	// answers a query from within fabric, which the test image's chalktest-fabric-dns sends
 	// with the ID 0x1234.
-	resolverRunning := func(inventory string) func() error {
+	resolverRunning := func(fleetName string) func() error {
 		return func() error {
-			out, err := chalkctl(t, rl.nodes["r2"], inventory, "status", "r2")
+			out, err := chalkctl(t, rl.nodes["r2"], fleetName, "status", "r2")
 			if err != nil {
 				return err
 			}
 			if !regexp.MustCompile(`(?m)^resolver fabric: running$`).MatchString(out) {
 				return fmt.Errorf("status of r2 shows no running resolver of fabric:\n%s", out)
 			}
-			out, err = chalkctl(t, rl.nodes["r2"], inventory, "node", "diag", "r2", "chalktest-fabric-dns")
+			out, err = chalkctl(t, rl.nodes["r2"], fleetName, "node", "diag", "r2", "chalktest-fabric-dns")
 			if err != nil || !regexp.MustCompile(`^\s*12 34 8`).MatchString(out) {
 				return fmt.Errorf("r2's resolver of fabric did not answer from within fabric: %v\n%s", err, out)
 			}
@@ -620,7 +620,7 @@ func (rl *routerLab) vrf(t *testing.T) {
 	}
 	rl.noFailedUnits("vrf-table", "r2")
 
-	// The base inventory brings the sessions and edge0 back to the default VRF, and r2's BGP
+	// The base fleet documents brings the sessions and edge0 back to the default VRF, and r2's BGP
 	// instance with them. r1's policy routing goes: its rules, table 300's routes and the
 	// chain. The dummy link policy0 stays, as networkd never deletes a netdev.
 	rl.apply("base", "r1", "r2")
@@ -728,7 +728,7 @@ func (rl *routerLab) defaultRoute(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The base inventory sends the default route whatever r1's table holds.
+	// The base fleet documents sends the default route whatever r1's table holds.
 	rl.apply("base", "r1")
 	waitFor(t, 2*time.Minute, "r2's default route from r1 again", func() error { return rl.learned("::/0") })
 }
@@ -742,7 +742,7 @@ const (
 
 // wireguard gives both routers a WireGuard wg0 over addresses on enp0s3. r2 pings r1 through
 // the tunnel, the diagnostic wireguard shows r2's handshake and no private key, a wider range of
-// r1's peer reaches the running device and r1's routes, and the base inventory removes wg0.
+// r1's peer reaches the running device and r1's routes, and the base fleet documents removes wg0.
 func (rl *routerLab) wireguard(t *testing.T) {
 	// A failed phase logs networkd's journal on both routers.
 	defer func() {
@@ -779,8 +779,8 @@ func (rl *routerLab) wireguard(t *testing.T) {
 		t.Errorf("node routes of r1 shows no route of fd00:f2::/64 to wg0: %v\n%s", err, out)
 	}
 
-	// The base inventory removes the tunnel's units, then chalkos-vrf removes the devices with
-	// their keys and peers, and brings the unnumbered sessions back.
+	// The base fleet documents removes the tunnel's units, then chalkos-vrf removes the devices
+	// with their keys and peers, and brings the unnumbered sessions back.
 	rl.apply("base", "r1", "r2")
 	for _, name := range []string{"r1", "r2"} {
 		if out, err := chalkctl(t, rl.nodes[name], "base", "node", "diag", name, "links"); err != nil || strings.Contains(out, `"wg0"`) {
@@ -908,7 +908,7 @@ func (rl *routerLab) dhcp(t *testing.T) {
 	}
 	rl.noFailedUnits("dhcp", "r1")
 
-	// The base inventory stops the server; r2 first, so its client does not ask a server that
+	// The base fleet documents stops the server; r2 first, so its client does not ask a server that
 	// is gone.
 	rl.apply("base", "r2", "r1")
 	waitFor(t, time.Minute, "r1's DHCP servers to stop", func() error {

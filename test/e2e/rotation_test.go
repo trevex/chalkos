@@ -48,8 +48,8 @@ func rotations(t *testing.T, ctx context.Context, nodes map[string]*node, p peer
 	if _, err := cs.CoreV1().Secrets("default").Create(ctx, rotationSecret, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// Every node of the inventory takes part in a rotation: the lab's inventory names cp1 and w1
-	// alone, at their forwarded ports.
+	// Every node of the fleet documents take part in a rotation: the lab's fleet documents name cp1
+	// and w1 alone, at their forwarded ports.
 	state, err := lab.StateDir(labName)
 	if err != nil {
 		t.Fatal(err)

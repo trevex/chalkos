@@ -19,7 +19,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/inventory"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -63,14 +63,14 @@ func TestUpgrade(t *testing.T) {
 	t.Logf("installed after %v", time.Since(start).Round(time.Second))
 
 	nextImage, badImage := signedImage(t, dir, "CHALKLAB_UPGRADE_IMAGE_DIR"), signedImage(t, dir, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
-	pullInventory, layers := publish(t, reg, nextImage, ociInventory{
+	pullFleet, layers := publish(t, reg, nextImage, ociFleet{
 		base: "upgrade", out: "upgrade-oci.yaml", directory: "images/test-upgrade-metal", repo: "chalkos/test-upgrade",
 		files: "nodes/chalklab/farewell.yaml", registry: "nodes/chalklab/registry.yaml",
 		mirror: mirroredGuest,
 	})
 	pinnedPrefix := mirroredGuest + "/chalkos/test-upgrade@sha256:"
 	upgraded := time.Now()
-	out, err := chalkctl(t, nil, "", "upgrade", "chalklab", "--inventory", pullInventory, "--address", "chalklab="+n.addr, "--until", "stage")
+	out, err := chalkctl(t, nil, "", "upgrade", "chalklab", "--inventory", pullFleet, "--address", "chalklab="+n.addr, "--until", "stage")
 	if err != nil || !strings.Contains(out, "chalklab: config 4 added, 0 removed, 0 changed\n") ||
 		!strings.Contains(out, "chalklab: installing "+nextHash[:12]+", which it pulls from "+pinnedPrefix) ||
 		!strings.Contains(out, "chalklab: installed "+nextHash[:12]+", staged as .staged-chalkos_2.efi\n") ||
@@ -80,22 +80,22 @@ func TestUpgrade(t *testing.T) {
 	if _, ok := reg.served.Load(layers[ociimage.StoreType]); !ok {
 		t.Error("the node did not pull the store from the registry")
 	}
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullInventory); err != nil || !strings.Contains(out, "upgrade to "+nextHash[:12]+" staged; node activate makes it boot next\n") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet); err != nil || !strings.Contains(out, "upgrade to "+nextHash[:12]+" staged; node activate makes it boot next\n") {
 		t.Errorf("status with the image staged: %v", err)
 	}
-	// Config for the running image goes to the staged one too, which checks it with its own
-	// chalkd, so it must suit both: the inventory's without the Farewell the test image lacks, and
+	// Config for the running image goes to the staged one too, which checks it with its own chalkd,
+	// so it must suit both: the fleet documents' without the Farewell the test image lacks, and
 	// with another Greeting.
-	both := bothImagesInventory(t, pullInventory)
+	both := bothImagesFleet(t, pullFleet)
 	out, err = chalkctl(t, n, "", "config", "apply", "chalklab", "--inventory", both)
 	delivered := runsConfig.FindStringSubmatch(out)
 	if err != nil || delivered == nil || !strings.Contains(out, "chalklab boots config "+delivered[1]+" with its staged image too\n") {
 		t.Fatalf("config apply with the image staged: %v", err)
 	}
-	if out, err := chalkctl(t, n, "", "node", "activate", "chalklab", "--inventory", pullInventory); err != nil || !strings.Contains(out, "chalklab: activated "+nextHash[:12]+", which boots next as chalkos_2+3.efi\n") {
+	if out, err := chalkctl(t, n, "", "node", "activate", "chalklab", "--inventory", pullFleet); err != nil || !strings.Contains(out, "chalklab: activated "+nextHash[:12]+", which boots next as chalkos_2+3.efi\n") {
 		t.Fatalf("activate %s: %v", nextHash[:12], err)
 	}
-	if out, err := chalkctl(t, n, "", "node", "reboot", "chalklab", "--inventory", pullInventory, "--timeout", "10m"); err != nil || !strings.Contains(out, "chalklab: runs "+nextHash[:12]+", found healthy\n") {
+	if out, err := chalkctl(t, n, "", "node", "reboot", "chalklab", "--inventory", pullFleet, "--timeout", "10m"); err != nil || !strings.Contains(out, "chalklab: runs "+nextHash[:12]+", found healthy\n") {
 		t.Fatalf("reboot into %s: %v", nextHash[:12], err)
 	}
 	t.Logf("pulled and upgraded to %s in %v", nextHash[:12], time.Since(upgraded).Round(time.Second))
@@ -111,7 +111,7 @@ func TestUpgrade(t *testing.T) {
 		"state_boots":     "3",
 		"var_boots":       "2",
 	})
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the inventory's)\n") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the fleet documents')\n") {
 		t.Errorf("status after the upgrade: %v", err)
 	}
 	// The commands of the upgrade fenced the node: an older token and none are refused, and
@@ -167,9 +167,9 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || strings.Contains(out, "staged") || strings.Contains(out, "it boots next") || !strings.Contains(out, "pending config "+stay[1]+" (unchecked, since ") {
 		t.Errorf("status after the refused upgrade: %v\n%s", err, out)
 	}
-	// Another config apply --staged replaces the pending config with the inventory's, which the
-	// next operator upgrade gives the upgrade image: it boots it as chalkos_4 from slot B.
-	out, err = chalkctl(t, n, "", "config", "apply", "--staged", "chalklab", "--inventory", pullInventory)
+	// Another config apply --staged replaces the pending config with the fleet documents', which
+	// the next operator upgrade gives the upgrade image: it boots it as chalkos_4 from slot B.
+	out, err = chalkctl(t, n, "", "config", "apply", "--staged", "chalklab", "--inventory", pullFleet)
 	pending := pendingHeld.FindStringSubmatch(out)
 	if err != nil || pending == nil || pending[1] == stay[1] {
 		t.Fatalf("config apply --staged replacing the pending config: %v\n%s", err, out)
@@ -179,7 +179,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("upgrade back to %s with the pending config: %v", nextHash[:12], err)
 	}
 	assertFacts(t, readFacts(t, n.vm, time.Minute), map[string]string{"store_label": "store_" + nextHash[:16], "store_partition": "5", "state_boots": "5", "var_boots": "4"})
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullInventory); err != nil || !inventoryConfig.MatchString(out) || strings.Contains(out, "pending config") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet); err != nil || !fleetConfig.MatchString(out) || strings.Contains(out, "pending config") {
 		t.Errorf("status after the upgrade with the pending config: %v\n%s", err, out)
 	}
 	t.Logf("rolled back and upgraded again in %v", time.Since(rolled).Round(time.Second))
@@ -197,9 +197,9 @@ func TestUpgrade(t *testing.T) {
 	assertFacts(t, readFacts(t, n.vm, time.Minute), map[string]string{"store_label": "store_" + nextHash[:16], "store_partition": "5", "state_boots": "7", "var_boots": "6"})
 	// The upgrade image runs the config the upgrade gave it, not the one sent with the unhealthy
 	// image.
-	out, err = chalkctl(t, n, "", "status", "chalklab", "--inventory", pullInventory)
+	out, err = chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet)
 	if err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_4.efi\n") || !strings.Contains(out, "upgrade to "+badHash[:12]+" failed: rolled back to "+nextHash[:12]) ||
-		!strings.Contains(out, "units failed: chalktest-broken.service") || !inventoryConfig.MatchString(out) {
+		!strings.Contains(out, "units failed: chalktest-broken.service") || !fleetConfig.MatchString(out) {
 		t.Errorf("status after the fallback: %v", err)
 	}
 
@@ -215,7 +215,7 @@ func TestUpgrade(t *testing.T) {
 		GuestForwards: []lab.GuestForward{{Guest: registryGuest, Host: reg.host}},
 	})
 	readFacts(t, m.vm, 5*time.Minute)
-	installFromRegistry(t, m, reg, pullInventory, mirroredGuest+"/chalkos/test-upgrade:v1")
+	installFromRegistry(t, m, reg, pullFleet, mirroredGuest+"/chalkos/test-upgrade:v1")
 	assertFacts(t, readFacts(t, m.vm, 5*time.Minute), map[string]string{
 		"secureboot":      "1",
 		"usr_verity":      "verified",
@@ -229,7 +229,7 @@ func TestUpgrade(t *testing.T) {
 	// a plain chalkos_2.efi, as chalkctl upgrade and chalkctl node reboot wait for earlier in this
 	// test.
 	waitFor(t, 5*time.Minute, "the installed image's boot to be found healthy", func() error {
-		out, err = chalkctl(t, m, "", "status", "chalklab", "--inventory", pullInventory)
+		out, err = chalkctl(t, m, "", "status", "chalklab", "--inventory", pullFleet)
 		if err != nil {
 			return err
 		}
@@ -238,7 +238,7 @@ func TestUpgrade(t *testing.T) {
 		}
 		return nil
 	})
-	if !inventoryConfig.MatchString(out) {
+	if !fleetConfig.MatchString(out) {
 		t.Errorf("status after the install in place from the registry: %s", out)
 	}
 	t.Logf("installed %s in place from the registry in %v", nextHash[:12], time.Since(placed).Round(time.Second))
@@ -246,13 +246,13 @@ func TestUpgrade(t *testing.T) {
 }
 
 // installFromRegistry installs chalklab, the node n in maintenance mode, in place with the image
-// ref names in a registry, through the SDK, as a Cluster API provider installs a machine, with
-// the documents the inventory gives chalklab, filtered as chalkctl filters them. ref is resolved
+// ref names in a registry, through the SDK, as a Cluster API provider installs a machine, with the
+// documents the fleet documents give chalklab, filtered as chalkctl filters them. ref is resolved
 // to its digest first, with the default keychain. The test reads the image in its own process at
-// the address the node pulls it from, which the host reaches only through reg as its HTTP proxy,
-// as chalkctl does. HTTP_PROXY does not do here: net/http reads the proxy environment once per
+// the address the node pulls it from, which the host reaches only through reg as its HTTP proxy, as
+// chalkctl does. HTTP_PROXY does not do here: net/http reads the proxy environment once per
 // process, before publish set it.
-func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFile, ref string) {
+func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, ref string) {
 	t.Helper()
 	ctx := context.Background()
 	tr := remote.DefaultTransport.(*http.Transport)
@@ -265,11 +265,15 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 		t.Fatal(err)
 	}
 	flavors := sdkflavors.Builtin()
-	inv, err := inventory.Load(inventoryFile, flavors.NodeDocuments)
+	set, err := fleet.Load(ctx, fleetFile, flavors.NodeDocuments)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc, err := inv.Node("chalklab")
+	c, err := set.NodeCluster("chalklab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc, err := c.Node("chalklab")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,31 +295,31 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, inventoryFil
 	}
 }
 
-// inventoryConfig is status's line of a node that runs the config of the inventory it was given.
-var inventoryConfig = regexp.MustCompile(`(?m)^config [0-9a-f]{64} \(the inventory's\)$`)
+// fleetConfig is status's line of a node that runs the config of the fleet documents it was given.
+var fleetConfig = regexp.MustCompile(`(?m)^config [0-9a-f]{64} \(the fleet documents'\)$`)
 
 // runsConfig is config apply's line of a node that runs the config delivered, with its version.
 var runsConfig = regexp.MustCompile(`(?m)^chalklab runs config ([0-9a-f]{64})$`)
 
-// bothImagesInventory writes, beside the inventory at path, one that gives chalklab its config
+// bothImagesFleet writes, beside the fleet documents at path, one that gives chalklab its config
 // without the Farewell and with a Greeting of another message, which the test image and the
 // upgrade image both accept, and returns its path.
-func bothImagesInventory(t *testing.T, path string) string {
+func bothImagesFleet(t *testing.T, path string) string {
 	t.Helper()
 	dir := filepath.Dir(path)
 	greeting := "apiVersion: greeting.example.org/v1alpha1\nkind: Greeting\nmetadata: {name: hello}\nspec: {message: hello both, token: {secretRef: {name: greeting, key: token}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "nodes/chalklab/greeting-both.yaml"), []byte(greeting), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return deriveInventory(t, path, "upgrade-both.yaml", "nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml", "nodes/chalklab/greeting-both.yaml")
+	return deriveFleet(t, path, "upgrade-both.yaml", "nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml", "nodes/chalklab/greeting-both.yaml")
 }
 
 // pendingHeld is config apply's line of a node that holds the config pending, with its version.
 var pendingHeld = regexp.MustCompile(`(?m)^chalklab holds config ([0-9a-f]{64}) pending, unchecked; the next upgrade checks it against its image$`)
 
-// deriveInventory writes, beside the inventory at base, the inventory out with each pair of old
-// and new text replaced once, and returns its path.
-func deriveInventory(t *testing.T, base, out string, pairs ...string) string {
+// deriveFleet writes, beside the fleet documents at base, the fleet documents out with each pair of
+// old and new text replaced once, and returns its path.
+func deriveFleet(t *testing.T, base, out string, pairs ...string) string {
 	t.Helper()
 	data, err := os.ReadFile(base)
 	if err != nil {
@@ -341,19 +345,19 @@ func replaceOnce(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
-// ociInventory says how publish derives, from one of the fixtures' inventories, an inventory that
-// names an image in the registry.
-type ociInventory struct {
-	// base names the fixtures' inventory, as inventories names it, and out the file publish writes
-	// beside it.
+// ociFleet says how publish derives, from one of the fixtures' fleet documents, fleet documents
+// that names an image in the registry.
+type ociFleet struct {
+	// base names the fixtures' fleet documents, as fleetFiles names them, and out the file
+	// publish writes beside it.
 	base, out string
 	// directory is the image directory whose source the image in the registry replaces, and repo
 	// the repository the image is pushed to, as repo:v1.
 	directory, repo string
 	// files is the last file of the node's list, which registry, the file publish writes the
-	// Registry and its Secret to, follows; both are relative to the inventory.
+	// Registry and its Secret to, follows; both are relative to the fleet documents.
 	files, registry string
-	// mirror, when set, is the registry host the inventory names the image by, which the node
+	// mirror, when set, is the registry host the fleet documents name the image by, which the node
 	// reaches only through a Mirror whose endpoint is the registry; empty names the registry.
 	mirror string
 }
@@ -363,13 +367,13 @@ type ociInventory struct {
 // registryGuest.
 const mirroredGuest = "10.0.2.101:5000"
 
-// publish pushes the image directory to the registry and writes the inventory o describes. The
-// node gets a Registry with the registry's credentials, which allows plain HTTP to it, and, for
-// o.mirror, a Mirror of that host whose endpoint is the registry. chalkctl on
-// the host reaches the registry at the node's address of it through the registry itself as its
-// HTTP proxy, as the host has no route to 10.0.2.100, and authenticates with a docker config. It
-// returns the inventory and the digests of the image's store and boot-loader layers.
-func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociInventory) (string, map[types.MediaType]string) {
+// publish pushes the image directory to the registry and writes the fleet documents o describes.
+// The node gets a Registry with the registry's credentials, which allows plain HTTP to it, and, for
+// o.mirror, a Mirror of that host whose endpoint is the registry. chalkctl on the host reaches the
+// registry at the node's address of it through the registry itself as its HTTP proxy, as the host
+// has no route to 10.0.2.100, and authenticates with a docker config. It returns the fleet
+// documents and the digests of the image's store and boot-loader layers.
+func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociFleet) (string, map[types.MediaType]string) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), imageDir)
 	if err != nil {
@@ -413,10 +417,10 @@ spec: {data: {password: "` + reg.password + `"}}
 	if o.mirror != "" {
 		registryDocs += "---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: e2e}\nspec: {registry: \"" + o.mirror + "\", endpoints: [\"http://" + registryGuest + "\"]}\n"
 	}
-	base := inventoryPath(o.base)
+	base := fleetPath(o.base)
 	dir := filepath.Dir(base)
 	if err := os.WriteFile(filepath.Join(dir, o.registry), []byte(registryDocs), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return deriveInventory(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
+	return deriveFleet(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
 }
