@@ -31,6 +31,8 @@ type TakeRequest struct {
 	// NodeService.Fence, so their older executors stop: a run's, none for a one-off, whose own
 	// calls raise the nodes they change.
 	Read, Raise []string
+	// Lease, when set, is the executor's lease, which Take checks before it raises the nodes.
+	Lease Lease
 }
 
 // Observed is a node's fence as Take read it.
@@ -96,6 +98,11 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	}
 	t.Record = rec
 	ctx = client.WithFence(ctx, t.Fence)
+	if req.Lease != nil {
+		if err := checkLease(req.Lease); err != nil {
+			return ctx, Taken{}, err
+		}
+	}
 	raise := slices.DeleteFunc(slices.Clone(req.Raise), func(name string) bool { return down[name] })
 	if err := raiseFences(ctx, nodes, raise); err != nil {
 		return ctx, Taken{}, err
@@ -209,11 +216,23 @@ func raiseFences(ctx context.Context, nodes flavor.Nodes, names []string) error 
 var ErrFenced = errors.New("another run took over the cluster")
 
 // Fenced reports whether err is, or wraps, a node's STALE_FENCE refusal, and the token the node
-// accepted, as "lab/44".
+// accepted, as "lab/44": also one joined after another node's error that names another reason.
 func Fenced(err error) (accepted string, ok bool) {
-	r, md := client.ReasonOf(err)
-	if r != reason.StaleFence {
+	if err == nil {
 		return "", false
 	}
-	return md["accepted"], true
+	if r, md := client.ReasonOf(err); r == reason.StaleFence {
+		return md["accepted"], true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() error }:
+		return Fenced(u.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if accepted, ok := Fenced(e); ok {
+				return accepted, true
+			}
+		}
+	}
+	return "", false
 }

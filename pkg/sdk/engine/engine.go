@@ -1,0 +1,838 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/anypb"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/statusview"
+	"github.com/trevex/chalkos/pkg/strs"
+)
+
+// RolloutTrial is how long an ordered delivery keeps a coordinator's config on trial without a
+// trial of the run's own: long enough for its components to pull their images and start, which the
+// delivered gates wait for.
+const RolloutTrial = 10 * time.Minute
+
+// DefaultTimeout is Request.Timeout when it is zero.
+const DefaultTimeout = 30 * time.Minute
+
+// Request is what a run changes and how.
+type Request struct {
+	Kind Kind
+	// Nodes are the nodes the run changes: for an upgrade those the front end chose, each with its
+	// image; for a rollback those named, else every node of All; for a reboot one; for a delivery
+	// those named, in order.
+	Nodes []string
+	// Named are the nodes the command named, empty for every node, and Image the image it named,
+	// as the record keeps them for a resume.
+	Named []string
+	Image string
+	// All are every node of the cluster: the inventory's, or without one those the front end
+	// reaches.
+	All []string
+	// Observed are what the front end read of nodes already, as Observe reads it; Plan reads the
+	// others.
+	Observed map[string]Observation
+	// Images are the images an upgrade stages, by node.
+	Images map[string]Image
+	// Until is how far the run takes its nodes; zero is UntilReboot, and a delivery's
+	// UntilConfirm.
+	Until Until
+	// MaxUnavailable is how many nodes that are no coordinators change at once.
+	MaxUnavailable int
+	// Recover takes the named nodes through their core API alone: no constraints, holds or
+	// roles.
+	Recover bool
+	// RetryFailed installs an image again, once, on nodes that fell back from it.
+	RetryFailed bool
+	// NoHold reboots without the policies' holds, as node reboot --no-drain.
+	NoHold bool
+	// Try is a delivery's trial; 0 delivers for good, unless an ordered coordinator's
+	// RolloutTrial.
+	Try time.Duration
+	// NoConfirm leaves a delivery's trial open.
+	NoConfirm bool
+	// Timeout bounds each wait for a node and each policy action, such as a drain; 0 is
+	// DefaultTimeout.
+	Timeout time.Duration
+	Options Options
+	// RefuseOrdered, when set, is Plan's error for a delivery that must go in order, as one that
+	// carries payloads, which a trial does not take.
+	RefuseOrdered error
+	// Command is the command line, for the record.
+	Command string
+}
+
+// Image is an image an upgrade stages: chalkctl's disk image or a reference the node pulls.
+type Image interface {
+	// Name is the image's name in messages.
+	Name() string
+	// Header describes the image to the node, its root hash among it.
+	Header() *nodev1.ImageHeader
+	// Source is where the node takes the image from; nil when the engine streams it.
+	Source() *nodev1.ImageSource
+	// Size is the bytes Stream gives.
+	Size() uint64
+	// Stream opens the image's parts, which done closes; called only for an image without a
+	// Source.
+	Stream() (r io.Reader, done func(), err error)
+	// Facts are the image's flavor facts, which constraints check; nil without.
+	Facts() *anypb.Any
+	// Origin is where the front end read the image, for the record: an image directory, a raw
+	// image or a registry reference.
+	Origin() string
+}
+
+// FrontEnd is what a run asks its front end in the middle of a node's steps.
+type FrontEnd interface {
+	// BeforeStage runs on the node's connection before ensure-staged sends the image: chalkctl
+	// prints what the config Engine.Delivery gives the node changes, and calls Engine.Withhold for
+	// a node that refuses to show its config, which withholds config from it and every later one.
+	BeforeStage(ctx context.Context, conn *client.Conn, node string) error
+	// Progress receives how much of an image of total bytes was sent to node; nil prints nothing.
+	Progress(node string, total uint64) func(sent uint64)
+	// Version is the version of the config a delivery gives node, read on conn, which a delivery to
+	// several nodes compares with the one the node runs.
+	Version(ctx context.Context, conn *client.Conn, node string) (string, error)
+	// Delivery builds the request that delivers node its config, on conn; try is the trial the
+	// engine sends with it. It prints what the front end prints before a delivery.
+	Delivery(ctx context.Context, conn *client.Conn, node string, try time.Duration) (*nodev1.ApplyConfigRequest, DeliveredConfig, error)
+	// Applied receives the answer to a delivery that went through, which chalkctl prints.
+	Applied(node string, resp *nodev1.ApplyConfigResponse)
+	// Finish ends node's delivery with err, nil once it went through, and returns the error it
+	// ends with, as chalkctl refreshes revocations whatever happened.
+	Finish(ctx context.Context, node string, err error) error
+}
+
+// DeliveredConfig is what a FrontEnd's Delivery delivers: the config's version and the one the
+// node ran.
+type DeliveredConfig struct {
+	Version, Running string
+}
+
+// Observation is what a run reads of a node before it changes it.
+type Observation struct {
+	Info   *nodev1.InfoResponse
+	Status *nodev1.StatusResponse
+	// Role is the node's role, as its flavor's flavor.Roles observes it; Roled is set when its
+	// flavor has a Policy, which holds it through its phases.
+	Role  flavor.Role
+	Roled bool
+}
+
+// Engine runs a rollout: Plan, then Start, then Run, once.
+type Engine struct {
+	// Nodes reaches the cluster's nodes; its Cluster is the cluster the run changes.
+	Nodes flavor.Nodes
+	// Flavors are the flavors the run knows: those with a Policy hold and order their nodes, and
+	// their flavor.Roles read the nodes' roles.
+	Flavors flavor.Set
+	// Store keeps the run record; nil keeps it in memory.
+	Store Store
+	// Lease is checked before every side effect; nil is FileLease.
+	Lease Lease
+	// Executor names the run on the nodes, as "chalkctl/alice@x1".
+	Executor string
+	// Say prints a line of progress; Warn a warning. The engine serialises them, and calls neither
+	// while it holds the record.
+	Say, Warn func(format string, args ...any)
+	FrontEnd  FrontEnd
+	// Dial connects to node anew, as a trial's confirmation needs, and as a delivery uses.
+	Dial func(ctx context.Context, node string) (*client.Conn, error)
+	// Poll is the time between two looks at a node waited for (3s); Grace how long a settled boot
+	// may stay unhealthy before the wait for it stops (1m); GateWait how long gates are retried
+	// (1m, at most Request.Timeout); TrialEnd how long a confirmation and the wait for a trial's
+	// end may run past its deadline (2m).
+	Poll, Grace, GateWait, TrialEnd time.Duration
+
+	req      Request
+	policies map[string]Policy
+	nodes    map[string]*node
+	// coordinators are the cluster's nodes that act for the others.
+	coordinators []string
+	// ordered are the flavors whose constraints a delivery changes.
+	ordered map[string]bool
+	// rollbackTo is the image a rollback boots.
+	rollbackTo *nodev1.BootImage
+	withheld   atomic.Bool
+	// withholdOnce makes the front end's withhold line print once.
+	withholdOnce sync.Once
+	// cancel ends the run's context once a node refused it for a newer fence.
+	cancel context.CancelCauseFunc
+	// fenced ends, through fence, once a node refused the run for a newer fence, which ends its
+	// completion steps too, also those a stop let run; fenceOnce makes it.
+	fenceOnce sync.Once
+	fenced    context.Context
+	fence     context.CancelCauseFunc
+
+	mu      sync.Mutex
+	rec     *Record
+	version string
+	// wave is the index of the next wave step runs.
+	wave int
+
+	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
+	out       sync.Mutex
+	trailOnce sync.Once
+}
+
+func (e *Engine) poll() time.Duration     { return cmp.Or(e.Poll, 3*time.Second) }
+func (e *Engine) grace() time.Duration    { return cmp.Or(e.Grace, time.Minute) }
+func (e *Engine) trialEnd() time.Duration { return cmp.Or(e.TrialEnd, 2*time.Minute) }
+
+// timeout is the request's Timeout, or DefaultTimeout.
+func (e *Engine) timeout() time.Duration { return cmp.Or(e.req.Timeout, DefaultTimeout) }
+
+func (e *Engine) gateWait() time.Duration { return min(cmp.Or(e.GateWait, time.Minute), e.timeout()) }
+
+func (e *Engine) store() Store {
+	if e.Store == nil {
+		e.Store = &MemoryStore{}
+	}
+	return e.Store
+}
+
+func (e *Engine) lease() Lease {
+	if e.Lease == nil {
+		return FileLease{}
+	}
+	return e.Lease
+}
+
+// trailTimeout bounds each append to the trail, so a store that does not answer holds the run up
+// only so long.
+const trailTimeout = 10 * time.Second
+
+// say prints a line of progress, from any node's goroutine, and adds it to the trail. A trail
+// that cannot be written warns once; the run goes on without it.
+func (e *Engine) say(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	e.mu.Lock()
+	trail := e.rec != nil
+	if trail {
+		e.rec.Trail.Last = line
+		e.rec.Trail.Entries++
+	}
+	e.mu.Unlock()
+	e.out.Lock()
+	defer e.out.Unlock()
+	if e.Say != nil {
+		e.Say("%s", line)
+	}
+	if !trail {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), trailTimeout)
+	defer cancel()
+	if err := e.store().Trail(ctx, TrailEntry{Time: time.Now().UTC(), Line: line}); err != nil && e.Warn != nil {
+		e.trailOnce.Do(func() { e.Warn("the run's trail: %v", err) })
+	}
+}
+
+// warn prints a warning.
+func (e *Engine) warn(format string, args ...any) {
+	e.out.Lock()
+	defer e.out.Unlock()
+	if e.Warn != nil {
+		e.Warn(format, args...)
+	}
+}
+
+// node is a node of a run.
+type node struct {
+	name string
+	// flavor is the flavor of the image it runs, as its Info names it.
+	flavor string
+	// policy is its flavor's; nil when the flavor has none, so the node has no role.
+	policy Policy
+	role   flavor.Role
+	// image is what an upgrade stages on it; delivery the config it gets with the image, nil when
+	// the run withholds config, and secret the fallback secret of the config's new volumes.
+	image    Image
+	delivery *sdk.Delivery
+	secret   string
+	// uncounted is set once a rollback staged its image without tries; held once its policy held
+	// it before its reboot.
+	uncounted, held bool
+	// status is the node's status as the plan read it.
+	status *nodev1.StatusResponse
+	// version is the config a delivery gives it, and runs the config it runs.
+	version, runs string
+}
+
+// coordinator reports whether the node acts for the others in its flavor's cluster.
+func (n *node) coordinator() bool { return n.policy != nil && n.role.Coordinator }
+
+// member reports whether the node serves its flavor's cluster.
+func (n *node) member() bool { return n.policy != nil && n.role.Member }
+
+// heldNote says that the node stays held after an error, in the words of the flavor that holds
+// it, such as "it stays cordoned", or as held by its flavor when it gives none.
+func (n *node) heldNote() string {
+	if n.policy == nil || n.role.Held == "" {
+		return "it stays held by its flavor"
+	}
+	return "it stays " + n.role.Held
+}
+
+// stillHeld adds to err, when the node's flavor holds it, that it stays held and that the command
+// run again waits for it and releases it.
+func (n *node) stillHeld(err error) error {
+	if n.held && n.member() {
+		return fmt.Errorf("%w; %s; run the command again to wait for it and release it", err, n.heldNote())
+	}
+	return err
+}
+
+// orchestrated reports whether the flavor called name has a Policy.
+func (e *Engine) orchestrated(name string) bool {
+	for _, f := range e.Flavors {
+		if f.Name() == name {
+			_, ok := f.(Orchestrated)
+			return ok
+		}
+	}
+	return false
+}
+
+// buildPolicies builds the policies of the run's flavors with its options.
+func (e *Engine) buildPolicies() {
+	e.policies = map[string]Policy{}
+	for _, o := range flavor.Hooks[Orchestrated](e.Flavors) {
+		name := o.(flavor.Flavor).Name()
+		e.policies[name] = o.Policy(PolicyParams{Options: e.req.Options[name], Timeout: e.timeout(), GateWait: e.gateWait()})
+	}
+}
+
+// Observe reads what a node runs, its status and, with roles, its role in its flavor's cluster.
+func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observation, error) {
+	var o Observation
+	err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
+		info, err := conn.Info(ctx, &nodev1.InfoRequest{})
+		if err != nil {
+			return err
+		}
+		st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+		if err != nil {
+			return err
+		}
+		if roles {
+			if o.Role, o.Roled, err = e.readRole(ctx, conn, info.GetFlavor()); err != nil {
+				return err
+			}
+		}
+		o.Info, o.Status = info, st
+		return nil
+	})
+	return o, err
+}
+
+// readRole reads the node's role in the cluster of its flavor, called name, as its flavor.Roles
+// observes it: none when the flavor has no Policy, the zero Role when it has no Roles.
+func (e *Engine) readRole(ctx context.Context, conn *client.Conn, name string) (flavor.Role, bool, error) {
+	if !e.orchestrated(name) {
+		return flavor.Role{}, false, nil
+	}
+	for _, f := range e.Flavors {
+		if r, ok := f.(flavor.Roles); ok && f.Name() == name {
+			role, err := r.ObservedRole(ctx, conn)
+			return role, true, err
+		}
+	}
+	return flavor.Role{}, true, nil
+}
+
+// Withhold keeps the run's config and fallback secrets from the nodes from now on and prints the
+// line once, as below the admin role, which may not deliver config with an image.
+func (e *Engine) Withhold(format string, args ...any) {
+	e.withholdOnce.Do(func() {
+		e.withheld.Store(true)
+		e.say(format, args...)
+	})
+}
+
+// Withheld reports whether the run withholds config.
+func (e *Engine) Withheld() bool { return e.withheld.Load() }
+
+// SetDelivery gives node d, the config it gets with its image, and the fallback secret of its new
+// encrypted volumes; an error for a node the run does not change.
+func (e *Engine) SetDelivery(node string, d *sdk.Delivery, secret string) error {
+	n, ok := e.nodes[node]
+	if !ok {
+		return fmt.Errorf("the run does not change %s", node)
+	}
+	n.delivery, n.secret = d, secret
+	return nil
+}
+
+// Delivery is the config node gets with its image: nil while the run withholds config.
+func (e *Engine) Delivery(node string) *sdk.Delivery {
+	if n := e.nodes[node]; n != nil && !e.withheld.Load() {
+		return n.delivery
+	}
+	return nil
+}
+
+// RollbackTo is the image a rollback boots.
+func (e *Engine) RollbackTo() *nodev1.BootImage { return e.rollbackTo }
+
+// Coordinators are the cluster's nodes that act for the others.
+func (e *Engine) Coordinators() []string { return slices.Clone(e.coordinators) }
+
+// Ordered reports whether a delivery goes in its constraints' order.
+func (e *Engine) Ordered() bool { return len(e.ordered) > 0 }
+
+// split sorts the run's nodes into the coordinators and the others, each by name.
+func (e *Engine) split() (coordinators, others []string) {
+	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+		if e.goesFirst(e.nodes[name]) {
+			coordinators = append(coordinators, name)
+		} else {
+			others = append(others, name)
+		}
+	}
+	return coordinators, others
+}
+
+// goesFirst reports whether the node goes first, one at a time: a coordinator, and in a delivery
+// one of a flavor the delivery orders.
+func (e *Engine) goesFirst(n *node) bool {
+	if e.req.Kind == KindDeliver {
+		return n.coordinator() && e.ordered[n.flavor]
+	}
+	return n.coordinator()
+}
+
+// Order is the order the run takes its nodes in.
+func (e *Engine) Order() []string {
+	if e.req.Kind == KindDeliver && !e.Ordered() {
+		return slices.Clone(e.req.Nodes)
+	}
+	coordinators, others := e.split()
+	return append(coordinators, others...)
+}
+
+// waves are the run's waves: each coordinator alone, then the other nodes in batches of
+// MaxUnavailable; a delivery's nodes one at a time.
+func (e *Engine) waves() [][]string {
+	var waves [][]string
+	if e.req.Kind == KindDeliver {
+		for _, name := range e.Order() {
+			waves = append(waves, []string{name})
+		}
+		return waves
+	}
+	coordinators, others := e.split()
+	for _, name := range coordinators {
+		waves = append(waves, []string{name})
+	}
+	for batch := range slices.Chunk(others, max(e.req.MaxUnavailable, 1)) {
+		waves = append(waves, batch)
+	}
+	return waves
+}
+
+// Start takes the run's fence over every node of the cluster, through Take, names the run and
+// saves its record. It returns the context every call of the run carries the token with.
+func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken, error) {
+	if err := e.allowed(ctx); err != nil {
+		return ctx, Taken{}, err
+	}
+	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: rec.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease()})
+	if err != nil {
+		return ctx, taken, err
+	}
+	now := time.Now().UTC()
+	rec.Fence, rec.Cluster = taken.Record.Fence, taken.Record.Cluster
+	// The front end decides the config after Plan: record what Start found.
+	rec.Inputs.ConfigWithheld = e.Withheld()
+	for name, n := range e.nodes {
+		if d := e.Delivery(name); d != nil {
+			if rec.Inputs.Documents == nil {
+				rec.Inputs.Documents = map[string]string{}
+			}
+			rec.Inputs.Documents[name] = d.Version
+		} else if n.version != "" {
+			if rec.Inputs.Documents == nil {
+				rec.Inputs.Documents = map[string]string{}
+			}
+			rec.Inputs.Documents[name] = n.version
+		}
+	}
+	rec.ID = fmt.Sprintf("%s-%s-%d", rec.Cluster, now.Format("20060102"), rec.Fence.Generation)
+	rec.State, rec.Started, rec.Updated = Running, now, now
+	e.mu.Lock()
+	e.rec, e.version = rec, taken.Version
+	e.mu.Unlock()
+	return ctx, taken, e.save(ctx)
+}
+
+// save saves the record.
+func (e *Engine) save(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == nil {
+		return nil
+	}
+	e.rec.Updated = time.Now().UTC()
+	version, err := e.store().Save(ctx, e.rec, e.version)
+	if err != nil {
+		return fmt.Errorf("save the run record: %w", err)
+	}
+	e.version = version
+	return nil
+}
+
+// nodeRecord is the record of the node; nil before Start.
+func (e *Engine) nodeRecord(name string) *NodeRecord {
+	if e.rec == nil || len(e.rec.Plan) == 0 {
+		return nil
+	}
+	return e.rec.Plan[0].Nodes[name]
+}
+
+// mark records where the node stands and saves the record.
+func (e *Engine) mark(ctx context.Context, n *node, state NodeState, step string) error {
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil {
+		r.State, r.Step, r.Held = state, step, n.held
+	}
+	e.mu.Unlock()
+	return e.save(ctx)
+}
+
+// saveAfterStop bounds a save that runs also after the run's context ended, so a store that does
+// not answer holds the run's end up only so long.
+const saveAfterStop = time.Minute
+
+// afterStop is ctx without its end, bounded by saveAfterStop.
+func afterStop(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), saveAfterStop)
+}
+
+// markFailed records the node's error, and Failed unless it fell back, and saves the record also
+// after the run's context ended, for saveAfterStop at most; a record it cannot save warns.
+func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil {
+		if r.State != FellBack {
+			r.State = NodeFailed
+		}
+		r.Held, r.Error = n.held, err.Error()
+	}
+	e.mu.Unlock()
+	ctx, cancel := afterStop(ctx)
+	defer cancel()
+	if err := e.save(ctx); err != nil {
+		e.warn("%s: %v", n.name, err)
+	}
+}
+
+// allowed fails once the run may send nothing more: its context ended, a node refused it for a
+// newer fence, or its lease lapsed.
+func (e *Engine) allowed(ctx context.Context) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	if e.isFenced() {
+		return ErrFenced
+	}
+	return checkLease(e.lease())
+}
+
+// checkLease fails once the lease lapsed.
+func checkLease(l Lease) error {
+	if err := l.Check(time.Now().Round(0)); err != nil {
+		return fmt.Errorf("the run's lease: %w", err)
+	}
+	return nil
+}
+
+// fencedSignal is the context that ends once a node refused the run for a newer fence.
+func (e *Engine) fencedSignal() context.Context {
+	e.fenceOnce.Do(func() { e.fenced, e.fence = context.WithCancelCause(context.Background()) })
+	return e.fenced
+}
+
+// isFenced reports whether a node refused the run for a newer fence.
+func (e *Engine) isFenced() bool { return e.fencedSignal().Err() != nil }
+
+// noteFenced ends the run, and its completion steps, when err is a node's refusal for a newer
+// fence, so no other goroutine of the run sends anything.
+func (e *Engine) noteFenced(err error) {
+	if _, fenced := Fenced(err); !fenced {
+		return
+	}
+	e.fencedSignal()
+	e.fence(ErrFenced)
+	if e.cancel != nil {
+		e.cancel(ErrFenced)
+	}
+}
+
+// stopping reports whether the run's context ended for a stop, as with Ctrl-C, rather than for a
+// newer fence.
+func stopping(ctx context.Context) bool {
+	return ctx.Err() != nil && !errors.Is(context.Cause(ctx), ErrFenced)
+}
+
+// completing is the context of a completion step, such as a node's release, which runs also after
+// a stop: ctx without its end, bounded by the run's timeout, which a newer fence still ends, also
+// one found after the stop. It fails at once after a newer fence: the newer executor owns the
+// nodes.
+func (e *Engine) completing(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrFenced) {
+		return nil, nil, cause
+	}
+	if e.isFenced() {
+		return nil, nil, ErrFenced
+	}
+	c, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	c, cancelTimeout := context.WithTimeout(c, e.timeout())
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(context.Cause(ctx), ErrFenced) {
+			cancel(ErrFenced)
+		}
+	})
+	stopFenced := context.AfterFunc(e.fencedSignal(), func() { cancel(ErrFenced) })
+	return c, func() {
+		stop()
+		stopFenced()
+		cancelTimeout()
+		cancel(nil)
+	}, nil
+}
+
+// dispatch records the side effect it is about to send the node, with what the node reports
+// once it took effect, after the lease and the run's context allow it, and saves the record; the
+// lease and the context must allow it still once the record is saved. Nothing is sent after it
+// fails.
+func (e *Engine) dispatch(ctx context.Context, n *node, state NodeState, step string, expect *Expect) error {
+	if err := e.allowed(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil {
+		r.State, r.Step, r.Held, r.Dispatched, r.Expect = state, step, n.held, time.Now().UTC(), expect
+	}
+	e.mu.Unlock()
+	if err := e.save(ctx); err != nil {
+		return err
+	}
+	return e.allowed(ctx)
+}
+
+// runNode is the run's node called name, or one the run did not plan, as a confirmation's
+// without a plan.
+func (e *Engine) runNode(name string) *node {
+	if n := e.nodes[name]; n != nil {
+		return n
+	}
+	return &node{name: name}
+}
+
+// started reports whether Start named the run.
+func (e *Engine) started() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.rec != nil
+}
+
+// progress is what a step did.
+type progress struct {
+	// Wave are the nodes the step took; Done is set once no wave is left.
+	Wave []string
+	Done bool
+}
+
+// step runs the next wave: a coordinator alone, or a batch of nodes side by side, each as far as
+// the run's Until takes it. A batch's errors are joined; each node of a failed batch still reaches
+// its next safe point. The first node refused for a newer fence ends the run's context, so no
+// other node is sent anything, and records the run Fenced.
+func (e *Engine) step(ctx context.Context) (progress, error) {
+	waves := e.rec.Plan[0].Waves
+	if e.wave >= len(waves) {
+		return progress{Done: true}, nil
+	}
+	wave := waves[e.wave]
+	e.wave++
+	e.mu.Lock()
+	e.rec.Current = wave
+	e.mu.Unlock()
+	errs := make([]error, len(wave))
+	delivered := make([]bool, len(wave))
+	var wg sync.WaitGroup
+	for i, name := range wave {
+		wg.Go(func() {
+			n := e.nodes[name]
+			var err error
+			switch e.req.Kind {
+			case KindDeliver:
+				delivered[i], err = e.deliverNode(ctx, n)
+			case KindReboot:
+				err = e.rebootNode(ctx, n)
+			default:
+				err = e.upgradeNode(ctx, n)
+			}
+			if err == nil {
+				err = e.mark(ctx, n, Done, "")
+			} else {
+				e.markFailed(ctx, n, err)
+			}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
+	e.mu.Lock()
+	e.rec.Current = nil
+	e.mu.Unlock()
+	err := errors.Join(errs...)
+	if err != nil {
+		return progress{Wave: wave}, e.fail(ctx, err)
+	}
+	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
+		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
+	}
+	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
+}
+
+// Run steps until every wave ran or a step failed, then says what the run did and records how it
+// ended, also when its context ended after the last node was done.
+func (e *Engine) Run(ctx context.Context) error {
+	ctx, e.cancel = context.WithCancelCause(ctx)
+	defer e.cancel(nil)
+	for {
+		p, err := e.step(ctx)
+		if err != nil {
+			return err
+		}
+		if p.Done {
+			break
+		}
+	}
+	e.summary()
+	if e.rec.State != Running {
+		return nil
+	}
+	state, reason := Succeeded, ""
+	if e.req.Until == UntilStage || e.req.Until == UntilActivate {
+		state, reason = Stopped, "until"
+	}
+	saveCtx, cancel := afterStop(ctx)
+	defer cancel()
+	return e.end(saveCtx, state, reason)
+}
+
+// fail records the run Fenced, with the newer fence, when a node refused it for one; Stopped,
+// requested, when its context ended for a stop; Failed otherwise; and returns err. A delivery that
+// failed says what the nodes run. It saves the record also after the run's context ended, for
+// saveAfterStop at most.
+func (e *Engine) fail(ctx context.Context, err error) error {
+	state, reason := Failed, ""
+	saveCtx, cancel := afterStop(ctx)
+	defer cancel()
+	switch accepted, fenced := Fenced(err); {
+	case fenced:
+		if serr := e.end(saveCtx, FencedOut, accepted); serr != nil {
+			e.warn("%v", serr)
+		}
+		return fencedError{withoutCancels(err)}
+	case stopping(ctx):
+		state, reason = Stopped, "requested"
+	case e.req.Kind == KindDeliver:
+		e.deliverySummary(ctx)
+	}
+	if serr := e.end(saveCtx, state, reason); serr != nil {
+		return errors.Join(err, serr)
+	}
+	return err
+}
+
+// fencedError is the error of a run a newer fence stopped: it matches ErrFenced and says the
+// node's refusal alone, so the caller says that another run took over once.
+type fencedError struct{ err error }
+
+func (f fencedError) Error() string   { return f.err.Error() }
+func (f fencedError) Unwrap() []error { return []error{ErrFenced, f.err} }
+
+// withoutCancels is err, joined of a batch's errors, without the calls the run's own end
+// cancelled, as the other nodes' calls a fence stopped; err itself when nothing else is left.
+func withoutCancels(err error) error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return err
+	}
+	var kept []error
+	for _, e := range joined.Unwrap() {
+		if _, refused := Fenced(e); refused || !cancelled(e) {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == 0 {
+		return err
+	}
+	return errors.Join(kept...)
+}
+
+// cancelled reports whether err is a call the run's end cancelled, by its context or its cause.
+func cancelled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, ErrFenced) || connect.CodeOf(err) == connect.CodeCanceled
+}
+
+// end records how the run ended.
+func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
+	e.mu.Lock()
+	e.rec.State, e.rec.Reason, e.rec.Plan[0].State = state, reason, state
+	e.mu.Unlock()
+	return e.save(ctx)
+}
+
+// summary says what a run that went through did, as chalkctl said it.
+func (e *Engine) summary() {
+	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot {
+		return
+	}
+	images := map[string]bool{}
+	for _, img := range e.req.Images {
+		images[img.Name()] = true
+	}
+	names := strings.Join(slices.Sorted(maps.Keys(images)), ", ")
+	count := strs.Count(len(e.nodes), "node")
+	rollback := e.req.Kind == KindRollback
+	switch {
+	case rollback && e.req.Until == UntilActivate:
+		e.say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", statusview.BootImageName(e.rollbackTo), count)
+	case rollback:
+		e.say("rolled back %s to %s", count, statusview.BootImageName(e.rollbackTo))
+	case e.req.Until == UntilStage:
+		e.say("staged %s on %s; chalkctl node activate makes it boot next", names, count)
+	case e.req.Until == UntilActivate:
+		e.say("activated %s on %s; it boots with their next reboot, which chalkctl node reboot runs", names, count)
+	default:
+		e.say("upgraded %s to %s", count, names)
+	}
+}
+
+// call is Nodes.Call that ends the run's context once a node refuses a call for a newer fence,
+// so no other goroutine of the run sends anything.
+func (e *Engine) call(ctx context.Context, name string, fn func(conn *client.Conn) error) error {
+	err := e.Nodes.Call(ctx, name, fn)
+	e.noteFenced(err)
+	return err
+}
