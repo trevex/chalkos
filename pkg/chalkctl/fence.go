@@ -71,21 +71,24 @@ func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	return []string{a.stateRunsDir()}
 }
 
-// readRecord reads the cluster's record with the newest fence of every run directory of f: a
-// command writes to the first it may write to, so an older record may be left in one before it;
-// nil without one.
-func (a *app) readRecord(f flavor.NodeFlags, cluster string) (*engine.Record, error) {
-	var newest *engine.Record
+// readRecord reads the cluster's record with the newest fence of every run directory of f, and the
+// directory that holds it: a command writes to the first it may write to, so an older record may
+// be left in one before it; nil without one.
+func (a *app) readRecord(f flavor.NodeFlags, cluster string) (*engine.Record, string, error) {
+	var (
+		newest *engine.Record
+		in     string
+	)
 	for _, dir := range a.runsDirs(f) {
 		rec, err := engine.ReadRecord(dir, cluster)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if rec != nil && (newest == nil || rec.Fence.Generation > newest.Fence.Generation) {
-			newest = rec
+			newest, in = rec, dir
 		}
 	}
-	return newest, nil
+	return newest, in, nil
 }
 
 // openRuns opens the cluster's run files and takes its run lock in the first run directory of f
@@ -196,11 +199,16 @@ func (a *app) runFence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what 
 }
 
 // fencedOut is err as a command ends that a node refused for another executor's newer token:
-// with the line that says so, and exit status 75.
+// with the line that says so, and exit status 75. An engine run's names the runs describe that
+// shows its own record, whatever cluster the newer token is of.
 func fencedOut(err error) error {
 	accepted, ok := engine.Fenced(err)
 	if !ok {
 		return err
 	}
-	return &cli.Exit{Status: exitFenced, Err: errors.Join(err, fmt.Errorf("another run took over this cluster (fence %s)", accepted))}
+	took := fmt.Errorf("another run took over this cluster (fence %s); this run sent nothing else", accepted)
+	if run, ok := errors.AsType[fencedRun](err); ok {
+		took = fmt.Errorf("%w.\n  %s shows what it did", took, run.describe)
+	}
+	return &cli.Exit{Status: exitFenced, Err: errors.Join(err, took)}
 }

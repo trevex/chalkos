@@ -72,11 +72,18 @@ type Request struct {
 	// DefaultTimeout.
 	Timeout time.Duration
 	Options Options
+	// Resume is the unfinished run a resume continues, which Engine.Resume starts in place of
+	// Start. Plan then reads the version of the config each node of a delivery gets, and leaves
+	// alone a trial the run left open, which Resume settles.
+	Resume *Record
 	// RefuseOrdered, when set, is Plan's error for a delivery that must go in order, as one that
 	// carries payloads, which a trial does not take.
 	RefuseOrdered error
 	// Command is the command line, for the record.
 	Command string
+	// Flags are the front end's flags the run was given whose values the record does not keep, as
+	// "--ignore-unit", for the record: a resume cannot give them again.
+	Flags []string
 }
 
 // Image is an image an upgrade stages: chalkctl's disk image or a reference the node pulls.
@@ -272,6 +279,9 @@ type node struct {
 	uncounted, held bool
 	// status is the node's status as the plan read it.
 	status *nodev1.StatusResponse
+	// rebooted is the boot a resume waits for, of a reboot the resumed run sent the node, which
+	// the node took or answered; nil otherwise.
+	rebooted *bootTarget
 	// version is the config a delivery gives it, and runs the config it runs.
 	version, runs string
 }
@@ -460,27 +470,32 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	}
 	now := time.Now().UTC()
 	rec.Fence, rec.Cluster = taken.Record.Fence, taken.Record.Cluster
-	// The front end decides the config after Plan: record what Start found.
-	rec.Inputs.ConfigWithheld = e.Withheld()
-	for name, n := range e.nodes {
-		if d := e.Delivery(name); d != nil {
-			if rec.Inputs.Documents == nil {
-				rec.Inputs.Documents = map[string]string{}
-			}
-			rec.Inputs.Documents[name] = d.Version
-		} else if n.version != "" {
-			if rec.Inputs.Documents == nil {
-				rec.Inputs.Documents = map[string]string{}
-			}
-			rec.Inputs.Documents[name] = n.version
-		}
-	}
+	e.decidedInputs(rec)
 	rec.ID = fmt.Sprintf("%s-%s-%d", rec.Cluster, now.Format("20060102"), rec.Fence.Generation)
 	rec.State, rec.Started, rec.Updated = Running, now, now
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
 	e.mu.Unlock()
 	return ctx, taken, e.save(ctx)
+}
+
+// decidedInputs records in rec's inputs what the front end decided after Plan: whether the run
+// withholds config, and the version of the config each node gets.
+func (e *Engine) decidedInputs(rec *Record) {
+	rec.Inputs.ConfigWithheld = e.Withheld()
+	for name, n := range e.nodes {
+		version := n.version
+		if d := e.Delivery(name); d != nil {
+			version = d.Version
+		}
+		if version == "" {
+			continue
+		}
+		if rec.Inputs.Documents == nil {
+			rec.Inputs.Documents = map[string]string{}
+		}
+		rec.Inputs.Documents[name] = version
+	}
 }
 
 // save saves the record.
@@ -507,11 +522,15 @@ func (e *Engine) nodeRecord(name string) *NodeRecord {
 	return e.rec.Plan[0].Nodes[name]
 }
 
-// mark records where the node stands and saves the record.
+// mark records where the node stands, without the error a resumed run left once it is done, and
+// saves the record.
 func (e *Engine) mark(ctx context.Context, n *node, state NodeState, step string) error {
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
 		r.State, r.Step, r.Held = state, step, n.held
+		if state == Done {
+			r.Error = ""
+		}
 	}
 	e.mu.Unlock()
 	return e.save(ctx)
@@ -526,12 +545,14 @@ func afterStop(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), saveAfterStop)
 }
 
-// markFailed records the node's error, and Failed unless it fell back, and saves the record also
-// after the run's context ended, for saveAfterStop at most; a record it cannot save warns.
+// markFailed records the node's error, and Failed unless it fell back or a stop ended the run,
+// which leaves the node where it stands, and saves the record also after the run's context ended,
+// for saveAfterStop at most; a record it cannot save warns.
 func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
+	stopped := stopping(ctx)
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
-		if r.State != FellBack {
+		if r.State != FellBack && !stopped {
 			r.State = NodeFailed
 		}
 		r.Held, r.Error = n.held, err.Error()
@@ -647,6 +668,17 @@ func (e *Engine) runNode(name string) *node {
 	return &node{name: name}
 }
 
+// Record is a copy of the run's record as it stands; nil before Start or Resume named the run.
+func (e *Engine) Record() *Record {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == nil {
+		return nil
+	}
+	rec := *e.rec
+	return &rec
+}
+
 // started reports whether Start named the run.
 func (e *Engine) started() bool {
 	e.mu.Lock()
@@ -691,7 +723,14 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				err = e.upgradeNode(ctx, n)
 			}
 			if err == nil {
-				err = e.mark(ctx, n, Done, "")
+				// A trial the delivery leaves open keeps the node on trial.
+				state, step := Done, ""
+				e.mu.Lock()
+				if r := e.nodeRecord(name); r != nil && r.State == Trial {
+					state, step = Trial, r.Step
+				}
+				e.mu.Unlock()
+				err = e.mark(ctx, n, state, step)
 			} else {
 				e.markFailed(ctx, n, err)
 			}
@@ -712,9 +751,16 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
 }
 
-// Run steps until every wave ran or a step failed, then says what the run did and records how it
-// ended, also when its context ended after the last node was done.
+// Run steps until every wave ran, a step failed or a stop request of the context's Stopper stopped
+// it between two waves, a *StoppedError then. It says what a run that went through did and records
+// how the run ended, also when its context ended after the last node was done.
 func (e *Engine) Run(ctx context.Context) error {
+	var stop <-chan struct{}
+	if s := StopperOf(ctx); s != nil {
+		var done func()
+		stop, done = s.listen()
+		defer done()
+	}
 	ctx, e.cancel = context.WithCancelCause(ctx)
 	defer e.cancel(nil)
 	for {
@@ -724,6 +770,16 @@ func (e *Engine) Run(ctx context.Context) error {
 		}
 		if p.Done {
 			break
+		}
+		select {
+		case <-stop:
+			saveCtx, cancel := afterStop(ctx)
+			defer cancel()
+			if err := e.end(saveCtx, Stopped, "requested"); err != nil {
+				return err
+			}
+			return e.stopped(p.Wave)
+		default:
 		}
 	}
 	e.summary()
@@ -795,10 +851,15 @@ func cancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, ErrFenced) || connect.CodeOf(err) == connect.CodeCanceled
 }
 
-// end records how the run ended.
+// end records how the run ended, and what a run that failed or a stop request ended left open on
+// its nodes.
 func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
 	e.rec.State, e.rec.Reason, e.rec.Plan[0].State = state, reason, state
+	e.rec.Open = nil
+	if state == Failed || reason == "requested" {
+		e.rec.Open = e.open()
+	}
 	e.mu.Unlock()
 	return e.save(ctx)
 }

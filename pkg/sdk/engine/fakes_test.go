@@ -332,6 +332,8 @@ type lab struct {
 	// action starts.
 	noDrain   bool
 	onUnpause func()
+	// onUncordon runs after each uncordon action, which fails with its error.
+	onUncordon func() error
 	// gate is the test policy's beforeReboot gate and ready its ready gate, for every node; none
 	// while nil.
 	gate, ready func(ctx context.Context, x Exec, node string) error
@@ -455,6 +457,9 @@ func (p testPolicy) Phase(ph Phase) PhaseSpec {
 		return Hook{Name: name, When: member, Run: func(ctx context.Context, x Exec, node string) error {
 			via, err := x.Via(ctx, node, func(error) bool { return true }, func(*client.Conn) error { return nil })
 			p.l.record("%s %s via %s", name, node, via)
+			if err == nil && name == "uncordon" && p.l.onUncordon != nil {
+				err = p.l.onUncordon()
+			}
 			return err
 		}}
 	}

@@ -1339,7 +1339,8 @@ func TestNodeReboot(t *testing.T) {
 	l.takeEvents()
 	start := time.Now()
 	err = l.run("node", "reboot", "w2", "--timeout", "1m")
-	if err == nil || err.Error() != "w2: its boot of 010101010101 settled and is not healthy: units failed: broken.service; it stays cordoned; run the command again to wait for it and release it" {
+	// The node's error, then the line that names the run's record.
+	if err == nil || !strings.HasPrefix(err.Error(), "w2: its boot of 010101010101 settled and is not healthy: units failed: broken.service; it stays cordoned; run the command again to wait for it and release it\nrun lab-") {
 		t.Errorf("node reboot into a settled boot that is not healthy = %v", err)
 	}
 	if waited := time.Since(start); waited < 200*time.Millisecond || waited > 30*time.Second {
@@ -2842,7 +2843,7 @@ func TestRunsEndWhenTakenOver(t *testing.T) {
 			// The node's own refusal, then the line that names the newer fence, once.
 			node := strings.Fields(tc.takeOver)[0]
 			refusal := regexp.MustCompile(`(?m)^chalkctl: ` + node + `: fence lab/\d+ is older than lab/100, which ` + node + ` accepted at 12:00:00`)
-			took := "chalkctl: another run took over this cluster (fence lab/100)\n"
+			took := "chalkctl: another run took over this cluster (fence lab/100); this run sent nothing else.\n  chalkctl runs describe --cluster lab --secrets " + filepath.Join(l.ta.dir, "secrets.json") + " shows what it did\n"
 			if !refusal.MatchString(stderr) || strings.Count(stderr, "took over") != 1 || !strings.HasSuffix(stderr, took) {
 				t.Errorf("stderr, want the node's refusal and one line naming the newer fence after it:\n%s", stderr)
 			}

@@ -243,6 +243,26 @@ through the control planes, it takes the lock and a token like any other command
 `config apply --dry-run`, and `config apply --staged --diff` change nothing, take no lock and send no
 token, and nodes do not fence them.
 
+## A run stopped at a node
+
+An upgrade, node reboot or config delivery that fails ends with a line naming its run record:
+
+```text
+chalkctl: run lab-20261203-43 failed at w2: ensure-booted; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster lab --secrets secrets.age shows its trail
+```
+
+`w2` is the node the run stopped at and `ensure-booted` the step it was in, as
+[Runs and ensure steps](../how-it-works/node/upgrades.md#runs-and-ensure-steps) lists them. The
+error lines before it say why. `chalkctl runs describe` prints where every node of the run stands
+and the run's trail. Once the cause is fixed, the command the line names continues the run with
+the inputs it recorded. It carries the flags that find the record and no others: an upgrade resumes
+without its node arguments and `--image`, which the record keeps. A run that used a flag its
+record does not keep, such as `--ignore-readiness`, names its own command instead. To plan afresh
+from what the nodes report, run the original command again without `--resume`.
+[Runs, fencing and resuming](runs.md#should-a-stopped-run-be-run-again-or-resumed) compares the
+two. A run stopped with Ctrl-C names the command that resumes it, as
+`stopped lab-20261203-43 after w1; resume with: chalkctl upgrade --resume --secrets secrets.age`.
+
 ## chalkctl exits with status 75
 
 Another run took over the cluster. A node accepted a newer fencing token than the command's, from
@@ -250,14 +270,18 @@ another machine or a later command, and refused the command's next change:
 
 ```text
 chalkctl: n1: failed_precondition: fence lab/41 is older than lab/100, which n1 accepted at 2026-12-03T08:58:12Z
-chalkctl: another run took over this cluster (fence lab/100)
+chalkctl: another run took over this cluster (fence lab/100); this run sent nothing else.
+  chalkctl runs describe --cluster lab shows what it did
 ```
 
 A fencing token is the cluster's name and a generation, such as `lab/41`. Every command that changes
 nodes takes a generation above every token its nodes hold, and a node refuses changes with an older
 token, so a command another one overtook stops at its next call. The command changed nothing after
-the refusal. Find out which command or machine runs the cluster now before you run the command
-again.
+the refusal. An upgrade, node reboot or config apply records a run, which ends `Fenced`, and names
+`chalkctl runs describe`, which shows what it did before; a one-off command, such as
+`config confirm`, ends without the `runs describe` line.
+Find out which command or machine runs the cluster now before you run the command again.
+[Runs, fencing and resuming](runs.md#what-are-fencing-tokens) walks through a takeover.
 
 Two commands that read the same tokens take the same generation. A node holds a generation for the
 command that sent it first, named by an executor such as `chalkctl/alice@x1#3f9a` with a suffix of
@@ -265,7 +289,8 @@ its own for each chalkctl process, and refuses the same generation from the othe
 
 ```text
 chalkctl: n1: failed_precondition: fence lab/41 is held by chalkctl/alice@x1#3f9a, which n1 accepted at 2026-12-03T08:58:12Z; take a newer one
-chalkctl: another run took over this cluster (fence lab/41)
+chalkctl: another run took over this cluster (fence lab/41); this run sent nothing else.
+  chalkctl runs describe --cluster lab shows what it did
 ```
 
 Before it changes anything, a command also names each node that holds a token its own run directory

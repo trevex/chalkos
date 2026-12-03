@@ -105,6 +105,18 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 		defer cancel()
 		e.say("%s: delivering config %s on trial until %s", n.name, d.Version, deadline.UTC().Format(time.RFC3339))
 	}
+	// The record keeps the version, so a resume refuses another, also for a run of one node, whose
+	// plan did not read it.
+	e.mu.Lock()
+	if e.rec != nil {
+		if e.rec.Inputs.Documents == nil {
+			e.rec.Inputs.Documents = map[string]string{}
+		}
+		if _, ok := e.rec.Inputs.Documents[n.name]; !ok {
+			e.rec.Inputs.Documents[n.name] = d.Version
+		}
+	}
+	e.mu.Unlock()
 	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
 		return err
 	}

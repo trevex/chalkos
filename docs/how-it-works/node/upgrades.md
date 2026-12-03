@@ -337,6 +337,11 @@ Running the same command again continues where the last run stopped:
 An image whose transfer was interrupted leaves the inactive slot empty, and the node keeps booting
 its current image. The next run writes the slot in full.
 
+A rerun plans afresh from the inventory. `--resume` continues the recorded run with the
+images, config versions and options it recorded, and refuses to run when the inventory now gives
+a node something else; [Runs, fencing and resuming](../../operate/runs.md) describes the record and
+`--resume`.
+
 A node that fell back from the image stops every later run too, so a known-bad image never boots
 again by itself. `--retry-failed` installs it once more on such nodes, as the next generation, for
 a failure that lay outside the image. Each node is upgraded once per run, so a second fallback
@@ -411,6 +416,16 @@ delivers the config again, for good, since a trial needs a config that changes t
 activation it resumes can restart services as a new config does, so an ordered delivery holds a
 coordinator by `hold-delivery` first, as for any other delivery. `hold-delivery` is recorded once
 one of the flavor's `beforeDelivery` actions runs; gates alone hold nothing.
+
+The record holds the run's inputs, its waves and each node's state and step, and is saved before
+every step sends anything. A resume reads it back: it takes a new fencing token, keeps the run's
+ID and the nodes its hooks chose, and settles what the run sent before the waves continue, so it
+sends nothing twice. An open trial the run delivered is confirmed once the `delivered` gates pass,
+also one whose delivery's answer the record lacks, and a trial the node rolled back by itself is
+delivered again. A node whose boot ID moved on from the one the record's `ensure-rebooted` step
+expected, or whose reboot the record says was sent, is waited for and released without a second
+hold or reboot. A run that stops at a Ctrl-C stops between waves, once
+each node of its wave reached `release` or the end of its trial.
 
 ## A rollback boots the image before again
 

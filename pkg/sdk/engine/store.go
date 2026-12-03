@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -133,9 +134,10 @@ func (s *FileStore) Load(context.Context) (*Record, string, error) {
 	return readRecordFile(s.recordPath())
 }
 
-// Save replaces the record whole, synced, unless it moved on from version.
+// Save replaces the record whole, synced, unless it moved on from version. A record of another run
+// than the one it replaces drops the old run's trail, so the trail is the record's run's.
 func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, error) {
-	_, current, err := readRecordFile(s.recordPath())
+	old, current, err := readRecordFile(s.recordPath())
 	if err != nil {
 		return "", err
 	}
@@ -149,6 +151,11 @@ func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, erro
 	data = append(data, '\n')
 	if err := atomicfile.WriteFile(s.recordPath(), data, 0o600); err != nil {
 		return "", fmt.Errorf("the run record: %w", err)
+	}
+	if old != nil && rec.ID != "" && old.ID != rec.ID {
+		if err := os.Remove(s.trailPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("the previous run's trail: %w", err)
+		}
 	}
 	return version(data), nil
 }
@@ -175,6 +182,26 @@ func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
 func ReadRecord(dir, cluster string) (*Record, error) {
 	rec, _, err := readRecordFile(filepath.Join(dir, cluster+".json"))
 	return rec, err
+}
+
+// ReadTrail reads the trail of cluster's run in dir, which a FileStore wrote; none without one.
+func ReadTrail(dir, cluster string) ([]TrailEntry, error) {
+	data, err := os.ReadFile(filepath.Join(dir, cluster+".trail.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var all []TrailEntry
+	for line := range bytes.Lines(data) {
+		var e TrailEntry
+		if err := json.Unmarshal(line, &e); err != nil {
+			return nil, fmt.Errorf("the run's trail: %w", err)
+		}
+		all = append(all, e)
+	}
+	return all, nil
 }
 
 // MemoryStore is a Store in memory, for a run whose record nothing reads later, and for tests.

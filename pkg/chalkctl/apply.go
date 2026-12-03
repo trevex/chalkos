@@ -47,8 +47,30 @@ type applyConfigFlags struct {
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
-	// options give the values of the flavors' engine options, by flavor.
-	options map[string]func() map[string]string
+	// options are the flags of the flavors' engine options.
+	options optionFlags
+	// resume continues the cluster's unfinished delivery; changed reports whether a flag was given.
+	resume  bool
+	changed func(string) bool
+}
+
+// unkept are the flags given that a run's record keeps no value of, which a resume cannot give
+// again: the payload flags, whose values may be secrets, and the flags that relax a delivery's
+// checks.
+func (f applyConfigFlags) unkept() []string {
+	var flags []string
+	for _, fl := range f.flavors {
+		if fl.f.Requested() {
+			flags = append(flags, fl.f.Flag())
+		}
+	}
+	for name, given := range map[string]bool{"--ignore-unit": len(f.ignoreUnits) > 0, "--ignore-readiness": f.ignoreReadiness, "--ignore-revoked": f.ignoreRevoked} {
+		if given {
+			flags = append(flags, name)
+		}
+	}
+	slices.Sort(flags)
+	return flags
 }
 
 // payloads reports whether a flavor's flag asks for payloads.
@@ -114,6 +136,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	f.options = a.registerOptions(fs, flavor.Options.ApplyOptions)
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try and --no-confirm")
+	f.changed = fs.Changed
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
 	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
 	cmd.MarkFlagsMutuallyExclusive("dry-run", "diff")
@@ -135,6 +159,9 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		}
 	}
 	pos = names
+	if f.resume {
+		return a.resumeDelivery(ctx, f, pos)
+	}
 	several := len(pos) > 1
 	// The node checks the names of the units --ignore-unit leaves out.
 	switch {
@@ -219,11 +246,46 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 		return err
 	}
 	defer store.Close()
+	return a.deliverRun(ctx, f, names, s, store, nil, f.options.get())
+}
+
+// resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the
+// nodes it recorded, with the inputs it recorded, as config apply --resume.
+func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []string) error {
+	s, err := a.reach(ctx, f.node, soleNode(names), false)
+	if err != nil {
+		return err
+	}
+	refused := []string{"until", "try", "no-confirm", "ignore-unit", "staged", "diff", "dry-run", "ignore-revoked", "ignore-readiness"}
+	for _, fl := range f.flavors {
+		refused = append(refused, strings.TrimPrefix(fl.f.Flag(), "--"))
+	}
+	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, append(refused, f.options.names...)...)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if err := sameNodes(rec, "config apply", names); err != nil {
+		return err
+	}
+	in := rec.Inputs
+	f.until, f.noConfirm, f.try = applyStep(in.Until), in.NoConfirm, 0
+	if in.Try != "" {
+		if f.try, err = time.ParseDuration(in.Try); err != nil {
+			return fmt.Errorf("run %s recorded --try %s: %w", rec.ID, in.Try, err)
+		}
+	}
+	return a.deliverRun(ctx, f, names, s, store, rec, in.Options)
+}
+
+// deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
+// the flavors' options: a new run, or with resumed the continuation of that unfinished run.
+func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
 	front := &applyFront{a: a, f: f, s: s, prepared: map[string]*prepared{}}
 	e := a.engine(s, front, &printer{w: a.stdout})
 	req := engine.Request{
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
-		Try: f.try, NoConfirm: f.noConfirm, Options: options(f.options), Command: commandLine(),
+		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
 	}
 	if f.payloads() {
 		req.RefuseOrdered = fmt.Errorf("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which %s does not go with; deliver it apart", f.payloadFlags)
@@ -232,10 +294,10 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 	if err != nil {
 		return err
 	}
-	if ctx, err = a.startRun(ctx, e, rec, s, store, "config apply"); err != nil {
-		return err
+	if ctx, err = a.startRun(ctx, e, rec, s, store, "config apply", resumed != nil); err == nil {
+		err = e.Run(ctx)
 	}
-	return e.Run(ctx)
+	return a.runEnded(err, e, s, f.node.NodeFlags, "config apply "+strings.Join(names, " "))
 }
 
 // applyFront is config apply's front end of an engine delivery.

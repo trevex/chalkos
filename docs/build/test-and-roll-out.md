@@ -113,7 +113,9 @@ node's config changes, such as `cp1: config unchanged`.
 
 The node has the new image check its config before it installs it, with that image's own
 renderers and their checks. A config one of them refuses refuses the upgrade of that node, and
-the run stops there. The image renders its outputs again at its first boot.
+the run stops there, naming its run record on the last line. Once the config is fixed, the same
+command continues the upgrade. `--resume` refuses a config that changed since the run started, so
+a fixed config goes out with the plain rerun. The image renders its outputs again at its first boot.
 
 [Upgrade nodes](../operate/upgrade.md) covers the run's order, downtime and
 rollbacks.

@@ -60,6 +60,9 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 		// only once it does.
 	case runs:
 		e.say("%s: booted %s; waiting for it to be found healthy", n.name, image)
+	case n.rebooted != nil && boot.GetBootId() == n.rebooted.before && e.req.Until == UntilReboot:
+		// The resumed run's reboot was answered, and the node has not gone down for it yet.
+		return e.awaitReboot(ctx, n, !e.req.Recover)
 	default:
 		if failed {
 			e.say("%s: fell back from %s before; trying it again", n.name, image)
@@ -86,6 +89,16 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 // rebootNode reboots the node into the image it boots next, as it reports once held: the one an
 // upgrade or a rollback activated, or else the one it runs.
 func (e *Engine) rebootNode(ctx context.Context, n *node) error {
+	// A node the resumed run rebooted and released is not rebooted again.
+	if old := e.req.Resume; old != nil {
+		if nr := resumedNode(old, n.name); nr != nil && nr.State == Done {
+			e.say("%s: rebooted before the run was resumed", n.name)
+			return nil
+		}
+	}
+	if n.rebooted != nil {
+		return e.awaitReboot(ctx, n, !e.req.NoHold)
+	}
 	return e.reboot(ctx, n, !e.req.NoHold, func(st *nodev1.StatusResponse) (bootTarget, func() error) {
 		boot := st.GetBoot()
 		next := boot.GetRunning()
@@ -94,6 +107,16 @@ func (e *Engine) rebootNode(ctx context.Context, n *node) error {
 		}
 		return bootOf(statusview.BootImageName(next), next.GetRootHash(), st), nil
 	})
+}
+
+// awaitReboot waits for the boot of the reboot the resumed run sent the node, and releases it
+// unless hold is false, rather than holding and rebooting it again.
+func (e *Engine) awaitReboot(ctx context.Context, n *node, hold bool) error {
+	e.say("%s: was sent its reboot before the run was resumed; waiting for it to boot %s", n.name, n.rebooted.image)
+	if err := e.mark(ctx, n, Rebooting, "ensure-booted"); err != nil {
+		return n.stillHeld(err)
+	}
+	return e.release(ctx, n, *n.rebooted, hold)
 }
 
 // stage stages the image on the node, as until stage does: it sends the image unless the node has
@@ -425,9 +448,28 @@ func (e *Engine) unhold(ctx context.Context, n *node, err error) error {
 	if !n.held {
 		return err
 	}
+	return e.releaseAfter(ctx, n, err)
+}
+
+// releaseAfter releases the node the run held after err, the error of its step, and records the
+// node at that step again once released, so the record names the step that failed; a node it
+// cannot release stays held.
+func (e *Engine) releaseAfter(ctx context.Context, n *node, err error) error {
+	e.mu.Lock()
+	var state NodeState
+	var step string
+	if r := e.nodeRecord(n.name); r != nil {
+		state, step = r.State, r.Step
+	}
+	e.mu.Unlock()
 	if rerr := e.releaseHooks(ctx, n); rerr != nil {
 		return n.stillHeld(fmt.Errorf("%w; releasing it failed: %w", err, rerr))
 	}
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil && step != "" {
+		r.State, r.Step = state, step
+	}
+	e.mu.Unlock()
 	return err
 }
 
@@ -501,7 +543,15 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 		return err
 	}
 	defer cancel()
-	if err := e.dispatch(done, n, Releasing, "release", nil); err != nil {
+	// The release keeps what the reboot before it expects, which tells a resume that the node
+	// rebooted.
+	e.mu.Lock()
+	var expect *Expect
+	if r := e.nodeRecord(n.name); r != nil {
+		expect = r.Expect
+	}
+	e.mu.Unlock()
+	if err := e.dispatch(done, n, Releasing, "release", expect); err != nil {
 		return err
 	}
 	var stopped error
@@ -541,10 +591,7 @@ func (e *Engine) releaseOnStop(ctx context.Context, n *node, err error) error {
 	if !n.held || !stopping(ctx) {
 		return n.stillHeld(err)
 	}
-	if rerr := e.releaseHooks(ctx, n); rerr != nil {
-		return n.stillHeld(fmt.Errorf("%w; releasing it failed: %w", err, rerr))
-	}
-	return err
+	return e.releaseAfter(ctx, n, err)
 }
 
 // heldForActivation is the error of a node whose activation failed with err and that stays held,
