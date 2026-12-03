@@ -535,12 +535,14 @@ func afterStop(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), saveAfterStop)
 }
 
-// markFailed records the node's error, and Failed unless it fell back, and saves the record also
-// after the run's context ended, for saveAfterStop at most; a record it cannot save warns.
+// markFailed records the node's error, and Failed unless it fell back or a stop ended the run,
+// which leaves the node where it stands, and saves the record also after the run's context ended,
+// for saveAfterStop at most; a record it cannot save warns.
 func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
+	stopped := stopping(ctx)
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
-		if r.State != FellBack {
+		if r.State != FellBack && !stopped {
 			r.State = NodeFailed
 		}
 		r.Held, r.Error = n.held, err.Error()
@@ -728,9 +730,16 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
 }
 
-// Run steps until every wave ran or a step failed, then says what the run did and records how it
-// ended, also when its context ended after the last node was done.
+// Run steps until every wave ran, a step failed or a stop request of the context's Stopper stopped
+// it between two waves, a *StoppedError then. It says what a run that went through did and records
+// how the run ended, also when its context ended after the last node was done.
 func (e *Engine) Run(ctx context.Context) error {
+	var stop <-chan struct{}
+	if s := StopperOf(ctx); s != nil {
+		var done func()
+		stop, done = s.listen()
+		defer done()
+	}
 	ctx, e.cancel = context.WithCancelCause(ctx)
 	defer e.cancel(nil)
 	for {
@@ -740,6 +749,16 @@ func (e *Engine) Run(ctx context.Context) error {
 		}
 		if p.Done {
 			break
+		}
+		select {
+		case <-stop:
+			saveCtx, cancel := afterStop(ctx)
+			defer cancel()
+			if err := e.end(saveCtx, Stopped, "requested"); err != nil {
+				return err
+			}
+			return e.stopped(p.Wave)
+		default:
 		}
 	}
 	e.summary()
@@ -811,10 +830,15 @@ func cancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, ErrFenced) || connect.CodeOf(err) == connect.CodeCanceled
 }
 
-// end records how the run ended.
+// end records how the run ended, and what a run that failed or a stop request ended left open on
+// its nodes.
 func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
 	e.rec.State, e.rec.Reason, e.rec.Plan[0].State = state, reason, state
+	e.rec.Open = nil
+	if state == Failed || reason == "requested" {
+		e.rec.Open = e.open()
+	}
 	e.mu.Unlock()
 	return e.save(ctx)
 }
