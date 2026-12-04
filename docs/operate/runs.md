@@ -180,10 +180,10 @@ chalkctl: w2 gets config 7a41… now, and run lab-20261203-43 recorded config e1
 
 `--resume` refuses the flags that change inputs: `--image`, `--until`, `--max-unavailable`,
 `--recover`, `--retry-failed`, `--rollback`, `--no-drain`, `--try`, `--no-confirm`, the flavors'
-option flags, payload flags, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
+option flags, `--materials`, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
 
-The record keeps no value of a payload flag, which may carry a secret, nor of `--ignore-unit`,
-`--ignore-readiness` and `--ignore-revoked`. It names those a delivery was given, and `--resume`
+The record keeps no value of `--materials`, `--ignore-unit`, `--ignore-readiness` and
+`--ignore-revoked`. It names those a delivery was given, and `--resume`
 refuses such a run: `run lab-20261203-43 used --ignore-readiness; rerun it without --resume`.
 
 A resume sends nothing again that the run sent. Before the waves continue, chalkctl reads each node

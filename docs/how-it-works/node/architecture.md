@@ -127,8 +127,8 @@ the Kubernetes and router flavors. chalkd starts a flavor's
 plugin only on an image that carries the flavor. In chalkd, the plugin serves the flavor's API beside
 NodeService: KubernetesService for the Kubernetes flavor, RouterService for the router flavor. It
 also runs the flavor's loops, adds its certificates and health check to the node's, and takes its
-part of a delivery, such as the Kubernetes share. On an image without the flavor, a method of its
-API fails with `UNIMPLEMENTED` and the message `the kubernetes flavor is not in this image`, before
+part of a delivery, such as the check of the Kubernetes materials a node receives. On an image
+without the flavor, a method of its API fails with `UNIMPLEMENTED` and the message `the kubernetes flavor is not in this image`, before
 chalkd checks the mode or the role. In chalkctl, the plugin adds the flavor's commands, such as
 `chalkctl etcd`, its section of `chalkctl status`, and its steps of an upgrade or a rotation.
 

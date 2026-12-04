@@ -260,7 +260,7 @@ declares its kinds and effects the same way. See
 
 Node state that a [change rule](#change-rule) reads. Facts are declared in
 [`chalkos.facts`](extension-api.md#chalkosfacts): the JSON of a file, such as the
-[Kubernetes share](#kubernetes-share), or of a program of the image's store, which chalkd runs in
+[Kubernetes materials](#kubernetes-materials), or of a program of the image's store, which chalkd runs in
 a sandbox. See
 [Guard changes with rules and facts](../build/guard-changes.md#read-node-state-from-a-fact).
 
@@ -404,15 +404,15 @@ refuses any other. A unit reads the documents of the kinds it is [granted](#gran
 fleet documents](../how-it-works/node/config.md#chalkoss-kinds-live-in-the-group-chalkosdev) and
 [Config kinds](kinds.md).
 
-## Kubernetes share { #kubernetes-share }
+## Kubernetes materials { #kubernetes-materials }
 <!-- abbr: nolower -->
 
-The Kubernetes secrets a node receives at install. On a control plane, these are the cluster,
-front-proxy, etcd and kubelet serving CAs with their keys, the service-account key, the encryption
-key and the node CA; on a worker, the certificates of the cluster CA and the kubelet serving CA,
-and a kubelet client certificate. chalkd keeps it
-on [STATE](#state). See
-[How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md#the-kubernetes-share-holds-the-secrets-of-a-node).
+The Kubernetes CAs, keys and certificates a node receives from the cluster's secrets file. A
+control plane holds the cluster, front-proxy, etcd and kubelet serving CAs with their keys, the
+service-account key, the encryption key and the node CA; a worker holds the certificates of the
+cluster CA and the kubelet serving CA, and a kubelet client certificate issued for it. chalkd keeps
+them on [STATE](#state) below `/state/materials`. See
+[How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md#the-kubernetes-materials-hold-the-secrets-of-a-node).
 
 ## Lab { #lab }
 <!-- abbr: none -->
@@ -651,7 +651,7 @@ and `chalkctl config apply --staged` delivers the config it boots with. See
 
 A small partition that holds a node's config, certificates and keys. It is 128 MiB, encrypted and
 sealed to the TPM, all by default. It holds the node's config, node certificate,
-trusted CAs, Kubernetes share and storage definitions, and the marker that the node is installed.
+trusted CAs, materials and storage definitions, and the marker that the node is installed.
 See [Storage and encryption](../how-it-works/node/storage.md).
 
 ## Store { #store }
@@ -733,5 +733,5 @@ same addresses. See [Separate routing with VRFs](../router/vrfs.md).
 A node that runs containerd and the kubelet but no control plane components. Its `Node` document
 sets `spec.type: worker`. Its kubelet joins the cluster at the
 [cluster endpoint](#cluster-endpoint) with the certificate in its
-[Kubernetes share](#kubernetes-share). See
+[Kubernetes materials](#kubernetes-materials). See
 [How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md).

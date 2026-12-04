@@ -54,13 +54,13 @@ Kubernetes control planes, go one at a time, each held by its flavor and on tria
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
-the flavors' payload flags. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
+--materials. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and its error names the nodes whose
 config is refused apart from those it could not check, such as a node on trial. It goes without
---diff, --try, --no-confirm, --ignore-unit and the flavors' payload flags. With --staged the plan
+--diff, --try, --no-confirm, --ignore-unit and --materials. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 
 For config delivered to the running image, --ignore-readiness makes failed runtime readiness

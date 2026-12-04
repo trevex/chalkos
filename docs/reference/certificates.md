@@ -39,9 +39,9 @@ The secrets file also holds the recovery secret, from which each node's recovery
 | Node certificate | chalkctl at install; a control plane, or chalkctl node renew | 1 year | by chalkd once two thirds of its lifetime have passed, checked about hourly; on a node without Kubernetes, by chalkctl node renew | `/state/chalkd/node.pem` on STATE, with its key and the node CA's certificate |
 | Client certificate of a client file | chalkctl client new | 1 year, or `--ttl` | by issuing a new client file | the client file |
 | chalkctl's admin certificate | chalkctl, from the secrets file, for one command | 1 hour | never; each command issues its own | memory |
-| Control plane certificates | the control plane, from its Kubernetes share | 1 year | at every boot, and once two thirds of the lifetime of the first to expire have passed | `/run/chalkos/kubernetes/pki`, a tmpfs |
+| Control plane certificates | the control plane, from the CAs in its materials | 1 year | at every boot, and once two thirds of the lifetime of the first to expire have passed | `/run/chalkos/kubernetes/pki`, a tmpfs |
 | chalkd's clients of the API server and etcd | chalkd on a control plane | 1 hour | at half their lifetime | memory |
-| Kubelet client certificate | a worker's share at install; a control plane at every boot; then the controller-manager | 1 year | by the kubelet, once 70 to 90% of its lifetime have passed | `/var/lib/kubelet/pki` on VAR |
+| Kubelet client certificate | chalkctl, as a worker's `kubeletClient` material; a control plane at every boot; then the controller-manager | 1 year | by the kubelet, once 70 to 90% of its lifetime have passed | `/var/lib/kubelet/pki` on VAR |
 | Kubelet serving certificate | the controller-manager, from the kubelet serving CA, on a request chalkd approves | 1 year | by the kubelet | `/var/lib/kubelet/pki` on VAR |
 | Admin kubeconfig | chalkctl kubeconfig | 1 year, or `--ttl` | by issuing a new kubeconfig | the kubeconfig |
 
@@ -68,7 +68,7 @@ carries a note when something needs doing:
 | `<CA> expires <date>` | A CA in its last year |
 | `node CA expires <date>; run chalkctl rotate node-ca` | The node CA in its last 18 months |
 | `expired`, `<CA> expired <date>` | A certificate or CA past its end |
-| `expired; deliver a new one with chalkctl config apply <node> --kubernetes-share` | A worker's kubelet client certificate, when the one the kubelet renewed was lost with VAR and the one in its Kubernetes share has expired too |
+| `expired; deliver a new one with chalkctl config apply <node> --materials` | A worker's kubelet client certificate, when the one the kubelet renewed was lost with VAR and the one in its materials has expired too |
 
 The node CA is reported six months before the other CAs because no node certificate outlives it,
 so the certificates it issues get shorter in its last year.

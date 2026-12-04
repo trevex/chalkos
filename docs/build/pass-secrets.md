@@ -1,6 +1,6 @@
 ---
 title: "Pass secrets to a service"
-description: "Reference a Secret from a field of your kind, so a granted unit gets its value as a systemd credential"
+description: "Reference a Secret from a field of your kind, or declare managed materials, so a granted unit gets the value as a systemd credential"
 ---
 
 # Pass secrets to a service
@@ -22,7 +22,10 @@ A service's secret reaches the node in one of two ways:
   keeps in the fleet's secrets file, such as the CA a database's replicas authenticate each other
   with. A flavor declares it in `chalkos.secrets`, as
   [Declare managed materials](#declare-managed-materials) shows; the operator never writes its
-  value.
+  value. chalkctl delivers each node the materials its role receives, and a granted unit reads
+  them as credentials, as
+  [A granted unit reads its materials as credentials](#a-granted-unit-reads-its-materials-as-credentials)
+  shows.
 
 ## Before you begin
 
@@ -276,12 +279,16 @@ The four options say what the cluster holds and what each node is to receive:
   `chalkosLib.cel`. Leaves are never stored in the secrets file.
 - `shares` say what the nodes `to` selects receive: materials with their keys (`key`), their
   certificates or public keys alone (`trust`), and leaves.
-- `grantTo` names the materials and leaves each unit reads as systemd credentials.
+- `grantTo` names the materials and leaves each unit, by its full name such as `acmedb.service`,
+  reads as systemd credentials.
 
-The build and chalkctl check `shares` and `grantTo`, but chalkos does not deliver them yet: no
-node receives a share and no unit receives a granted credential. Delivery of declared materials
-comes in a later release. Until then a flavor's plugin delivers what its nodes need, as the
-Kubernetes flavor does.
+chalkctl cuts each node's materials from the secrets file by the shares whose `to` selects the
+node, issues its leaves at that moment, and delivers them at install and with
+`chalkctl config apply`, as
+[Deliver a node's materials](../operate/change-config.md#deliver-a-nodes-materials) describes. A
+material that two shares give a node, one with `key` and one with `trust`, reaches it with its
+key. chalkd checks the names and types against the image's `secrets.json` and refuses a material
+the image does not declare.
 
 The image's build refuses declarations that do not hold together, such as a share of a material
 no image declares:
@@ -296,6 +303,69 @@ the value it holds and `chalkctl secrets sync` reports the material as `rotate t
 command adopts the change yet. `chalkctl rotate` rotates only its fixed kinds, such as the
 Kubernetes CAs, and renews a CA with the parameters of the current one. Rotation by material
 comes in a later release.
+
+## A granted unit reads its materials as credentials
+
+chalkd keeps the node's materials on STATE below `/state/materials`, one directory per material,
+with files readable by root alone. The files depend on the material's type and on whether the node
+holds its key:
+
+| Type | Files |
+| --- | --- |
+| `x509-ca` | `cert.pem`; `key.pem` when shared with `key`; `accepted.pem` |
+| `signing-key` | `key.pem`, or `pub.pem` when shared with `trust`; `accepted.pem` |
+| `named-symmetric-key` | `key`, `name`, `accepted.json` |
+| `random` | `value`, `accepted.json` |
+| leaf | `cert.pem`, `key.pem` |
+
+The `accepted` files hold the old values the node still accepts while a rotation replaces the
+material, and exist only while there are any. `/state/materials/materials.json` names the
+cluster and each material's digest, which `Status` reports, so chalkctl can tell whether the node
+holds the current materials.
+
+For each unit of `grantTo`, the image sets `LoadCredential=material:/run/chalkos/materials/<unit>`
+and `SetCredential=material:none`. chalkd copies the files of the unit's materials there, as
+`<material>.<file>`, when it loads the node's config at boot and with each delivery of materials.
+systemd then loads each file as the credential `material_<material>.<file>`. For the acmedb
+declarations above, `acmedb.service` gets these credentials:
+
+- `material_replicationCA.cert.pem`, the CA's certificate without its key, as the share gives it
+  with `trust`;
+- `material_clusterToken.value`, the token;
+- `material_replication.cert.pem` and `material_replication.key.pem`, the node's leaf;
+- during a rotation, `material_replicationCA.accepted.pem` and
+  `material_clusterToken.accepted.json` as well.
+
+The unit reads them at `$CREDENTIALS_DIRECTORY/<name>`, or as `%d/<name>` in a unit setting. This
+unit passes the token and the leaf to the database by path, with no shell in between.
+`pkgs.acmedb` stands for the database's package:
+
+```nix
+{ pkgs, ... }:
+{
+  systemd.services.acmedb = {
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig.ExecStart = toString [
+      "${pkgs.acmedb}/bin/acmedb"
+      "--cluster-token-file=%d/material_clusterToken.value"
+      "--tls-ca=%d/material_replicationCA.cert.pem"
+      "--tls-cert=%d/material_replication.cert.pem"
+      "--tls-key=%d/material_replication.key.pem"
+    ];
+  };
+}
+```
+
+A node whose role receives none of a unit's materials still gets the unit's directory, empty. The
+image's build fails when a granted unit runs nothing: neither its unit file nor a drop-in has
+`ExecStart=`. The message names the unit:
+
+```text
+chalkos.secrets.grantTo grants materials to acmedb.service, which runs nothing: neither its unit file nor a drop-in has ExecStart=
+```
+
+A delivery of new materials rewrites the files but restarts no unit by itself; the unit reads the
+new files once it restarts.
 
 ## Check that it worked
 

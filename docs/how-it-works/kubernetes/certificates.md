@@ -6,8 +6,8 @@ description: "The Kubernetes CAs and keys, the certificates a control plane and 
 # Kubernetes certificates
 
 A Kubernetes cluster on chalkos takes its CAs and keys from the cluster's secrets file instead of
-`kubeadm init`. Each node receives its part in its Kubernetes share at install, and a control plane
-issues its own certificates from the CAs in its share at every boot. The last field of a control
+`kubeadm init`. Each node receives its part as materials at install, and a control plane issues
+its own certificates from the CAs among them at every boot. The last field of a control
 plane's Kubernetes line in `chalkctl status` says whether the control plane runs on them:
 
 ```text
@@ -33,10 +33,9 @@ that [Certificates](../node/certificates.md) describes:
 - the service-account key, which signs service-account tokens with ES256;
 - the encryption key, with which the API server encrypts Secrets in etcd, using secretbox.
 
-The CAs live ten years and the keys have no expiry. A control plane's share holds all of them
-with their keys. A worker's share holds the certificates of the Kubernetes CA and of the kubelet
-serving CA, and a kubelet client certificate. The worker uses the kubelet serving CA's certificate
-only to name the issuer of its kubelet's serving certificate in its status.
+The CAs live ten years and the keys have no expiry. A control plane holds all of them with their
+keys, and a worker holds two CA certificates, as
+[Each node holds its materials on STATE](#each-node-holds-its-materials-on-state) lists.
 [Certificates](../../reference/certificates.md) in the reference lists their lifetimes and the
 status notes about them.
 
@@ -61,16 +60,54 @@ flowchart TD
     ksca["kubelet serving CA"] --> serving["kubelet serving certificates"]
 ```
 
+## Each node holds its materials on STATE
+
+The Kubernetes image declares the CAs and keys as managed materials in its `secrets.json`, with
+two shares: one for nodes of the coordinator role, which are the control planes, and one for every
+other node. chalkctl cuts each node's materials from the secrets file by its role, as
+[Declare managed materials](../../build/pass-secrets.md#declare-managed-materials) describes for
+any image, and delivers them at install and with `chalkctl config apply`.
+
+| Material | Type | A control plane holds | A worker holds |
+| --- | --- | --- | --- |
+| `ca` | `x509-ca` | the Kubernetes CA's certificate and key | the certificate |
+| `frontProxyCA` | `x509-ca` | the certificate and key | nothing |
+| `etcdCA` | `x509-ca` | the certificate and key | nothing |
+| `kubeletServingCA` | `x509-ca` | the certificate and key | the certificate |
+| `serviceAccountKey` | `signing-key` | the private key | nothing |
+| `encryptionKey` | `named-symmetric-key` | the key and its name | nothing |
+| `nodeCA` | `x509-ca` | the node CA's certificate and key | nothing |
+| `kubeletClient` | leaf of `ca` | nothing | its kubelet client certificate and key |
+
+chalkd keeps each material in a directory of its own below `/state/materials`, such as
+`/state/materials/ca/cert.pem` and `key.pem`. While a rotation replaces a CA, an `accepted.pem`
+beside them holds the certificates the node still trusts. `/state/materials/materials.json` names the
+cluster and each material's digest.
+[The image layout](../../reference/image-layout.md#files-on-state) lists every file. The Kubernetes flavor
+also records the kind of node the materials are for and their digests in
+`/state/kubernetes/materials.json`, the fact `materials` that the
+[change rules](../node/config-pipeline.md) read.
+
+A worker holds no CA key, so it issues nothing itself. It uses the kubelet serving CA's
+certificate only to name the issuer of its kubelet's serving certificate in its status.
+
+chalkctl issues the `kubeletClient` leaf from the Kubernetes CA when it cuts a worker's materials:
+common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid for one year.
+Every delivery of materials carries a new one.
+
 ## A control plane issues its certificates at every boot
 
-A control plane issues these certificates from the CAs in its share at every boot:
+A control plane issues these certificates from the CAs among its materials at every boot:
 
-- the API server's serving certificate, which names the cluster endpoint, every VIP, the node's
-  addresses and the `kubernetes` service names;
-- the API server's clients of the kubelets and of etcd;
-- the front-proxy client;
-- etcd's server and peer certificates;
-- the certificates in the kubeconfigs of the controller-manager and the scheduler.
+| Certificate | Issued from |
+| --- | --- |
+| the API server's serving certificate, which names the cluster endpoint, every VIP, the node's addresses and the `kubernetes` service names | the Kubernetes CA |
+| the API server's client of the kubelets, `apiserver-kubelet-client` | the Kubernetes CA |
+| the API server's client of etcd, `apiserver-etcd-client` | the etcd CA |
+| the front-proxy client | the front-proxy CA |
+| etcd's server and peer certificates | the etcd CA |
+| the certificates in the kubeconfigs of the controller-manager and the scheduler | the Kubernetes CA |
+| its own kubelet's client certificate | the Kubernetes CA |
 
 Each lives one year. They are written to `/run/chalkos/kubernetes/pki`, a tmpfs that is mounted
 into the static pods as `/etc/kubernetes/pki`, so they never reach a disk.
@@ -83,15 +120,15 @@ Each static pod carries a hash of the certificates it mounts in the annotation
 the new files.
 
 chalkd's own clients of the API server and of etcd are certificates it issues itself in memory,
-valid for one hour and replaced at half their lifetime. The API server client is in
+from the Kubernetes CA and the etcd CA, valid for one hour and replaced at half their lifetime. The API server client is in
 `system:masters`, because chalkd creates the RBAC bindings everything else depends on.
 
 ## Kubelets renew their own certificates
 
 A kubelet authenticates with a client certificate for `system:node:<node>` in the group
-`system:nodes`. A worker receives the first one in its share at install, issued for its name, and
-its kubelet registers at the cluster endpoint with it. A control plane issues its own at every
-boot. The kubelet renews the certificate itself, once 70 to 90% of its lifetime have passed,
+`system:nodes`. A worker receives the first one as its `kubeletClient` material at install,
+issued for its name, and its kubelet registers at the cluster endpoint with it. A control plane
+issues its own at every boot. The kubelet renews the certificate itself, once 70 to 90% of its lifetime have passed,
 through a certificate request. The controller-manager approves such a request for a node that
 renews its own, through the RBAC binding chalkd applies for it.
 
@@ -123,14 +160,20 @@ chalkd leaves every other request pending. The approver runs from the moment the
 ready, beside the apply of the add-ons. Both kubelet certificates live in `/var/lib/kubelet/pki`
 on VAR.
 
-A worker that lost VAR falls back to the kubelet client certificate in its share, which may have
-expired since install. Its status then shows
-`expired; deliver a new one with chalkctl config apply <node> --kubernetes-share`, and that command
-delivers a new one:
+A worker that lost VAR falls back to the kubelet client certificate in its materials, which may
+have expired since they were delivered. Its status then shows
+`expired; deliver a new one with chalkctl config apply <node> --materials`. `--materials` delivers
+the node's materials even when they are current and its config is unchanged, and chalkctl issues a
+new kubelet client certificate for it:
 
 ```sh
-chalkctl config apply <node> --kubernetes-share
+chalkctl config apply <node> --materials --secrets=secrets.age
 ```
+
+A plain `config apply` delivers materials only when the node lacks them or holds other values of
+the CAs and keys, so it leaves an expired leaf in place.
+[Deliver a node's materials](../../operate/change-config.md#deliver-a-nodes-materials) lists when
+it does.
 
 ## Admin kubeconfigs carry the group chalkos:cluster-admins
 
@@ -217,9 +260,10 @@ the policy shortly after.
 and refuses while one does not answer or cannot read the list. `--skip-read-check` revokes the node anyway.
 
 chalkctl reads the list as well. `chalkctl rotate` reads it before each phase and skips the listed
-nodes, so no rotation hands a revoked node a certificate. `chalkctl node renew` and `chalkctl config
-apply --kubernetes-share` refuse a listed node unless `--ignore-revoked` is given, and `chalkctl
-install` refuses to install a node under a listed name unless `--ignore-revoked` is given. All four
+nodes, so no rotation hands a revoked node a certificate. `chalkctl node renew`, and `chalkctl
+config apply` when it delivers materials, refuse a listed node unless `--ignore-revoked` is given,
+and `chalkctl install` refuses to install a node under a listed name unless `--ignore-revoked` is
+given. All four
 refuse to run while no control plane says which nodes are revoked. `chalkctl rotate
 --ignore-revoked` skips no node, as during an outage of the API server, and every node of the fleet
 documents then takes part. Each of these commands refreshes the revocations afterwards, as [A
@@ -285,7 +329,7 @@ cannot tell whether one runs.
 
 ### A command with --ignore-revoked refreshes the revocation
 
-`chalkctl node renew`, `chalkctl install`, `chalkctl config apply --kubernetes-share` and
+`chalkctl node renew`, `chalkctl install`, `chalkctl config apply` when it delivers materials, and
 `chalkctl rotate` hand a revoked node left in the fleet documents certificates or CAs when they run
 with `--ignore-revoked`. Both pruning rules count from the entry's time, and a certificate issued
 after it would outlive the entry. So such a command reads the list before it hands anything out,
@@ -319,8 +363,8 @@ under its cluster's `pendingRevocations`, so the record outlasts the run:
   drop a recorded node's entry. The record notes whether the node was listed when it was handed
   certificates, and the next chalkctl command that retries the refresh revokes a node noted as
   listed again. Until then, without `--ignore-revoked`, rotate skips and names any recorded node,
-  and `chalkctl node renew`, `chalkctl install` and `chalkctl config apply --kubernetes-share`
-  refuse it.
+  and `chalkctl node renew`, `chalkctl install` and `chalkctl config apply` with materials refuse
+  it.
 - Each entry of the record carries the time chalkctl recorded it. A command clears only the
   entries it read before it refreshed, so a failure that another command records for the same
   node in the meantime stays recorded.

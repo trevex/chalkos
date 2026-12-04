@@ -329,9 +329,9 @@ side's own image contract, so other tools can run the same comparison.
 
 The Kubernetes `Cluster` marks `endpoint`, `podCIDRs`, `serviceCIDRs`, `dnsIPs` and
 `serviceAccount.maxTokenExpirationSeconds` with `"cluster"`, and `domain` and `ipFamilies` with
-both. Its `state` names the fact `share`, with the remedy `reinstall the node into a new cluster`.
-The per-family rules that keep `podCIDRs`, `serviceCIDRs` and `dnsIPs` once the node holds a share
-are kind rules of their own, since they compare only the families both configs have.
+both. Its `state` names the fact `materials`, with the remedy `reinstall the node into a new
+cluster`. The per-family rules that keep `podCIDRs`, `serviceCIDRs` and `dnsIPs` once the node
+holds Kubernetes materials are kind rules of their own, since they compare only the families both configs have.
 
 ## Check that it worked
 

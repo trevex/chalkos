@@ -39,7 +39,7 @@ sequenceDiagram
     participant disk as Target disk and TPM
     participant fw as Firmware
     chalkd-->>chalkd: console shows fingerprint and addresses
-    chalkctl->>chalkd: Install header: config, the image's schemas and flavor facts, node certificate, OS CA, fallback secret, Kubernetes share, image header, repart definitions
+    chalkctl->>chalkd: Install header: config, the image's schemas and flavor facts, node certificate, OS CA, fallback secret, materials, image header, repart definitions
     chalkd->>disk: check the disk is empty or an unfinished install
     chalkd->>disk: lay out ESP, slot A, slot B and STATE with systemd-repart, STATE sealed to PCR 7
     chalkctl->>chalkd: store and hash tree
@@ -70,8 +70,9 @@ Before anything is written, the installer does three things:
 - It translates the config with its own code and the image's schemas, for the storage section it
   lays the disk out by.
 - It checks that the image is built for the machine's architecture.
-- It plans the flavor payloads against that translation's identity. A payload no flavor takes, or
-  a Kubernetes share for another node, is refused with the disk untouched.
+- It checks the materials against the image's declarations and has the flavors plan them against
+  that translation's identity. A material the image does not declare, or a kubelet client
+  certificate issued for another node, is refused with the disk untouched.
 
 With Secure Boot enforced, it checks the UKI's and the boot loader's signatures against the
 firmware's db and dbx, as the firmware will at the next boot. It checks each when it receives it:
@@ -87,7 +88,7 @@ describes, with the facts of the installer's machine, which the node runs on.
 
 The identity the checker returns must have the storage section the disk was laid out by, or the
 install is refused (`sectionDifference`). STATE gets the config slot the checker returned. The
-flavor payloads are planned again against its identity, and STATE records them with it. A
+materials are planned again against its identity, and STATE records them with it. A
 refusal comes before STATE, the boot loader and the boot entry, so the disk boots nothing. An
 install continues on that disk, of the same image or another.
 

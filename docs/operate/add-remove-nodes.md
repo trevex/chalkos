@@ -219,8 +219,8 @@ From then on:
 - The API server denies every write by its kubelet, so the kubelet can neither register its Node
   again nor renew its kubelet client certificate.
 - `chalkctl rotate` skips the node, and `chalkctl node renew`,
-  `chalkctl config apply --kubernetes-share` and `chalkctl install` refuse it unless `--ignore-revoked` is
-  given. With `--ignore-revoked`, they and rotate refresh the node's revocation once they have
+  `chalkctl config apply` when it delivers materials and `chalkctl install` refuse it unless
+  `--ignore-revoked` is given. With `--ignore-revoked`, they and rotate refresh the node's revocation once they have
   handed it certificates.
 
 The command needs an admin client file or the secrets file. It goes through a control plane: the one

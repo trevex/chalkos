@@ -17,7 +17,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the fleet documents, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
+keyslot and the materials its image declares, cut for the node's role. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the fleet documents, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with

@@ -33,7 +33,6 @@ import it without cycles.
 | `ImageFacts` | The facts its images carry, and the translator config is translated with for an image of those facts. | `sdk.Contract` for chalkctl and other clients, and chalkd for the image an upgrade or an install writes, through `Set.ContractFacts` and `Set.Target`. |
 | `Validators` | The validators it links, which run in-process wherever config is checked against a node's image. | The SDK's check of a node's config. The router's table of validators lives in `router/derive`: chalkos-render runs it, and the router flavor's `Linked` links it. |
 | `Documents` | The filter of the documents each node of a cluster gets. | `fleet.Load`, through `Set.NodeDocuments`. |
-| `Payloads` | The payloads it issues a node from the cluster's secrets, such as the Kubernetes share. | `chalkctl config apply`, which calls each requested flavor's `Payloads`; the install in place and the rotation driver, through `Set.Payloads`. |
 | `CAs` | When the CAs of its secrets expire, as `Expiry` values. | `sdk.Expiries`. |
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
@@ -74,7 +73,7 @@ and to the SDK otherwise.
 | Revocation | `Revocation` | chalkctl's `RevocationAdvice` words its errors and what its `Refresh` did; chalkctl keeps `--ignore-revoked` and the secrets file's record of revocations not refreshed. |
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
-| Payloads | `Payloads` issues them | chalkd's `Delivery` takes them; chalkctl's `Delivery` registers the flags that ask for them. |
+| Deliveries | none: chalkctl cuts every node's materials from the image's declarations | chalkd's `Delivery` checks a delivery and the materials it carries. |
 | Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
 | Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine` | chalkctl's `Options` registers the policy's flags of `upgrade`, `node reboot` and `config apply`. |
 
@@ -97,7 +96,7 @@ but `pkg/sdk/flavor` and the flavor packages that `nix/packages/chalkd.nix` name
 | --- | --- |
 | `Health` | Its check of a new boot's health. |
 | `Certificates` | Its certificates and trusted CAs in Status. |
-| `Delivery` | The payloads it takes with a delivery and its part of the identity. |
+| `Delivery` | Its check of a delivery and of the materials it carries, what applying it writes, and its part of the identity. |
 | `nodeconfig.Writer` | What it writes from the running slot's documents, at boot and after each delivery. |
 | `Issuer` | The issuing of node certificates on renewal. |
 | `NodeFacts` | The facts of the running image and of an image's files; the SDK flavor's `ImageFacts` reads an image's contract and adds the translator. |
@@ -114,8 +113,8 @@ the image carries:
   flavor the image lacks. It also runs the commands of every plugin.
 - It starts only the active plugin and asks it for most hooks.
 - For what may belong to another image, it asks every plugin: the facts of the image an
-  upgrade or an install writes, the identity an upgrade's slot keeps, and the payloads the
-  installer takes.
+  upgrade or an install writes, the identity an upgrade's slot keeps, and the check of the
+  materials an install carries.
 
 An image carries one flavor at most: the evaluation of an image that lists two fails on the merge
 of `chalkos.flavor` in `modules/node/flavor.nix`. So a node has one active plugin at most. The
@@ -191,7 +190,6 @@ add what needs chalkctl's commands or terminal:
 
 - `Commands` adds commands, titled in chalkctl's help.
 - `StatusWriter` prints the section the SDK flavor's `Status` reads.
-- `Delivery` registers the `config apply` flags that ask for the SDK flavor's payloads.
 - `RevocationAdvice` words the SDK flavor's revocation errors, and the line of each revocation
   its `Refresh` refreshed, with chalkctl's commands, such as `chalkctl node unrevoke`.
 - `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot`
@@ -199,7 +197,7 @@ add what needs chalkctl's commands or terminal:
   of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
-chalkctl refuses to hand a node a flavor's payloads or certificates while the SDK flavor's
+chalkctl refuses to hand a node materials or certificates while the SDK flavor's
 `Revocation.Admit` refuses it, or while the secrets file records the node's revocation as not
 refreshed. With `--ignore-revoked` it hands them out anyway and has the SDK flavor `Refresh` the
 revocations after, so no prune drops a node while what it got is valid.
@@ -234,7 +232,7 @@ and of an error.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 
-- For what the fleet documents and the secrets file drive, such as commands, payloads, revocations,
+- For what the fleet documents and the secrets file drive, such as commands, revocations,
   roles declared in the documents, cluster checks and rotations, it asks every plugin it knows.
 - It asks each plugin it knows for the validators that an image of the node's schemas runs.
 - For what it reads from a node's flavor service, such as the node's status section and its

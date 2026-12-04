@@ -54,7 +54,7 @@ the journal. The root file system is a tmpfs, so nothing else survives a reboot.
 
 !!! note "With the Kubernetes flavor, STATE and VAR also hold Kubernetes data"
 
-    STATE holds the node's Kubernetes share, and on a control plane its etcd markers and pinned
+    STATE holds the node's Kubernetes materials, and on a control plane its etcd markers and pinned
     addresses. VAR holds etcd's data, containerd's images and the kubelet's state.
 
 ## Each node's documents declare its storage

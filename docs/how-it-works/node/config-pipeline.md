@@ -133,14 +133,15 @@ before the reset. The volume being reset may hold the node's only password keysl
 does not open that keyslot then refuses the reset, and so does a keyslot cryptsetup cannot read,
 as when its header is damaged, although the reset would wipe it.
 
-!!! note "Kubernetes: the Node and Cluster kinds keep the node's share"
+!!! note "Kubernetes: the Node and Cluster kinds keep the node's settings"
 
-    Images with Kubernetes add rules that keep, once the node holds a Kubernetes share, the
+    Images with Kubernetes add rules that keep, once the node holds Kubernetes materials, the
     `Node`'s type, labels and taints, and the `Cluster`'s `allowSchedulingOnControlPlanes`,
     `ipFamilies`, and the ranges and DNS addresses of the families both configs have. Ranges and
     addresses compare as what they denote; an unset DNS address is the 10th of its service range.
-    The fact `share` holds the kind of the node's share and the SHA-256 of each of its other keys,
-    so its certificates and private keys stay out. The fact `cluster` is the node's cluster as
+    The fact `materials`, read from `/state/kubernetes/materials.json`, holds the kind of node the
+    materials are for and the digest of each material, so their certificates and private keys stay
+    out. The fact `cluster` is the node's cluster as
     chalkd last wrote it.
 
 ## chalkd takes the due effects in one order
@@ -187,7 +188,7 @@ The diagram shows the decision for each effect and the order of the actions of a
     The Kubernetes flavor's loops run inside chalkd and have no unit, so an effect acts on them
     through its `chalkd` option. `kubernetes:restart` starts every Kubernetes loop again, and
     each reads the cluster when it starts. `kubernetes:reload` starts the control plane's loop
-    again, which reads the share and applies the control plane's objects. chalkd runs each due
+    again, which reads the materials and applies the control plane's objects. chalkd runs each due
     action once, however many effects name it. chalkos's own Kubernetes effects use them; an
     image without the Kubernetes flavor has neither.
 
@@ -233,13 +234,13 @@ chalkos's own servers without one. Its check parses the file with `chronyd -p` a
 runs `chronyc reload sources` while `chronyd.service` is active. The time servers that DHCP
 announces are no output, because they come from the network at runtime.
 
-!!! note "Kubernetes: effects on the share and chalkd's loops"
+!!! note "Kubernetes: effects on the materials and chalkd's loops"
 
     Images with Kubernetes add effects that restart their services and act on chalkd's own
-    loops. Their `when` rules leave out a share that differs in its node CA alone, and
-    `chalkd-share` also fires on a control plane when the objects of the `Addon` documents
+    loops. Their `when` rules leave out materials that differ in the node CA alone, and
+    `chalkd-materials` also fires on a control plane when the objects of the `Addon` documents
     changed. chalkd acts on its loops also when a delivery fails part way, as when it cannot
-    write the cluster file, the node certificate, the share or the slot.
+    write the cluster file, the node certificate, the materials or the slot.
 
 ## The baseline survives a failed delivery
 
@@ -263,7 +264,7 @@ chalkd stopped before it loaded them, makes every `when` that reads a fact hold.
 the same facts as an earlier run replaces that run's attempt. The file keeps the 16 newest
 attempts.
 
-A delivery without config, such as a Kubernetes share, the OS CAs or a node certificate, renders
+A delivery without config, such as the node's materials, the OS CAs or a node certificate, renders
 from the running slot's documents and does not change them. It runs no validator. An output that
 fails then goes to the status and the journal, the delivery goes ahead, and the output keeps the
 files it served.

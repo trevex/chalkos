@@ -480,7 +480,7 @@ the next upgrade takes the pending config.
 [Try a config change](../../operate/change-config.md#try-a-config-change) shows. The trial's
 rollback is the slot's previous config, which every `config apply` keeps. A trial therefore
 delivers config documents alone and to the running image. chalkd refuses a trial that changes the
-node's storage, or that carries OS CAs, a node certificate or a flavor's payload, because the
+node's storage, or that carries OS CAs, a node certificate or materials, because the
 previous config does not restore them.
 
 Before the delivery changes anything, chalkd writes the trial's record to `/state/chalkd/trial`
@@ -506,7 +506,7 @@ rollback at once. Status reports the trial with the reason of the last failure, 
 lists.
 
 While the record exists, chalkctl checks first, before it changes anything, and chalkd refuses
-every delivery, upgrade and image rollback, the certificates and shares that `chalkctl node renew`
+every delivery, upgrade and image rollback, the certificates and materials that `chalkctl node renew`
 and `chalkctl rotate` deliver included, with
 `config <version> is on trial until <deadline>: confirm it with chalkctl config confirm
 <node>, or roll it back with chalkctl config rollback <node>, before ...`. A rollback to
@@ -579,8 +579,8 @@ stays on trial until the deadline, the error says `config <version> stays on tri
 config ends the trial: the node delivers the config from before it again, and the error says
 `config <previous-version> is delivered again, and no trial is open`.
 
-chalkctl refuses `--try` with `--staged`, `--diff` and the flavor's payload flags such as
-`--kubernetes-share`, and with the config that the node runs already.
+chalkctl refuses `--try` with `--staged`, `--diff` and `--materials`, and with the config that the
+node runs already.
 
 ## Change rules decide which changes a node accepts
 
@@ -601,11 +601,11 @@ storage kinds' rules take:
 A node refuses the whole set when one of its rules fails, applies none of it, and names what the
 change needs, as [Guard changes with rules and facts](../../build/guard-changes.md) shows.
 
-!!! note "With the Kubernetes flavor, the Kubernetes share fixes a node's type and the cluster's ranges"
+!!! note "With the Kubernetes flavor, the Kubernetes materials fix a node's type and the cluster's ranges"
 
-    The Kubernetes share is machine state too. Once a node holds it, the rules refuse a
-    `Node.spec.type` other than the one the node was installed with, which takes a reinstall as the
-    new type. They also refuse a change of the cluster's IP families, pod or service ranges or DNS
+    The node's materials are machine state too. Once a node holds Kubernetes materials, the rules
+    refuse a `Node.spec.type` other than the one the node was installed with, which takes a
+    reinstall as the new type. They also refuse a change of the cluster's IP families, pod or service ranges or DNS
     addresses, which stay for the cluster's life, as
     [The ranges of a cluster are fixed once it exists](../kubernetes/overview.md#the-ranges-of-a-cluster-are-fixed-once-it-exists)
     explains. The cluster file
