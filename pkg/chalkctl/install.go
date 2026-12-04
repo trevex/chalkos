@@ -185,6 +185,7 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 	} else {
 		header.Origin = &nodev1.InstallHeader_Contract{Contract: &nodev1.ImageContract{
 			SystemDefinitions: definitions, Schemas: img.contract.Image.Schemas.Files(), FlavorFacts: img.contract.Facts,
+			Orchestration: img.contract.Orchestration, Hooks: img.contract.Hooks,
 		}}
 	}
 	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref

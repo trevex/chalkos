@@ -16,7 +16,8 @@ import (
 	"github.com/trevex/chalkos/pkg/schema"
 )
 
-// kindTypes are the CEL types of a kind's schema, as rules read its documents. An object that
+// SchemaTypes are the CEL types of JSON Schemas, as rules read a kind's documents and descriptors
+// a hook's facts. An object that
 // allows no fields beyond its properties is an object type, so a rule that reads a field the
 // schema does not declare fails its check; an object whose other fields share a schema is a map;
 // a list is a list of its items' type. Strings, bools and integers are themselves. Everything
@@ -24,26 +25,28 @@ import (
 // any field, as an embedded Kubernetes object does; and an anyOf, unless it is an object type or
 // null, as nullOr writes a submodule. The values stay JSON maps and lists, which CEL selects
 // from by key; the types serve the check alone.
-type kindTypes struct {
+type SchemaTypes struct {
 	types.Provider
-	kind string
+	prefix string
 	// named are the object types by the schema, $ref followed, that declares them.
 	named map[*jsonschema.Schema]*types.Type
 	// fields are the fields of each object type by its name.
 	fields map[string]map[string]*types.Type
 }
 
-func newKindTypes(kind string) (*kindTypes, error) {
+// NewSchemaTypes gives types whose object types' names start with prefix, a kind's name for its
+// rules. They declare chalkos.Node, which rules' node is, beside them.
+func NewSchemaTypes(prefix string) (*SchemaTypes, error) {
 	provider, err := newNodeProvider()
 	if err != nil {
 		return nil, err
 	}
-	return &kindTypes{Provider: provider, kind: kind, named: map[*jsonschema.Schema]*types.Type{}, fields: map[string]map[string]*types.Type{}}, nil
+	return &SchemaTypes{Provider: provider, prefix: prefix, named: map[*jsonschema.Schema]*types.Type{}, fields: map[string]map[string]*types.Type{}}, nil
 }
 
-// of is the type of a value of s, the schema at field. An object type is named by the kind and
+// Of is the type of a value of s, the schema at field. An object type is named by the prefix and
 // the field it is first met at, which messages of the check show.
-func (k *kindTypes) of(s *jsonschema.Schema, field []string) *types.Type {
+func (k *SchemaTypes) Of(s *jsonschema.Schema, field []string) *types.Type {
 	s = schema.Resolve(s)
 	if t, ok := k.named[s]; ok {
 		return t
@@ -71,12 +74,12 @@ func (k *kindTypes) of(s *jsonschema.Schema, field []string) *types.Type {
 		if s.Items2020 == nil {
 			return types.NewListType(types.DynType)
 		}
-		return types.NewListType(k.of(s.Items2020, append(slices.Clip(field), schema.ItemStep)))
+		return types.NewListType(k.Of(s.Items2020, append(slices.Clip(field), schema.ItemStep)))
 	case "object":
 		switch extra := s.AdditionalProperties.(type) {
 		case *jsonschema.Schema:
 			if len(s.Properties) == 0 {
-				return types.NewMapType(types.StringType, k.of(extra, append(slices.Clip(field), schema.ValueStep)))
+				return types.NewMapType(types.StringType, k.Of(extra, append(slices.Clip(field), schema.ValueStep)))
 			}
 		case bool:
 			if !extra {
@@ -89,7 +92,7 @@ func (k *kindTypes) of(s *jsonschema.Schema, field []string) *types.Type {
 
 // anyOf is the type of a value of one of the branches: an object type that may be null, which
 // CEL's object types are, or else dyn.
-func (k *kindTypes) anyOf(branches []*jsonschema.Schema, field []string) *types.Type {
+func (k *SchemaTypes) anyOf(branches []*jsonschema.Schema, field []string) *types.Type {
 	var t *types.Type
 	for _, b := range branches {
 		r := schema.Resolve(b)
@@ -99,7 +102,7 @@ func (k *kindTypes) anyOf(branches []*jsonschema.Schema, field []string) *types.
 		if t != nil {
 			return types.DynType
 		}
-		t = k.of(r, field)
+		t = k.Of(r, field)
 	}
 	if t == nil || t.Kind() != types.StructKind {
 		return types.DynType
@@ -108,8 +111,8 @@ func (k *kindTypes) anyOf(branches []*jsonschema.Schema, field []string) *types.
 }
 
 // object is the object type of s, its fields typed by their schemas.
-func (k *kindTypes) object(s *jsonschema.Schema, field []string) *types.Type {
-	name := k.kind
+func (k *SchemaTypes) object(s *jsonschema.Schema, field []string) *types.Type {
+	name := k.prefix
 	if len(field) > 0 {
 		name += "." + schema.FieldPath(field)
 	}
@@ -118,7 +121,7 @@ func (k *kindTypes) object(s *jsonschema.Schema, field []string) *types.Type {
 	fields := map[string]*types.Type{}
 	k.fields[name] = fields
 	for _, prop := range slices.Sorted(maps.Keys(s.Properties)) {
-		fields[prop] = k.of(s.Properties[prop], append(slices.Clip(field), prop))
+		fields[prop] = k.Of(s.Properties[prop], append(slices.Clip(field), prop))
 	}
 	return t
 }
@@ -128,7 +131,7 @@ func (k *kindTypes) object(s *jsonschema.Schema, field []string) *types.Type {
 // name. An overload on a type no value has makes dyn indexed by a string read as dyn too: with
 // the map's overload alone, its value type stays open, and beside null, as in
 // `n in m ? m[n] : null`, the check takes it for null.
-func (k *kindTypes) indexes() cel.EnvOption {
+func (k *SchemaTypes) indexes() cel.EnvOption {
 	overloads := []cel.FunctionOpt{cel.Overload("chalkos_index_none", []*cel.Type{cel.OpaqueType("chalkos_none"), cel.StringType}, cel.DynType)}
 	for _, name := range slices.Sorted(maps.Keys(k.fields)) {
 		overloads = append(overloads, cel.Overload("chalkos_index_"+name, []*cel.Type{types.NewObjectType(name), cel.StringType}, cel.DynType))
@@ -141,7 +144,7 @@ func (k *kindTypes) indexes() cel.EnvOption {
 // for an expression that looks a key up by a value, whose missing key a select's cannot be told
 // from, other than a name of documents or oldDocuments over which it loops. It refuses an index
 // by a string literal the object type declares no field of, as the check refuses such a select.
-func (k *kindTypes) fieldsRead(checked *cel.Ast) ([]string, error) {
+func (k *SchemaTypes) fieldsRead(checked *cel.Ast) ([]string, error) {
 	a := checked.NativeRep()
 	var read, errs []string
 	byValue := false
@@ -200,14 +203,14 @@ func (k *kindTypes) fieldsRead(checked *cel.Ast) ([]string, error) {
 	return read, nil
 }
 
-func (k *kindTypes) FindStructType(name string) (*types.Type, bool) {
+func (k *SchemaTypes) FindStructType(name string) (*types.Type, bool) {
 	if _, ok := k.fields[name]; ok {
 		return types.NewTypeTypeWithParam(types.NewObjectType(name)), true
 	}
 	return k.Provider.FindStructType(name)
 }
 
-func (k *kindTypes) FindStructFieldNames(name string) ([]string, bool) {
+func (k *SchemaTypes) FindStructFieldNames(name string) ([]string, bool) {
 	if fields, ok := k.fields[name]; ok {
 		names := make([]string, 0, len(fields))
 		for f := range fields {
@@ -221,7 +224,7 @@ func (k *kindTypes) FindStructFieldNames(name string) ([]string, bool) {
 
 // FindStructFieldType gives the type of a declared field alone, without the means to read it, so
 // evaluation selects it from the JSON map by key.
-func (k *kindTypes) FindStructFieldType(name, field string) (*types.FieldType, bool) {
+func (k *SchemaTypes) FindStructFieldType(name, field string) (*types.FieldType, bool) {
 	if fields, ok := k.fields[name]; ok {
 		t, ok := fields[field]
 		if !ok {

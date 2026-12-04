@@ -999,7 +999,10 @@ func (x *Partition) GetContent() string {
 
 // The request of Contract.
 type ContractRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Serve the contract of the image staged in the inactive slot, as GetConfig serves its config.
+	// NOT_FOUND without a staged image.
+	Staged        bool `protobuf:"varint,1,opt,name=staged,proto3" json:"staged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1034,6 +1037,13 @@ func (*ContractRequest) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{7}
 }
 
+func (x *ContractRequest) GetStaged() bool {
+	if x != nil {
+		return x.Staged
+	}
+	return false
+}
+
 // The response of Contract: the config contract of the image the node runs.
 type ContractResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1047,9 +1057,15 @@ type ContractResponse struct {
 	// translated with; unset for an image whose flavor has none and for a plain image.
 	FlavorFacts *anypb.Any `protobuf:"bytes,4,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
 	// The flavor the image carries, such as "kubernetes"; empty for a plain image.
-	Flavor        string `protobuf:"bytes,5,opt,name=flavor,proto3" json:"flavor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Flavor string `protobuf:"bytes,5,opt,name=flavor,proto3" json:"flavor,omitempty"`
+	// The image's orchestration.json; empty without a descriptor.
+	Orchestration []byte `protobuf:"bytes,6,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
+	// The image's hooks.json; empty without hooks.
+	Hooks []byte `protobuf:"bytes,7,opt,name=hooks,proto3" json:"hooks,omitempty"`
+	// sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either.
+	DescriptorDigest string `protobuf:"bytes,8,opt,name=descriptor_digest,json=descriptorDigest,proto3" json:"descriptor_digest,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ContractResponse) Reset() {
@@ -1113,6 +1129,27 @@ func (x *ContractResponse) GetFlavorFacts() *anypb.Any {
 func (x *ContractResponse) GetFlavor() string {
 	if x != nil {
 		return x.Flavor
+	}
+	return ""
+}
+
+func (x *ContractResponse) GetOrchestration() []byte {
+	if x != nil {
+		return x.Orchestration
+	}
+	return nil
+}
+
+func (x *ContractResponse) GetHooks() []byte {
+	if x != nil {
+		return x.Hooks
+	}
+	return nil
+}
+
+func (x *ContractResponse) GetDescriptorDigest() string {
+	if x != nil {
+		return x.DescriptorDigest
 	}
 	return ""
 }
@@ -1436,7 +1473,11 @@ type ImageContract struct {
 	Schemas map[string][]byte `protobuf:"bytes,2,rep,name=schemas,proto3" json:"schemas,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image
 	// whose flavor has none.
-	FlavorFacts   *anypb.Any `protobuf:"bytes,3,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
+	FlavorFacts *anypb.Any `protobuf:"bytes,3,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
+	// The image's orchestration.json; empty without a descriptor.
+	Orchestration []byte `protobuf:"bytes,4,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
+	// The image's hooks.json; empty without hooks.
+	Hooks         []byte `protobuf:"bytes,5,opt,name=hooks,proto3" json:"hooks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1488,6 +1529,20 @@ func (x *ImageContract) GetSchemas() map[string][]byte {
 func (x *ImageContract) GetFlavorFacts() *anypb.Any {
 	if x != nil {
 		return x.FlavorFacts
+	}
+	return nil
+}
+
+func (x *ImageContract) GetOrchestration() []byte {
+	if x != nil {
+		return x.Orchestration
+	}
+	return nil
+}
+
+func (x *ImageContract) GetHooks() []byte {
+	if x != nil {
+		return x.Hooks
 	}
 	return nil
 }
@@ -4441,7 +4496,10 @@ type LogsRequest struct {
 	Follow bool `protobuf:"varint,2,opt,name=follow,proto3" json:"follow,omitempty"`
 	// How many of the boot's last entries the stream starts with, as journalctl --lines takes it;
 	// zero starts with the boot's first entry.
-	Lines         uint32 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
+	Lines uint32 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
+	// Only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
+	// digits; with it, unit is ignored.
+	CallId        string `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4495,6 +4553,13 @@ func (x *LogsRequest) GetLines() uint32 {
 		return x.Lines
 	}
 	return 0
+}
+
+func (x *LogsRequest) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
 }
 
 // A message of the Logs stream.
@@ -6521,14 +6586,18 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x04type\x18\x04 \x01(\tR\x04type\x12\x14\n" +
 	"\x05label\x18\x05 \x01(\tR\x05label\x12\x12\n" +
 	"\x04uuid\x18\x06 \x01(\tR\x04uuid\x12\x18\n" +
-	"\acontent\x18\a \x01(\tR\acontent\"\x11\n" +
-	"\x0fContractRequest\"\x9b\x02\n" +
+	"\acontent\x18\a \x01(\tR\acontent\")\n" +
+	"\x0fContractRequest\x12\x16\n" +
+	"\x06staged\x18\x01 \x01(\bR\x06staged\"\x84\x03\n" +
 	"\x10ContractResponse\x12H\n" +
 	"\aschemas\x18\x01 \x03(\v2..chalkos.node.v1.ContractResponse.SchemasEntryR\aschemas\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x1a\n" +
 	"\bplatform\x18\x03 \x01(\tR\bplatform\x127\n" +
 	"\fflavor_facts\x18\x04 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x12\x16\n" +
-	"\x06flavor\x18\x05 \x01(\tR\x06flavor\x1a:\n" +
+	"\x06flavor\x18\x05 \x01(\tR\x06flavor\x12$\n" +
+	"\rorchestration\x18\x06 \x01(\fR\rorchestration\x12\x14\n" +
+	"\x05hooks\x18\a \x01(\fR\x05hooks\x12+\n" +
+	"\x11descriptor_digest\x18\b \x01(\tR\x10descriptorDigest\x1a:\n" +
 	"\fSchemasEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\x8a\x01\n" +
@@ -6551,11 +6620,13 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x06source\x18\v \x01(\v2\x1c.chalkos.node.v1.ImageSourceH\x01R\x06source\x12=\n" +
 	"\x0fflavor_payloads\x18\f \x03(\v2\x14.google.protobuf.AnyR\x0eflavorPayloadsB\b\n" +
 	"\x06targetB\b\n" +
-	"\x06origin\"\xf7\x02\n" +
+	"\x06origin\"\xb3\x03\n" +
 	"\rImageContract\x12d\n" +
 	"\x12system_definitions\x18\x01 \x03(\v25.chalkos.node.v1.ImageContract.SystemDefinitionsEntryR\x11systemDefinitions\x12E\n" +
 	"\aschemas\x18\x02 \x03(\v2+.chalkos.node.v1.ImageContract.SchemasEntryR\aschemas\x127\n" +
-	"\fflavor_facts\x18\x03 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x1aD\n" +
+	"\fflavor_facts\x18\x03 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x12$\n" +
+	"\rorchestration\x18\x04 \x01(\fR\rorchestration\x12\x14\n" +
+	"\x05hooks\x18\x05 \x01(\fR\x05hooks\x1aD\n" +
 	"\x16SystemDefinitionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
@@ -6766,11 +6837,12 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\a \x01(\x04R\tsizeBytes\x12\x1d\n" +
 	"\n" +
-	"used_bytes\x18\b \x01(\x04R\tusedBytes\"O\n" +
+	"used_bytes\x18\b \x01(\x04R\tusedBytes\"h\n" +
 	"\vLogsRequest\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\tR\x04unit\x12\x16\n" +
 	"\x06follow\x18\x02 \x01(\bR\x06follow\x12\x14\n" +
-	"\x05lines\x18\x03 \x01(\rR\x05lines\"\"\n" +
+	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x17\n" +
+	"\acall_id\x18\x04 \x01(\tR\x06callId\"\"\n" +
 	"\fLogsResponse\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\tR\x04line\"%\n" +
 	"\rRebootRequest\x12\x14\n" +

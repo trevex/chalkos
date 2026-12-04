@@ -111,6 +111,21 @@ func TestUpgrade(t *testing.T) {
 		"state_boots":     "3",
 		"var_boots":       "2",
 	})
+	// The test images carry the fixture hook program as the chalktest flavor. Its hooks run
+	// through chalkd in transient units, whose journal lines node hook follows by the call's ID. A
+	// hook unit runs without capabilities and with STATE hidden behind an empty tmpfs, unless its
+	// sandbox widens that: peek's adds nothing to chalkd's floor.
+	called := time.Now()
+	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "echo", "--arg", "message=hello", "--address", "chalklab="+n.addr)
+	if err != nil || !strings.Contains(out, `chalklab  echo  OK  "echoed \"hello\""`) || !strings.Contains(out, "echo attempt 1:") {
+		t.Fatalf("node hook echo: %v\n%s", err, out)
+	}
+	t.Logf("a hook program's call took %v on the upgrade image", time.Since(called).Round(time.Millisecond))
+	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "peek", "--arg", "path=/state", "--address", "chalklab="+n.addr)
+	if err != nil || !strings.Contains(out, `"entries": []`) || !strings.Contains(out, `"capabilityBounding": "0000000000000000"`) {
+		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
+	}
+	t.Logf("a hook unit under chalkd's floor alone:\n%s", out)
 	if out, err := chalkctl(t, n, "", "status", "chalklab", "--fleet", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the fleet documents')\n") {
 		t.Errorf("status after the upgrade: %v", err)
 	}

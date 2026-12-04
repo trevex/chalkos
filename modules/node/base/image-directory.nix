@@ -1,6 +1,7 @@
 # The image directory mkImage returns: the raw image with slot A labelled by its root hash,
 # repart's report, the system region's repart definitions, the schemas, the facts of the image's
-# flavor and metadata.json. Its build fails when the image leaves no room for the next one, or
+# flavor, metadata.json, and the contract files of chalkos.imageDirectory.contractFiles, such as a
+# flavored image's orchestration.json and hooks.json. Its build fails when the image leaves no room for the next one, or
 # when a derivation of chalkos.imageDirectory.checks fails, such as the image's rules check.
 {
   config,
@@ -80,6 +81,19 @@ in
       The facts of the image's flavor by flavor name, each a JSON file the image directory holds as
       `facts/<flavor>.json`. chalkctl reads them with the schemas and checks config against both,
       as a node does against those of its image. A flavor without facts sets none.
+    '';
+  };
+
+  options.chalkos.imageDirectory.contractFiles = lib.mkOption {
+    type = lib.types.addCheck (lib.types.attrsOf lib.types.path) (
+      files: lib.all (name: builtins.match "[a-z0-9-]+\\.json" name != null) (lib.attrNames files)
+    );
+    default = { };
+    internal = true;
+    description = ''
+      Further files of the image's contract by name, each linked at the image directory's root,
+      such as the `orchestration.json` and `hooks.json` of `chalkos.orchestration`. A name is
+      lower-case letters, digits and dashes, and `.json`.
     '';
   };
 
@@ -181,6 +195,11 @@ in
           ln -s ${config.system.build.chalkosSchemas} $out/schemas
           ln -s ${facts} $out/facts
           cp ${metadata} $out/metadata.json
+          ${lib.concatStrings (
+            lib.mapAttrsToList (name: path: ''
+              ln -s ${path} $out/${name}
+            '') config.chalkos.imageDirectory.contractFiles
+          )}
         '';
   };
 }

@@ -43,7 +43,7 @@ func Plugins(t testing.TB, node flavor.Node, image string, plugins ...flavor.Plu
 	if !given(imageflavor.Router) {
 		plugins = append(plugins, routerplugin.New(node, routerplugin.Options{}))
 	}
-	reg, err := flavor.NewRegistry(image, plugins...)
+	reg, err := flavor.NewRegistry(image, false, plugins...)
 	if err != nil {
 		t.Fatal(err)
 	}

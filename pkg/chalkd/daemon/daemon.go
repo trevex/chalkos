@@ -81,13 +81,18 @@ func (d daemon) plugins(node flavor.Node) []flavor.Plugin {
 }
 
 // registry is the registry of the flavors this chalkd serves, bound to node, for an image of the
-// flavor its flavor file names.
+// flavor its flavor file names; an image with a hook table may carry a flavor of hook programs
+// alone.
 func (d daemon) registry(node flavor.Node) (*flavor.Registry, error) {
 	f, err := imageflavor.Read(imageflavor.File)
 	if err != nil {
 		return nil, err
 	}
-	return flavor.NewRegistry(f, d.plugins(node)...)
+	_, err = os.Stat(filepath.Join(contract.DefaultDir, hook.TableFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return flavor.NewRegistry(f, err == nil, d.plugins(node)...)
 }
 
 // linkedCommand is the command line of chalkd run through a link named chalkd-<flavor>-<command>,
@@ -110,7 +115,7 @@ func linkedCommand(argv []string) ([]string, bool) {
 // one of chalkd's own commands.
 func (d daemon) newCommand() (*cobra.Command, error) {
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	reg, err := flavor.NewRegistry(imageflavor.None, d.plugins(node)...)
+	reg, err := flavor.NewRegistry(imageflavor.None, false, d.plugins(node)...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +137,7 @@ func (d daemon) newCommand() (*cobra.Command, error) {
 		healthCommand(d.health),
 		d.checkCommand(),
 		d.hooksCommand(),
+		orchestrationCommand(),
 	}
 	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
@@ -171,7 +177,7 @@ func (d daemon) checkConfig(system, socket string, stdin io.Reader, stdout io.Wr
 	}
 	defer os.RemoveAll(dir)
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	if node.Plugins, err = flavor.NewRegistry(imageflavor.None, d.plugins(node)...); err != nil {
+	if node.Plugins, err = flavor.NewRegistry(imageflavor.None, false, d.plugins(node)...); err != nil {
 		return err
 	}
 	return node.Check(context.Background(), system, socket, dir, stdin, stdout)

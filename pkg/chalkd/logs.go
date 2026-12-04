@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"strconv"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 )
 
 func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev1connect.NodeServiceLogsServerStream) error {
@@ -25,7 +28,10 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 		defer cancel()
 		defer context.AfterFunc(s.Stopping, cancel)()
 	}
-	r, err := s.Journal(ctx, req.Unit, req.Follow, req.Lines)
+	if req.CallId != "" && !callIDs.MatchString(req.CallId) {
+		return rpc.Errorf(connect.CodeInvalidArgument, "the call ID %q is not 8 to 32 lower-case hex digits", req.CallId)
+	}
+	r, err := s.Journal(ctx, req)
 	if err != nil {
 		return fmt.Errorf("read the journal: %w", err)
 	}
@@ -43,10 +49,10 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 	return nil
 }
 
-// Journal runs journalctl for the current boot, from its last lines entries when lines is not zero;
-// following ends when ctx does.
-func Journal(ctx context.Context, unit string, follow bool, lines uint32) (io.ReadCloser, error) {
-	cmd := exec.CommandContext(ctx, "journalctl", journalArgs(unit, follow, lines)...)
+// Journal runs journalctl for the current boot, as the request of Logs asks; following ends when
+// ctx does.
+func Journal(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error) {
+	cmd := exec.CommandContext(ctx, "journalctl", journalArgs(req)...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -70,18 +76,22 @@ func (p *process) Close() error {
 }
 
 // journalArgs are the arguments of journalctl for Journal. Zero lines passes --no-tail, as
-// following otherwise starts from the last ten entries.
-func journalArgs(unit string, follow bool, lines uint32) []string {
+// following otherwise starts from the last ten entries. A call ID, which Logs checked, matches
+// the call's lines instead of a unit's.
+func journalArgs(req *nodev1.LogsRequest) []string {
 	args := []string{"--boot", "--no-pager", "--output=short-iso"}
-	if lines > 0 {
-		args = append(args, "--lines="+strconv.FormatUint(uint64(lines), 10))
-	} else if follow {
+	if req.Lines > 0 {
+		args = append(args, "--lines="+strconv.FormatUint(uint64(req.Lines), 10))
+	} else if req.Follow {
 		args = append(args, "--no-tail")
 	}
-	if unit != "" {
-		args = append(args, "--unit="+unit)
+	switch {
+	case req.CallId != "":
+		args = append(args, "CHALKOS_CALL_ID="+req.CallId)
+	case req.Unit != "":
+		args = append(args, "--unit="+req.Unit)
 	}
-	if follow {
+	if req.Follow {
 		args = append(args, "--follow")
 	}
 	return args

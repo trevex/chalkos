@@ -39,7 +39,7 @@ type Program struct {
 
 	check, message cel.Program
 	// checkFields and messageFields are the fields of the kind's schema the rule and its message
-	// read, as kindTypes.fieldsRead gives them, which an error of their evaluation may name.
+	// read, as SchemaTypes.fieldsRead gives them, which an error of their evaluation may name.
 	checkFields, messageFields []string
 }
 
@@ -74,7 +74,7 @@ func Compile(s *schema.Schemas) (*Set, error) {
 		apiVersions[k.Kind] = k.APIVersion
 	}
 	for _, k := range s.Kinds() {
-		kt, err := newKindTypes(k.Kind)
+		kt, err := NewSchemaTypes(k.Kind)
 		if err != nil {
 			return nil, err
 		}
@@ -115,12 +115,12 @@ func Compile(s *schema.Schemas) (*Set, error) {
 // Every rule sees config, oldConfig and node, and document(kind, name) over config; a kind's rules
 // documents and oldDocuments, maps of names to documents of the schema s; a field's self and
 // oldSelf, values of s; and each fact it names as facts.<name>. kt holds the types of k's schema.
-func compile(apiVersions map[string]string, kt *kindTypes, k schema.Kind, path []string, s *jsonschema.Schema, r schema.Rule) (*Program, error) {
+func compile(apiVersions map[string]string, kt *SchemaTypes, k schema.Kind, path []string, s *jsonschema.Schema, r schema.Rule) (*Program, error) {
 	p := &Program{Rule: r, Kind: k, Path: path}
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: rule %q: %s", p.Where(), r.Rule, fmt.Sprintf(format, args...))
 	}
-	self := kt.of(s, path)
+	self := kt.Of(s, path)
 	estimate := fieldEstimator(s)
 	opts := []cel.EnvOption{documents(apiVersions), cel.CustomTypeProvider(kt), kt.indexes()}
 	if path == nil {
@@ -200,14 +200,14 @@ func parseRule(base *cel.Env, idents []string, rule string, srcs ...string) (*ce
 // program checks a parsed expression, which must yield want or dyn, and limits its cost as est
 // estimates it. In the
 // environment of a kind's rule it returns the fields of the kind's schema the expression reads,
-// as kindTypes.fieldsRead does.
+// as SchemaTypes.fieldsRead does.
 func program(e *cel.Env, parsed *cel.Ast, want *cel.Type, est estimator) (cel.Program, []string, error) {
 	checked, iss := e.Check(parsed)
 	if iss.Err() != nil {
 		return nil, nil, iss.Err()
 	}
 	var fields []string
-	if kt, ok := e.CELTypeProvider().(*kindTypes); ok {
+	if kt, ok := e.CELTypeProvider().(*SchemaTypes); ok {
 		var err error
 		if fields, err = kt.fieldsRead(checked); err != nil {
 			return nil, nil, err

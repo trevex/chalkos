@@ -1,0 +1,98 @@
+package orchestration
+
+import (
+	"strings"
+	"testing"
+)
+
+func bundle(t *testing.T) *Bundle {
+	t.Helper()
+	b, err := Load(descriptorJSON(t), tableOf(t, acmeHandlers()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func compiled(t *testing.T) *Compiled {
+	t.Helper()
+	c, err := Compile(bundle(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// Compile refuses a required expression left empty, as the check does.
+func TestCompileRefusesAnEmptyRule(t *testing.T) {
+	b := bundle(t)
+	b.Descriptor.Constraints = []Rule{{Name: "guard", Message: "'blocked'"}}
+	if _, err := Compile(b); err == nil || err.Error() != "chalkos.orchestration.constraints[0].rule: the expression is empty" {
+		t.Errorf("Compile: %v", err)
+	}
+}
+
+func TestEnvPlaces(t *testing.T) {
+	b := bundle(t)
+	// Each place, with a variable it sees and one it does not.
+	for place, tc := range map[Place][2]string{
+		PlaceRoles:       {"node.status.acmedb.member", "role.voter"},
+		PlaceChanges:     {"desired.config.version == running.config.version", "node.status"},
+		PlaceOrder:       {"role.voter && change.image && cluster.nodes.size() > 0", "facts"},
+		PlaceStep:        {"target.name != node.name", "stage"},
+		PlaceExpect:      {"facts.leader != '' && cluster.name != ''", "node"},
+		PlaceConstraint:  {"cluster.nodes.all(n, n.after.change.image)", "node"},
+		PlaceConsistency: {"cluster.nodes.all(n, n.config.documents.size() > 0)", "change"},
+		PlaceStage:       {"stage.name != '' && node.name != ''", "role"},
+		PlaceStatus:      {"role.voter || node.name == ''", "cluster"},
+	} {
+		env, err := Env(b, place)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, iss := env.Compile(tc[0]); iss.Err() != nil {
+			t.Errorf("place %d: %s: %v", place, tc[0], iss.Err())
+		}
+		if _, iss := env.Compile(tc[1] + " == null"); iss.Err() == nil || !strings.Contains(iss.Err().Error(), "undeclared reference") && !strings.Contains(iss.Err().Error(), "undefined field") {
+			t.Errorf("place %d: %s compiles: %v", place, tc[1], iss.Err())
+		}
+	}
+}
+
+func TestEnvFactsTypes(t *testing.T) {
+	env, err := Env(bundle(t), PlaceRoles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, iss := env.Compile("node.status.acmedb.lag > 0"); iss.Err() == nil || !strings.Contains(iss.Err().Error(), "undefined field 'lag'") {
+		t.Errorf("lag: %v", iss.Err())
+	}
+	env, err = Env(bundle(t), PlaceExpect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, iss := env.Compile("facts.voters.all(v, v.lag < 1048576)"); iss.Err() == nil || !strings.Contains(iss.Err().Error(), "ERROR: <input>:1:22: undefined field 'lag'") {
+		t.Errorf("expect: %v", iss.Err())
+	}
+}
+
+func TestEval(t *testing.T) {
+	c := compiled(t)
+	ok, err := c.Bool(PlaceStatus, "role.voter && !role.leader", map[string]any{"role": map[string]any{"voter": true, "leader": false}})
+	if err != nil || !ok {
+		t.Errorf("roles: %v %v", ok, err)
+	}
+	nodes := []any{
+		map[string]any{"name": "a", "role": map[string]any{"coordinator": true}},
+		map[string]any{"name": "b", "role": map[string]any{"coordinator": false}},
+		map[string]any{"name": "c", "role": map[string]any{"coordinator": true}},
+	}
+	n, err := c.Eval(PlaceConsistency, "cluster.nodes.filter(n, n.role.coordinator).size()", map[string]any{"cluster": map[string]any{"name": "x", "nodes": nodes}})
+	if err != nil || n != int64(2) {
+		t.Errorf("count: %v %v", n, err)
+	}
+	m, err := c.Eval(PlaceConsistency, `{"n": cluster.nodes.map(n, n.name), "f": 1.5}`, map[string]any{"cluster": map[string]any{"nodes": nodes}})
+	if err != nil || m.(map[string]any)["n"].([]any)[2] != "c" || m.(map[string]any)["f"] != 1.5 {
+		t.Errorf("map: %v %v", m, err)
+	}
+}

@@ -182,6 +182,37 @@ func TestContractTar(t *testing.T) {
 	}
 }
 
+// A contract's orchestration.json and hooks.json reach its layer and come back from it.
+func TestContractOrchestration(t *testing.T) {
+	c := ociimage.Contract{
+		Metadata:      []byte(`{"schemaVersion": 0}`),
+		Schemas:       map[string][]byte{"a.json": []byte("a")},
+		Definitions:   map[string][]byte{"00-esp.conf": []byte("esp")},
+		Orchestration: []byte(`{"flavor": "acmedb"}`),
+		Hooks:         []byte(`{"hooks": {}}`),
+	}
+	data, err := c.Tar()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
+		t.Errorf("ParseContract = %+v, %v", got, err)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"metadata.json": c.Metadata, "schemas/a.json": []byte("a"), "repart.d/00-esp.conf": []byte("esp"), "hooks.json": c.Hooks} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ociimage.ReadContractDir(dir)
+	if err != nil || string(got.Hooks) != string(c.Hooks) || got.Orchestration != nil {
+		t.Errorf("ReadContractDir = %+v, %v", got, err)
+	}
+}
+
 // TestContractReadFile reads a layer's facts by their name in the image's directory, and nothing
 // for a layer without facts or for another name.
 func TestContractReadFile(t *testing.T) {
@@ -226,6 +257,7 @@ func TestParseContract(t *testing.T) {
 		"is no regular file":                                       append(valid, &tar.Header{Typeflag: tar.TypeSymlink, Name: "schemas/b.json", Linkname: "/etc/passwd"}),
 		"the contract has no metadata":                             valid[1:],
 		"holds metadata.json twice":                                append(valid, reg("metadata.json")),
+		"holds hooks.json twice":                                   append(valid, reg("hooks.json"), reg("hooks.json")),
 		"holds facts/test.json twice":                              append(valid, reg("facts/test.json"), reg("facts/test.json")),
 		`"facts/.json", the facts of a layer whose name is not`:    append(valid, reg("facts/.json")),
 		`"facts/Kubernetes.json", the facts of a layer whose name`: append(valid, reg("facts/Kubernetes.json")),

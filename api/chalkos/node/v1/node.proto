@@ -376,7 +376,11 @@ message Partition {
 }
 
 // The request of Contract.
-message ContractRequest {}
+message ContractRequest {
+  // Serve the contract of the image staged in the inactive slot, as GetConfig serves its config.
+  // NOT_FOUND without a staged image.
+  bool staged = 1;
+}
 
 // The response of Contract: the config contract of the image the node runs.
 message ContractResponse {
@@ -391,6 +395,12 @@ message ContractResponse {
   google.protobuf.Any flavor_facts = 4;
   // The flavor the image carries, such as "kubernetes"; empty for a plain image.
   string flavor = 5;
+  // The image's orchestration.json; empty without a descriptor.
+  bytes orchestration = 6;
+  // The image's hooks.json; empty without hooks.
+  bytes hooks = 7;
+  // sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either.
+  string descriptor_digest = 8;
 }
 
 // A message of the Install stream: the header first, then the image's chunks.
@@ -463,6 +473,10 @@ message ImageContract {
   // The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image
   // whose flavor has none.
   google.protobuf.Any flavor_facts = 3;
+  // The image's orchestration.json; empty without a descriptor.
+  bytes orchestration = 4;
+  // The image's hooks.json; empty without hooks.
+  bytes hooks = 5;
 }
 
 // The target of an install in place, which the node's own image runs from its boot disk.
@@ -1095,6 +1109,9 @@ message LogsRequest {
   // How many of the boot's last entries the stream starts with, as journalctl --lines takes it;
   // zero starts with the boot's first entry.
   uint32 lines = 3;
+  // Only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
+  // digits; with it, unit is ignored.
+  string call_id = 4;
 }
 
 // A message of the Logs stream.

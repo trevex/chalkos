@@ -25,9 +25,9 @@ var (
 	ipType   = types.NewOpaqueType("ip")
 )
 
-// library holds chalkos's own CEL functions: addresses and address ranges, which compare by what
+// Library holds chalkos's own CEL functions: addresses and address ranges, which compare by what
 // they denote rather than how they are spelt, sizes, port ranges, DNS names and record data.
-func library() cel.EnvOption {
+func Library() cel.EnvOption {
 	return cel.Lib(celLib{})
 }
 
@@ -191,7 +191,7 @@ func size(s string) (int64, bool) {
 }
 
 // ProgramOptions count the overloads of stringScans at runtime as their estimate does, on the
-// string they meet.
+// string they meet. cel.Lib gives them to every program of an environment with Library.
 func (celLib) ProgramOptions() []cel.ProgramOption {
 	var opts []cost.TrackerOption
 	for id, arg := range stringScans {

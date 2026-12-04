@@ -1,0 +1,265 @@
+// Package orchestration reads a flavor's orchestration descriptor, the checked JSON of the
+// image's chalkos.orchestration: its roles, waves, phases, health, constraints, consistency rules,
+// flags and plan hook. It holds the CEL environment the descriptor's expressions are checked and
+// evaluated in, and the checks an image's build runs. chalkd links it for those checks and its
+// boot's health hooks; the engine for runs. It imports no part of the SDK.
+package orchestration
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// APIVersion is the descriptor's schema version; it changes freely until chalkos is public.
+const APIVersion = "orchestration.chalkos.dev/v1alpha1"
+
+// File is the descriptor's name in an image's contract directory and contract layer.
+const File = "orchestration.json"
+
+// Descriptor is a flavor's orchestration descriptor. Every string named Expr, When, Select or
+// Rule is CEL, checked against the environment of its place (Env).
+type Descriptor struct {
+	APIVersion string `json:"apiVersion"`
+	Flavor     string `json:"flavor"`
+	// Facts is the hook whose answer is node.status.<flavor>, polled on each node once per engine
+	// step; Plan the hook that splits a change into stages.
+	Facts *HookRef `json:"facts,omitempty"`
+	Plan  *HookRef `json:"plan,omitempty"`
+	// Changes are typed fields over running and desired config and image: change.<flavor>.<name>.
+	Changes map[string]string `json:"changes,omitempty"`
+	// Roles name a node's roles: each true expression's name.
+	Roles map[string]string `json:"roles,omitempty"`
+	// Coordinator and Member name the roles the engine treats as coordinator and member;
+	// "coordinator" and "member" when empty. HoldNote says how a held member stays, as
+	// "cordoned".
+	Coordinator string   `json:"coordinator,omitempty"`
+	Member      string   `json:"member,omitempty"`
+	HoldNote    string   `json:"holdNote,omitempty"`
+	Messages    Messages `json:"messages,omitzero"`
+	Order       []Wave   `json:"order,omitempty"`
+	Health      *Health  `json:"health,omitempty"`
+	// Phases by name: beforeReboot, ready, afterReboot, beforeDelivery, delivered.
+	Phases      map[string]Phase `json:"phases,omitempty"`
+	Constraints []Rule           `json:"constraints,omitempty"`
+	Consistency []Rule           `json:"consistency,omitempty"`
+	Flags       map[string]Flag  `json:"flags,omitempty"`
+	Status      Status           `json:"status,omitzero"`
+	// MaxNodes bounds the clusters cost estimates assume; 100 when 0.
+	MaxNodes int `json:"maxNodes,omitempty"`
+}
+
+// Phases are the phases a descriptor may name, sorted.
+var Phases = []string{"afterReboot", "beforeDelivery", "beforeReboot", "delivered", "ready"}
+
+// HookRef names a hook of the image's hook table.
+type HookRef struct {
+	Hook string `json:"hook"`
+}
+
+// Messages replace the engine's own words for a flavor.
+type Messages struct {
+	// NoCoordinator is the error of a run that must hold a member through a coordinator the
+	// cluster lacks; %s is the member.
+	NoCoordinator string `json:"noCoordinator,omitempty"`
+}
+
+// Wave selects the nodes of a run's next waves: those Select holds for and no earlier wave took,
+// at most MaxParallel at once, or the run's --max-unavailable when 0. When, over change, skips
+// the wave for a run it does not hold for, whose nodes fall to later waves.
+type Wave struct {
+	Select      string `json:"select"`
+	MaxParallel int    `json:"maxParallel,omitempty"`
+	When        string `json:"when,omitempty"`
+}
+
+// Health is how the engine judges a node's boot (Node, run by chalkd) and the cluster (Cluster,
+// Expect, Settle, Interval, Tolerate).
+type Health struct {
+	Node     []Step   `json:"node,omitempty"`
+	Cluster  []Step   `json:"cluster,omitempty"`
+	Expect   string   `json:"expect,omitempty"`
+	Settle   Duration `json:"settle,omitzero"`
+	Interval Duration `json:"interval,omitzero"`
+	Tolerate Tolerate `json:"tolerate,omitzero"`
+}
+
+// Tolerate is the degradation outside a run's current wave that does not pause it.
+type Tolerate struct {
+	MaxUnhealthyNodes int `json:"maxUnhealthyNodes,omitempty"`
+}
+
+// Phase is a phase's gates and actions, how long its gates are retried, what a timeout does, and
+// the degradation it causes.
+type Phase struct {
+	Gates          []Step          `json:"gates,omitempty"`
+	Actions        []Step          `json:"actions,omitempty"`
+	Timeout        Duration        `json:"timeout,omitzero"`
+	OnTimeout      string          `json:"onTimeout,omitempty"` // "pause" or "fail"; "fail" when empty
+	ExpectDegraded *ExpectDegraded `json:"expectDegraded,omitempty"`
+}
+
+// Step is a call of a hook: where it runs, for which nodes, with which arguments.
+type Step struct {
+	Hook string `json:"hook"`
+	// On is where the step runs; a node health hook has none: it runs on the booting node.
+	On On `json:"on,omitzero"`
+	// When selects the targets the step runs for; every target when empty.
+	When string `json:"when,omitempty"`
+	// Args are CEL, each giving the argument of its name.
+	Args map[string]string `json:"args,omitempty"`
+	// Completion marks an afterReboot action that runs also after a stop or failure.
+	Completion bool        `json:"completion,omitempty"`
+	Disruptive *Disruptive `json:"disruptive,omitempty"`
+	// Done are reasons a DENIED answer counts as OK with.
+	Done []string `json:"done,omitempty"`
+	// MaxParallel bounds an on.each step's calls at once; 1 when 0.
+	MaxParallel int `json:"maxParallel,omitempty"`
+}
+
+// On is where a step runs: on the target, on one node AnyOf selects (the engine picks and pins
+// it), or on every node Each selects.
+type On struct {
+	Target bool
+	AnyOf  string
+	Each   string
+}
+
+// IsZero reports an On that names no place, as a node health hook's.
+func (o On) IsZero() bool { return o == On{} }
+
+// MarshalJSON writes "target", {"anyOf": …} or {"each": …}.
+func (o On) MarshalJSON() ([]byte, error) {
+	switch {
+	case o.Target:
+		return json.Marshal("target")
+	case o.AnyOf != "":
+		return json.Marshal(map[string]string{"anyOf": o.AnyOf})
+	case o.Each != "":
+		return json.Marshal(map[string]string{"each": o.Each})
+	}
+	return []byte("null"), nil
+}
+
+// UnmarshalJSON reads "target", {"anyOf": …} or {"each": …}.
+func (o *On) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		if s != "target" {
+			return fmt.Errorf("on: %q; it is \"target\", {\"anyOf\": …} or {\"each\": …}", s)
+		}
+		*o = On{Target: true}
+		return nil
+	}
+	var m struct {
+		AnyOf string `json:"anyOf"`
+		Each  string `json:"each"`
+	}
+	if err := strict(data, &m); err != nil {
+		return fmt.Errorf("on: %w", err)
+	}
+	if (m.AnyOf == "") == (m.Each == "") {
+		return errors.New(`on: give one of anyOf and each`)
+	}
+	*o = On{AnyOf: m.AnyOf, Each: m.Each}
+	return nil
+}
+
+// Disruptive is a gate's condition under which it passes only with --allow-disruption, and why.
+type Disruptive struct {
+	When   string `json:"when"`
+	Reason string `json:"reason"`
+}
+
+// ExpectDegraded is the degradation a phase causes: health results When holds for don't pause
+// the run, for at most For from the phase's start to the end of the node's settle.
+type ExpectDegraded struct {
+	When string   `json:"when"`
+	For  Duration `json:"for"`
+}
+
+// Rule is a constraint or consistency rule: CEL that must hold, and the message (CEL giving a
+// string) of a run it refuses.
+type Rule struct {
+	Name    string `json:"name"`
+	Rule    string `json:"rule"`
+	Message string `json:"message"`
+}
+
+// Flag is a run flag: --set <flavor>.<name>=<value>.
+type Flag struct {
+	Type    string `json:"type"` // "bool", "int" or "string"
+	Default any    `json:"default"`
+	Help    string `json:"help"`
+}
+
+// Status is what chalkctl status shows of the flavor: columns by name, each CEL over node.
+type Status struct {
+	Columns []Column `json:"columns,omitempty"`
+}
+
+// Column is a column of chalkctl status: its name and its CEL over node.
+type Column struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Duration is a duration written as Go's time.ParseDuration reads it, such as "2m".
+type Duration time.Duration
+
+// MarshalJSON writes the duration as time.Duration's String gives it.
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(d).String())
+}
+
+// UnmarshalJSON reads a string time.ParseDuration reads.
+func (d *Duration) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return fmt.Errorf("a duration is a string such as \"2m\": %w", err)
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// Decode reads a descriptor, refusing another apiVersion and unknown fields.
+func Decode(data []byte) (*Descriptor, error) {
+	var head struct {
+		APIVersion string `json:"apiVersion"`
+	}
+	// The first value alone, so a version is refused before what follows it.
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&head); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if head.APIVersion != APIVersion {
+		return nil, fmt.Errorf("%s is of %s; this chalkos reads %s", File, head.APIVersion, APIVersion)
+	}
+	var d Descriptor
+	if err := strict(data, &d); err != nil {
+		return nil, fmt.Errorf("%s: %w", File, err)
+	}
+	if d.Flavor == "" {
+		return nil, fmt.Errorf("%s names no flavor", File)
+	}
+	return &d, nil
+}
+
+// strict decodes one JSON value into v, refusing unknown fields and data after it.
+func strict(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("data after the JSON value")
+	}
+	return nil
+}

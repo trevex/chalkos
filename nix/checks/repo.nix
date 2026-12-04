@@ -203,6 +203,7 @@ in
           "chalkcfg"
           "chalkd"
           "chalkos-console"
+          "chalkos-hook-fixture"
           "chalkos-networkd-schema"
           "chalkos-registry"
           "chalkos-render"

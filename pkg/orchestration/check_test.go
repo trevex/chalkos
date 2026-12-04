@@ -1,0 +1,176 @@
+package orchestration
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/trevex/chalkos/pkg/hook"
+)
+
+// validDescriptor is the descriptor of testdata/orchestration.json, which checks clean.
+func validDescriptor(t *testing.T) *Descriptor {
+	t.Helper()
+	d, err := Decode(descriptorJSON(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestCheck(t *testing.T) {
+	type (
+		withInt struct {
+			Away int64 `json:"away"`
+		}
+		withBytes struct {
+			Away []byte `json:"away"`
+		}
+		leaderFacts struct {
+			Leader string `json:"leader"`
+		}
+	)
+	const gate = "chalkos.orchestration.phases.beforeReboot.gates[0]"
+	for name, tc := range map[string]struct {
+		edit  func(d *Descriptor, hs map[string]hook.Handler)
+		wants []string
+	}{
+		"valid": {func(*Descriptor, map[string]hook.Handler) {}, nil},
+		"unknown hook": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Gates[0].Hook = "qorum"
+		}, []string{gate + ": no hook qorum in chalkos.hooks (it has: caught-up, facts, leader-transfer, local-ready, quorum, replication)"}},
+		"unknown argument": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Gates[0].Args = map[string]string{"exclude": "target.name"}
+		}, []string{
+			gate + `: hook quorum needs the argument "excluding"`,
+			gate + `: hook quorum takes no argument "exclude" (it takes: excluding)`,
+		}},
+		"missing argument": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Gates[0].Args = nil
+		}, []string{gate + `: hook quorum needs the argument "excluding"`}},
+		"write gate": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Gates[0] = Step{Hook: "leader-transfer", On: On{Target: true}, Args: map[string]string{"away": "target.name"}}
+		}, []string{gate + ": hook leader-transfer is a write hook; gates are read hooks"}},
+		"write facts, plan and health": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Facts.Hook, d.Plan = "leader-transfer", &HookRef{Hook: "leader-transfer"}
+			d.Health.Node[0].Hook = "leader-transfer"
+			d.Health.Node[0].Args = map[string]string{"away": "'x'"}
+		}, []string{
+			"chalkos.orchestration.facts: hook leader-transfer is a write hook; facts hooks are read hooks",
+			"chalkos.orchestration.health.node[0]: hook leader-transfer is a write hook; health hooks are read hooks",
+			"chalkos.orchestration.plan: hook leader-transfer is a write hook; plan hooks are read hooks",
+			// The facts hook gives none, so roles over facts fail.
+			"chalkos.orchestration.roles.leader: ERROR: <input>:1:19: undefined field 'leader'",
+			"chalkos.orchestration.roles.voter: ERROR: <input>:1:19: undefined field 'member'",
+		}},
+		"undefined fact": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Health.Expect = "facts.voters.all(v, v.lag < 1048576)"
+		}, []string{"chalkos.orchestration.health.expect: ERROR: <input>:1:22: undefined field 'lag'\n | facts.voters.all(v, v.lag < 1048576)\n | .....................^"}},
+		"role of a string": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Roles["voter"] = "node.name"
+		}, []string{"chalkos.orchestration.roles.voter: gives string; it must give bool"}},
+		"argument type": {func(_ *Descriptor, hs map[string]hook.Handler) {
+			hs["leader-transfer"] = write[withInt, hook.None]("leader-transfer")
+		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].args.away: gives string; hook leader-transfer takes integer"}},
+		"null argument": {func(d *Descriptor, hs map[string]hook.Handler) {
+			hs["leader-transfer"] = write[withBytes, hook.None]("leader-transfer")
+			d.Phases["beforeReboot"].Actions[0].Args["away"] = "null"
+		}, nil},
+		"null argument of a type without null": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Actions[0].Args["away"] = "null"
+		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].args.away: gives null_type; hook leader-transfer takes string"}},
+		"empty expressions": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Roles["voter"] = ""
+			d.Order[0].Select = ""
+			d.Phases["beforeReboot"].Gates[0].Args["excluding"] = ""
+			d.Phases["beforeReboot"].Gates[0].When = ""
+			d.Constraints = []Rule{{Name: "guard", Rule: "", Message: "'blocked'"}}
+		}, []string{
+			"chalkos.orchestration.constraints[0].rule: the expression is empty",
+			"chalkos.orchestration.order[0].select: the expression is empty",
+			"chalkos.orchestration.phases.beforeReboot.gates[0].args.excluding: the expression is empty",
+			"chalkos.orchestration.roles.voter: the expression is empty",
+		}},
+		"done reason": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["ready"]
+			p.Gates[0].Done = []string{"NOPE"}
+		}, []string{"chalkos.orchestration.phases.ready.gates[0].done[0]: hook caught-up gives no reason NOPE (it gives: LAGGING)"}},
+		"changes cycle": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Changes = map[string]string{"a": "change.acmedb.b", "b": "change.acmedb.a", "c": "change.acmedb.a"}
+		}, []string{"chalkos.orchestration.changes: a and b read each other"}},
+		"phase name": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboots"] = d.Phases["beforeReboot"]
+			delete(d.Phases, "beforeReboot")
+		}, []string{"chalkos.orchestration.phases.beforeReboots: no such phase (they are: afterReboot, beforeDelivery, beforeReboot, delivered, ready)"}},
+		"onTimeout": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["beforeReboot"]
+			p.OnTimeout = "wait"
+			d.Phases["beforeReboot"] = p
+		}, []string{`chalkos.orchestration.phases.beforeReboot.onTimeout: "wait"; it is pause or fail`}},
+		"completion": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Actions[0].Completion = true
+		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].completion: only afterReboot actions complete"}},
+		"disruptive action": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Actions[0].Disruptive = &Disruptive{When: "true", Reason: "'x'"}
+		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].disruptive: only gates are disruptive"}},
+		"coordinator": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Coordinator = "boss"
+		}, []string{"chalkos.orchestration.coordinator: no role boss (roles: leader, voter)"}},
+		"facts clash": {func(d *Descriptor, hs map[string]hook.Handler) {
+			hs["leader"] = read[hook.None, leaderFacts]("leader")
+			d.Health.Cluster = append(d.Health.Cluster, Step{Hook: "leader", On: On{AnyOf: "role.leader"}})
+		}, []string{"chalkos.orchestration.health.cluster: hooks replication and leader both give facts.leader"}},
+		"flag type": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Flags = map[string]Flag{"x": {Type: "float", Default: 1.5}}
+		}, []string{"chalkos.orchestration.flags.x.type: float; it is bool, int or string"}},
+		"flag default": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Flags = map[string]Flag{"x": {Type: "bool", Default: "yes"}}
+		}, []string{"chalkos.orchestration.flags.x.default: gives string; the flag is bool"}},
+		"gate without on": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["ready"].Gates[0].On = On{}
+		}, []string{"chalkos.orchestration.phases.ready.gates[0].on: a step of hook caught-up runs on.target, on.anyOf or on.each"}},
+		"action without on": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Phases["beforeReboot"].Actions[0].On = On{}
+		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].on: a step of hook leader-transfer runs on.target, on.anyOf or on.each"}},
+		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Health.Cluster[0].On = On{}
+		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},
+		"cost": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Constraints = []Rule{{Name: "n3", Rule: "cluster.nodes.all(a, cluster.nodes.all(b, cluster.nodes.all(c, a.name != c.name)))", Message: "'no'"}}
+		}, []string{"chalkos.orchestration.constraints[0].rule: its cost reaches "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, hs := validDescriptor(t), acmeHandlers()
+			tc.edit(d, hs)
+			table, err := hook.ParseTable(tableOf(t, hs))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Check(&Bundle{Descriptor: d, Hooks: table})
+			if len(got) != len(tc.wants) {
+				t.Fatalf("got %q, want %q", got, tc.wants)
+			}
+			for i, want := range tc.wants {
+				if !strings.HasPrefix(string(got[i]), want) {
+					t.Errorf("problem %d: got %q, want %q", i, got[i], want)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckCostNamesNodes(t *testing.T) {
+	d := validDescriptor(t)
+	d.Constraints = []Rule{{Name: "n3", Rule: "cluster.nodes.all(a, cluster.nodes.all(b, cluster.nodes.all(c, a.name != c.name)))", Message: "'no'"}}
+	table, err := hook.ParseTable(tableOf(t, acmeHandlers()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Check(&Bundle{Descriptor: d, Hooks: table})
+	if len(got) != 1 || !strings.Contains(string(got[0]), "with 100 nodes, more than 1000000; simplify it or lower maxNodes") {
+		t.Errorf("got %q", got)
+	}
+	d.MaxNodes = 5
+	if got := Check(&Bundle{Descriptor: d, Hooks: table}); len(got) != 0 {
+		t.Errorf("5 nodes: %q", got)
+	}
+}

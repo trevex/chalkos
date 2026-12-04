@@ -97,7 +97,7 @@ func TestTwoFlavorsOfOneName(t *testing.T) {
 
 // chalkd refuses a flavor named like one of its own commands, whose commands would be out of reach.
 func TestFlavorNamedLikeACommand(t *testing.T) {
-	for _, name := range []string{"hooks", "serve", "load-config", "health", "check"} {
+	for _, name := range []string{"hooks", "orchestration", "serve", "load-config", "health", "check"} {
 		if _, err := (daemon{flavors: []flavor.Factory{factory(name)}}).newCommand(); err == nil || !strings.Contains(err.Error(), "named like chalkd's own command chalkd "+name) {
 			t.Errorf("a flavor %s: %v", name, err)
 		}
