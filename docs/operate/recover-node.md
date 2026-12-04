@@ -158,7 +158,7 @@ w1 serves a new node certificate; it expires <time>
 
 `<time>` stands for the new expiry, such as `2027-10-10T09:12:44Z`. For this command alone,
 chalkctl verifies the expired certificate as of its start date, so it trusts the node's old key.
-[A node renews its certificate through a control plane](../how-it-works/node/certificates.md#a-node-renews-its-certificate-through-a-control-plane)
+[Who renews a node certificate](../how-it-works/node/certificates.md#who-renews-a-node-certificate)
 explains the risk. Fix the reason the renewal failed too, or the certificate expires again next
 year.
 
