@@ -1,0 +1,394 @@
+package orchestration
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"cel.dev/cel-go/cel"
+	celast "cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/cost"
+	"cel.dev/cel-go/common/types"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+)
+
+// Problem is what a check found wrong, at the option path of the place, as
+// "chalkos.orchestration.phases.beforeReboot.gates[0]: …".
+type Problem string
+
+// The bound of an expression's estimated cost, for MaxNodes nodes and lists of 100 elements.
+const checkCostLimit = 1_000_000
+
+// defaultMaxNodes is the cluster size cost estimates assume without MaxNodes.
+const defaultMaxNodes = 100
+
+// listHint is the size cost estimates assume of every list but cluster.nodes.
+const listHint = 100
+
+// Check checks the bundle's descriptor against its hook table: hook names and effects, the
+// arguments each step gives, done reasons, phases and their settings, roles, flags, changes'
+// order, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
+// bundle without a descriptor checks its table alone, which Load did.
+func Check(b *Bundle) []Problem {
+	d := b.Descriptor
+	if d == nil {
+		return nil
+	}
+	c := &checks{b: b}
+	c.hooks(d)
+	c.phases(d)
+	for _, which := range []struct{ path, name string }{{"coordinator", d.Coordinator}, {"member", d.Member}} {
+		if _, ok := d.Roles[which.name]; which.name != "" && !ok {
+			c.add(which.path, "no role %s (roles: %s)", which.name, strings.Join(slices.Sorted(maps.Keys(d.Roles)), ", "))
+		}
+	}
+	c.flags(d)
+	c.changes(d)
+	c.expressions(d)
+	slices.Sort(c.problems)
+	return slices.Compact(c.problems)
+}
+
+// checks gathers a bundle's problems.
+type checks struct {
+	b        *Bundle
+	problems []Problem
+}
+
+func (c *checks) add(path, format string, args ...any) {
+	c.problems = append(c.problems, Problem("chalkos.orchestration."+path+": "+fmt.Sprintf(format, args...)))
+}
+
+// hook is the schema of the hook a step at path names, or nil after adding its problem.
+func (c *checks) hook(path, name string) *hookv1.HookSchema {
+	_, s, ok := c.b.Hooks.Hook(name)
+	if !ok {
+		var names []string
+		if c.b.Hooks != nil {
+			names = slices.Sorted(maps.Keys(c.b.Hooks.Hooks))
+		}
+		c.add(path, "no hook %s in chalkos.hooks (it has: %s)", name, strings.Join(names, ", "))
+		return nil
+	}
+	return s
+}
+
+// read checks that the hook at path reads alone, as hooks of what are.
+func (c *checks) read(path, name, what string) *hookv1.HookSchema {
+	s := c.hook(path, name)
+	if s != nil && s.Effect != hookv1.HookSchema_EFFECT_READ {
+		c.add(path, "hook %s is a write hook; %s are read hooks", name, what)
+	}
+	return s
+}
+
+func (c *checks) hooks(d *Descriptor) {
+	if d.Facts != nil {
+		c.read("facts", d.Facts.Hook, "facts hooks")
+	}
+	if d.Plan != nil {
+		c.read("plan", d.Plan.Hook, "plan hooks")
+	}
+	if h := d.Health; h != nil {
+		for name, steps := range map[string][]Step{"health.node": h.Node, "health.cluster": h.Cluster} {
+			for i, s := range steps {
+				at := fmt.Sprintf("%s[%d]", name, i)
+				c.step(at, s, c.read(at, s.Hook, "health hooks"))
+				if name == "health.cluster" {
+					c.where(at, s)
+				}
+			}
+		}
+	}
+}
+
+func (c *checks) phases(d *Descriptor) {
+	for _, name := range slices.Sorted(maps.Keys(d.Phases)) {
+		p := d.Phases[name]
+		at := "phases." + name
+		if !slices.Contains(Phases, name) {
+			c.add(at, "no such phase (they are: %s)", strings.Join(Phases, ", "))
+		}
+		switch p.OnTimeout {
+		case "", "pause", "fail":
+		default:
+			c.add(at+".onTimeout", "%q; it is pause or fail", p.OnTimeout)
+		}
+		for i, s := range p.Gates {
+			g := fmt.Sprintf("%s.gates[%d]", at, i)
+			c.step(g, s, c.read(g, s.Hook, "gates"))
+			c.where(g, s)
+			if s.Completion {
+				c.add(g+".completion", "only afterReboot actions complete")
+			}
+		}
+		for i, s := range p.Actions {
+			a := fmt.Sprintf("%s.actions[%d]", at, i)
+			c.step(a, s, c.hook(a, s.Hook))
+			c.where(a, s)
+			if s.Completion && name != "afterReboot" {
+				c.add(a+".completion", "only afterReboot actions complete")
+			}
+			if s.Disruptive != nil {
+				c.add(a+".disruptive", "only gates are disruptive")
+			}
+		}
+	}
+}
+
+// where refuses a step at path that names no place to run on; a node health hook alone runs on
+// the booting node without one.
+func (c *checks) where(path string, s Step) {
+	if s.On.IsZero() {
+		c.add(path+".on", "a step of hook %s runs on.target, on.anyOf or on.each", s.Hook)
+	}
+}
+
+// step checks the arguments and done reasons of the step at path against its hook's schema s.
+func (c *checks) step(path string, st Step, s *hookv1.HookSchema) {
+	if s == nil {
+		return
+	}
+	props := s.GetArgs().GetFields()["properties"].GetStructValue().GetFields()
+	takes := slices.Sorted(maps.Keys(props))
+	for _, arg := range slices.Sorted(maps.Keys(st.Args)) {
+		if _, ok := props[arg]; !ok {
+			c.add(path, "hook %s takes no argument %q (it takes: %s)", st.Hook, arg, strings.Join(takes, ", "))
+		}
+	}
+	for _, r := range s.GetArgs().GetFields()["required"].GetListValue().GetValues() {
+		if _, ok := st.Args[r.GetStringValue()]; !ok {
+			c.add(path, "hook %s needs the argument %q", st.Hook, r.GetStringValue())
+		}
+	}
+	for i, r := range st.Done {
+		if !slices.Contains(s.Reasons, r) {
+			c.add(fmt.Sprintf("%s.done[%d]", path, i), "hook %s gives no reason %s (it gives: %s)", st.Hook, r, strings.Join(s.Reasons, ", "))
+		}
+	}
+}
+
+func (c *checks) flags(d *Descriptor) {
+	for _, name := range slices.Sorted(maps.Keys(d.Flags)) {
+		f := d.Flags[name]
+		at := "flags." + name
+		var ok bool
+		switch f.Type {
+		case "bool":
+			_, ok = f.Default.(bool)
+		case "int":
+			n, isNumber := f.Default.(float64)
+			ok = isNumber && n == float64(int64(n))
+		case "string":
+			_, ok = f.Default.(string)
+		default:
+			c.add(at+".type", "%s; it is bool, int or string", f.Type)
+			continue
+		}
+		if !ok {
+			c.add(at+".default", "gives %s; the flag is %s", jsonType(f.Default), f.Type)
+		}
+	}
+}
+
+// jsonType names the type of a decoded JSON value as CEL does.
+func jsonType(v any) string {
+	switch v := v.(type) {
+	case bool:
+		return "bool"
+	case float64:
+		if v == float64(int64(v)) {
+			return "int"
+		}
+		return "double"
+	case string:
+		return "string"
+	case nil:
+		return "null"
+	case []any:
+		return "list"
+	}
+	return "map"
+}
+
+// changes refuses changes that read each other through change.<flavor>.<name>.
+func (c *checks) changes(d *Descriptor) {
+	parser, err := cel.NewEnv()
+	if err != nil {
+		c.add("changes", "%v", err)
+		return
+	}
+	reads := map[string][]string{}
+	for name, expr := range d.Changes {
+		a, iss := parser.Parse(expr)
+		if iss.Err() != nil {
+			continue // the expression's own check reports it
+		}
+		celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+			if e.Kind() != celast.SelectKind {
+				return
+			}
+			in := e.AsSelect().Operand()
+			if in.Kind() != celast.SelectKind || in.AsSelect().FieldName() != d.Flavor {
+				return
+			}
+			if root := in.AsSelect().Operand(); root.Kind() == celast.IdentKind && root.AsIdent() == "change" {
+				if _, ok := d.Changes[e.AsSelect().FieldName()]; ok {
+					reads[name] = append(reads[name], e.AsSelect().FieldName())
+				}
+			}
+		}))
+	}
+	reach := func(from string) map[string]bool {
+		seen := map[string]bool{}
+		next := slices.Clone(reads[from])
+		for len(next) > 0 {
+			n := next[0]
+			next = next[1:]
+			if !seen[n] {
+				seen[n] = true
+				next = append(next, reads[n]...)
+			}
+		}
+		return seen
+	}
+	reached := map[string]map[string]bool{}
+	for name := range d.Changes {
+		reached[name] = reach(name)
+	}
+	done := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(d.Changes)) {
+		if done[name] || !reached[name][name] {
+			continue
+		}
+		var cycle []string
+		for _, other := range slices.Sorted(maps.Keys(d.Changes)) {
+			if reached[name][other] && reached[other][name] {
+				cycle = append(cycle, other)
+				done[other] = true
+			}
+		}
+		switch len(cycle) {
+		case 1:
+			c.add("changes", "%s reads itself", cycle[0])
+		default:
+			c.add("changes", "%s and %s read each other", strings.Join(cycle[:len(cycle)-1], ", "), cycle[len(cycle)-1])
+		}
+	}
+}
+
+func (c *checks) expressions(d *Descriptor) {
+	e, err := newEnvs(c.b)
+	if err != nil {
+		c.add("facts", "%v", err)
+		return
+	}
+	for _, clash := range e.clashes {
+		c.add("health.cluster", "%s", clash)
+	}
+	maxNodes := uint64(d.MaxNodes)
+	if maxNodes == 0 {
+		maxNodes = defaultMaxNodes
+	}
+	for _, x := range expressionsOf(d) {
+		if x.expr == "" {
+			c.add(x.path, "%v", errEmpty)
+			continue
+		}
+		env, err := e.env(x.place)
+		if err != nil {
+			c.add(x.path, "%v", err)
+			continue
+		}
+		checked, iss := env.Compile(x.expr)
+		if iss.Err() != nil {
+			c.add(x.path, "%v", iss.Err())
+			continue
+		}
+		out := checked.OutputType()
+		switch {
+		case x.arg != "":
+			if want, ok := c.argType(x.hook, x.arg); ok && !takes(want, out) {
+				c.add(x.path, "gives %s; hook %s takes %s", out, x.hook, strings.Join(want, " or "))
+			}
+		case x.want != nil && !out.IsExactType(x.want) && !out.IsExactType(types.DynType):
+			c.add(x.path, "gives %s; it must give %s", out, x.want)
+		}
+		est, err := env.EstimateCost(checked, estimator{maxNodes: maxNodes})
+		if err != nil {
+			c.add(x.path, "%v", err)
+		} else if est.Max > checkCostLimit {
+			c.add(x.path, "its cost reaches %d with %d nodes, more than %d; simplify it or lower maxNodes", est.Max, maxNodes, checkCostLimit)
+		}
+	}
+}
+
+// argType is the JSON Schema types of the argument arg of hook, false when the hook or its
+// argument is unknown, which other checks report, or the schema names no type.
+func (c *checks) argType(hook, arg string) ([]string, bool) {
+	_, s, ok := c.b.Hooks.Hook(hook)
+	if !ok {
+		return nil, false
+	}
+	prop, ok := s.GetArgs().GetFields()["properties"].GetStructValue().GetFields()[arg]
+	if !ok {
+		return nil, false
+	}
+	var names []string
+	switch t := prop.GetStructValue().GetFields()["type"].GetKind().(type) {
+	case *structpb.Value_StringValue:
+		names = []string{t.StringValue}
+	case *structpb.Value_ListValue:
+		for _, v := range t.ListValue.GetValues() {
+			names = append(names, v.GetStringValue())
+		}
+	}
+	return names, len(names) > 0
+}
+
+// takes reports whether a value of the CEL type out is one of the JSON Schema types want.
+func takes(want []string, out *types.Type) bool {
+	if out.IsExactType(types.DynType) {
+		return true
+	}
+	for _, w := range want {
+		var ok bool
+		switch w {
+		case "string":
+			ok = out.Kind() == types.StringKind
+		case "integer":
+			ok = out.Kind() == types.IntKind || out.Kind() == types.UintKind
+		case "number":
+			ok = out.Kind() == types.IntKind || out.Kind() == types.UintKind || out.Kind() == types.DoubleKind
+		case "boolean":
+			ok = out.Kind() == types.BoolKind
+		case "array":
+			ok = out.Kind() == types.ListKind
+		case "object":
+			ok = out.Kind() == types.MapKind || out.Kind() == types.StructKind
+		case "null":
+			ok = out.Kind() == types.NullTypeKind
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+// estimator bounds cluster.nodes at maxNodes and every other list, map and string at listHint.
+type estimator struct{ maxNodes uint64 }
+
+func (e estimator) EstimateSize(n cost.AstNode) *cost.SizeEstimate {
+	if p := n.Path(); len(p) == 2 && p[0] == "cluster" && p[1] == "nodes" {
+		return &cost.SizeEstimate{Min: 0, Max: e.maxNodes}
+	}
+	return &cost.SizeEstimate{Min: 0, Max: listHint}
+}
+
+func (estimator) EstimateCallCost(string, string, *cost.AstNode, []cost.AstNode) *cost.CallEstimate {
+	return nil
+}
