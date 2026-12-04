@@ -42,6 +42,7 @@ buildGoProgram {
     ../../pkg/flavor
     ../../pkg/modulepolicy
     ../../pkg/nodeconfig
+    ../../pkg/orchestration
     ../../pkg/ociimage
     ../../pkg/outputs
     ../../pkg/pki

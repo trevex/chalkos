@@ -132,6 +132,7 @@ func (d daemon) newCommand() (*cobra.Command, error) {
 		healthCommand(d.health),
 		d.checkCommand(),
 		d.hooksCommand(),
+		orchestrationCommand(),
 	}
 	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
