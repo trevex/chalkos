@@ -46,7 +46,7 @@ func Handlers() []hook.Handler {
 			return hook.Denied[hook.None]("NOT_TODAY", "the fixture refuses")
 		}, hook.Reasons("NOT_TODAY")),
 		hook.Read("token", func(_ context.Context, _ hook.Call, a tokenArgs) hook.Result[hook.None] {
-			slog.Info("logging in", "token", a.Token)
+			slog.Info("logging in")
 			return hook.OK(hook.None{}, "logged in")
 		}),
 	}

@@ -64,16 +64,16 @@ message RunResponse {
   }
   Result result = 1;
   google.protobuf.Duration retry_after = 2;
-  // Shown to the operator and recorded in the trail; credential values are masked.
+  // Shown to the operator and recorded in the trail as the hook wrote it.
   string message = 3;
-  // Output a later step reads; checked against the hook's facts schema, credentials redacted in
-  // every record.
+  // Output a later step reads; checked against the hook's facts schema.
   google.protobuf.Struct facts = 4;
   // Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema.
   chalkos.node.v1.ReasonDetail reason = 5;
   // The result chalkd recorded for (run, step) earlier.
   bool replayed = 6;
-  // The last lines of the hook's log, for RESULT_DENIED and errors, masked.
+  // The last lines of the hook's log as the hook wrote them, each cut at 4 KiB, for RESULT_DENIED;
+  // a failed call's error ends in them.
   repeated string log_tail = 7;
   // The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged.
   string call_id = 8;
@@ -134,7 +134,8 @@ message HookSchema {
   google.protobuf.Duration timeout = 5;
   // Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME".
   repeated string reasons = 6;
-  // JSON pointers of arguments and facts of type credential, masked everywhere but their target,
-  // as "/args/password" or "/facts/users/*/token".
+  // JSON pointers of the arguments of type credential, as "/args/password" or
+  // "/args/users/*/token", so a client can hide their values in what it shows. chalkd passes them
+  // to the hook as they are and does not look for them in what the hook logs or answers.
   repeated string credentials = 7;
 }

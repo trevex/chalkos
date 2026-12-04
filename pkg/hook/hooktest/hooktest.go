@@ -1,7 +1,6 @@
 // Package hooktest checks that a hook program keeps the hook protocol: what it describes, the
-// purity of its standard output, its exit statuses, its handling of deadlines, and that its logs
-// and messages never show a credential. A flavor runs Conform in its own tests against its built
-// program.
+// purity of its standard output, its exit statuses, its handling of deadlines, and its answers. A
+// flavor runs Conform in its own tests against its built program.
 package hooktest
 
 import (
@@ -136,8 +135,8 @@ func describe(ctx context.Context, p Program, add func(string, ...any)) map[stri
 			add("%s: its facts' schema: %v", at, err)
 		}
 		for _, c := range s.Credentials {
-			if !strings.HasPrefix(c, "/args/") && !strings.HasPrefix(c, "/facts/") {
-				add("%s: the credential %s is under neither /args/ nor /facts/", at, c)
+			if !strings.HasPrefix(c, "/args/") {
+				add("%s: the credential %s is not under /args/", at, c)
 			}
 		}
 		hooks[s.Name] = described{schema: s, facts: facts}
@@ -197,54 +196,6 @@ func call(ctx context.Context, p Program, c Call, h described, add func(string, 
 			add("%s: denied with %s, which it does not declare", c.Hook, name)
 		}
 	}
-	values := map[string]any{"args": structValue(args), "facts": structValue(facts)}
-	logged := logStrings(o.stderr)
-	for _, pointer := range h.schema.Credentials {
-		creds := lookup(values, pointerTokens(pointer))
-		if slices.ContainsFunc(creds, func(v string) bool {
-			return slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, v) })
-		}) {
-			add("%s: its log shows the credential %s", c.Hook, pointer)
-		}
-		if slices.ContainsFunc(creds, func(v string) bool { return strings.Contains(run.Message, v) }) {
-			add("%s: its message shows the credential %s", c.Hook, pointer)
-		}
-	}
-}
-
-// logStrings is the text a credential must not appear in: the log as written and the string
-// values of its JSON lines, which JSON escapes.
-func logStrings(log []byte) []string {
-	found := []string{string(log)}
-	for line := range bytes.Lines(log) {
-		var record any
-		if json.Unmarshal(line, &record) == nil {
-			found = append(found, jsonStrings(record)...)
-		}
-	}
-	return found
-}
-
-// jsonStrings is every string in v, a decoded JSON value, keys and values.
-func jsonStrings(v any) []string {
-	switch v := v.(type) {
-	case string:
-		return []string{v}
-	case map[string]any:
-		var found []string
-		for k, e := range v {
-			found = append(found, k)
-			found = append(found, jsonStrings(e)...)
-		}
-		return found
-	case []any:
-		var found []string
-		for _, e := range v {
-			found = append(found, jsonStrings(e)...)
-		}
-		return found
-	}
-	return nil
 }
 
 // refused checks that the program refused a call: the exit status want and nothing on standard
@@ -375,49 +326,6 @@ func jsonValue(s *structpb.Struct) (any, error) {
 		return nil, err
 	}
 	return jsonschema.UnmarshalJSON(bytes.NewReader(data))
-}
-
-// structValue is s as encoding/json decodes it; nil without s.
-func structValue(s *structpb.Struct) any {
-	if s == nil {
-		return nil
-	}
-	return s.AsMap()
-}
-
-// pointerTokens are the unescaped tokens of a JSON pointer (RFC 6901).
-func pointerTokens(pointer string) []string {
-	tokens := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
-	for i, t := range tokens {
-		tokens[i] = strings.ReplaceAll(strings.ReplaceAll(t, "~1", "/"), "~0", "~")
-	}
-	return tokens
-}
-
-// lookup is every non-empty string at the JSON pointer's tokens below v, "*" standing for any
-// element of a list or an object.
-func lookup(v any, tokens []string) []string {
-	if len(tokens) == 0 {
-		if s, ok := v.(string); ok && s != "" {
-			return []string{s}
-		}
-		return nil
-	}
-	var found []string
-	switch v := v.(type) {
-	case map[string]any:
-		if tokens[0] != "*" {
-			return lookup(v[tokens[0]], tokens[1:])
-		}
-		for _, e := range v {
-			found = append(found, lookup(e, tokens[1:])...)
-		}
-	case []any:
-		for _, e := range v {
-			found = append(found, lookup(e, tokens[1:])...)
-		}
-	}
-	return found
 }
 
 // lastLine is the last non-empty line of out.

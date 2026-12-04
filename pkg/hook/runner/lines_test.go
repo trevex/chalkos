@@ -3,7 +3,6 @@ package runner
 import (
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,82 +84,14 @@ func TestCut(t *testing.T) {
 	}
 }
 
-// Log masks its whole text before it splits it into lines: a credential holding a newline is
-// masked whole, and every line of it also on its own.
-func TestLogMasksMultiLineCredentials(t *testing.T) {
-	key := "-----BEGIN KEY-----\nprivate-A\nprivate-B\n-----END KEY-----"
-	var l Log
-	fmt.Fprintf(&l, "key:\n%s\nagain private-B\n", key)
-	got := messages(l.Lines(NewMask([]string{key})))
-	want := []string{"key:", Redacted, "again " + Redacted}
-	if !slices.Equal(got, want) {
-		t.Errorf("lines %q, want %q", got, want)
+// A JSON line longer than MaxLine keeps its fields, each cut on its own.
+func TestLinesLongJSON(t *testing.T) {
+	var r recorder
+	l := &Lines{Emit: r.emit}
+	fmt.Fprintf(l, `{"level":"ERROR","msg":"failed","trace":%q}`+"\n", strings.Repeat("t", 2*MaxLine))
+	if got := r.lines; len(got) != 1 || got[0].Priority != 3 || got[0].Message != "failed" || got[0].Fields["TRACE"] != strings.Repeat("t", MaxLine)+" [cut]" {
+		t.Errorf("lines %.200v", got)
 	}
-}
-
-// A credential that JSON escapes, in a nested attribute, is masked once the line is decoded.
-func TestLogMasksDecodedJSON(t *testing.T) {
-	secret := `p"w\d`
-	var l Log
-	fmt.Fprintln(&l, `{"level":"INFO","msg":"login p\"w\\d","details":{"token":"p\"w\\d","list":["\u0070\"w\\d"]},"p\"w\\d":1}`)
-	fmt.Fprintln(&l, `["p\"w\\d"]`)
-	lines := l.Lines(NewMask([]string{secret}))
-	for _, line := range lines {
-		if strings.Contains(fmt.Sprint(line), "w\\") {
-			t.Errorf("the credential shows: %+v", line)
-		}
-	}
-	if got := lines[0]; got.Message != "login "+Redacted || got.Fields["DETAILS"] != `{"list":["`+Redacted+`"],"token":"`+Redacted+`"}` {
-		t.Errorf("the slog line %+v", got)
-	}
-	if got := lines[1].Message; got != `["`+Redacted+`"]` {
-		t.Errorf("a JSON line %q", got)
-	}
-}
-
-// A line is masked whole before it is cut, so a credential that masking moves within the cut is
-// masked all the same, and one the cut would split shows no part.
-func TestLogMasksBeforeTheCut(t *testing.T) {
-	secret := strings.Repeat("s", 64)
-	var l Log
-	fmt.Fprintln(&l, strings.Repeat(secret, 26)+strings.Repeat("x", 3510)+secret)
-	fmt.Fprintln(&l, strings.Repeat("x", MaxLine-10)+secret+"tail")
-	lines := l.Lines(NewMask([]string{secret}))
-	if got := lines[0].Message; strings.Contains(got, "s") || !strings.HasSuffix(got, Redacted) {
-		t.Errorf("line ends %q", got[len(got)-40:])
-	}
-	if got := lines[1].Message; strings.Contains(got, "s") || !strings.HasSuffix(got, "<redacted  [cut]") {
-		t.Errorf("line ends %q", got[len(got)-40:])
-	}
-}
-
-// Log keeps MaxLog bytes, drops the line the bound cuts in two, which may end in part of a
-// credential, and notes what it dropped.
-func TestLogBounded(t *testing.T) {
-	var l Log
-	line := strings.Repeat("z", 1023) + "\n"
-	for range MaxLog/len(line) - 1 {
-		l.Write([]byte(line))
-	}
-	l.Write([]byte(strings.Repeat("y", 1020) + "secret\n"))
-	got := l.Lines(NewMask([]string{"secret"}))
-	last := got[len(got)-1]
-	if len(got) != MaxLog/len(line) || last.Priority != 4 || last.Message != "chalkos: the log is longer than 1048576 bytes; the last 1027 bytes are dropped" {
-		t.Errorf("%d lines, the last %+v", len(got), last)
-	}
-	for _, line := range got {
-		if strings.Contains(line.Message, "secr") {
-			t.Errorf("the line cut by the bound shows: %q", line.Message)
-		}
-	}
-}
-
-func messages(lines []Line) []string {
-	var m []string
-	for _, l := range lines {
-		m = append(m, l.Message)
-	}
-	return m
 }
 
 func TestLinesJSON(t *testing.T) {
@@ -174,7 +105,7 @@ func TestLinesJSON(t *testing.T) {
 		`not json`: {Priority: 6, Message: "not json"},
 		`[1,2]`:    {Priority: 6, Message: "[1,2]"},
 	} {
-		got := parseLine(in, Mask{})
+		got := parseLine(in)
 		if got.Priority != want.Priority || got.Message != want.Message || !maps.Equal(got.Fields, want.Fields) {
 			t.Errorf("parseLine(%s) = %+v, want %+v", in, got, want)
 		}
@@ -183,7 +114,7 @@ func TestLinesJSON(t *testing.T) {
 
 // An attribute cannot set a field the journal or chalkd sets: it takes the prefix X_.
 func TestLinesFieldsCannotForge(t *testing.T) {
-	got := parseLine(`{"level":"INFO","msg":"m","MESSAGE":"a","priority":"0","message_id":"x","syslog_identifier":"sshd","code_file":"f","chalkos_call_id":"forged","Chalkos-Hook":"h","unit":"u","object_pid":"1","messages":"ok"}`, Mask{})
+	got := parseLine(`{"level":"INFO","msg":"m","MESSAGE":"a","priority":"0","message_id":"x","syslog_identifier":"sshd","code_file":"f","chalkos_call_id":"forged","Chalkos-Hook":"h","unit":"u","object_pid":"1","messages":"ok"}`)
 	want := map[string]string{"X_MESSAGE": "a", "X_PRIORITY": "0", "X_MESSAGE_ID": "x", "X_SYSLOG_IDENTIFIER": "sshd", "X_CODE_FILE": "f",
 		"X_CHALKOS_CALL_ID": "forged", "X_CHALKOS_HOOK": "h", "X_UNIT": "u", "X_OBJECT_PID": "1", "MESSAGES": "ok"}
 	if !maps.Equal(got.Fields, want) {

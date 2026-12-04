@@ -404,94 +404,53 @@ func TestHookDenied(t *testing.T) {
 	}
 }
 
-func TestHookMasksCredentials(t *testing.T) {
+// chalkd writes each line a hook logs to the journal as it comes, before the hook answers.
+func TestHookStreamsItsLog(t *testing.T) {
+	s, r, j := hookServer(t)
+	var before []journalLine
+	r.script = func(ctx context.Context, p runner.Program, stderr io.Writer) ([]byte, error) {
+		fmt.Fprintln(stderr, "working")
+		before = j.all()
+		return (&fixtureRunner{}).Run(ctx, p, stderr)
+	}
+	if _, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"}), CallId: "00112233aabbccdd"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 1 || before[0].line.Message != "echo attempt 0: working" || before[0].fields["CHALKOS_CALL_ID"] != "00112233aabbccdd" {
+		t.Errorf("the journal before the answer: %+v", before)
+	}
+}
+
+// chalkd passes on what a hook logs and answers as it is: a hook keeps its secrets out of both.
+func TestHookLogsAsIs(t *testing.T) {
 	s, r, j := hookServer(t)
 	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
 		schemas["token"].Reasons = []string{"NOPE"}
 	})
-	var stdin []byte
 	r.script = func(_ context.Context, p runner.Program, stderr io.Writer) ([]byte, error) {
-		stdin = p.Stdin
 		fmt.Fprintln(stderr, `{"level":"INFO","msg":"logging in","token":"s3cret"}`)
-		fmt.Fprintln(stderr, "plain s3cret")
+		for i := range runner.TailLines {
+			fmt.Fprintf(stderr, "line %d s3cret\n", i)
+		}
 		return []byte(`{"run": {"result": "RESULT_DENIED", "message": "logged in with s3cret", "reason": {"reason": "NOPE", "metadata": {"user": "s3cret"}}}}`), nil
 	}
 	resp, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "token", Args: args(t, map[string]any{"token": "s3cret"})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Message != "logged in with <redacted credential>" || resp.Reason.Metadata["user"] != runner.Redacted {
+	if resp.Message != "logged in with s3cret" || resp.Reason.Metadata["user"] != "s3cret" {
 		t.Errorf("message %q, reason %v", resp.Message, resp.Reason)
 	}
-	if !slices.Equal(resp.LogTail, []string{"logging in", "plain <redacted credential>"}) {
+	// The tail holds the last lines; the first, of the JSON line, is gone.
+	if len(resp.LogTail) != runner.TailLines || resp.LogTail[0] != "line 0 s3cret" || resp.LogTail[runner.TailLines-1] != fmt.Sprintf("line %d s3cret", runner.TailLines-1) {
 		t.Errorf("log tail %q", resp.LogTail)
 	}
-	for _, l := range j.all() {
-		if strings.Contains(l.line.Message, "s3cret") || slices.ContainsFunc(slices.Collect(maps.Values(l.line.Fields)), func(v string) bool { return strings.Contains(v, "s3cret") }) {
-			t.Errorf("the journal shows the credential: %+v", l)
-		}
-	}
-	if !bytes.Contains(stdin, []byte(`"s3cret"`)) {
-		t.Errorf("the program did not get the credential: %s", stdin)
-	}
-}
-
-// A credential the hook gives as a fact is masked in every line it logged before it answered.
-func TestHookMasksCredentialFacts(t *testing.T) {
-	s, r, j := hookServer(t)
-	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
-		schemas["echo"].Credentials = []string{"/facts/message"}
-	})
-	r.script = func(_ context.Context, _ runner.Program, stderr io.Writer) ([]byte, error) {
-		fmt.Fprintln(stderr, `{"level":"INFO","msg":"issued tok-9f2","token":"tok-9f2"}`)
-		return []byte(`{"run": {"result": "RESULT_OK", "message": "issued tok-9f2", "facts": {"message": "tok-9f2", "self": "n1", "peers": null}}}`), nil
-	}
-	resp, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.Message != "issued "+runner.Redacted || resp.Facts.AsMap()["message"] != runner.Redacted {
-		t.Errorf("response %v", resp)
-	}
-	lines := j.all()
-	if len(lines) != 2 || lines[0].line.Message != "echo attempt 0: issued "+runner.Redacted || lines[0].line.Fields["TOKEN"] != runner.Redacted {
+	if lines := j.all(); len(lines) == 0 || lines[0].line.Message != "token attempt 0: logging in" || lines[0].line.Fields["TOKEN"] != "s3cret" {
 		t.Errorf("the journal: %+v", lines)
 	}
-	for _, l := range lines {
-		if strings.Contains(fmt.Sprint(l), "tok-9f2") {
-			t.Errorf("the journal shows the credential: %+v", l)
-		}
-	}
 }
 
-// A credential fact that straddles the cut of a long line is masked whole before the line is cut.
-func TestHookMasksCredentialFactsBeforeTheCut(t *testing.T) {
-	s, r, j := hookServer(t)
-	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
-		schemas["refuse"].Credentials = []string{"/facts/token"}
-		schemas["refuse"].Facts = nil
-	})
-	secret := strings.Repeat("k", 64)
-	r.script = func(_ context.Context, _ runner.Program, stderr io.Writer) ([]byte, error) {
-		fmt.Fprintln(stderr, strings.Repeat("x", runner.MaxLine-20)+secret+"tail")
-		return []byte(`{"run": {"result": "RESULT_DENIED", "reason": {"reason": "NOT_TODAY"}, "facts": {"token": "` + secret + `"}}}`), nil
-	}
-	resp, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "refuse"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	logged := j.all()[0].line.Message
-	for _, got := range []string{logged, resp.LogTail[0]} {
-		if strings.Contains(got, "kkkk") || !strings.HasSuffix(got, " [cut]") || !strings.Contains(got, "<redacted") {
-			t.Errorf("line ends %q", got[len(got)-40:])
-		}
-	}
-	if len(resp.LogTail[0]) != runner.MaxLine+len(" [cut]") {
-		t.Errorf("the tail's line has %d bytes", len(resp.LogTail[0]))
-	}
-}
-
-// A call holds at most maxCallLines lines until its hook answered, and says it dropped the rest.
+// A call writes at most maxCallLines lines to the journal, and says it dropped the rest.
 func TestHookLinesBounded(t *testing.T) {
 	s, r, j := hookServer(t)
 	r.script = func(_ context.Context, _ runner.Program, stderr io.Writer) ([]byte, error) {
@@ -506,32 +465,6 @@ func TestHookLinesBounded(t *testing.T) {
 	lines := j.all()
 	if len(lines) != maxCallLines+2 || !strings.Contains(lines[maxCallLines].line.Message, "logged more than 2000 lines") {
 		t.Errorf("%d lines; line %d: %+v", len(lines), maxCallLines, lines[min(maxCallLines, len(lines)-1)])
-	}
-}
-
-// A hook that declares credential facts and gives no answer may have logged a credential chalkd
-// cannot know: its log is withheld, from the journal and from the error.
-func TestHookLogWithheldWithoutFacts(t *testing.T) {
-	s, r, j := hookServer(t)
-	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
-		schemas["echo"].Credentials = []string{"/facts/message"}
-	})
-	r.script = func(_ context.Context, _ runner.Program, stderr io.Writer) ([]byte, error) {
-		fmt.Fprintln(stderr, "generated tok-77a")
-		return nil, &command.Error{Status: "exit 1"}
-	}
-	_, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})})
-	withheld := "echo: its log is withheld: it declares credential facts and gave no answer"
-	if err == nil || strings.Contains(err.Error(), "tok-77a") || !strings.Contains(err.Error(), withheld) {
-		t.Errorf("err = %v", err)
-	}
-	for _, l := range j.all() {
-		if strings.Contains(l.line.Message, "tok-77a") {
-			t.Errorf("the journal shows the log: %+v", l)
-		}
-	}
-	if lines := j.all(); len(lines) == 0 || lines[0].line.Message != "echo attempt 0: "+withheld {
-		t.Errorf("the journal: %+v", lines)
 	}
 }
 

@@ -107,7 +107,7 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/internal/netnstest` | the host's network: runs the test in a user and network namespace of its own | `pkg/kubernetes/vip`, `pkg/router` |
 | `pkg/internal/golden` | expected output kept in `testdata/`, as [Compare output with a golden file](#compare-output-with-a-golden-file) describes | `pkg/statusview`, `pkg/kubernetes/manifests` |
 | `pkg/testwait` | waits on time or on I/O, as [Wait in tests](#wait-in-tests) describes | `pkg/chalkd` |
-| `pkg/hook/hooktest` | a hook program run as chalkd runs it: its description, standard output, exit statuses, deadline handling and that neither its log nor its messages show a credential | `pkg/hook`, a flavor's own hook programs |
+| `pkg/hook/hooktest` | a hook program run as chalkd runs it: its description, standard output, exit statuses, deadline handling and answers | `pkg/hook`, a flavor's own hook programs |
 
 The `ci-tiers` check fails when `pkg/internal/golden`, `pkg/testwait` or a package of `pkg/`
 whose name ends in `test` has no row here.

@@ -1390,11 +1390,11 @@ What a hook answered.
 | ----- | ---- | ----------- |
 | `result` | RunResponse.Result |  |
 | `retry_after` | google.protobuf.Duration |  |
-| `message` | string | Shown to the operator and recorded in the trail; credential values are masked. |
-| `facts` | google.protobuf.Struct | Output a later step reads; checked against the hook's facts schema, credentials redacted in every record. |
+| `message` | string | Shown to the operator and recorded in the trail as the hook wrote it. |
+| `facts` | google.protobuf.Struct | Output a later step reads; checked against the hook's facts schema. |
 | `reason` | chalkos.node.v1.ReasonDetail | Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema. |
 | `replayed` | bool | The result chalkd recorded for (run, step) earlier. |
-| `log_tail` | list of string | The last lines of the hook's log, for RESULT_DENIED and errors, masked. |
+| `log_tail` | list of string | The last lines of the hook's log as the hook wrote them, each cut at 4 KiB, for RESULT_DENIED; a failed call's error ends in them. |
 | `call_id` | string | The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged. |
 
 Field types: [RunResponse.Result](#hook-enum-runresponseresult).
@@ -1427,7 +1427,7 @@ One hook's interface.
 | `facts` | google.protobuf.Struct | JSON Schema of the facts. |
 | `timeout` | google.protobuf.Duration | How long one call may run; the caller's deadline is the shorter of the two. |
 | `reasons` | list of string | Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME". |
-| `credentials` | list of string | JSON pointers of arguments and facts of type credential, masked everywhere but their target, as "/args/password" or "/facts/users/*/token". |
+| `credentials` | list of string | JSON pointers of the arguments of type credential, as "/args/password" or "/args/users/*/token", so a client can hide their values in what it shows. chalkd passes them to the hook as they are and does not look for them in what the hook logs or answers. |
 
 Field types: [HookSchema.Effect](#hook-enum-hookschemaeffect).
 
