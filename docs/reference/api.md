@@ -215,7 +215,7 @@ The request of ApplyConfig: a config, or materials, a node certificate or OS CAs
 | `fallback_secret` | string | Recovery key or password enrolled on the encrypted volumes the config adds; required when it adds one and the node's fallback is not none. |
 | `node_certificate` | bytes | A new node certificate for the node, followed by the certificate of the node CA that issued it (PEM), which chalkd serves from then on; empty keeps the node's. |
 | `node_key` | bytes | PEM key of node_certificate; empty keeps the node's. |
-| `trust` | bytes | The OS CAs the node trusts from now on (PEM), as InstallHeader.ca_certificate holds them; empty keeps the node's. They must verify the node's certificate, the caller's and a control plane's node CA. Not together with a node certificate. |
+| `trust` | TrustBundle | A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its OS CAs must verify the node's certificate, the caller's and a control plane's node CA; it names the node's cluster, and a node CA of it issues the node's certificate. The delivery refuses one together with a node certificate. |
 | `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only materials, a node certificate or OS CAs.
 
 Without staged, the config is for the running image and for the image staged in the inactive slot, staged or active, as BootStatus.staged names it, unless that image is the known-good one a rollback staged, which keeps the config it last ran. Both images check the config, the staged one with its own checker as for staged, before anything changes, and a refusal of either refuses the request. The running image applies the config, and then the staged image's config slot is written. When that write fails, the slot keeps its earlier config and the request fails naming it; the request sent again writes it. On a node without a staged image that holds a pending config, the config replaces the pending config, unchecked, once the running image applied it, so the next upgrade boots the config delivered last. With try, the staged image's slot or the pending config is written once ConfirmConfig confirms the trial. |
@@ -227,7 +227,7 @@ Without staged, the config is for the running image and for the image staged in 
 | `discard_pending` | bool | Whether chalkd drops the node's pending config, which staged without an image staged keeps. It goes with staged alone, without config. The response names the config dropped. |
 | `ignore_readiness` | bool | For a config delivery to the running image, ignore failed runtime readiness probes: an ignored readiness failure is a warning, and its effect continues. Validation, prerequisite actions and the trial's confirmation still apply, and a later rollback runs its readiness probes as usual. |
 
-Field types: [Materials](#message-materials).
+Field types: [TrustBundle](#message-trustbundle), [Materials](#message-materials).
 
 #### ApplyConfigResponse { #message-applyconfigresponse }
 
@@ -847,6 +847,8 @@ A certificate the node holds or issues with.
 | `problem` | string | Why a renewal fails, such as "renewal failing: &lt;reason>; expires &lt;date>", or a warning, such as "less than a third of its lifetime remains" or "the node certificate expires on &lt;date>; this image cannot renew it on its own; run chalkctl node renew &lt;node>"; empty when there is nothing to do. A command it advises names the node, or says &lt;node> when the node cannot tell its name. |
 | `fingerprint` | string | The SHA-256 fingerprint of the certificate, in lower-case hex. |
 | `issuer` | string | The SHA-256 fingerprint of the certificate that issued it, in lower-case hex; empty when the node does not hold that one. |
+| `not_before` | google.protobuf.Timestamp | When the certificate starts to be valid; unset when unknown. |
+| `issued_at` | google.protobuf.Timestamp | When the certificate was issued, NotBefore plus the hour every chalkos issuer backdates it by; unset when unknown. |
 
 ### ConfigActivation { #message-configactivation }
 
@@ -1046,7 +1048,7 @@ What an install delivers: the node's credentials and config, the target and the 
 | ----- | ---- | ----------- |
 | `node_certificate` | bytes | PEM certificate chalkd serves once the node is installed. |
 | `node_key` | bytes | PEM key of node_certificate. |
-| `ca_certificate` | bytes | PEM certificates of the OS CAs the node trusts, the one that issues client certificates and the node CA first, then those still trusted while it rotates. |
+| `trust` | TrustBundle | What the node trusts: the OS CAs, its cluster and the cluster's node CA. The OS CAs verify node_certificate, and the node CA issues it. |
 | `fallback_secret` | string | Recovery key or password enrolled as the second keyslot of every encrypted volume; empty when the node's fallback is none. |
 | `in_place` | InPlace, oneof target | Target of a node in maintenance mode on its boot disk, which runs an image already. The node installs the image it runs or, with an image source, the image it pulls, which goes into its inactive slot as an upgrade's does and boots once the node is installed. |
 | `disk` | DiskReference, oneof target | Target disk, which the installer lays out and writes the streamed or pulled image to. |
@@ -1057,7 +1059,7 @@ What an install delivers: the node's credentials and config, the target and the 
 | `source` | ImageSource, oneof origin | An image in a registry by digest, which the node pulls with the credentials of the Registry of its host in config. Its contract layer holds the image's contract, and the request carries nothing after the header. In place, an image the node runs already is installed as without a source. |
 | `materials` | Materials | The node's materials, cut from the secrets file for its role, which the node keeps on STATE. |
 
-Field types: [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource), [Materials](#message-materials).
+Field types: [TrustBundle](#message-trustbundle), [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource), [Materials](#message-materials).
 
 ### Material { #message-material }
 
@@ -1083,7 +1085,7 @@ The digest of a material a node holds.
 
 ### Materials { #message-materials }
 
-The managed materials a node of a cluster receives, as its image's shares declare them.
+
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -1293,6 +1295,18 @@ How the node keeps its clock, as chrony reports it.
 | `source` | string | The server the clock follows. |
 | `offset_seconds` | double | How far the clock is from the server's time, in seconds; positive when it is ahead. |
 | `error` | string | Why chrony's state could not be read; empty when it was. |
+
+### TrustBundle { #message-trustbundle }
+
+The managed materials a node of a cluster receives, as its image's shares declare them.
+What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
+peer only with a certificate from that node CA.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `os_ca` | bytes | PEM, the OS CA that issues first, then those accepted. |
+| `cluster` | string | The cluster the node belongs to. |
+| `node_ca` | bytes | PEM, the cluster's node CA first, then those accepted while it rotates. |
 
 ### TrustStatus { #message-truststatus }
 

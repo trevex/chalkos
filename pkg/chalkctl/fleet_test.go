@@ -233,6 +233,28 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 		t.Fatalf("cannot split n1 off the lab's fleet documents:\n%s", data)
 	}
 	writeFile(t, l.fleetFile, docs)
+	// edge has a node CA of its own, which issues n1's certificate.
+	if _, ok := l.ta.secrets.Clusters["edge"]; !ok {
+		if err := l.ta.secrets.AddCluster("edge", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err = l.ta.secrets.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(l.ta.dir, "secrets.json"), string(data))
+	edge, err := l.ta.secrets.NodeCAOf("edge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := pki.IssueNode(edge, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.nodes["n1"].cert.Replace(cert.Certificate, cert.Key, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // editFleet replaces old by new in the lab's fleet documents, which must hold old.
@@ -549,15 +571,28 @@ func TestAddressOfAnotherClustersNode(t *testing.T) {
 	}
 }
 
-// rotate os-ca and node-ca change every node of the fleet, which this chalkctl rotates only for a
-// fleet of one cluster, even with --cluster.
+// rotate os-ca changes every node of the fleet, which this chalkctl rotates only for a fleet of one
+// cluster, even with --cluster. Each cluster has its own node CA, which a fleet of several clusters
+// names as <cluster>/node-ca.
 func TestRotateFleetWideCAsRefusedOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	for _, kind := range []string{"os-ca", "node-ca"} {
-		err := ta.run(context.Background(), []string{"rotate", kind, "--cluster", "lab", "--fleet", path})
-		if want := "rotate " + kind + " changes every node of the fleet, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters edge and lab"; err == nil || err.Error() != want {
-			t.Errorf("rotate %s = %v, want %q", kind, err, want)
+	err := ta.run(context.Background(), []string{"rotate", "os-ca", "--cluster", "lab", "--fleet", path})
+	if want := "rotate os-ca changes every node of the fleet, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters edge and lab"; err == nil || err.Error() != want {
+		t.Errorf("rotate os-ca = %v, want %q", err, want)
+	}
+	err = ta.run(context.Background(), []string{"rotate", "node-ca", "--fleet", path})
+	if want := "the fleet has the clusters edge and lab; name the node CA to rotate as <cluster>/node-ca"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
+		t.Errorf("rotate node-ca = %v, want %q", err, want)
+	}
+	for args, want := range map[string]string{
+		"lab/os-ca":                  "os-ca rotates the OS CA every cluster shares; name no cluster",
+		"/node-ca":                   `"/node-ca" names no cluster before the slash`,
+		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
+	} {
+		err := ta.run(context.Background(), append([]string{"rotate", "--fleet", path}, strings.Fields(args)...))
+		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
+			t.Errorf("rotate %s = %v, want %q", args, err, want)
 		}
 	}
 }
@@ -593,5 +628,34 @@ func TestDefaultClientFileGoesBeforeTheFleetsSecretsFile(t *testing.T) {
 	}
 	if err := ta.app.run(context.Background(), []string{"recovery-key", "n1", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "missing.json") {
 		t.Errorf("recovery-key = %v, want the Fleet's secrets file read", err)
+	}
+}
+
+// On a fleet of several clusters, the commands rotate names to continue a cluster's rotation name
+// the cluster in a form rotate takes; the OS CA's names none.
+func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
+	r := &rotation{kind: clustersecrets.RotateServiceAccountKey, arg: "lab/service-account-key"}
+	for in, want := range map[string]string{
+		"Continue with chalkctl rotate service-account-key --resume.":       "Continue with chalkctl rotate lab/service-account-key --resume.",
+		"finish it with chalkctl rotate service-account-key --finish --now": "finish it with chalkctl rotate lab/service-account-key --finish --now",
+		"chalkctl rotate lab/service-account-key --resume":                  "chalkctl rotate lab/service-account-key --resume",
+	} {
+		if got := r.qualify(in); got != want {
+			t.Errorf("qualify(%q) = %q, want %q", in, got, want)
+		}
+	}
+	nodeCA := &rotation{kind: clustersecrets.RotateNodeCA, arg: "lab/node-ca"}
+	if got := nodeCA.qualify("chalkctl rotate lab/node-ca --resume"); got != "chalkctl rotate lab/node-ca --resume" {
+		t.Errorf("a node CA's argument named twice: %q", got)
+	}
+
+	// rotate itself words its refusals so.
+	ta := newTestApp(t)
+	path := writeTwoClusters(t, ta.dir, twoClusters)
+	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network, nodeDoc(kubernetes.KindWorker)}, "---\n"))
+	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
+	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "service-account-key", "--resume", "--cluster", "lab", "--fleet", path}))
+	if want := "start one with chalkctl rotate lab/service-account-key"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("rotate --resume = %v, want %q", err, want)
 	}
 }

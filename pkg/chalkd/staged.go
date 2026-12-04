@@ -123,7 +123,7 @@ func (s *Server) keepsKnownGood(rootHash []byte, text string) (bool, error) {
 // held pending for the next upgrade; with one, a pending config stays as it is. The caller holds
 // s.mu.
 func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
-	if m.Config == "" || m.Materials != nil || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 {
+	if m.Config == "" || m.Materials != nil || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || m.Trust != nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "a request for the staged image delivers config alone, with the fallback secret: the materials, the certificates and the OS CAs are the node's")
 	}
 	docs, err := config.Parse(strings.NewReader(m.Config))

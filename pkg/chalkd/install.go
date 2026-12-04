@@ -25,6 +25,7 @@ import (
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/uki"
@@ -121,6 +122,10 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	if err != nil {
 		return nil, err
 	}
+	trust, trustFile, err := headerTrust(h)
+	if err != nil {
+		return nil, err
+	}
 	stored, err := s.installConfig(ctx, h, name, contract, s.Installer || placing)
 	if err != nil {
 		return nil, err
@@ -133,7 +138,8 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		Section:         id.Storage,
 		NodeCertificate: h.NodeCertificate,
 		NodeKey:         h.NodeKey,
-		CA:              h.CaCertificate,
+		CA:              []byte(trust.bundle),
+		Trust:           trustFile,
 		FallbackSecret:  h.FallbackSecret,
 		Fence:           fence,
 	}
@@ -305,7 +311,7 @@ func (s *Server) installState(ctx context.Context, m installMaterials, h *nodev1
 	if err != nil {
 		return nil, err
 	}
-	commits, err := flavor.Plan(ctx, m.deliveries, flavor.Planned{Materials: h.Materials, Identity: identity, OSCA: string(h.CaCertificate), Install: true})
+	commits, err := flavor.Plan(ctx, m.deliveries, flavor.Planned{Materials: h.Materials, Identity: identity, OSCA: pki.Bundle(string(h.GetTrust().GetOsCa())), Install: true})
 	if err != nil {
 		return nil, err
 	}
@@ -503,4 +509,30 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 	n := copy(p, r.buf)
 	r.buf = r.buf[n:]
 	return n, nil
+}
+
+// headerTrust checks the header's trust bundle: OS CAs, a cluster, node CAs of it one of which
+// follows the node certificate in its chain, and materials of that cluster whose node CA is one of
+// them. It returns the trust and trust.json's content.
+func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
+	if h.GetTrust() == nil {
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header delivers no trust bundle")
+	}
+	t, err := trustOf(h.GetTrust())
+	if err != nil {
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header's trust bundle: %w", err)
+	}
+	// The install checks the chain against the OS CAs, and the key, before it changes anything.
+	chain, err := pki.ParseBundle(string(h.NodeCertificate))
+	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node CA of the trust bundle does not issue the header's node certificate")
+	}
+	if err := t.checkMaterials(h.Materials); err != nil {
+		return nil, nil, err
+	}
+	file, err := TrustFileOf(h.GetTrust())
+	if err != nil {
+		return nil, nil, err
+	}
+	return t, file, nil
 }

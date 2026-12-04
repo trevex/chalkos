@@ -34,6 +34,11 @@ type Trust struct {
 	Name string
 	// IgnoreValidity accepts an expired node certificate, as a renewal needs.
 	IgnoreValidity bool
+	// NodeCAs, with OSCAs, are the node CAs of Cluster, the cluster the node belongs to: one of
+	// them must issue its certificate, as the OS CA signs every cluster's node CA. Empty accepts a
+	// node of any cluster.
+	NodeCAs []*x509.Certificate
+	Cluster string
 	// Source says where the address came from, for errors that name it; it serves a client that
 	// names its own inputs in errors, such as chalkctl and its flags. Empty names none.
 	Source string
@@ -57,10 +62,12 @@ func (t Trust) verifier() (client.Verifier, error) {
 		return nil, errors.New("the trust names no fingerprint, OS CAs or insecure")
 	case named > 1:
 		return nil, errors.New("the trust names more than one of a fingerprint, OS CAs and insecure")
-	case t.OSCAs == nil && (t.IgnoreValidity || t.Name != ""):
-		return nil, errors.New("the trust names IgnoreValidity or a name without OS CAs")
+	case t.OSCAs == nil && (t.IgnoreValidity || t.Name != "" || len(t.NodeCAs) > 0):
+		return nil, errors.New("the trust names IgnoreValidity, a name or node CAs without OS CAs")
 	}
 	switch {
+	case len(t.NodeCAs) > 0:
+		return client.ByCAOfCluster(t.OSCAs, t.Name, t.Cluster, t.NodeCAs, t.IgnoreValidity), nil
 	case t.Fingerprint != "":
 		return client.ByFingerprint(t.Fingerprint), nil
 	case t.Insecure:
@@ -151,8 +158,9 @@ var ErrNotInstalled = errors.New("the node is not installed: it runs in maintena
 // dialled.
 var ErrOtherNode = errors.New("the node is installed under another name")
 
-// DialInstalled connects to the installed node called name at addr, verified by the OS CAs s
-// trusts, those that issue and those accepted during a rotation, and presenting cert. It returns
+// DialInstalled connects to the installed node called name of the cluster at addr, verified by the
+// OS CAs s trusts, those that issue and those accepted during a rotation, and by the cluster's node
+// CAs, and presenting cert. It returns
 // the connection and the node's Info, whose RootHash names the image the node runs. A node whose
 // certificate the OS CAs issued for another node, or whose Info names another node, fails with
 // ErrOtherNode. A node whose certificate the OS CAs did not issue fails with the client's
@@ -162,12 +170,13 @@ var ErrOtherNode = errors.New("the node is installed under another name")
 // fingerprint. No error returns a connection or Info. A node that fell back to the image it
 // booted from, because the first boot of an image it installed was never found healthy, answers
 // in normal mode with the RootHash of that other image.
-func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, name string, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, error) {
-	pool, err := pki.BundlePool(s.OSCABundle())
+func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, cluster, name string, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, error) {
+	t, err := TrustOf(s, cluster)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the secrets' OS CAs: %w", err)
+		return nil, nil, err
 	}
-	conn, err := Dial(addr, Trust{OSCAs: pool, Name: name}, cert)
+	t.Name = name
+	conn, err := Dial(addr, t, cert)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -185,6 +194,34 @@ func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, n
 		return nil, nil, fmt.Errorf("%w: the node at %s is %s, not %s", ErrOtherNode, addr, info.NodeName, name)
 	}
 	return conn, info, nil
+}
+
+// TrustOf is the trust of the secrets in the installed nodes of the cluster: the OS CAs and the
+// cluster's node CAs, the one that issues and the one accepted while it rotates.
+func TrustOf(s clustersecrets.Secrets, cluster string) (Trust, error) {
+	pool, err := pki.BundlePool(s.OSCABundle())
+	if err != nil {
+		return Trust{}, fmt.Errorf("the secrets' OS CAs: %w", err)
+	}
+	bundle, err := s.NodeCABundle(cluster)
+	if err != nil {
+		return Trust{}, err
+	}
+	nodeCAs, err := pki.ParseBundle(bundle)
+	if err != nil {
+		return Trust{}, fmt.Errorf("the node CA of cluster %s: %w", cluster, err)
+	}
+	return Trust{OSCAs: pool, NodeCAs: nodeCAs, Cluster: cluster}, nil
+}
+
+// TrustBundleOf is the trust bundle the secrets give a node of the cluster: the OS CAs, the
+// cluster and its node CAs.
+func TrustBundleOf(s clustersecrets.Secrets, cluster string) (*nodev1.TrustBundle, error) {
+	bundle, err := s.NodeCABundle(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.TrustBundle{OsCa: []byte(s.OSCABundle()), Cluster: cluster, NodeCa: []byte(bundle)}, nil
 }
 
 // installedError maps the error of an Info call to a node DialInstalled verified by the OS CAs. A

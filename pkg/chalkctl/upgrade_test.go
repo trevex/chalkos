@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"io"
 	"maps"
 	"net/http"
@@ -112,6 +113,8 @@ type upgradeFake struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	lab                       *upgradeLab
 	name, imageName, platform string
+	// cert is the node certificate the node serves.
+	cert *chalkd.NodeCertificate
 	// kind is the node's Kubernetes kind, "" without Kubernetes.
 	kind string
 	// flavor is the flavor of the image the node runs, as Info reports it.
@@ -818,7 +821,7 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 			n.flavor = flavor.Kubernetes
 		}
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(ta.secrets.NodeCA(), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
+		cert, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -828,6 +831,7 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 		if err != nil {
 			t.Fatal(err)
 		}
+		n.cert = nc
 		mux := http.NewServeMux()
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, n)

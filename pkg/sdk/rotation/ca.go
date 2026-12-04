@@ -25,12 +25,13 @@ func (caRotations) Kinds() []clustersecrets.RotationKind {
 
 func (caRotations) CheckStart(context.Context, *Run) error { return nil }
 
-// Converge runs a phase: the OS CA's accept and finish deliver the OS CAs to trust, the switch the
-// new node CA to the nodes that hold it, and the refresh every node a certificate of it. Nodes
-// trust the new node CA through the OS CA that issued it, so the node CA's accept changes no node,
-// and its finish only those that do not hold it or serve a certificate of it yet, as a node added
-// since the switch or the refresh. After the switch, every phase first gives the new node CA to a
-// node that holds another, as one first passed then, so it does not issue from the old one.
+// Converge runs a phase: the accept and finish deliver every node the trust bundle of the
+// secrets, which holds the OS CAs and the cluster's node CAs, the old and the new while either
+// rotates; the switch the new node CA, or the node CA the new OS CA signed anew, to the nodes that
+// hold it; and the refresh every node a certificate of it. After the switch, every phase first
+// gives the new node CA to a node that holds another, as one first passed then, so it does not
+// issue from the old one, and the node CA's finish gives a certificate of it to a node that serves
+// none yet, as one added since the refresh, before the trust leaves the old node CA out.
 func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 	rot := r.Rotation()
 	if rot.Phase == clustersecrets.PhaseSwitch {
@@ -44,20 +45,19 @@ func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 	switch {
 	case rot.Phase == clustersecrets.PhaseRefresh:
 		return refreshNodeCertificates(ctx, r)
-	case rot.Kind == clustersecrets.RotateNodeCA && rot.Phase == clustersecrets.PhaseFinish:
-		return refreshLateNodeCertificates(ctx, r)
-	case rot.Kind == clustersecrets.RotateNodeCA:
-		r.SayOnce("  every node trusts the OS CA the new node CA chains to; nothing to deliver")
-		return nil, nil
+	case rot.Phase == clustersecrets.PhaseFinish:
+		if waits, err := refreshLateNodeCertificates(ctx, r); err != nil || len(waits) > 0 {
+			return waits, err
+		}
 	}
-	return trustOSCAs(ctx, r)
+	return trustBundles(ctx, r)
 }
 
 func (caRotations) Complete(context.Context, *Run) error { return nil }
 
 // PausesAfter stops the OS CA's rotation after its accept phase, so client files trust the new
 // OS CA before it issues the nodes' certificates, and after its refresh. The node CA's runs in one
-// go: nodes trust it through the OS CA, which stays.
+// go: clients trust it through the OS CA, which stays.
 func (caRotations) PausesAfter(kind clustersecrets.RotationKind, phase clustersecrets.Phase) bool {
 	return kind == clustersecrets.RotateOSCA && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseRefresh)
 }
@@ -72,26 +72,46 @@ func (caRotations) FinishGuard(context.Context, *Run, bool) (*Guard, error) { re
 // reach.
 func (caRotations) Finished(kind clustersecrets.RotationKind) (string, string) {
 	if kind == clustersecrets.RotateNodeCA {
-		return "every node serves a certificate of the new node CA, and certificates of the old one stay valid until they expire, since both chain to the same OS CA", ""
+		return "every node serves a certificate of the new node CA and accepts node peers of it alone", ""
 	}
 	return "every node trusts the new value alone", "Client files issued during the rotation still trust the old OS CA besides the new one when they verify the nodes, so whoever holds the old OS CA's key could pose as a node to them; issue them again."
 }
 
-// trustOSCAs has every node trust the OS CAs of the secrets.
-func trustOSCAs(ctx context.Context, r *Run) ([]NodeWait, error) {
-	bundle := r.Secrets().OSCABundle()
-	want, err := pki.Fingerprints(bundle)
+// trustBundles has every node trust the OS CAs and the node CAs of the secrets, its cluster's.
+func trustBundles(ctx context.Context, r *Run) ([]NodeWait, error) {
+	s := r.Secrets()
+	bundle, err := sdk.TrustBundleOf(s, r.cluster)
+	if err != nil {
+		return nil, err
+	}
+	// The node CA's finish has the nodes trust the new node CA alone; the secrets accept the old
+	// one until the rotation ends, so a node that missed the refresh is still reached.
+	if rot := r.Rotation(); rot.Kind == clustersecrets.RotateNodeCA && rot.Phase == clustersecrets.PhaseFinish {
+		current, err := s.NodeCAOf(r.cluster)
+		if err != nil {
+			return nil, err
+		}
+		bundle.NodeCa = []byte(current.Certificate)
+	}
+	osCAs, err := pki.Fingerprints(string(bundle.OsCa))
+	if err != nil {
+		return nil, err
+	}
+	nodeCAs, err := pki.Fingerprints(string(bundle.NodeCa))
 	if err != nil {
 		return nil, err
 	}
 	return r.Converge(ctx, r.names(), Convergence{
-		What: "to trust the OS CAs",
-		Done: "%s trusts the " + strs.Count(len(want), "OS CA") + " of the secrets",
+		What: "to trust the OS CAs and node CAs",
+		Done: "%s trusts the " + strs.Count(len(osCAs), "OS CA") + " and the " + strs.Count(len(nodeCAs), "node CA") + " of the secrets",
 		Deliver: func(ctx context.Context, name string) error {
-			return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Trust: []byte(bundle)})
+			return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Trust: bundle})
 		},
 		Check: func(_ context.Context, _ string, st *nodev1.StatusResponse) error {
-			return Trusts(st, client.NameOSCA, want, "")
+			if err := Trusts(st, client.NameOSCA, osCAs, ""); err != nil {
+				return err
+			}
+			return Trusts(st, client.NameNodeCA, nodeCAs, "")
 		},
 	}), nil
 }
@@ -134,7 +154,11 @@ func lateNodeCAHolders(ctx context.Context, r *Run) ([]NodeWait, error) {
 // nodeCAHeld is the convergence of a node to hold the secrets' node CA, which its materials carry,
 // without lines to say.
 func nodeCAHeld(r *Run) (Convergence, error) {
-	nodeCA, err := FingerprintOf(r.Secrets().NodeCA().Certificate)
+	ca, err := r.Secrets().NodeCAOf(r.cluster)
+	if err != nil {
+		return Convergence{}, err
+	}
+	nodeCA, err := FingerprintOf(ca.Certificate)
 	if err != nil {
 		return Convergence{}, err
 	}
@@ -181,8 +205,11 @@ func refreshLateNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error
 // nodeCertificates is the convergence of a node to serve a certificate of the secrets' node CA,
 // without lines to say.
 func nodeCertificates(r *Run) (Convergence, error) {
-	s := r.Secrets()
-	nodeCA, err := FingerprintOf(s.NodeCA().Certificate)
+	ca, err := r.Secrets().NodeCAOf(r.cluster)
+	if err != nil {
+		return Convergence{}, err
+	}
+	nodeCA, err := FingerprintOf(ca.Certificate)
 	if err != nil {
 		return Convergence{}, err
 	}
@@ -193,7 +220,7 @@ func nodeCertificates(r *Run) (Convergence, error) {
 			if err != nil {
 				return err
 			}
-			cert, err := pki.IssueNode(s.NodeCA(), sdk.NodeNames(name, n.Documents), time.Now())
+			cert, err := pki.IssueNode(ca, sdk.NodeNames(name, n.Documents), time.Now())
 			if err != nil {
 				return err
 			}

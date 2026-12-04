@@ -331,6 +331,11 @@ type creds struct {
 	node    pki.CertKey
 }
 
+// trust is the trust bundle of a node of cluster lab with these credentials.
+func (c creds) trust() *nodev1.TrustBundle {
+	return &nodev1.TrustBundle{OsCa: []byte(c.ca.Certificate), Cluster: "lab", NodeCa: []byte(c.nodeCA.Certificate)}
+}
+
 func newCreds(t *testing.T) creds {
 	t.Helper()
 	return newCredsAt(t, time.Now())
@@ -453,6 +458,13 @@ func serve(t *testing.T, s *Server, c creds, clientCAs *x509.CertPool) string {
 	}
 	s.AnyClient = clientCAs == nil
 	s.ClientCAs = StaticCAs(clientCAs)
+	// The node belongs to the cluster of c's node CA, so the nodes of c are its node peers.
+	if s.Certificate != nil && s.Mode == normal {
+		var err error
+		if s.Certificate, err = LoadNodeCertificate(nodeCertificateDir(t, c)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return serveTLS(t, s.Handler(), TLSConfig(StaticCertificate(&pair), StaticCAs(clientCAs)))
 }
 

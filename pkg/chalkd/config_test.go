@@ -466,7 +466,7 @@ func TestApplyConfigComparesKindsWithTheBaselineOnAKeptDelivery(t *testing.T) {
 		t.Fatalf("baseline: %v, want one left by the failed reload", err)
 	}
 	r.Rules, r.Calls = nil, nil
-	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: []byte(s.Certificate.OSCA())})
+	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1434,7 +1434,7 @@ func TestApplyConfigWithoutConfigKeepsAFailingOutput(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	before := readFile(t, filepath.Join(s.Loader.Render.Root, "demo", "demo.json"))
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: []byte(s.Certificate.OSCA())}); err != nil {
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(logged.String(), "output demo: its renderer failed (exit 4)") {

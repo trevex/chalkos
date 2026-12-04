@@ -113,7 +113,7 @@ func TestValidateRejectsSharedCAs(t *testing.T) {
 		{"front-proxy CA is the Kubernetes CA", "clusters.lab.materials.ca", "clusters.lab.materials.frontProxyCA", func(_ *Secrets, k *KubernetesSecrets) { k.FrontProxyCA = k.CA }},
 		{"kubelet serving CA is the Kubernetes CA", "clusters.lab.materials.ca", "clusters.lab.materials.kubeletServingCA", func(_ *Secrets, k *KubernetesSecrets) { k.KubeletServingCA = k.CA }},
 		{"etcd CA is the OS CA", "osCA", "clusters.lab.materials.etcdCA", func(s *Secrets, k *KubernetesSecrets) { k.EtcdCA = s.OSCA }},
-		{"Kubernetes CA is the node CA", "nodeCA", "clusters.lab.materials.ca", func(s *Secrets, k *KubernetesSecrets) { k.CA = s.NodeCA() }},
+		{"Kubernetes CA is the node CA", "nodeCA", "clusters.lab.materials.ca", func(s *Secrets, k *KubernetesSecrets) { k.CA = labNodeCA(t, *s) }},
 	} {
 		s := generate(t)
 		editKube(t, &s, func(k *KubernetesSecrets) { tc.edit(&s, k) })

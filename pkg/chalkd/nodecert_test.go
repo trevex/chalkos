@@ -18,6 +18,11 @@ func nodeCertificateDir(t *testing.T, c creds) string {
 	dir := filepath.Join(t.TempDir(), "chalkd")
 	write(t, filepath.Join(dir, NodeCertificateFile), c.node.Certificate+c.node.Key)
 	write(t, filepath.Join(dir, CAFile), c.ca.Certificate)
+	file, err := TrustFileOf(c.trust())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, TrustFile), string(file))
 	return dir
 }
 

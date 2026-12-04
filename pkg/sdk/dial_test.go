@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/trevex/chalkos/pkg/storage"
 )
 
 func TestDialMaintenanceTrustsOnFirstUse(t *testing.T) {
@@ -91,7 +92,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "n1", cert)
+	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n1", cert)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	if info.NodeName != "n1" || len(info.RootHash) == 0 {
 		t.Errorf("info = %v, want n1's with its root hash", info)
 	}
-	conn, info, err = sdk.DialInstalled(context.Background(), addr, secrets, "n2", cert)
+	conn, info, err = sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n2", cert)
 	if !errors.Is(err, sdk.ErrOtherNode) || conn != nil || info != nil {
 		t.Fatalf("n1 dialled as n2: %v, %v", info, err)
 	}
@@ -114,7 +115,7 @@ func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "n1", cert)
+	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n1", cert)
 	if !errors.Is(err, sdk.ErrNotInstalled) || conn != nil || info != nil {
 		t.Fatalf("dialled a node in maintenance mode as installed: %v, %v", info, err)
 	}
@@ -133,7 +134,7 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"n1", "n2"} {
-		_, _, err = sdk.DialInstalled(context.Background(), addr, other, name, cert)
+		_, _, err = sdk.DialInstalled(context.Background(), addr, other, "lab", name, cert)
 		if err == nil || errors.Is(err, sdk.ErrNotInstalled) || errors.Is(err, sdk.ErrOtherNode) {
 			t.Errorf("as %s: err %v, want the verification's failure", name, err)
 		}
@@ -240,6 +241,54 @@ func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets
 	t.Helper()
 	secrets = secretstest.Kubernetes(t, "lab", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "n1", nil)
+	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "n1", nil)
 	return node.Addr, node.Fingerprint, secrets
+}
+
+// A node whose certificate another cluster's node CA issued, under the same OS CA, is refused as
+// a node of the cluster dialled.
+func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	if err := secrets.AddCluster("edge", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	edge, err := secrets.NodeCAOf("edge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
+	addr := sdktest.Serve(t, s, secrets.OSCA, edge, "cp9", nil).Addr
+	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = sdk.DialInstalled(context.Background(), addr, secrets, "lab", "cp9", cert)
+	month := time.Now().UTC().Format("2006-01")
+	if want := "node cp9 presents a certificate from chalkos node CA edge " + month + ", but it is a node of cluster lab, whose node CA is chalkos node CA lab " + month; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	conn, _, err := sdk.DialInstalled(context.Background(), addr, secrets, "edge", "cp9", cert)
+	if err != nil {
+		t.Fatalf("a node of edge dialled as one: %v", err)
+	}
+	conn.Close()
+}
+
+// The install header carries the trust bundle of the node's cluster, whose node CA issues the
+// node's certificate.
+func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	d := sdk.Delivery{}
+	d.Identity.Storage.Fallback = storage.FallbackNone
+	h, err := sdk.NewInstallHeader(sdk.InstallRequest{Secrets: secrets, Cluster: "lab", Node: "n1"}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCA := secretstest.NodeCA(t, secrets)
+	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.OsCa) != secrets.OSCABundle() || string(tr.NodeCa) != nodeCA.Certificate {
+		t.Fatalf("trust = %v", h.Trust)
+	}
+	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.OSCABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeCA.Certificate) {
+		t.Errorf("the node certificate is not lab's node CA's: %v", err)
+	}
 }

@@ -226,7 +226,7 @@ func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 	certFile, caFile := readFile(t, filepath.Join(dir, NodeCertificateFile)), readFile(t, filepath.Join(dir, CAFile))
 	for name, req := range map[string]*nodev1.ApplyConfigRequest{
 		"a node certificate": {NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key), DryRun: true},
-		"OS CAs":             {Trust: []byte(pki.Bundle(osCA.Certificate, next.Certificate)), DryRun: true},
+		"OS CAs":             {Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate)), DryRun: true},
 	} {
 		if _, err := s.ApplyConfig(asCaller(admin), req); err != nil {
 			t.Errorf("%s: %v", name, err)

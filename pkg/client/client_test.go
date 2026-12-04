@@ -166,7 +166,8 @@ func TestDialOptions(t *testing.T) {
 		{},
 		{Verify: ByFingerprint("")},
 		{Verify: ByCA(nil, "n1")},
-		{Verify: AnyNodeOf(nil)},
+		{Verify: NodeOfCluster(nil, nil)},
+		{Verify: NodeOfCluster(x509.NewCertPool(), nil)},
 		{Verify: ByCAIgnoringValidity(nil, "n1")},
 	} {
 		if _, err := Dial("127.0.0.1", o); err == nil {
@@ -188,28 +189,47 @@ func TestCARequiresServerName(t *testing.T) {
 	}
 }
 
-func TestAnyNodeOf(t *testing.T) {
+func TestNodeOfCluster(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewOSCA(now)
 	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
+	otherCA, _ := pki.NewNodeCA(ca, "edge", now)
 	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "cp1"}, now)
+	other, _ := pki.IssueNode(otherCA, pki.NodeNames{CommonName: "cp9", DNSNames: []string{"cp9"}}, now)
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
+	labCA, _ := pki.ParseCertificate([]byte(nodeCA.Certificate))
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
+	verify := NodeOfCluster(pool, []*x509.Certificate{labCA})
 	_, addr := serve(t, node)
-	c, err := Dial(addr, Options{Verify: AnyNodeOf(pool)})
+	c, err := Dial(addr, Options{Verify: verify})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := info(c); err != nil {
-		t.Errorf("a node certificate was refused: %v", err)
+		t.Errorf("a node of the cluster was refused: %v", err)
+	}
+
+	// A node of another cluster has a certificate of the same OS CA, through its own node CA.
+	_, otherAddr := serve(t, other)
+	if c, err = Dial(otherAddr, Options{Verify: verify}); err != nil {
+		t.Fatal(err)
+	}
+	if err := info(c); err == nil || !strings.Contains(err.Error(), "chalkos node CA edge") {
+		t.Errorf("err = %v, want a refusal of a node of cluster edge", err)
+	}
+	bound := ByCAOfCluster(pool, "cp9", "lab", []*x509.Certificate{labCA}, false)
+	if c, err = Dial(otherAddr, Options{Verify: bound}); err != nil {
+		t.Fatal(err)
+	}
+	if err := info(c); err == nil || !strings.Contains(err.Error(), "node cp9 presents a certificate from chalkos node CA edge") || !strings.Contains(err.Error(), "it is a node of cluster lab, whose node CA is chalkos node CA lab") {
+		t.Errorf("err = %v, want the cluster's refusal", err)
 	}
 
 	// A server certificate the OS CA issued itself is no node's.
 	leaf, _ := pki.IssueLeaf(ca, pki.Leaf{CommonName: "cp1", Server: true}, now)
 	_, rootAddr := serve(t, leaf)
-	c, err = Dial(rootAddr, Options{Verify: AnyNodeOf(pool)})
-	if err != nil {
+	if c, err = Dial(rootAddr, Options{Verify: verify}); err != nil {
 		t.Fatal(err)
 	}
 	if err := info(c); err == nil || !strings.Contains(err.Error(), "not a node certificate") {

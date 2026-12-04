@@ -102,8 +102,8 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Clusters) != 2 || s.Clusters["edge"].NodeCA.Current.CertKey() != s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "router" {
-		t.Errorf("the clusters %v, want lab and edge with one node CA", s.ClusterNames())
+	if len(s.Clusters) != 2 || s.Clusters["edge"].NodeCA.Current.CertKey() == s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "router" {
+		t.Errorf("the clusters %v, want lab and edge, each with its node CA", s.ClusterNames())
 	}
 	if _, err := s.KubernetesOf("lab"); err != nil || len(s.Clusters["edge"].Materials) != 0 || s.StoreVersion != 1 {
 		t.Errorf("lab's Kubernetes materials: %v; edge holds %d materials; store version %d", err, len(s.Clusters["edge"].Materials), s.StoreVersion)

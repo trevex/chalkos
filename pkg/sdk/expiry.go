@@ -22,7 +22,11 @@ func Expiries(flavors flavor.Set, s clustersecrets.Secrets, cluster string) ([]f
 	if err != nil {
 		return nil, err
 	}
-	nodeCA, err := NewExpiry(client.NameNodeCA, clustersecrets.RotateNodeCA, s.NodeCA().Certificate, pki.NodeCAWarning)
+	ca, err := s.NodeCAOf(cluster)
+	if err != nil {
+		return nil, err
+	}
+	nodeCA, err := NewExpiry(client.NameNodeCA, clustersecrets.RotateNodeCA, ca.Certificate, pki.NodeCAWarning)
 	if err != nil {
 		return nil, err
 	}

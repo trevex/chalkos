@@ -194,7 +194,7 @@ func TestChangesWaitForATrial(t *testing.T) {
 	}{
 		{"config", "another delivery", apply(&nodev1.ApplyConfigRequest{Config: baseConfig})},
 		{"staged config", "another delivery", apply(&nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true})},
-		{"OS CAs", "another delivery", apply(&nodev1.ApplyConfigRequest{Trust: []byte("x")})},
+		{"OS CAs", "another delivery", apply(&nodev1.ApplyConfigRequest{Trust: &nodev1.TrustBundle{}})},
 		{"volume reset", "a volume reset", func() error {
 			_, err := s.ResetVolume(ctx, &nodev1.ResetVolumeRequest{Volume: "data", Config: baseConfig})
 			return err
@@ -760,8 +760,8 @@ func TestTrialRefusals(t *testing.T) {
 		want string
 	}{
 		{"staged", &nodev1.ApplyConfigRequest{Config: nextConfig, Staged: true, Try: try}, connect.CodeInvalidArgument, "a trial delivers config to the running image"},
-		{"no config", &nodev1.ApplyConfigRequest{Trust: []byte("x"), Try: try}, connect.CodeInvalidArgument, "a trial delivers config to the running image"},
-		{"OS CAs", &nodev1.ApplyConfigRequest{Config: nextConfig, Trust: []byte("x"), Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
+		{"no config", &nodev1.ApplyConfigRequest{Trust: &nodev1.TrustBundle{}, Try: try}, connect.CodeInvalidArgument, "a trial delivers config to the running image"},
+		{"OS CAs", &nodev1.ApplyConfigRequest{Config: nextConfig, Trust: &nodev1.TrustBundle{}, Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
 		{"materials", &nodev1.ApplyConfigRequest{Config: nextConfig, Materials: &nodev1.Materials{}, Try: try}, connect.CodeInvalidArgument, "a trial delivers config alone"},
 		{"zero", &nodev1.ApplyConfigRequest{Config: nextConfig, Try: durationpb.New(0)}, connect.CodeInvalidArgument, "a trial lasts more than 0s and at most 24h0m0s, not 0s"},
 		{"a day and more", &nodev1.ApplyConfigRequest{Config: nextConfig, Try: durationpb.New(25 * time.Hour)}, connect.CodeInvalidArgument, "not 25h0m0s"},

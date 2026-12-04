@@ -13,6 +13,7 @@ package flavor
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"sync"
 	"time"
 
@@ -70,6 +71,8 @@ type Certificate interface {
 	Current() *pki.NodeCredential
 	// OSCA is the OS CAs the node trusts (PEM).
 	OSCA() string
+	// NodeCAs are the node CAs of the node's cluster, whose certificates make a peer a node of it.
+	NodeCAs() []*x509.Certificate
 	// GetClientCertificate presents the certificate to a peer, as tls.Config takes it.
 	GetClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error)
 }

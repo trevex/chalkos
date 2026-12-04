@@ -41,5 +41,5 @@ func secretsFor(t testing.TB, s *clustersecrets.Secrets, kind, node string, at t
 	if err != nil {
 		return Secrets{}, err
 	}
-	return secretsOf(t, &k, s.NodeCA(), kind, node, at), nil
+	return secretsOf(t, &k, secretstest.NodeCA(t, *s), kind, node, at), nil
 }

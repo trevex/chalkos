@@ -72,7 +72,11 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 		return err
 	}
 	defer conn.Close()
-	cert, err := pki.IssueNode(t.secrets.NodeCA(), names, time.Now())
+	nodeCA, err := t.secrets.NodeCAOf(t.cluster.name)
+	if err != nil {
+		return err
+	}
+	cert, err := pki.IssueNode(nodeCA, names, time.Now())
 	if err != nil {
 		return err
 	}

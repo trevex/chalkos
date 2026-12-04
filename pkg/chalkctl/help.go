@@ -535,6 +535,11 @@ that stopped, at an unreachable node for example, or paused for the operator con
 --resume. See
 https://trevex.github.io/chalkos/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
+Each cluster has a node CA of its own: <cluster>/node-ca rotates that cluster's, and node-ca alone
+the node CA of the fleet's only cluster or of the one --cluster names. A flavor's kind takes the
+cluster the same way. os-ca rotates the OS CA every cluster shares and signs each cluster's node
+CA anew with its key.
+
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place,
 keeping the version from before the rotation as <file>.prev. SOPS files use their existing keys
 and support in-place updates only. For native JSON and age bundles, --out can name a new file
@@ -563,8 +568,9 @@ const rotateExample = `  # Rotate the Kubernetes CA. It pauses after the accept 
   chalkctl rotate kubernetes-ca --secrets secrets.age --resume
   chalkctl rotate kubernetes-ca --secrets secrets.age --finish
 
-  # Rotate the node CA. It runs in one go: every node gets a certificate of the new one.
-  chalkctl rotate node-ca --secrets secrets.age`
+  # Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
+  # one, gets a certificate of it, and then trusts it alone.
+  chalkctl rotate lab/node-ca --secrets secrets.age`
 
 const runsLong = `Shows the record of a cluster's last run. Every upgrade, node reboot and config apply records its
 run in runs/<cluster>.json beside the secrets file, with its trail in runs/<cluster>.trail.jsonl:

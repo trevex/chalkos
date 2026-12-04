@@ -92,7 +92,8 @@ type InstallRequest struct {
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
-// node's certificate, the OS CA bundle, the fallback secret and the node's materials. d is what
+// node's certificate from its cluster's node CA, the trust bundle, the fallback secret and the
+// node's materials. d is what
 // Check returned for r.Documents. The caller sets the target and the image; NewInstallHeader
 // ignores r.Image and r.Keychain, and takes r.Documents as they are, without Flavors.NodeDocuments.
 func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, error) {
@@ -100,7 +101,15 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if now.IsZero() {
 		now = time.Now()
 	}
-	cert, err := pki.IssueNode(r.Secrets.NodeCA(), NodeNames(r.Node, r.Documents), now)
+	nodeCA, err := r.Secrets.NodeCAOf(r.Cluster)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := pki.IssueNode(nodeCA, NodeNames(r.Node, r.Documents), now)
+	if err != nil {
+		return nil, err
+	}
+	trust, err := TrustBundleOf(r.Secrets, r.Cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +123,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	}
 	return &nodev1.InstallHeader{
 		Config:          d.Text,
-		CaCertificate:   []byte(r.Secrets.OSCABundle()),
+		Trust:           trust,
 		NodeCertificate: []byte(cert.Certificate),
 		NodeKey:         []byte(cert.Key),
 		FallbackSecret:  fallback,

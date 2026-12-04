@@ -244,11 +244,11 @@ func ValidateNodeCA(nodeCA CertKey, osCA string) error {
 	if err := ValidateCA(nodeCA); err != nil {
 		return err
 	}
-	return verifyNodeCA(nodeCA.Certificate, osCA)
+	return VerifyNodeCA(nodeCA.Certificate, osCA)
 }
 
-// verifyNodeCA checks the certificate of a node CA against the bundle of OS CAs.
-func verifyNodeCA(nodeCA, osCA string) error {
+// VerifyNodeCA checks the certificate of a node CA, without its key, against the bundle of OS CAs.
+func VerifyNodeCA(nodeCA, osCA string) error {
 	cert, err := ParseCertificate([]byte(nodeCA))
 	if err != nil {
 		return err

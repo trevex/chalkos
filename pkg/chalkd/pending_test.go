@@ -480,7 +480,7 @@ func TestApplyConfigDiscardPendingTakesStagedAlone(t *testing.T) {
 		"materials":      {Materials: &nodev1.Materials{}},
 		"a certificate":  {NodeCertificate: []byte("c")},
 		"a key":          {NodeKey: []byte("k")},
-		"trust":          {Trust: []byte("t")},
+		"trust":          {Trust: &nodev1.TrustBundle{}},
 		"a trial":        {Try: durationpb.New(time.Minute)},
 		"ignored units":  {IgnoreUnits: []string{"x.service"}},
 		"without staged": {},

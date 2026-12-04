@@ -172,7 +172,7 @@ func (r *Run) Call(ctx context.Context, name string, fn func(conn *client.Conn) 
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, r.LookTimeout())
 	defer cancel()
-	conn, _, err := sdk.DialInstalled(dialCtx, n.Address, r.s, n.Name, cert)
+	conn, _, err := sdk.DialInstalled(dialCtx, n.Address, r.s, r.cluster, n.Name, cert)
 	if err != nil {
 		return flavor.Named(n.Name, err)
 	}

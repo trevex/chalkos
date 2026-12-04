@@ -116,16 +116,16 @@ func (p *Plugin) IssueNodeCertificate(ctx context.Context, request []byte) (stri
 	return RenewThrough(ctx, p.node.NodeCertificate(), net.JoinHostPort(c.EndpointHost(), client.Port), request)
 }
 
-// RenewThrough asks the chalkd at addr, which must present a node certificate, for a node
-// certificate, authenticating with the current one. Any node certificate is accepted: the
-// endpoint may be a VIP or a name no node certificate carries. Whatever the peer returns is
-// checked like a delivered certificate before it is used.
+// RenewThrough asks the chalkd at addr, which must present a node certificate from a node CA of
+// the node's own cluster, for a node certificate, authenticating with the current one. Any node
+// of the cluster is accepted: the endpoint may be a VIP or a name no node certificate carries.
+// Whatever the peer returns is checked like a delivered certificate before it is used.
 func RenewThrough(ctx context.Context, cert flavor.Certificate, addr string, request []byte) (string, error) {
 	roots, err := pki.BundlePool(cert.OSCA())
 	if err != nil {
 		return "", fmt.Errorf("the node's OS CA: %w", err)
 	}
-	conn, err := client.Dial(addr, client.Options{Verify: client.AnyNodeOf(roots), GetClientCertificate: cert.GetClientCertificate})
+	conn, err := client.Dial(addr, client.Options{Verify: client.NodeOfCluster(roots, cert.NodeCAs()), GetClientCertificate: cert.GetClientCertificate})
 	if err != nil {
 		return "", err
 	}

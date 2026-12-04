@@ -955,6 +955,11 @@ func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	}
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	write(t, filepath.Join(dir, NodeCertificateFile), cert.Certificate+cert.Key)
+	trust, err := TrustFileOf(kubernetestest.Trust(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, TrustFile), string(trust))
 	if s.Certificate, err = LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
 	}

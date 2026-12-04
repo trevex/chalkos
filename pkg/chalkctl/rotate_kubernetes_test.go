@@ -475,7 +475,9 @@ func TestRotateIgnoreRevokedRefreshesAfterALateDelivery(t *testing.T) {
 	// w1 trusts the old OS CA alone again, so the accept phase, applied, delivers it both.
 	w1 := l.Nodes["w1"]
 	w1.Mu.Lock()
-	err := w1.Cert.ReplaceTrust(l.secrets().OSCA.Certificate)
+	trust := w1.Cert.Trust()
+	trust.OsCa = []byte(l.secrets().OSCA.Certificate)
+	err := w1.Cert.ReplaceTrust(trust)
 	w1.Mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

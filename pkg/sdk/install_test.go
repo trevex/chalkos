@@ -185,7 +185,7 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 // dials it with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "", nil)
+	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", nil)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +300,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	sdktest.LoadContract(t, s, running)
 	var got *nodev1.InstallHeader
 	fake := fakeInstall{got: &got}
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "", func(h http.Handler) http.Handler {
+	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, fake)
 		installs := http.NewServeMux()

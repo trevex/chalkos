@@ -39,7 +39,7 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 		return nil, err
 	}
 	if req.IgnoreReadiness && (req.Config == "" || req.Staged || req.DiscardPending ||
-		req.Materials != nil || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
+		req.Materials != nil || req.Trust != nil || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "ignore_readiness requires a config-only delivery to the running image")
 	}
 	// A config on trial is confirmed or rolled back before the node takes another delivery.
@@ -199,12 +199,12 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	m := r.msg
 	// Without config the node keeps its own, which the materials are checked against.
 	d := &delivery{s: s, msg: m, keep: r.identity == ""}
-	if d.keep && m.Materials == nil && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, materials, node certificate or OS CAs")
+	if d.keep && m.Materials == nil && len(m.NodeCertificate) == 0 && m.Trust == nil {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, materials, node certificate or trust")
 	}
-	// A node certificate is checked against the OS CAs the node trusts when it arrives.
-	if len(m.Trust) > 0 && len(m.NodeCertificate) > 0 {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "deliver the OS CAs and a node certificate one after the other")
+	// A node certificate is checked against what the node trusts when it arrives.
+	if m.Trust != nil && len(m.NodeCertificate) > 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "deliver the trust bundle and a node certificate one after the other")
 	}
 	var err error
 	if d.osCA, err = s.trustFor(ctx, m.Trust); err != nil {
@@ -236,12 +236,15 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if d.materials, err = planMaterials(m.Materials, s.Loader.Contract.Secrets, materialsDir(s.Paths.StateDir)); err != nil {
 		return nil, err
 	}
+	if err := s.checkMaterialsTrust(m.Materials, m.Trust); err != nil {
+		return nil, err
+	}
 	var docs config.Documents
 	if !d.keep {
 		docs = r.next.Documents
 	}
 	if d.commits, err = flavor.Plan(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), flavor.Planned{
-		Materials: m.Materials, Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: len(m.Trust) > 0,
+		Materials: m.Materials, Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: m.Trust != nil,
 		ForceRenewals: s.RenewOnApplyConfig,
 	}); err != nil {
 		return nil, err
@@ -326,15 +329,16 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 		s.refused(d.fx)
 		return nil, false, err
 	}
-	if len(m.Trust) > 0 {
-		if err := s.Certificate.ReplaceTrust(d.osCA, peerOf(ctx)...); err != nil {
+	if m.Trust != nil {
+		if err := s.Certificate.ReplaceTrust(m.Trust, peerOf(ctx)...); err != nil {
 			if isRefusedTrust(err) {
 				s.refused(d.fx)
 				return nil, false, err
 			}
 			return nil, true, err
 		}
-		log.Printf("trusting %s from now on", strs.Count(strings.Count(d.osCA, "-----BEGIN CERTIFICATE-----"), "OS CA"))
+		log.Printf("trusting %s and %s of cluster %s from now on", strs.Count(strings.Count(d.osCA, "-----BEGIN CERTIFICATE-----"), "OS CA"),
+			strs.Count(len(s.Certificate.NodeCAs()), "node CA"), s.Certificate.Cluster())
 	}
 	resp, err := d.apply(ctx)
 	return resp, true, err

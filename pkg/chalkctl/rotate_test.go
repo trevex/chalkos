@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -164,7 +165,7 @@ func TestRotateOSCA(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 	both, _ := pki.Fingerprints(s.OSCABundle())
-	nodeCA := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
+	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	for name, n := range l.Nodes {
 		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(slices.Sorted(slices.Values(fps)), slices.Sorted(slices.Values(both))) || len(fps) != 2 {
 			t.Errorf("%s trusts %d OS CAs, want both", name, len(fps))
@@ -172,7 +173,7 @@ func TestRotateOSCA(t *testing.T) {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA() {
+		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != secretstest.NodeCA(t, s) {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
@@ -398,7 +399,7 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				if phase == clustersecrets.PhaseFinish {
 					continues = "--finish"
 				}
-				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+string(kind)+" "+continues) {
+				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+clustersecrets.RotationArgument(kind, clusterOf(kind))+" "+continues) {
 					t.Fatalf("err = %v, want the %s phase stopped naming %s", err, phase, continues)
 				}
 				if l.phase() != string(phase) {
@@ -683,10 +684,10 @@ func TestRotateNodeCA(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the rotation ended", l.phase())
 	}
 	s := l.secrets()
-	if s.NodeCA() == before.NodeCA() || s.OSCA != before.OSCA {
-		t.Fatalf("node CA changed %v, OS CA kept %v", s.NodeCA() != before.NodeCA(), s.OSCA == before.OSCA)
+	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.OSCA != before.OSCA {
+		t.Fatalf("node CA changed %v, OS CA kept %v", secretstest.NodeCA(t, s) != secretstest.NodeCA(t, before), s.OSCA == before.OSCA)
 	}
-	nodeCA := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
+	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	osCA, _ := pki.Fingerprints(s.OSCABundle())
 	for name, n := range l.Nodes {
 		if !n.ServesNodeCA(nodeCA) {
@@ -695,12 +696,15 @@ func TestRotateNodeCA(t *testing.T) {
 		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(fps, osCA) {
 			t.Errorf("%s trusts %d OS CAs, want the one", name, len(fps))
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA() {
+		if cas := n.Cert.NodeCAs(); len(cas) != 1 || pki.Fingerprint(cas[0].Raw) != nodeCA {
+			t.Errorf("%s trusts %d node CAs, want the new one alone", name, len(cas))
+		}
+		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != secretstest.NodeCA(t, s) {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
 	out := l.ta.stdout.String()
-	for _, want := range []string{"nothing to deliver", "cp1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA", "the rotation of the node CA is finished", "stay valid until they expire"} {
+	for _, want := range []string{"trusts the 1 OS CA and the 2 node CAs of the secrets", "cp1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA", "the rotation of the node CA is finished", "accepts node peers of it alone"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -717,7 +721,7 @@ func TestRotateNodeCAWithoutHolders(t *testing.T) {
 	if err := l.rotate("node-ca"); err != nil {
 		t.Fatal(err)
 	}
-	nodeCA := rotationtest.Fingerprint(t, l.secrets().NodeCA().Certificate)
+	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, l.secrets()).Certificate)
 	for name, n := range l.Nodes {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)

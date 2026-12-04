@@ -42,9 +42,6 @@ func TestGenerateHoldsCoreMaterialAlone(t *testing.T) {
 	if _, _, err := s.OSCA.Parse(); err != nil {
 		t.Errorf("OS CA: %v", err)
 	}
-	if s.NodeCA() != (pki.CertKey{}) {
-		t.Error("a node CA without clusters")
-	}
 }
 
 func TestAddCluster(t *testing.T) {
@@ -55,21 +52,21 @@ func TestAddCluster(t *testing.T) {
 	if err := s.AddCluster("lab", "kubernetes", now); err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, _, err := s.NodeCA().Parse()
+	nodeCA, _, err := labNodeCA(t, s).Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !pki.IsNodeCA(nodeCA) {
 		t.Error("the node CA is no node CA")
 	}
-	if err := pki.ValidateNodeCA(s.NodeCA(), s.OSCA.Certificate); err != nil {
+	if err := pki.ValidateNodeCA(labNodeCA(t, s), s.OSCA.Certificate); err != nil {
 		t.Errorf("the node CA: %v", err)
 	}
 	if err := s.AddCluster("edge", "router", now); err != nil {
 		t.Fatal(err)
 	}
-	if s.Clusters["edge"].NodeCA.Current.CertKey() != s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "router" {
-		t.Error("the second cluster holds another node CA")
+	if s.Clusters["edge"].Flavor != "router" {
+		t.Errorf("edge's flavor = %q", s.Clusters["edge"].Flavor)
 	}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
@@ -80,19 +77,54 @@ func TestAddCluster(t *testing.T) {
 	}
 }
 
-func TestValidateRefusesNodeCAsThatDiffer(t *testing.T) {
+func TestAddClusterGivesEachClusterItsNodeCA(t *testing.T) {
+	s, err := Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"lab", "edge"} {
+		if err := s.AddCluster(c, "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lab, edge := labNodeCA(t, s), s.Clusters["edge"].NodeCA.Current.CertKey()
+	if lab == edge {
+		t.Fatal("both clusters hold the same node CA")
+	}
+	for c, ca := range map[string]pki.CertKey{"lab": lab, "edge": edge} {
+		cert, _, err := ca.Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "chalkos node CA " + c + " 2026-10"; cert.Subject.CommonName != want {
+			t.Errorf("%s's node CA is %q, want %q", c, cert.Subject.CommonName, want)
+		}
+		if err := pki.ValidateNodeCA(ca, s.OSCA.Certificate); err != nil {
+			t.Errorf("%s's node CA: %v", c, err)
+		}
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateRefusesANodeCANamingAnotherCluster(t *testing.T) {
 	s := generate(t)
-	if err := s.AddCluster("zone", "router", now); err != nil {
+	if err := s.AddCluster("edge", "router", now); err != nil {
 		t.Fatal(err)
 	}
 	other, err := pki.NewNodeCA(s.OSCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Clusters["zone"].NodeCA = nodeCAMaterial(other)
+	s.Clusters["edge"].NodeCA = nodeCAMaterial(other)
 	err = s.Validate()
-	if want := "clusters.zone.nodeCA: every cluster holds the same node CA"; err == nil || err.Error() != want {
+	if want := "clusters.edge.nodeCA: the node CA names the cluster lab"; err == nil || err.Error() != want {
 		t.Errorf("Validate = %v, want %q", err, want)
+	}
+	s.Clusters["edge"].NodeCA = s.Clusters["lab"].NodeCA
+	if err := s.Validate(); err == nil {
+		t.Error("two clusters holding the same node CA validate")
 	}
 }
 
@@ -136,7 +168,7 @@ func TestPublicHoldsCertificatesAlone(t *testing.T) {
 	}
 	k := kube(t, s)
 	lab := pub.Clusters["lab"]
-	if lab.NodeCA != s.NodeCA().Certificate || pub.Clusters["edge"].NodeCA != s.NodeCA().Certificate {
+	if lab.NodeCA != labNodeCA(t, s).Certificate || pub.Clusters["edge"].NodeCA != s.Clusters["edge"].NodeCA.Current.Certificate {
 		t.Error("the public half lacks a cluster's node CA")
 	}
 	if len(lab.Materials) != 4 || lab.Materials["ca"] != k.CA.Certificate || lab.Materials["kubeletServingCA"] != k.KubeletServingCA.Certificate {
@@ -187,7 +219,7 @@ func TestReadPlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OSCA != s.OSCA || got.NodeCA() != s.NodeCA() || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
+	if got.OSCA != s.OSCA || labNodeCA(t, got) != labNodeCA(t, s) || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
 		t.Error("plaintext round trip changed the secrets")
 	}
 }
@@ -455,14 +487,14 @@ func TestSecretsValidateRejectsNodeCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootWithoutIntermediates.SetNodeCA(underLeafCA)
+	rootWithoutIntermediates.SetNodeCA("lab", underLeafCA)
 	for name, edit := range map[string]func(s *Secrets){
-		"from another OS CA":            func(s *Secrets) { s.SetNodeCA(foreign) },
-		"the OS CA itself":              func(s *Secrets) { s.SetNodeCA(s.OSCA) },
-		"a Kubernetes CA":               func(s *Secrets) { s.SetNodeCA(kube(t, *s).CA) },
-		"without its key":               func(s *Secrets) { s.SetNodeCA(pki.CertKey{Certificate: s.NodeCA().Certificate}) },
+		"from another OS CA":            func(s *Secrets) { s.SetNodeCA("lab", foreign) },
+		"the OS CA itself":              func(s *Secrets) { s.SetNodeCA("lab", s.OSCA) },
+		"a Kubernetes CA":               func(s *Secrets) { s.SetNodeCA("lab", kube(t, *s).CA) },
+		"without its key":               func(s *Secrets) { s.SetNodeCA("lab", pki.CertKey{Certificate: labNodeCA(t, *s).Certificate}) },
 		"under an OS CA of leaves only": func(s *Secrets) { *s = rootWithoutIntermediates },
-		"missing":                       func(s *Secrets) { s.SetNodeCA(pki.CertKey{}) },
+		"missing":                       func(s *Secrets) { s.SetNodeCA("lab", pki.CertKey{}) },
 	} {
 		s := generate(t)
 		edit(&s)
@@ -563,6 +595,13 @@ func TestFixtureSecretsAreValid(t *testing.T) {
 	for _, c := range []string{"bgp", "ha", "lab"} {
 		if _, err := s.KubernetesOf(c); err != nil {
 			t.Errorf("%s: %v", c, err)
+		}
+	}
+	// ReadJSON validated each node CA: under the OS CA and naming its cluster.
+	for _, c := range s.ClusterNames() {
+		cert, err := pki.ParseCertificate([]byte(s.Clusters[c].NodeCA.Current.Certificate))
+		if err != nil || pki.NodeCACluster(cert) != c {
+			t.Errorf("%s's node CA names the cluster %q (%v)", c, pki.NodeCACluster(cert), err)
 		}
 	}
 }

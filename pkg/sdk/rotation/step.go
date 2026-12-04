@@ -362,7 +362,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case rot == nil && !req.Begin:
 		return Progress{}, ErrNoRotation
 	case rot != nil && rot.Kind != req.Kind:
-		return progressOf(s), &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase}
+		return progressOf(s), &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase, Cluster: rot.Cluster}
 	case rot != nil && rot.Cluster != "" && rot.Cluster != req.Cluster:
 		return progressOf(s), fmt.Errorf("the rotation of the %s runs on cluster %s, not %s; continue it there", rot.Kind.Name(), rot.Cluster, req.Cluster)
 	}
@@ -425,7 +425,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 			return progressOf(s), err
 		}
 		cluster := ""
-		if !req.Kind.Core() {
+		if req.Kind != clustersecrets.RotateOSCA {
 			cluster = req.Cluster
 		}
 		if err := s.BeginRotation(req.Kind, cluster, time.Now()); err != nil {

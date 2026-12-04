@@ -292,7 +292,7 @@ func TestStatusAppendsTheFlavorsCertificates(t *testing.T) {
 	for _, tr := range st.Trust {
 		trust = append(trust, tr.Name)
 	}
-	if strings.Join(trust, ",") != "OS CA,example CA" {
-		t.Errorf("trust %v, want OS CA, example CA", trust)
+	if strings.Join(trust, ",") != "OS CA,node CA,example CA" {
+		t.Errorf("trust %v, want OS CA, node CA, example CA", trust)
 	}
 }

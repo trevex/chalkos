@@ -83,10 +83,21 @@ func Serve(t testing.TB, s *chalkd.Server, osCA, nodeCA pki.CertKey, name string
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Mode == nodev1.Mode_MODE_NORMAL && s.Certificate == nil {
+	own := s.Mode == nodev1.Mode_MODE_NORMAL && s.Certificate == nil
+	if own {
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
 		writeFile(t, filepath.Join(dir, chalkd.CAFile), osCA.Certificate)
+		// The node belongs to the cluster its node CA names.
+		caCert, err := pki.ParseCertificate([]byte(nodeCA.Certificate))
+		if err != nil {
+			t.Fatal(err)
+		}
+		trust, err := chalkd.TrustFileOf(&nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: pki.NodeCACluster(caCert), NodeCa: []byte(nodeCA.Certificate)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(trust))
 		if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +136,15 @@ func Serve(t testing.TB, s *chalkd.Server, osCA, nodeCA pki.CertKey, name string
 	}
 	served := &atomic.Pointer[tls.Certificate]{}
 	served.Store(&pair)
-	addr := ServeTLS(t, h, chalkd.TLSConfig(func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return served.Load(), nil }, s.ClientCAs))
+	// A node certificate Serve wrote is served as chalkd serves it, the one delivered last, until a
+	// test serves another through Served.
+	get := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if p := served.Load(); p != &pair || !own {
+			return p, nil
+		}
+		return s.Certificate.GetCertificate(hello)
+	}
+	addr := ServeTLS(t, h, chalkd.TLSConfig(get, s.ClientCAs))
 	return Node{Addr: addr, Fingerprint: s.Fingerprint, Served: served}
 }
 

@@ -206,6 +206,13 @@ func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 		{"chalkd/node.pem", nodeFile, 0o600},
 		{"chalkd/ca.crt", req.CA, 0o644},
 	}
+	if len(req.Trust) > 0 {
+		files = append(files, struct {
+			path string
+			data []byte
+			perm fs.FileMode
+		}{"chalkd/trust.json", req.Trust, 0o644})
+	}
 	for _, f := range files {
 		if err := atomicfile.WriteFile(filepath.Join(i.StateDir, f.path), f.data, f.perm); err != nil {
 			return err
