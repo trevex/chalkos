@@ -25,7 +25,7 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, now)
+	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

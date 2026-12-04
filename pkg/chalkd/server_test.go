@@ -354,7 +354,7 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 		pair, _ := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
 		c.clients[role] = &pair
 	}
-	nodeCA, err := pki.NewNodeCA(ca, now)
+	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

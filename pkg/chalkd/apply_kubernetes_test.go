@@ -132,7 +132,7 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherNodeCA, err := pki.NewNodeCA(other, time.Now())
+	otherNodeCA, err := pki.NewNodeCA(other, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

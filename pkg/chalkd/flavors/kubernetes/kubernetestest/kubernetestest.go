@@ -62,7 +62,7 @@ func NodeCA(t *testing.T) pki.CertKey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, time.Now())
+	nodeCA, err := pki.NewNodeCA(osCA, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

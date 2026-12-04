@@ -271,7 +271,7 @@ func testRequest(t *testing.T, section storage.Section) Request {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(ca, now)
+	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

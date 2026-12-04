@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // nodeCAUsages are the only extended key usages of the node CA. Chain verification requires
@@ -17,19 +19,72 @@ import (
 // verifies for anything but TLS servers and clients.
 var nodeCAUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
 
-// NewNodeCA issues the node CA from the OS CA: an intermediate CA, valid for five years and never
-// beyond the OS CA, that issues node certificates and nothing below it.
-func NewNodeCA(osCA CertKey, now time.Time) (CertKey, error) {
-	template, err := newTemplate("chalkos node CA", nil, now, NodeCAValidity)
+// nodeCAPrefix starts the common name of every node CA; the cluster and the month follow.
+const nodeCAPrefix = "chalkos node CA "
+
+// NewNodeCA creates a cluster's node CA, signed by the OS CA: an intermediate CA, valid for five
+// years and never beyond the OS CA, that issues the certificates of the cluster's nodes and
+// nothing below it. Its subject names the cluster and the month it was made, so a log line tells
+// node CAs apart.
+func NewNodeCA(osCA CertKey, cluster string, now time.Time) (CertKey, error) {
+	if cluster == "" || strings.ContainsFunc(cluster, unicode.IsSpace) {
+		return CertKey{}, fmt.Errorf("a node CA names its cluster, a name without spaces; got %q", cluster)
+	}
+	template, err := nodeCATemplate(nodeCAPrefix+cluster+" "+now.UTC().Format("2006-01"), now)
 	if err != nil {
 		return CertKey{}, err
+	}
+	return issue(osCA, template, now)
+}
+
+func nodeCATemplate(commonName string, now time.Time) (*x509.Certificate, error) {
+	template, err := newTemplate(commonName, nil, now, NodeCAValidity)
+	if err != nil {
+		return nil, err
 	}
 	template.IsCA = true
 	template.BasicConstraintsValid = true
 	template.MaxPathLenZero = true
 	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 	template.ExtKeyUsage = nodeCAUsages
-	return issue(osCA, template, now)
+	return template, nil
+}
+
+// ResignNodeCA is the node CA signed anew by another OS CA, with its subject and key: the
+// certificates it issued verify against it under the new OS CA.
+func ResignNodeCA(osCA, nodeCA CertKey, now time.Time) (CertKey, error) {
+	cert, key, err := nodeCA.Parse()
+	if err != nil {
+		return CertKey{}, fmt.Errorf("node CA: %w", err)
+	}
+	if !IsNodeCA(cert) {
+		return CertKey{}, errors.New("not a node CA")
+	}
+	template, err := nodeCATemplate(cert.Subject.CommonName, now)
+	if err != nil {
+		return CertKey{}, err
+	}
+	der, err := issueFor(osCA, template, &key.PublicKey, now)
+	if err != nil {
+		return CertKey{}, err
+	}
+	return CertKey{Certificate: EncodeCertificate(der), Key: nodeCA.Key}, nil
+}
+
+// NodeCACluster is the cluster a node CA's subject names; empty for another subject.
+func NodeCACluster(cert *x509.Certificate) string {
+	rest, ok := strings.CutPrefix(cert.Subject.CommonName, nodeCAPrefix)
+	if !ok {
+		return ""
+	}
+	cluster, month, ok := strings.Cut(rest, " ")
+	if !ok || cluster == "" {
+		return ""
+	}
+	if _, err := time.Parse("2006-01", month); err != nil {
+		return ""
+	}
+	return cluster
 }
 
 // IsNodeCA reports whether cert is a node CA: a CA that issues no CA below it, for TLS servers

@@ -85,7 +85,7 @@ func TestValidateRefusesNodeCAsThatDiffer(t *testing.T) {
 	if err := s.AddCluster("zone", "router", now); err != nil {
 		t.Fatal(err)
 	}
-	other, err := pki.NewNodeCA(s.OSCA, now)
+	other, err := pki.NewNodeCA(s.OSCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestSecretsValidateRejectsNodeCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := pki.NewNodeCA(other, now)
+	foreign, err := pki.NewNodeCA(other, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func TestSecretsValidateRejectsNodeCA(t *testing.T) {
 	}
 	rootWithoutIntermediates := generate(t)
 	rootWithoutIntermediates.OSCA = leafCA
-	underLeafCA, err := pki.NewNodeCA(leafCA, now)
+	underLeafCA, err := pki.NewNodeCA(leafCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

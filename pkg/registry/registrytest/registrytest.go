@@ -37,7 +37,7 @@ type Registry struct {
 func Start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
 	now := time.Now()
-	nodeCA, err := pki.NewNodeCA(osCA, now)
+	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

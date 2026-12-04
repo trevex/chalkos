@@ -115,7 +115,7 @@ func TestInsecureReportsFingerprint(t *testing.T) {
 func TestCAVerifiesNodeName(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewOSCA(now)
-	nodeCA, _ := pki.NewNodeCA(ca, now)
+	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
 	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	admin, _ := pki.IssueClient(ca, "admin", pki.RoleAdmin, time.Hour, now)
 	h, addr := serve(t, node)
@@ -191,7 +191,7 @@ func TestCARequiresServerName(t *testing.T) {
 func TestAnyNodeOf(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewOSCA(now)
-	nodeCA, _ := pki.NewNodeCA(ca, now)
+	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
 	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "cp1"}, now)
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
 	pool := x509.NewCertPool()
@@ -220,7 +220,7 @@ func TestAnyNodeOf(t *testing.T) {
 func TestByCAIgnoringValidityAcceptsAnExpiredNode(t *testing.T) {
 	past := time.Now().Add(-2 * pki.LeafValidity)
 	ca, _ := pki.NewOSCA(past)
-	nodeCA, _ := pki.NewNodeCA(ca, past)
+	nodeCA, _ := pki.NewNodeCA(ca, "lab", past)
 	expired, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
 		t.Fatal(err)

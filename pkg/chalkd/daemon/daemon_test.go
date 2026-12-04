@@ -33,7 +33,7 @@ func TestLoadCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(ca, now)
+	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

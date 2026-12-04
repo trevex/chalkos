@@ -428,7 +428,7 @@ func newTestNodeCA(t *testing.T) (osCA, nodeCA CertKey) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nodeCA, err = NewNodeCA(osCA, now); err != nil {
+	if nodeCA, err = NewNodeCA(osCA, "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	return osCA, nodeCA
@@ -474,7 +474,7 @@ func TestNodeCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsNodeCA(cert) || cert.Subject.CommonName != "chalkos node CA" {
+	if !IsNodeCA(cert) || cert.Subject.CommonName != "chalkos node CA lab 2026-10" {
 		t.Errorf("node CA = %s, IsNodeCA %v", cert.Subject, IsNodeCA(cert))
 	}
 	if got := cert.NotAfter.Sub(now); got != NodeCAValidity {
@@ -486,7 +486,7 @@ func TestNodeCA(t *testing.T) {
 
 	// The OS CA's own end is the node CA's: it never outlives the root.
 	late := now.Add(CAValidity - 24*time.Hour)
-	capped, err := NewNodeCA(osCA, late)
+	capped, err := NewNodeCA(osCA, "lab", late)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestNodeCA(t *testing.T) {
 
 	// A Kubernetes CA issues leaves only, so it cannot issue a node CA.
 	k8sCA := newTestCA(t)
-	sub, err := NewNodeCA(k8sCA, now)
+	sub, err := NewNodeCA(k8sCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,5 +567,157 @@ func TestClientRole(t *testing.T) {
 	}
 	if _, ok := ClientRole(nil); ok {
 		t.Error("a client without a verified chain has a role")
+	}
+}
+
+// TestEveryIssuerBackdatesByClockSkew checks what IssuedAt relies on: every issuer starts a
+// certificate exactly clockSkew before it signs it, so NotBefore plus clockSkew is the signing
+// time.
+func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
+	made := now.Add(-2 * time.Hour)
+	osCA, err := NewOSCA(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCA, err := NewNodeCA(osCA, "lab", made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuers := map[string]func() (string, error){
+		"NewOSCA": func() (string, error) { c, err := NewOSCA(now); return c.Certificate, err },
+		"NewCA":   func() (string, error) { c, err := NewCA("ca", now); return c.Certificate, err },
+		"NewCAFor": func() (string, error) {
+			c, err := NewCAFor("ca", []string{"o"}, time.Hour*24, now)
+			return c.Certificate, err
+		},
+		"NewNodeCA": func() (string, error) { c, err := NewNodeCA(osCA, "lab", now); return c.Certificate, err },
+		"ResignNodeCA": func() (string, error) {
+			c, err := ResignNodeCA(osCA, nodeCA, now)
+			return c.Certificate, err
+		},
+		"IssueNode": func() (string, error) {
+			c, err := IssueNode(nodeCA, NodeNames{CommonName: "n1"}, now)
+			return c.Certificate, err
+		},
+		"SignNode": func() (string, error) {
+			return SignNode(nodeCA, NodeNames{CommonName: "n1"}, &key.PublicKey, now)
+		},
+		"IssueLeaf": func() (string, error) {
+			c, err := IssueLeaf(osCA, Leaf{CommonName: "l", Client: true}, now)
+			return c.Certificate, err
+		},
+		"IssueClient": func() (string, error) {
+			c, err := IssueClient(osCA, "admin", RoleAdmin, time.Hour, now)
+			return c.Certificate, err
+		},
+		"SelfSigned": func() (string, error) { c, err := SelfSigned("n1", now); return c.Certificate, err },
+	}
+	for name, issue := range issuers {
+		t.Run(name, func(t *testing.T) {
+			pemCert, err := issue()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert, err := ParseCertificate([]byte(pemCert))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := now.Add(-time.Hour); !cert.NotBefore.Equal(want) {
+				t.Errorf("NotBefore = %v, want %v", cert.NotBefore.UTC(), want)
+			}
+			if got := IssuedAt(cert); !got.Equal(now) {
+				t.Errorf("IssuedAt = %v, want %v", got.UTC(), now)
+			}
+		})
+	}
+}
+
+// TestIssuedAtUnderAYoungerCA checks the one exception to the backdating: a signer whose clock
+// lags the CA's maker starts the certificate with its CA, and IssuedAt is the CA's signing time.
+func TestIssuedAtUnderAYoungerCA(t *testing.T) {
+	ca := newTestCA(t)
+	caCert, _, _ := ca.Parse()
+	leaf, err := IssueLeaf(ca, Leaf{CommonName: "early", Client: true}, now.Add(-30*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _, _ := leaf.Parse()
+	if !cert.NotBefore.Equal(caCert.NotBefore) {
+		t.Errorf("NotBefore = %v, want the CA's %v", cert.NotBefore, caCert.NotBefore)
+	}
+	if got := IssuedAt(cert); !got.Equal(now) {
+		t.Errorf("IssuedAt = %v, want the CA's signing time %v", got, now)
+	}
+}
+
+func TestNewNodeCANamesItsCluster(t *testing.T) {
+	osCA, err := NewOSCA(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	december := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	nodeCA, err := NewNodeCA(osCA, "lab", december)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _, err := nodeCA.Parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cert.Subject.CommonName; got != "chalkos node CA lab 2026-12" {
+		t.Errorf("subject = %q", got)
+	}
+	if !IsNodeCA(cert) {
+		t.Error("not a node CA")
+	}
+	if got := NodeCACluster(cert); got != "lab" {
+		t.Errorf("NodeCACluster = %q, want lab", got)
+	}
+	root, _ := ParseCertificate([]byte(osCA.Certificate))
+	if got := NodeCACluster(root); got != "" {
+		t.Errorf("NodeCACluster of the OS CA = %q", got)
+	}
+	for _, bad := range []string{"", "two words"} {
+		if _, err := NewNodeCA(osCA, bad, now); err == nil {
+			t.Errorf("NewNodeCA for cluster %q succeeded", bad)
+		}
+	}
+}
+
+func TestResignNodeCA(t *testing.T) {
+	_, nodeCA := newTestNodeCA(t)
+	newOS, err := NewOSCA(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := IssueNode(nodeCA, NodeNames{CommonName: "n1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resigned, err := ResignNodeCA(newOS, nodeCA, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCert, _, _ := nodeCA.Parse()
+	newCert, _, err := resigned.Parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newCert.Subject.String() != oldCert.Subject.String() || !newCert.PublicKey.(*ecdsa.PublicKey).Equal(oldCert.PublicKey) {
+		t.Errorf("re-signed node CA %s does not keep the subject and key of %s", newCert.Subject, oldCert.Subject)
+	}
+	newRoot, _ := ParseCertificate([]byte(newOS.Certificate))
+	if newCert.Issuer.String() != newRoot.Subject.String() || newCert.CheckSignatureFrom(newRoot) != nil {
+		t.Error("the re-signed node CA is not signed by the new OS CA")
+	}
+	if err := ValidateNodeCA(resigned, newOS.Certificate); err != nil {
+		t.Errorf("ValidateNodeCA: %v", err)
+	}
+	if _, err := verifyChain(t, newOS, node, []CertKey{resigned}, x509.ExtKeyUsageServerAuth); err != nil {
+		t.Errorf("a node certificate of the old node CA does not verify under the re-signed one: %v", err)
 	}
 }
