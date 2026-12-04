@@ -4,7 +4,8 @@
 let
   secrets = import ./secrets.nix { inherit pkgs; };
   # Every image has the test image's small partitions and the probe the tests read. test, which
-  # most VM tests boot, carries chalklab's Greeting kind; k8s is the image of the Kubernetes
+  # most VM tests boot, carries chalklab's Greeting kind and the fixture hook program as the
+  # chalktest flavor, whose hooks TestUpgrade calls through chalkd; k8s is the image of the Kubernetes
   # tests' control planes and workers, on metal without BGP for the HA test; router that of the
   # router test's routers.
   shared = {
@@ -12,7 +13,10 @@ let
     modules = [ ../../modules/testing/test-image.nix ];
   };
   modules = {
-    test = [ ../../modules/testing/greeting.nix ];
+    test = [
+      ../../modules/testing/greeting.nix
+      ../../modules/testing/hooks.nix
+    ];
     k8s = [
       self.nixosModules.kubernetes
       ../../modules/testing/module-load.nix

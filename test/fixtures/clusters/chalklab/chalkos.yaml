@@ -43,7 +43,7 @@ spec:
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}
-spec: {}
+spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
