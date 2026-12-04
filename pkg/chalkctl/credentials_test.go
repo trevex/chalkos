@@ -15,7 +15,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -257,10 +257,7 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
-	foreign, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	foreign := secretstest.Kubernetes(t, "lab", time.Now())
 	clientFile := func(file, trusted string) string {
 		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.OSCA, trusted, time.Hour, time.Now())
 		if err != nil {

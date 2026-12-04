@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -15,11 +16,8 @@ import (
 // rotation after its switch.
 func rotating(t *testing.T, kind clustersecrets.RotationKind) (accepting, switched *clustersecrets.Secrets) {
 	t.Helper()
-	s, err := clustersecrets.Generate(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.BeginRotation(kind, now); err != nil {
+	s := secretstest.Kubernetes(t, "lab", now)
+	if err := s.BeginRotation(kind, clusterOf(kind), now); err != nil {
 		t.Fatal(err)
 	}
 	after := s
@@ -47,12 +45,12 @@ func fingerprints(t *testing.T, bundle string) []string {
 func TestSharesCarryWhatIsAccepted(t *testing.T) {
 	accepting, switched := rotating(t, clustersecrets.RotateKubernetesCA)
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
-		k := s.Kubernetes
-		cp, err := ShareFor(s, kubernetes.KindControlPlane, "cp1", now)
+		k := kubeOf(t, s)
+		cp, err := ShareFor(s, "lab", kubernetes.KindControlPlane, "cp1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := ShareFor(s, kubernetes.KindWorker, "w1", now)
+		w, err := ShareFor(s, "lab", kubernetes.KindWorker, "w1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +85,7 @@ func TestSharesCarryWhatIsAccepted(t *testing.T) {
 
 	for kind := range map[clustersecrets.RotationKind]bool{clustersecrets.RotateServiceAccountKey: true, clustersecrets.RotateEncryptionKey: true} {
 		s, _ := rotating(t, kind)
-		cp, err := ShareFor(s, kubernetes.KindControlPlane, "cp1", now)
+		cp, err := ShareFor(s, "lab", kubernetes.KindControlPlane, "cp1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,8 +98,8 @@ func TestSharesCarryWhatIsAccepted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, _ := s.Kubernetes.ServiceAccountPublicKeys()
-		if !slices.Equal(pubs, want) || !slices.EqualFunc(read.EncryptionKeys(), s.Kubernetes.EncryptionKeys(), func(a, b clustersecrets.EncryptionKey) bool {
+		want, _ := kubeOf(t, s).ServiceAccountPublicKeys()
+		if !slices.Equal(pubs, want) || !slices.EqualFunc(read.EncryptionKeys(), kubeOf(t, s).EncryptionKeys(), func(a, b clustersecrets.EncryptionKey) bool {
 			return a.Name == b.Name && string(a.Key) == string(b.Key)
 		}) {
 			t.Errorf("%s: the share's keys differ from the secrets file's", kind)
@@ -121,17 +119,17 @@ func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
 		"a control plane accepting its issuing CA": func(cp, _ *Share) { cp.Accepted.CA = []string{cp.CA.Certificate} },
 		"an accepted CA holding a key":             func(cp, _ *Share) { cp.Accepted.CA = []string{other.CA.Certificate + other.CA.Key} },
 		"two encryption keys of one name": func(cp, _ *Share) {
-			cp.Accepted.EncryptionKeys = []clustersecrets.EncryptionKey{{Name: clustersecrets.DefaultEncryptionKeyName, Key: other.EncryptionKey}}
+			cp.Accepted.EncryptionKeys = []clustersecrets.EncryptionKey{{Name: kubeOf(t, accepting).EncryptionKeyName, Key: other.EncryptionKey}}
 		},
 		"an accepted encryption key that is short": func(cp, _ *Share) {
 			cp.Accepted.EncryptionKeys = []clustersecrets.EncryptionKey{{Name: "old", Key: []byte("short")}}
 		},
 	} {
-		cp, err := ShareFor(accepting, kubernetes.KindControlPlane, "cp1", now)
+		cp, err := ShareFor(accepting, "lab", kubernetes.KindControlPlane, "cp1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := ShareFor(accepting, kubernetes.KindWorker, "w1", now)
+		w, err := ShareFor(accepting, "lab", kubernetes.KindWorker, "w1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,8 +152,8 @@ func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
 func TestControlPlaneFilesHoldBundles(t *testing.T) {
 	accepting, switched := rotating(t, clustersecrets.RotateKubernetesCA)
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
-		k := s.Kubernetes
-		cp, _ := ShareFor(s, kubernetes.KindControlPlane, "cp1", now)
+		k := kubeOf(t, s)
+		cp, _ := ShareFor(s, "lab", kubernetes.KindControlPlane, "cp1", now)
 		files, err := ControlPlane(cp, testCluster(), testNode, now)
 		if err != nil {
 			t.Fatal(err)
@@ -193,19 +191,19 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 	}
 
 	_, switchedKey := rotating(t, clustersecrets.RotateServiceAccountKey)
-	cp, _ := ShareFor(switchedKey, kubernetes.KindControlPlane, "cp1", now)
+	cp, _ := ShareFor(switchedKey, "lab", kubernetes.KindControlPlane, "cp1", now)
 	files, err := ControlPlane(cp, testCluster(), testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pubs, _ := switchedKey.Kubernetes.ServiceAccountPublicKeys()
-	if string(files[FileServiceAccountPub]) != strings.Join(pubs, "") || len(pubs) != 2 || string(files[FileServiceAccountKey]) != switchedKey.Kubernetes.ServiceAccountKey {
+	pubs, _ := kubeOf(t, switchedKey).ServiceAccountPublicKeys()
+	if string(files[FileServiceAccountPub]) != strings.Join(pubs, "") || len(pubs) != 2 || string(files[FileServiceAccountKey]) != kubeOf(t, switchedKey).ServiceAccountKey {
 		t.Error("the API server does not accept both service-account keys, or signs with another")
 	}
 
 	acceptingEnc, switchedEnc := rotating(t, clustersecrets.RotateEncryptionKey)
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": acceptingEnc, "switched": switchedEnc} {
-		cp, _ := ShareFor(s, kubernetes.KindControlPlane, "cp1", now)
+		cp, _ := ShareFor(s, "lab", kubernetes.KindControlPlane, "cp1", now)
 		files, err := ControlPlane(cp, testCluster(), testNode, now)
 		if err != nil {
 			t.Fatal(err)
@@ -218,7 +216,7 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 		for _, key := range keys {
 			got = append(got, key.Name+"="+key.Fingerprint())
 		}
-		for _, key := range s.Kubernetes.EncryptionKeys() {
+		for _, key := range kubeOf(t, s).EncryptionKeys() {
 			want = append(want, key.Name+"="+key.Fingerprint())
 		}
 		if !slices.Equal(got, want) || len(got) != 2 {

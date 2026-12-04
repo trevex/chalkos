@@ -16,7 +16,7 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	before := store.Secrets()
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
 	p := stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		if p.WaitingFor.Proceed != nil {
 			t.Fatalf("the node CA's rotation paused: %+v", p.WaitingFor.Proceed)
@@ -27,10 +27,10 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
-	if s.NodeCA == before.NodeCA || s.OSCA != before.OSCA {
+	if s.NodeCA() == before.NodeCA() || s.OSCA != before.OSCA {
 		t.Fatal("the node CA did not change, or the OS CA did")
 	}
-	fp := rotationtest.Fingerprint(t, s.NodeCA.Certificate)
+	fp := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
 	for name, n := range c.Nodes {
 		if !n.ServesNodeCA(fp) || osCAs(n) != 1 {
 			t.Errorf("%s: serves the new node CA %v, trusts %d OS CAs", name, n.ServesNodeCA(fp), osCAs(n))
@@ -54,7 +54,7 @@ func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && !p.Rotation.Applied
@@ -86,7 +86,7 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})
@@ -95,7 +95,7 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 	if events := c.TakeEvents(); !slices.Equal(events, []string{"c node certificate"}) {
 		t.Errorf("events %v, want c's certificate alone", events)
 	}
-	if fp := rotationtest.Fingerprint(t, store.Secrets().NodeCA.Certificate); !c.Nodes["c"].ServesNodeCA(fp) {
+	if fp := rotationtest.Fingerprint(t, store.Secrets().NodeCA().Certificate); !c.Nodes["c"].ServesNodeCA(fp) {
 		t.Error("c does not serve a certificate of the new node CA")
 	}
 	if !slices.Contains(said, "  c does not serve a certificate of the new node CA yet; sending it one") {

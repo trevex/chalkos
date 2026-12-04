@@ -94,7 +94,7 @@ func TestInstallSendsShareOfTheNodeKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if share.Kind != "worker" || share.Node() != "n1" || share.CA.Key != "" || share.CA.Certificate != ta.secrets.Kubernetes.CA.Certificate {
+	if share.Kind != "worker" || share.Node() != "n1" || share.CA.Key != "" || share.CA.Certificate != kubeOf(t, ta.secrets).CA.Certificate {
 		t.Errorf("worker share for %q of kind %s", share.Node(), share.Kind)
 	}
 
@@ -102,7 +102,7 @@ func TestInstallSendsShareOfTheNodeKind(t *testing.T) {
 	if got, err = installShare(t, ta); err != nil {
 		t.Fatal(err)
 	}
-	if share, err = kpki.ParseShare(shareOf(t, got)); err != nil || share.Kind != "controlplane" || share.CA != ta.secrets.Kubernetes.CA {
+	if share, err = kpki.ParseShare(shareOf(t, got)); err != nil || share.Kind != "controlplane" || share.CA != kubeOf(t, ta.secrets).CA {
 		t.Errorf("control-plane share: %v", err)
 	}
 }
@@ -209,7 +209,7 @@ func TestKubeconfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, _ := pki.ParseCertificate([]byte(ta.secrets.Kubernetes.CA.Certificate))
+	ca, _ := pki.ParseCertificate([]byte(kubeOf(t, ta.secrets).CA.Certificate))
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
@@ -365,11 +365,11 @@ func TestKubeconfigTrustsBothCAs(t *testing.T) {
 		}
 		return kc.Clusters[0].Cluster.CA, cert
 	}
-	old, _ := pki.ParseCertificate([]byte(ta.secrets.Kubernetes.CA.Certificate))
+	old, _ := pki.ParseCertificate([]byte(kubeOf(t, ta.secrets).CA.Certificate))
 	next, _ := pki.ParseCertificate([]byte(ta.secrets.Rotation.New.CA.Certificate))
 
 	ca, cert := issue()
-	if string(ca) != ta.secrets.Kubernetes.CABundle() || strings.Count(string(ca), "BEGIN") != 2 {
+	if string(ca) != kubeOf(t, ta.secrets).CABundle() || strings.Count(string(ca), "BEGIN") != 2 {
 		t.Error("the kubeconfig does not trust both Kubernetes CAs")
 	}
 	// Until every node accepts the new CA, the API server may not trust it yet.

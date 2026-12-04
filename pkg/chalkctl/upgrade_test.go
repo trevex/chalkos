@@ -811,7 +811,7 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 			n.flavor = flavor.Kubernetes
 		}
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(ta.secrets.NodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
+		cert, err := pki.IssueNode(ta.secrets.NodeCA(), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

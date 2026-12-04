@@ -15,7 +15,7 @@ import (
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
@@ -33,10 +33,7 @@ import (
 // flavor's options once the node's files are written; wrap, when not nil, wraps chalkd's handler.
 func controlPlane(t *testing.T, options func(o *kubernetesplugin.Options, s knode.State), wrap func(http.Handler) http.Handler) *client.Conn {
 	t.Helper()
-	secrets, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
 	root := t.TempDir()
 	paths := kubernetestest.Paths(root, filepath.Join(root, "state"))
 	kubernetestest.WriteNode(t, paths, k8s.KindControlPlane, true)
@@ -66,7 +63,7 @@ func controlPlane(t *testing.T, options func(o *kubernetesplugin.Options, s knod
 	t.Cleanup(k.Stop)
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA, "n1", wrap)
+	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "n1", wrap)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)

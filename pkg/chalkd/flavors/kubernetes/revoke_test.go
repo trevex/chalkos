@@ -23,7 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
@@ -64,10 +64,7 @@ func (l *revokeLab) trustOSCAs(t *testing.T, at time.Time) {
 // Kubernetes CA made at each of accepted.
 func (l *revokeLab) kubernetesCAs(t *testing.T, at time.Time, accepted ...time.Time) {
 	t.Helper()
-	k, err := clustersecrets.NewKubernetesSecrets(at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, at)
 	for _, a := range accepted {
 		old, err := pki.NewCA("chalkos Kubernetes CA", a)
 		if err != nil {

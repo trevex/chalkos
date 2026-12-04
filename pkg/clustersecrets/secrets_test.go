@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +21,9 @@ import (
 	"filippo.io/age/armor"
 	"filippo.io/age/plugin"
 
-	"github.com/trevex/chalkos/pkg/pki"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/trevex/chalkos/pkg/pki"
 )
 
 func noIdentities() ([]age.Identity, error) { return nil, errors.New("asked for an identity") }
@@ -540,5 +543,26 @@ func TestCloneSharesNothing(t *testing.T) {
 	c.Clusters["lab"].Materials["encryptionKey"].Current.Key = "changed"
 	if s.Rotation.Phase != PhaseAccept || s.Accepted.OSCA[0] == "changed" || s.Clusters["lab"].Materials["encryptionKey"].Current.Key == "changed" {
 		t.Error("changing the clone changed the secrets")
+	}
+}
+
+// TestFixtureSecretsAreValid reads the tests' secrets file, which test/fixtures/secrets/generate.sh
+// writes: a valid version 4 file with a part for each cluster of the fixtures' fleet documents.
+func TestFixtureSecretsAreValid(t *testing.T) {
+	data, err := os.ReadFile("../../test/fixtures/secrets/secrets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"bgp", "ha", "lab", "routers", "test"}; !slices.Equal(s.ClusterNames(), want) {
+		t.Errorf("the clusters %v, want %v", s.ClusterNames(), want)
+	}
+	for _, c := range []string{"bgp", "ha", "lab"} {
+		if _, err := s.KubernetesOf(c); err != nil {
+			t.Errorf("%s: %v", c, err)
+		}
 	}
 }

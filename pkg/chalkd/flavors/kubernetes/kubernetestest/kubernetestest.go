@@ -22,7 +22,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
@@ -66,11 +66,14 @@ func NodeCA(t *testing.T) pki.CertKey {
 // Share is a new cluster's share for the node of the kind and name, with a node CA of the OS CA.
 func Share(t *testing.T, kind, nodeName string) []byte {
 	t.Helper()
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
-	if err != nil {
-		t.Fatal(err)
+	k := secretstest.KubernetesSecrets(t, time.Now())
+	var share kpki.Share
+	var err error
+	if kind == k8s.KindControlPlane {
+		share = kpki.ControlPlaneShare(k, NodeCA(t))
+	} else {
+		share, err = kpki.WorkerShare(k, nodeName, time.Now())
 	}
-	share, err := kpki.ShareFor(&clustersecrets.Secrets{Kubernetes: *k, NodeCA: NodeCA(t)}, kind, nodeName, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

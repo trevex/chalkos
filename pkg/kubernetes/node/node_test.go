@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
@@ -88,7 +89,10 @@ func testNode(t *testing.T, kind, name string, k *clustersecrets.KubernetesSecre
 	write(t, s.NodeFile, `{"hostname": "`+name+`", "network": {"networks": {"10-lan": {"address": ["192.168.100.11/24"]}}},
 	  "layers": {"kubernetes": {"nodeName": "`+name+`", "nodeIPs": ["192.168.100.11"], "labels": {"zone": "a", "disk": "ssd"}, "taints": []}}}`)
 	if k != nil {
-		share, err := kpki.ShareFor(&clustersecrets.Secrets{Kubernetes: *k, NodeCA: pkitest.NodeCA(t, time.Now())}, kind, name, now)
+		share, err := kpki.WorkerShare(k, name, now)
+		if kind == kubernetes.KindControlPlane {
+			share = kpki.ControlPlaneShare(k, pkitest.NodeCA(t, time.Now()))
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,10 +119,7 @@ var picked = onNode("10.0.2.15", "192.168.100.11")
 
 func secrets(t *testing.T) *clustersecrets.KubernetesSecrets {
 	t.Helper()
-	k, err := clustersecrets.NewKubernetesSecrets(now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, now)
 	return k
 }
 
@@ -1228,23 +1229,24 @@ func TestPrepareMarksPrepared(t *testing.T) {
 // TestPrepareGivesTheKubeletEveryCA checks that while the Kubernetes CAs rotate, the kubelet
 // trusts both, and keeps no client certificate of a CA that no longer issues.
 func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
-	s, err := clustersecrets.Generate(now)
+	s := secretstest.Kubernetes(t, "lab", now)
+	k, err := s.KubernetesOf("lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := testNode(t, kubernetes.KindWorker, "w1", &s.Kubernetes)
+	st := testNode(t, kubernetes.KindWorker, "w1", &k)
 	if err := st.Prepare(now, picked, nil); err != nil {
 		t.Fatal(err)
 	}
 	old := currentClient(t, st)
-	if err := s.BeginRotation(clustersecrets.RotateKubernetesCA, now); err != nil {
+	if err := s.BeginRotation(clustersecrets.RotateKubernetesCA, "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	s.Rotation.Applied = true
 	if err := s.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
-	share, err := kpki.ShareFor(&s, kubernetes.KindWorker, "w1", now)
+	share, err := kpki.ShareFor(&s, "lab", kubernetes.KindWorker, "w1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1254,7 +1256,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca, _ := os.ReadFile(st.KubeletCA())
-	if string(ca) != s.Kubernetes.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
+	if k, _ = s.KubernetesOf("lab"); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
 		t.Error("the kubelet does not trust both Kubernetes CAs")
 	}
 	if got := currentClient(t, st); got == old || got != *share.Kubelet {

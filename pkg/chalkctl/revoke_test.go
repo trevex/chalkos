@@ -375,13 +375,13 @@ func TestInstallIgnoreRevokedBeforeTheControlPlanes(t *testing.T) {
 	if err := l.install("--ignore-revoked"); err != nil {
 		t.Fatalf("installing n1: %v", err)
 	}
-	if got := l.secrets().Unrefreshed; got != nil {
+	if got := l.secrets().PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file records %v", got)
 	}
 	if err := l.installNode("cp1", nil, "--ignore-revoked"); err != nil {
 		t.Fatalf("installing cp1: %v", err)
 	}
-	if got, want := l.secrets().Unrefreshed, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "cp1"}}; !slices.Equal(unstamped(got), want) {
+	if got, want := l.secrets().PendingOf("lab"), []clustersecrets.Unrefreshed{{Node: "cp1"}}; !slices.Equal(unstamped(got), want) {
 		t.Errorf("the secrets file records %v, want %v", got, want)
 	}
 	if got := l.ta.stderr.String(); !strings.Contains(got, "whether cp1 is revoked is read once it is back from its install") {
@@ -396,7 +396,7 @@ func TestInstallIgnoreRevokedBeforeTheControlPlanes(t *testing.T) {
 	if err := l.run("node", "prune-revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.secrets().Unrefreshed; got != nil {
+	if got := l.secrets().PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file still records %v", got)
 	}
 }
@@ -472,7 +472,7 @@ func TestNodePruneRevokedRefusesDuringACARotation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.BeginRotation(kind, time.Now()); err != nil {
+		if err := s.BeginRotation(kind, clusterOf(kind), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		rotating, err := s.Encode()
@@ -608,15 +608,15 @@ func TestIgnoreRevokedRefreshes(t *testing.T) {
 				!strings.Contains(err.Error(), "the secrets file records the revocations not refreshed") {
 				t.Errorf("with the refresh failing: %v", err)
 			}
-			want := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "n1", Listed: true}}
-			if got := ta.secretsFile(t).Unrefreshed; !slices.Equal(unstamped(got), want) {
+			want := []clustersecrets.Unrefreshed{{Node: "n1", Listed: true}}
+			if got := ta.secretsFile(t).PendingOf("lab"); !slices.Equal(unstamped(got), want) {
 				t.Errorf("the secrets file records %v, want %v", got, want)
 			}
 			failing = false
 			if err := ta.run(ctx, ta.args(cmd, addr)); err != nil {
 				t.Fatal(err)
 			}
-			if got := ta.secretsFile(t).Unrefreshed; got != nil {
+			if got := ta.secretsFile(t).PendingOf("lab"); got != nil {
 				t.Errorf("after a refresh the secrets file still records %v", got)
 			}
 		})
@@ -655,17 +655,17 @@ func TestRefreshAndUnrevokeClearTheRecord(t *testing.T) {
 		}
 	}
 	recorded := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
-	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: recorded}, {Flavor: "kubernetes", Node: "w2", Listed: true, Recorded: recorded}})
+	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true, Recorded: recorded}, {Node: "w2", Listed: true, Recorded: recorded}})
 	if err := ta.run(ctx, ta.args([]string{"node", "revoke", "w1", "--via", "n1", "--refresh"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ta.secretsFile(t).Unrefreshed, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w2", Listed: true, Recorded: recorded}}; !slices.Equal(got, want) {
+	if got, want := ta.secretsFile(t).PendingOf("lab"), []clustersecrets.Unrefreshed{{Node: "w2", Listed: true, Recorded: recorded}}; !slices.Equal(got, want) {
 		t.Errorf("after the refresh of w1 the secrets file records %v, want %v", got, want)
 	}
 	if err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w2", "--via", "n1", "--allow-old-ca"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; got != nil {
+	if got := ta.secretsFile(t).PendingOf("lab"); got != nil {
 		t.Errorf("after the unrevoke of w2 the secrets file records %v", got)
 	}
 }
@@ -679,7 +679,7 @@ func TestUnrevokeWarnsOfTheRecordItLeaves(t *testing.T) {
 	addr, cs := revokeNode(t, ta)
 	ctx := context.Background()
 	still := "the next refresh revokes it again; run chalkctl node unrevoke w1 with the secrets file"
-	record := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}}
+	record := []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}}
 	ta.recordUnrefreshed(t, record)
 	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
 	if err != nil {
@@ -708,7 +708,7 @@ func TestUnrevokeWarnsOfTheRecordItLeaves(t *testing.T) {
 	if got := ta.stderr.String(); !strings.Contains(got, "a client file cannot clear the secrets file's record of the revocations not refreshed: if it records w1, "+still) {
 		t.Errorf("with a client file: stderr = %q", got)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; !slices.Equal(got, record) {
+	if got := ta.secretsFile(t).PendingOf("lab"); !slices.Equal(got, record) {
 		t.Fatalf("the secrets file records %v, want %v", got, record)
 	}
 
@@ -720,7 +720,7 @@ func TestUnrevokeWarnsOfTheRecordItLeaves(t *testing.T) {
 	if got, want := ta.stdout.String(), "node w1 is not revoked; dropped it from the revocations the secrets file records as not refreshed, so no refresh revokes it again\n"; got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; got != nil {
+	if got := ta.secretsFile(t).PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file still records %v", got)
 	}
 	if err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w1", "--via", "n1"}, addr)); err == nil || !strings.Contains(err.Error(), "node w1 is not revoked") {
@@ -735,7 +735,7 @@ func TestAdmitRefusesARecordedNode(t *testing.T) {
 	ta := newTestApp(t)
 	addr, cs := revokeNode(t, ta)
 	ctx := context.Background()
-	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "n1"}})
+	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "n1"}})
 	err := ta.run(ctx, ta.args([]string{"node", "renew", "n1"}, addr))
 	if err == nil || !strings.Contains(err.Error(), "the secrets file records the revocation of n1 as not refreshed") ||
 		!strings.Contains(err.Error(), "chalkctl node revoke n1 --refresh") || !strings.Contains(err.Error(), "chalkctl node unrevoke n1 with the secrets file") ||
@@ -746,12 +746,12 @@ func TestAdmitRefusesARecordedNode(t *testing.T) {
 	if err := ta.run(ctx, ta.args([]string{"node", "renew", "n1", "--ignore-revoked"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; got != nil {
+	if got := ta.secretsFile(t).PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file still records %v", got)
 	}
 
 	// w1 was listed when it was handed certificates, then dropped.
-	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}})
+	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}})
 	ta.stdout.Reset()
 	if err := ta.run(ctx, ta.args([]string{"node", "revoke", "w1", "--via", "n1", "--refresh"}, addr)); err != nil {
 		t.Fatal(err)
@@ -762,7 +762,7 @@ func TestAdmitRefusesARecordedNode(t *testing.T) {
 	if got := ta.stdout.String(); !strings.HasPrefix(got, "revoked node w1 again") {
 		t.Errorf("stdout = %q", got)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; got != nil {
+	if got := ta.secretsFile(t).PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file still records %v", got)
 	}
 }
@@ -776,7 +776,7 @@ func TestRefreshFromStdinNotesTheRecord(t *testing.T) {
 	if _, err := revoked.Revoke(ctx, cs, "w1", revokedAt, pki.LeafValidity); err != nil {
 		t.Fatal(err)
 	}
-	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}})
+	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}})
 	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -812,7 +812,7 @@ func (ta *testApp) secretsFile(t *testing.T) clustersecrets.Secrets {
 func (ta *testApp) recordUnrefreshed(t *testing.T, unrefreshed []clustersecrets.Unrefreshed) {
 	t.Helper()
 	s := ta.secretsFile(t)
-	s.Unrefreshed = unrefreshed
+	s.Clusters["lab"].PendingRevocations = unrefreshed
 	data, err := s.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -897,8 +897,8 @@ func TestRefreshKeepsAFailureRecordedMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
-	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: first}})
-	again := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true, Recorded: first.Add(time.Hour)}}
+	ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true, Recorded: first}})
+	again := []clustersecrets.Unrefreshed{{Node: "w1", Listed: true, Recorded: first.Add(time.Hour)}}
 	cs.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
 		ta.recordUnrefreshed(t, again)
 		return false, nil, nil
@@ -906,7 +906,7 @@ func TestRefreshKeepsAFailureRecordedMeanwhile(t *testing.T) {
 	if err := ta.run(ctx, ta.args([]string{"node", "revoke", "w1", "--via", "n1", "--refresh"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.secretsFile(t).Unrefreshed; !slices.Equal(got, again) {
+	if got := ta.secretsFile(t).PendingOf("lab"); !slices.Equal(got, again) {
 		t.Errorf("the secrets file records %v, want the failure recorded meanwhile, %v", got, again)
 	}
 }

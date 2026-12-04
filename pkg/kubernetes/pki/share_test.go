@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/pki/pkitest"
@@ -22,10 +23,7 @@ var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
 func secrets(t *testing.T) *clustersecrets.KubernetesSecrets {
 	t.Helper()
-	k, err := clustersecrets.NewKubernetesSecrets(now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, now)
 	return k
 }
 
@@ -43,11 +41,11 @@ func roots(t *testing.T, ca pki.CertKey) *x509.CertPool {
 func TestShareByKind(t *testing.T) {
 	k := secrets(t)
 	secrets := withNodeCA(t, k)
-	cp, err := ShareFor(secrets, kubernetes.KindControlPlane, "cp1", now)
+	cp, err := ShareFor(secrets, "lab", kubernetes.KindControlPlane, "cp1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.NodeCA == nil || *cp.NodeCA != secrets.NodeCA {
+	if cp.NodeCA == nil || *cp.NodeCA != secrets.NodeCA() {
 		t.Error("the control-plane share lacks the node CA")
 	}
 	if cp.CA != k.CA || *cp.EtcdCA != k.EtcdCA || *cp.FrontProxyCA != k.FrontProxyCA || *cp.KubeletServingCA != k.KubeletServingCA || cp.ServiceAccountKey != k.ServiceAccountKey ||
@@ -55,7 +53,7 @@ func TestShareByKind(t *testing.T) {
 		t.Error("the control-plane share lacks a secret of the control plane")
 	}
 
-	w, err := ShareFor(withNodeCA(t, k), kubernetes.KindWorker, "w1", now)
+	w, err := ShareFor(withNodeCA(t, k), "lab", kubernetes.KindWorker, "w1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +79,7 @@ func TestShareByKind(t *testing.T) {
 	if w.Node() != "w1" {
 		t.Errorf("Node() = %q", w.Node())
 	}
-	if _, err := ShareFor(withNodeCA(t, k), "etcd", "e1", now); err == nil {
+	if _, err := ShareFor(withNodeCA(t, k), "lab", "etcd", "e1", now); err == nil {
 		t.Error("issued a share of an unknown kind")
 	}
 }
@@ -89,7 +87,7 @@ func TestShareByKind(t *testing.T) {
 func TestParseShare(t *testing.T) {
 	k := secrets(t)
 	for _, kind := range []string{kubernetes.KindControlPlane, kubernetes.KindWorker} {
-		s, err := ShareFor(withNodeCA(t, k), kind, "n1", now)
+		s, err := ShareFor(withNodeCA(t, k), "lab", kind, "n1", now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,7 +366,29 @@ func TestShareValidateFor(t *testing.T) {
 // withNodeCA returns secrets with the Kubernetes secrets and a node CA.
 func withNodeCA(t *testing.T, k *clustersecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
-	return &clustersecrets.Secrets{Kubernetes: *k, NodeCA: pkitest.NodeCA(t, now)}
+	s := secretstest.Kubernetes(t, "lab", now)
+	if err := s.SetKubernetes("lab", *k); err != nil {
+		t.Fatal(err)
+	}
+	return &s
+}
+
+// kubeOf is the Kubernetes view of the cluster lab of s.
+func kubeOf(t *testing.T, s *clustersecrets.Secrets) clustersecrets.KubernetesSecrets {
+	t.Helper()
+	k, err := s.KubernetesOf("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// clusterOf is the cluster a rotation of kind names: lab for the Kubernetes kinds.
+func clusterOf(kind clustersecrets.RotationKind) string {
+	if kind.Core() {
+		return ""
+	}
+	return "lab"
 }
 
 func TestShareNodeCA(t *testing.T) {

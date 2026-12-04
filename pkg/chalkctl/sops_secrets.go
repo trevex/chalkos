@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -36,6 +37,9 @@ func readSOPSSecretsFile(ctx context.Context, stderr io.Writer, path string, dat
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	secrets, err := clustersecrets.ReadJSON(plain)
+	if v, ok := errors.AsType[*clustersecrets.VersionError](err); ok {
+		return nil, versionError(path, v)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

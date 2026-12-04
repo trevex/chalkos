@@ -21,7 +21,7 @@ import (
 func etcdNode(t *testing.T, ta *testApp, adjust func(*kubernetesplugin.Options)) *chalkd.Server {
 	t.Helper()
 	withKind(t, ta, k8s.KindControlPlane)
-	share := kpki.ControlPlaneShare(&ta.secrets.Kubernetes, ta.secrets.NodeCA)
+	share := kpki.ControlPlaneShare(kubePtr(t, ta.secrets), ta.secrets.NodeCA())
 	o := kubernetesplugin.Options{
 		LocalEtcd: etcdtest.StartNew(t, *share.EtcdCA, "n1").ClientURL,
 		Hooks: kubernetesplugin.Hooks{

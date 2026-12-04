@@ -27,6 +27,8 @@ type Run struct {
 	d   *Driver
 	s   clustersecrets.Secrets
 	rot clustersecrets.Rotation
+	// cluster is the name of the cluster the nodes are of, in the secrets file.
+	cluster string
 	// all are the nodes passed, nodes those that take part: all but the revoked ones.
 	all, nodes []Node
 	// store and version are the Step's Store and the version its Load returned, which a batch of
@@ -49,8 +51,8 @@ type Run struct {
 	beforeMu sync.Mutex
 }
 
-func (d *Driver) newRun(s clustersecrets.Secrets, nodes []Node) *Run {
-	r := &Run{d: d, s: s, all: nodes}
+func (d *Driver) newRun(s clustersecrets.Secrets, cluster string, nodes []Node) *Run {
+	r := &Run{d: d, s: s, cluster: cluster, all: nodes}
 	if s.Rotation != nil {
 		r.rot = *s.Rotation
 	}
@@ -212,7 +214,7 @@ func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	payloads, err := r.d.Flavors.Payloads(r.s, name, n.Documents, time.Now())
+	payloads, err := r.d.Flavors.Payloads(r.s, r.cluster, name, n.Documents, time.Now())
 	if err != nil {
 		return err
 	}

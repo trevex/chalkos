@@ -27,7 +27,7 @@ func TestFileStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.RotateNodeCA, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.RotateNodeCA, clusterOf(clustersecrets.RotateNodeCA), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if file.secrets.Rotation != nil {
@@ -75,7 +75,7 @@ func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.RotateNodeCA, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.RotateNodeCA, clusterOf(clustersecrets.RotateNodeCA), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Save(ctx, s, v1, sdkrotation.TransitionBegin); err == nil {

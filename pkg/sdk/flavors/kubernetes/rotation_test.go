@@ -12,6 +12,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
@@ -26,13 +27,20 @@ import (
 // knows the Kubernetes flavor.
 func lab(t *testing.T) (*kuberotationtest.Cluster, *rotationtest.Store, *rotation.Driver, []rotation.Node) {
 	t.Helper()
-	s, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := secretstest.Kubernetes(t, "lab", time.Now())
 	c := kuberotationtest.New(t, s, []kuberotationtest.Spec{{Name: "cp1", Kind: k8s.KindControlPlane}, {Name: "cp2", Kind: k8s.KindControlPlane}, {Name: "w1", Kind: k8s.KindWorker}})
 	d := &rotation.Driver{Client: "rotation-test", Flavors: sdkflavor.Set{sdkkubernetes.Flavor{}}}
 	return c, rotationtest.NewStore(t, s), d, c.RotationNodes("cp1", "cp2", "w1")
+}
+
+// kubeOf is the Kubernetes view of the cluster lab of s.
+func kubeOf(t *testing.T, s clustersecrets.Secrets) clustersecrets.KubernetesSecrets {
+	t.Helper()
+	k, err := s.KubernetesOf("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }
 
 // The Kubernetes flavor runs its kinds through the driver.
@@ -50,7 +58,7 @@ func TestKinds(t *testing.T) {
 func TestStepTakesControlPlanesOneAtATime(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	ctx := context.Background()
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true}
 	if _, err := d.Step(ctx, store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +103,7 @@ func TestStepTakesControlPlanesOneAtATime(t *testing.T) {
 func TestStepWaitsForEtcdBeforeATurn(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	ctx := context.Background()
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true}
 	for range 2 { // the begin, then cp1's turn
 		if _, err := d.Step(ctx, store, nodes, req); err != nil {
 			t.Fatal(err)
@@ -121,7 +129,7 @@ func TestStepWaitsForEtcdBeforeATurn(t *testing.T) {
 func TestStepNamesAControlPlaneThatDoesNotAnswer(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	ctx := context.Background()
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true}
 	if _, err := d.Step(ctx, store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +158,12 @@ func TestFinishGuards(t *testing.T) {
 		reason      string
 	}{
 		{clustersecrets.RotateServiceAccountKey, true, "the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch"},
-		{clustersecrets.RotateEncryptionKey, false, "encrypted with the old key chalkos after a rewrite"},
+		{clustersecrets.RotateEncryptionKey, false, "encrypted with the old key chalkos-"},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			c, store, d, nodes := lab(t)
 			ctx := context.Background()
-			req := rotation.Request{Kind: tc.kind, Begin: true, Proceed: rotation.ProceedFinish}
+			req := rotation.Request{Cluster: "lab", Kind: tc.kind, Begin: true, Proceed: rotation.ProceedFinish}
 			var p rotation.Progress
 			var err error
 			for i := 0; p.WaitingFor.Guard == nil; i++ {
@@ -164,7 +172,7 @@ func TestFinishGuards(t *testing.T) {
 				}
 				if tc.kind == clustersecrets.RotateEncryptionKey && p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseRefresh && p.Rotation.Applied {
 					c.Mu.Lock()
-					c.Encrypted[clustersecrets.DefaultEncryptionKeyName], c.StaleRewrite = 1, true
+					c.Encrypted[c.FirstKey], c.StaleRewrite = 1, true
 					c.Mu.Unlock()
 				}
 				if p, err = d.Step(ctx, store, nodes, req); err != nil {
@@ -221,7 +229,7 @@ func TestFinishRewritesObjectsLeftUnderTheOldKey(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	var said []string
 	d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true, Proceed: rotation.ProceedFinish}
 	var p rotation.Progress
 	for i := 0; p.Saved != rotation.TransitionFinish; i++ {
 		if i == 30 {
@@ -229,7 +237,7 @@ func TestFinishRewritesObjectsLeftUnderTheOldKey(t *testing.T) {
 		}
 		if p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseRefresh && p.Rotation.Applied {
 			c.Mu.Lock()
-			c.Encrypted[clustersecrets.DefaultEncryptionKeyName] = 1
+			c.Encrypted[c.FirstKey] = 1
 			c.Mu.Unlock()
 			said = nil
 		}
@@ -242,7 +250,7 @@ func TestFinishRewritesObjectsLeftUnderTheOldKey(t *testing.T) {
 		}
 	}
 	c.Mu.Lock()
-	left := c.Encrypted[clustersecrets.DefaultEncryptionKeyName]
+	left := c.Encrypted[c.FirstKey]
 	c.Mu.Unlock()
 	if left != 0 {
 		t.Errorf("etcd holds %d objects under the old key after the finish", left)
@@ -256,7 +264,7 @@ func TestFinishRewritesObjectsLeftUnderTheOldKey(t *testing.T) {
 // key, and names no command.
 func TestPausedNotesTokenSecrets(t *testing.T) {
 	_, store, d, nodes := lab(t)
-	req := rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Begin: true}
 	var p rotation.Progress
 	for i := 0; p.WaitingFor.Proceed == nil; i++ {
 		if i == 20 {
@@ -280,7 +288,7 @@ func TestStepSkipsANodeTheControlPlanesRevoked(t *testing.T) {
 	c.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC))}}
 	var said []string
 	d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	req := rotation.Request{Kind: clustersecrets.RotateKubernetesCA, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateKubernetesCA, Begin: true}
 	for i := 0; ; i++ {
 		p, err := d.Step(context.Background(), store, nodes, req)
 		if err != nil {
@@ -311,7 +319,7 @@ func TestKubernetesCARotationRunsToItsEnd(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	var said []string
 	d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	req := rotation.Request{Kind: clustersecrets.RotateKubernetesCA, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateKubernetesCA, Begin: true, Proceed: rotation.ProceedFinish}
 	var p rotation.Progress
 	for i := 0; p.Finished == nil; i++ {
 		if i == 40 {
@@ -326,8 +334,8 @@ func TestKubernetesCARotationRunsToItsEnd(t *testing.T) {
 		t.Errorf("advice %q", p.Finished.Advice)
 	}
 	s := store.Secrets()
-	ca := rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate)
-	serving := rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate)
+	ca := rotationtest.Fingerprint(t, kubeOf(t, s).CA.Certificate)
+	serving := rotationtest.Fingerprint(t, kubeOf(t, s).KubeletServingCA.Certificate)
 	for name, n := range c.Nodes {
 		if n.KubeletClient != ca || n.KubeletServing != serving {
 			t.Errorf("%s: kubelet client of %s, serving of %s; want the new CAs'", name, n.KubeletClient, n.KubeletServing)
@@ -365,7 +373,7 @@ func TestNodeCAFinishDeliversTheNodeCAToALateHolder(t *testing.T) {
 	c, store, d, _ := lab(t)
 	var said []string
 	d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	req := rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
 	stepUntil(t, d, store, c.RotationNodes("cp1", "w1"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})
@@ -377,7 +385,7 @@ func TestNodeCAFinishDeliversTheNodeCAToALateHolder(t *testing.T) {
 	if !slices.Contains(said, "  cp2 does not renew node certificates with the new node CA yet; sending it the node CA") {
 		t.Errorf("said %q, want cp2's node CA named", said)
 	}
-	want := rotationtest.Fingerprint(t, store.Secrets().NodeCA.Certificate)
+	want := rotationtest.Fingerprint(t, store.Secrets().NodeCA().Certificate)
 	if got := rotationtest.Fingerprint(t, c.Nodes["cp2"].Share.NodeCA.Certificate); got != want {
 		t.Errorf("cp2 holds node CA %s, want the new one %s", got, want)
 	}
@@ -388,7 +396,7 @@ func TestNodeCAFinishDeliversTheNodeCAToALateHolder(t *testing.T) {
 func TestStepBoundsTheLookAtEtcd(t *testing.T) {
 	c, store, d, nodes := lab(t)
 	d.Timeout = time.Second
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true}
 	if _, err := d.Step(context.Background(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +420,7 @@ func TestStepBoundsTheLookAtEtcd(t *testing.T) {
 // nodes' documents name none.
 func TestALateSwitchMovesTheSwitchTime(t *testing.T) {
 	c, store, d, _ := lab(t)
-	req := rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
 	stepUntil(t, d, store, c.RotationNodes("cp1", "w1"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseSwitch && p.Rotation.Applied
 	})
@@ -433,7 +441,7 @@ func TestALateSwitchMovesTheSwitchTime(t *testing.T) {
 // waits for one that does not before etcd is counted, whatever Now.
 func TestEncryptionKeyFinishWaitsForEveryControlPlane(t *testing.T) {
 	c, store, d, nodes := lab(t)
-	req := rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true, Proceed: rotation.ProceedFinish, Now: true}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true, Proceed: rotation.ProceedFinish, Now: true}
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && p.Rotation.Applied
 	})
@@ -470,7 +478,7 @@ func TestRefreshSwitchesAControlPlanePassedThen(t *testing.T) {
 			c, store, d, _ := lab(t)
 			var said []string
 			d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-			req := rotation.Request{Kind: kind, Begin: true, Proceed: rotation.ProceedFinish}
+			req := rotation.Request{Cluster: "lab", Kind: kind, Begin: true, Proceed: rotation.ProceedFinish}
 			stepUntil(t, d, store, c.RotationNodes("cp1", "w1"), req, func(p rotation.Progress) bool {
 				return p.Rotation.Phase == clustersecrets.PhaseRefresh
 			})
@@ -536,7 +544,7 @@ func withTokenLifetime(n *rotation.Node, seconds int) {
 // serving certificate of the new kubelet serving CA, before the rotation ends.
 func TestKubernetesCAFinishRenewsAWorkerPassedThen(t *testing.T) {
 	c, store, d, _ := lab(t)
-	req := rotation.Request{Kind: clustersecrets.RotateKubernetesCA, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateKubernetesCA, Begin: true, Proceed: rotation.ProceedFinish}
 	stepUntil(t, d, store, c.RotationNodes("cp1", "cp2"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})
@@ -547,7 +555,7 @@ func TestKubernetesCAFinishRenewsAWorkerPassedThen(t *testing.T) {
 	}
 	s := store.Secrets()
 	w1 := c.Nodes["w1"]
-	if w1.KubeletServing != rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate) || w1.KubeletClient != rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate) {
+	if w1.KubeletServing != rotationtest.Fingerprint(t, kubeOf(t, s).KubeletServingCA.Certificate) || w1.KubeletClient != rotationtest.Fingerprint(t, kubeOf(t, s).CA.Certificate) {
 		t.Error("w1's kubelet does not use certificates of the new CAs")
 	}
 }
@@ -559,7 +567,7 @@ func TestServiceAccountFinishNowReadsNoTokenLifetime(t *testing.T) {
 	nodes := c.RotationNodes("cp1", "cp2", "w1")
 	withTokenLifetime(&nodes[2], 7200)
 	withTokenLifetime(&nodes[2], 7200)
-	req := rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Begin: true, Proceed: rotation.ProceedFinish}
 	var err error
 	for i := 0; err == nil; i++ {
 		if i == 30 {

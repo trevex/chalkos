@@ -151,7 +151,7 @@ func TestRotateOSCA(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 	both, _ := pki.Fingerprints(s.OSCABundle())
-	nodeCA := rotationtest.Fingerprint(t, s.NodeCA.Certificate)
+	nodeCA := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
 	for name, n := range l.Nodes {
 		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(slices.Sorted(slices.Values(fps)), slices.Sorted(slices.Values(both))) || len(fps) != 2 {
 			t.Errorf("%s trusts %d OS CAs, want both", name, len(fps))
@@ -159,7 +159,7 @@ func TestRotateOSCA(t *testing.T) {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA {
+		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA() {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
@@ -669,10 +669,10 @@ func TestRotateNodeCA(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the rotation ended", l.phase())
 	}
 	s := l.secrets()
-	if s.NodeCA == before.NodeCA || s.OSCA != before.OSCA {
-		t.Fatalf("node CA changed %v, OS CA kept %v", s.NodeCA != before.NodeCA, s.OSCA == before.OSCA)
+	if s.NodeCA() == before.NodeCA() || s.OSCA != before.OSCA {
+		t.Fatalf("node CA changed %v, OS CA kept %v", s.NodeCA() != before.NodeCA(), s.OSCA == before.OSCA)
 	}
-	nodeCA := rotationtest.Fingerprint(t, s.NodeCA.Certificate)
+	nodeCA := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
 	osCA, _ := pki.Fingerprints(s.OSCABundle())
 	for name, n := range l.Nodes {
 		if !n.ServesNodeCA(nodeCA) {
@@ -681,7 +681,7 @@ func TestRotateNodeCA(t *testing.T) {
 		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(fps, osCA) {
 			t.Errorf("%s trusts %d OS CAs, want the one", name, len(fps))
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA {
+		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != s.NodeCA() {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
@@ -703,7 +703,7 @@ func TestRotateNodeCAWithoutHolders(t *testing.T) {
 	if err := l.rotate("node-ca"); err != nil {
 		t.Fatal(err)
 	}
-	nodeCA := rotationtest.Fingerprint(t, l.secrets().NodeCA.Certificate)
+	nodeCA := rotationtest.Fingerprint(t, l.secrets().NodeCA().Certificate)
 	for name, n := range l.Nodes {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
@@ -754,7 +754,7 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 // read of the revoked nodes failed with --finish, which --resume would stop short of.
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Rotation: clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
-	req := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
+	req := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
 	if err := (&rotation{a: builtin()}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
@@ -764,7 +764,7 @@ func TestStepErrorRepeatsTheRequest(t *testing.T) {
 // a node, or as it started, with --finish; another run with --resume.
 func TestStoppedRepeatsTheRequest(t *testing.T) {
 	rot := clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseFinish}
-	finish := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
+	finish := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
 	if err := stopped(rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
@@ -772,7 +772,7 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 	if err := (&rotation{a: builtin()}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
-	resume := sdkrotation.Request{Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedSwitch}
+	resume := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedSwitch}
 	if err := stopped(rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --resume") || strings.Contains(err.Error(), "--finish") {
 		t.Errorf("err = %v, want it to continue with --resume", err)
 	}
@@ -781,7 +781,7 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 // A run with --finish --now that stops continues with --finish --now, so the retry passes the
 // guard the operator chose to pass; --finish alone continues with --finish.
 func TestAgainKeepsNow(t *testing.T) {
-	req := sdkrotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Proceed: sdkrotation.ProceedFinish, Now: true}
+	req := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Proceed: sdkrotation.ProceedFinish, Now: true}
 	if got := again(req); got != "chalkctl rotate service-account-key --finish --now" {
 		t.Errorf("again = %q", got)
 	}

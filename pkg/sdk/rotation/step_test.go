@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -21,10 +22,7 @@ import (
 // the nodes itself.
 func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver) {
 	t.Helper()
-	s, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := secretstest.Kubernetes(t, "lab", time.Now())
 	var specs []rotationtest.Spec
 	for _, name := range names {
 		specs = append(specs, rotationtest.Spec{Name: name})
@@ -32,7 +30,7 @@ func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest
 	return rotationtest.New(t, s, specs), rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}
 }
 
-var beginOSCA = rotation.Request{Kind: clustersecrets.RotateOSCA, Begin: true}
+var beginOSCA = rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Begin: true}
 
 // osCAs counts the OS CAs a node trusts.
 func osCAs(n *rotationtest.Node) int {
@@ -237,17 +235,17 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 func TestStepRefuses(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	ctx, nodes := t.Context(), c.RotationNodes("a")
-	if _, err := d.Step(ctx, store, nodes, rotation.Request{Kind: clustersecrets.RotateOSCA}); !errors.Is(err, rotation.ErrNoRotation) {
+	if _, err := d.Step(ctx, store, nodes, rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA}); !errors.Is(err, rotation.ErrNoRotation) {
 		t.Errorf("err = %v, want ErrNoRotation", err)
 	}
-	_, err := d.Step(ctx, store, nodes, rotation.Request{Kind: clustersecrets.RotateEncryptionKey, Begin: true})
+	_, err := d.Step(ctx, store, nodes, rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateEncryptionKey, Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || store.Secrets().Rotation != nil {
 		t.Errorf("err = %v, want a kind no flavor passed rotates refused and no rotation begun", err)
 	}
 	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
 		t.Fatal(err)
 	}
-	_, err = d.Step(ctx, store, nodes, rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true})
+	_, err = d.Step(ctx, store, nodes, rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); !ok {
 		t.Errorf("err = %v, want ErrRotationRuns", err)
 	}
@@ -500,7 +498,11 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Rota
 		err = s.EndRotation()
 	}
 	if err == nil {
-		err = s.BeginRotation(kind, now)
+		cluster := ""
+		if !kind.Core() {
+			cluster = "lab"
+		}
+		err = s.BeginRotation(kind, cluster, now)
 	}
 	if err == nil && applied {
 		err = s.RecordApplied(now)
@@ -516,7 +518,7 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Rota
 // A Driver's memory is of one rotation: once the store records another, of another kind or begun
 // anew in the same state, a node the old one skipped as revoked takes part again.
 func TestStepForgetsAnotherRotation(t *testing.T) {
-	beginNodeCA := rotation.Request{Kind: clustersecrets.RotateNodeCA, Begin: true, Proceed: rotation.ProceedFinish}
+	beginNodeCA := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true, Proceed: rotation.ProceedFinish}
 	for _, tc := range []struct {
 		name    string
 		kind    clustersecrets.RotationKind

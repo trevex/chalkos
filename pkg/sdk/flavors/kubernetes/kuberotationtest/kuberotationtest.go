@@ -45,12 +45,15 @@ type Cluster struct {
 	OnShare func(node string)
 	// Encrypted counts the objects etcd holds by encryption key name.
 	Encrypted map[string]uint64
+	// FirstKey is the name of the encryption key the secrets held when New built the cluster, which
+	// etcd's objects are first encrypted with.
+	FirstKey string
 	// SlowRewrite makes the rewrite of encrypted objects last until the call times out.
 	SlowRewrite bool
 	// StepErr, by control plane, is the error of each of its rotation steps, as of one whose API
 	// server does not answer.
 	StepErr map[string]error
-	// StaleRewrite makes the rewrite leave the objects under the default encryption key there, as
+	// StaleRewrite makes the rewrite leave the objects under the first encryption key there, as
 	// when a control plane still encrypts with the old key.
 	StaleRewrite bool
 	// Revoked are the nodes the control planes list as revoked; RevokedErr says, by control
@@ -310,7 +313,7 @@ func (n *Node) RotationStep(ctx context.Context, req *kubernetesv1.RotationStepR
 		var moved uint64
 		for key, count := range n.c.Encrypted {
 			resp.Rewritten += count
-			if key != current && (!n.c.StaleRewrite || key != clustersecrets.DefaultEncryptionKeyName) {
+			if key != current && (!n.c.StaleRewrite || key != n.c.FirstKey) {
 				delete(n.c.Encrypted, key)
 				moved += count
 			}
@@ -344,13 +347,22 @@ func issuerFingerprint(t *testing.T, certificate, bundle string) string {
 }
 
 // New serves the nodes with certificates of the secrets' node CA, trusting their OS CA, and
-// Kubernetes shares of them on nodes of a kind. etcd holds 3 objects under the default encryption
-// key.
+// Kubernetes shares of them on nodes of a kind, from the materials of the secrets' only cluster.
+// etcd holds 3 objects under the first encryption key.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
+	names := s.ClusterNames()
+	if len(names) != 1 {
+		t.Fatalf("the secrets hold the clusters %v, want one", names)
+	}
+	k, err := s.KubernetesOf(names[0])
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := &Cluster{
 		Nodes:       map[string]*Node{},
-		Encrypted:   map[string]uint64{clustersecrets.DefaultEncryptionKeyName: 3},
+		Encrypted:   map[string]uint64{k.EncryptionKeyName: 3},
+		FirstKey:    k.EncryptionKeyName,
 		RefreshedAt: time.Now(),
 	}
 	var specs []rotationtest.Spec
@@ -359,13 +371,13 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		c.Nodes[spec.Name] = kn
 		rs := rotationtest.Spec{Name: spec.Name}
 		if spec.Kind != "" {
-			share, err := kpki.ShareFor(&s, spec.Kind, spec.Name, time.Now())
+			share, err := kpki.ShareFor(&s, names[0], spec.Kind, spec.Name, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
 			kn.Share = &share
-			kn.KubeletClient = rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate)
-			kn.KubeletServing = rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate)
+			kn.KubeletClient = rotationtest.Fingerprint(t, k.CA.Certificate)
+			kn.KubeletServing = rotationtest.Fingerprint(t, k.KubeletServingCA.Certificate)
 			rs.Flavor = kn
 		}
 		specs = append(specs, rs)

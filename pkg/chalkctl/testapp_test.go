@@ -26,6 +26,7 @@ import (
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
@@ -93,10 +94,7 @@ func newTestApp(t *testing.T) *testApp {
 func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	t.Helper()
 	dir := t.TempDir()
-	secrets, err := clustersecrets.Generate(now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := secretstest.Kubernetes(t, "lab", now)
 	data, _ := secrets.Encode()
 	writeFile(t, filepath.Join(dir, "secrets.json"), string(data))
 	ta := &testApp{dir: dir, fleetFile: writeFleet(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
@@ -196,7 +194,7 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 // a node certificate for n1, which names the node to chalkd too.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
-	node := sdktest.Serve(t, s, ta.secrets.OSCA, ta.secrets.NodeCA, "n1", ta.recordingWrap())
+	node := sdktest.Serve(t, s, ta.secrets.OSCA, ta.secrets.NodeCA(), "n1", ta.recordingWrap())
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	if ta.served == nil {
@@ -446,4 +444,30 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	})
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
+}
+
+// kubeOf is the Kubernetes view of the test cluster lab's materials in s.
+func kubeOf(t testing.TB, s clustersecrets.Secrets) clustersecrets.KubernetesSecrets {
+	t.Helper()
+	k, err := s.KubernetesOf("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// kubePtr is kubeOf as a pointer, as the Kubernetes shares take it.
+func kubePtr(t testing.TB, s clustersecrets.Secrets) *clustersecrets.KubernetesSecrets {
+	t.Helper()
+	k := kubeOf(t, s)
+	return &k
+}
+
+// clusterOf is the cluster a rotation of kind names: the test cluster lab for a flavor's kind,
+// none for the OS CA's and the node CA's.
+func clusterOf(kind clustersecrets.RotationKind) string {
+	if kind.Core() {
+		return ""
+	}
+	return "lab"
 }

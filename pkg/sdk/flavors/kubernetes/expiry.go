@@ -12,8 +12,11 @@ import (
 // the CA presently issuing in its slot, not a certificate the rotation accepts besides it: that
 // one is the CA the rotation is switching away from or has not switched every node to yet, which
 // never outlives the rotation.
-func (Flavor) CAs(s clustersecrets.Secrets) ([]sdkflavor.Expiry, error) {
-	k := s.Kubernetes
+func (Flavor) CAs(s clustersecrets.Secrets, cluster string) ([]sdkflavor.Expiry, error) {
+	k, err := s.KubernetesOf(cluster)
+	if err != nil {
+		return nil, err
+	}
 	var list []sdkflavor.Expiry
 	for _, ca := range []struct{ name, cert string }{
 		{kpki.NameKubernetesCA, k.CA.Certificate},

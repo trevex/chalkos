@@ -23,6 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -158,7 +159,7 @@ func TestTrustKeepsTheControlPlanesNodeCA(t *testing.T) {
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
 	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
-	k, _ := clustersecrets.NewKubernetesSecrets(time.Now())
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	share, _ := kpki.ControlPlaneShare(k, nextNodeCA).Encode()
 	write(t, kubernetesState(s).Share(), string(share))
 	_, admin := adminOf(t, osCA)
@@ -179,7 +180,7 @@ func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
 	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
-	k, _ := clustersecrets.NewKubernetesSecrets(time.Now())
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	share, _ := kpki.ControlPlaneShare(k, nextNodeCA).Encode()
 	write(t, kubernetesState(s).Share(), string(share))
 	_, admin := adminOf(t, osCA)
@@ -241,15 +242,15 @@ func trustOf(t *testing.T, s *Server) map[string]*nodev1.TrustStatus {
 // components run with, the issuing ones marked, and a worker the CAs its kubelet trusts.
 func TestStatusReportsKubernetesTrust(t *testing.T) {
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, false)
-	secrets, err := clustersecrets.Generate(time.Now())
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	if err := secrets.BeginRotation(clustersecrets.RotateEncryptionKey, "lab", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	k, err := secrets.KubernetesOf("lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := secrets.BeginRotation(clustersecrets.RotateEncryptionKey, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	secrets.NodeCA = kubernetestest.NodeCA(t)
-	share, err := kpki.ShareFor(&secrets, k8s.KindControlPlane, "n1", time.Now())
+	share := kpki.ControlPlaneShare(&k, kubernetestest.NodeCA(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,6 @@ func TestStatusReportsKubernetesTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	trust := trustOf(t, s)
-	k := secrets.Kubernetes
 	ca, _ := pki.ParseCertificate([]byte(k.CA.Certificate))
 	for name, want := range map[string][]string{
 		"Kubernetes CA":      {pki.Fingerprint(ca.Raw)},

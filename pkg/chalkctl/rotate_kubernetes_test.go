@@ -73,7 +73,7 @@ func TestRotateKubernetesCA(t *testing.T) {
 		}
 	}
 	s := l.secrets()
-	ca, servingCA := rotationtest.Fingerprint(t, s.Kubernetes.CA.Certificate), rotationtest.Fingerprint(t, s.Kubernetes.KubeletServingCA.Certificate)
+	ca, servingCA := rotationtest.Fingerprint(t, kubeOf(t, s).CA.Certificate), rotationtest.Fingerprint(t, kubeOf(t, s).KubeletServingCA.Certificate)
 	for name, n := range l.Nodes {
 		if n.Kind == "" {
 			continue
@@ -81,8 +81,8 @@ func TestRotateKubernetesCA(t *testing.T) {
 		if n.KubeletServing != servingCA || n.KubeletClient != ca {
 			t.Errorf("%s's kubelet has certificates of another CA", name)
 		}
-		if n.Kind == kubernetes.KindControlPlane && (n.Share.CA.Certificate != s.Kubernetes.CA.Certificate ||
-			n.Share.KubeletServingCA.Certificate != s.Kubernetes.KubeletServingCA.Certificate) {
+		if n.Kind == kubernetes.KindControlPlane && (n.Share.CA.Certificate != kubeOf(t, s).CA.Certificate ||
+			n.Share.KubeletServingCA.Certificate != kubeOf(t, s).KubeletServingCA.Certificate) {
 			t.Errorf("%s does not issue with the new CA", name)
 		}
 	}
@@ -141,13 +141,13 @@ func TestRotateEncryptionKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := l.secrets()
-	if l.Encrypted[clustersecrets.DefaultEncryptionKeyName] != 0 || l.Encrypted[s.Kubernetes.EncryptionKeyName] != 3 {
+	if l.Encrypted[l.FirstKey] != 0 || l.Encrypted[kubeOf(t, s).EncryptionKeyName] != 3 {
 		t.Fatalf("etcd holds %v, want the 3 objects under the new key", l.Encrypted)
 	}
 	// An object a rewrite leaves under the old key, as one a control plane still encrypts with it,
 	// stops the finish.
 	l.Mu.Lock()
-	l.Encrypted[clustersecrets.DefaultEncryptionKeyName], l.StaleRewrite = 1, true
+	l.Encrypted[l.FirstKey], l.StaleRewrite = 1, true
 	l.Mu.Unlock()
 	if err := l.rotate("encryption-key", "--finish"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
 		t.Fatalf("err = %v, want the finish refused", err)
@@ -166,11 +166,11 @@ func TestRotateEncryptionKey(t *testing.T) {
 	if err := l.rotate("encryption-key", "--finish"); err != nil {
 		t.Fatal(err)
 	}
-	if l.Encrypted[clustersecrets.DefaultEncryptionKeyName] != 0 {
+	if l.Encrypted[l.FirstKey] != 0 {
 		t.Errorf("etcd holds %v after the finish, want nothing under the old key", l.Encrypted)
 	}
 	for _, name := range []string{"cp1", "cp2"} {
-		if keys := l.Nodes[name].Share.EncryptionKeys(); len(keys) != 1 || keys[0].Name != s.Kubernetes.EncryptionKeyName {
+		if keys := l.Nodes[name].Share.EncryptionKeys(); len(keys) != 1 || keys[0].Name != kubeOf(t, s).EncryptionKeyName {
 			t.Errorf("%s decrypts with %v after the finish", name, keys)
 		}
 	}
@@ -223,7 +223,7 @@ func TestRotateServiceAccountKeyWaitsTheTokenLifetime(t *testing.T) {
 		t.Errorf("the secrets file still records %q", l.phase())
 	}
 	s := l.secrets()
-	pubs, _ := s.Kubernetes.ServiceAccountPublicKeys()
+	pubs, _ := kubeOf(t, s).ServiceAccountPublicKeys()
 	for _, name := range []string{"cp1", "cp2"} {
 		if got, _ := l.Nodes[name].Share.ServiceAccountPublicKeys(); !slices.Equal(got, pubs) || len(got) != 1 {
 			t.Errorf("%s accepts %d service-account keys after the finish", name, len(got))
@@ -279,7 +279,7 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	// The finish rewrites what it finds under the old key, and a rewrite that outlasts --timeout
 	// there is repeated with --finish.
 	l.Mu.Lock()
-	l.Encrypted[clustersecrets.DefaultEncryptionKeyName], l.SlowRewrite = 1, true
+	l.Encrypted[l.FirstKey], l.SlowRewrite = 1, true
 	l.Mu.Unlock()
 	err = l.rotate("encryption-key", "--finish", "--timeout", "1s")
 	for _, want := range []string{"longer than --timeout 1s", "--finish --timeout 2s", "--finish repeats the rewrite safely"} {
@@ -550,8 +550,8 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the secrets file records the revocations not refreshed") {
 		t.Errorf("err = %v, want the record named", err)
 	}
-	want := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}}
-	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
+	want := []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}}
+	if got := l.secrets().PendingOf("lab"); !slices.Equal(unstamped(got), want) {
 		t.Fatalf("the secrets file records %v, want %v", got, want)
 	}
 	for _, args := range [][]string{{"os-ca", "--resume"}, {"os-ca", "--finish"}} {
@@ -571,7 +571,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes flavor was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
 		t.Errorf("stderr = %q, want the prune skipped for the record", got)
 	}
-	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
+	if got := l.secrets().PendingOf("lab"); !slices.Equal(unstamped(got), want) {
 		t.Fatalf("the secrets file records %v, want %v", got, want)
 	}
 
@@ -587,7 +587,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 	if events := l.TakeEvents(); !slices.Equal(events, []string{"cp1 refresh w1", "cp1 prune revoked"}) {
 		t.Errorf("events %v, want the refresh, then the prune", events)
 	}
-	if got := l.secrets().Unrefreshed; got != nil {
+	if got := l.secrets().PendingOf("lab"); got != nil {
 		t.Errorf("the secrets file still records %v", got)
 	}
 }
@@ -621,8 +621,8 @@ func TestRotateIgnoreRevokedRecordsAnInterruptedPhase(t *testing.T) {
 	if l.phase() != string(clustersecrets.PhaseAccept) {
 		t.Fatalf("the secrets file records %q, want the accept phase not applied", l.phase())
 	}
-	want := []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}}
-	if got := l.secrets().Unrefreshed; !slices.Equal(unstamped(got), want) {
+	want := []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}}
+	if got := l.secrets().PendingOf("lab"); !slices.Equal(unstamped(got), want) {
 		t.Errorf("the secrets file records %v, want %v", got, want)
 	}
 }
@@ -665,7 +665,7 @@ func (l *rotationLab) run(args ...string) error {
 // fails: the node may hold what an earlier run handed it.
 func TestRotateSkipsARecordedNode(t *testing.T) {
 	l := newRotationLab(t)
-	l.ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Flavor: "kubernetes", Node: "w1", Listed: true}})
+	l.ta.recordUnrefreshed(t, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}})
 	l.RefreshErr = connect.NewError(connect.CodeUnavailable, "the API server does not answer")
 	l.TakeEvents()
 	if err := l.rotate("os-ca"); err != nil {

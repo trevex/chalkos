@@ -27,6 +27,7 @@ import (
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
@@ -172,10 +173,7 @@ func TestNodeNames(t *testing.T) {
 
 func generateSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
-	secrets, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
 	return secrets
 }
 
@@ -183,7 +181,7 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 // dials it with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA, "", nil)
+	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "", nil)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +197,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 // installRequest installs w1 with docs and the Kubernetes flavor, issued at the time it is sent.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
-		Node: "w1", Documents: docs, Secrets: secrets,
+		Node: "w1", Cluster: "lab", Documents: docs, Secrets: secrets,
 		Flavors: sdkflavor.Set{sdkkubernetes.Flavor{}},
 	}
 }
@@ -255,7 +253,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	sdktest.LoadContract(t, s, running)
 	var got *nodev1.InstallHeader
 	fake := fakeInstall{got: &got}
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA, "", func(h http.Handler) http.Handler {
+	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "", func(h http.Handler) http.Handler {
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, fake)
 		installs := http.NewServeMux()

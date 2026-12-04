@@ -23,7 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/effects"
 	"github.com/trevex/chalkos/pkg/flavor"
@@ -130,10 +130,7 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	foreignNodeCA, err := kpki.ControlPlaneShare(k, otherNodeCA).Encode()
 	if err != nil {
 		t.Fatal(err)

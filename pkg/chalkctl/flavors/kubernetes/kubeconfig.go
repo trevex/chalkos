@@ -84,7 +84,7 @@ func kubeconfig(h flavor.Host, ctx context.Context, f kubeconfigFlags) error {
 		return err
 	}
 	data, err := sdkkubernetes.Kubeconfig(secrets, sdkkubernetes.KubeconfigRequest{
-		Context: contextName, Server: server, Via: f.server, User: f.name, TTL: f.ttl,
+		Cluster: c.Name(), Context: contextName, Server: server, Via: f.server, User: f.name, TTL: f.ttl,
 	}, time.Now())
 	if err != nil {
 		return err

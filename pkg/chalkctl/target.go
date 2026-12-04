@@ -245,6 +245,9 @@ func (s nodeSet) target(name string) (*target, error) {
 	}
 	t := &target{cluster: s.cluster, name: name, creds: s.creds, addr: addr, source: source, nodes: s}
 	if s.creds.secrets != nil {
+		if err := requireSecretsCluster(s.cluster, *s.creds.secrets, name); err != nil {
+			return nil, err
+		}
 		t.secrets = *s.creds.secrets
 	}
 	return t, nil
