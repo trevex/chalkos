@@ -1,0 +1,348 @@
+---
+title: "Orchestrate a flavor"
+description: "Tell the engine how to upgrade and reconfigure a flavor's nodes: roles, waves, phases, health and constraints, written in Nix and checked when the image builds"
+---
+
+# Orchestrate a flavor
+
+This page is for a flavor author who has written hooks, as [Write a hook](write-a-hook.md) shows,
+and now tells fleet tools when to call them. At the end the flavor's image carries an
+orchestration descriptor: which roles its nodes have, in which waves they change, which gates and
+actions run around a reboot, and which rules a change must keep. The image's build checks the
+descriptor against the hooks' own descriptions, so a misspelt argument or a fact a hook does not
+give fails the image's build, before any run.
+
+The examples use the database flavor `acmedb` again, whose nodes run one leader and voters.
+
+!!! note "What this release does with a descriptor"
+
+    This release checks a descriptor when the image builds and ships it in the image's contract:
+    `/etc/chalkos/orchestration.json`, the image directory and the OCI contract layer, which
+    `NodeService.Contract` serves. The engine of `chalkctl upgrade` and `chalkctl config apply`
+    runs descriptors from the next release on. Until then the elements below are declared and
+    checked, and `chalkctl node hook` runs each hook by hand.
+
+## Declare the hooks and the descriptor
+
+A flavor's module names its hooks in `chalkos.hooks` and its descriptor in
+`chalkos.orchestration`:
+
+```nix title="modules/acmedb.nix"
+{ chalkosLib, config, pkgs, ... }:
+let
+  inherit (chalkosLib) cel on;
+  hooks = config.chalkos.hooks;
+  program = pkgs.callPackage ./hooks { };   # a Go program built with pkg/hook
+in
+{
+  chalkos.flavor = "acmedb";
+
+  chalkos.hooks = {
+    # Names, programs, roles and sandboxes only; schemas and effects come from Describe.
+    facts           = chalkosLib.hook { inherit program; role = "reader"; };
+    quorum          = chalkosLib.hook { inherit program; role = "reader"; };
+    leader-transfer = chalkosLib.hook { inherit program; };
+    caught-up       = chalkosLib.hook { inherit program; role = "reader"; };
+    local-ready     = chalkosLib.hook { inherit program; role = "reader"; };
+    replication     = chalkosLib.hook { inherit program; role = "reader"; };
+  };
+
+  chalkos.orchestration = {
+    facts = hooks.facts;                       # node.status.acmedb
+    roles = {
+      voter  = cel "node.status.acmedb.member";
+      leader = cel "node.status.acmedb.leader";
+    };
+    order = [
+      { select = cel "role.voter && !role.leader"; maxParallel = 1; }
+      { select = cel "role.leader"; maxParallel = 1; }
+    ];
+    health = {
+      node = [ hooks.local-ready ];
+      cluster = [ (hooks.replication.on (on.anyOf (cel "role.leader")) { }) ];
+      expect = cel "facts.voters.all(v, v.lagBytes < 1048576) && facts.leader != ''";
+      settle = "2m";
+    };
+    phases = {
+      beforeReboot = {
+        gates = [ (hooks.quorum.on (on.anyOf (cel "role.voter && node.name != target.name")) {
+          args.excluding = cel "target.name";
+        }) ];
+        actions = [ (hooks.leader-transfer.on on.target {
+          when = cel "role.leader";
+          args.away = cel "target.name";
+        }) ];
+        timeout = "10m";
+        onTimeout = "pause";
+      };
+      ready.gates = [ (hooks.caught-up.on on.target { }) ];
+    };
+  };
+}
+```
+
+`chalkosLib.hook` takes `program` or `builtin = true`, never both, and the `role` a caller needs:
+`reader`, `operator` (the default) or `admin`. A built-in hook is Go code of chalkd's plugin for
+the flavor. A flavor without a plugin, as a third party's, has programs alone; chalkd serves its
+image because the image declares hooks.
+
+`hooks.<name>.on <where> <step>` builds a step that calls the hook. A step names its hook through
+the attribute, so a misspelt name fails the evaluation. `<where>` is one of:
+
+| Where | The step runs |
+| --- | --- |
+| `on.target` | on the node the step is about |
+| `on.anyOf (cel "…")` | on one node the expression selects, which the engine picks and keeps for the run |
+| `on.each (cel "…")` | on every node the expression selects, at most `maxParallel` at once |
+
+`cel "…"` marks a CEL expression. A step's argument given as `cel "target.name"` is evaluated; an
+argument given as a Nix value, as `reboot = true`, reaches the hook as that value.
+
+Setting `chalkos.hooks` or `chalkos.orchestration` on an image without `chalkos.flavor` fails the
+evaluation:
+
+```text
+error: chalkos.orchestration is set, but the image acme-metal carries no flavor; set
+  chalkos.flavor in the flavor's module
+```
+
+### The hook's sandbox
+
+A hook program runs in a transient unit. chalkd starts every hook unit without capabilities and
+devices, with a private `/tmp`, and with STATE hidden behind an empty read-only tmpfs. The hook's
+`sandbox`, `chalkosLib.sandbox.hardened` unless the hook sets one, comes on top and may widen it:
+
+| Setting | Widens the unit with |
+| --- | --- |
+| `CapabilityBoundingSet = [ "CAP_NET_ADMIN" ]` | the capabilities named |
+| `DeviceAllow = [ "/dev/watchdog rw" ]` | the devices named |
+| `PrivateTmp = false` | the host's `/tmp` |
+| `BindReadOnlyPaths = [ "/state/acmedb" ]` | a directory of STATE, read-only; `BindPaths` to write it |
+| `RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ]` | network sockets, which `hardened` refuses |
+
+```nix
+quorum = chalkosLib.hook {
+  inherit program;
+  role = "reader";
+  sandbox = chalkosLib.sandbox.hardened // {
+    RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+    BindReadOnlyPaths = [ "/state/acmedb/peers.json" ];
+  };
+};
+```
+
+## Elements
+
+| Element | Meaning |
+| --- | --- |
+| `facts` | the facts hook, polled on each node once per engine step: `node.status.<flavor>` |
+| `changes` | fields over the running and desired config and image: `change.<flavor>.<field>` |
+| `roles` | CEL over a node's facts and config; each true expression is a role name |
+| `coordinator`, `member` | the roles the engine treats as coordinator and member; `coordinator` and `member` when unset |
+| `order` | waves: `select`, `maxParallel` (the run's `--max-unavailable` when unset), an optional `when` over `change` |
+| `health.node` | hooks chalkd runs on the booting node during its boot health check |
+| `health.cluster`, `expect`, `settle`, `interval`, `tolerate` | the cluster's health: hooks whose facts `expect` reads |
+| `phases.<phase>` | `gates`, `actions`, `timeout`, `onTimeout` (`pause` or `fail`) and `expectDegraded` |
+| `constraints` | CEL rules with messages over the state a change leaves |
+| `consistency` | CEL rules over every node's desired documents of a cluster |
+| `plan` | the hook that splits a change into stages |
+| `flags` | typed run flags, set with `--set <flavor>.<flag>=<value>` |
+| `status.columns` | columns of `chalkctl status`, each CEL over `node` |
+
+The phases are `beforeReboot` and `ready` around a reboot, `afterReboot` with actions that complete
+it, and `beforeDelivery` and `delivered` around a delivery without a reboot. A gate calls a read
+hook; an action may call a read or a write hook. `done` lists reasons a `DENIED` answer counts as
+`OK` with, and `completion = true` marks an `afterReboot` action that runs also after a run stopped
+or failed.
+
+## The descriptor
+
+The options evaluate to JSON. The image carries it as `/etc/chalkos/orchestration.json` only once
+every check passed:
+
+```json
+{
+  "apiVersion": "orchestration.chalkos.dev/v1alpha1",
+  "flavor": "acmedb",
+  "facts": {"hook": "facts"},
+  "roles": {"voter": "node.status.acmedb.member", "leader": "node.status.acmedb.leader"},
+  "order": [
+    {"select": "role.voter && !role.leader", "maxParallel": 1},
+    {"select": "role.leader", "maxParallel": 1}
+  ],
+  "health": {
+    "node": [{"hook": "local-ready"}],
+    "cluster": [{"hook": "replication", "on": {"anyOf": "role.leader"}}],
+    "expect": "facts.voters.all(v, v.lagBytes < 1048576) && facts.leader != ''",
+    "settle": "2m0s"
+  },
+  "phases": {
+    "beforeReboot": {
+      "gates": [{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"},
+                 "args": {"excluding": "target.name"}}],
+      "actions": [{"hook": "leader-transfer", "on": "target", "when": "role.leader",
+                   "args": {"away": "target.name"}}],
+      "timeout": "10m0s", "onTimeout": "pause"
+    },
+    "ready": {"gates": [{"hook": "caught-up", "on": "target"}]}
+  }
+}
+```
+
+Beside it the image carries `/etc/chalkos/hooks.json`, the hook table: each hook's program or
+`builtin`, its role, its sandbox and the schema its program described. Both files are in the image
+directory and the OCI image's contract layer too, so tools plan from an image without a node.
+`NodeService.Contract` serves them with `descriptorDigest`, the SHA-256 of both files, and with
+`staged: true` serves those of the image staged in the node's inactive slot.
+
+## Checks at build
+
+| Check | When |
+| --- | --- |
+| option types, enums, required fields; hook names by attribute | Nix evaluation |
+| a flavor is set; each hook is a program or built in | Nix evaluation |
+| the arguments each step gives are the ones the hook takes, and it gets every one it needs | image build |
+| gates, facts, health and plan hooks are read hooks | image build |
+| every CEL expression compiles and type-checks in its place, with the facts' schema, roles and flags | image build |
+| `done` reasons are reasons the hook declares | image build |
+| `changes` do not read each other in a cycle | image build |
+| an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |
+
+The image's build runs each hook program's `Describe` and `chalkd hooks describe` for the built-in
+hooks in the build sandbox, then `chalkd orchestration check`. Nothing it builds is read back into
+the evaluation, so the evaluation never waits for a program's build. A problem fails the build and
+names the option:
+
+```text
+$ nix build .#images.db-metal
+error: builder for '/nix/store/…-chalkos-orchestration.drv' failed with exit code 1;
+  chalkos.orchestration.health.expect: ERROR: <input>:1:22: undefined field 'lag'
+   | facts.voters.all(v, v.lag < 1048576)
+   | .....................^
+  chalkos.orchestration.phases.beforeReboot.gates[0]: hook quorum takes no argument "exclude"
+    (it takes: excluding)
+```
+
+## Facts and changes
+
+The facts hook answers on each node with the flavor's view of it, typed by the facts schema its
+program describes. The descriptor reads it as `node.status.<flavor>`:
+
+```json
+{"member": true, "leader": false, "lagBytes": 0}
+```
+
+`changes` derives fields from the running and the desired config and image, read as
+`change.<flavor>.<field>`. A field may read earlier fields; the build refuses a cycle.
+
+```nix
+chalkos.orchestration.changes = {
+  version = cel ''desired.config.documents.filter(d, d.kind == "Database")[0].spec.version'';
+  majorUpgrade = cel ''
+    version(running.config.documents.filter(d, d.kind == "Database")[0].spec.version).major
+      != version(change.acmedb.version).major'';
+};
+```
+
+## The CEL environment
+
+Each expression sees the variables of its place:
+
+| Variable | Content | In |
+| --- | --- | --- |
+| `node.name` | the node's name | everywhere |
+| `node.image` | the running image's facts | everywhere |
+| `node.config` | the running config: `version`, `documents` | everywhere |
+| `node.desired.image`, `node.desired.config` | the run's target for the node, same shapes | everywhere |
+| `node.status.<flavor>` | the facts hook's answer | everywhere but `changes` |
+| `running`, `desired` | the running and desired image and config | `changes` |
+| `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf` |
+| `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `health.expect` |
+| `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the image changes; the changed documents | `order`, phases, `constraints` |
+| `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
+| `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
+| `flags` | the run's flags of the descriptor | everywhere but `status` |
+
+Two `health.cluster` hooks that give the same top-level fact fail the build.
+
+Besides CEL's standard functions and chalkos's own, as `cidr()` and `ip()`, descriptors have
+versions:
+
+| Helper | Gives |
+| --- | --- |
+| `imageVersion(ref)` | the version of an image reference's tag: `imageVersion("registry.k8s.io/kube-apiserver:v1.37.3")` |
+| `version(s)` | a version string as facts report it: `version("1.37.3")` |
+| `v.major`, `v.minor`, `v.patch` | its parts, integers |
+| `a < b`, `a == b`, … | comparisons by major, minor and patch: `version("1.37.3") < version("1.37.10")` |
+| `a.minorsTo(b)` | how many minors `b` is newer than `a`, within one major |
+| `string(v)` | the version without its leading `v` |
+
+## Disruption gates and flags
+
+A gate may be `disruptive`: when its condition holds, it passes only with `--allow-disruption`, and
+its reason says why:
+
+```nix
+phases.beforeReboot.gates = [
+  (hooks.quorum.on (on.anyOf (cel "role.voter && node.name != target.name")) {
+    args.excluding = cel "target.name";
+    disruptive = {
+      when = cel "cluster.nodes.filter(n, n.role.voter).size() < 3";
+      reason = cel ''"acmedb loses its quorum while " + target.name + " reboots"'';
+    };
+  })
+];
+```
+
+Only gates are disruptive; the build refuses `disruptive` on an action.
+
+Flags are typed values a run sets with `--set`:
+
+```nix
+chalkos.orchestration.flags = {
+  skipVacuum = { type = "bool"; default = false; help = "upgrade without vacuuming each database first"; };
+};
+```
+
+```text
+$ chalkctl upgrade --set acmedb.skipVacuum=true
+```
+
+A flag's `type` is `bool`, `int` or `string`, and its `default` must be of it. Expressions read it
+as `flags.skipVacuum`.
+
+## Constraints and consistency
+
+A constraint is a CEL rule over `cluster.nodes[i].after`, the image and config each node has once
+the change is made, with a message that says why a run is refused:
+
+```nix
+chalkos.orchestration.constraints = [
+  {
+    name = "one-major-at-a-time";
+    rule = cel ''cluster.nodes.all(a, cluster.nodes.all(b,
+      version(a.after.change.acmedb.version).major - version(b.after.change.acmedb.version).major <= 1))'';
+    message = cel ''"acmedb nodes may differ by one major version at most"'';
+  }
+];
+```
+
+A consistency rule is a CEL rule over every node's desired documents of a cluster, as that every
+node holds the same `Database` spec:
+
+```nix
+chalkos.orchestration.consistency = [
+  {
+    name = "same-database";
+    rule = cel ''cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == "Database")
+      == cluster.nodes[0].desired.config.documents.filter(d, d.kind == "Database"))'';
+    message = cel ''"every acmedb node holds the same Database"'';
+  }
+];
+```
+
+## Next steps
+
+- [Write a hook](write-a-hook.md) shows the hooks this page orchestrates, and how to run one on a
+  node with `chalkctl node hook`.
+- The [extension API](../reference/extension-api.md#orchestration) lists every option.

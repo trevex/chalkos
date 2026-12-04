@@ -278,3 +278,86 @@ func TestConformance(t *testing.T) {
 
 Here `hooks()` returns the handlers that `main` passes to `hook.Serve`. `hook.Serve` exits, so a
 run as the program never reaches `m.Run`.
+
+## Declare it in the image
+
+The flavor's module names each hook in `chalkos.hooks` with `chalkosLib.hook`: its program, or
+`builtin = true` for a hook of chalkd's plugin for the flavor, and the role a caller needs.
+Schemas, effects and reasons come from the program's own description, so the module repeats none
+of them:
+
+```nix title="modules/acmedb.nix"
+{ chalkosLib, pkgs, ... }:
+let
+  program = pkgs.callPackage ./hooks { };
+in
+{
+  chalkos.flavor = "acmedb";
+  chalkos.hooks = {
+    caught-up = chalkosLib.hook { inherit program; role = "reader"; };
+    facts = chalkosLib.hook { inherit program; role = "reader"; };
+    leader-transfer = chalkosLib.hook {
+      inherit program;
+      sandbox = chalkosLib.sandbox.hardened // {
+        RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+      };
+    };
+  };
+}
+```
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `program` | `null` | the hook program, a package or a list of a program and its arguments |
+| `builtin` | `false` | a built-in hook of chalkd's plugin for the image's flavor; give it or `program` |
+| `role` | `"operator"` | the role a caller needs: `reader`, `operator` or `admin` |
+| `sandbox` | `chalkosLib.sandbox.hardened` | the hook unit's settings on top of chalkd's floor |
+
+chalkd runs each call of a program in a transient unit with no capabilities, no devices, a private
+`/tmp` and STATE hidden behind an empty read-only tmpfs. The sandbox widens that where the hook
+needs it: `CapabilityBoundingSet`, `DeviceAllow`, `PrivateTmp = false`, or `BindReadOnlyPaths` and
+`BindPaths` for a directory below STATE. `hardened` allows Unix sockets alone, so a hook that talks
+to its database over TCP widens `RestrictAddressFamilies`, as `leader-transfer` does above.
+
+The image's build runs the program's `Describe` and checks every hook the module names against it.
+A hook the program does not describe fails the build:
+
+```text
+hook leader-transfer: its program describes no hook called leader-transfer (it describes:
+  caught-up, facts)
+```
+
+The image then carries `/etc/chalkos/hooks.json`, the hook table chalkd serves the hooks from. The
+flavor's orchestration descriptor calls the hooks; [Orchestrate a flavor](orchestrate-a-flavor.md)
+shows it.
+
+## Run it on a node
+
+`chalkctl node hook` runs one hook on a node through `HookService.Run` and prints the call's
+journal lines and its answer:
+
+```text
+$ chalkctl node hook db-1 caught-up
+  09:42:01 caught-up attempt 1: lag
+db-1  caught-up  DENIED  "replication lag 50331648 bytes" acmedb/LAGGING
+```
+
+Each `--arg KEY=VALUE` sets an argument. A value that parses as JSON, as `true`, `3` or `["a"]`, is
+that value; any other value is a string. chalkd checks the arguments against the hook's schema and
+the caller's role against the hook's. A write hook takes a fence first, as every command that
+changes a node does. `--staged` runs the hook from the image staged in the node's inactive slot
+and takes a fence whatever the hook's effect: chalkd does not read the staged hook's effect, so it
+admits a staged call fenced alone.
+The command exits 1 when the hook denies, and prints the facts a hook gave as JSON after its
+answer:
+
+```text
+$ chalkctl node hook db-1 leader-transfer --arg away=db-1
+  09:43:10 leader-transfer attempt 1: transferring
+db-1  leader-transfer  RETRY  "transferring leadership from db-1" (retry in 2s)
+```
+
+Each call has an ID, which every journal line of the call carries as `CHALKOS_CALL_ID`, beside
+`CHALKOS_HOOK`. On the node, `journalctl CHALKOS_CALL_ID=7f3a91c2` shows one call's lines, and
+`journalctl CHALKOS_HOOK=caught-up` every call of a hook. chalkd ends a call's lines with one that
+names the answer, as `caught-up answered RESULT_DENIED: replication lag 50331648 bytes`.

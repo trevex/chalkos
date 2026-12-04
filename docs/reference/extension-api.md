@@ -243,6 +243,127 @@ The options within each, by their path below `chalkos.diagnostics`:
 | `<name>.role`{ #chalkosdiagnosticsrole } | one of `reader`, `operator`, `admin` | `"operator"` | Least client role that runs the diagnostic, which chalkd checks on top of the reader role that RunDiagnostic needs. |
 | `<name>.timeout`{ #chalkosdiagnosticstimeout } | string matching `[1-9][0-9]*[sm]` | `"30s"` | How long a run may take, in seconds or minutes, from `1s` to `10m`; systemd stops the run then. Example: `"10s"` |
 
+## Orchestration { #orchestration }
+
+The hooks of the image's flavor and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.
+
+### `chalkos.hooks` { #chalkoshooks }
+
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+
+The hooks of the image's flavor by name: programs built with `pkg/hook`, or the built-in
+hooks of chalkd's plugin for the flavor. Their argument and facts schemas, effects and
+reasons come from each program's Describe when the image builds. A hook program runs in a
+transient unit with `sandbox` on top of chalkd's floor: no capabilities, no devices, a
+private /tmp and STATE hidden; the sandbox widens it, as with `CapabilityBoundingSet`,
+`DeviceAllow`, `PrivateTmp = false` or `BindReadOnlyPaths` of a path below STATE.
+
+The options within each, by their path below `chalkos.hooks`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>.builtin`{ #chalkoshooksbuiltin } | boolean | `false` | Whether the hook is a built-in hook of chalkd's plugin for the image's flavor. |
+| `<name>.on`{ #chalkoshookson } | function returning function returning attribute set, read-only | — | `hooks.<name>.on <where> <step>` is a step that calls this hook. |
+| `<name>.program`{ #chalkoshooksprogram } | list of a program and its arguments, command or package or null | `null` | The hook program, built with pkg/hook, which serves every hook of its Describe. |
+| `<name>.role`{ #chalkoshooksrole } | one of `reader`, `operator`, `admin` | `"operator"` | The role a caller of the hook needs. |
+| `<name>.sandbox`{ #chalkoshookssandbox } | map of boolean or signed integer or string or list of string | `{ CapabilityBoundingSet = [ "" ]; ExecPaths = [ "/nix/store" ]; LockPersonality = true; MemoryDenyWriteExecute = true; NoExecPaths = [ "/" ]; NoNewPrivileges = true; PrivateDevices = true; PrivateTmp = true; ProtectClock = true; ProtectControlGroups = true; ProtectHome = true; ProtectHostname = true; ProtectKernelLogs = true; ProtectKernelModules = true; ProtectKernelTunables = true; ProtectSystem = "strict"; RestrictAddressFamilies = [ "AF_UNIX" ]; RestrictNamespaces = true; RestrictRealtime = true; RestrictSUIDSGID = true; SystemCallArchitectures = "native"; SystemCallFilter = [ "@system-service" ]; }` | The program's systemd service settings, on top of chalkd's floor for hooks. |
+
+### `chalkos.orchestration` { #chalkosorchestration }
+
+Type: submodule or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+
+The flavor's orchestration descriptor: its roles, waves, health, phases, constraints,
+consistency rules, flags and plan hook, checked against `chalkos.hooks` when the image
+builds. Null for a flavor whose nodes the engine orchestrates without one.
+
+The options within each, by their path below `chalkos.orchestration`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `changes`{ #chalkosorchestrationchanges } | map of CEL expression, as chalkosLib.cel "…" gives it | `{ }` | Fields over the running and desired config and image, `change.<flavor>.<name>`. |
+| `consistency`{ #chalkosorchestrationconsistency } | list of submodule | `[ ]` | Rules over every node's desired documents of a cluster. |
+| `consistency.*.message`{ #chalkosorchestrationconsistencymessage } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL that gives the message of a run the rule refuses. |
+| `consistency.*.name`{ #chalkosorchestrationconsistencyname } | string | required | The rule's name. |
+| `consistency.*.rule`{ #chalkosorchestrationconsistencyrule } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL that must hold. |
+| `constraints`{ #chalkosorchestrationconstraints } | list of submodule | `[ ]` | Rules over `cluster.nodes[i].after`, checked before a run and before each stage. |
+| `constraints.*.message`{ #chalkosorchestrationconstraintsmessage } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL that gives the message of a run the rule refuses. |
+| `constraints.*.name`{ #chalkosorchestrationconstraintsname } | string | required | The rule's name. |
+| `constraints.*.rule`{ #chalkosorchestrationconstraintsrule } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL that must hold. |
+| `coordinator`{ #chalkosorchestrationcoordinator } | string or null | `null` | The role the engine treats as coordinator; `coordinator` when null. |
+| `facts`{ #chalkosorchestrationfacts } | attribute set or null | `null` | The hook whose facts are `node.status.<flavor>`, polled on each node once per engine step. |
+| `flags`{ #chalkosorchestrationflags } | map of submodule | `{ }` | Run flags, set with `--set <flavor>.<name>=<value>`. |
+| `flags.<name>.default`{ #chalkosorchestrationflagsdefault } | boolean or signed integer or string | required | The flag's value without --set. |
+| `flags.<name>.help`{ #chalkosorchestrationflagshelp } | string | required | What the flag does. |
+| `flags.<name>.type`{ #chalkosorchestrationflagstype } | one of `bool`, `int`, `string` | required | The flag's type. |
+| `health`{ #chalkosorchestrationhealth } | submodule or null | `null` | How the engine judges a node's boot and the cluster. |
+| `health.cluster`{ #chalkosorchestrationhealthcluster } | list of submodule or (attribute set) convertible to it | `[ ]` | Hooks whose facts `expect` reads. |
+| `health.cluster.*.args`{ #chalkosorchestrationhealthclusterargs } | map of CEL expression, as chalkosLib.cel "…" gives it or CEL expression or a bool, integer, string, list or attribute set | `{ }` | The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is. |
+| `health.cluster.*.completion`{ #chalkosorchestrationhealthclustercompletion } | boolean | `false` | Whether an afterReboot action runs also after a run stopped or failed. |
+| `health.cluster.*.disruptive`{ #chalkosorchestrationhealthclusterdisruptive } | submodule or null | `null` | The condition under which a gate passes only with --allow-disruption, and why. |
+| `health.cluster.*.disruptive.reason`{ #chalkosorchestrationhealthclusterdisruptivereason } | CEL expression, as chalkosLib.cel "…" gives it | required | Why, CEL that gives a string. |
+| `health.cluster.*.disruptive.when`{ #chalkosorchestrationhealthclusterdisruptivewhen } | CEL expression, as chalkosLib.cel "…" gives it | required | When the gate disrupts, and passes only with --allow-disruption. |
+| `health.cluster.*.done`{ #chalkosorchestrationhealthclusterdone } | list of string | `[ ]` | Reasons a DENIED answer counts as OK with. |
+| `health.cluster.*.hook`{ #chalkosorchestrationhealthclusterhook } | string | required | The hook the step calls, which `chalkos.hooks.<name>.on` sets. |
+| `health.cluster.*.maxParallel`{ #chalkosorchestrationhealthclustermaxparallel } | integer of at least 1 | `1` | How many calls of an `on.each` step run at once. |
+| `health.cluster.*.on`{ #chalkosorchestrationhealthclusteron } | value "target" (singular enum) or chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression or null | `null` | Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none. |
+| `health.cluster.*.when`{ #chalkosorchestrationhealthclusterwhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | The targets the step runs for; every target when null. |
+| `health.expect`{ #chalkosorchestrationhealthexpect } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | CEL over the cluster hooks' facts that holds for a healthy cluster. |
+| `health.interval`{ #chalkosorchestrationhealthinterval } | duration such as 10s, 2m or 1h or null | `null` | How often cluster health is polled. |
+| `health.node`{ #chalkosorchestrationhealthnode } | list of submodule or (attribute set) convertible to it | `[ ]` | Hooks chalkd runs on the booting node in its boot health check. |
+| `health.node.*.args`{ #chalkosorchestrationhealthnodeargs } | map of CEL expression, as chalkosLib.cel "…" gives it or CEL expression or a bool, integer, string, list or attribute set | `{ }` | The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is. |
+| `health.node.*.completion`{ #chalkosorchestrationhealthnodecompletion } | boolean | `false` | Whether an afterReboot action runs also after a run stopped or failed. |
+| `health.node.*.disruptive`{ #chalkosorchestrationhealthnodedisruptive } | submodule or null | `null` | The condition under which a gate passes only with --allow-disruption, and why. |
+| `health.node.*.disruptive.reason`{ #chalkosorchestrationhealthnodedisruptivereason } | CEL expression, as chalkosLib.cel "…" gives it | required | Why, CEL that gives a string. |
+| `health.node.*.disruptive.when`{ #chalkosorchestrationhealthnodedisruptivewhen } | CEL expression, as chalkosLib.cel "…" gives it | required | When the gate disrupts, and passes only with --allow-disruption. |
+| `health.node.*.done`{ #chalkosorchestrationhealthnodedone } | list of string | `[ ]` | Reasons a DENIED answer counts as OK with. |
+| `health.node.*.hook`{ #chalkosorchestrationhealthnodehook } | string | required | The hook the step calls, which `chalkos.hooks.<name>.on` sets. |
+| `health.node.*.maxParallel`{ #chalkosorchestrationhealthnodemaxparallel } | integer of at least 1 | `1` | How many calls of an `on.each` step run at once. |
+| `health.node.*.on`{ #chalkosorchestrationhealthnodeon } | value "target" (singular enum) or chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression or null | `null` | Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none. |
+| `health.node.*.when`{ #chalkosorchestrationhealthnodewhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | The targets the step runs for; every target when null. |
+| `health.settle`{ #chalkosorchestrationhealthsettle } | duration such as 10s, 2m or 1h or null | `null` | How long the cluster stays healthy before a run goes on. |
+| `health.tolerate.maxUnhealthyNodes`{ #chalkosorchestrationhealthtoleratemaxunhealthynodes } | integer of at least 0 or null | `null` | How many unhealthy nodes outside the current wave do not pause the run. |
+| `holdNote`{ #chalkosorchestrationholdnote } | string or null | `null` | How a held member stays, as `cordoned`. |
+| `maxNodes`{ #chalkosorchestrationmaxnodes } | integer of at least 1 or null | `null` | The cluster size expressions' cost estimates assume; 100 when null. |
+| `member`{ #chalkosorchestrationmember } | string or null | `null` | The role the engine treats as member; `member` when null. |
+| `messages.noCoordinator`{ #chalkosorchestrationmessagesnocoordinator } | string or null | `null` | The error of a run that must hold a member through a coordinator the cluster lacks; %s is the member. |
+| `order`{ #chalkosorchestrationorder } | list of submodule | `[ ]` | The waves of a run, in order. |
+| `order.*.maxParallel`{ #chalkosorchestrationordermaxparallel } | integer of at least 1 or null | `null` | How many of the wave's nodes change at once; the run's --max-unavailable when null. |
+| `order.*.select`{ #chalkosorchestrationorderselect } | CEL expression, as chalkosLib.cel "…" gives it | required | The nodes of the wave that no earlier wave took. |
+| `order.*.when`{ #chalkosorchestrationorderwhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | CEL over change; the wave is skipped for a run it does not hold for. |
+| `phases`{ #chalkosorchestrationphases } | map of submodule | `{ }` | The phases by name: beforeReboot, ready, afterReboot, beforeDelivery and delivered. |
+| `phases.<name>.actions`{ #chalkosorchestrationphasesactions } | list of submodule or (attribute set) convertible to it | `[ ]` | Hooks the phase runs after its gates. |
+| `phases.<name>.actions.*.args`{ #chalkosorchestrationphasesactionsargs } | map of CEL expression, as chalkosLib.cel "…" gives it or CEL expression or a bool, integer, string, list or attribute set | `{ }` | The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is. |
+| `phases.<name>.actions.*.completion`{ #chalkosorchestrationphasesactionscompletion } | boolean | `false` | Whether an afterReboot action runs also after a run stopped or failed. |
+| `phases.<name>.actions.*.disruptive`{ #chalkosorchestrationphasesactionsdisruptive } | submodule or null | `null` | The condition under which a gate passes only with --allow-disruption, and why. |
+| `phases.<name>.actions.*.disruptive.reason`{ #chalkosorchestrationphasesactionsdisruptivereason } | CEL expression, as chalkosLib.cel "…" gives it | required | Why, CEL that gives a string. |
+| `phases.<name>.actions.*.disruptive.when`{ #chalkosorchestrationphasesactionsdisruptivewhen } | CEL expression, as chalkosLib.cel "…" gives it | required | When the gate disrupts, and passes only with --allow-disruption. |
+| `phases.<name>.actions.*.done`{ #chalkosorchestrationphasesactionsdone } | list of string | `[ ]` | Reasons a DENIED answer counts as OK with. |
+| `phases.<name>.actions.*.hook`{ #chalkosorchestrationphasesactionshook } | string | required | The hook the step calls, which `chalkos.hooks.<name>.on` sets. |
+| `phases.<name>.actions.*.maxParallel`{ #chalkosorchestrationphasesactionsmaxparallel } | integer of at least 1 | `1` | How many calls of an `on.each` step run at once. |
+| `phases.<name>.actions.*.on`{ #chalkosorchestrationphasesactionson } | value "target" (singular enum) or chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression or null | `null` | Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none. |
+| `phases.<name>.actions.*.when`{ #chalkosorchestrationphasesactionswhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | The targets the step runs for; every target when null. |
+| `phases.<name>.expectDegraded`{ #chalkosorchestrationphasesexpectdegraded } | submodule or null | `null` | The degradation the phase causes. |
+| `phases.<name>.expectDegraded.for`{ #chalkosorchestrationphasesexpectdegradedfor } | duration such as 10s, 2m or 1h | required | For how long from the phase's start to the end of the node's settle. |
+| `phases.<name>.expectDegraded.when`{ #chalkosorchestrationphasesexpectdegradedwhen } | CEL expression, as chalkosLib.cel "…" gives it | required | The cluster health results that do not pause the run. |
+| `phases.<name>.gates`{ #chalkosorchestrationphasesgates } | list of submodule or (attribute set) convertible to it | `[ ]` | Read hooks that must answer OK before the phase goes on. |
+| `phases.<name>.gates.*.args`{ #chalkosorchestrationphasesgatesargs } | map of CEL expression, as chalkosLib.cel "…" gives it or CEL expression or a bool, integer, string, list or attribute set | `{ }` | The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is. |
+| `phases.<name>.gates.*.completion`{ #chalkosorchestrationphasesgatescompletion } | boolean | `false` | Whether an afterReboot action runs also after a run stopped or failed. |
+| `phases.<name>.gates.*.disruptive`{ #chalkosorchestrationphasesgatesdisruptive } | submodule or null | `null` | The condition under which a gate passes only with --allow-disruption, and why. |
+| `phases.<name>.gates.*.disruptive.reason`{ #chalkosorchestrationphasesgatesdisruptivereason } | CEL expression, as chalkosLib.cel "…" gives it | required | Why, CEL that gives a string. |
+| `phases.<name>.gates.*.disruptive.when`{ #chalkosorchestrationphasesgatesdisruptivewhen } | CEL expression, as chalkosLib.cel "…" gives it | required | When the gate disrupts, and passes only with --allow-disruption. |
+| `phases.<name>.gates.*.done`{ #chalkosorchestrationphasesgatesdone } | list of string | `[ ]` | Reasons a DENIED answer counts as OK with. |
+| `phases.<name>.gates.*.hook`{ #chalkosorchestrationphasesgateshook } | string | required | The hook the step calls, which `chalkos.hooks.<name>.on` sets. |
+| `phases.<name>.gates.*.maxParallel`{ #chalkosorchestrationphasesgatesmaxparallel } | integer of at least 1 | `1` | How many calls of an `on.each` step run at once. |
+| `phases.<name>.gates.*.on`{ #chalkosorchestrationphasesgateson } | value "target" (singular enum) or chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression or null | `null` | Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none. |
+| `phases.<name>.gates.*.when`{ #chalkosorchestrationphasesgateswhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | The targets the step runs for; every target when null. |
+| `phases.<name>.onTimeout`{ #chalkosorchestrationphasesontimeout } | one of `pause`, `fail` or null | `null` | What a timeout does: pause the run or fail the node; fail when null. |
+| `phases.<name>.timeout`{ #chalkosorchestrationphasestimeout } | duration such as 10s, 2m or 1h or null | `null` | How long the phase's gates are retried. |
+| `plan`{ #chalkosorchestrationplan } | attribute set or null | `null` | The hook that splits a change into stages. |
+| `roles`{ #chalkosorchestrationroles } | map of CEL expression, as chalkosLib.cel "…" gives it | `{ }` | A node's roles: the names whose expression holds for it. |
+| `status.columns`{ #chalkosorchestrationstatuscolumns } | list of submodule | `[ ]` | Columns of chalkctl status. |
+| `status.columns.*.name`{ #chalkosorchestrationstatuscolumnsname } | string | required | The column's name. |
+| `status.columns.*.value`{ #chalkosorchestrationstatuscolumnsvalue } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL over node. |
+
 ## Tests { #tests }
 
 The configs an image's tests give it and what the image should make of them, which nix flake check runs.
@@ -396,6 +517,11 @@ without notice.
 | `chalkosLib.cel.specsChanged`{ #chalkoslibcelspecschanged } | an apiVersion, a kind | CEL that is true when the specs of the kind differ between `oldConfig` and `config`, for a change rule or an effect's `when`. |
 | `chalkosLib.cel.oneOrMany`{ #chalkoslibceloneormany } | a CEL expression | CEL for the value as a list. A section or value of a networkd document is one item or a list of them. |
 | `chalkosLib.cel.matchNames`{ #chalkoslibcelmatchnames } | a config's name | CEL for the names and globs of `Name=` in the `[Match]` sections of the config's `Network` documents, as one string with a space before and after each. |
+| `chalkosLib.cel`{ #chalkoslibcel } | a CEL expression | The expression marked as CEL of `chalkos.orchestration`, as `{ __cel = expr; }`. A step's argument given this way is evaluated by the engine; an argument given as a Nix value reaches the hook as that value. The build checks every expression against the variables of its place. |
+| `chalkosLib.hook`{ #chalkoslibhook } | `{ program ? null; builtin ? false; role ? "operator"; sandbox ? chalkosLib.sandbox.hardened; }` | A hook of `chalkos.hooks`: a program built with `pkg/hook`, or with `builtin = true` a built-in hook of chalkd's plugin for the image's flavor, the role a caller needs (`reader`, `operator` or `admin`), and the program's unit settings. chalkd starts every hook unit with no capabilities, no devices, a private `/tmp` and STATE hidden; the sandbox widens that with `CapabilityBoundingSet`, `DeviceAllow`, `PrivateTmp = false` or `BindReadOnlyPaths` of a path below STATE. `config.chalkos.hooks.<name>.on <where> <step>` builds a step that calls the hook. |
+| `chalkosLib.on.target`{ #chalkoslibontarget } | — | Where a step runs: on the node the step is about. |
+| `chalkosLib.on.anyOf`{ #chalkoslibonanyof } | a `chalkosLib.cel` expression | Where a step runs: on one node the expression selects, which the engine picks and keeps for the run. |
+| `chalkosLib.on.each`{ #chalkosliboneach } | a `chalkosLib.cel` expression | Where a step runs: on every node the expression selects, at most the step's `maxParallel` at once. |
 | `chalkosLib.exampleTests`{ #chalkoslibexampletests } | a prefix, a directory | Tests for `chalkos.tests`, one per YAML or JSON file of the directory, named `<prefix>-<file name without extension>`. Each test checks that the image accepts the file as its config, renders every output from it and passes the outputs' checks. The build fails when two files give the same name, such as `a.yaml` and `a.json`. |
 
 ### A flavor module { #a-flavor-module }

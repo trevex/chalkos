@@ -408,7 +408,8 @@ sets `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`:
 The modules start each program with `lib.getExe`, so each package sets `meta.mainProgram` to
 `chalkd` or `chalkos-console`. chalkctl runs on the operator's machine and is no part of the image.
 
-A chalkd that lacks the flavor an image's `/etc/chalkos/flavor` names refuses to start, and says
+A chalkd that lacks the flavor an image's `/etc/chalkos/flavor` names refuses to start, unless the
+image declares hooks, whose programs then make up the flavor's part on the node. Otherwise it says
 how to build one:
 
 ```text

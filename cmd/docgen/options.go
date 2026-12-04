@@ -65,6 +65,7 @@ var imagePages = []optionPage{
 			{"Outputs", "outputs", "The files a node renders from its documents at each delivery.", []string{"chalkos.outputs"}},
 			{"Effects", "effects", "What a delivery does to units when outputs, documents or facts change.", []string{"chalkos.effects"}},
 			{"Diagnostics", "diagnostics", "The read-only commands a client of the node API runs on a node with chalkctl node diag.", []string{"chalkos.diagnostics"}},
+			{"Orchestration", "orchestration", "The hooks of the image's flavor and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.", []string{"chalkos.hooks", "chalkos.orchestration"}},
 			{"Tests", "tests", "The configs an image's tests give it and what the image should make of them, which nix flake check runs.", []string{"chalkos.tests", "chalkos.testsOnBuild"}},
 			{"Image directory", "image-directory", "The files a flavor adds to its image's directory, which chalkctl reads with the schemas.", []string{"chalkos.imageDirectory"}},
 			{"Flavor", "flavor", "The flavor an image carries, which its flavor module sets.", []string{"chalkos.flavor"}},

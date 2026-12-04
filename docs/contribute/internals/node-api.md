@@ -227,3 +227,24 @@ Two reasons tell a caller's mistake from a hook's failure. Both are `chalkos.dev
 A hook that answers `RESULT_DENIED` has not failed. The call succeeds, and the answer carries the
 reason and the last lines of the hook's log.
 
+
+## The contract carries the orchestration
+
+`Contract` (`pkg/chalkd/contract.go`) serves the image's `orchestration.json` and `hooks.json` as
+bytes, empty when the image has none, and `descriptor_digest`, the SHA-256 of both files in that
+order, which `orchestration.Digest` computes for chalkd and the SDK alike. With
+`ContractRequest.staged` it serves the contract of the image staged in the inactive slot: under the
+Server's lock, as `GetConfig` reads a staged slot, it reads the schemas, `os-release`, the flavor
+file, the two files and the flavor's facts from the staged image's store through
+`imageSlots.Read`. Without a staged image the call is `NOT_FOUND`.
+
+`LogsRequest.call_id` streams the lines of one hook call: `journalArgs` matches
+`CHALKOS_CALL_ID=<id>` instead of a unit, after `Logs` checked the ID is 8 to 32 lower-case hex
+digits, so no other journalctl argument can pass through it. `chalkctl node hook` chooses the call
+ID itself and follows the call's lines while it calls `HookService.Run`: chalkd answers `Logs`
+once the call has a line, and journalctl starts at the boot's first line, so none is missed. It
+stops at the line chalkd ends every call with.
+
+A flavor of hook programs alone has no chalkd plugin. `flavor.NewRegistry` takes whether the image
+declares hooks, from `/etc/chalkos/hooks.json`, and serves such an image with no active plugin;
+`Registry.Flavor` still names its flavor, which `Info` and `Contract` report.
