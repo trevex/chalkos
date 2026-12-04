@@ -120,8 +120,11 @@ const nodeDiagExample = `  # List w1's diagnostics.
   # Whether w1 reaches a registry's port.
   chalkctl node diag w1 tcp-connect address=2001:db8::5000 port=443`
 
-const nodeRenewLong = `Issues the node a new node certificate and key from the node CA and delivers them, also once the
-node's own certificate expired. Such a node is verified by the OS CA as of its certificate's
+const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node CA and delivers them, also
+once the node's own certificate expired. Without a node, it renews every node of the cluster, the
+one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
+thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
+unless the cluster's flavor holds the node CA and renews them itself, as Kubernetes does. Such a node is verified by the OS CA as of its certificate's
 start, so chalkctl trusts the node's old key: someone holding a leaked, expired key of the node
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
@@ -136,7 +139,18 @@ When the refresh fails, the command fails, naming what to run, and the secrets f
 revocation as not refreshed: chalkctl prunes no revoked node while it does, and rotate, node
 prune-revoked and the next command run with --ignore-revoked refresh it first.`
 
-const nodeRenewExample = `  chalkctl node renew w1`
+const nodeRenewExample = `  chalkctl node renew w1
+
+  # Renew the nodes of the cluster lab whose certificates are due.
+  chalkctl node renew --cluster lab`
+
+const nodeCertificateLong = `Shows the node certificate a node presents: its subject and issuer, the node CA of its
+cluster; when it starts, which every chalkos issuer backdates by an hour for clocks that lag; when
+it was issued, an hour after its start; when it expires; and when it is due for renewal, two
+thirds into its lifetime. An expired certificate is shown too.`
+
+const nodeCertificateExample = `  chalkctl node certificate cp2
+  chalkctl node certificate cp2 -o json`
 
 const configLong = `Delivers a node's config from the fleet documents and acts on its trial or pending config. config
 apply delivers the config, and chalkctl apply is its short form. config confirm confirms a config

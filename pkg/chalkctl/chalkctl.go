@@ -105,7 +105,7 @@ func newCommand(a *app) *cobra.Command {
 	gen := cli.Group(&cobra.Command{Use: "gen", Short: "Generate files of a cluster", Long: genLong, Example: genExample})
 	gen.AddCommand(a.genSecretsCommand())
 	node := cli.Group(&cobra.Command{Use: "node", Short: "Manage one node: access, image, reboot and diagnostics", Long: nodeLong, Example: nodeExample})
-	node.AddCommand(a.nodeRenewCommand(), a.nodeDiagCommand(), a.nodeActivateCommand(), a.nodeRebootCommand(), a.nodeHookCommand())
+	node.AddCommand(a.nodeRenewCommand(), a.nodeCertificateCommand(), a.nodeDiagCommand(), a.nodeActivateCommand(), a.nodeRebootCommand(), a.nodeHookCommand())
 	config := cli.Group(&cobra.Command{Use: "config", Short: "Deliver a node's config and act on its trial or pending config", Long: configLong, Example: configExample})
 	config.AddCommand(a.applyConfigCommand(false), a.confirmConfigCommand(), a.rollbackConfigCommand(), a.discardPendingCommand())
 	client := cli.Group(&cobra.Command{Use: "client", Short: "Manage client files", Long: clientLong, Example: clientExample})

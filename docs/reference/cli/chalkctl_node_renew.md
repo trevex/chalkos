@@ -1,16 +1,19 @@
 ---
 title: "chalkctl node renew"
-description: "Issue a node a new node certificate, also once its own expired"
+description: "Issue a node, or the due nodes of a cluster, a new node certificate, also once its own expired"
 ---
 
 # chalkctl node renew
 
 ```sh
-chalkctl node renew <node> [flags]
+chalkctl node renew [<node>] [flags]
 ```
 
-Issues the node a new node certificate and key from the node CA and delivers them, also once the
-node's own certificate expired. Such a node is verified by the OS CA as of its certificate's
+Issues the node a new node certificate and key from its cluster's node CA and delivers them, also
+once the node's own certificate expired. Without a node, it renews every node of the cluster, the
+one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
+thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
+unless the cluster's flavor holds the node CA and renews them itself, as Kubernetes does. Such a node is verified by the OS CA as of its certificate's
 start, so chalkctl trusts the node's old key: someone holding a leaked, expired key of the node
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
@@ -43,6 +46,9 @@ The command needs the secrets file.
 
 ```sh
 chalkctl node renew w1
+
+# Renew the nodes of the cluster lab whose certificates are due.
+chalkctl node renew --cluster lab
 ```
 
 ## See also

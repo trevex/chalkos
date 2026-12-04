@@ -49,6 +49,8 @@ type Conn struct {
 	transport   *http.Transport
 	mu          sync.Mutex
 	fingerprint string
+	// peer is the chain the node presented, its certificate first.
+	peer []*x509.Certificate
 	// conns are the open connections, which Close ends.
 	conns map[*trackedConn]struct{}
 	// closed is set by Close: a dial still under way then gets a connection nothing would end.
@@ -128,6 +130,13 @@ func (c *Conn) Fingerprint() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.fingerprint
+}
+
+// PeerCertificates returns the chain the node presented, its certificate first, once connected.
+func (c *Conn) PeerCertificates() []*x509.Certificate {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.peer
 }
 
 // Dial prepares a client of the node at endpoint, host or host:port; the port defaults to
@@ -250,7 +259,7 @@ func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	}
 	fp := pki.Fingerprint(cs.PeerCertificates[0].Raw)
 	c.mu.Lock()
-	c.fingerprint = fp
+	c.fingerprint, c.peer = fp, cs.PeerCertificates
 	c.mu.Unlock()
 	return v.verify(cs.PeerCertificates, fp)
 }
