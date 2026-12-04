@@ -10,8 +10,10 @@ pkgs.runCommand "chalkos-test-secrets"
   ''
     mkdir -p $out
     cp $secrets $out/secrets.json
-    jq '{version, osCA: {certificate: .osCA.certificate}, nodeCA: {certificate: .nodeCA.certificate},
-      kubernetes: (.kubernetes | {ca: {certificate: .ca.certificate}, frontProxyCA: {certificate: .frontProxyCA.certificate}, etcdCA: {certificate: .etcdCA.certificate},
-        kubeletServingCA: {certificate: .kubeletServingCA.certificate}})}' \
+    # The public half, as chalkctl writes it: the OS CA, and each cluster's node CA and the
+    # certificates of its x509-ca materials.
+    jq '{version, osCA: {certificate: .osCA.certificate},
+      clusters: (.clusters | map_values({nodeCA: .nodeCA.current.certificate,
+        materials: ((.materials // {}) | map_values(select(.type == "x509-ca") | .current.certificate))}))}' \
       $secrets > $out/secrets.pub.json
   ''

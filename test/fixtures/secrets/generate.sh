@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Writes the test-only secrets of this directory anew: secrets.json, in the format of
-# `chalkctl gen secrets --plaintext`, and the Secure Boot keys PK, KEK and db with their
-# certificates. Run it from the development shell, which has openssl and jq, to rotate them; the
-# test images and VMs then change with them. Every certificate is valid from 2026-01-01 to
+# Writes the test-only secrets of this directory anew: secrets.json, a version 4 secrets file as
+# `chalkctl gen secrets --plaintext` and `chalkctl secrets sync` write it for the fixtures' fleet
+# documents, and the Secure Boot keys PK, KEK and db with their certificates. Run it from the
+# development shell, which has openssl and jq, to rotate them; the test images and VMs then change
+# with them. Every certificate is valid from 2026-01-01 to
 # 2126-01-01, so no VM clock sees it outside its validity.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -29,26 +30,47 @@ printf '%s\n' "basicConstraints=critical,CA:TRUE,pathlen:0" "keyUsage=critical,k
 openssl x509 -req -in "$work/node-ca.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial 2 \
   -sha256 "${validity[@]}" -extfile "$work/node-ca.ext" -out "$work/node-ca.crt"
 
-ca kubernetes "chalkos Kubernetes CA" 0
-ca front-proxy "chalkos front-proxy CA" 0
-ca etcd "chalkos etcd CA" 0
-ca kubelet-serving "chalkos kubelet serving CA" 0
-key sa.key
+# The common names of the Kubernetes CAs, as the Kubernetes images declare them.
+declare -A cn=([ca]=kubernetes [front-proxy]=front-proxy-ca [etcd]=etcd-ca [kubelet-serving]=kubelet-serving-ca)
+# kubernetes <cluster>: the cluster's four CAs, service account key and encryption key.
+kubernetes() {
+  for name in ca front-proxy etcd kubelet-serving; do
+    ca "$1-$name" "${cn[$name]}" 0
+  done
+  key "$1-sa.key"
+  openssl rand -base64 32 >"$work/$1-encryption"
+}
+# The Kubernetes clusters of the fixtures' fleet documents.
+k8s=(lab bgp ha)
+for c in "${k8s[@]}"; do kubernetes "$c"; done
 
+# Version 4: core material top-level, and a part for each cluster of the fixtures' fleet documents
+# (test, plain; routers, of the router flavor; lab, bgp and ha, of the Kubernetes flavor), each with
+# the node CA, which every cluster holds alike, and a Kubernetes cluster's materials.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
   --rawfile nodeCACert "$work/node-ca.crt" --rawfile nodeCAKey "$work/node-ca.key" \
   --arg recovery "$(openssl rand -base64 32)" \
-  --rawfile k8sCert "$work/kubernetes.crt" --rawfile k8sKey "$work/kubernetes.key" \
-  --rawfile frontCert "$work/front-proxy.crt" --rawfile frontKey "$work/front-proxy.key" \
-  --rawfile etcdCert "$work/etcd.crt" --rawfile etcdKey "$work/etcd.key" \
-  --rawfile servingCert "$work/kubelet-serving.crt" --rawfile servingKey "$work/kubelet-serving.key" \
-  --rawfile sa "$work/sa.key" \
-  --arg encryption "$(openssl rand -base64 32)" \
-  '{version: 3, osCA: {certificate: $caCert, key: $caKey}, nodeCA: {certificate: $nodeCACert, key: $nodeCAKey}, recoverySecret: $recovery,
-    kubernetes: {ca: {certificate: $k8sCert, key: $k8sKey}, frontProxyCA: {certificate: $frontCert, key: $frontKey},
-      etcdCA: {certificate: $etcdCert, key: $etcdKey}, kubeletServingCA: {certificate: $servingCert, key: $servingKey},
-      serviceAccountKey: $sa, encryptionKey: $encryption, encryptionKeyName: "chalkos"}}' \
+  --argjson k8s "$(for c in "${k8s[@]}"; do
+    jq -n --arg c "$c" \
+      --rawfile ca "$work/$c-ca.crt" --rawfile caKey "$work/$c-ca.key" \
+      --rawfile fp "$work/$c-front-proxy.crt" --rawfile fpKey "$work/$c-front-proxy.key" \
+      --rawfile etcd "$work/$c-etcd.crt" --rawfile etcdKey "$work/$c-etcd.key" \
+      --rawfile ks "$work/$c-kubelet-serving.crt" --rawfile ksKey "$work/$c-kubelet-serving.key" \
+      --rawfile sa "$work/$c-sa.key" --rawfile enc "$work/$c-encryption" \
+      '{($c): {
+        ca: {type: "x509-ca", current: {certificate: $ca, key: $caKey}},
+        frontProxyCA: {type: "x509-ca", current: {certificate: $fp, key: $fpKey}},
+        etcdCA: {type: "x509-ca", current: {certificate: $etcd, key: $etcdKey}},
+        kubeletServingCA: {type: "x509-ca", current: {certificate: $ks, key: $ksKey}},
+        serviceAccountKey: {type: "signing-key", current: {key: $sa}},
+        encryptionKey: {type: "named-symmetric-key", current: {name: "chalkos-20260101t000000z", key: ($enc | rtrimstr("\n"))}}}}'
+  done | jq -s add)" \
+  '{version: 4, storeVersion: 1,
+    osCA: {certificate: $caCert, key: $caKey}, recoverySecret: $recovery,
+    clusters: ({test: {}, routers: {flavor: "router"}}
+      + ($k8s | map_values({flavor: "kubernetes", materials: .})))
+      | map_values(. + {nodeCA: {type: "x509-ca", current: {certificate: $nodeCACert, key: $nodeCAKey}}})}' \
   >secrets.json
 
 # The Secure Boot keys, RSA 2048 as firmware takes them.
