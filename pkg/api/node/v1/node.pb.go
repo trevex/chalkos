@@ -1064,8 +1064,12 @@ type ContractResponse struct {
 	Hooks []byte `protobuf:"bytes,7,opt,name=hooks,proto3" json:"hooks,omitempty"`
 	// sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either.
 	DescriptorDigest string `protobuf:"bytes,8,opt,name=descriptor_digest,json=descriptorDigest,proto3" json:"descriptor_digest,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The image's secrets.json: the managed materials its flavor declares, which chalkctl keeps in
+	// the secrets file. Unset for an image without one; set and empty for an empty one, which
+	// chalkctl refuses.
+	Secrets       []byte `protobuf:"bytes,9,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ContractResponse) Reset() {
@@ -1152,6 +1156,13 @@ func (x *ContractResponse) GetDescriptorDigest() string {
 		return x.DescriptorDigest
 	}
 	return ""
+}
+
+func (x *ContractResponse) GetSecrets() []byte {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
 }
 
 // A message of the Install stream: the header first, then the image's chunks.
@@ -1477,7 +1488,9 @@ type ImageContract struct {
 	// The image's orchestration.json; empty without a descriptor.
 	Orchestration []byte `protobuf:"bytes,4,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
 	// The image's hooks.json; empty without hooks.
-	Hooks         []byte `protobuf:"bytes,5,opt,name=hooks,proto3" json:"hooks,omitempty"`
+	Hooks []byte `protobuf:"bytes,5,opt,name=hooks,proto3" json:"hooks,omitempty"`
+	// The image's secrets.json, as ContractResponse.secrets.
+	Secrets       []byte `protobuf:"bytes,6,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1543,6 +1556,13 @@ func (x *ImageContract) GetOrchestration() []byte {
 func (x *ImageContract) GetHooks() []byte {
 	if x != nil {
 		return x.Hooks
+	}
+	return nil
+}
+
+func (x *ImageContract) GetSecrets() []byte {
+	if x != nil {
+		return x.Secrets
 	}
 	return nil
 }
@@ -6588,7 +6608,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x04uuid\x18\x06 \x01(\tR\x04uuid\x12\x18\n" +
 	"\acontent\x18\a \x01(\tR\acontent\")\n" +
 	"\x0fContractRequest\x12\x16\n" +
-	"\x06staged\x18\x01 \x01(\bR\x06staged\"\x84\x03\n" +
+	"\x06staged\x18\x01 \x01(\bR\x06staged\"\xaf\x03\n" +
 	"\x10ContractResponse\x12H\n" +
 	"\aschemas\x18\x01 \x03(\v2..chalkos.node.v1.ContractResponse.SchemasEntryR\aschemas\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x1a\n" +
@@ -6597,10 +6617,13 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x06flavor\x18\x05 \x01(\tR\x06flavor\x12$\n" +
 	"\rorchestration\x18\x06 \x01(\fR\rorchestration\x12\x14\n" +
 	"\x05hooks\x18\a \x01(\fR\x05hooks\x12+\n" +
-	"\x11descriptor_digest\x18\b \x01(\tR\x10descriptorDigest\x1a:\n" +
+	"\x11descriptor_digest\x18\b \x01(\tR\x10descriptorDigest\x12\x1d\n" +
+	"\asecrets\x18\t \x01(\fH\x00R\asecrets\x88\x01\x01\x1a:\n" +
 	"\fSchemasEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\x8a\x01\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01B\n" +
+	"\n" +
+	"\b_secrets\"\x8a\x01\n" +
 	"\x0eInstallRequest\x128\n" +
 	"\x06header\x18\x01 \x01(\v2\x1e.chalkos.node.v1.InstallHeaderH\x00R\x06header\x123\n" +
 	"\x05chunk\x18\x02 \x01(\v2\x1b.chalkos.node.v1.ImageChunkH\x00R\x05chunkB\t\n" +
@@ -6620,19 +6643,22 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x06source\x18\v \x01(\v2\x1c.chalkos.node.v1.ImageSourceH\x01R\x06source\x12=\n" +
 	"\x0fflavor_payloads\x18\f \x03(\v2\x14.google.protobuf.AnyR\x0eflavorPayloadsB\b\n" +
 	"\x06targetB\b\n" +
-	"\x06origin\"\xb3\x03\n" +
+	"\x06origin\"\xde\x03\n" +
 	"\rImageContract\x12d\n" +
 	"\x12system_definitions\x18\x01 \x03(\v25.chalkos.node.v1.ImageContract.SystemDefinitionsEntryR\x11systemDefinitions\x12E\n" +
 	"\aschemas\x18\x02 \x03(\v2+.chalkos.node.v1.ImageContract.SchemasEntryR\aschemas\x127\n" +
 	"\fflavor_facts\x18\x03 \x01(\v2\x14.google.protobuf.AnyR\vflavorFacts\x12$\n" +
 	"\rorchestration\x18\x04 \x01(\fR\rorchestration\x12\x14\n" +
-	"\x05hooks\x18\x05 \x01(\fR\x05hooks\x1aD\n" +
+	"\x05hooks\x18\x05 \x01(\fR\x05hooks\x12\x1d\n" +
+	"\asecrets\x18\x06 \x01(\fH\x00R\asecrets\x88\x01\x01\x1aD\n" +
 	"\x16SystemDefinitionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fSchemasEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\t\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01B\n" +
+	"\n" +
+	"\b_secrets\"\t\n" +
 	"\aInPlace\"\x8b\x01\n" +
 	"\rDiskReference\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
@@ -7268,6 +7294,7 @@ func file_chalkos_node_v1_node_proto_init() {
 	if File_chalkos_node_v1_node_proto != nil {
 		return
 	}
+	file_chalkos_node_v1_node_proto_msgTypes[8].OneofWrappers = []any{}
 	file_chalkos_node_v1_node_proto_msgTypes[9].OneofWrappers = []any{
 		(*InstallRequest_Header)(nil),
 		(*InstallRequest_Chunk)(nil),
@@ -7278,6 +7305,7 @@ func file_chalkos_node_v1_node_proto_init() {
 		(*InstallHeader_Contract)(nil),
 		(*InstallHeader_Source)(nil),
 	}
+	file_chalkos_node_v1_node_proto_msgTypes[11].OneofWrappers = []any{}
 	file_chalkos_node_v1_node_proto_msgTypes[16].OneofWrappers = []any{
 		(*ImageSource_Oci)(nil),
 	}

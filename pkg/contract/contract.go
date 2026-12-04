@@ -5,7 +5,9 @@
 //   - facts.json, the facts those rules and the effects' rules read;
 //   - effects.json, what a delivery does to services, and services.json, the units granted kinds;
 //   - outputs.json and validators.json, the programs that read the node's config documents;
-//   - diagnostics.json, the commands an admin may run on the node.
+//   - diagnostics.json, the commands an admin may run on the node;
+//   - secrets.json, the managed materials the image's flavor declares, which Load reads without
+//     decoding: chalkd serves them in its contract, and chalkctl reads them.
 //
 // A missing file other than schemas/ declares none. The change rules and the effects' rules compile
 // when first asked for, as a boot renders the outputs without them.
@@ -20,7 +22,9 @@ package contract
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -45,6 +49,9 @@ const (
 	OutputsFile     = "outputs.json"
 	ValidatorsFile  = "validators.json"
 	DiagnosticsFile = "diagnostics.json"
+	// SecretsFile is materials.File, named here so chalkos-rules, which loads contracts, does not
+	// link the materials package.
+	SecretsFile = "secrets.json"
 )
 
 // Contract is an image's contract, loaded and checked. It is safe for concurrent use.
@@ -58,6 +65,8 @@ type Contract struct {
 	Outputs     map[string]outputs.Definition
 	Validators  map[string]outputs.Validator
 	Diagnostics map[string]diagnostics.Definition
+	// Secrets is the image's secrets.json as the file holds it; nil for an image without one.
+	Secrets []byte
 
 	// The rules are compiled when first asked for, so a Contract built as a literal compiles them
 	// as one Load returns does.
@@ -137,6 +146,10 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 	c.Validators, err = outputs.ReadValidators(filepath.Join(dir, ValidatorsFile))
 	errs = append(errs, err)
 	c.Diagnostics, err = diagnostics.Read(filepath.Join(dir, DiagnosticsFile))
+	errs = append(errs, err)
+	if c.Secrets, err = os.ReadFile(filepath.Join(dir, SecretsFile)); errors.Is(err, fs.ErrNotExist) {
+		c.Secrets, err = nil, nil
+	}
 	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

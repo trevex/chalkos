@@ -38,6 +38,7 @@ buildGoProgram {
     ../../pkg/poll
     ../../pkg/strs
     ../../pkg/jsonfile
+    ../../pkg/materials
     ../../pkg/kubernetes
     ../../pkg/flavor
     ../../pkg/modulepolicy

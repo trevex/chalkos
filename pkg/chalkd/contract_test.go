@@ -9,10 +9,12 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/orchestration"
 )
 
@@ -27,6 +29,29 @@ func TestContract(t *testing.T) {
 	}
 	if m := resp; m.Image != "worker-metal" || m.Platform != "metal" {
 		t.Errorf("contract of the image %q on %q, want the os-release's worker-metal and metal", m.Image, m.Platform)
+	}
+	if resp.Secrets != nil {
+		t.Errorf("an image without secrets.json declares %q", resp.Secrets)
+	}
+	declarations := []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "kubernetes"}`)
+	writeContract(t, s, contract.SecretsFile, string(declarations))
+	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || string(resp.Secrets) != string(declarations) {
+		t.Errorf("secrets = %q, %v; want the image's secrets.json", resp.GetSecrets(), err)
+	}
+	// An empty secrets.json reaches chalkctl as one, which its preflight refuses, apart from none.
+	writeContract(t, s, contract.SecretsFile, "")
+	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.Secrets == nil {
+		t.Errorf("secrets = %#v, %v; want the image's empty secrets.json", resp.GetSecrets(), err)
+	}
+	for _, sent := range [][]byte{nil, {}} {
+		data, err := proto.Marshal(&nodev1.ContractResponse{Secrets: sent})
+		var got nodev1.ContractResponse
+		if err == nil {
+			err = proto.Unmarshal(data, &got)
+		}
+		if err != nil || (got.Secrets == nil) != (sent == nil) {
+			t.Errorf("secrets %#v arrive as %#v, %v", sent, got.Secrets, err)
+		}
 	}
 	kubernetesImage(t, s)
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.FlavorFacts == nil {

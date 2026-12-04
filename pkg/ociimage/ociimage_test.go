@@ -154,6 +154,7 @@ func TestContractTar(t *testing.T) {
 		Schemas:     map[string][]byte{"b.json": []byte("b"), "a.json": []byte("a")},
 		Definitions: map[string][]byte{"00-esp.conf": []byte("esp")},
 		Facts:       map[string][]byte{"kubernetes": []byte("{}")},
+		Secrets:     []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1"}`),
 	}
 	data, err := c.Tar()
 	if err != nil {
@@ -174,11 +175,51 @@ func TestContractTar(t *testing.T) {
 			t.Errorf("%s: %+v", h.Name, h)
 		}
 	}
-	if want := []string{"facts/kubernetes.json", "metadata.json", "repart.d/00-esp.conf", "schemas/a.json", "schemas/b.json"}; !slices.Equal(names, want) {
+	if want := []string{"facts/kubernetes.json", "metadata.json", "repart.d/00-esp.conf", "schemas/a.json", "schemas/b.json", "secrets.json"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
 	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
 		t.Errorf("ParseContract = %+v, %v", got, err)
+	}
+	// A contract without material declarations stays valid and writes no secrets.json.
+	c.Secrets = nil
+	if data, err = c.Tar(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
+		t.Errorf("ParseContract without secrets.json = %+v, %v", got, err)
+	}
+	// An empty secrets.json stays one, which the preflight refuses, apart from none.
+	c.Secrets = []byte{}
+	if data, err = c.Tar(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || got.Secrets == nil || !reflect.DeepEqual(got, c) {
+		t.Errorf("ParseContract with an empty secrets.json = %+v, %v", got, err)
+	}
+}
+
+// TestReadContractDirReadsSecrets reads the material declarations of an image directory with
+// them, and none of one without.
+func TestReadContractDirReadsSecrets(t *testing.T) {
+	dir := t.TempDir()
+	imagetest.WriteDir(t, dir, nodeImage)
+	c, err := ociimage.ReadContractDir(dir)
+	if err != nil || c.Secrets != nil {
+		t.Fatalf("ReadContractDir = %v, secrets %q", err, c.Secrets)
+	}
+	declarations := []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "kubernetes"}`)
+	if err := os.WriteFile(filepath.Join(dir, "secrets.json"), declarations, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = ociimage.ReadContractDir(dir); err != nil || string(c.Secrets) != string(declarations) {
+		t.Errorf("ReadContractDir = %v, secrets %q", err, c.Secrets)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secrets.json"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = ociimage.ReadContractDir(dir); err != nil || c.Secrets == nil || len(c.Secrets) != 0 {
+		t.Errorf("ReadContractDir of an empty secrets.json = %v, secrets %#v", err, c.Secrets)
 	}
 }
 
@@ -258,6 +299,7 @@ func TestParseContract(t *testing.T) {
 		"the contract has no metadata":                             valid[1:],
 		"holds metadata.json twice":                                append(valid, reg("metadata.json")),
 		"holds hooks.json twice":                                   append(valid, reg("hooks.json"), reg("hooks.json")),
+		"holds secrets.json twice":                                 append(valid, reg("secrets.json"), reg("secrets.json")),
 		"holds facts/test.json twice":                              append(valid, reg("facts/test.json"), reg("facts/test.json")),
 		`"facts/.json", the facts of a layer whose name is not`:    append(valid, reg("facts/.json")),
 		`"facts/Kubernetes.json", the facts of a layer whose name`: append(valid, reg("facts/Kubernetes.json")),

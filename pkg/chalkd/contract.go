@@ -25,7 +25,7 @@ import (
 
 // Contract returns what the running image, or with staged the image staged in the inactive slot,
 // was built for: its flavor, its schemas as files, its flavor's facts, and its orchestration
-// descriptor and hook table, so a client checks config against exactly what chalkd translates it
+// descriptor, hook table and material declarations, so a client checks config against exactly what chalkd translates it
 // for and plans a run with the image's own orchestration.
 func (s *Server) Contract(ctx context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
 	// The installer runs an image of its own: config is for the image it installs, which comes
@@ -116,10 +116,10 @@ func (s *Server) stagedContract(ctx context.Context) (*nodev1.ContractResponse, 
 	return resp, nil
 }
 
-// orchestrationOf fills resp's descriptor, hook table and their digest from the contract
-// directory read reads; an image without either leaves them empty.
+// orchestrationOf fills resp's descriptor, hook table, their digest and the material
+// declarations from the contract directory read reads; an image without them leaves them empty.
 func orchestrationOf(resp *nodev1.ContractResponse, read func(name string) ([]byte, error)) error {
-	for name, to := range map[string]*[]byte{orchestration.File: &resp.Orchestration, hook.TableFile: &resp.Hooks} {
+	for name, to := range map[string]*[]byte{orchestration.File: &resp.Orchestration, hook.TableFile: &resp.Hooks, contract.SecretsFile: &resp.Secrets} {
 		data, err := read(name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("read the image's %s: %w", name, err)
