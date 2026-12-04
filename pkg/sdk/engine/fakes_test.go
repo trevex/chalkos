@@ -24,6 +24,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -70,6 +71,8 @@ type fakeNode struct {
 	onStatus func(health bool) error
 	// onChange, when set, hears each call that changes the node, before the node answers it.
 	onChange func(procedure string)
+	// cert is the node certificate its status reports; a delivered one replaces it.
+	cert *nodev1.CertificateStatus
 }
 
 func (f *fakeNode) count(procedure string) {
@@ -161,7 +164,11 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	if f.failed != nil {
 		b.Failed = bootImage(f.failed)
 	}
-	return &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, Trial: f.trial, ConfigActivation: f.activation, Fence: fenced.Fence}, nil
+	st := &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, Trial: f.trial, ConfigActivation: f.activation, Fence: fenced.Fence}
+	if f.cert != nil {
+		st.Certificates = []*nodev1.CertificateStatus{f.cert}
+	}
+	return st, nil
 }
 
 func (f *fakeNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
@@ -265,6 +272,19 @@ func (f *fakeNode) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReque
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(req.NodeCertificate) > 0 {
+		// As chalkd, a node keeps its own config for a delivery without config, and one that runs
+		// none has none to keep.
+		if f.config == "" {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "STATE holds no config for the running image, so the node has no identity to keep; deliver config with chalkctl config apply")
+		}
+		leaf, err := pki.ParseCertificate(req.NodeCertificate)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+		}
+		f.cert = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: pki.Fingerprint(leaf.Raw), NotBefore: timestamppb.New(leaf.NotBefore), NotAfter: timestamppb.New(leaf.NotAfter)}
+		return &nodev1.ApplyConfigResponse{}, nil
+	}
 	if req.GetTry() != nil && req.Config == f.config {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the node runs config %s already; a trial needs a config that changes it", f.config))
 	}

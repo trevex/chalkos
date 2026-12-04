@@ -191,6 +191,8 @@ type Expect struct {
 	RootHash  string `json:"rootHash,omitempty"`
 	NotBootID string `json:"notBootId,omitempty"`
 	Version   string `json:"version,omitempty"`
+	// Certificate is the fingerprint of the node certificate the run delivered.
+	Certificate string `json:"certificate,omitempty"`
 }
 
 // TrialRecord is a config the run delivered on trial.

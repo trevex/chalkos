@@ -1,0 +1,103 @@
+package engine
+
+import (
+	"context"
+	"crypto/x509"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
+)
+
+// Renewer issues node certificates for a run: the engine renews a node's certificate within its
+// renewal window after the node's other steps, when the cluster's flavor holds no node CA to
+// renew them itself.
+type Renewer interface {
+	// Renew issues the node a certificate and key, PEM.
+	Renew(ctx context.Context, node string) (cert, key []byte, err error)
+}
+
+// renewAfter renews the node's certificate once its steps are done, unless the run leaves it on
+// trial, when chalkd takes no other delivery. A node that refuses the certificate for its state,
+// as one that runs no config, keeps its old one with a warning: the next run renews it.
+func (e *Engine) renewAfter(ctx context.Context, n *node) error {
+	e.mu.Lock()
+	r := e.nodeRecord(n.name)
+	onTrial := r != nil && r.State == Trial
+	e.mu.Unlock()
+	if onTrial {
+		return nil
+	}
+	err := e.ensureCertificate(ctx, n)
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		if _, fenced := Fenced(err); !fenced {
+			e.warn("%s: node certificate not renewed: %v; the next run renews it", n.name, err)
+			return nil
+		}
+	}
+	return err
+}
+
+// ensureCertificate gives the node a new node certificate when the one its status reports, as the
+// plan read it, is within its renewal window, two thirds into its lifetime as pki.RenewAt has it. A node whose
+// status names no dates and a run without a Renewer are left alone. A resume reads the node's
+// status anew, so a certificate the resumed run delivered is not due and is not issued again.
+func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
+	if e.Renewer == nil {
+		return nil
+	}
+	// A plan that did not read the node's status, as a delivery to one node's, reads it here.
+	if n.status == nil {
+		if err := e.call(ctx, n.name, flavor.Fetch(&n.status, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+			return conn.Status(ctx, &nodev1.StatusRequest{})
+		})); err != nil {
+			return err
+		}
+	}
+	var cert *nodev1.CertificateStatus
+	for _, c := range n.status.GetCertificates() {
+		if c.GetName() == client.NameNode {
+			cert = c
+		}
+	}
+	if cert.GetNotBefore() == nil || cert.GetNotAfter() == nil {
+		return nil
+	}
+	due := pki.RenewAt(&x509.Certificate{NotBefore: cert.GetNotBefore().AsTime(), NotAfter: cert.GetNotAfter().AsTime()})
+	if time.Now().Before(due) {
+		return nil
+	}
+	chain, key, err := e.Renewer.Renew(ctx, n.name)
+	if err != nil {
+		return flavor.Named(n.name, err)
+	}
+	leaf, err := pki.ParseCertificate(chain)
+	if err != nil {
+		return flavor.Named(n.name, err)
+	}
+	e.mu.Lock()
+	state := Pending
+	if r := e.nodeRecord(n.name); r != nil {
+		state = r.State
+	}
+	e.mu.Unlock()
+	if err := e.dispatch(ctx, n, state, "ensure-certificate", &Expect{Certificate: pki.Fingerprint(leaf.Raw)}); err != nil {
+		return err
+	}
+	err = e.call(ctx, n.name, func(conn *client.Conn) error {
+		_, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{NodeCertificate: chain, NodeKey: key})
+		return err
+	})
+	if _, fenced := Fenced(err); fenced {
+		e.noteFenced(err)
+	}
+	if err != nil {
+		return flavor.Named(n.name, err)
+	}
+	e.say("%s: renewed its node certificate, due since %s", n.name, due.UTC().Format(time.RFC3339))
+	return nil
+}

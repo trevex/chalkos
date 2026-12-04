@@ -169,6 +169,9 @@ type Engine struct {
 	FrontEnd  FrontEnd
 	// Dial connects to node anew, as a trial's confirmation needs, and as a delivery uses.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
+	// Renewer issues node certificates the run renews before a node's other steps; nil renews
+	// none, as for a cluster whose flavor renews them.
+	Renewer Renewer
 	// Poll is the time between two looks at a node waited for (3s); Grace how long a settled boot
 	// may stay unhealthy before the wait for it stops (1m); GateWait how long gates are retried
 	// (1m, at most Request.Timeout); TrialEnd how long a confirmation and the wait for a trial's
@@ -731,6 +734,11 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				err = e.rebootNode(ctx, n)
 			default:
 				err = e.upgradeNode(ctx, n)
+			}
+			// The certificate follows the node's steps, so a node that gets its first config gets it
+			// before chalkd takes a certificate alone.
+			if err == nil {
+				err = e.renewAfter(ctx, n)
 			}
 			if err == nil {
 				// A trial the delivery leaves open keeps the node on trial.
