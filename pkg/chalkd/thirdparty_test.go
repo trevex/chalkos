@@ -46,7 +46,7 @@ func TestThirdPartyFlavorServesItsAPI(t *testing.T) {
 	for image, want := range map[string]connect.Code{"acmedb": 0, "": connect.CodeUnimplemented} {
 		s, _ := newTestServer(t, normal, vda)
 		var err error
-		if s.Plugins, err = flavor.NewRegistry(image, acme{}); err != nil {
+		if s.Plugins, err = flavor.NewRegistry(image, false, acme{}); err != nil {
 			t.Fatal(err)
 		}
 		conn := dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleReader])

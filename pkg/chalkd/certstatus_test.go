@@ -285,7 +285,7 @@ func (certificatesFlavor) Certificates(context.Context, time.Time) ([]*nodev1.Ce
 func TestStatusAppendsTheFlavorsCertificates(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
-	reg, err := flavor.NewRegistry("example", certificatesFlavor{})
+	reg, err := flavor.NewRegistry("example", false, certificatesFlavor{})
 	if err != nil {
 		t.Fatal(err)
 	}

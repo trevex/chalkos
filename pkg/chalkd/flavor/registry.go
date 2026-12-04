@@ -16,12 +16,15 @@ import (
 type Registry struct {
 	plugins []Plugin
 	active  Plugin
+	// flavor is the image's flavor, which a flavor of hook programs alone has without a plugin.
+	flavor string
 }
 
 // NewRegistry returns the registry of the plugins on an image of the flavor given,
-// imageflavor.None for a plain image. It refuses two plugins of one flavor and a flavor no plugin
-// serves.
-func NewRegistry(image string, plugins ...Plugin) (*Registry, error) {
+// imageflavor.None for a plain image; programs tells whether the image declares hooks, which a
+// flavor of hook programs alone, such as a third party's, needs no plugin for. It refuses two
+// plugins of one flavor, and a flavor no plugin serves on an image without hooks.
+func NewRegistry(image string, programs bool, plugins ...Plugin) (*Registry, error) {
 	r := &Registry{plugins: slices.SortedFunc(slices.Values(plugins), func(a, b Plugin) int { return cmp.Compare(a.Flavor().Name(), b.Flavor().Name()) })}
 	if err := r.Flavors().Check(); err != nil {
 		return nil, err
@@ -29,18 +32,20 @@ func NewRegistry(image string, plugins ...Plugin) (*Registry, error) {
 	if i := slices.IndexFunc(r.plugins, func(p Plugin) bool { return p.Flavor().Name() == image }); i >= 0 {
 		r.active = r.plugins[i]
 	}
-	if image != imageflavor.None && r.active == nil {
+	if image != imageflavor.None && r.active == nil && !programs {
 		return nil, fmt.Errorf("the image carries the %s flavor, which this chalkd was not built with; build chalkd with daemon.Main and the %s flavor's plugin (docs/contribute/internals/flavors.md)", image, image)
 	}
+	r.flavor = image
 	return r, nil
 }
 
-// Flavor is the image's flavor, the name of the active plugin; imageflavor.None on a plain image.
+// Flavor is the image's flavor: the name of the active plugin, or of a flavor of hook programs
+// alone; imageflavor.None on a plain image.
 func (r *Registry) Flavor() string {
-	if p := r.Active(); p != nil {
-		return p.Flavor().Name()
+	if r == nil {
+		return imageflavor.None
 	}
-	return imageflavor.None
+	return r.flavor
 }
 
 // Flavors are the plugins' SDK flavors, in the order of their names.
