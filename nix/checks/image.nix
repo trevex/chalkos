@@ -568,6 +568,10 @@ in
         jq -e '.cni == "flannel" and (keys == ["cni", "version"])' $k/facts/kubernetes.json
         jq -e 'has("kubernetes") | not' $k/metadata.json
         jq -e '.name == "k8s-kvm"' $k/metadata.json
+        # A flavored image's directory carries the materials its flavor declares; a plain image's
+        # declares none.
+        test ! -e $dir/secrets.json
+        jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "kubernetes" and (.materials | length) == 6' $k/secrets.json
         touch $out
       '';
 

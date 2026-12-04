@@ -15,6 +15,7 @@
     ./frr
     ./flavor.nix
     ./orchestration.nix
+    ./secrets.nix
     ./kubernetes
     ./router
     ./upgrade.nix

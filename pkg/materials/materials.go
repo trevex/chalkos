@@ -23,8 +23,8 @@ import (
 // APIVersion is the version of secrets.json this package reads.
 const APIVersion = "secrets.chalkos.dev/v1alpha1"
 
-// File is the declarations' file in an image's /etc/chalkos, its image directory and its contract
-// layer.
+// File is the declarations' file in an image's /etc/chalkos, in its image directory and in the
+// contract its OCI artifact carries.
 const File = "secrets.json"
 
 // Type is a material's type. The set is closed; a new type needs a chalkos release.
