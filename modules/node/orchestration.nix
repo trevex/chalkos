@@ -574,5 +574,11 @@ in
     // lib.optionalAttrs (cfg != null) {
       "chalkos/orchestration.json".source = "${checked}/orchestration.json";
     };
+    chalkos.imageDirectory.contractFiles = {
+      "hooks.json" = "${checked}/hooks.json";
+    }
+    // lib.optionalAttrs (cfg != null) {
+      "orchestration.json" = "${checked}/orchestration.json";
+    };
   };
 }

@@ -130,7 +130,9 @@ Request: ContractRequest. Response: ContractResponse.
 
 The request of Contract.
 
-No fields.
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `staged` | bool | Serve the contract of the image staged in the inactive slot, as GetConfig serves its config. NOT_FOUND without a staged image. |
 
 #### ContractResponse { #message-contractresponse }
 
@@ -143,6 +145,9 @@ The response of Contract: the config contract of the image the node runs.
 | `platform` | string | The platform the image was built for, as its os-release names it. |
 | `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts, which config is translated with; unset for an image whose flavor has none and for a plain image. |
 | `flavor` | string | The flavor the image carries, such as "kubernetes"; empty for a plain image. |
+| `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
+| `hooks` | bytes | The image's hooks.json; empty without hooks. |
+| `descriptor_digest` | string | sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either. |
 
 ### Install { #method-install }
 
@@ -979,6 +984,8 @@ The contract of the image an installer writes, as its image directory holds it.
 | `system_definitions` | map of string | The image's repart definitions of the system region (ESP, slots A and B, STATE) by file name, which the installer lays out the target disk with. Each image chooses its partition sizes, so the installer's own may not fit. |
 | `schemas` | map of bytes | The image's schemas by file name, as its image directory's schemas/ holds them, which the installer translates the config with to lay out the target disk. |
 | `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image whose flavor has none. |
+| `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
+| `hooks` | bytes | The image's hooks.json; empty without hooks. |
 
 ### ImageHeader { #message-imageheader }
 

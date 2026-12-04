@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -28,6 +29,10 @@ type Contract struct {
 	// Facts are the facts of the image's flavor as the image holds them; nil on an image whose
 	// flavor has none.
 	Facts *anypb.Any
+	// Orchestration and Hooks are the image's orchestration.json and hooks.json, nil without
+	// them, and DescriptorDigest their joint digest, empty without either.
+	Orchestration, Hooks []byte
+	DescriptorDigest     string
 	// target is what the facts give config's translation, without the platform.
 	target config.Target
 	// flavors are the flavors NewContract was given, which link their validators to the checks.
@@ -64,15 +69,30 @@ func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts *anypb.
 // NodeContract asks the node conn reaches for the contract of the image it runs; name is how its
 // errors call the node.
 func NodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string) (Contract, error) {
-	resp, err := conn.Contract(ctx, &nodev1.ContractRequest{})
+	return nodeContract(ctx, conn, flavors, name, false)
+}
+
+// StagedContract asks the node conn reaches for the contract of the image staged in its inactive
+// slot; name is how its errors call the node.
+func StagedContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string) (Contract, error) {
+	return nodeContract(ctx, conn, flavors, name, true)
+}
+
+func nodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string, staged bool) (Contract, error) {
+	which := "runs"
+	if staged {
+		which = "has staged"
+	}
+	resp, err := conn.Contract(ctx, &nodev1.ContractRequest{Staged: staged})
 	if err != nil {
-		return Contract{}, fmt.Errorf("ask %s for the schemas of its image: %w", name, err)
+		return Contract{}, fmt.Errorf("ask %s for the schemas of the image it %s: %w", name, which, err)
 	}
 	c, err := SchemaContract(flavors, resp.Schemas, resp.FlavorFacts)
 	if err != nil {
-		return Contract{}, fmt.Errorf("the schemas of the image %s runs: %w", name, err)
+		return Contract{}, fmt.Errorf("the schemas of the image %s %s: %w", name, which, err)
 	}
 	c.Platform = resp.Platform
+	c.Orchestration, c.Hooks, c.DescriptorDigest = resp.Orchestration, resp.Hooks, resp.DescriptorDigest
 	return c, nil
 }
 
@@ -105,5 +125,7 @@ func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error
 		return Contract{}, fmt.Errorf("%s: %w", a.Reference, err)
 	}
 	c.Platform = a.Header.Platform
+	c.Orchestration, c.Hooks = a.Contract.Orchestration, a.Contract.Hooks
+	c.DescriptorDigest = orchestration.Digest(c.Orchestration, c.Hooks)
 	return c, nil
 }

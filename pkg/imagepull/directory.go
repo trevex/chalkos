@@ -281,6 +281,12 @@ func writePartitions(path string, ar arch.Arch, root []byte, d disk) error {
 // schemas/, repart.d/ and facts/.
 func writeContract(dir string, c ociimage.Contract) error {
 	files := map[string][]byte{"metadata.json": c.Metadata}
+	if c.Orchestration != nil {
+		files["orchestration.json"] = c.Orchestration
+	}
+	if c.Hooks != nil {
+		files["hooks.json"] = c.Hooks
+	}
 	for name, data := range c.Schemas {
 		files[filepath.Join("schemas", name)] = data
 	}

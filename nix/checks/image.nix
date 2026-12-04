@@ -526,6 +526,13 @@ in
           and (has("kinds") | not)
           and (has("kubernetes") | not)
         ' $dir/metadata.json
+        # A plain image carries no orchestration descriptor and no hook table.
+        for f in orchestration.json hooks.json; do
+          if [ -e "$dir/$f" ]; then
+            echo "error: the plain test image's directory holds $f" >&2
+            exit 1
+          fi
+        done
         # metadata.json names the OS CA the image carries, the test secrets'.
         jq -e --slurpfile pub ${chalkPkgs.test-secrets}/secrets.pub.json \
           '.osCA == $pub[0].osCA.certificate' $dir/metadata.json

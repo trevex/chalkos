@@ -3,7 +3,9 @@ package chalkctl
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -11,12 +13,15 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// imageContract reads the contract of an image directory: its schemas/ and its flavor's facts.
+// imageContract reads the contract of an image directory: its schemas/, its flavor's facts, and
+// its orchestration.json and hooks.json when it has them.
 func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
 	if err != nil {
@@ -37,6 +42,14 @@ func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
+	for name, to := range map[string]*[]byte{orchestration.File: &c.Orchestration, hook.TableFile: &c.Hooks} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return sdk.Contract{}, err
+		}
+		*to = data
+	}
+	c.DescriptorDigest = orchestration.Digest(c.Orchestration, c.Hooks)
 	return c, nil
 }
 
