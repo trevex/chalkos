@@ -45,8 +45,9 @@ k8s=(lab bgp ha)
 for c in "${k8s[@]}"; do kubernetes "$c"; done
 
 # Version 4: core material top-level, and a part for each cluster of the fixtures' fleet documents
-# (test, plain; routers, of the router flavor; lab, bgp and ha, of the Kubernetes flavor), each with
-# the node CA, which every cluster holds alike, and a Kubernetes cluster's materials.
+# (test, of the test images' flavor chalktest; routers, of the router flavor; lab, bgp and ha, of
+# the Kubernetes flavor), each with the node CA, which every cluster holds alike, and a Kubernetes
+# cluster's materials.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
   --rawfile nodeCACert "$work/node-ca.crt" --rawfile nodeCAKey "$work/node-ca.key" \
@@ -68,7 +69,7 @@ jq -n \
   done | jq -s add)" \
   '{version: 4, storeVersion: 1,
     osCA: {certificate: $caCert, key: $caKey}, recoverySecret: $recovery,
-    clusters: ({test: {}, routers: {flavor: "router"}}
+    clusters: ({test: {flavor: "chalktest"}, routers: {flavor: "router"}}
       + ($k8s | map_values({flavor: "kubernetes", materials: .})))
       | map_values(. + {nodeCA: {type: "x509-ca", current: {certificate: $nodeCACert, key: $nodeCAKey}}})}' \
   >secrets.json
