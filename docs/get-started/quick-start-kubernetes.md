@@ -142,11 +142,20 @@ keys, written once by
 
 ```console
 $ chalkctl gen secrets --plaintext
+lab  nodeCA             x509-ca                         generated
+lab  ca                 x509-ca, CN kubernetes          generated
+lab  encryptionKey      named-symmetric-key, 32 bytes   generated
+lab  etcdCA             x509-ca, CN etcd-ca             generated
+lab  frontProxyCA       x509-ca, CN front-proxy-ca      generated
+lab  kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
+lab  serviceAccountKey  signing-key, ecdsa-p256         generated
 wrote secrets.json and secrets.pub.json
 warning: secrets.json holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry
 ```
 
-`secrets.json` holds every secret of the cluster in plain text, including the OS
+The lines list what the file holds for the cluster `lab`: its node CA, and the Kubernetes CAs
+and keys the published image declares, which chalkctl reads from the image's contract in the
+registry. `secrets.json` holds every secret of the cluster in plain text, including the OS
 CA's key, which grants admin access to every node. The template's
 `.gitignore` keeps it out of git. `secrets.pub.json` is the public part: `flake.nix` names it in the
 `osCA` of `mkImages`, so an image you build trusts the OS CA. A real cluster encrypts its secrets

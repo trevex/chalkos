@@ -522,6 +522,26 @@
     "readOnly": false,
     "type": "null or string"
   },
+  "chalkos.secrets.materials": {
+    "declarations": [
+      {
+        "name": "modules/node/secrets.nix",
+        "url": "https://example.org/modules/node/secrets.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "{ }"
+    },
+    "description": "Managed materials of the flavor.",
+    "loc": [
+      "chalkos",
+      "secrets",
+      "materials"
+    ],
+    "readOnly": false,
+    "type": "attribute set of (submodule)"
+  },
   "chalkos.storage.execPaths": {
     "declarations": [
       {

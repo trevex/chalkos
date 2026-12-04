@@ -31,6 +31,8 @@ git add . && git commit -m "A chalkos cluster"
 # Build the image where the fleet documents point, and the installer for the USB stick.
 nix build .#node-metal -o images/node-metal
 nix build .#installer -o installer
+# Generate the materials the image declares, such as the Kubernetes CAs, into secrets.age.
+chalkctl secrets sync
 ```
 
 Replace the addresses of `chalkos.yaml`, `cluster/cluster.yaml` and `nodes/` with free ones of

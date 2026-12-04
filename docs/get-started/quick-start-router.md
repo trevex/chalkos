@@ -113,6 +113,7 @@ Generate the cluster's secrets with
 
 ```console
 $ chalkctl gen secrets --plaintext
+router-lab  nodeCA  x509-ca  generated
 wrote secrets.json and secrets.pub.json
 warning: secrets.json holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry
 ```

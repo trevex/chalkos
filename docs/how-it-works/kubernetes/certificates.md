@@ -309,7 +309,7 @@ a later command, as below.
 When the refresh fails, or no control plane says which nodes are revoked, the command fails. Its
 error names the nodes and `chalkctl node revoke <node> --refresh`, which refreshes an entry by
 hand. rotate keeps the phase applied. The secrets file records each revocation not refreshed
-under `unrefreshedRevocations`, so the record outlasts the run:
+under its cluster's `pendingRevocations`, so the record outlasts the run:
 
 - rotate and `chalkctl node prune-revoked` refresh the recorded revocations first, as does every
   later command run with `--ignore-revoked`, and drop those refreshed from the record.

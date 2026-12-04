@@ -158,8 +158,8 @@ encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3
 wrote secrets.age and secrets.pub.json
 ```
 
-[Manage secrets](secrets.md#generate-the-clusters-secrets-with-age) adds an offline backup
-recipient, covers [generation with SOPS](secrets.md#generate-the-clusters-secrets-with-sops),
+[Manage secrets](secrets.md#generate-the-fleets-secrets-with-age) adds an offline backup
+recipient, covers [generation with SOPS](secrets.md#generate-the-fleets-secrets-with-sops),
 and shows how to keep the services' own secrets in
 [`Secret` documents](secrets.md#keep-the-services-secrets-in-secret-documents).
 
@@ -214,7 +214,7 @@ secrets file or the admin role, and leave it off the commands your client file r
 [Commands](../reference/access.md#commands) lists the credential each command needs. A command
 that needs the secrets file says so when `--secrets` is missing.
 
-[Manage secrets](secrets.md#read-the-cluster-secrets-bundle) lists the supported file formats
+[Manage secrets](secrets.md#read-the-secrets-file) lists the supported file formats
 and provider URIs.
 
 `chalkctl upgrade` with an operator client file sends no config, and each node gives the new image

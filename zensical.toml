@@ -233,6 +233,11 @@ nav = [
           { "Overview" = "reference/cli/chalkctl_runs.md" },
           { "describe" = "reference/cli/chalkctl_runs_describe.md" },
         ] },
+        { "secrets" = [
+          { "Overview" = "reference/cli/chalkctl_secrets.md" },
+          { "prune" = "reference/cli/chalkctl_secrets_prune.md" },
+          { "sync" = "reference/cli/chalkctl_secrets_sync.md" },
+        ] },
         { "secureboot" = [
           { "Overview" = "reference/cli/chalkctl_secureboot.md" },
           { "enroll" = "reference/cli/chalkctl_secureboot_enroll.md" },

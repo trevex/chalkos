@@ -13,6 +13,17 @@ The examples follow a web server, `myapp.service`, that sends a token to each of
 See it in a full extension: [Run bird](../guides/bgp-extension.md#run-bird) of the BGP guide
 passes a session's password to bird, which takes no password from a file.
 
+A service's secret reaches the node in one of two ways:
+
+- A referenced secret is a value the operator writes into a `Secret` document, such as a
+  registry's token. The operator chooses it, and it travels with the node's config. Most of this
+  page is about referenced secrets.
+- A managed material is a CA, a key or a random value that chalkctl generates for each cluster and
+  keeps in the fleet's secrets file, such as the CA a database's replicas authenticate each other
+  with. A flavor declares it in `chalkos.secrets`, as
+  [Declare managed materials](#declare-managed-materials) shows; the operator never writes its
+  value.
+
 ## Before you begin
 
 You need a kind of your own, as [Declare a config kind](declare-a-kind.md) declares one, and a unit
@@ -205,6 +216,86 @@ output's input documents reference. A `kinds` trigger counts it the same way.
 chalkd writes the new credential files before it takes the effects. A restart loads them again.
 A reload does not, unless the unit sets `RefreshOnReload=credentials`. A unit that reloads on a
 new value sets it, as bird's unit in the guide does.
+
+## Declare managed materials
+
+A flavor declares the materials of its clusters in `chalkos.secrets`, which the image builds into
+`/etc/chalkos/secrets.json`. `chalkctl secrets sync` generates each declared material once per
+cluster and keeps it in the secrets file, and `config apply`, `upgrade` and `install` stop while
+the file lacks one, as [Keep the secrets file in step with the
+images](../operate/secrets.md#keep-the-secrets-file-in-step-with-the-images) shows. The
+declarations of a database flavor, acmedb, whose replicas authenticate each other with
+certificates of their own CA and share a cluster token:
+
+```nix
+{ chalkosLib, ... }:
+let
+  inherit (chalkosLib) cel;
+in
+{
+  chalkos.secrets = {
+    materials.replicationCA = {
+      type = "x509-ca";
+      subject.commonName = "acmedb replication";
+      lifetime = "5y";
+    };
+    materials.clusterToken = {
+      type = "random";
+      bytes = 32;
+    };
+    leaves.replication = {
+      from = "replicationCA";
+      subject.commonName = cel "node.name";
+      dnsNames = cel "[node.name]";
+      usages = [ "server" "client" ];
+      lifetime = "90d";
+      renewBefore = "30d";
+    };
+    shares = [
+      {
+        to = cel "role.voter";
+        trust = [ "replicationCA" ];
+        key = [ "clusterToken" ];
+        leaves = [ "replication" ];
+      }
+    ];
+    grantTo."acmedb.service" = [ "replicationCA" "clusterToken" "replication" ];
+  };
+}
+```
+
+The four options say what the cluster holds and what each node is to receive:
+
+- `materials` are generated once per cluster, each of one of four types: `x509-ca` (a CA with
+  `subject`, `algorithm` `ecdsa-p256` and `lifetime`), `signing-key` (`algorithm` `ecdsa-p256`,
+  `ed25519` or `rsa-3072`), `named-symmetric-key` (`bytes` and a `nameTemplate` holding
+  `{time}`) and `random` (`bytes`). A name starts with a lower-case letter and holds letters and
+  digits; `nodeCA` is the cluster's node CA, core material a flavor may share with `key` alone.
+- `leaves` are certificates issued for each node that receives them, from an `x509-ca` material.
+  Their subject and names are CEL expressions over `node.name` and `role`, written with
+  `chalkosLib.cel`. Leaves are never stored in the secrets file.
+- `shares` say what the nodes `to` selects receive: materials with their keys (`key`), their
+  certificates or public keys alone (`trust`), and leaves.
+- `grantTo` names the materials and leaves each unit reads as systemd credentials.
+
+The build and chalkctl check `shares` and `grantTo`, but chalkos does not deliver them yet: no
+node receives a share and no unit receives a granted credential. Delivery of declared materials
+comes in a later release. Until then a flavor's plugin delivers what its nodes need, as the
+Kubernetes flavor does.
+
+The image's build refuses declarations that do not hold together, such as a share of a material
+no image declares:
+
+```text
+error: chalkos.secrets.shares[0]: nope is declared neither as a material nor as a leaf
+```
+
+A material keeps its type for its life: declare a material of another type under a new name.
+When you change a material's generation parameters, such as its subject, the secrets file keeps
+the value it holds and `chalkctl secrets sync` reports the material as `rotate to adopt`. No
+command adopts the change yet. `chalkctl rotate` rotates only its fixed kinds, such as the
+Kubernetes CAs, and renews a CA with the parameters of the current one. Rotation by material
+comes in a later release.
 
 ## Check that it worked
 
