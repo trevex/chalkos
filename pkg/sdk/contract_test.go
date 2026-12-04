@@ -43,4 +43,9 @@ func TestContractDeclarations(t *testing.T) {
 	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
 		t.Errorf("Declarations of an invalid secrets.json = %v, want an error naming secrets.json", err)
 	}
+	// A secrets.json that is there but empty declares nothing only by mistake.
+	c.Secrets = []byte{}
+	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
+		t.Errorf("Declarations of an empty secrets.json = %v, want an error naming secrets.json", err)
+	}
 }

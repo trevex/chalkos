@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -48,6 +50,9 @@ func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clusterse
 		sources = &secretSources{ctx: ctx, app: a, identities: s.Identities}
 	}
 	secrets, err := sources.bundle(source)
+	if v, ok := errors.AsType[*clustersecrets.VersionError](err); ok {
+		return clustersecrets.Secrets{}, versionError(source.path, v)
+	}
 	if err != nil {
 		return clustersecrets.Secrets{}, fmt.Errorf("read the secrets file %s: %w", source.path, err)
 	}
@@ -58,10 +63,19 @@ func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clusterse
 // is encrypted.
 func (a *app) decodeSecrets(ctx context.Context, s flavor.SecretsFlags, path string, data []byte) (clustersecrets.Secrets, error) {
 	secrets, err := clustersecrets.Read(data, a.identities(ctx, s))
+	if v, ok := errors.AsType[*clustersecrets.VersionError](err); ok {
+		return clustersecrets.Secrets{}, versionError(path, v)
+	}
 	if err != nil {
 		return clustersecrets.Secrets{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return secrets, nil
+}
+
+// versionError says that the secrets file at path is of another version than chalkctl reads, by
+// the file's name: a file of another version is set up again, never converted.
+func versionError(path string, v *clustersecrets.VersionError) error {
+	return fmt.Errorf("%s is version %d; this chalkctl reads version %d", filepath.Base(path), v.Got, clustersecrets.Version)
 }
 
 // identities reads the age identities s names, for a secrets file that is encrypted.
@@ -253,6 +267,7 @@ func (a *app) recoveryKey(ctx context.Context, f recoveryKeyFlags, pos []string)
 }
 
 type genSecretsFlags struct {
+	cluster        flavor.ClusterFlags
 	recipients     []string
 	plaintext      bool
 	out, publicOut string
@@ -267,8 +282,9 @@ func (a *app) genSecretsCommand() *cobra.Command {
 		Example:     genSecretsExample,
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
-	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(f) })
+	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(ctx, f) })
 	fs := cmd.Flags()
+	fs.StringVar(&f.cluster.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, whose clusters get their node CA and the materials their images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write secrets.json unencrypted, for files protected by other means")
 	fs.StringVar(&f.out, "out", ".", "directory to write the files to, or - to write the secrets file alone to standard output")
@@ -276,7 +292,7 @@ func (a *app) genSecretsCommand() *cobra.Command {
 	return cmd
 }
 
-func (a *app) genSecrets(f genSecretsFlags) error {
+func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	recipients := f.recipients
 	if (len(recipients) == 0) == !f.plaintext {
 		return cli.Usagef("pass --recipient (one or more) or --plaintext")
@@ -288,7 +304,7 @@ func (a *app) genSecrets(f genSecretsFlags) error {
 		if err := publicDirExists(f.publicOut); err != nil {
 			return err
 		}
-		return a.genSecretsToStdout(recipients, f.plaintext, f.publicOut)
+		return a.genSecretsToStdout(ctx, f.cluster, recipients, f.plaintext, f.publicOut)
 	}
 	name := "secrets.age"
 	if f.plaintext {
@@ -309,7 +325,7 @@ func (a *app) genSecrets(f genSecretsFlags) error {
 		return err
 	}
 
-	data, public, err := a.newSecrets(recipients, f.plaintext)
+	data, public, err := a.newSecrets(ctx, f.cluster, a.stdout, recipients, f.plaintext)
 	if err != nil {
 		return err
 	}
@@ -343,8 +359,8 @@ func publicDirExists(path string) error {
 // public half to a new file, and what it says to standard error. The public half is written
 // first, and removed again when the secrets cannot be written, so it never belongs to secrets
 // nobody kept.
-func (a *app) genSecretsToStdout(recipients []string, plaintext bool, publicPath string) error {
-	data, public, err := a.newSecrets(recipients, plaintext)
+func (a *app) genSecretsToStdout(ctx context.Context, cf flavor.ClusterFlags, recipients []string, plaintext bool, publicPath string) error {
+	data, public, err := a.newSecrets(ctx, cf, a.stderr, recipients, plaintext)
 	if err != nil {
 		return err
 	}
@@ -364,12 +380,44 @@ func (a *app) genSecretsToStdout(recipients []string, plaintext bool, publicPath
 	return nil
 }
 
-// newSecrets generates a cluster's secrets and encodes them as a secrets file, encrypted to the
-// recipients, which it records inside it, unless plaintext, and as their public half.
-func (a *app) newSecrets(recipients []string, plaintext bool) (data, public []byte, err error) {
+// newSecrets generates a fleet's secrets and encodes them as a secrets file, encrypted to the
+// recipients, which it records inside it, unless plaintext, and as their public half. With fleet
+// documents it adds their clusters and the materials of the images built, and writes what it did
+// to out.
+func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Writer, recipients []string, plaintext bool) (data, public []byte, err error) {
 	secrets, err := clustersecrets.Generate(time.Now())
 	if err != nil {
 		return nil, nil, err
+	}
+	// The file's first write.
+	secrets.StoreVersion = 1
+	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: cf.Fleet})
+	if err != nil {
+		return nil, nil, err
+	}
+	if set == nil {
+		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents")
+	} else {
+		var decls []clustersecrets.ClusterDeclarations
+		var notes []string
+		for _, fc := range set.Clusters {
+			cd, note, err := clusterDeclarations(set, fc, true)
+			if err != nil {
+				return nil, nil, err
+			}
+			decls = append(decls, cd)
+			if note != "" {
+				notes = append(notes, note)
+			}
+		}
+		changes, err := secrets.Sync(decls, time.Now())
+		if err != nil {
+			return nil, nil, err
+		}
+		printChanges(out, changes)
+		for _, n := range notes {
+			fmt.Fprintln(out, n)
+		}
 	}
 	if data, err = a.encodeSecrets(secrets, recipients, plaintext); err != nil {
 		return nil, nil, err
@@ -650,6 +698,9 @@ func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) e
 	if f.format != clustersecrets.FormatJSON {
 		secrets.Recipients = f.recipients
 	}
+	// Every write moves the store version on, so materials cut from the file say which version
+	// they came from.
+	secrets.StoreVersion = f.secrets.StoreVersion + 1
 	if err := secrets.Validate(); err != nil {
 		return err
 	}

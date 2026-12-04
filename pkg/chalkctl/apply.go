@@ -401,7 +401,7 @@ func (fr *applyFront) Finish(ctx context.Context, name string, err error) error 
 	if terr != nil {
 		return errors.Join(err, terr)
 	}
-	return errors.Join(err, fr.a.refreshAndRecord(ctx, fr.f.node.Secrets, t.nodes, p.before, t.secrets.Unrefreshed))
+	return errors.Join(err, fr.a.refreshAndRecord(ctx, fr.f.node.Secrets, t.nodes, p.before, recordedOf(t)))
 }
 
 // dryRunConfig has each node of names check the fleet documents' config as its delivery, in turn,
@@ -519,6 +519,23 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	if err != nil {
 		return nil, err
 	}
+	// Nothing goes to a node whose image declares a material the secrets file lacks; a dry run and
+	// a diff hand out nothing.
+	if !f.diff && !f.dryRun {
+		// The staged image is the fleet documents' image for the node, not the one it runs.
+		name, rootHash := cmp.Or(c.Name, t.name+"'s image"), st.GetBoot().GetRunning().GetRootHash()
+		if f.staged {
+			name, rootHash = t.name+"'s staged image", st.GetBoot().GetStaged().GetRootHash()
+			if !t.cluster.Partial() {
+				if p := t.cluster.fc.Pool(t.name); p != nil {
+					name = p.Spec.ImageName
+				}
+			}
+		}
+		if err := a.checkDeclared(t.cluster, t.creds.secrets, imageLabel(name, rootHash), c); err != nil {
+			return nil, err
+		}
+	}
 	// The node refuses every delivery while a config is on trial; --diff changes nothing.
 	if !f.diff {
 		if err := engine.TrialOpen(t.name, st); err != nil {
@@ -592,7 +609,7 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 		if !fl.f.Requested() {
 			continue
 		}
-		p, err := fl.payloads.Payloads(t.secrets, t.name, docs, time.Now())
+		p, err := fl.payloads.Payloads(t.secrets, secretsCluster(t.cluster, t.secrets), t.name, docs, time.Now())
 		if err != nil {
 			return nil, err
 		}
@@ -627,7 +644,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	if p.refresh {
 		// The payloads may reach the node although the delivery fails.
 		defer func() {
-			err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, p.before, t.secrets.Unrefreshed))
+			err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, p.before, recordedOf(t)))
 		}()
 	}
 	resp, err := conn.ApplyConfig(client.Unbounded(ctx), p.req)

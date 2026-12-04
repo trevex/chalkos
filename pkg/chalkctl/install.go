@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -137,12 +138,19 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			}
 		}
 	}
+	label := imageLabel(cmp.Or(c.Name, t.name+"'s image"), nil)
+	if img != nil {
+		label = img.label()
+	}
+	if err := a.checkDeclared(t.cluster, t.creds.secrets, label, c); err != nil {
+		return err
+	}
 	d, docs, err := t.cluster.deliveryFor(ctx, t.name, c)
 	if err != nil {
 		return err
 	}
 	a.warnUnpinned(t.name, d)
-	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors}
+	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors}
 	fallback := d.Identity.Storage.Fallback
 	if fallback == storage.FallbackPassword {
 		if r.Password, err = a.password(ctx, t, f.passwordFile); err != nil {
@@ -165,7 +173,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 	}
 	if f.ignoreRevoked {
 		// The secrets may have reached the node although its install failed.
-		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, t.secrets.Unrefreshed))
+		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, recordedOf(t)))
 	}
 	return err
 }
@@ -185,7 +193,7 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 	} else {
 		header.Origin = &nodev1.InstallHeader_Contract{Contract: &nodev1.ImageContract{
 			SystemDefinitions: definitions, Schemas: img.contract.Image.Schemas.Files(), FlavorFacts: img.contract.Facts,
-			Orchestration: img.contract.Orchestration, Hooks: img.contract.Hooks,
+			Orchestration: img.contract.Orchestration, Hooks: img.contract.Hooks, Secrets: img.contract.Secrets,
 		}}
 	}
 	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref

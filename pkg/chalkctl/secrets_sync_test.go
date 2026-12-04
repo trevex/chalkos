@@ -1,0 +1,512 @@
+package chalkctl
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/sdk"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
+	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+)
+
+// acmedbDeclarations are a third party's image's: a cluster token, and with ca a replication CA.
+func acmedbDeclarations(ca bool) *materials.Declarations {
+	d := &materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Flavor:     "acmedb",
+		Materials:  map[string]materials.Material{"clusterToken": {Type: materials.Random, Bytes: 32}},
+	}
+	if ca {
+		d.Materials["replicationCA"] = materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "acmedb replication"}, Algorithm: "ecdsa-p256", Lifetime: "5y"}
+	}
+	return d
+}
+
+// writeDeclarations writes the declarations as the secrets.json of the image directory dir, and
+// a metadata.json that names their flavor.
+func writeDeclarations(t *testing.T, dir string, d *materials.Declarations) {
+	t.Helper()
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, materials.File), string(data))
+	writeFile(t, filepath.Join(dir, "metadata.json"), `{"schemaVersion": 0, "name": "`+filepath.Base(dir)+`", "platform": "metal", "flavor": "`+d.Flavor+`"}`)
+}
+
+// syncFleet writes fleet documents of the clusters given into dir: each cluster a flavor and pools
+// by name, each pool an image of the Fleet, of directory images/<image>, and returns their path.
+func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
+	t.Helper()
+	images := map[string]bool{}
+	var docs []string
+	for _, c := range clusters {
+		flavor := ""
+		if c.flavor != "" {
+			flavor = "flavor: " + c.flavor + ", "
+		}
+		docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: "+c.name+"}\nspec: {"+flavor+"files: [cluster.yaml]}\n")
+		for _, p := range c.pools {
+			images[p[1]] = true
+			docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: "+p[0]+"}\nspec:\n  clusterRef: {name: "+c.name+"}\n  imageName: "+p[1]+"\n  nodes:\n    "+p[0]+"-n1: {address: 10.0.0.11}\n")
+		}
+	}
+	fleetDoc := "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: site}\nspec:\n  images:\n"
+	for image := range images {
+		fleetDoc += "    " + image + ": {source: {directory: images/" + image + "}}\n"
+	}
+	if len(images) == 0 {
+		fleetDoc = strings.Replace(fleetDoc, "images:\n", "images: {}\n", 1)
+	}
+	writeFile(t, filepath.Join(dir, "cluster.yaml"), "")
+	path := filepath.Join(dir, "chalkos.yaml")
+	writeFile(t, path, strings.Join(append([]string{fleetDoc}, docs...), "---\n"))
+	return path
+}
+
+// syncCluster is a cluster of syncFleet: its name, flavor and pools, each a name and an image.
+type syncCluster struct {
+	name, flavor string
+	pools        [][2]string
+}
+
+// TestGenSecretsWithFleetDocuments generates the core material, every cluster's node CA and the
+// materials of the images built, and names the cluster whose image is not built yet.
+func TestGenSecretsWithFleetDocuments(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", [][2]string{{"cp", "node-metal"}}}, syncCluster{"edge", "router", [][2]string{{"edges", "router-metal"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.KubernetesDeclarations())
+	out := filepath.Join(dir, "out")
+	os.Mkdir(out, 0o755)
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--out", out}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := clustersecrets.Read(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Clusters) != 2 || s.Clusters["edge"].NodeCA.Current.CertKey() != s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "router" {
+		t.Errorf("the clusters %v, want lab and edge with one node CA", s.ClusterNames())
+	}
+	if _, err := s.KubernetesOf("lab"); err != nil || len(s.Clusters["edge"].Materials) != 0 || s.StoreVersion != 1 {
+		t.Errorf("lab's Kubernetes materials: %v; edge holds %d materials; store version %d", err, len(s.Clusters["edge"].Materials), s.StoreVersion)
+	}
+	for _, want := range []string{
+		"lab   ca                 x509-ca, CN kubernetes  generated",
+		"lab   encryptionKey      named-symmetric-key, 32 bytes  generated",
+		"edge  nodeCA",
+		"edge: the image router-metal is not built yet; run chalkctl secrets sync --cluster edge once it is",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(ta.stdout.String()), " "), strings.Join(strings.Fields(want), " ")) {
+			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
+		}
+	}
+}
+
+func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
+	ta := newTestApp(t)
+	out := filepath.Join(t.TempDir(), "out")
+	os.Mkdir(out, 0o755)
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents") {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	data, _ := os.ReadFile(filepath.Join(out, "secrets.json"))
+	if s, err := clustersecrets.Read(data, nil); err != nil || len(s.Clusters) != 0 {
+		t.Errorf("the secrets file: %v, clusters %v", err, s.ClusterNames())
+	}
+}
+
+// writePlainSecrets writes s as the plaintext secrets file dir/secrets.json and returns its path.
+func writePlainSecrets(t *testing.T, dir string, s clustersecrets.Secrets) string {
+	t.Helper()
+	data, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "secrets.json")
+	writeFile(t, path, string(data))
+	return path
+}
+
+// TestSecretsSync generates the material an image declares that the secrets file lacks, says the
+// store version it moved to, and leaves the file alone when nothing changes.
+func TestSecretsSync(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "acmedb-metal"), acmedbDeclarations(false))
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.StoreVersion = 3
+	secrets := writePlainSecrets(t, dir, s)
+	args := []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}
+	if err := ta.run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"db-a  clusterToken  random, 32 bytes  generated", "secrets.json: store version 3 → 4"} {
+		if !strings.Contains(ta.stdout.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
+		}
+	}
+	synced := readSecretsAt(t, secrets)
+	if token := synced.Clusters["db-a"].Materials["clusterToken"]; token == nil || len(token.Current.Value) != 32 || synced.StoreVersion != 4 {
+		t.Fatalf("after the sync: clusterToken %v, store version %d", token, synced.StoreVersion)
+	}
+	if _, err := synced.KubernetesOf("lab"); err != nil {
+		t.Errorf("the sync of db-a changed lab: %v", err)
+	}
+	before, _ := os.Stat(secrets)
+	prev, _ := os.ReadFile(secrets + ".prev")
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ta.stdout.String(), "secrets.json: nothing to change") {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	after, _ := os.Stat(secrets)
+	prevAfter, _ := os.ReadFile(secrets + ".prev")
+	if !after.ModTime().Equal(before.ModTime()) || string(prev) != string(prevAfter) {
+		t.Error("a sync that changed nothing wrote the secrets file")
+	}
+}
+
+// readSecretsAt reads the plaintext secrets file at path.
+func readSecretsAt(t *testing.T, path string) clustersecrets.Secrets {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := clustersecrets.Read(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestSecretsSyncRefusesPoolsThatDeclareDifferently(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "acmedb", [][2]string{{"cp", "node-metal"}, {"gpu", "node-gpu"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), acmedbDeclarations(false))
+	writeDeclarations(t, filepath.Join(dir, "images", "node-gpu"), acmedbDeclarations(true))
+	secrets := writePlainSecrets(t, dir, secretstest.Kubernetes(t, "other", time.Now()))
+	err := ta.run(context.Background(), []string{"secrets", "sync", "--fleet", path, "--secrets", secrets})
+	if err == nil || !strings.HasPrefix(err.Error(), "Cluster lab: the images of its pools declare different materials: cp node-metal sha256:") ||
+		!strings.Contains(err.Error(), ", gpu node-gpu sha256:") || !strings.HasSuffix(err.Error(), "; every image of a cluster declares the same materials") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSecretsPrune(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", [][2]string{{"cp", "node-metal"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.KubernetesDeclarations())
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	secrets := writePlainSecrets(t, dir, s)
+	if err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ta.stdout.String(), "lab  oldToken  random  removed") {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	if pruned := readSecretsAt(t, secrets); pruned.Clusters["lab"].Materials["oldToken"] != nil || len(pruned.Clusters["lab"].Materials) != 6 {
+		t.Error("the orphaned material was not removed, or another one was")
+	}
+}
+
+// TestSecretsPruneKeepsWhatIsDeclaredAgain keeps a material marked orphaned that the cluster's
+// images declare again, and the preflight asks for a sync until one clears the mark.
+func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
+	image := filepath.Join(dir, "images", "acmedb-metal")
+	writeDeclarations(t, image, acmedbDeclarations(true))
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	secrets := writePlainSecrets(t, dir, s)
+	args := func(cmd string) []string { return []string{"secrets", cmd, "--fleet", path, "--secrets", secrets} }
+	if err := ta.run(context.Background(), args("sync")); err != nil {
+		t.Fatal(err)
+	}
+	writeDeclarations(t, image, acmedbDeclarations(false))
+	if err := ta.run(context.Background(), args("sync")); err != nil {
+		t.Fatal(err)
+	}
+	writeDeclarations(t, image, acmedbDeclarations(true))
+	synced := readSecretsAt(t, secrets)
+	if m := synced.Clusters["db-a"].Materials["replicationCA"]; m == nil || !m.Orphaned {
+		t.Fatalf("replicationCA after the second sync: %v", m)
+	}
+	if _, err := sdkmaterials.CheckDeclared(synced, "db-a", "acmedb-metal", acmedbDeclarations(true)); err == nil || !strings.Contains(err.Error(), "replicationCA (x509-ca)") {
+		t.Errorf("the preflight of a declared material marked orphaned: %v", err)
+	}
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), args("prune")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ta.stdout.String(), "declared again") {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	if m := readSecretsAt(t, secrets).Clusters["db-a"].Materials["replicationCA"]; m == nil || m.Orphaned {
+		t.Errorf("the prune removed replicationCA or kept it orphaned: %v", m)
+	}
+}
+
+func TestSecretsPruneRefusesAClusterWithoutItsImages(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", [][2]string{{"cp", "node-metal"}}})
+	secrets := writePlainSecrets(t, dir, secretstest.Kubernetes(t, "lab", time.Now()))
+	err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets})
+	if err == nil || !strings.Contains(err.Error(), "the image node-metal is not built yet") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestSecretsSyncRefusesAnImageOfAnotherFlavor refuses a pool's image whose flavor is not its
+// cluster's, and a flavored cluster's image without secrets.json.
+func TestSecretsSyncRefusesAnImageOfAnotherFlavor(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", [][2]string{{"cp", "node-metal"}}})
+	image := filepath.Join(dir, "images", "node-metal")
+	writeDeclarations(t, image, acmedbDeclarations(false))
+	secrets := writePlainSecrets(t, dir, secretstest.Kubernetes(t, "lab", time.Now()))
+	args := []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}
+	err := ta.run(context.Background(), args)
+	want := "Cluster lab: the image node-metal of StaticMachinePool cp carries the flavor acmedb, not kubernetes; every image of a cluster carries the cluster's flavor"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	writeDeclarations(t, image, secretstest.KubernetesDeclarations())
+	if err := os.Remove(filepath.Join(image, materials.File)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ta.run(context.Background(), args); err == nil || !strings.Contains(err.Error(), "carries no secrets.json") {
+		t.Errorf("an image of a flavored cluster without secrets.json: %v", err)
+	}
+}
+
+// TestApplyStopsForAMissingMaterial refuses a delivery to a node whose image declares a material
+// the secrets file lacks, naming chalkctl secrets sync, and delivers nothing.
+func TestApplyStopsForAMissingMaterial(t *testing.T) {
+	ta := newTestApp(t)
+	s, r := installedNode(t, ta, nil)
+	data, _ := json.Marshal(acmedbDeclarations(false))
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
+	addr := ta.startNode(t, s)
+	err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr))
+	want := "cluster lab: the image test-metal@abababababab declares materials the secrets file lacks:\n  clusterToken (random). Generate them with chalkctl secrets sync --cluster lab; nothing was delivered"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if got := ta.remotes("ApplyConfig"); len(got) != 0 {
+		t.Errorf("the node was sent %d deliveries", len(got))
+	}
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "systemctl restart") {
+			t.Errorf("the node ran %s", c)
+		}
+	}
+}
+
+// TestApplyWarnsOfChangedGenerationParameters warns of a material whose declaration changed
+// since it was generated, and delivers all the same.
+func TestApplyWarnsOfChangedGenerationParameters(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	d := secretstest.KubernetesDeclarations()
+	ca := d.Materials["ca"]
+	ca.Subject = &materials.Subject{CommonName: "kubernetes-ca"}
+	d.Materials["ca"] = ca
+	data, _ := json.Marshal(d)
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
+	addr := ta.startNode(t, s)
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "chalkctl: warning: cluster lab: material ca: generation parameters changed; rotate to adopt them"; !strings.Contains(ta.stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, ta.stderr)
+	}
+	if got := ta.remotes("ApplyConfig"); len(got) == 0 {
+		t.Error("the node was sent no delivery")
+	}
+}
+
+// TestEveryWriteMovesTheStoreVersion moves the store version on with each write of a rotation.
+func TestEveryWriteMovesTheStoreVersion(t *testing.T) {
+	ta := newTestApp(t)
+	file, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	store := &fileStore{a: ta.app, file: file}
+	before := file.secrets.StoreVersion
+	for i := 1; i <= 2; i++ {
+		if err := store.update(context.Background(), sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
+			if s.Rotation == nil {
+				return s.BeginRotation(clustersecrets.RotateEncryptionKey, "lab", time.Now())
+			}
+			return s.RecordApplied(time.Now())
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readSecretsAt(t, filepath.Join(ta.dir, "secrets.json")).StoreVersion; got != before+uint64(i) {
+			t.Errorf("write %d: store version %d, want %d", i, got, before+uint64(i))
+		}
+	}
+}
+
+// TestSecretsSyncAcceptsPoolsThatDeclareAlike reads two pools' images whose secrets.json differ
+// in key order and whitespace alone as declaring the same materials.
+func TestSecretsSyncAcceptsPoolsThatDeclareAlike(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"cp", "node-metal"}, {"gpu", "node-gpu"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), acmedbDeclarations(false))
+	gpu := filepath.Join(dir, "images", "node-gpu")
+	writeDeclarations(t, gpu, acmedbDeclarations(false))
+	writeFile(t, filepath.Join(gpu, materials.File), `{
+  "materials": {"clusterToken": {"bytes": 32, "type": "random"}},
+  "flavor": "acmedb",
+  "apiVersion": "`+materials.APIVersion+`"
+}`)
+	secrets := writePlainSecrets(t, dir, secretstest.Kubernetes(t, "lab", time.Now()))
+	if err := ta.run(context.Background(), []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}); err != nil {
+		t.Fatal(err)
+	}
+	if m := readSecretsAt(t, secrets).Clusters["db-a"].Materials["clusterToken"]; m == nil {
+		t.Error("the sync generated no clusterToken")
+	}
+}
+
+// TestSecretsSyncRefusesAnEmptySecretsJSON refuses a flavored image whose secrets.json is empty,
+// which declares nothing only by mistake, and marks nothing orphaned.
+func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", [][2]string{{"cp", "node-metal"}}})
+	image := filepath.Join(dir, "images", "node-metal")
+	writeDeclarations(t, image, secretstest.KubernetesDeclarations())
+	writeFile(t, filepath.Join(image, materials.File), "")
+	secrets := writePlainSecrets(t, dir, secretstest.Kubernetes(t, "lab", time.Now()))
+	for _, cmd := range []string{"sync", "prune"} {
+		err := ta.run(context.Background(), []string{"secrets", cmd, "--fleet", path, "--secrets", secrets})
+		if err == nil || !strings.HasPrefix(err.Error(), "Cluster lab: the image node-metal: ") {
+			t.Errorf("secrets %s with an empty secrets.json: %v", cmd, err)
+		}
+	}
+	for name, m := range readSecretsAt(t, secrets).Clusters["lab"].Materials {
+		if m.Orphaned {
+			t.Errorf("%s is marked orphaned", name)
+		}
+	}
+}
+
+// TestSecretsPruneRefusesAFlavorChange refuses to prune a cluster the secrets file holds with
+// another flavor than the fleet documents, whose images' declarations are not the file's, and
+// removes nothing.
+func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "acmedb-metal"), acmedbDeclarations(false))
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	secrets := writePlainSecrets(t, dir, s)
+	for _, cmd := range []string{"sync", "prune"} {
+		err := ta.run(context.Background(), []string{"secrets", cmd, "--fleet", path, "--secrets", secrets})
+		want := "cluster lab: the secrets file holds it as a cluster of the flavor kubernetes and the fleet documents as one of the flavor acmedb; a cluster keeps its flavor"
+		if err == nil || err.Error() != want {
+			t.Errorf("secrets %s: err = %v, want %q", cmd, err, want)
+		}
+	}
+	if readSecretsAt(t, secrets).Clusters["lab"].Materials["oldToken"] == nil {
+		t.Error("the prune removed oldToken")
+	}
+}
+
+// TestCheckDeclaredRefusesAnEmptySecretsJSON refuses to deliver an image whose secrets.json is
+// there but empty, as secrets sync does, and delivers one without secrets.json.
+func TestCheckDeclaredRefusesAnEmptySecretsJSON(t *testing.T) {
+	ta := newTestApp(t)
+	c := &cluster{name: "lab"}
+	ta.app.declaredWarned = &warnedOnce{}
+	if err := ta.app.checkDeclared(c, &ta.secrets, "test-metal", sdk.Contract{Secrets: []byte{}}); err == nil || !strings.HasPrefix(err.Error(), "the image test-metal: parse secrets.json: ") {
+		t.Errorf("an empty secrets.json: %v", err)
+	}
+	if err := ta.app.checkDeclared(c, &ta.secrets, "test-metal", sdk.Contract{}); err != nil {
+		t.Errorf("an image without secrets.json: %v", err)
+	}
+}
+
+// TestSecretsPruneRefusesAClusterWithoutPools refuses to prune a cluster no StaticMachinePool
+// names: no image says what it declares, so every orphaned material would go.
+func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "kubernetes", nil})
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	secrets := writePlainSecrets(t, dir, s)
+	err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets})
+	if err == nil || !strings.Contains(err.Error(), "Cluster lab: no StaticMachinePool names an image of it") {
+		t.Errorf("err = %v", err)
+	}
+	if readSecretsAt(t, secrets).Clusters["lab"].Materials["oldToken"] == nil {
+		t.Error("the prune removed oldToken")
+	}
+}
+
+// TestCheckDeclaredWarnsOnceFromParallelDeliveries runs the preflight of one image from
+// deliveries side by side, as an unordered config apply does: each warning is given once.
+func TestCheckDeclaredWarnsOnceFromParallelDeliveries(t *testing.T) {
+	ta := newTestApp(t)
+	d := secretstest.KubernetesDeclarations()
+	ca := d.Materials["ca"]
+	ca.Lifetime = "20y"
+	d.Materials["ca"] = ca
+	data, _ := json.Marshal(d)
+	ct := sdk.Contract{Secrets: data}
+	c := &cluster{name: "lab"}
+	ta.app.declaredWarned = &warnedOnce{} // as each command's
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if err := ta.app.checkDeclared(c, &ta.secrets, "test-metal", ct); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := strings.Count(ta.stderr.String(), "generation parameters changed"); n != 1 {
+		t.Errorf("%d warnings, want 1:\n%s", n, ta.stderr)
+	}
+}

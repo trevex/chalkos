@@ -31,6 +31,7 @@ Set up:
   gen          Generate files of a cluster
   image        Pull chalkos images from a registry
   install      Install a node that waits in maintenance mode
+  secrets      Keep the secrets file in step with what the images declare
   secureboot   Create Secure Boot keys and enrol them in a node's firmware
 
 Operate:

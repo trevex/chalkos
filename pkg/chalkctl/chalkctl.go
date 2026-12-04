@@ -47,7 +47,7 @@ type app struct {
 	// releases warns of the nodes of another release the command that runs meets.
 	releases *releaseCheck
 	// warnedFiles are the files of private keys the command that runs warned of.
-	warnedFiles *warnedFiles
+	warnedFiles *warnedOnce
 	// flavors are the flavors chalkctl knows, in the order given, and sdk their SDK flavors;
 	// setFlavors sets both.
 	flavors []flavor.Plugin
@@ -58,6 +58,9 @@ type app struct {
 	// fleets are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	fleets map[string]*fleet.Set
+	// declaredWarned are the warnings of the declared-materials preflight the command that runs
+	// gave, so each is given once.
+	declaredWarned *warnedOnce
 }
 
 // Options are what New builds chalkctl from.
@@ -115,7 +118,7 @@ func newCommand(a *app) *cobra.Command {
 	image := cli.Group(&cobra.Command{Use: "image", Short: "Pull chalkos images from a registry", Long: imageLong, Example: imageExample})
 	image.AddCommand(a.imagePullCommand())
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
-	inGroup(root, setUpGroup, gen, a.installCommand(), client, secureboot, image)
+	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot, image)
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
 		a.upgradeCommand(), node, storage, a.rotateCommand(), a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),
@@ -166,7 +169,7 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		if c.Flags().Lookup("yes") != nil {
 			commandApp.yes, _ = c.Flags().GetBool("yes")
 		}
-		commandApp.warnedFiles = &warnedFiles{}
+		commandApp.warnedFiles, commandApp.declaredWarned = &warnedOnce{}, &warnedOnce{}
 		commandApp.fleets = map[string]*fleet.Set{}
 		if err := commandApp.fleetSecrets(ctx, c); err != nil {
 			return err
