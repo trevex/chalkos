@@ -1,5 +1,6 @@
 # CEL that rules and effects share. A rule reads config and oldConfig, each a config by apiVersion,
-# kind and name, and node.
+# kind and name, and node. chalkosLib.cel adds a __functor to these helpers, so cel "expr" marks
+# an expression of an orchestration descriptor.
 let
   api = import ./kinds/api.nix;
 in

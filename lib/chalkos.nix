@@ -183,8 +183,39 @@ in
   };
 
   # CEL that rules and effects share: the documents, specs and specsChanged of a kind by
-  # apiVersion, oneOrMany, and matchNames of networkd's Network documents.
-  cel = import ./cel.nix;
+  # apiVersion, oneOrMany, and matchNames of networkd's Network documents. Called with an
+  # expression, it marks the expression as a descriptor's CEL: a step's argument given as
+  # cel "target.name" is evaluated, one given as a Nix value is that value.
+  cel = import ./cel.nix // {
+    __functor = _: expr: { __cel = expr; };
+  };
+
+  # A hook of chalkos.hooks: a program built with pkg/hook, or a built-in hook of chalkd's plugin
+  # for the image's flavor, with the role a caller needs and the program's sandbox, which widens
+  # chalkd's floor for hook units.
+  hook =
+    {
+      program ? null,
+      builtin ? false,
+      role ? "operator",
+      sandbox ? hardened,
+    }:
+    {
+      inherit
+        program
+        builtin
+        role
+        sandbox
+        ;
+    };
+
+  # Where a step of chalkos.orchestration runs: on the node it is about, on one node expr selects,
+  # which the engine picks and keeps, or on every node expr selects.
+  on = {
+    target = "target";
+    anyOf = expr: { anyOf = expr; };
+    each = expr: { each = expr; };
+  };
 
   # The config files of the directory dir, YAML or JSON, as tests of chalkos.tests named
   # <prefix>-<the file's name without its extension>, each with the file as its config alone:

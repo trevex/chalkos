@@ -17,6 +17,60 @@ let
     selectImages
     testsOf
     ;
+  # An image of the outside flavor acmedb with the modules given, its flavor and hooks, and a
+  # descriptor of them.
+  acme =
+    modules:
+    (mkImage {
+      name = "acme-metal";
+      platform = "metal";
+      inherit modules;
+    }).nixos.config;
+  acmeFlavor = {
+    chalkos.flavor = "acmedb";
+    chalkos.hooks = {
+      quorum = flakeLib.hook { builtin = true; };
+      facts = flakeLib.hook {
+        builtin = true;
+        role = "reader";
+      };
+    };
+  };
+  acmeDescriptor =
+    { config, ... }:
+    let
+      inherit (flakeLib) cel on;
+      hooks = config.chalkos.hooks;
+    in
+    {
+      chalkos.orchestration = {
+        inherit (hooks) facts;
+        roles.voter = cel "node.status.acmedb.member";
+        order = [
+          {
+            select = cel "role.voter";
+            maxParallel = 1;
+          }
+        ];
+        health = {
+          node = [ hooks.quorum ];
+          settle = "2m";
+        };
+        phases.beforeReboot = {
+          gates = [
+            (hooks.quorum.on (on.anyOf (cel "role.voter && node.name != target.name")) {
+              args = {
+                excluding = cel "target.name";
+                reboot = true;
+                name = "x";
+              };
+            })
+          ];
+          timeout = "10m";
+          onTimeout = "pause";
+        };
+      };
+    };
   inherit (import ./lib.nix { inherit lib flakeLib flavors; })
     fails
     refuses
@@ -455,6 +509,130 @@ in
         modules = [ { chalkos.flavor = "acmedb"; } ];
       }).nixos.config.environment.etc."chalkos/flavor".text;
     expected = "acmedb\n";
+  };
+  # Hooks and a descriptor need a flavor, and each hook is a program or a built-in one.
+  testHooksNeedAFlavor = {
+    expr = fails (acme [ { chalkos.hooks.x = flakeLib.hook { builtin = true; }; } ]).environment.etc;
+    expected = true;
+  };
+  testOrchestrationNeedsAFlavor = {
+    expr = fails (acme [ { chalkos.orchestration.roles.a = flakeLib.cel "true"; } ]).environment.etc;
+    expected = true;
+  };
+  testHookNeedsProgramOrBuiltin = {
+    expr = {
+      neither =
+        fails
+          (acme [
+            acmeFlavor
+            { chalkos.hooks.x = flakeLib.hook { }; }
+          ]).environment.etc;
+      both =
+        fails
+          (acme [
+            acmeFlavor
+            {
+              chalkos.hooks.x = flakeLib.hook {
+                builtin = true;
+                program = "/bin/x";
+              };
+            }
+          ]).environment.etc;
+    };
+    expected = {
+      neither = true;
+      both = true;
+    };
+  };
+  # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is an
+  # attribute error, which builtins.tryEval cannot catch: the test shows the attribute is missing.
+  testMisspeltHookFails = {
+    expr =
+      let
+        hooks = (acme [ acmeFlavor ]).chalkos.hooks;
+      in
+      {
+        misspelt = hooks ? qorum;
+        spelt = hooks ? quorum;
+      };
+    expected = {
+      misspelt = false;
+      spelt = true;
+    };
+  };
+  # The descriptor's JSON: CEL as its expression, a Nix value as its CEL literal, a hook given
+  # where a step goes as a step, and nothing for what is left unset.
+  testDescriptorJSON = {
+    expr =
+      builtins.fromJSON
+        (acme [
+          acmeFlavor
+          acmeDescriptor
+        ]).system.build.chalkosOrchestrationSource;
+    expected = {
+      apiVersion = "orchestration.chalkos.dev/v1alpha1";
+      flavor = "acmedb";
+      facts.hook = "facts";
+      roles.voter = "node.status.acmedb.member";
+      order = [
+        {
+          select = "role.voter";
+          maxParallel = 1;
+        }
+      ];
+      health = {
+        node = [ { hook = "quorum"; } ];
+        settle = "2m";
+      };
+      phases.beforeReboot = {
+        gates = [
+          {
+            hook = "quorum";
+            on.anyOf = "role.voter && node.name != target.name";
+            args = {
+              excluding = "target.name";
+              reboot = "true";
+              name = ''"x"'';
+            };
+          }
+        ];
+        timeout = "10m";
+        onTimeout = "pause";
+      };
+    };
+  };
+  # A disruptive gate gives its reason; a duration is written as Go reads it.
+  testDisruptiveShape = {
+    expr =
+      fails
+        (acme [
+          acmeFlavor
+          (
+            { config, ... }:
+            {
+              chalkos.orchestration.phases.beforeReboot.gates = [
+                (config.chalkos.hooks.quorum.on flakeLib.on.target {
+                  disruptive.when = flakeLib.cel "true";
+                })
+              ];
+            }
+          )
+        ]).system.build.chalkosOrchestrationSource;
+    expected = true;
+  };
+  testExpectDegradedShape = {
+    expr =
+      fails
+        (acme [
+          acmeFlavor
+          {
+            chalkos.orchestration.phases.beforeReboot.expectDegraded = {
+              when = flakeLib.cel "true";
+              for = "15 minutes";
+            };
+          }
+        ]).system.build.chalkosOrchestrationSource;
+    expected = true;
   };
   # Check the prerequisites serialized for live apply, including images without optional effects.
   testBuiltinEffectPrerequisites =

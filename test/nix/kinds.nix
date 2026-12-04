@@ -2995,8 +2995,11 @@ in
           lib.concatLists (
             lib.mapAttrsToList (
               name: v:
+              # cel is called too: its row is chalkosLib.cel.
+              if name == "__functor" then
+                [ (lib.removeSuffix "." prefix) ]
               # A sandbox is a value: the settings of a unit's serviceConfig.
-              if lib.isAttrs v && !lib.isType "option-type" v && prefix != "sandbox." then
+              else if lib.isAttrs v && !lib.isType "option-type" v && prefix != "sandbox." then
                 leaves "${prefix}${name}." v
               else
                 [ "${prefix}${name}" ]
@@ -3353,18 +3356,27 @@ in
       installerDepends = true;
     };
   };
-  # A module of a flavor outside chalkos reaches cel, exampleTests and rootNoCaps outside internal,
+  # A module of a flavor outside chalkos reaches cel, exampleTests, rootNoCaps, hook and on outside internal,
   # in the flake's lib as in the module argument; internal keeps none of them.
   testPublicHelpers = {
     expr = {
       specsChanged = chalkosLib.cel.specsChanged "db.acme.example/v1" "Database";
       tests = lib.attrNames (chalkosLib.exampleTests "demo" ./fixtures/example-tests);
       rootNoCaps = chalkosLib.sandbox.rootNoCaps.PrivateNetwork;
-      flake = flakeLib ? cel && flakeLib ? exampleTests && flakeLib.sandbox ? rootNoCaps;
+      flake =
+        flakeLib ? cel
+        && flakeLib ? exampleTests
+        && flakeLib.sandbox ? rootNoCaps
+        && flakeLib ? hook
+        && flakeLib ? on;
+      hook = (chalkosLib.hook { builtin = true; }).role;
+      on = chalkosLib.on.anyOf (chalkosLib.cel "role.voter");
       internal = lib.filter (n: chalkosLib.internal ? ${n}) [
         "cel"
         "exampleTests"
         "rootNoCaps"
+        "hook"
+        "on"
       ];
     };
     expected = {
@@ -3378,6 +3390,8 @@ in
       ];
       rootNoCaps = true;
       flake = true;
+      hook = "operator";
+      on.anyOf.__cel = "role.voter";
       internal = [ ];
     };
   };
