@@ -34,7 +34,7 @@ type fakeFlavor struct {
 	notReady map[string]bool
 }
 
-var beginKey = rotation.Request{Kind: clustersecrets.RotateServiceAccountKey, Begin: true}
+var beginKey = rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Begin: true}
 
 func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 	return &fakeFlavor{c: c, applied: map[string]clustersecrets.Phase{}, notReady: map[string]bool{}}

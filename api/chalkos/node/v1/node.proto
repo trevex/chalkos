@@ -401,6 +401,10 @@ message ContractResponse {
   bytes hooks = 7;
   // sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either.
   string descriptor_digest = 8;
+  // The image's secrets.json: the managed materials its flavor declares, which chalkctl keeps in
+  // the secrets file. Unset for an image without one; set and empty for an empty one, which
+  // chalkctl refuses.
+  optional bytes secrets = 9;
 }
 
 // A message of the Install stream: the header first, then the image's chunks.
@@ -477,6 +481,8 @@ message ImageContract {
   bytes orchestration = 4;
   // The image's hooks.json; empty without hooks.
   bytes hooks = 5;
+  // The image's secrets.json, as ContractResponse.secrets.
+  optional bytes secrets = 6;
 }
 
 // The target of an install in place, which the node's own image runs from its boot disk.

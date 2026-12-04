@@ -38,14 +38,14 @@ func (Flavor) NodeDocuments(docs []config.Document) []config.Document {
 	return translate.NodeDocuments(docs)
 }
 
-// Payloads are the node's share, issued from the secrets for the type its Node document names;
-// none for a node without one.
-func (Flavor) Payloads(s clustersecrets.Secrets, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error) {
+// Payloads are the node's share, issued from the cluster's materials for the type its Node
+// document names; none for a node without one.
+func (Flavor) Payloads(s clustersecrets.Secrets, cluster, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error) {
 	kind := translate.NodeType(docs)
 	if kind == "" {
 		return nil, nil
 	}
-	share, err := kpki.ShareFor(&s, kind, node, now)
+	share, err := kpki.ShareFor(&s, cluster, kind, node, now)
 	if err != nil {
 		return nil, err
 	}

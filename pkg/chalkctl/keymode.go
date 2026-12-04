@@ -9,14 +9,14 @@ import (
 	"syscall"
 )
 
-// warnedFiles are the files a command warned of, so it warns of each once.
-type warnedFiles struct {
+// warnedOnce are what a command warned of, such as files or warnings, so it warns of each once.
+type warnedOnce struct {
 	mu   sync.Mutex
 	seen map[string]bool
 }
 
 // first reports whether path was not warned of yet, and marks it; nil reports true.
-func (w *warnedFiles) first(path string) bool {
+func (w *warnedOnce) first(path string) bool {
 	if w == nil {
 		return true
 	}

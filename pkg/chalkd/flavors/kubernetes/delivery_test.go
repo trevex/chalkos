@@ -16,7 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
@@ -197,10 +197,7 @@ func TestPlanInstallChecksTheShareAlone(t *testing.T) {
 // An install refuses a share that does not parse, one with a field Share does not declare, and one
 // whose node CA the OS CAs do not verify.
 func TestPlanInstallRefusesShares(t *testing.T) {
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	worker, err := kpki.WorkerShare(k, "n1", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -288,10 +285,7 @@ func TestPlanChecksTheKeptNodeCAOnlyWithoutAShare(t *testing.T) {
 		t.Errorf("trust without a share: %v, want the kept node CA refused", err)
 	}
 
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	nodeCA, err := pki.NewNodeCA(other, time.Now())
 	if err != nil {
 		t.Fatal(err)

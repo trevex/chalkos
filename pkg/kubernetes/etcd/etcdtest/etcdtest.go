@@ -25,7 +25,6 @@ import (
 	"go.etcd.io/etcd/server/v3/storage/wal"
 	"go.uber.org/zap"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
@@ -33,11 +32,11 @@ import (
 // NewCA returns a CA for the members and their clients.
 func NewCA(t testing.TB) pki.CertKey {
 	t.Helper()
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
+	ca, err := pki.NewCA("etcd-ca", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k.EtcdCA
+	return ca
 }
 
 // ClientTLS is the TLS configuration of a client with a certificate from ca.

@@ -479,6 +479,74 @@ The flavor the image carries, which its flavor module sets, such as `kubernetes`
 
 Example: `"kubernetes"`
 
+## Managed secrets { #managed-secrets }
+
+The materials a flavor's clusters hold in the secrets file, the leaves issued from them, what each node receives and the units that read them, which the image builds into /etc/chalkos/secrets.json.
+
+### `chalkos.secrets.grantTo` { #chalkossecretsgrantto }
+
+Type: map of list of string · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+
+The materials and leaves each unit, by its name, reads as systemd credentials.
+
+### `chalkos.secrets.leaves` { #chalkossecretsleaves }
+
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+
+Certificates issued for each node that receives them, from an x509-ca material, when
+materials are delivered. They are never stored in the secrets file.
+
+The options within each, by their path below `chalkos.secrets.leaves`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>.dnsNames`{ #chalkossecretsleavesdnsnames } | CEL expression, as chalkosLib.cel "…" writes one or null | `null` | CEL: a list of the leaf's DNS names. |
+| `<name>.from`{ #chalkossecretsleavesfrom } | string matching `[a-z][a-zA-Z0-9]*` | required | The x509-ca material that issues the leaf. |
+| `<name>.ipAddresses`{ #chalkossecretsleavesipaddresses } | CEL expression, as chalkosLib.cel "…" writes one or null | `null` | CEL: a list of the leaf's IP addresses. |
+| `<name>.lifetime`{ #chalkossecretsleaveslifetime } | string matching `[0-9]+[ydhm]` | required | Lifetime of the leaf. |
+| `<name>.renewBefore`{ #chalkossecretsleavesrenewbefore } | string matching `[0-9]+[ydhm]` or null | `null` | How long before it expires the leaf is issued anew. |
+| `<name>.subject.commonName`{ #chalkossecretsleavessubjectcommonname } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL: the leaf's common name. |
+| `<name>.subject.organizations`{ #chalkossecretsleavessubjectorganizations } | list of non-empty string | `[ ]` | Organizations of the leaf's subject. |
+| `<name>.usages`{ #chalkossecretsleavesusages } | non-empty (list of (one of "server", "client")) | required | What the leaf authenticates. |
+
+### `chalkos.secrets.materials` { #chalkossecretsmaterials }
+
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+
+Managed materials of the image's flavor by name, which `chalkctl secrets sync` generates
+for each cluster and keeps in the secrets file. A name starts with a lower-case letter and
+holds letters and digits; `nodeCA` is core material's.
+
+The options within each, by their path below `chalkos.secrets.materials`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>.algorithm`{ #chalkossecretsmaterialsalgorithm } | one of `ecdsa-p256`, `ed25519`, `rsa-3072` | `"ecdsa-p256"` | Key algorithm of an x509-ca (ecdsa-p256 only) or a signing-key. |
+| `<name>.bytes`{ #chalkossecretsmaterialsbytes } | integer between 16 and 64 (both inclusive) | `32` | Size of a named-symmetric-key or a random value. |
+| `<name>.group`{ #chalkossecretsmaterialsgroup } | string matching `[a-z][a-zA-Z0-9]*` or null | `null` | Group of materials rotated together. |
+| `<name>.lifetime`{ #chalkossecretsmaterialslifetime } | string matching `[0-9]+[ydhm]` | `"10y"` | Lifetime of an x509-ca, such as 10y or 90d. |
+| `<name>.nameTemplate`{ #chalkossecretsmaterialsnametemplate } | string matching `[a-z0-9-]*[{]time[}][a-z0-9-]*` | `"key-{time}"` | Name of a named-symmetric-key; {time} is its creation time. |
+| `<name>.subject`{ #chalkossecretsmaterialssubject } | submodule or null | `null` | Subject of an x509-ca. |
+| `<name>.subject.commonName`{ #chalkossecretsmaterialssubjectcommonname } | non-empty string | required | Common name of the CA. |
+| `<name>.subject.organizations`{ #chalkossecretsmaterialssubjectorganizations } | list of non-empty string | `[ ]` | Organizations of the CA's subject. |
+| `<name>.type`{ #chalkossecretsmaterialstype } | one of `x509-ca`, `signing-key`, `named-symmetric-key`, `random` | required | Type of the material. The set is closed. |
+
+### `chalkos.secrets.shares` { #chalkossecretsshares }
+
+Type: list of submodule · Default: `[ ]` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+
+What the nodes each share's `to` selects receive: materials with their keys (`key`), their
+certificates or public keys alone (`trust`), and leaves issued for each node (`leaves`).
+
+The options within each, by their path below `chalkos.secrets.shares`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `*.key`{ #chalkossecretsshareskey } | list of string | `[ ]` | Materials received with their keys and accepted values; nodeCA among them. |
+| `*.leaves`{ #chalkossecretssharesleaves } | list of string | `[ ]` | Leaves issued for each receiving node. |
+| `*.to`{ #chalkossecretssharesto } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL over node and role: the nodes that receive the share. |
+| `*.trust`{ #chalkossecretssharestrust } | list of string | `[ ]` | Materials received as certificates or public keys alone. |
+
 ## chalkosLib { #chalkoslib }
 
 Every image's NixOS modules get `chalkosLib` as a module argument; add it to a module's
@@ -517,7 +585,7 @@ without notice.
 | `chalkosLib.cel.specsChanged`{ #chalkoslibcelspecschanged } | an apiVersion, a kind | CEL that is true when the specs of the kind differ between `oldConfig` and `config`, for a change rule or an effect's `when`. |
 | `chalkosLib.cel.oneOrMany`{ #chalkoslibceloneormany } | a CEL expression | CEL for the value as a list. A section or value of a networkd document is one item or a list of them. |
 | `chalkosLib.cel.matchNames`{ #chalkoslibcelmatchnames } | a config's name | CEL for the names and globs of `Name=` in the `[Match]` sections of the config's `Network` documents, as one string with a space before and after each. |
-| `chalkosLib.cel`{ #chalkoslibcel } | a CEL expression | The expression marked as CEL of `chalkos.orchestration`, as `{ __cel = expr; }`. A step's argument given this way is evaluated by the engine; an argument given as a Nix value reaches the hook as that value. The build checks every expression against the variables of its place. |
+| `chalkosLib.cel`{ #chalkoslibcel } | a CEL expression | The expression marked as CEL of `chalkos.orchestration` and of `chalkos.secrets` (a share's `to`, a leaf's subject and names), as `{ __cel = expr; }`. A step's argument given this way is evaluated by the engine; an argument given as a Nix value reaches the hook as that value. The build checks every expression against the variables of its place. |
 | `chalkosLib.hook`{ #chalkoslibhook } | `{ program ? null; builtin ? false; role ? "operator"; sandbox ? chalkosLib.sandbox.hardened; }` | A hook of `chalkos.hooks`: a program built with `pkg/hook`, or with `builtin = true` a built-in hook of chalkd's plugin for the image's flavor, the role a caller needs (`reader`, `operator` or `admin`), and the program's unit settings. chalkd starts every hook unit with no capabilities, no devices, a private `/tmp` and STATE hidden; the sandbox widens that with `CapabilityBoundingSet`, `DeviceAllow`, `PrivateTmp = false` or `BindReadOnlyPaths` of a path below STATE. `config.chalkos.hooks.<name>.on <where> <step>` builds a step that calls the hook. |
 | `chalkosLib.on.target`{ #chalkoslibontarget } | — | Where a step runs: on the node the step is about. |
 | `chalkosLib.on.anyOf`{ #chalkoslibonanyof } | a `chalkosLib.cel` expression | Where a step runs: on one node the expression selects, which the engine picks and keeps for the run. |

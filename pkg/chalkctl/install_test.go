@@ -65,7 +65,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := cert.VerifyHostname("n1"); err != nil {
 		t.Errorf("node certificate: %v", err)
 	}
-	if issuer, _ := pki.ParseCertificate([]byte(ta.secrets.NodeCA.Certificate)); cert.CheckSignatureFrom(issuer) != nil {
+	if issuer, _ := pki.ParseCertificate([]byte(ta.secrets.NodeCA().Certificate)); cert.CheckSignatureFrom(issuer) != nil {
 		t.Error("the node certificate is not the node CA's")
 	}
 	if len(cert.IPAddresses) != 1 || !cert.IPAddresses[0].Equal(net.ParseIP("10.0.0.11")) {

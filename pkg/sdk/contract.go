@@ -12,18 +12,23 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // Contract is what an image accepts as config: the platform it was built for, the schemas of its
-// kinds and their rules, and its flavor's facts, as payloads to send a node, and loaded. It is
-// built with NewContract, SchemaContract or NodeContract, which give it the flavors that link their
-// validators; a Contract literal links none.
+// kinds and their rules, and its flavor's facts, as payloads to send a node, and loaded, and the
+// managed materials its flavor declares. It is built with NewContract, SchemaContract,
+// NodeContract or ArtifactContract, which give it the flavors that link their validators; a
+// Contract literal links none.
 type Contract struct {
 	// Platform is the platform the image was built for, which config is translated for.
 	Platform string
+	// Name is the image's name, as its os-release names it; empty where the contract does not
+	// say, as for an image directory's, whose metadata.json names it.
+	Name string
 	// Image holds the schemas, whose files a node is sent, and their rules.
 	Image *imagecontract.Contract
 	// Facts are the facts of the image's flavor as the image holds them; nil on an image whose
@@ -33,6 +38,9 @@ type Contract struct {
 	// them, and DescriptorDigest their joint digest, empty without either.
 	Orchestration, Hooks []byte
 	DescriptorDigest     string
+	// Secrets is the image's secrets.json, the managed materials its flavor declares; nil for an
+	// image without one, and empty, not nil, for an empty one, which Declarations refuses.
+	Secrets []byte
 	// target is what the facts give config's translation, without the platform.
 	target config.Target
 	// flavors are the flavors NewContract was given, which link their validators to the checks.
@@ -42,7 +50,7 @@ type Contract struct {
 // NewContract is the contract of the image with the facts of its flavor, which one of the flavors
 // must claim when they are not nil. The contract keeps the flavors for its checks.
 func NewContract(flavors flavor.Set, image *imagecontract.Contract, facts *anypb.Any) (Contract, error) {
-	c := Contract{Image: image, Facts: facts, flavors: flavors}
+	c := Contract{Image: image, Facts: facts, Secrets: image.Secrets, flavors: flavors}
 	if facts != nil {
 		switch claimed, err := flavors.Target(facts, &c.target); {
 		case err != nil:
@@ -91,8 +99,9 @@ func nodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, na
 	if err != nil {
 		return Contract{}, fmt.Errorf("the schemas of the image %s %s: %w", name, which, err)
 	}
-	c.Platform = resp.Platform
+	c.Platform, c.Name = resp.Platform, resp.Image
 	c.Orchestration, c.Hooks, c.DescriptorDigest = resp.Orchestration, resp.Hooks, resp.DescriptorDigest
+	c.Secrets = resp.Secrets
 	return c, nil
 }
 
@@ -127,5 +136,16 @@ func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error
 	c.Platform = a.Header.Platform
 	c.Orchestration, c.Hooks = a.Contract.Orchestration, a.Contract.Hooks
 	c.DescriptorDigest = orchestration.Digest(c.Orchestration, c.Hooks)
+	c.Secrets = a.Contract.Secrets
 	return c, nil
+}
+
+// Declarations are the managed materials the image declares, decoded and checked; nil for an image
+// without secrets.json. A secrets.json that is there, empty or not, is decoded, as secrets sync
+// decodes it.
+func (c Contract) Declarations() (*materials.Declarations, error) {
+	if c.Secrets == nil {
+		return nil, nil
+	}
+	return materials.Decode(c.Secrets)
 }

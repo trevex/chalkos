@@ -9,12 +9,14 @@ description: "Generate the cluster's secrets file"
 chalkctl gen secrets [flags]
 ```
 
-Generates the cluster's secrets once: the OS CA, the node CA, the Kubernetes CAs and keys, and
-the secret that nodes' recovery keys derive from. They go to secrets.age, encrypted to the age
-recipients --recipient gives (age public keys, SSH public keys or age plugin recipients), or with
---plaintext to secrets.json unencrypted. The public half goes to secrets.pub.json, or to
---public-out, which the osCA argument of mkImage and mkImages names. See
-[Certificates](../../how-it-works/node/certificates.md).
+Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
+derive from, and with fleet documents each cluster's node CA and the materials its images declare.
+An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
+sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
+--recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, which
+the osCA argument of mkImage and mkImages names. See
+[Manage secrets](../../operate/secrets.md).
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
 installed node. With --out - the secrets file goes to standard output, for a secret manager to
@@ -27,6 +29,7 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, whose clusters get their node CA and the materials their images declare. |
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |
 | `--plaintext`{ #flag-plaintext } | boolean | `false` | Write secrets.json unencrypted, for files protected by other means. |
 | `--public-out`{ #flag-public-out } | string | secrets.pub.json in --out; required with --out - | New file to write the public half to. |

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -13,11 +14,8 @@ import (
 // The Kubernetes flavor reports its four CAs, each replaced by the rotation of the Kubernetes CAs,
 // with a year's window.
 func TestCAs(t *testing.T) {
-	s, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := Flavor{}.CAs(s)
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	got, err := Flavor{}.CAs(s, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}

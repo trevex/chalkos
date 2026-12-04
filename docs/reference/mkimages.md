@@ -240,7 +240,7 @@ nixpkgs whose `lib.nixosSystem` evaluates the images and whose packages they are
 Type: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
 
 Public part of the cluster's secrets (`secrets.pub.json` from `chalkctl gen secrets`,
-version 3), whose OS CA every image and the installer carry, so
+version 4), whose OS CA every image and the installer carry, so
 chalkd in maintenance mode accepts only clients with a certificate from it. null builds
 images that accept any client until they are installed.
 

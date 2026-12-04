@@ -197,7 +197,7 @@ func (r *rotation) running(kind clustersecrets.RotationKind) error {
 // is sent anything: a start refuses a running rotation, --resume and --finish want one of the kind,
 // and --finish one whose refresh is applied or whose finish runs.
 func (r *rotation) request(kind clustersecrets.RotationKind, f rotateFlags) (sdkrotation.Request, error) {
-	req := sdkrotation.Request{Kind: kind, IgnoreRevoked: r.ignoreRevoked}
+	req := sdkrotation.Request{Kind: kind, Cluster: secretsCluster(r.cluster, r.store.file.secrets), IgnoreRevoked: r.ignoreRevoked}
 	rot := r.store.file.secrets.Rotation
 	switch {
 	case f.finish:
@@ -521,17 +521,18 @@ func (r *rotation) beforePhase(ctx context.Context, s clustersecrets.Secrets, na
 // too, so it is the last refresh's that counts.
 func (r *rotation) refreshRevoked(ctx context.Context, pending refreshes) error {
 	s := r.store.file.secrets
-	if len(pending) == 0 && len(s.Unrefreshed) == 0 {
+	rec := recordedIn(s, secretsCluster(r.cluster, s))
+	if len(pending) == 0 && len(rec.list) == 0 {
 		return nil
 	}
 	nodes, err := r.nodeSet(s)
 	if err != nil {
 		return err
 	}
-	tried, left, err := r.a.refreshRevocations(ctx, nodes, pending, s.Unrefreshed)
+	tried, left, err := r.a.refreshRevocations(ctx, nodes, pending, rec)
 	now := time.Now()
-	if s.RecordRefreshes(tried, left, now) {
-		if serr := r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error { s.RecordRefreshes(tried, left, now); return nil }); serr != nil {
+	if s.RecordRefreshes(rec.cluster, tried, left, now) {
+		if serr := r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error { s.RecordRefreshes(rec.cluster, tried, left, now); return nil }); serr != nil {
 			return errors.Join(err, serr)
 		}
 	}

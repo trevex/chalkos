@@ -169,7 +169,12 @@ encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3
 wrote secrets.age and secrets.pub.json
 ```
 
-The `age1` recipient here stands for your offline backup key's public key.
+The `age1` recipient here stands for your offline backup key's public key. Before the two lines
+above, `gen secrets` lists what it generated for the cluster of `chalkos.yaml`: its node CA, and
+the Kubernetes CAs and keys the image declares. The template names your own image, which is not
+built yet, so `gen secrets` says so instead.
+[Get the image and the installer](#get-the-image-and-the-installer) generates them once you
+select the published image or build your own.
 
 === "Published image"
 
@@ -249,7 +254,24 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 
     `<tag>` is the release's tag, such as the one in `flake.nix`, and `<digest>` the image's
     digest from the release notes. [Verify an image](../get-started/releases.md#verify-an-image)
-    checks the image's signature with cosign before you commit the change:
+    checks the image's signature with cosign.
+
+    The secrets file holds no Kubernetes CAs yet: `gen secrets` ran while `chalkos.yaml` named
+    your own image, which was not built. Generate the CAs and keys the published image declares.
+    `secrets sync` reads the declarations from the image's contract in the registry:
+
+    ```console
+    $ chalkctl secrets sync
+    cluster  ca                 x509-ca, CN kubernetes          generated
+    cluster  encryptionKey      named-symmetric-key, 32 bytes   generated
+    cluster  etcdCA             x509-ca, CN etcd-ca             generated
+    cluster  frontProxyCA       x509-ca, CN front-proxy-ca      generated
+    cluster  kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
+    cluster  serviceAccountKey  signing-key, ecdsa-p256         generated
+    secrets.age: store version 1 → 2
+    ```
+
+    Commit both changes:
 
     ```sh
     git commit -am "Run the published image"
@@ -273,6 +295,26 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 
     The first build takes a while. The image carries the Kubernetes flavor; the installer carries
     no config of any node.
+
+    The secrets file holds no Kubernetes CAs yet: `gen secrets` ran before the image was built,
+    and the image declares them. Generate them now:
+
+    ```console
+    $ chalkctl secrets sync
+    cluster  ca                 x509-ca, CN kubernetes          generated
+    cluster  encryptionKey      named-symmetric-key, 32 bytes   generated
+    cluster  etcdCA             x509-ca, CN etcd-ca             generated
+    cluster  frontProxyCA       x509-ca, CN front-proxy-ca      generated
+    cluster  kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
+    cluster  serviceAccountKey  signing-key, ecdsa-p256         generated
+    secrets.age: store version 1 → 2
+    ```
+
+    Commit the secrets file, which now holds them:
+
+    ```sh
+    git add secrets.age && git commit -m "Generate the Kubernetes secrets"
+    ```
 
 ### Sign the image and the installer (optional)
 

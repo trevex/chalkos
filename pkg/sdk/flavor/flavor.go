@@ -62,12 +62,12 @@ func (s Set) NodeDocuments(docs []config.Document) []config.Document {
 	return docs
 }
 
-// Payloads are the payloads every flavor issues the node with the documents, from the secrets
-// at now.
-func (s Set) Payloads(sec clustersecrets.Secrets, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error) {
+// Payloads are the payloads every flavor issues the node of the cluster with the documents, from
+// the cluster's part of the secrets at now.
+func (s Set) Payloads(sec clustersecrets.Secrets, cluster, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error) {
 	var payloads []*anypb.Any
 	for _, p := range Hooks[Payloads](s) {
-		got, err := p.Payloads(sec, node, docs, now)
+		got, err := p.Payloads(sec, cluster, node, docs, now)
 		if err != nil {
 			return nil, err
 		}
@@ -139,12 +139,12 @@ type Documents interface {
 	NodeDocuments(docs []config.Document) []config.Document
 }
 
-// Payloads is a flavor that issues a node payloads from the cluster's secrets, such as the
-// Kubernetes share.
+// Payloads is a flavor that issues a node payloads from its cluster's part of the secrets, such as
+// the Kubernetes share.
 type Payloads interface {
-	// Payloads are the flavor's payloads for the node with the documents, issued from the secrets
-	// at now; none for a node the flavor gives nothing.
-	Payloads(s clustersecrets.Secrets, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error)
+	// Payloads are the flavor's payloads for the node of the cluster with the documents, issued
+	// from the cluster's part of the secrets at now; none for a node the flavor gives nothing.
+	Payloads(s clustersecrets.Secrets, cluster, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error)
 }
 
 // Expiry is when a CA of the secrets expires and from when it is reported as expiring, with the
@@ -165,10 +165,10 @@ type Expiry struct {
 // reports a CA with less than the warning window left.
 func (e Expiry) Expiring(now time.Time) bool { return now.After(e.WarnAt) }
 
-// CAs is a flavor whose CAs the secrets hold, as the Kubernetes CAs.
+// CAs is a flavor whose CAs a cluster's part of the secrets holds, as the Kubernetes CAs.
 type CAs interface {
-	// CAs are when the flavor's CAs of the secrets expire.
-	CAs(s clustersecrets.Secrets) ([]Expiry, error)
+	// CAs are when the flavor's CAs of the cluster's part of the secrets expire.
+	CAs(s clustersecrets.Secrets, cluster string) ([]Expiry, error)
 }
 
 // Status reads the flavor's part of a node's status; the programs' adapters write it.

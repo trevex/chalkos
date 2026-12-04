@@ -72,14 +72,14 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 		return err
 	}
 	defer conn.Close()
-	cert, err := pki.IssueNode(t.secrets.NodeCA, names, time.Now())
+	cert, err := pki.IssueNode(t.secrets.NodeCA(), names, time.Now())
 	if err != nil {
 		return err
 	}
 	err = a.deliverNodeCertificate(ctx, conn, t, cert)
 	if f.ignoreRevoked {
 		// The certificate may have reached the node although its delivery failed.
-		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, t.secrets.Unrefreshed))
+		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, recordedOf(t)))
 	}
 	return err
 }

@@ -49,6 +49,30 @@ func TestNewCA(t *testing.T) {
 	}
 }
 
+func TestNewCAFor(t *testing.T) {
+	lifetime := 5 * 365 * 24 * time.Hour
+	ca, err := NewCAFor("acmedb replication", []string{"acme"}, lifetime, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, key, err := ca.Parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cert.IsCA || cert.Subject.CommonName != "acmedb replication" || len(cert.Subject.Organization) != 1 || cert.Subject.Organization[0] != "acme" {
+		t.Errorf("CA subject = %+v", cert.Subject)
+	}
+	if got := cert.NotAfter.Sub(now); got != lifetime {
+		t.Errorf("CA valid for %v after now, want %v", got, lifetime)
+	}
+	if key.Curve != elliptic.P256() {
+		t.Errorf("key curve = %v, want P-256", key.Curve.Params().Name)
+	}
+	if cert.MaxPathLen != 0 || !cert.MaxPathLenZero {
+		t.Errorf("MaxPathLen = %d (zero %v), want 0: the CA issues leaves alone", cert.MaxPathLen, cert.MaxPathLenZero)
+	}
+}
+
 func TestIssueClient(t *testing.T) {
 	ca := newTestCA(t)
 	client, err := IssueClient(ca, "admin", RoleAdmin, LeafValidity, now)

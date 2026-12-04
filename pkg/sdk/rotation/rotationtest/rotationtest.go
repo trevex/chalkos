@@ -236,7 +236,7 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	for _, spec := range nodes {
 		n := &Node{c: c, Name: spec.Name, Flavor: spec.Flavor}
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(s.NodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
+		cert, err := pki.IssueNode(s.NodeCA(), pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

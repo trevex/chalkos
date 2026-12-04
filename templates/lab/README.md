@@ -24,7 +24,10 @@ The files:
 git init && git add .
 # A shell with chalklab, chalkctl and kubectl of the chalkos version flake.lock pins.
 nix develop
-# The cluster's secrets: secrets.json, which stays out of git, and secrets.pub.json.
+# The cluster's secrets: secrets.json, which stays out of git, and secrets.pub.json. They hold
+# what the image declares, which chalkctl reads from its contract in the registry. Without the
+# registry, gen secrets leaves those materials out and prints a note: run
+# `chalkctl secrets sync` once the registry is reachable, or chalklab create refuses the nodes.
 chalkctl gen secrets --plaintext
 # Commit flake.lock with the rest, so the lab keeps the same chalkos version.
 git add . && git commit -m "A chalkos lab"

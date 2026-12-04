@@ -53,6 +53,9 @@ type Request struct {
 	// Kind is the rotation to run. A Step refuses with *clustersecrets.ErrRotationRuns while the
 	// secrets record a rotation of another kind.
 	Kind clustersecrets.RotationKind
+	// Cluster is the name of the cluster the nodes passed are of, in the secrets file: a flavor's
+	// kind rotates its materials, and the payloads the nodes are sent are cut from them.
+	Cluster string
 	// Begin starts a rotation of Kind when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
 	Begin bool
@@ -355,6 +358,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		return Progress{}, ErrNoRotation
 	case rot != nil && rot.Kind != req.Kind:
 		return progressOf(s), &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase}
+	case rot != nil && rot.Cluster != "" && rot.Cluster != req.Cluster:
+		return progressOf(s), fmt.Errorf("the rotation of the %s runs on cluster %s, not %s; continue it there", rot.Kind.Name(), rot.Cluster, req.Cluster)
 	}
 	rotator := rotatorOf(d.Flavors, req.Kind)
 	if rotator == nil {
@@ -374,7 +379,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	// read take part, and a node no read checked yet waits until one passes.
 	var held []NodeWait
 	if !req.IgnoreRevoked {
-		if err := d.skipRevoked(ctx, s, nodes); err != nil {
+		if err := d.skipRevoked(ctx, s, req.Cluster, nodes); err != nil {
 			if rot == nil || len(d.m.checked) == 0 {
 				// A rotation the secrets record stops in its phase, before the Step sent anything.
 				if rot != nil {
@@ -403,7 +408,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		d.m.revoked, d.m.named, d.m.checked = nil, nil, nil
 	}
 	d.nameSkipped(nodes)
-	r := d.newRun(s, nodes)
+	r := d.newRun(s, req.Cluster, nodes)
 	r.store, r.version = store, version
 	r.hold(held)
 	if rot == nil {
@@ -411,7 +416,11 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		if err := rotator.CheckStart(ctx, r); err != nil {
 			return progressOf(s), err
 		}
-		if err := s.BeginRotation(req.Kind, time.Now()); err != nil {
+		cluster := ""
+		if !req.Kind.Core() {
+			cluster = req.Cluster
+		}
+		if err := s.BeginRotation(req.Kind, cluster, time.Now()); err != nil {
 			return progressOf(s), err
 		}
 		if err := store.Save(ctx, s, version, TransitionBegin); err != nil {
@@ -556,8 +565,8 @@ func rank(p Proceed) int {
 // every node passed as checked. nameSkipped names those passed. Without a flavor's list no phase
 // runs, so no revoked node gets a certificate. A skipped node stays skipped: it missed the earlier
 // phases.
-func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, nodes []Node) error {
-	r := d.newRun(s, nodes)
+func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) error {
+	r := d.newRun(s, cluster, nodes)
 	r.nodes = nodes
 	names := r.Cluster().NodeNames()
 	list := map[string]string{}
@@ -575,10 +584,10 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, node
 				list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
 			}
 		}
-		for _, name := range s.UnrefreshedOf(f.Name()) {
-			if _, ok := list[name]; !ok {
-				list[name] = "the secrets record its revocation as not refreshed"
-			}
+	}
+	for _, name := range s.UnrefreshedOf(cluster) {
+		if _, ok := list[name]; !ok {
+			list[name] = "the secrets record its revocation as not refreshed"
 		}
 	}
 	if d.m.revoked == nil {

@@ -55,7 +55,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.RotateServiceAccountKey, time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.RotateOSCA, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {
@@ -204,7 +204,7 @@ func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	public, _ := encodePublic(ta.secrets)
 	writeFile(t, publicPath, string(public))
 	rotated := ta.secrets
-	if err := rotated.BeginRotation(clustersecrets.RotateOSCA, time.Now()); err != nil {
+	if err := rotated.BeginRotation(clustersecrets.RotateOSCA, clusterOf(clustersecrets.RotateOSCA), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	rotated.Rotation.Applied = true
@@ -325,7 +325,7 @@ func TestGenSecretsPlaintext(t *testing.T) {
 	}
 	var pub clustersecrets.Public
 	pubData, _ := os.ReadFile(filepath.Join(out, "secrets.pub.json"))
-	if err := json.Unmarshal(pubData, &pub); err != nil || pub.OSCA.Certificate == "" || pub.OSCA.Key != "" || pub.NodeCA.Certificate == "" || pub.NodeCA.Key != "" || bytes.Contains(pubData, []byte("PRIVATE")) {
+	if err := json.Unmarshal(pubData, &pub); err != nil || pub.OSCA.Certificate == "" || pub.OSCA.Key != "" || bytes.Contains(pubData, []byte("PRIVATE")) {
 		t.Errorf("secrets.pub.json = %s, %v", pubData, err)
 	}
 	err = ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out})
@@ -455,7 +455,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.RotateEncryptionKey, time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.RotateEncryptionKey, clusterOf(clustersecrets.RotateEncryptionKey), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {
@@ -493,5 +493,20 @@ func TestOpenThenLoadSecretsFromStdin(t *testing.T) {
 	}
 	if loaded.OSCA != f.secrets.OSCA || loaded.OSCA != ta.secrets.OSCA {
 		t.Error("the secrets loaded after the open differ")
+	}
+}
+
+// TestVersion3IsRefused refuses a secrets file of version 3 by its name and version, whichever
+// command reads it, and converts nothing.
+func TestVersion3IsRefused(t *testing.T) {
+	ta := newTestApp(t)
+	path := filepath.Join(t.TempDir(), "secrets.json")
+	writeFile(t, path, `{"version": 3, "osCA": {"certificate": ""}, "nodeCA": {"certificate": ""}, "kubernetes": {}}`)
+	want := "secrets.json is version 3; this chalkctl reads version 4"
+	if _, err := ta.loadSecrets(context.Background(), flavor.SecretsFlags{Path: path}); err == nil || err.Error() != want {
+		t.Errorf("loadSecrets = %v, want %q", err, want)
+	}
+	if _, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || err.Error() != want {
+		t.Errorf("openSecrets = %v, want %q", err, want)
 	}
 }

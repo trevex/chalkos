@@ -137,13 +137,18 @@ func (s Share) EncryptionKeys() []clustersecrets.EncryptionKey {
 	return s.secrets().EncryptionKeys()
 }
 
-// ShareFor returns the share of a node of the kind from the secrets file.
-func ShareFor(s *clustersecrets.Secrets, kind, node string, now time.Time) (Share, error) {
+// ShareFor returns the share of a node of the kind from the cluster's materials in the secrets
+// file.
+func ShareFor(s *clustersecrets.Secrets, cluster, kind, node string, now time.Time) (Share, error) {
+	k, err := s.KubernetesOf(cluster)
+	if err != nil {
+		return Share{}, err
+	}
 	switch kind {
 	case kubernetes.KindControlPlane:
-		return ControlPlaneShare(&s.Kubernetes, s.NodeCA), nil
+		return ControlPlaneShare(&k, s.NodeCA()), nil
 	case kubernetes.KindWorker:
-		return WorkerShare(&s.Kubernetes, node, now)
+		return WorkerShare(&k, node, now)
 	}
 	return Share{}, fmt.Errorf("unknown Kubernetes kind %q", kind)
 }

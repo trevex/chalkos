@@ -38,7 +38,7 @@ func (f filtering) NodeDocuments(docs []config.Document) []config.Document {
 	return kept
 }
 
-func (f filtering) Payloads(_ clustersecrets.Secrets, node string, _ []config.Document, _ time.Time) ([]*anypb.Any, error) {
+func (f filtering) Payloads(_ clustersecrets.Secrets, _, node string, _ []config.Document, _ time.Time) ([]*anypb.Any, error) {
 	a, err := anypb.New(wrapperspb.String(string(f.named) + "/" + node))
 	return []*anypb.Any{a}, err
 }
@@ -138,7 +138,7 @@ func TestSetDocumentsAndPayloads(t *testing.T) {
 	if got := s.NodeDocuments(docs); len(got) != 1 || got[0].Kind != "Node" {
 		t.Errorf("NodeDocuments = %v", got)
 	}
-	payloads, err := s.Payloads(clustersecrets.Secrets{}, "w1", docs, time.Now())
+	payloads, err := s.Payloads(clustersecrets.Secrets{}, "lab", "w1", docs, time.Now())
 	if err != nil || len(payloads) != 1 {
 		t.Fatalf("Payloads = %v, %v", payloads, err)
 	}

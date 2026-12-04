@@ -42,12 +42,15 @@ func NodeNames(node string, docs []config.Document) pki.NodeNames {
 type InstallRequest struct {
 	// Node is the node's name, which its node certificate carries.
 	Node string
+	// Cluster is the name of the node's cluster, whose part of the secrets issues the flavor's
+	// payloads.
+	Cluster string
 	// Documents are the node's config documents. Install keeps those that Flavors.NodeDocuments
 	// leaves the node, so documents a caller filtered already stay the same. Secret documents
 	// carry their values and no sources: the SDK resolves no sources.
 	Documents []config.Document
-	// Secrets are the cluster's secrets, which issue the node's certificate, its recovery key and
-	// the flavor's payloads.
+	// Secrets are the fleet's secrets, which issue the node's certificate, its recovery key and,
+	// from the cluster's part, the flavor's payloads.
 	Secrets clustersecrets.Secrets
 	// Flavors are the flavors the client knows, which check the config and issue payloads.
 	Flavors flavor.Set
@@ -89,7 +92,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if now.IsZero() {
 		now = time.Now()
 	}
-	cert, err := pki.IssueNode(r.Secrets.NodeCA, NodeNames(r.Node, r.Documents), now)
+	cert, err := pki.IssueNode(r.Secrets.NodeCA(), NodeNames(r.Node, r.Documents), now)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +100,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if err != nil {
 		return nil, err
 	}
-	payloads, err := r.Flavors.Payloads(r.Secrets, r.Node, r.Documents, now)
+	payloads, err := r.Flavors.Payloads(r.Secrets, r.Cluster, r.Node, r.Documents, now)
 	if err != nil {
 		return nil, err
 	}

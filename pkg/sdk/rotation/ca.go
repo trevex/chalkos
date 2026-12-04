@@ -134,7 +134,7 @@ func lateNodeCAHolders(ctx context.Context, r *Run) ([]NodeWait, error) {
 // nodeCAHeld is the convergence of a node to hold the secrets' node CA, which its payloads carry,
 // without lines to say.
 func nodeCAHeld(r *Run) (Convergence, error) {
-	nodeCA, err := FingerprintOf(r.Secrets().NodeCA.Certificate)
+	nodeCA, err := FingerprintOf(r.Secrets().NodeCA().Certificate)
 	if err != nil {
 		return Convergence{}, err
 	}
@@ -182,7 +182,7 @@ func refreshLateNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error
 // without lines to say.
 func nodeCertificates(r *Run) (Convergence, error) {
 	s := r.Secrets()
-	nodeCA, err := FingerprintOf(s.NodeCA.Certificate)
+	nodeCA, err := FingerprintOf(s.NodeCA().Certificate)
 	if err != nil {
 		return Convergence{}, err
 	}
@@ -193,7 +193,7 @@ func nodeCertificates(r *Run) (Convergence, error) {
 			if err != nil {
 				return err
 			}
-			cert, err := pki.IssueNode(s.NodeCA, sdk.NodeNames(name, n.Documents), time.Now())
+			cert, err := pki.IssueNode(s.NodeCA(), sdk.NodeNames(name, n.Documents), time.Now())
 			if err != nil {
 				return err
 			}

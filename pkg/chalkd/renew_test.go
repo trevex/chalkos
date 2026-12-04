@@ -34,7 +34,7 @@ import (
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
@@ -50,10 +50,7 @@ func controlPlaneOf(t *testing.T, c creds, adjust ...func(*kubernetesplugin.Opti
 		o.Hooks.RevokedNodes = func(context.Context) (revoked.List, error) { return revoked.List{}, nil }
 	}
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, true, append([]func(*kubernetesplugin.Options){noneRevoked}, adjust...)...)
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, time.Now())
 	data, err := kpki.ControlPlaneShare(k, c.nodeCA).Encode()
 	if err != nil {
 		t.Fatal(err)

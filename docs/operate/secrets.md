@@ -1,31 +1,104 @@
 ---
 title: "Manage secrets"
-description: "Generate and rotate the cluster secrets file and source service credentials from local files, age, or SOPS"
+description: "Generate the fleet's secrets file, keep it in step with the images' declared materials, rotate it, and source service credentials from local files, age, or SOPS"
 ---
 
 # Manage secrets
 
-The cluster secrets file holds the CAs, private keys, and recovery material that chalkctl
-uses to administer the cluster. A `Secret` document supplies credentials to node services,
-such as a registry's access token. Keep the cluster bundle in a dedicated file and use `Secret`
-documents for service credentials.
+The secrets file holds the CAs, private keys, and recovery material that chalkctl uses to
+administer the fleet. A `Secret` document supplies credentials to node services, such as a
+registry's access token. Keep the secrets file in a dedicated file and use `Secret` documents for
+service credentials.
 
-## Generate the cluster's secrets with age
+## What the secrets file holds
 
-The secrets file holds every key of the cluster: the OS CA and the node CA with their keys, the
-Kubernetes CAs and keys, and the secret every node's recovery key derives from. Whoever holds it
-can install a node into the cluster, issue themselves any client certificate and decrypt every
-node's disks with physical access to them.
+The secrets file is a JSON document of version 4 with two levels. Core material sits at the top:
+the OS CA, the secret every node's recovery key derives from, and the age recipients the file is
+encrypted to. Under `clusters`, each cluster of the fleet documents has a part of its own: its
+flavor, its node CA, and the managed materials its images declare, such as a Kubernetes cluster's
+CAs, service-account key and encryption key.
 
-Generate it once, in the repository's root, encrypted to each administrator's key and to a
-backup key that you keep offline:
+```json
+{
+  "version": 4,
+  "storeVersion": 7,
+  "osCA": {"certificate": "-----BEGIN CERTIFICATE-----…", "key": "…"},
+  "recoverySecret": "…",
+  "recipients": ["age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux"],
+  "clusters": {
+    "lab": {
+      "flavor": "kubernetes",
+      "nodeCA": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}},
+      "materials": {
+        "ca": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}, "declaration": "sha256:…"},
+        "serviceAccountKey": {"type": "signing-key", "current": {"key": "…"}, "declaration": "sha256:…"},
+        "encryptionKey": {"type": "named-symmetric-key", "current": {"name": "chalkos-20261204t093000z", "key": "…"}, "declaration": "sha256:…"}
+      }
+    },
+    "edge": {
+      "flavor": "router",
+      "nodeCA": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}}
+    }
+  }
+}
+```
+
+- `storeVersion` moves on with every write of the file, so the materials a node receives can say
+  which version of the file they were cut from.
+- A material has a `type` of `x509-ca`, `signing-key`, `named-symmetric-key` or `random`, its
+  `current` value, the old values still `accepted` during a rotation, and the digest of the
+  `declaration` it was generated from. `orphaned` marks a material no image of its cluster
+  declares any more.
+- Every cluster holds the same node CA.
+- `pendingRevocations` lists, per cluster, the revocations a command run with `--ignore-revoked`
+  did not refresh.
+
+Whoever holds the file can install a node into any cluster of the fleet, issue themselves any
+client certificate and decrypt every node's disks with physical access to them.
+
+chalkctl reads version 4 alone. A file of an earlier version is refused, and nothing converts
+it; set the fleet up again with `chalkctl gen secrets`:
+
+```console
+$ chalkctl config apply --secrets secrets.age
+chalkctl: secrets.age is version 3; this chalkctl reads version 4
+```
+
+## Generate the fleet's secrets with age
+
+Generate the secrets file once, in the repository's root, next to the fleet documents in
+`chalkos.yaml`, encrypted to each administrator's key and to a backup key that you keep offline.
+With fleet documents, `gen secrets` gives each cluster its node CA and generates the materials
+the images of the cluster's pools declare, for each image already built:
 
 ```console
 $ chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)" \
     --recipient age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+edge  nodeCA             x509-ca                         generated
+lab   nodeCA             x509-ca                         generated
+lab   ca                 x509-ca, CN kubernetes          generated
+lab   encryptionKey      named-symmetric-key, 32 bytes   generated
+lab   etcdCA             x509-ca, CN etcd-ca             generated
+lab   frontProxyCA       x509-ca, CN front-proxy-ca      generated
+lab   kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
+lab   serviceAccountKey  signing-key, ecdsa-p256         generated
+edge: the image router-metal is not built yet; run chalkctl secrets sync --cluster edge once it is
 encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation, age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
 wrote secrets.age and secrets.pub.json
 ```
+
+Without fleet documents, the file holds the core material alone, and `chalkctl secrets sync` adds
+the clusters later:
+
+```console
+$ chalkctl gen secrets --plaintext
+the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents
+wrote secrets.json and secrets.pub.json
+```
+
+The images need the OS CA from `secrets.pub.json` to be built, and `chalkctl` reads an image's
+declarations from its build. So a new fleet starts in three steps: `chalkctl gen secrets`, build
+the images, then `chalkctl secrets sync`.
 
 A recipient is an age public key, an SSH public key or an age plugin recipient. A hardware key
 works through a plugin such as age-plugin-yubikey, whose binary must be on the `PATH` of whoever
@@ -34,7 +107,8 @@ runs chalkctl.
 The command writes two files:
 
 - `secrets.age` is the secrets file, encrypted to the recipients.
-- `secrets.pub.json` is its public half, with certificates and no keys.
+- `secrets.pub.json` is its public half, with certificates and no keys: the OS CA, each
+  cluster's node CA and the certificates of its `x509-ca` materials.
 
 `gen secrets` refuses to overwrite either file, because new secrets would lock you out of every
 installed node:
@@ -61,7 +135,69 @@ offline backup.
     [Back up what you cannot rebuild](recurring-tasks.md#back-up-what-you-cannot-rebuild) lists.
     [Recover a node](recover-node.md#the-secrets-file-is-lost) lists what still works without it.
 
-## Generate the cluster's secrets with SOPS
+## Keep the secrets file in step with the images
+
+An image declares the managed materials of its flavor in `/etc/chalkos/secrets.json`, which its
+image directory and the contract of its OCI artifact carry too. [Pass secrets to a
+service](../build/pass-secrets.md#declare-managed-materials) shows how a flavor declares them.
+`chalkctl secrets sync` reads the declarations of each cluster's images and brings the secrets
+file in step: it adds the clusters the file lacks, with their node CA, and generates every
+declared material the file lacks.
+
+```console
+$ chalkctl secrets sync --cluster db-a
+db-a  clusterToken  random, 32 bytes  generated
+secrets.age: store version 318 → 319
+```
+
+A sync that finds nothing to do leaves the file alone and says `secrets.age: nothing to change`.
+Every image of a cluster carries the cluster's flavor and declares the same materials; a sync
+refuses an image of another flavor, a flavored image without `secrets.json`, and a cluster whose
+pools' images declare different materials, naming each image's digest.
+
+An image never replaces a value. The table shows what a sync does when the declarations change:
+
+| The images' declarations | What `secrets sync` does |
+| --- | --- |
+| declare a material the file lacks | generates it |
+| no longer declare a material | keeps it and marks it `orphaned` |
+| declare an orphaned material again | clears the mark and keeps the value |
+| change a material's generation parameters, such as a CA's subject | keeps the value and reports `rotate to adopt` |
+| change a material's type | refuses; declare the material under a new name |
+
+`chalkctl secrets prune` removes the orphaned materials. It reads only the images the fleet
+documents name, not the images the nodes run. Before you prune, make sure that no node still
+runs an image that declares the material: a pruned value is gone, and a later sync generates a
+new one. Prune keeps a material the fleet's images declare again, and it refuses a cluster whose
+image is not built or that has no StaticMachinePool:
+
+```console
+$ chalkctl secrets prune --cluster lab
+lab  oldToken  random  removed
+secrets.age: store version 319 → 320
+```
+
+`config apply`, `upgrade` and `install` check the declarations of the images they deliver before
+they change any node. An image that declares a material the file lacks stops the command:
+
+```console
+$ chalkctl config apply --cluster db-a
+chalkctl: cluster db-a: the image acmedb-metal@9f86d081884c declares materials the secrets file lacks:
+  clusterToken (random). Generate them with chalkctl secrets sync --cluster db-a; nothing was delivered
+```
+
+An image that declares a material the file holds as another type stops the command too. A sync
+cannot fix it: declare the material under a new name.
+
+A material whose declared generation parameters changed since it was generated gets a warning,
+and the command goes on with the value the file holds:
+
+```console
+$ chalkctl config apply --cluster lab
+chalkctl: warning: cluster lab: material ca: generation parameters changed; rotate to adopt them
+```
+
+## Generate the fleet's secrets with SOPS
 
 Configure a SOPS creation rule that encrypts every value in `secrets.enc.json` and make
 SOPS and its key provider available on the workstation. For a new cluster, stream the
@@ -80,9 +216,10 @@ Keep `secrets.pub.json` alongside the cluster configuration for the image build.
 bundle goes into `secrets.enc.json`, and the plaintext travels through the pipe.
 See the [SOPS documentation](https://github.com/getsops/sops).
 
-## Read the cluster secrets bundle
+## Read the secrets file
 
-Pass `--secrets` the whole cluster bundle. The decrypted file has the generated bundle's
+Pass `--secrets` the whole secrets file. Without `--secrets`, chalkctl reads the file the Fleet's
+`spec.secrets.file.path` names. The decrypted file has the generated bundle's
 fields at the top level. Keep service secrets in their own files.
 
 | `--secrets` argument | How chalkctl reads it |

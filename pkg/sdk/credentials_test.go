@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 )
@@ -14,10 +14,7 @@ import (
 // name given that grants the admin role and expires after AdminValidity.
 func TestAdminCertificateIsAnHourOfAdmin(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	s, err := clustersecrets.Generate(now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := secretstest.Kubernetes(t, "lab", now)
 	cert, err := sdk.AdminCertificate(s, "chalkctl", now)
 	if err != nil {
 		t.Fatal(err)

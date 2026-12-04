@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -82,10 +82,7 @@ func TestStatusCertificatesOfAWorker(t *testing.T) {
 
 	// VAR lost the kubelet's renewed certificate and the share's expired too.
 	past := time.Now().Add(-2 * pki.LeafValidity)
-	k, err := clustersecrets.NewKubernetesSecrets(past)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, past)
 	share, err := kpki.WorkerShare(k, "n1", past)
 	if err != nil {
 		t.Fatal(err)
@@ -184,10 +181,7 @@ func kubeletStatus(t *testing.T, s *Server) *nodev1.CertificateStatus {
 func TestStatusKubeletCertificatesWarnLate(t *testing.T) {
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
 	// A CA from before the certificates it issues, so they keep their dates.
-	k, err := clustersecrets.NewKubernetesSecrets(time.Now().Add(-2 * pki.LeafValidity))
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := secretstest.KubernetesSecrets(t, time.Now().Add(-2*pki.LeafValidity))
 	for _, tc := range []struct {
 		issued time.Duration
 		warn   bool

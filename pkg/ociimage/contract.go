@@ -22,8 +22,8 @@ import (
 // Contract is what an image accepts as config and how it lays out a disk: its metadata.json, the
 // JSON Schemas of its kinds and its repart definitions of the system region by file name, and the
 // facts of its layers by layer name, from facts/<layer>.json; none for a layer without facts. A
-// flavored image may carry its orchestration descriptor, orchestration.json, and its hook table,
-// hooks.json; nil without them.
+// flavored image may carry its orchestration descriptor, orchestration.json, its hook table,
+// hooks.json, and the material declarations of its flavor, secrets.json; nil without them.
 type Contract struct {
 	Metadata      []byte
 	Schemas       map[string][]byte
@@ -31,27 +31,34 @@ type Contract struct {
 	Facts         map[string][]byte
 	Orchestration []byte
 	Hooks         []byte
+	Secrets       []byte
 }
 
 // The contract's optional files at its root.
 const (
 	orchestrationFile = "orchestration.json"
 	hooksFile         = "hooks.json"
+	secretsFile       = "secrets.json"
 )
+
+// optional are the contract's optional files at its root, by name.
+func (c *Contract) optional() map[string]*[]byte {
+	return map[string]*[]byte{orchestrationFile: &c.Orchestration, hooksFile: &c.Hooks, secretsFile: &c.Secrets}
+}
 
 // maxContract is the largest contract layer ReadContract reads; a real one is a few hundred KiB.
 const maxContract = 16 << 20
 
 // ReadContractDir reads the contract of an image directory, as nix build makes it: metadata.json,
-// schemas/*.json, repart.d/*.conf, facts/*.json, and orchestration.json and hooks.json when the
-// directory holds them.
+// schemas/*.json, repart.d/*.conf, facts/*.json, and orchestration.json, hooks.json and
+// secrets.json when the directory holds them.
 func ReadContractDir(dir string) (Contract, error) {
 	var c Contract
 	var err error
 	if c.Metadata, err = os.ReadFile(filepath.Join(dir, "metadata.json")); err != nil {
 		return Contract{}, err
 	}
-	for name, to := range map[string]*[]byte{orchestrationFile: &c.Orchestration, hooksFile: &c.Hooks} {
+	for name, to := range c.optional() {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Contract{}, err
@@ -179,15 +186,14 @@ func (c Contract) Tar() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// rootFiles are the files at the contract's root by name: metadata.json, and orchestration.json
-// and hooks.json when the contract has them.
+// rootFiles are the files at the contract's root by name: metadata.json, and orchestration.json,
+// hooks.json and secrets.json when the contract has them.
 func (c Contract) rootFiles() map[string][]byte {
 	files := map[string][]byte{"metadata.json": c.Metadata}
-	if c.Orchestration != nil {
-		files[orchestrationFile] = c.Orchestration
-	}
-	if c.Hooks != nil {
-		files[hooksFile] = c.Hooks
+	for name, data := range c.optional() {
+		if *data != nil {
+			files[name] = *data
+		}
 	}
 	return files
 }
@@ -225,11 +231,8 @@ func ParseContract(r io.Reader) (Contract, error) {
 			}
 			haveMetadata = true
 			c.Metadata = data
-		case dir == "" && (base == orchestrationFile || base == hooksFile):
-			to := &c.Orchestration
-			if base == hooksFile {
-				to = &c.Hooks
-			}
+		case dir == "" && c.optional()[base] != nil:
+			to := c.optional()[base]
 			if *to != nil {
 				return Contract{}, fmt.Errorf("the contract layer holds %s twice", base)
 			}

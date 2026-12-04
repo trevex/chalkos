@@ -61,9 +61,10 @@ nodes, which have no logins, so it has no `completion` command.
 | `sdk/engine` | The start of the orchestration engine: a cluster's run lock and run record in a directory of run files, and the fencing token every command that changes nodes takes, one generation above the record's and every token its nodes hold. |
 | `sdk/flavor` | What a flavor declares once for every program: its name, image facts, validators, documents, payloads, CAs, status, roles, revocation and cluster checks, the cluster and nodes it reads them from, and the errors that name a node. |
 | `sdk/flavors` | chalkos's flavors' parts in the SDK, for a client that knows them all, such as a Cluster API provider, which appends its own. |
+| `sdk/materials` | The preflight of a command that delivers to a cluster's nodes: it refuses an image that declares a material the secrets file lacks and warns of materials whose generation parameters changed. |
 | `sdk/rotation` | The rotation driver of chalkctl and the Cluster API provider: a rotation of the secrets' CAs and keys, run one bounded step per call and saved through a store that refuses a save of a version that moved on. It runs the OS CA's and the node CA's rotations itself and the flavors' kinds through their hooks, and prunes the revoked nodes when a rotation ends. |
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values; and the reason of a node's refusal, which a client matches on. |
-| `clustersecrets` | The secrets file: the OS CA and node CA with their keys, the Kubernetes secrets, the recovery secret, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
+| `clustersecrets` | The secrets file, version 4: the OS CA, the recovery secret, and each cluster's node CA and the materials its images declare, which `Sync` and `Prune` keep in step with the declarations, the Kubernetes view of a cluster's materials, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
 | `lab` | QEMU VMs, swtpm, the lab switch and console and the lab's supervisor, for chalklab and the end-to-end tests. |
 | `internal/filecopy` | Copies a disk image without its holes and a plain file to a new one, for chalklab, the lab and image signing. |
 
@@ -150,6 +151,7 @@ nodes, which have no logins, so it has no `completion` command.
 | `identity` | The node's identity, the form its config translates to, which the node applies at boot: the hostname, platform, network and storage every image has, and a part for each flavor that adds one, by the flavor's name. The package does not interpret the flavors' parts. |
 | `schema` | Reads an image's `metadata.json` and the JSON Schemas of its kinds, checks documents against them and fills in their defaults. |
 | `frr` | Reloads FRR: parses `frr.conf` and the running config into contexts, works out the commands that turn one into the other, and applies them with `vtysh -f`, then reads the running config again. It knows the commands the router and Kubernetes renderers write and refuses a config that holds another. |
+| `materials` | The managed materials an image declares in `/etc/chalkos/secrets.json`: their types and generation parameters, the leaves issued from them, what each role receives and the units granted them, decoded and checked. chalkd, chalkctl and the SDK read it. |
 | `contract` | Loads an image's contract from one directory, `/etc/chalkos` on a node or the directory `chalkos-rules` checks: the schemas, the facts, effects, services, outputs, validators and diagnostics they declare, each definition checked as chalkd needs it. It compiles the change rules and the effects' rules once, when they are first asked for. |
 | `jsonfile` | Reads a JSON file an image may leave out, such as `facts.json`, `effects.json` or `outputs.json`, with each definition by name checked, and decodes JSON that must hold one value of known fields. |
 | `rules` | Compiles the change rules of an image's schemas, with chalkos's CEL functions, and evaluates them against a config, the config it replaces and the node's facts. |
@@ -255,6 +257,7 @@ Test helpers live in packages of their own:
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
 | `sdk/flavors/kubernetes/kuberotationtest` | A rotationtest node's Kubernetes share and kubelet certificates, and the Kubernetes API a control plane answers. |
 | `sdk/rotation/rotationtest` | Fake chalkd nodes that answer a rotation: their trust, certificate and status, and an in-memory `rotation.Store`. |
+| `clustersecrets/secretstest` | Secrets files with a Kubernetes cluster whose materials are those the Kubernetes images declare, and those declarations. |
 | `sdk/sdktest` | In-process chalkd nodes served over TLS, for the tests that dial them. |
 | `secureboot/secureboottest` | TPM event logs as firmware writes them. |
 | `storage/hostops/hostopstest` | A fake host that keeps its mounts and device-mapper volumes in maps. |

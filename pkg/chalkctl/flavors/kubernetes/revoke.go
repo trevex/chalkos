@@ -15,7 +15,6 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
@@ -95,7 +94,7 @@ func nodeRefresh(h flavor.Host, ctx context.Context, f viaFlags, name string) er
 		if err != nil {
 			return err
 		}
-		return h.RetryRefresh(ctx, f.node, nodes, imageflavor.Kubernetes, name)
+		return h.RetryRefresh(ctx, f.node, nodes, name)
 	}
 	var resp *kubernetesv1.RevokeNodeResponse
 	err = throughControlPlaneLast(h, ctx, f, name, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.RevokeNodeResponse, error) {
@@ -371,7 +370,7 @@ func retryRefresh(h flavor.Host, ctx context.Context, f viaFlags) error {
 	if err != nil {
 		return err
 	}
-	if err := h.RetryRefresh(ctx, f.node, nodes, imageflavor.Kubernetes, ""); err != nil {
+	if err := h.RetryRefresh(ctx, f.node, nodes, ""); err != nil {
 		return fmt.Errorf("%w; node prune-revoked prunes once every revocation the secrets file records as not refreshed is refreshed", err)
 	}
 	return nil
@@ -391,7 +390,11 @@ func recordsUnrefreshed(h flavor.Host, ctx context.Context, f flavor.NodeFlags, 
 	if err != nil {
 		return false, err
 	}
-	return slices.Contains(s.UnrefreshedOf(imageflavor.Kubernetes), name), nil
+	c, err := h.Cluster(ctx, f.ClusterFlags)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(s.UnrefreshedOf(c.Name()), name), nil
 }
 
 // forgetUnrevoked drops the unrevoked node from the revocations the secrets file records as not
@@ -404,7 +407,7 @@ func forgetUnrevoked(h flavor.Host, ctx context.Context, f flavor.NodeFlags, nam
 		fmt.Fprintf(h.Stderr(), "chalkctl: warning: a client file cannot clear the secrets file's record of the revocations not refreshed: if it records %s, %s\n", name, again)
 		return false
 	}
-	if err := h.Unrevoked(ctx, f, imageflavor.Kubernetes, name); err != nil {
+	if err := h.Unrevoked(ctx, f, name); err != nil {
 		fmt.Fprintf(h.Stderr(), "chalkctl: warning: %v: the secrets file still records %s; %s\n", err, name, again)
 		return false
 	}

@@ -31,12 +31,14 @@ const genLong = `Generates the files a cluster starts from.`
 
 const genExample = `  chalkctl gen secrets --plaintext`
 
-const genSecretsLong = `Generates the cluster's secrets once: the OS CA, the node CA, the Kubernetes CAs and keys, and
-the secret that nodes' recovery keys derive from. They go to secrets.age, encrypted to the age
-recipients --recipient gives (age public keys, SSH public keys or age plugin recipients), or with
---plaintext to secrets.json unencrypted. The public half goes to secrets.pub.json, or to
---public-out, which the osCA argument of mkImage and mkImages names. See
-https://trevex.github.io/chalkos/how-it-works/node/certificates/.
+const genSecretsLong = `Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
+derive from, and with fleet documents each cluster's node CA and the materials its images declare.
+An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
+sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
+--recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, which
+the osCA argument of mkImage and mkImages names. See
+https://trevex.github.io/chalkos/operate/secrets/.
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
 installed node. With --out - the secrets file goes to standard output, for a secret manager to
@@ -53,6 +55,40 @@ const genSecretsExample = `  # Encrypt the secrets to an age key and an SSH key.
   # Hand the encrypted secrets to a secret manager, which supplies them later with --secrets -.
   chalkctl gen secrets --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
     --out - --public-out secrets.pub.json | pass insert --multiline chalkos/secrets`
+
+const secretsLong = `Keeps the secrets file in step with the fleet documents and with the materials their images
+declare in their secrets.json.`
+
+const secretsExample = `  chalkctl secrets sync
+  chalkctl secrets prune --cluster lab`
+
+const secretsSyncLong = `Adds to the secrets file the clusters of the fleet documents it lacks, each with its node CA, and
+generates every material the images of a cluster's pools declare that the file lacks. A material
+no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
+removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
+its value; a rotation adopts the new parameters. A material whose declared type changed is
+refused: declare it under a new name.
+
+Every image of a cluster declares the same materials. The command reads them from each image's
+directory, or from the contract of its OCI artifact, and names a cluster whose image is not built
+yet. It changes the secrets file in place, keeping its previous version as <file>.prev, and writes
+it only when something changed. config apply, upgrade and install refuse an image that declares a
+material the file lacks and name this command.`
+
+const secretsSyncExample = `  # After building the images, generate what they declare.
+  chalkctl secrets sync
+
+  # Sync one cluster of the fleet.
+  chalkctl secrets sync --cluster db-a`
+
+const secretsPruneLong = `Removes from the secrets file the materials marked orphaned, which no image of their cluster
+declares any more, of the cluster --cluster names or of every cluster of the fleet documents. It
+reads what the cluster's images declare first: a material they declare again keeps its value and
+loses the mark, and a cluster whose image is not built yet is refused. It changes the secrets file
+in place, keeping its previous version as <file>.prev. Prune once no node runs an image that
+declares the material.`
+
+const secretsPruneExample = `  chalkctl secrets prune --cluster lab`
 
 const nodeLong = `Manages one node: renews its node certificate, makes the image staged on it boot next, reboots it
 held by its flavor, and lists and runs the diagnostics its image declares. Flavors add commands of

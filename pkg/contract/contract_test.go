@@ -37,6 +37,7 @@ func TestLoad(t *testing.T) {
 		OutputsFile:     `{"demo": {"inputs": ["TimeSync"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
 		ValidatorsFile:  `{"demo": {"inputs": ["TimeSync"], "program": ["/nix/store/x-demo/bin/validate"]}}`,
 		DiagnosticsFile: `{"links": {"description": "The node's links.", "command": ["/nix/store/x-iproute2/bin/ip", "-json", "link"], "role": "reader", "timeout": "10s"}}`,
+		SecretsFile:     `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "kubernetes"}`,
 	})
 	c, err := Load(dir)
 	if err != nil {
@@ -47,6 +48,9 @@ func TestLoad(t *testing.T) {
 	}
 	if len(c.Facts) != 2 || len(c.Services) != 1 || len(c.Outputs) != 1 || len(c.Validators) != 1 || len(c.Diagnostics) != 1 {
 		t.Errorf("the definitions: %+v", c)
+	}
+	if !strings.Contains(string(c.Secrets), `"flavor": "kubernetes"`) {
+		t.Errorf("the material declarations: %q", c.Secrets)
 	}
 	compiled, err := c.EffectRules()
 	if err != nil || len(c.Effects) == 0 || len(compiled) == 0 {
@@ -65,8 +69,12 @@ func TestLoadWithoutDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Facts == nil || c.Effects == nil || c.Services == nil || c.Outputs == nil || c.Validators == nil || c.Diagnostics == nil {
+	if c.Facts == nil || c.Effects == nil || c.Services == nil || c.Outputs == nil || c.Validators == nil || c.Diagnostics == nil || c.Secrets != nil {
 		t.Errorf("a contract of schemas alone: %+v", c)
+	}
+	// An empty secrets.json stays one, which chalkctl's preflight refuses, apart from none.
+	if c, err := Load(newDir(t, map[string]string{SecretsFile: ""})); err != nil || c.Secrets == nil || len(c.Secrets) != 0 {
+		t.Errorf("an empty secrets.json: %#v, %v", c.Secrets, err)
 	}
 	if _, err := Load(t.TempDir()); err == nil || !strings.Contains(err.Error(), "the image's schemas: ") {
 		t.Errorf("a directory without schemas: %v", err)

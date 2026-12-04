@@ -1,6 +1,7 @@
 package sdk_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/ociimage"
@@ -25,5 +26,26 @@ func TestArtifactContractOrchestration(t *testing.T) {
 	a.Contract.Orchestration, a.Contract.Hooks = nil, nil
 	if c, err := sdk.ArtifactContract(nil, a); err != nil || c.DescriptorDigest != "" {
 		t.Errorf("without orchestration: %q, %v", c.DescriptorDigest, err)
+	}
+}
+
+func TestContractDeclarations(t *testing.T) {
+	d, err := sdk.Contract{}.Declarations()
+	if d != nil || err != nil {
+		t.Errorf("Declarations of an image without secrets.json = %v, %v; want none", d, err)
+	}
+	c := sdk.Contract{Secrets: []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "acmedb",
+		"materials": {"clusterToken": {"type": "random", "bytes": 32}}}`)}
+	if d, err = c.Declarations(); err != nil || d.Materials["clusterToken"].Bytes != 32 {
+		t.Errorf("Declarations = %+v, %v", d, err)
+	}
+	c.Secrets = []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "acmedb", "materials": {"x": {"type": "x509"}}}`)
+	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
+		t.Errorf("Declarations of an invalid secrets.json = %v, want an error naming secrets.json", err)
+	}
+	// A secrets.json that is there but empty declares nothing only by mistake.
+	c.Secrets = []byte{}
+	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
+		t.Errorf("Declarations of an empty secrets.json = %v, want an error naming secrets.json", err)
 	}
 }

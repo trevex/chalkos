@@ -133,16 +133,16 @@ type Host interface {
 	// for a service of the nodes other than chalkd: their client certificate, and the OS CAs as
 	// the roots it verifies the nodes' certificates by. role is the role the credentials grant.
 	ClientTLS(ctx context.Context, f NodeFlags) (config *tls.Config, role pki.Role, err error)
-	// RetryRefresh refreshes again, through the SDK flavor called flavor and through nodes, the
-	// revocations of the flavor that the secrets file records as not refreshed, only node's when
+	// RetryRefresh refreshes again, through the flavor of the cluster of nodes and through nodes,
+	// the revocations the secrets file records as not refreshed for the cluster, only node's when
 	// node is set, and records which are left. Its error names those left. Without the secrets
 	// file, as with a client file, it does nothing.
-	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, flavor, node string) error
-	// Unrevoked drops the revocation of node by the flavor called flavor from those the secrets
-	// file records as not refreshed, once the node was unrevoked. Its error says why the record
+	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, node string) error
+	// Unrevoked drops the revocation of node from those the secrets file records as not refreshed
+	// for the cluster the flags name, once the node was unrevoked. Its error says why the record
 	// may still hold it, as when the secrets file comes from standard input. Without the secrets
 	// file, as with a client file, it does nothing.
-	Unrevoked(ctx context.Context, f NodeFlags, flavor, node string) error
+	Unrevoked(ctx context.Context, f NodeFlags, node string) error
 }
 
 // Cluster is what chalkctl knows of the cluster from its fleet documents. Its Documents are the

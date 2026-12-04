@@ -1,0 +1,41 @@
+---
+title: "chalkctl secrets prune"
+description: "Remove the materials no image of their cluster declares any more"
+---
+
+# chalkctl secrets prune
+
+```sh
+chalkctl secrets prune [flags]
+```
+
+Removes from the secrets file the materials marked orphaned, which no image of their cluster
+declares any more, of the cluster --cluster names or of every cluster of the fleet documents. It
+reads what the cluster's images declare first: a material they declare again keeps its value and
+loses the mark, and a cluster whose image is not built yet is refused. It changes the secrets file
+in place, keeping its previous version as &lt;file>.prev. Prune once no node runs an image that
+declares the material.
+
+The command needs the secrets file.
+
+## Flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
+| `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
+| `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |
+| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out. |
+| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+
+## Examples
+
+```sh
+chalkctl secrets prune --cluster lab
+```
+
+## See also
+
+- [chalkctl secrets](chalkctl_secrets.md): Keep the secrets file in step with what the images declare

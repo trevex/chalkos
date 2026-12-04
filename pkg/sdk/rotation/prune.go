@@ -24,7 +24,7 @@ func (r *Run) prune(ctx context.Context, kind clustersecrets.RotationKind, keep 
 		if !ok {
 			continue
 		}
-		if names := r.s.UnrefreshedOf(f.Name()); len(names) > 0 {
+		if names := r.s.UnrefreshedOf(r.cluster); len(names) > 0 {
 			warnings = append(warnings, fmt.Sprintf("the %s flavor was not asked to prune its revoked nodes: the secrets record the revocations of %s as not refreshed, and pruning could drop them while what they were handed is valid; refresh them, then prune them",
 				f.Name(), strs.And(names)))
 			continue

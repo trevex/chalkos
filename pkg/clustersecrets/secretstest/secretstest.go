@@ -1,0 +1,78 @@
+// Package secretstest builds secrets files for tests: a fleet's core material with a Kubernetes
+// cluster whose materials are those the Kubernetes images declare.
+package secretstest
+
+import (
+	"testing"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/materials"
+)
+
+// KubernetesDeclarations are the Kubernetes images' secrets.json, as modules/node/kubernetes
+// declares it; TestKubernetesDeclarationsMatchTheImage compares them with a built image's.
+func KubernetesDeclarations() *materials.Declarations {
+	ca := func(commonName string) materials.Material {
+		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
+	}
+	return &materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Flavor:     "kubernetes",
+		Materials: map[string]materials.Material{
+			"ca":                ca("kubernetes"),
+			"frontProxyCA":      ca("front-proxy-ca"),
+			"etcdCA":            ca("etcd-ca"),
+			"kubeletServingCA":  ca("kubelet-serving-ca"),
+			"serviceAccountKey": {Type: materials.SigningKey, Algorithm: "ecdsa-p256"},
+			"encryptionKey":     {Type: materials.NamedSymmetricKey, Bytes: 32, NameTemplate: "chalkos-{time}"},
+		},
+		Leaves: map[string]materials.LeafSpec{
+			"kubeletClient": {
+				From:     "ca",
+				Subject:  materials.Subject{CommonName: "'system:node:' + node.name", Organizations: []string{"system:nodes"}},
+				Usages:   []string{"client"},
+				Lifetime: "1y",
+			},
+		},
+		Shares: []materials.Share{
+			{To: "role.coordinator", Key: []string{"ca", "frontProxyCA", "etcdCA", "kubeletServingCA", "serviceAccountKey", "encryptionKey", materials.NodeCA}},
+			{To: "!role.coordinator", Trust: []string{"ca", "kubeletServingCA"}, Leaves: []string{"kubeletClient"}},
+		},
+	}
+}
+
+// Kubernetes is a secrets file with a Kubernetes cluster of the name, its node CA and its six
+// materials as the Kubernetes images declare them, generated at now.
+func Kubernetes(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets {
+	t.Helper()
+	s, err := clustersecrets.Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	AddKubernetes(t, &s, cluster, now)
+	return s
+}
+
+// AddKubernetes adds a Kubernetes cluster of the name to the secrets, with its materials
+// generated at now.
+func AddKubernetes(t testing.TB, s *clustersecrets.Secrets, cluster string, now time.Time) {
+	t.Helper()
+	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: cluster, Flavor: "kubernetes", Declarations: KubernetesDeclarations()}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// KubernetesSecrets are the Kubernetes view of a cluster's materials generated at now, as a
+// Kubernetes share is cut from.
+func KubernetesSecrets(t testing.TB, now time.Time) *clustersecrets.KubernetesSecrets {
+	t.Helper()
+	k, err := Kubernetes(t, "test", now).KubernetesOf("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &k
+}

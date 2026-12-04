@@ -144,9 +144,12 @@ type expectation struct {
 }
 
 // expectations are the trust entries a node of the Kubernetes kind confirms a phase of the
-// rotation of kind by, as the secrets have them now.
-func expectations(s clustersecrets.Secrets, kind clustersecrets.RotationKind, nodeKind string) ([]expectation, error) {
-	k := s.Kubernetes
+// rotation of kind by, as the cluster's materials in the secrets have them now.
+func expectations(s clustersecrets.Secrets, cluster string, kind clustersecrets.RotationKind, nodeKind string) ([]expectation, error) {
+	k, err := s.KubernetesOf(cluster)
+	if err != nil {
+		return nil, err
+	}
 	controlPlane := nodeKind == k8s.KindControlPlane
 	var list []expectation
 	switch kind {
@@ -230,7 +233,7 @@ func restartAddons(ctx context.Context, r *rotation.Run) error {
 // rotation's switch time to when it confirms it.
 func controlPlanesInTurn(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, error) {
 	rot := r.Rotation()
-	want, err := expectations(r.Secrets(), rot.Kind, k8s.KindControlPlane)
+	want, err := expectations(r.Secrets(), r.Cluster().Name(), rot.Kind, k8s.KindControlPlane)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +322,7 @@ func quorum(ctx context.Context, r *rotation.Run, name string) *rotation.NodeWai
 
 // workersTrust delivers the workers their shares until their kubelets trust the CAs.
 func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, error) {
-	want, err := expectations(r.Secrets(), clustersecrets.RotateKubernetesCA, k8s.KindWorker)
+	want, err := expectations(r.Secrets(), r.Cluster().Name(), clustersecrets.RotateKubernetesCA, k8s.KindWorker)
 	if err != nil {
 		return nil, err
 	}
@@ -337,11 +340,15 @@ func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, er
 // control plane switched. At the refresh it names each kubelet; at the finish, which checks a node
 // first passed then, it names only those it renews.
 func refreshKubernetesCA(ctx context.Context, r *rotation.Run, refresh bool) ([]rotation.NodeWait, error) {
-	ca, err := rotation.FingerprintOf(r.Secrets().Kubernetes.CA.Certificate)
+	k, err := kubernetesOf(r)
 	if err != nil {
 		return nil, err
 	}
-	servingCA, err := rotation.FingerprintOf(r.Secrets().Kubernetes.KubeletServingCA.Certificate)
+	ca, err := rotation.FingerprintOf(k.CA.Certificate)
+	if err != nil {
+		return nil, err
+	}
+	servingCA, err := rotation.FingerprintOf(k.KubeletServingCA.Certificate)
 	if err != nil {
 		return nil, err
 	}
@@ -381,9 +388,18 @@ func refreshKubernetesCA(ctx context.Context, r *rotation.Run, refresh bool) ([]
 	return r.Converge(ctx, append(controlPlanes(r), workers(r)...), c), nil
 }
 
+// kubernetesOf is the Kubernetes view of the materials of the run's cluster.
+func kubernetesOf(r *rotation.Run) (clustersecrets.KubernetesSecrets, error) {
+	return r.Secrets().KubernetesOf(r.Cluster().Name())
+}
+
 // oldEncryptionKey is the name of the one old encryption key the secrets accept.
 func oldEncryptionKey(r *rotation.Run) (string, error) {
-	old := r.Secrets().Kubernetes.Accepted.EncryptionKeys
+	k, err := kubernetesOf(r)
+	if err != nil {
+		return "", err
+	}
+	old := k.Accepted.EncryptionKeys
 	if len(old) != 1 {
 		return "", errors.New("the secrets accept no single old encryption key")
 	}
@@ -491,7 +507,7 @@ func (Flavor) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rota
 // static pods run on; nil once every one does.
 func usingTheNewKey(ctx context.Context, r *rotation.Run) (*rotation.Guard, error) {
 	kind := r.Rotation().Kind
-	want, err := expectations(r.Secrets(), kind, k8s.KindControlPlane)
+	want, err := expectations(r.Secrets(), r.Cluster().Name(), kind, k8s.KindControlPlane)
 	if err != nil {
 		return nil, err
 	}

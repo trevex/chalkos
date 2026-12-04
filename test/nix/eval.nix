@@ -126,6 +126,14 @@ let
         ];
   };
   w = workerImages.worker-metal.nixos.config;
+  # A plain image that carries a third party's flavor, acmedb, with the NixOS modules given.
+  acmedb =
+    modules:
+    (mkImage {
+      name = "db-metal";
+      platform = "metal";
+      modules = [ { chalkos.flavor = "acmedb"; } ] ++ modules;
+    }).nixos.config;
   edge = flavored.edge-metal.config;
   inherit (flavored.edge-metal._module.args.routerLib) features;
   without = lib.genAttrs features (f: routerWithout [ f ]);
@@ -379,7 +387,7 @@ in
   testMkImagesDescribesEachImage = {
     expr =
       let
-        pub = builtins.toFile "secrets.pub.json" ''{"version": 3, "osCA": {"certificate": "PEM"}}'';
+        pub = builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}, "clusters": {}}'';
         i = mkImages {
           osCA = pub;
           images = [
@@ -2019,12 +2027,230 @@ in
           1
           2
           3
+          4
         ];
     expected = [
       true
       true
+      true
       false
     ];
+  };
+  # A Kubernetes image declares its flavor's materials in /etc/chalkos/secrets.json: the four CAs
+  # and two keys every cluster generates, the kubelet client leaf, and what each role receives.
+  testSecretsJSONOfAKubernetesImage = {
+    expr =
+      let
+        d = etcJSON "secrets.json" w;
+      in
+      {
+        inherit (d) apiVersion flavor grantTo;
+        materials = lib.mapAttrs (_: m: m.type) d.materials;
+        leaves = lib.attrNames d.leaves;
+        kubeletClient = d.leaves.kubeletClient.subject.commonName;
+        shares = map (s: s.to) d.shares;
+        ca = d.materials.ca;
+      };
+    expected = {
+      apiVersion = "secrets.chalkos.dev/v1alpha1";
+      flavor = "kubernetes";
+      grantTo = { };
+      materials = {
+        ca = "x509-ca";
+        frontProxyCA = "x509-ca";
+        etcdCA = "x509-ca";
+        kubeletServingCA = "x509-ca";
+        serviceAccountKey = "signing-key";
+        encryptionKey = "named-symmetric-key";
+      };
+      leaves = [ "kubeletClient" ];
+      kubeletClient = "'system:node:' + node.name";
+      shares = [
+        "role.coordinator"
+        "!role.coordinator"
+      ];
+      ca = {
+        type = "x509-ca";
+        group = "cas";
+        subject = {
+          commonName = "kubernetes";
+          organizations = [ ];
+        };
+        algorithm = "ecdsa-p256";
+        lifetime = "10y";
+      };
+    };
+  };
+  # A plain image declares no materials; one that declares them names a flavor.
+  testSecretsWithoutAFlavorFail = {
+    expr =
+      refuses "chalkos.secrets declares materials, but the image has no flavor; set chalkos.flavor"
+        (mkImage {
+          name = "plain-metal";
+          platform = "metal";
+          modules = [ { chalkos.secrets.materials.token.type = "random"; } ];
+        }).nixos.config;
+    expected = true;
+  };
+  testUnknownMaterialTypeFails = {
+    expr =
+      fails
+        (acmedb [ { chalkos.secrets.materials.token.type = "x509"; } ]).chalkos.secrets.materials;
+    expected = true;
+  };
+  testNodeCASharedWithoutKeyFails = {
+    expr =
+      refuses "chalkos.secrets.shares[0]: nodeCA is core material a flavor shares only with key"
+        (acmedb [
+          {
+            chalkos.secrets.shares = [
+              {
+                to = flakeLib.cel "true";
+                trust = [ "nodeCA" ];
+              }
+            ];
+          }
+        ]);
+    expected = true;
+  };
+  testShareOfAnUndeclaredMaterialFails = {
+    expr =
+      refuses "chalkos.secrets.shares[0]: nope is declared neither as a material nor as a leaf"
+        (acmedb [
+          {
+            chalkos.secrets.shares = [
+              {
+                to = flakeLib.cel "true";
+                key = [ "nope" ];
+              }
+            ];
+          }
+        ]);
+    expected = true;
+  };
+  testLeafFromANonCAFails = {
+    expr =
+      refuses "chalkos.secrets.leaves.replication: from names clusterToken, which is no x509-ca material"
+        (acmedb [
+          {
+            chalkos.secrets = {
+              materials.clusterToken.type = "random";
+              leaves.replication = {
+                from = "clusterToken";
+                subject.commonName = flakeLib.cel "node.name";
+                usages = [ "server" ];
+                lifetime = "90d";
+              };
+            };
+          }
+        ]);
+    expected = true;
+  };
+  testGrantToAnUndeclaredMaterialFails = {
+    expr =
+      refuses
+        "chalkos.secrets.grantTo.acmedb.service: nope is declared neither as a material nor as a leaf"
+        (acmedb [ { chalkos.secrets.grantTo."acmedb.service" = [ "nope" ]; } ]);
+    expected = true;
+  };
+  # A third party's declarations, as docs/build/pass-secrets.md shows them, render as declared.
+  testSecretsJSONOfAThirdParty = {
+    expr = etcJSON "secrets.json" (acmedb [
+      {
+        chalkos.secrets = {
+          materials.replicationCA = {
+            type = "x509-ca";
+            subject.commonName = "acmedb replication";
+            lifetime = "5y";
+          };
+          materials.clusterToken = {
+            type = "random";
+            bytes = 32;
+          };
+          leaves.replication = {
+            from = "replicationCA";
+            subject.commonName = flakeLib.cel "node.name";
+            dnsNames = flakeLib.cel "[node.name]";
+            usages = [
+              "server"
+              "client"
+            ];
+            lifetime = "90d";
+            renewBefore = "30d";
+          };
+          shares = [
+            {
+              to = flakeLib.cel "role.voter";
+              trust = [ "replicationCA" ];
+              key = [ "clusterToken" ];
+              leaves = [ "replication" ];
+            }
+          ];
+          grantTo."acmedb.service" = [
+            "replicationCA"
+            "clusterToken"
+            "replication"
+          ];
+        };
+      }
+    ]);
+    expected = {
+      apiVersion = "secrets.chalkos.dev/v1alpha1";
+      flavor = "acmedb";
+      materials = {
+        replicationCA = {
+          type = "x509-ca";
+          subject = {
+            commonName = "acmedb replication";
+            organizations = [ ];
+          };
+          algorithm = "ecdsa-p256";
+          lifetime = "5y";
+        };
+        clusterToken = {
+          type = "random";
+          bytes = 32;
+        };
+      };
+      leaves.replication = {
+        from = "replicationCA";
+        subject = {
+          commonName = "node.name";
+          organizations = [ ];
+        };
+        dnsNames = "[node.name]";
+        usages = [
+          "server"
+          "client"
+        ];
+        lifetime = "90d";
+        renewBefore = "30d";
+      };
+      shares = [
+        {
+          to = "role.voter";
+          key = [ "clusterToken" ];
+          trust = [ "replicationCA" ];
+          leaves = [ "replication" ];
+        }
+      ];
+      grantTo."acmedb.service" = [
+        "replicationCA"
+        "clusterToken"
+        "replication"
+      ];
+    };
+  };
+  # cel "…" marks a CEL expression; cel's helpers stay usable beside it.
+  testCelIsCallable = {
+    expr = {
+      expression = (flakeLib.cel "node.name").__cel;
+      specs = lib.isString (flakeLib.cel.specs "config" "v1" "Kind");
+    };
+    expected = {
+      expression = "node.name";
+      specs = true;
+    };
   };
   # mkImage evaluates the image with the nixpkgs and the module arguments given, adds chalkosLib
   # to those arguments and leaves nixpkgs's lib as it is.
@@ -2180,7 +2406,7 @@ in
   testImagesCarryOSCA = {
     expr =
       let
-        pub = builtins.toFile "secrets.pub.json" ''{"version": 3, "osCA": {"certificate": "PEM"}}'';
+        pub = builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}, "clusters": {}}'';
         withCA = mkImage {
           name = "worker-metal";
           platform = "metal";

@@ -6,6 +6,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -14,21 +15,18 @@ import (
 type casFlavor struct{ e flavor.Expiry }
 
 func (casFlavor) Name() string { return "cas" }
-func (f casFlavor) CAs(clustersecrets.Secrets) ([]flavor.Expiry, error) {
+func (f casFlavor) CAs(clustersecrets.Secrets, string) ([]flavor.Expiry, error) {
 	return []flavor.Expiry{f.e}, nil
 }
 
 // Expiries reports the OS CA and the node CA with their windows and rotations, then the flavors'
 // CAs.
 func TestExpiries(t *testing.T) {
-	s, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := secretstest.Kubernetes(t, "lab", time.Now())
 	osCA, _ := pki.ParseCertificate([]byte(s.OSCA.Certificate))
-	nodeCA, _ := pki.ParseCertificate([]byte(s.NodeCA.Certificate))
+	nodeCA, _ := pki.ParseCertificate([]byte(s.NodeCA().Certificate))
 	fca := flavor.Expiry{Name: "flavor CA", Kind: "flavor-ca"}
-	got, err := Expiries(flavor.Set{casFlavor{fca}}, s)
+	got, err := Expiries(flavor.Set{casFlavor{fca}}, s, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}

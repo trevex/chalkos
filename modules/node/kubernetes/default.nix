@@ -57,6 +57,7 @@ in
     ./nvidia.nix
     ./bgp
     ./registry
+    ./secrets.nix
   ];
 
   options.chalkos.kubernetes = {

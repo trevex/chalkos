@@ -148,6 +148,7 @@ The response of Contract: the config contract of the image the node runs.
 | `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
 | `hooks` | bytes | The image's hooks.json; empty without hooks. |
 | `descriptor_digest` | string | sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either. |
+| `secrets` | bytes or unset | The image's secrets.json: the managed materials its flavor declares, which chalkctl keeps in the secrets file. Unset for an image without one; set and empty for an empty one, which chalkctl refuses. |
 
 ### Install { #method-install }
 
@@ -987,6 +988,7 @@ The contract of the image an installer writes, as its image directory holds it.
 | `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, such as chalkos.kubernetes.v1.ImageFacts; unset for an image whose flavor has none. |
 | `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
 | `hooks` | bytes | The image's hooks.json; empty without hooks. |
+| `secrets` | bytes or unset | The image's secrets.json, as ContractResponse.secrets. |
 
 ### ImageHeader { #message-imageheader }
 

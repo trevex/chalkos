@@ -305,7 +305,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Flavors: flavors, Image: a.Reference}); err != nil {
+	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Cluster: nc.Cluster, Documents: nc.Documents, Secrets: secrets, Flavors: flavors, Image: a.Reference}); err != nil {
 		t.Fatal(err)
 	}
 }

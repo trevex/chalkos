@@ -89,7 +89,7 @@ func (a *app) admit(ctx context.Context, p flavor.Plugin, t *target, does string
 	if err := f.Admit(ctx, nodes, t.name, does, install); err != nil {
 		return f.wordError(err)
 	}
-	if !slices.Contains(t.secrets.UnrefreshedOf(f.name), t.name) {
+	if !slices.Contains(t.secrets.UnrefreshedOf(secretsCluster(t.cluster, t.secrets)), t.name) {
 		return nil
 	}
 	if f.advice != nil {
@@ -167,18 +167,64 @@ func (a *app) revokedBefore(ctx context.Context, nodes sdkflavor.Nodes, names []
 	return rs
 }
 
-// withRecorded adds to rs the revocations the secrets file records as not refreshed, each once.
-func (rs refreshes) withRecorded(recorded []clustersecrets.Unrefreshed) refreshes {
+// recorded are the revocations the secrets file records as not refreshed for a cluster, with the
+// cluster's name and flavor, which lists them.
+type recorded struct {
+	cluster, flavor string
+	list            []clustersecrets.Unrefreshed
+}
+
+// recordedIn are the revocations the secrets record as not refreshed for the cluster.
+func recordedIn(s clustersecrets.Secrets, cluster string) recorded {
+	r := recorded{cluster: cluster, list: s.PendingOf(cluster)}
+	if c := s.Clusters[cluster]; c != nil {
+		r.flavor = c.Flavor
+	}
+	return r
+}
+
+// recordedOf are the revocations t's secrets record as not refreshed for its cluster.
+func recordedOf(t *target) recorded {
+	return recordedIn(t.secrets, secretsCluster(t.cluster, t.secrets))
+}
+
+// secretsCluster is the name of the cluster c in the secrets file: its name in the fleet
+// documents, or, without them, the secrets file's only cluster; empty when there is none to take.
+// requireSecretsCluster refuses the case of several.
+func secretsCluster(c *cluster, s clustersecrets.Secrets) string {
+	if c != nil && c.name != "" {
+		return c.name
+	}
+	if names := s.ClusterNames(); len(names) == 1 {
+		return names[0]
+	}
+	return ""
+}
+
+// requireSecretsCluster refuses a node of a cluster without a name, as without fleet documents,
+// when the secrets file holds several clusters: the revocations it records and the materials it
+// holds for the node's cluster would be read as none.
+func requireSecretsCluster(c *cluster, s clustersecrets.Secrets, node string) error {
+	if names := s.ClusterNames(); (c == nil || c.name == "") && len(names) > 1 {
+		return fmt.Errorf("the secrets file holds the clusters %s, and no fleet documents name the cluster of %s; pass --fleet, and --cluster to pick one",
+			strs.And(names), node)
+	}
+	return nil
+}
+
+// withRecorded adds to rs the revocations the secrets file records as not refreshed, each once, as
+// revocations of the flavor of their cluster.
+func (rs refreshes) withRecorded(rec recorded) refreshes {
 	all := refreshes{}
 	for name, list := range rs {
 		all[name] = slices.Clone(list)
 	}
-	for _, u := range recorded {
-		list := all[u.Flavor]
+	for _, u := range rec.list {
+		list := all[rec.flavor]
 		i := slices.IndexFunc(list, func(r sdkflavor.Revoked) bool { return r.Node == u.Node })
 		switch {
 		case i < 0:
-			all[u.Flavor] = append(list, sdkflavor.Revoked{Node: u.Node, Listed: u.Listed})
+			all[rec.flavor] = append(list, sdkflavor.Revoked{Node: u.Node, Listed: u.Listed})
 		case u.Listed:
 			// The node was listed as revoked when an earlier command handed it something.
 			list[i].Listed, list[i].Later = true, false
@@ -192,15 +238,15 @@ func (rs refreshes) withRecorded(recorded []clustersecrets.Unrefreshed) refreshe
 // without a try, with a warning. It returns the revocations tried, each with the time recorded
 // gives it, and those left, as the secrets file records them, and the flavors' errors, which say
 // what to run.
-func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) (tried, left []clustersecrets.Unrefreshed, err error) {
-	rs = rs.withRecorded(recorded)
+func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs refreshes, rec recorded) (tried, left []clustersecrets.Unrefreshed, err error) {
+	rs = rs.withRecorded(rec)
 	var errs []error
 	for _, f := range a.revocationFlavors() {
 		var now []sdkflavor.Revoked
 		for _, r := range rs[f.name] {
-			u := clustersecrets.Unrefreshed{Flavor: f.name, Node: r.Node, Listed: r.Listed}
-			if i := slices.IndexFunc(recorded, func(v clustersecrets.Unrefreshed) bool { return v.Flavor == u.Flavor && v.Node == u.Node }); i >= 0 {
-				u.Recorded = recorded[i].Recorded
+			u := clustersecrets.Unrefreshed{Node: r.Node, Listed: r.Listed}
+			if i := slices.IndexFunc(rec.list, func(v clustersecrets.Unrefreshed) bool { return v.Node == u.Node }); i >= 0 {
+				u.Recorded = rec.list[i].Recorded
 			}
 			tried = append(tried, u)
 			if r.Later {
@@ -218,7 +264,7 @@ func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs 
 			fmt.Fprintln(a.stdout, f.refreshedLine(r))
 		}
 		for _, r := range failed {
-			left = append(left, clustersecrets.Unrefreshed{Flavor: f.name, Node: r.Node, Listed: r.Listed})
+			left = append(left, clustersecrets.Unrefreshed{Node: r.Node, Listed: r.Listed})
 		}
 		if err != nil {
 			errs = append(errs, f.wordError(err))
@@ -229,12 +275,12 @@ func (a *app) refreshRevocations(ctx context.Context, nodes sdkflavor.Nodes, rs 
 
 // refreshAndRecord refreshes rs and the revocations recorded as not refreshed, through nodes,
 // and records in the secrets file sf names which are left. It fails while one is left.
-func (a *app) refreshAndRecord(ctx context.Context, sf flavor.SecretsFlags, nodes sdkflavor.Nodes, rs refreshes, recorded []clustersecrets.Unrefreshed) error {
-	tried, left, err := a.refreshRevocations(ctx, nodes, rs, recorded)
-	if len(recorded) == 0 && len(left) == 0 {
+func (a *app) refreshAndRecord(ctx context.Context, sf flavor.SecretsFlags, nodes sdkflavor.Nodes, rs refreshes, rec recorded) error {
+	tried, left, err := a.refreshRevocations(ctx, nodes, rs, rec)
+	if len(rec.list) == 0 && len(left) == 0 {
 		return err
 	}
-	if rerr := a.recordRefreshes(ctx, sf, tried, left); rerr != nil {
+	if rerr := a.recordRefreshes(ctx, sf, rec.cluster, tried, left); rerr != nil {
 		if len(left) == 0 {
 			// Every revocation is refreshed; the next retry finds them refreshed and drops them.
 			fmt.Fprintf(a.stderr, "chalkctl: warning: %v; a refresh retried with the secrets file clears the record\n", rerr)
@@ -249,13 +295,13 @@ func (a *app) refreshAndRecord(ctx context.Context, sf flavor.SecretsFlags, node
 }
 
 // recordedNote says what the record of the revocations not refreshed does.
-const recordedNote = "the secrets file records the revocations not refreshed; chalkctl prunes none of a flavor's revoked nodes while it records one, and refreshes them again first"
+const recordedNote = "the secrets file records the revocations not refreshed; chalkctl prunes none of a cluster's revoked nodes while it records one, and refreshes them again first"
 
-// recordRefreshes records in the secrets file sf names that the revocations tried were refreshed
-// but for those left, keeping what other commands recorded since the record was read, which the
+// recordRefreshes records in the secrets file sf names that the revocations tried of the cluster
+// were refreshed but for those left, keeping what other commands recorded since the record was read, which the
 // times tried carries tell apart. The secrets file
 // from standard input records nothing: it fails while one is left, or while it records one tried.
-func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, tried, left []clustersecrets.Unrefreshed) error {
+func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, cluster string, tried, left []clustersecrets.Unrefreshed) error {
 	if sf.Path == "-" {
 		if len(left) > 0 {
 			return errors.New("the secrets file from standard input cannot record the revocations not refreshed; refresh them before the revoked nodes are pruned")
@@ -266,7 +312,7 @@ func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, tried
 		}
 		var kept []string
 		for _, u := range tried {
-			if slices.ContainsFunc(s.Unrefreshed, func(r clustersecrets.Unrefreshed) bool { return r.Flavor == u.Flavor && r.Node == u.Node }) {
+			if slices.ContainsFunc(s.PendingOf(cluster), func(r clustersecrets.Unrefreshed) bool { return r.Node == u.Node }) {
 				kept = append(kept, u.Node)
 			}
 		}
@@ -283,7 +329,7 @@ func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, tried
 	// The record is no part of the public half.
 	file.publicOut = ""
 	s := file.secrets
-	if !s.RecordRefreshes(tried, left, time.Now()) {
+	if !s.RecordRefreshes(cluster, tried, left, time.Now()) {
 		return nil
 	}
 	if err := a.writeSecretsFile(file, s); err != nil {
@@ -292,35 +338,44 @@ func (a *app) recordRefreshes(ctx context.Context, sf flavor.SecretsFlags, tried
 	return nil
 }
 
-// RetryRefresh refreshes the flavor's revocations the secrets file records as not refreshed, only
-// node's when node is set.
-func (h host) RetryRefresh(ctx context.Context, f flavor.NodeFlags, nodes sdkflavor.Nodes, name, node string) error {
-	recorded, err := h.recorded(ctx, f, func(u clustersecrets.Unrefreshed) bool { return u.Flavor == name && (node == "" || u.Node == node) })
-	if err != nil || len(recorded) == 0 {
+// RetryRefresh refreshes the revocations the secrets file records as not refreshed for the
+// cluster of nodes, only node's when node is set.
+func (h host) RetryRefresh(ctx context.Context, f flavor.NodeFlags, nodes sdkflavor.Nodes, node string) error {
+	rec, err := h.recorded(ctx, f, nodes.Cluster().Name(), func(u clustersecrets.Unrefreshed) bool { return node == "" || u.Node == node })
+	if err != nil || len(rec.list) == 0 {
 		return err
 	}
-	return h.a.refreshAndRecord(ctx, f.Secrets, nodes, refreshes{}, recorded)
+	return h.a.refreshAndRecord(ctx, f.Secrets, nodes, refreshes{}, rec)
 }
 
-// Unrevoked drops the flavor's revocation of node from those the secrets file records as not
-// refreshed.
-func (h host) Unrevoked(ctx context.Context, f flavor.NodeFlags, name, node string) error {
-	recorded, err := h.recorded(ctx, f, func(u clustersecrets.Unrefreshed) bool { return u.Flavor == name && u.Node == node })
-	if err != nil || len(recorded) == 0 {
+// Unrevoked drops the revocation of node from those the secrets file records as not refreshed
+// for the cluster the flags name.
+func (h host) Unrevoked(ctx context.Context, f flavor.NodeFlags, node string) error {
+	c, err := h.a.loadCluster(ctx, f.ClusterFlags, node)
+	if err != nil {
 		return err
 	}
-	return h.a.recordRefreshes(ctx, f.Secrets, recorded, nil)
+	rec, err := h.recorded(ctx, f, c.name, func(u clustersecrets.Unrefreshed) bool { return u.Node == node })
+	if err != nil || len(rec.list) == 0 {
+		return err
+	}
+	return h.a.recordRefreshes(ctx, f.Secrets, rec.cluster, rec.list, nil)
 }
 
-// recorded are the revocations the secrets file records as not refreshed that keep accepts; none
-// when the command authenticates with a client file.
-func (h host) recorded(ctx context.Context, f flavor.NodeFlags, keep func(clustersecrets.Unrefreshed) bool) ([]clustersecrets.Unrefreshed, error) {
+// recorded are the revocations the secrets file records as not refreshed for the cluster that
+// keep accepts; none when the command authenticates with a client file.
+func (h host) recorded(ctx context.Context, f flavor.NodeFlags, name string, keep func(clustersecrets.Unrefreshed) bool) (recorded, error) {
 	if f.Secrets.Path == "" || f.Config != "" {
-		return nil, nil
+		return recorded{}, nil
 	}
 	s, err := h.a.loadSecrets(ctx, f.Secrets)
 	if err != nil {
-		return nil, err
+		return recorded{}, err
 	}
-	return slices.DeleteFunc(slices.Clone(s.Unrefreshed), func(u clustersecrets.Unrefreshed) bool { return !keep(u) }), nil
+	if err := requireSecretsCluster(&cluster{name: name}, s, "the node"); err != nil {
+		return recorded{}, err
+	}
+	rec := recordedIn(s, secretsCluster(&cluster{name: name}, s))
+	rec.list = slices.DeleteFunc(slices.Clone(rec.list), func(u clustersecrets.Unrefreshed) bool { return !keep(u) })
+	return rec, nil
 }

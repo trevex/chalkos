@@ -1,0 +1,81 @@
+package clustersecrets
+
+import (
+	"testing"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/materials"
+)
+
+var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+
+// kubernetesDeclarations are the Kubernetes flavor's materials as its images declare them.
+func kubernetesDeclarations() *materials.Declarations {
+	ca := func(commonName string) materials.Material {
+		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "ca"}
+	}
+	return &materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Flavor:     "kubernetes",
+		Materials: map[string]materials.Material{
+			"ca":                ca("kubernetes"),
+			"frontProxyCA":      ca("front-proxy-ca"),
+			"etcdCA":            ca("etcd-ca"),
+			"kubeletServingCA":  ca("kubelet-serving-ca"),
+			"serviceAccountKey": {Type: materials.SigningKey, Algorithm: "ecdsa-p256"},
+			"encryptionKey":     {Type: materials.NamedSymmetricKey, Bytes: 32, NameTemplate: "chalkos-{time}"},
+		},
+	}
+}
+
+// addDeclared adds the cluster of the flavor to the secrets with a value of every declared
+// material, generated at now.
+func addDeclared(t testing.TB, s *Secrets, cluster, flavor string, d *materials.Declarations) {
+	t.Helper()
+	if err := s.AddCluster(cluster, flavor, now); err != nil {
+		t.Fatal(err)
+	}
+	c := s.Clusters[cluster]
+	c.Materials = map[string]*Material{}
+	for name, m := range d.Materials {
+		v, err := GenerateValue(m, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Materials[name] = &Material{Type: m.Type, Current: v, Declaration: m.Digest()}
+	}
+}
+
+// generate is a secrets file with the Kubernetes cluster lab.
+func generate(t testing.TB) Secrets {
+	t.Helper()
+	s, err := Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addDeclared(t, &s, "lab", "kubernetes", kubernetesDeclarations())
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// kube is the Kubernetes view of the cluster lab.
+func kube(t testing.TB, s Secrets) KubernetesSecrets {
+	t.Helper()
+	k, err := s.KubernetesOf("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// editKube changes the Kubernetes view of the cluster lab.
+func editKube(t testing.TB, s *Secrets, edit func(k *KubernetesSecrets)) {
+	t.Helper()
+	k := kube(t, *s)
+	edit(&k)
+	if err := s.SetKubernetes("lab", k); err != nil {
+		t.Fatal(err)
+	}
+}

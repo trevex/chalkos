@@ -388,7 +388,7 @@ shows. [Customise the installer](customise-installer.md) adds modules to the ins
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes. It holds certificates
 and no keys, so it belongs in the repository beside `flake.nix`. Every image and the installer
 carry its OS CA, so chalkd in maintenance mode accepts only clients with a certificate from it.
-chalkos reads version 3 of the file only. The evaluation fails on another version and says to
+chalkos reads version 4 of the file only. The evaluation fails on another version and says to
 generate new secrets.
 
 Left `null`, images carry no OS CA.

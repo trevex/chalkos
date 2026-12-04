@@ -8,24 +8,21 @@ import (
 
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 )
 
 // An admin kubeconfig points at the cluster's endpoint, or at another URL whose certificate is
 // verified for the endpoint's host, trusts the cluster's CA bundle and authenticates as the user.
 func TestKubeconfigCarriesTheCABundle(t *testing.T) {
 	now := time.Now()
-	secrets, err := clustersecrets.Generate(now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := secretstest.Kubernetes(t, "lab", now)
 	for _, tc := range []struct {
 		via, server, serverName string
 	}{
 		{"", "https://10.0.0.10:6443", ""},
 		{"https://127.0.0.1:16443", "https://127.0.0.1:16443", "10.0.0.10"},
 	} {
-		data, err := Kubeconfig(secrets, KubeconfigRequest{Context: "lab", Server: "https://10.0.0.10:6443", Via: tc.via, User: "alice", TTL: time.Hour}, now)
+		data, err := Kubeconfig(secrets, KubeconfigRequest{Cluster: "lab", Context: "lab", Server: "https://10.0.0.10:6443", Via: tc.via, User: "alice", TTL: time.Hour}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,7 +38,8 @@ func TestKubeconfigCarriesTheCABundle(t *testing.T) {
 		if cluster.Server != tc.server || cluster.TLSServerName != tc.serverName {
 			t.Errorf("via %q: server %q for %q, want %q for %q", tc.via, cluster.Server, cluster.TLSServerName, tc.server, tc.serverName)
 		}
-		if string(cluster.CertificateAuthorityData) != secrets.Kubernetes.CABundle() {
+		k, _ := secrets.KubernetesOf("lab")
+		if string(cluster.CertificateAuthorityData) != k.CABundle() {
 			t.Errorf("via %q: CA %q, want the cluster's CA bundle", tc.via, cluster.CertificateAuthorityData)
 		}
 		block, _ := pem.Decode(cfg.AuthInfos["lab"].ClientCertificateData)

@@ -39,7 +39,7 @@ These pages go from a new workstation to the first installed node.
 
     ---
 
-    Generate and rotate the cluster secrets file and source service credentials from local files, age, or SOPS
+    Generate the fleet's secrets file, keep it in step with the images' declared materials, rotate it, and source service credentials from local files, age, or SOPS
 
 -   __[Write a node's config](node-config.md)__
 

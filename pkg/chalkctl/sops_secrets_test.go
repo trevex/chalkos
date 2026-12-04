@@ -45,7 +45,7 @@ esac
 	}
 	defer f.Close()
 	secrets := f.secrets
-	if err := secrets.BeginRotation(clustersecrets.RotateKubernetesCA, time.Now()); err != nil {
+	if err := secrets.BeginRotation(clustersecrets.RotateKubernetesCA, clusterOf(clustersecrets.RotateKubernetesCA), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SOPS_TEST_FAIL", "1")

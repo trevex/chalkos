@@ -307,6 +307,13 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	if req.Nodes, req.Observed, err = r.find(ctx, named, img); err != nil {
 		return err
 	}
+	// No node is drained or sent an image that declares a material the secrets file lacks.
+	for _, name := range slices.Sorted(maps.Keys(r.images)) {
+		target := r.images[name]
+		if err := a.checkDeclared(c, creds.secrets, target.label(), *target.contract); err != nil {
+			return err
+		}
+	}
 	if !f.resume && !f.changed("max-unavailable") {
 		req.MaxUnavailable = c.rolloutMaxUnavailable(req.Nodes)
 	}

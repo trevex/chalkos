@@ -114,10 +114,11 @@ operator can also stage config for an image that is not running yet, with
 
 ## The secrets file stays with the operator
 
-`chalkctl gen secrets` writes every secret of a cluster once into the
+`chalkctl gen secrets` writes every secret of a fleet once into the
 secrets file: the OS CA
-that the node API trusts, the node CA, the Kubernetes CAs
-and keys, and the secret that recovery keys derive from.
+that the node API trusts, each cluster's node CA, the materials its images declare, such as
+the Kubernetes CAs and keys, and the secret that recovery keys derive from.
+`chalkctl secrets sync` adds what images built later declare.
 It is `secrets.age`, encrypted with age, or `secrets.json` in plain text with `--plaintext`.
 Images carry only its public part, which `mkImages` takes as `osCA`, and the fleet documents name no
 secrets: chalkctl reads the file only where `--secrets` names it. People who operate nodes without

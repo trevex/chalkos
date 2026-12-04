@@ -51,6 +51,10 @@ in
   test-image-oci = testing.test-metal.oci;
   # The repart definitions of the test image's system region, which it ships.
   test-repart-definitions = testing.test-metal.nixos.config.environment.etc."chalkos/repart.d".source;
+  # The Kubernetes test image's material declarations, which the Go tests' copy of them is
+  # checked against.
+  test-kubernetes-secrets-json =
+    testing.k8s-kvm.nixos.config.environment.etc."chalkos/secrets.json".source;
   test-installer = testing.installer;
   test-kubernetes-image = testing.k8s-kvm;
   # The HA test's control planes run the Kubernetes image on metal.

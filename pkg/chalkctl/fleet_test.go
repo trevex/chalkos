@@ -389,7 +389,7 @@ func TestFleetSecretsFileGuardsRevocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.RotateOSCA, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.RotateOSCA, clusterOf(clustersecrets.RotateOSCA), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	rotating, err := s.Encode()

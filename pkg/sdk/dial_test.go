@@ -11,6 +11,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -107,10 +108,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 // A node in maintenance mode, whose certificate no OS CA issued, is not installed, as it answers
 // unverified, and the error keeps the verification's failure.
 func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
-	secrets, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := secretstest.Kubernetes(t, "lab", time.Now())
 	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.OSCA, pki.CertKey{}, "", nil).Addr
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
@@ -129,10 +127,7 @@ func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 // neither installed under another name nor in maintenance mode.
 func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	addr, _, _ := serveNormal(t)
-	other, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := secretstest.Kubernetes(t, "lab", time.Now())
 	cert, err := sdk.AdminCertificate(other, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +142,7 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 
 func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
 	addr := serveMaintenanceWithOSCA(t)
-	other, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := secretstest.Kubernetes(t, "lab", time.Now())
 	cert, err := sdk.AdminCertificate(other, "chalkctl", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -246,11 +238,8 @@ func serveMaintenanceWithOSCA(t *testing.T) string {
 // node's own certificate, not who calls it.
 func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets.Secrets) {
 	t.Helper()
-	secrets, err := clustersecrets.Generate(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets = secretstest.Kubernetes(t, "lab", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA, "n1", nil)
+	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "n1", nil)
 	return node.Addr, node.Fingerprint, secrets
 }
