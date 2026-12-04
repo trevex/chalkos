@@ -57,7 +57,7 @@ func rotations(t *testing.T, ctx context.Context, nodes map[string]*node, p peer
 	rotate := func(args ...string) {
 		t.Helper()
 		args = append([]string{"rotate"}, args...)
-		args = append(args, "--inventory", filepath.Join(state, "chalkos.yaml"), "--secrets", secrets)
+		args = append(args, "--fleet", filepath.Join(state, "chalkos.yaml"), "--secrets", secrets)
 		// A phase waits for the control plane's pods to restart, which takes minutes on a loaded
 		// machine.
 		rctx, cancel := context.WithTimeout(ctx, 30*time.Minute)

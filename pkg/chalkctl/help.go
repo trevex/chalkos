@@ -6,7 +6,7 @@ package chalkctl
 
 const rootLong = `chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
 documents, which name each cluster, its nodes, their addresses, images and config files: the file
-or directory --inventory names, else the one $CHALKOSINVENTORY names, else chalkos.yaml in the
+or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
 current directory. A command operates the cluster --cluster names, else the cluster of the nodes
 it names, else each cluster in turn. It talks to chalkd on each node over mutual TLS, and never
 builds or signs images.
@@ -418,7 +418,7 @@ const statusExample = `  chalkctl status cp1
   chalkctl status -o json | jq -e '.nodes | all(.healthy)'
 
   # With the fleet documents and the client file a lab writes.
-  export CHALKOSINVENTORY=~/.local/state/chalklab/lab/chalkos.yaml
+  export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
   export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
   chalkctl status cp1`
 
@@ -606,7 +606,7 @@ https://trevex.github.io/chalkos/how-it-works/kubernetes/upgrades/.
 
 A run that names no node takes every node of every cluster of the fleet documents, one cluster
 after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
-alone. A wrong $CHALKOSINVENTORY reaches another fleet, so chalkctl prints the nodes of each cluster's
+alone. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes of each cluster's
 run before it asks.`
 
 // upgradeConfirms says when upgrade asks, for its Meta.
@@ -674,7 +674,7 @@ const validateExample = `  # Check every node of chalkos.yaml.
   chalkctl validate
 
   # Check two nodes of other fleet documents.
-  chalkctl validate cp1 w1 --inventory lab/chalkos.yaml`
+  chalkctl validate cp1 w1 --fleet lab/chalkos.yaml`
 
 const securebootLong = `Creates the Secure Boot keys of the machines an operator owns and enrols them in the firmware of a
 node in maintenance mode whose firmware is in Setup Mode, without the firmware's setup screen. The

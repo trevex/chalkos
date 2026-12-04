@@ -231,7 +231,7 @@ func TestNodeRevokeWithoutControlPlanes(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")
 	for _, cmd := range []string{"revoke", "unrevoke"} {
-		err := ta.run(context.Background(), []string{"node", cmd, "w1", "--inventory", ta.fleetFile})
+		err := ta.run(context.Background(), []string{"node", cmd, "w1", "--fleet", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "keeps no revoked nodes") || !strings.Contains(err.Error(), "chalkctl rotate os-ca") {
 			t.Errorf("node %s: %v", cmd, err)
 		}
@@ -295,7 +295,7 @@ func (l *rotationLab) installNode(name string, failure error, args ...string) er
 		kubernetesImage(l.t, s)
 	}
 	addr := l.ta.startNode(l.t, s)
-	return l.ta.run(context.Background(), append([]string{"install", name, "--insecure", "--inventory", l.ta.fleetFile, "--address", addr}, args...))
+	return l.ta.run(context.Background(), append([]string{"install", name, "--insecure", "--fleet", l.ta.fleetFile, "--address", addr}, args...))
 }
 
 // install asks the control planes about the name at the addresses --address gives them as

@@ -193,7 +193,7 @@ func TestKubeconfig(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")
 	out := filepath.Join(ta.dir, "kubeconfig")
-	args := []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", out, "--server", "https://127.0.0.1:16443", "--ttl", "1h"}
+	args := []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", out, "--server", "https://127.0.0.1:16443", "--ttl", "1h"}
 	if err := ta.run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestKubeconfig(t *testing.T) {
 	}
 	// A missing directory is created for the owner alone.
 	nested := filepath.Join(ta.dir, "new", "kubeconfig")
-	if err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", nested, "--overwrite"}); err != nil {
+	if err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", nested, "--overwrite"}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(filepath.Dir(nested)); err != nil || info.Mode().Perm() != 0o700 {
@@ -258,7 +258,7 @@ func TestKubeconfigContext(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")
 	out := filepath.Join(ta.dir, "kubeconfig")
-	if err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", out, "--context", "home"}); err != nil {
+	if err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", out, "--context", "home"}); err != nil {
 		t.Fatal(err)
 	}
 	const want = "home"
@@ -268,7 +268,7 @@ func TestKubeconfigContext(t *testing.T) {
 		kc.Contexts[0].Context.User != want || kc.Current != want {
 		t.Errorf("kubeconfig names %+v, %+v, %+v, %q; want %s", kc.Clusters, kc.Users, kc.Contexts, kc.Current, want)
 	}
-	err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", "-", "--context", ""})
+	err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", "-", "--context", ""})
 	if err == nil || !strings.Contains(err.Error(), "--context") {
 		t.Errorf("kubeconfig --context '': %v", err)
 	}
@@ -281,14 +281,14 @@ func TestKubeconfigNeedsAnEndpoint(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), "")
-	err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", "-"})
+	err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", "-"})
 	if err == nil || !strings.Contains(err.Error(), "no Cluster document of the cluster lab names an endpoint") {
 		t.Errorf("kubeconfig without an endpoint = %v", err)
 	}
 	ta = newTestApp(t)
 	writeFile(t, ta.fleetFile, strings.SplitAfter(testFleetYAML, "files: [cluster.yaml]}\n")[0])
 	flavorCluster(t, ta.fleetFile, "kubernetes")
-	err = ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", "-"})
+	err = ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", "-"})
 	if err == nil || !strings.Contains(err.Error(), "no Cluster document of the cluster lab names an endpoint") {
 		t.Errorf("kubeconfig of a cluster without nodes = %v", err)
 	}
@@ -355,7 +355,7 @@ func TestKubeconfigTrustsBothCAs(t *testing.T) {
 	issue := func() (ca []byte, client *x509.Certificate) {
 		t.Helper()
 		out := filepath.Join(t.TempDir(), "kubeconfig")
-		if err := ta.run(context.Background(), []string{"kubeconfig", "--inventory", ta.fleetFile, "--out", out}); err != nil {
+		if err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", out}); err != nil {
 			t.Fatal(err)
 		}
 		kc := readKubeconfig(t, out)

@@ -60,7 +60,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		base: "base", out: "install-oci.yaml", directory: "images/test-metal", repo: "chalkos/test",
 		files: "nodes/chalklab-target.yaml", registry: "nodes/chalklab-target-registry.yaml",
 	})
-	install := []string{"install", "chalklab-target", "--fingerprint", fingerprint, "--inventory", inv}
+	install := []string{"install", "chalklab-target", "--fingerprint", fingerprint, "--fleet", inv}
 	// An install streamed from the image's directory wipes the target, whose volume group stayed
 	// inactive, and is cancelled while chalkd writes slot A of the laid-out target; it continues
 	// without --wipe-disk from the registry.
@@ -76,7 +76,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	// A Greeting that shouts passes chalkctl's checks; the image's validator refuses it once the
 	// image's store is on the disk, and the target boots nothing. The refused install took the disk
 	// up where the cancelled one left it, not laid out anew, and pulled the store from the registry.
-	out, err := chalkctl(t, n, "", "install", "chalklab-target", "--fingerprint", fingerprint, "--inventory", shoutingTarget(t, inv))
+	out, err := chalkctl(t, n, "", "install", "chalklab-target", "--fingerprint", fingerprint, "--fleet", shoutingTarget(t, inv))
 	if err == nil || !strings.Contains(out, "Greeting/hello: spec.message: the message shouts; write it in lower case; the target disk boots nothing") {
 		t.Fatalf("an install of a Greeting that shouts: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		"var_boots":       "1",
 	})
 	waitForNode(t, n, "chalklab-target")
-	if out, err := chalkctl(t, n, "", "status", "chalklab-target", "--inventory", inv); err != nil || !strings.Contains(out, "(the fleet documents')") ||
+	if out, err := chalkctl(t, n, "", "status", "chalklab-target", "--fleet", inv); err != nil || !strings.Contains(out, "(the fleet documents')") ||
 		!strings.Contains(out, "image "+root[:12]+", booted from chalkos_1.efi\n") {
 		t.Errorf("status: %v", err)
 	}

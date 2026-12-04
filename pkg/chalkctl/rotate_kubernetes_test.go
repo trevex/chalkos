@@ -653,7 +653,7 @@ func TestRotateIgnoreRevokedRevokesAgain(t *testing.T) {
 
 // run runs chalkctl with the lab's cluster, reaching each node where it serves.
 func (l *rotationLab) run(args ...string) error {
-	args = append(slices.Clone(args), "--inventory", l.ta.fleetFile)
+	args = append(slices.Clone(args), "--fleet", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}

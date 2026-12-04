@@ -112,8 +112,8 @@ spec:
 ## Fleet documents give each node a set of files
 
 Fleet documents are YAML documents of three kinds, a `Fleet`, its `Cluster`s and their
-`StaticMachinePool`s, that chalkctl reads from the file or directory `--inventory` names, else
-the one `$CHALKOSINVENTORY` names, else `chalkos.yaml` in the current directory. They stay on the
+`StaticMachinePool`s, that chalkctl reads from the file or directory `--fleet` names, else
+the one `$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab template's read:
 
 ```yaml title="chalkos.yaml"

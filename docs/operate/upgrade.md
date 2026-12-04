@@ -153,8 +153,8 @@ that `chalklab sign` signed, as
 
 ## Upgrade one node, then all
 
-Run the command in the fleet documents' directory, or name the fleet documents with `--inventory` or
-`$CHALKOSINVENTORY`. Start with one node, `chalkctl upgrade cp3`, and check it. Then run the command
+Run the command in the fleet documents' directory, or name the fleet documents with `--fleet` or
+`$CHALKOSFLEET`. Start with one node, `chalkctl upgrade cp3`, and check it. Then run the command
 without a node for the rest. A run that names no node takes every node of the fleet documents, so
 chalkctl prints the nodes it upgrades and asks before the first change; without a terminal, as in a
 script, it refuses unless `--yes` is given. `--diff` and `--until stage` change no running node and

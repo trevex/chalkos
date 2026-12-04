@@ -28,7 +28,7 @@ func TestViaControlPlanes(t *testing.T) {
 		return viaControlPlanes(context.Background(), viaExec{err: err}, "w1", TryNextControlPlane, func(*client.Conn) error { return nil })
 	}
 	none := fmt.Errorf("drain w1: %w", engine.ErrNoCoordinator)
-	if err := call(none); err == nil || err.Error() != "the cluster has no control-plane node to ask; pass --inventory" {
+	if err := call(none); err == nil || err.Error() != "the cluster has no control-plane node to ask; pass --fleet" {
 		t.Errorf("without a coordinator: %v", err)
 	}
 	other := errors.New("connection refused")
@@ -61,7 +61,7 @@ func TestPolicyRebootPhases(t *testing.T) {
 	if p.Flavor() != "kubernetes" {
 		t.Errorf("flavor %q", p.Flavor())
 	}
-	if err := p.NoCoordinator("w1"); err == nil || err.Error() != "w1 is drained through a control plane, but the cluster has none to ask; pass --inventory, or give a control plane's address with --address" {
+	if err := p.NoCoordinator("w1"); err == nil || err.Error() != "w1 is drained through a control plane, but the cluster has none to ask; pass --fleet, or give a control plane's address with --address" {
 		t.Errorf("NoCoordinator = %v", err)
 	}
 }

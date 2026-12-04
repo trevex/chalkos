@@ -394,7 +394,7 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 				}
 				writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(node))
 				// Nothing listens on port 1 of the loopback address.
-				args = append(cmd, "--inventory", ta.fleetFile, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
+				args = append(cmd, "--fleet", ta.fleetFile, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
 			}
 			held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
 			if err != nil {

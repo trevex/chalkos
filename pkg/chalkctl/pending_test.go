@@ -35,7 +35,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 		t.Errorf("a second delivery = %v, stdout %q", err, l.ta.stdout)
 	}
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--inventory", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
 	if line := "pending config " + want + " (unchecked, since 2026-11-01T12:00:00Z; the next upgrade checks it against its image)\n"; !strings.Contains(l.ta.stdout.String(), line) {
@@ -62,7 +62,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 		t.Errorf("stdout = %q, pending %q", out, n.pending)
 	}
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"config", "discard", "w1", "--inventory", l.fleetFile, "--address", l.addrs["w1"]}); err != nil || l.ta.stdout.String() != "w1 holds no pending config\n" {
+	if err := l.ta.run(context.Background(), []string{"config", "discard", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil || l.ta.stdout.String() != "w1 holds no pending config\n" {
 		t.Errorf("a second discard = %v, stdout %q", err, l.ta.stdout)
 	}
 }

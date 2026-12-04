@@ -23,9 +23,9 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["inventory", "nodes"],
+      "required": ["fleet", "nodes"],
       "properties": {
-        "inventory": {
+        "fleet": {
           "type": "string",
           "minLength": 1,
           "description": "Fleet documents of the lab's nodes, a file or a directory, relative to the lab file."

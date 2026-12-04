@@ -220,7 +220,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	c, creds := s.cluster, s.creds
 	if len(pools) > 0 && c.Partial() {
-		return cli.Usagef("--pool names a pool of the fleet documents; pass --inventory")
+		return cli.Usagef("--pool names a pool of the fleet documents; pass --fleet")
 	}
 	// The nodes refuse an upgrade below the operator role, but only once a node is drained.
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
@@ -250,7 +250,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		}
 		defer img.Close()
 	} else if c.Partial() && !f.rollback {
-		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --inventory")
+		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --fleet")
 	}
 	poolImages := map[string]*diskImage{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {

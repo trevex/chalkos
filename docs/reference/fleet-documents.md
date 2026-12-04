@@ -55,13 +55,13 @@ Fleet's `images`.
 
 ## Where chalkctl finds them
 
-chalkctl reads the fleet documents `--inventory` names, else those `$CHALKOSINVENTORY` names,
-else `chalkos.yaml` in the current directory. `--inventory` takes a file, whose documents are
+chalkctl reads the fleet documents `--fleet` names, else those `$CHALKOSFLEET` names,
+else `chalkos.yaml` in the current directory. `--fleet` takes a file, whose documents are
 separated by `---`, or a directory, of which chalkctl reads every `*.yaml` file and no
 subdirectory. A directory suits a site of several clusters, one file per cluster:
 
 ```text
-inventory/
+fleet/
   fleet.yaml      Fleet site-a: the images, site/*.yaml for every node, the secrets file
   edge.yaml       Cluster edge of the router flavor, with its StaticMachinePool
   prod.yaml       Cluster prod of the Kubernetes flavor, dependsOn edge, with its pools
@@ -94,8 +94,8 @@ Kubernetes cluster's nodes must hold the same Cluster, Flannel and ClusterRegist
 every node of a cluster must hold the same value of a field an image marks as fixed per cluster.
 
 ```text
-$ chalkctl status --inventory inventory
-chalkctl: inventory/lab.yaml: StaticMachinePool lab: node2 is listed in StaticMachinePool edge too (inventory/edge.yaml); a node belongs to one pool
+$ chalkctl status --fleet fleet
+chalkctl: fleet/lab.yaml: StaticMachinePool lab: node2 is listed in StaticMachinePool edge too (fleet/edge.yaml); a node belongs to one pool
 ```
 
 ## What chalkctl refuses
@@ -113,8 +113,8 @@ An `Inventory` of `chalkctl.chalkos.dev/v1alpha1`, the file chalkctl read before
 is refused too; write the fleet documents anew, as no tool converts it:
 
 ```text
-$ chalkctl status --inventory inventory
-chalkctl: inventory/old.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster and StaticMachinePool documents of fleet.chalkos.dev/v1alpha1
+$ chalkctl status --fleet fleet
+chalkctl: fleet/old.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster and StaticMachinePool documents of fleet.chalkos.dev/v1alpha1
 ```
 
 ## How a command picks its clusters

@@ -108,7 +108,7 @@ func copyFixtures() (dir string, err error) {
 }
 
 // fleet documents maps the tests' short names to the fixtures' files of fleet documents, which
-// chalkctl takes with --inventory.
+// chalkctl takes with --fleet.
 var fleetFiles = map[string]string{
 	"base":           "chalklab/chalkos.yaml",
 	"added":          "chalklab/added.yaml",

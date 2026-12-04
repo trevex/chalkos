@@ -162,7 +162,7 @@ chalkctl recovery-key router prints the key that unlocks it when its TPM fails
 
 the lab router-lab runs client, router; next:
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/router-lab/chalkctl.json
-  export CHALKOSINVENTORY=/home/alice/.local/state/chalklab/router-lab/chalkos.yaml
+  export CHALKOSFLEET=/home/alice/.local/state/chalklab/router-lab/chalkos.yaml
   chalkctl status client
   chalklab status
   chalklab destroy
@@ -179,7 +179,7 @@ says. chalkctl then reaches both nodes at their forwarded ports without further 
 
 ```sh
 export CHALKOSCONFIG=~/.local/state/chalklab/router-lab/chalkctl.json
-export CHALKOSINVENTORY=~/.local/state/chalklab/router-lab/chalkos.yaml
+export CHALKOSFLEET=~/.local/state/chalklab/router-lab/chalkos.yaml
 ```
 
 ## Check the router
@@ -337,7 +337,7 @@ removed the lab in /home/alice/.local/state/chalklab/router-lab
 Clear the variables, which name the removed lab's files:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSINVENTORY
+unset CHALKOSCONFIG CHALKOSFLEET
 ```
 
 The files stay, so `chalklab create --secrets=secrets.json` makes the same lab again, and pulls

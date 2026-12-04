@@ -122,7 +122,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 }
 
 // builtin is chalkctl with its built-in flavors and nothing else set, for tests that read an
-// inventory or an image without running a command.
+// fleet documents or an image without running a command.
 func builtin() *app {
 	a := &app{}
 	a.setFlavors(chalkctlflavors.Builtin())
@@ -155,7 +155,7 @@ func (ta *testApp) readSecrets(t *testing.T) clustersecrets.Secrets {
 
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
-	return append(cmd, "--inventory", ta.fleetFile, "--address", addr)
+	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)
 }
 
 // writeNode replaces n1's file with the documents given.

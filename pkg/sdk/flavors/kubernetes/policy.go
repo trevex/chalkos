@@ -36,7 +36,7 @@ func (p policy) Constraints() []engine.Constraint { return []engine.Constraint{s
 
 // NoCoordinator says that the node is drained through a control plane, which the cluster lacks.
 func (policy) NoCoordinator(name string) error {
-	return fmt.Errorf("%s is drained through a control plane, but the cluster has none to ask; pass --inventory, or give a control plane's address with --address", name)
+	return fmt.Errorf("%s is drained through a control plane, but the cluster has none to ask; pass --fleet, or give a control plane's address with --address", name)
 }
 
 // option reports whether the run sets the option.
@@ -73,7 +73,7 @@ func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
 func viaControlPlanes(ctx context.Context, x engine.Exec, prefer string, next func(error) bool, fn func(conn *client.Conn) error) error {
 	_, err := x.Via(ctx, prefer, next, fn)
 	if errors.Is(err, engine.ErrNoCoordinator) {
-		return errors.New("the cluster has no control-plane node to ask; pass --inventory")
+		return errors.New("the cluster has no control-plane node to ask; pass --fleet")
 	}
 	return err
 }

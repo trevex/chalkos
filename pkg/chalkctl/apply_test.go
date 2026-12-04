@@ -371,12 +371,12 @@ func TestApplyIsConfigApply(t *testing.T) {
 		t.Errorf("apply's help does not name config apply:\n%s", short.Long)
 	}
 	for _, flag := range []string{"--diff", "--staged", "--kubernetes-share"} {
-		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--inventory", ta.fleetFile})
+		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--fleet", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--ignore-readiness goes with config for the running image") {
 			t.Errorf("apply %s: err = %v", flag, err)
 		}
 	}
-	if err := ta.run(context.Background(), []string{"apply", "n1", "--ignore-revoked", "--inventory", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--ignore-revoked goes with --kubernetes-share") {
+	if err := ta.run(context.Background(), []string{"apply", "n1", "--ignore-revoked", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--ignore-revoked goes with --kubernetes-share") {
 		t.Errorf("apply --ignore-revoked: err = %v", err)
 	}
 }

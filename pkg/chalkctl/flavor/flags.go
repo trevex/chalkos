@@ -15,9 +15,9 @@ import (
 
 // ClusterFlags name the fleet documents and the cluster a command operates.
 type ClusterFlags struct {
-	// Inventory is --inventory: a file of fleet documents or a directory of them; empty for
-	// $CHALKOSINVENTORY's, else the default file, when it exists.
-	Inventory string
+	// Fleet is --fleet: a file of fleet documents or a directory of them; empty for
+	// $CHALKOSFLEET's, else the default file, when it exists.
+	Fleet string
 	// Cluster is --cluster; empty takes the cluster of the nodes the command names, else the
 	// fleet's only cluster (of Flavor, when set).
 	Cluster string
@@ -29,15 +29,15 @@ type ClusterFlags struct {
 	Picked bool
 }
 
-// Register registers --inventory and --cluster.
+// Register registers --fleet and --cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVar(&f.Inventory, "inventory", "", "fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
 	fs.StringVar(&f.Cluster, "cluster", "", "cluster of the fleet documents to operate (default the cluster of the nodes named, else every cluster, or the only one)")
 }
 
-// Path is the fleet documents --inventory names, else those $CHALKOSINVENTORY names; empty when
+// Path is the fleet documents --fleet names, else those $CHALKOSFLEET names; empty when
 // neither names any.
-func (f ClusterFlags) Path() string { return cmp.Or(f.Inventory, os.Getenv(fleet.Env)) }
+func (f ClusterFlags) Path() string { return cmp.Or(f.Fleet, os.Getenv(fleet.Env)) }
 
 // SecretsFlags say where the secrets file is and how to decrypt it.
 type SecretsFlags struct {
@@ -75,7 +75,7 @@ type NodeFlags struct {
 	RunsDir string
 }
 
-// Register registers --inventory, --cluster, the secrets file's flags and --address, of a command
+// Register registers --fleet, --cluster, the secrets file's flags and --address, of a command
 // that needs the secrets file.
 func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 	f.ClusterFlags.Register(fs)

@@ -24,7 +24,7 @@ import (
 // instead of the secrets file, which chalkctl refuses beside it.
 func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
 	t.Helper()
-	args = append(args, "--inventory", fleetPath(fleetName), "--config", config)
+	args = append(args, "--fleet", fleetPath(fleetName), "--config", config)
 	if n != nil {
 		args = append(args, "--address", n.addr)
 	}

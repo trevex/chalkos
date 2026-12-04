@@ -43,8 +43,8 @@ chalkctl reads the lab's fleet documents, chalkos.yaml in the lab's state direct
 file's fleet documents with the lab's nodes at their forwarded ports, and of their pools and
 clusters those that hold the lab's nodes. It names no secrets file: chalklab passes
 chalkctl --secrets. The closing output exports the client file as $CHALKOSCONFIG and the
-fleet documents as $CHALKOSINVENTORY. chalkctl reads the first when a command names no --config or
---secrets, and the second when it names no --inventory, so the commands it prints name none of
+fleet documents as $CHALKOSFLEET. chalkctl reads the first when a command names no --config or
+--secrets, and the second when it names no --fleet, so the commands it prints name none of
 them.
 
 The command needs the cluster's secrets file, --secrets, which chalkctl reads to install the
@@ -88,7 +88,7 @@ and signs the copy, which chalkctl upgrade --image takes. An image in a registry
 directory chalkctl image pull writes. The command needs no secrets file or client file.`
 
 const signExample = `  # Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it,
-  # with $CHALKOSINVENTORY and $CHALKOSCONFIG exported as chalklab create prints them.
+  # with $CHALKOSFLEET and $CHALKOSCONFIG exported as chalklab create prints them.
   chalklab sign images/node-kvm --out node-kvm-signed
   chalkctl upgrade --image node-kvm-signed --allow-downtime
 

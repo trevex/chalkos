@@ -37,7 +37,7 @@ chalklab create --secrets=secrets.json
 `chalklab create` resolves the image's tag to its digest, pulls the image into the lab's state
 directory, and names it by that digest in the lab's fleet documents. It then prints the next
 commands: the kubeconfig to export, the client file to export as `CHALKOSCONFIG`, the lab's fleet
-documents to export as `CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and
+documents to export as `CHALKOSFLEET`, `chalkctl status`, `chalklab status` and
 `chalklab destroy`. `chalklab status` names the lab's files: the kubeconfig, the fleet documents,
 the client file and the
 Secure Boot db key and certificate the lab's firmware trusts. After a reboot of this machine,
@@ -50,7 +50,7 @@ carries the OS CA of `secrets.pub.json`, so in maintenance mode it accepts only 
 clients.
 
 To change a node's config, edit the YAML of `cluster/` or `nodes/`, check it, and deliver it to
-the node. The lab's fleet documents, which `CHALKOSINVENTORY` names, read the files of this
+the node. The lab's fleet documents, which `CHALKOSFLEET` names, read the files of this
 directory and name its secrets file, which delivering config needs:
 
 ```sh
@@ -71,7 +71,7 @@ chalklab create --secrets=secrets.json
 
 Once the lab runs your build, upgrade it after a change to `flake.nix`: commit, build the image
 again with `nix build .#node-kvm -o images/node-kvm`, sign a copy of it with the lab's db key, and
-upgrade the nodes with the copy, with the fleet documents `CHALKOSINVENTORY` names and the client file
+upgrade the nodes with the copy, with the fleet documents `CHALKOSFLEET` names and the client file
 `CHALKOSCONFIG` names. The copy's directory must not exist yet, so remove the copy of an earlier
 upgrade first. A changed image has a new root hash, so there is no version to raise; chalkctl
 shows the commit the flake passes to `mkImages` as `revision` beside it:

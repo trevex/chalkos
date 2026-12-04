@@ -67,7 +67,7 @@ func TestExecuteFlagUsageErrors(t *testing.T) {
 
 func TestExecuteErrors(t *testing.T) {
 	ta := newTestApp(t)
-	if got := ta.execute(context.Background(), "status", "n1", "--inventory", filepath.Join(ta.dir, "missing.yaml")); got != 1 {
+	if got := ta.execute(context.Background(), "status", "n1", "--fleet", filepath.Join(ta.dir, "missing.yaml")); got != 1 {
 		t.Errorf("a failing command exits with %d, want 1", got)
 	}
 	if !strings.HasPrefix(ta.stderr.String(), "chalkctl: ") {
@@ -76,7 +76,7 @@ func TestExecuteErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ta = newTestApp(t)
-	if got := ta.execute(ctx, "status", "n1", "--inventory", filepath.Join(ta.dir, "missing.yaml")); got != 130 {
+	if got := ta.execute(ctx, "status", "n1", "--fleet", filepath.Join(ta.dir, "missing.yaml")); got != 130 {
 		t.Errorf("a command whose context ended exits with %d, want 130", got)
 	}
 }

@@ -54,7 +54,7 @@ func TestValidateOCIImage(t *testing.T) {
 	ta.withoutSecrets(t)
 	ref, pinned := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", ta.fleetFile}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "n1: valid for the image test-metal at " + pinned + " (test-metal on metal, root hash abababababab), config "; !strings.Contains(ta.stdout.String(), want) {

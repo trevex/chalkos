@@ -1,6 +1,6 @@
 chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
 documents, which name each cluster, its nodes, their addresses, images and config files: the file
-or directory --inventory names, else the one $CHALKOSINVENTORY names, else chalkos.yaml in the
+or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
 current directory. A command operates the cluster --cluster names, else the cluster of the nodes
 it names, else each cluster in turn. It talks to chalkd on each node over mutual TLS, and never
 builds or signs images.

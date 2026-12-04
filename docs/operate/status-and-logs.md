@@ -132,8 +132,8 @@ it. The parentheses say otherwise when they differ:
   `--diff` decrypts the sources and compares the documents.
 - `cannot read the config the fleet documents give it: ...`: chalkctl could not build the node's
   documents from the fleet documents, for the reason it names.
-- `no inventory to compare it with`: chalkctl found no fleet documents: neither `--inventory` nor
-  `$CHALKOSINVENTORY` names one, and there is no `chalkos.yaml` in the current directory.
+- `no fleet documents to compare it with`: chalkctl found no fleet documents: neither `--fleet` nor
+  `$CHALKOSFLEET` names one, and there is no `chalkos.yaml` in the current directory.
 
 `config none` is a node installed before config documents existed. A node with an image staged or
 active in its inactive slot adds `staged config <version> (...)`, the config that image boots with.

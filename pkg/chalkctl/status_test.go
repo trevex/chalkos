@@ -246,7 +246,7 @@ func TestClusterStatusOfTwoClusters(t *testing.T) {
 	}
 	store.Close()
 	// Nothing listens on port 1 of the loopback address.
-	if err := ta.run(context.Background(), []string{"status", "--inventory", ta.fleetFile, "--address", "n1=" + addr, "--address", "router=127.0.0.1:1"}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--address", "n1=" + addr, "--address", "router=127.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(ta.stdout.String()), "\n")
@@ -270,7 +270,7 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 	writeFile(t, path, nodes)
 	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
 	a := builtin()
-	set, err := a.loadFleet(context.Background(), ctlflavor.ClusterFlags{Inventory: path})
+	set, err := a.loadFleet(context.Background(), ctlflavor.ClusterFlags{Fleet: path})
 	if err != nil {
 		t.Fatal(err)
 	}

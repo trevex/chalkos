@@ -69,10 +69,10 @@ func flavorCluster(t *testing.T, path, flavor string) {
 	writeFile(t, path, strings.Replace(string(data), plain, "kind: Cluster\nmetadata: {name: lab}\nspec: {flavor: "+flavor+", files: [cluster.yaml]}\n", 1))
 }
 
-// loadAt loads the cluster of the fleet documents at path, as a command with --inventory path
+// loadAt loads the cluster of the fleet documents at path, as a command with --fleet path
 // does.
 func (a *app) loadAt(ctx context.Context, path string) (*cluster, error) {
-	return a.loadCluster(ctx, flavor.ClusterFlags{Inventory: path})
+	return a.loadCluster(ctx, flavor.ClusterFlags{Fleet: path})
 }
 
 // testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the
@@ -143,7 +143,7 @@ func TestValidate(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeFleet(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "n1: valid for the image test-metal (test-metal on metal, root hash abababababab), config "; !strings.Contains(ta.stdout.String(), want) {
@@ -156,7 +156,7 @@ func TestValidate(t *testing.T) {
 		"apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {gatway: 10.0.0.1}}\n",
 	}, "---\n"))
 	ta.stdout.Reset()
-	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
+	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
 	if err == nil || !strings.Contains(err.Error(), "the config of 1 node is invalid") || !strings.Contains(err.Error(), "\nnode n2: ") || !strings.Contains(err.Error(), "gatway") {
 		t.Errorf("validate = %v, want n2's misspelled key named", err)
 	}
@@ -165,7 +165,7 @@ func TestValidate(t *testing.T) {
 	}
 	// -o json prints each node's result, and fails the same.
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path, "-o", "json"}); err == nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path, "-o", "json"}); err == nil {
 		t.Error("validate -o json of an invalid config passed")
 	}
 	var v validation
@@ -177,12 +177,12 @@ func TestValidate(t *testing.T) {
 		t.Errorf("validate -o json =\n%s", ta.stdout)
 	}
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"validate", "n1", "n1", "--inventory", path}); err != nil || strings.Count(ta.stdout.String(), "n1: valid") != 1 {
+	if err := ta.run(context.Background(), []string{"validate", "n1", "n1", "--fleet", path}); err != nil || strings.Count(ta.stdout.String(), "n1: valid") != 1 {
 		t.Errorf("validate n1 twice: %v, %q, want n1 checked once", err, ta.stdout)
 	}
 	// An unknown node is a usage error, before any node is checked.
 	ta.stdout.Reset()
-	if got := ta.execute(context.Background(), "validate", "n1", "n9", "--inventory", path); got != 2 || strings.Contains(ta.stdout.String(), "n1: valid") || !strings.Contains(ta.stderr.String(), "has no node n9") {
+	if got := ta.execute(context.Background(), "validate", "n1", "n9", "--fleet", path); got != 2 || strings.Contains(ta.stdout.String(), "n1: valid") || !strings.Contains(ta.stderr.String(), "has no node n9") {
 		t.Errorf("validate n1 n9 exits with %d, stdout %q, stderr %q", got, ta.stdout, ta.stderr)
 	}
 }
@@ -196,7 +196,7 @@ func TestValidateUnparsableNodeFile(t *testing.T) {
 	path := writeFleet(t, ta.dir)
 	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), "kind: [\n")
-	if got := ta.execute(context.Background(), "validate", "--inventory", path); got != 1 {
+	if got := ta.execute(context.Background(), "validate", "--fleet", path); got != 1 {
 		t.Errorf("validate exits with %d, want 1", got)
 	}
 	if want := "the config of 1 node is invalid:\nnode n2: nodes/n2.yaml: "; !strings.Contains(ta.stderr.String(), want) {
@@ -215,7 +215,7 @@ func TestValidateNamesASharedErrorOnce(t *testing.T) {
 	path := writeFleet(t, ta.dir)
 	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n1.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), "kind: [\n")
-	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
+	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
 	if err == nil || !strings.HasPrefix(err.Error(), "the config of 2 nodes is invalid:\nnodes n1, n2: cluster.yaml: ") || strings.Count(err.Error(), "\n") != 1 {
 		t.Errorf("validate = %v, want the broken cluster.yaml named once for n1 and n2", err)
 	}
@@ -229,7 +229,7 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 	unencrypted := strings.Replace(n1SystemDisk, "spec: {disk: {serial: chalk-target}}", "spec: {disk: {serial: chalk-target}, encryption: {mode: none}}", 1)
 	path := writeFleet(t, ta.dir, unencrypted, n1Network)
 	closeVXLAN(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "warning: node n1: its SystemDisk's encryption.mode is none, so STATE, which holds the node's keys and secrets, is not encrypted\n"; ta.stderr.String() != want {
@@ -241,7 +241,7 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 	ta.stderr.Reset()
 	path = writeFleet(t, ta.dir)
 	closeVXLAN(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if ta.stderr.Len() != 0 {
@@ -255,7 +255,7 @@ func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeFleet(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "warning: Flannel: vxlanSourceSubnets is empty, so every node takes flannel's VXLAN from any source, " +
@@ -265,7 +265,7 @@ func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
 	}
 	ta.stderr.Reset()
 	closeVXLAN(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if ta.stderr.Len() != 0 {
@@ -286,7 +286,7 @@ func TestValidateTheCluster(t *testing.T) {
 	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	ta := newTestApp(t)
 	for _, args := range [][]string{{"validate", "n1"}, {"config", "apply", "n1"}} {
-		if err := ta.run(context.Background(), append(args, "--inventory", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.10:6443" on n1, "https://10.0.0.20:6443" on n2`) {
+		if err := ta.run(context.Background(), append(args, "--fleet", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.10:6443" on n1, "https://10.0.0.20:6443" on n2`) {
 			t.Errorf("%s of nodes of different Cluster specs = %v", args[0], err)
 		}
 	}
@@ -300,7 +300,7 @@ func TestValidateRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 	secret := "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: ghcr}\nspec: {data: {\"a/b\": token}}\n"
 	registry := "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: ghcr}\nspec: {host: ghcr.io, username: bot, password: {secretRef: {name: ghcr, key: a/b}}}\n"
 	path := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret, registry)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || !strings.Contains(err.Error(), `key "a/b" of Secret "ghcr" cannot name a credential`) {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err == nil || !strings.Contains(err.Error(), `key "a/b" of Secret "ghcr" cannot name a credential`) {
 		t.Errorf("validate of a key with a slash = %v", err)
 	}
 }
@@ -311,7 +311,7 @@ func TestValidateKubernetes(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeNodes(t, ta.dir, []testNode{{"cp1", kubernetes.KindControlPlane, "k8s-metal"}, {"n1", "", "plain-metal"}}, nil)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "k8s-metal"), "k8s-metal", "metal", testRootHash, true)
-	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
+	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
 	if err == nil || !strings.Contains(err.Error(), "the config of 1 node is invalid") ||
 		!strings.Contains(err.Error(), "images/plain-metal has no metadata.json; build the image or link its directory there") {
 		t.Errorf("validate without n1's image = %v", err)
@@ -323,7 +323,7 @@ func TestValidateKubernetes(t *testing.T) {
 	mirror := "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: local}\nspec: {registry: \"localhost:5000\", endpoints: [\"http://10.0.2.100:5000\"]}\n"
 	data, _ := os.ReadFile(filepath.Join(ta.dir, "nodes", "cp1.yaml"))
 	writeFile(t, filepath.Join(ta.dir, "nodes", "cp1.yaml"), string(data)+"---\n"+mirror)
-	if err := ta.run(context.Background(), []string{"validate", "cp1", "--inventory", path}); err == nil || !strings.Contains(err.Error(), "node cp1: ") || !strings.Contains(err.Error(), "is plain HTTP, which nothing authenticates; give 10.0.2.100:5000 a Registry with insecure: true") {
+	if err := ta.run(context.Background(), []string{"validate", "cp1", "--fleet", path}); err == nil || !strings.Contains(err.Error(), "node cp1: ") || !strings.Contains(err.Error(), "is plain HTTP, which nothing authenticates; give 10.0.2.100:5000 a Registry with insecure: true") {
 		t.Errorf("validate of a plain HTTP mirror = %v", err)
 	}
 }
@@ -410,7 +410,7 @@ func TestInstallFromTheFleet(t *testing.T) {
 	var got install.Request
 	s.InPlace = func(_ context.Context, req install.Request, _ []byte) error { got = req; return nil }
 	addr := ta.startNode(t, s)
-	if err := ta.run(context.Background(), []string{"install", "n1", "--insecure", "--inventory", path, "--address", addr}); err != nil {
+	if err := ta.run(context.Background(), []string{"install", "n1", "--insecure", "--fleet", path, "--address", addr}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Config.Version != fleetVersion(t, path) {
@@ -448,7 +448,7 @@ func TestInstallTakesItsImageFromTheFleet(t *testing.T) {
 	var checked install.Checked
 	checkingFromParts(s, newCheckerStore(t, ""), &got, new([]byte), &checked)
 	addr := ta.startNode(t, s)
-	args := []string{"install", "n1", "--fingerprint", s.Fingerprint, "--inventory", path, "--address", addr}
+	args := []string{"install", "n1", "--fingerprint", s.Fingerprint, "--fleet", path, "--address", addr}
 	if err := ta.run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestStatusComparesWithTheFleet(t *testing.T) {
 	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	args := func(cmd ...string) []string { return append(cmd, "--inventory", path, "--address", addr) }
+	args := func(cmd ...string) []string { return append(cmd, "--fleet", path, "--address", addr) }
 	if err := ta.run(context.Background(), args("config", "apply", "n1")); err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir)
 	want, _ := clustersecrets.RecoveryKey(ta.secrets.RecoverySecret, "n1")
-	recoveryKey := []string{"recovery-key", "n1", "--inventory", path}
+	recoveryKey := []string{"recovery-key", "n1", "--fleet", path}
 	// The app's own run names no secrets file of the test's.
 	if err := ta.app.run(context.Background(), recoveryKey); err == nil || !strings.Contains(err.Error(), "--secrets") {
 		t.Errorf("recovery-key with secrets.json beside the fleet documents = %v, want --secrets named", err)
@@ -570,7 +570,7 @@ func TestStatusWithTheUsersClientFile(t *testing.T) {
 	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	status := []string{"status", "n1", "--inventory", path, "--address", addr}
+	status := []string{"status", "n1", "--fleet", path, "--address", addr}
 	// The app's own run names no secrets file of the test's.
 	if err := ta.app.run(context.Background(), status); err == nil || !strings.Contains(err.Error(), "pass --config or --secrets") {
 		t.Errorf("status without a secrets file or a client file = %v, want --config and --secrets named", err)
@@ -686,9 +686,9 @@ func TestPartialClusterRefusals(t *testing.T) {
 	}
 }
 
-// $CHALKOSINVENTORY names the fleet documents of a command without --inventory, validate's
+// $CHALKOSFLEET names the fleet documents of a command without --fleet, validate's
 // included, and
-// --inventory wins over it.
+// --fleet wins over it.
 func TestFleetFromEnvironment(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
@@ -711,11 +711,11 @@ func TestFleetFromEnvironment(t *testing.T) {
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
 	}
-	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{Inventory: path}); err != nil || c.Partial() {
-		t.Errorf("loadCluster with --inventory over $%s = %+v, %v, want the lab", fleet.Env, c, err)
+	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{Fleet: path}); err != nil || c.Partial() {
+		t.Errorf("loadCluster with --fleet over $%s = %+v, %v, want the lab", fleet.Env, c, err)
 	}
-	if err := ta.run(ctx, []string{"validate", "--inventory", path}); err != nil {
-		t.Errorf("validate with --inventory over $%s: %v", fleet.Env, err)
+	if err := ta.run(ctx, []string{"validate", "--fleet", path}); err != nil {
+		t.Errorf("validate with --fleet over $%s: %v", fleet.Env, err)
 	}
 }
 
@@ -778,7 +778,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	writeDemoNode(t, ta.dir, "n2", 1, "{name: two}")
 	writeDemoNode(t, ta.dir, "n3", 2, "{name: three}")
 	writeDemoNode(t, ta.dir, "n4", 3, "{name: four}")
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatalf("validate of nodes that agree by the default: %v", err)
 	}
 	writeDemoNode(t, ta.dir, "n1", 0, "{name: one, mode: fast, token: {secretRef: {name: demo, key: token}}}", demoSecret)
@@ -787,13 +787,13 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 		`the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n2; give every node of the cluster the same value`,
 		`the nodes n1 and n3 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n3; Demo d: spec.token is {"secretRef":{"key":"token","name":"demo"}} on n1 and unset on n3; give every node of the cluster the same value`,
 	}
-	err := ta.run(context.Background(), []string{"validate", "--inventory", path})
+	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
 	if err == nil || !strings.HasPrefix(err.Error(), "the config of 1 node is invalid:\nnode n4: ") || !strings.HasSuffix(err.Error(), "\n"+strings.Join(want, "\n")) || strings.Count(err.Error(), "disagree") != 2 {
 		t.Errorf("validate = %v, want n4 invalid and %q", err, want)
 	}
 	// validate -o json names the pairs apart from the nodes, whose own checks pass.
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"validate", "-o", "json", "--inventory", path}); err == nil {
+	if err := ta.run(context.Background(), []string{"validate", "-o", "json", "--fleet", path}); err == nil {
 		t.Error("validate -o json of nodes that disagree passed")
 	}
 	var out validation
@@ -804,7 +804,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 		t.Errorf("validate -o json = %+v, want the disagreements %q", out, want)
 	}
 	// A node named alone is compared with every other node.
-	if err := ta.run(context.Background(), []string{"validate", "n2", "--inventory", path}); err == nil || !strings.Contains(err.Error(), `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1`) {
+	if err := ta.run(context.Background(), []string{"validate", "n2", "--fleet", path}); err == nil || !strings.Contains(err.Error(), `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1`) {
 		t.Errorf("validate n2 = %v", err)
 	}
 	// config apply compares the node it delivers to with every other node of the fleet documents,
@@ -839,7 +839,7 @@ func TestValidateComparesWithEachNodesDefaults(t *testing.T) {
 	writeDemoNode(t, ta.dir, "n1", 0, "{name: one}")
 	writeDemoNode(t, ta.dir, "n2", 1, "{name: two}")
 	want := `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n1 and "fast" on n2; give every node of the cluster the same value`
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || err.Error() != want {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err == nil || err.Error() != want {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
 }
@@ -863,7 +863,7 @@ func TestValidateComparesByEitherNodesImage(t *testing.T) {
 		{nil, `the nodes n1 and n2 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "fast" on n1 and "safe" on n2; give every node of the cluster the same value`},
 		{[]string{"n2"}, `the nodes n2 and n1 disagree on fields every node of the cluster holds alike: Demo d: spec.mode is "safe" on n2 and "fast" on n1; give every node of the cluster the same value`},
 	} {
-		err := ta.run(context.Background(), append(append([]string{"validate"}, tc.args...), "--inventory", path))
+		err := ta.run(context.Background(), append(append([]string{"validate"}, tc.args...), "--fleet", path))
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("validate %v = %v, want %q", tc.args, err, tc.want)
 		}
@@ -925,13 +925,13 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 				}
 			}
 
-			err = ta.run(context.Background(), []string{"validate", "--inventory", path})
+			err = ta.run(context.Background(), []string{"validate", "--fleet", path})
 			if err == nil || !strings.HasPrefix(err.Error(), "the config of 2 nodes is invalid:\n") {
 				t.Errorf("validate = %v, want n2 and n3 invalid", err)
 			}
 			ta.stdout.Reset()
 			ta.stderr.Reset()
-			err = ta.run(context.Background(), []string{"validate", "n1", "--inventory", path})
+			err = ta.run(context.Background(), []string{"validate", "n1", "--fleet", path})
 			if tc.refuse == "" && err != nil || tc.refuse != "" && (err == nil || err.Error() != tc.refuse) {
 				t.Errorf("validate n1 = %v, want %q", err, tc.refuse)
 			}
@@ -941,7 +941,7 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 				}
 			}
 			ta.stdout.Reset()
-			_ = ta.run(context.Background(), []string{"validate", "n1", "-o", "json", "--inventory", path})
+			_ = ta.run(context.Background(), []string{"validate", "n1", "-o", "json", "--fleet", path})
 			var out validation
 			if err := json.Unmarshal(ta.stdout.Bytes(), &out); err != nil {
 				t.Fatal(err)
@@ -967,7 +967,7 @@ func TestFixedFieldsRefuseAKindDeclaredApart(t *testing.T) {
 	writeDemoNode(t, ta.dir, "n1", 0, "{name: one}")
 	writeDemoNode(t, ta.dir, "n2", 1, "{name: two}")
 	kind := ": the images declare Demo (demo.example.org/v1alpha1) differently: one holds several per node, the other one"
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", path}); err == nil || err.Error() != "the nodes n1 and n2"+kind {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err == nil || err.Error() != "the nodes n1 and n2"+kind {
 		t.Errorf("validate = %v, want the nodes n1 and n2%s", err, kind)
 	}
 	c, err := builtin().loadAt(context.Background(), path)

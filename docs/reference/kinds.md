@@ -927,7 +927,7 @@ The nodes of fleet documents that chalklab runs as virtual machines, and their m
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.inventory` | string | required | Fleet documents of the lab's nodes, a file or a directory, relative to the lab file. |
+| `spec.fleet` | string | required | Fleet documents of the lab's nodes, a file or a directory, relative to the lab file. |
 | `spec.nodes` | map of object | required | The VMs of the lab by the names of their nodes in the fleet documents. |
 | `spec.nodes.<name>.cpus` | integer of at least 1 | `2` | Number of the VM's virtual CPUs. |
 | `spec.nodes.<name>.disks` | list of object | `[{"size":"16G"}]` | The VM's disks: the first holds the node's image, the others start empty. |

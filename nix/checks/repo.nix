@@ -345,7 +345,7 @@ in
       };
       command = ''
         ${validatePinned}
-        chalkctl validate --inventory chalkos-air-gapped.yaml
+        chalkctl validate --fleet chalkos-air-gapped.yaml
         ${pkgs.bash}/bin/bash -n vm/vm.sh
         ${pkgs.shellcheck}/bin/shellcheck vm/vm.sh
       '';
@@ -601,7 +601,7 @@ in
           ${lib.concatStrings (
             lib.mapAttrsToList (docs: message: ''
               ${docs})
-                if refusal=$(chalkctl validate --inventory "$docs" 2>&1); then
+                if refusal=$(chalkctl validate --fleet "$docs" 2>&1); then
                   echo "$docs: chalkctl validate accepts it" >&2
                   exit 1
                 fi
@@ -609,7 +609,7 @@ in
                 ;;
             '') refusedFixtures
           )}
-          *) chalkctl validate --inventory "$docs" ;;
+          *) chalkctl validate --fleet "$docs" ;;
         esac
       done
       # The images the clusters name, and every image they name by its digest, are those the e2e

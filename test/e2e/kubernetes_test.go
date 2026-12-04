@@ -913,7 +913,7 @@ func createLab(t *testing.T, dir string, args ...string) (nodes map[string]*node
 	// network, which the host does not reach.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	statusOut, err := runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", "cp1", "--config", filepath.Join(state, "chalkctl.json"), "--inventory", filepath.Join(state, "chalkos.yaml")))
+	statusOut, err := runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", "cp1", "--config", filepath.Join(state, "chalkctl.json"), "--fleet", filepath.Join(state, "chalkos.yaml")))
 	if err != nil {
 		t.Errorf("chalkctl status with the lab's fleet documents and client file: %v", err)
 	} else if !strings.Contains(statusOut, "kubernetes controlplane: ") {

@@ -25,7 +25,7 @@ You need:
 - no lab named `lab` that still runs, and none of its files still exported. If the quick start's
   lab runs, remove it and clear the variables that name its files, as
   [Remove the lab](../get-started/quick-start-kubernetes.md#remove-the-lab) describes: chalkctl
-  reads the fleet documents `$CHALKOSINVENTORY` names before the lab directory's `chalkos.yaml`;
+  reads the fleet documents `$CHALKOSFLEET` names before the lab directory's `chalkos.yaml`;
 - some Nix: NixOS modules and their options.
 
 Run every command of this page in the lab directory, in the shell `nix develop` opens.
@@ -281,7 +281,7 @@ wrote /home/alice/.local/state/chalklab/lab/kubeconfig; its certificate is valid
 the lab lab runs cp1, w1; next:
   export KUBECONFIG=/home/alice/.local/state/chalklab/lab/kubeconfig
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/lab/chalkctl.json
-  export CHALKOSINVENTORY=/home/alice/.local/state/chalklab/lab/chalkos.yaml
+  export CHALKOSFLEET=/home/alice/.local/state/chalklab/lab/chalkos.yaml
 ...
 ```
 
@@ -291,7 +291,7 @@ with [`chalkctl logs`](../reference/cli/chalkctl_logs.md):
 
 ```console
 $ export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
-$ export CHALKOSINVENTORY=~/.local/state/chalklab/lab/chalkos.yaml
+$ export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
 $ chalkctl logs w1 --unit=hardware-info.service
 2026-11-16T10:54:36+00:00 w1 systemd[1]: Starting hardware-info.service...
 2026-11-16T10:54:36+00:00 w1 echo[508]: hardware: Supermicro SYS-E300-9D
@@ -372,7 +372,7 @@ The exported variables still name the removed lab's files, so clear them before 
 other fleet documents:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSINVENTORY
+unset CHALKOSCONFIG CHALKOSFLEET
 ```
 
 ## What next

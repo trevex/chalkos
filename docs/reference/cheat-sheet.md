@@ -17,10 +17,10 @@ The Needs column names one of these:
 | reader, operator, admin | A client file of that role or a higher one, or the secrets file. |
 
 chalkctl finds a client file in `--config`, then `$CHALKOSCONFIG`, then `~/.config/chalkos/config`.
-It finds the fleet documents in `--inventory`, then `$CHALKOSINVENTORY`, then `chalkos.yaml` in the
+It finds the fleet documents in `--fleet`, then `$CHALKOSFLEET`, then `chalkos.yaml` in the
 current directory.
 [Roles and credentials](access.md) lists the role of each API method. The commands below leave out
-`--inventory` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
+`--fleet` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
 the fleet documents.
 
 ## Inspect a node

@@ -98,7 +98,7 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 		return out, "", err
 	}
 	if set == nil {
-		return out, "", errors.New("validate needs fleet documents, which give the cluster's nodes and their config; pass --inventory")
+		return out, "", errors.New("validate needs fleet documents, which give the cluster's nodes and their config; pass --fleet")
 	}
 	fc, err := chooseCluster(set, f.cluster, nil)
 	if err != nil {

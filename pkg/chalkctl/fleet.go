@@ -19,7 +19,7 @@ import (
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
-// loadFleet reads the fleet documents --inventory or $CHALKOSINVENTORY names, or else
+// loadFleet reads the fleet documents --fleet or $CHALKOSFLEET names, or else
 // ./chalkos.yaml, once per command; nil without any.
 func (a *app) loadFleet(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set, error) {
 	path := f.Path()
@@ -27,7 +27,7 @@ func (a *app) loadFleet(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set,
 		switch _, err := os.Stat(fleet.DefaultFile); {
 		case errors.Is(err, fs.ErrNotExist):
 			if f.Cluster != "" {
-				return nil, cli.Usagef("--cluster names a cluster of fleet documents; pass --inventory")
+				return nil, cli.Usagef("--cluster names a cluster of fleet documents; pass --fleet")
 			}
 			return nil, nil
 		case err != nil:
@@ -55,7 +55,7 @@ func (a *app) loadFleet(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set,
 // and, for a command that takes a client file, after --config, $CHALKOSCONFIG and the default
 // client file. A Fleet whose secrets chalkctl does not read is refused then.
 func (a *app) fleetSecrets(ctx context.Context, cmd *cobra.Command) error {
-	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("inventory")
+	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("fleet")
 	if secrets == nil || docs == nil || secrets.Changed {
 		return nil
 	}
@@ -68,7 +68,7 @@ func (a *app) fleetSecrets(ctx context.Context, cmd *cobra.Command) error {
 		}
 	}
 	// A command reports fleet documents it cannot read itself, as it reads them too.
-	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Inventory: docs.Value.String()})
+	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: docs.Value.String()})
 	if err != nil || set == nil {
 		return nil
 	}

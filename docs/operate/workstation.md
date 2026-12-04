@@ -135,7 +135,7 @@ at, the image each runs and the config files each gets:
 ```
 
 chalkctl reads `chalkos.yaml` in the current directory, so you run chalkctl from the repository's
-root. `--inventory` or `$CHALKOSINVENTORY` names fleet documents elsewhere, and either takes
+root. `--fleet` or `$CHALKOSFLEET` names fleet documents elsewhere, and either takes
 precedence over `./chalkos.yaml`. Paths in the fleet documents are relative to the file that names
 them. [Write a node's config](node-config.md) covers the fleet documents and the files it names.
 
@@ -235,11 +235,11 @@ find, in the order
 [Where chalkctl finds its credentials](../reference/access.md#where-chalkctl-finds-its-credentials)
 lists. With none of them, the command stops and says so.
 
-`$CHALKOSCONFIG` and `$CHALKOSINVENTORY` let you keep the files of several clusters apart:
+`$CHALKOSCONFIG` and `$CHALKOSFLEET` let you keep the files of several clusters apart:
 
 ```sh
 export CHALKOSCONFIG=~/clusters/cluster/alice.json
-export CHALKOSINVENTORY=~/clusters/cluster/chalkos.yaml
+export CHALKOSFLEET=~/clusters/cluster/chalkos.yaml
 ```
 
 A client file names no cluster. Its OS CA ties it to one: a node of another cluster fails the TLS
@@ -293,7 +293,7 @@ repository then holds your encrypted cluster secrets file and `secrets.pub.json`
 lives in `~/.config/chalkos/config`.
 
 If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the fleet
-documents with `--inventory` or `$CHALKOSINVENTORY`. If a command says that `no usable age identity
+documents with `--fleet` or `$CHALKOSFLEET`. If a command says that `no usable age identity
 was found`, pass the key the secrets file or the age source was encrypted to with `--identity`.
 
 ## What next

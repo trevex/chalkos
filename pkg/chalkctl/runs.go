@@ -98,7 +98,7 @@ func (f fencedRun) Unwrap() error { return f.err }
 // with the fleet documents, cluster, credentials and run directory f names, so it finds the run's
 // record, and the addresses given, so it reaches a node the fleet documents do not address.
 func resumeCommand(what string, f flavor.NodeFlags) string {
-	pairs := []string{"--inventory", f.Inventory, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--config", f.Config, "--runs-dir", f.RunsDir}
+	pairs := []string{"--fleet", f.Fleet, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--config", f.Config, "--runs-dir", f.RunsDir}
 	for _, v := range f.Address.Values() {
 		pairs = append(pairs, "--address", v)
 	}

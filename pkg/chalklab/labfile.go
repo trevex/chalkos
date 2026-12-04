@@ -27,7 +27,7 @@ type labFile struct {
 	path string
 	// name is the lab file's metadata.name, which names the lab's state directory.
 	name string
-	// fleetFile is the absolute path of the fleet documents, spec.inventory of the lab file.
+	// fleetFile is the absolute path of the fleet documents, spec.fleet of the lab file.
 	fleetFile string
 	nodes     map[string]labMachine
 }
@@ -67,7 +67,7 @@ func readLabFile(path string) (*labFile, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var spec struct {
-		Fleet string                `json:"inventory"`
+		Fleet string                `json:"fleet"`
 		Nodes map[string]labMachine `json:"nodes"`
 	}
 	if err := docs[0].DecodeSpec(&spec); err != nil {

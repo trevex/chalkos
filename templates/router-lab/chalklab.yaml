@@ -6,7 +6,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: router-lab}
 spec:
-  inventory: ./chalkos.yaml
+  fleet: ./chalkos.yaml
   nodes:
     router: {mac: "52:54:00:7c:00:01", memory: 1024}
     client: {mac: "52:54:00:7c:00:02", memory: 768}

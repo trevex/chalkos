@@ -237,10 +237,10 @@ func TestDependsOnOrder(t *testing.T) {
 // directory.
 func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "inventory/fleet.yaml", fleetDoc("f", images))
-	write(t, dir, "inventory/lab.yaml", join(clusterDoc("lab", "{files: [../lab/*.yaml]}"), poolDoc("cp", "lab", "node-metal", "{n1: {}}")))
+	write(t, dir, "site/fleet.yaml", fleetDoc("f", images))
+	write(t, dir, "site/lab.yaml", join(clusterDoc("lab", "{files: [../lab/*.yaml]}"), poolDoc("cp", "lab", "node-metal", "{n1: {}}")))
 	write(t, dir, "lab/a.yaml", host)
-	s, err := Load(t.Context(), filepath.Join(dir, "inventory"))
+	s, err := Load(t.Context(), filepath.Join(dir, "site"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	if want := []string{filepath.Join(dir, "lab", "a.yaml")}; !slices.Equal(files, want) {
 		t.Errorf("files %q, want %q", files, want)
 	}
-	if got := s.Fleet.Spec.Images["node-metal"].Source.Directory; got != filepath.Join(dir, "inventory", "images", "node-metal") {
+	if got := s.Fleet.Spec.Images["node-metal"].Source.Directory; got != filepath.Join(dir, "site", "images", "node-metal") {
 		t.Errorf("image directory %s", got)
 	}
 }

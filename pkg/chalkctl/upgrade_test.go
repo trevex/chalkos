@@ -853,7 +853,7 @@ func (l *upgradeLab) useFleet(t *testing.T, images map[string]string) {
 
 // run runs chalkctl with the lab's fleet documents and every node's address.
 func (l *upgradeLab) run(args ...string) error {
-	return l.ta.run(context.Background(), append(append(args, "--inventory", l.fleetFile), l.addressArgs()...))
+	return l.ta.run(context.Background(), append(append(args, "--fleet", l.fleetFile), l.addressArgs()...))
 }
 
 // execute runs chalkctl with the lab's fleet documents as its main does, and returns its exit
@@ -862,7 +862,7 @@ func (l *upgradeLab) execute(args ...string) (int, string) {
 	var stderr bytes.Buffer
 	l.ta.app.stderr = &stderr
 	root := newCommand(l.ta.app)
-	root.SetArgs(l.ta.withSecrets(append(append(args, "--inventory", l.fleetFile), l.addressArgs()...)))
+	root.SetArgs(l.ta.withSecrets(append(append(args, "--fleet", l.fleetFile), l.addressArgs()...)))
 	root.SetOut(l.ta.stdout)
 	root.SetErr(&stderr)
 	return Execute(context.Background(), root), stderr.String()
@@ -1274,7 +1274,7 @@ func TestNodeActivate(t *testing.T) {
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	l.useFleet(t, map[string]string{"w-metal": img})
 	activate := func(name string) error {
-		return l.ta.run(context.Background(), []string{"node", "activate", name, "--inventory", l.fleetFile, "--address", l.addrs[name]})
+		return l.ta.run(context.Background(), []string{"node", "activate", name, "--fleet", l.fleetFile, "--address", l.addrs[name]})
 	}
 	if err := activate("w1"); err == nil || !strings.Contains(err.Error(), "no image is staged") {
 		t.Errorf("activate without a staged image = %v", err)
@@ -2162,7 +2162,7 @@ func versionOf(text string) string {
 // fleetConfig is the config the fleet documents give the node, as chalkctl delivers it.
 func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
-	c, err := builtin().loadCluster(context.Background(), ctlflavor.ClusterFlags{Inventory: l.fleetFile}, name)
+	c, err := builtin().loadCluster(context.Background(), ctlflavor.ClusterFlags{Fleet: l.fleetFile}, name)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -2308,7 +2308,7 @@ func (l *upgradeLab) applyConfig(name string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
 	// The other nodes' addresses spare the run's fence waiting for the fleet documents'.
-	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--inventory", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
+	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--fleet", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
 }
 
 // otherAddresses are the --address flags of every node but those named.
@@ -2353,7 +2353,7 @@ func TestApplyConfigStaged(t *testing.T) {
 	}
 	n.stagedConfig = "{}"
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--inventory", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range []string{"config " + want + " (the fleet documents')", "staged config " + versionOf("{}") + " (not the fleet documents'; chalkctl config apply --staged w1 delivers it)"} {

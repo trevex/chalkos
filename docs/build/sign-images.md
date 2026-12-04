@@ -206,7 +206,7 @@ chalklab sign images/node-kvm --out images/node-kvm-signed
 chalkctl upgrade --image images/node-kvm-signed --allow-downtime
 ```
 
-The upgrade reads the lab's fleet documents, which `$CHALKOSINVENTORY` names once you export it as
+The upgrade reads the lab's fleet documents, which `$CHALKOSFLEET` names once you export it as
 `chalklab create` prints.
 
 `chalklab status` names the lab's db key and certificate. They are test keys of that lab alone.

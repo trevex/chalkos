@@ -19,11 +19,11 @@ import (
 const (
 	// APIVersion is the API version of fleet documents.
 	APIVersion = "fleet.chalkos.dev/v1alpha1"
-	// DefaultFile is what chalkctl reads in the current directory when neither --inventory nor
-	// $CHALKOSINVENTORY names fleet documents.
+	// DefaultFile is what chalkctl reads in the current directory when neither --fleet nor
+	// $CHALKOSFLEET names fleet documents.
 	DefaultFile = "chalkos.yaml"
-	// Env names the fleet documents when --inventory does not.
-	Env = "CHALKOSINVENTORY"
+	// Env names the fleet documents when --fleet does not.
+	Env = "CHALKOSFLEET"
 )
 
 // The kinds chalkctl reads.

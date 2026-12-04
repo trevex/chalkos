@@ -49,7 +49,7 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
-	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n9", "n1", "--inventory", ta.fleetFile})
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n9", "n1", "--fleet", ta.fleetFile})
 	if err == nil || err.Error() != "the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -70,11 +70,11 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	addr := ta.startNode(t, s)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
 
-	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--inventory", ta.fleetFile})
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--fleet", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {
 		t.Errorf("err = %v, want the node's refusal", err)
 	}
-	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.fleetFile})
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--fleet", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -90,7 +90,7 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	// A SystemDisk without a disk fails the image's schema before the node is asked.
 	ta.stderr.Reset()
 	writeFile(t, filepath.Join(filepath.Dir(ta.fleetFile), "nodes", "n1.yaml"), "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {}\n---\n"+n1Network)
-	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--inventory", ta.fleetFile})
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--fleet", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
 		t.Errorf("err = %v", err)
 	}
@@ -116,7 +116,7 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 		{[]string{"n1", "--dry-run", "--kubernetes-share"}, "[dry-run kubernetes-share] were all set"},
 		{[]string{"n1", "n2", "--dry-run", "--address", "127.0.0.1:1"}, "with several nodes, give each node's address as NODE=ADDR"},
 	} {
-		err := ta.run(context.Background(), append(append([]string{"config", "apply"}, tc.args...), "--inventory", ta.fleetFile))
+		err := ta.run(context.Background(), append(append([]string{"config", "apply"}, tc.args...), "--fleet", ta.fleetFile))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("config apply %v: %v, want %q", tc.args, err, tc.want)
 		}

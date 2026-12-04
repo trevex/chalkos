@@ -220,7 +220,7 @@ w1: uncordoned
 chalkctl: stopped lab-20261203-43 after w1; resume with: chalkctl upgrade --resume --secrets secrets.age
 ```
 
-The command it names carries the `--inventory`, `--secrets`, `--config` and `--runs-dir` the run
+The command it names carries the `--fleet`, `--secrets`, `--config` and `--runs-dir` the run
 was given, so it finds the run's record.
 
 A second Ctrl-C stops the run at once. The release of a node the run holds still runs, as it does

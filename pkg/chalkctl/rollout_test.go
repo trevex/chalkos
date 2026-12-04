@@ -493,7 +493,7 @@ func TestApplyConfigAddresses(t *testing.T) {
 	others := l.otherAddresses("cp1", "w1")
 	run := func(args ...string) error {
 		l.ta.stdout.Reset()
-		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--inventory", l.fleetFile))
+		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--fleet", l.fleetFile))
 	}
 	if err := run("cp1", "w1", "--address", l.addrs["cp1"]); err == nil || !strings.Contains(err.Error(), "with several nodes, give each node's address as NODE=ADDR") {
 		t.Errorf("a bare address: %v", err)

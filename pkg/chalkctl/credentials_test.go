@@ -67,8 +67,8 @@ func TestConfigNew(t *testing.T) {
 	if data, _ := os.ReadFile(out); strings.Contains(string(data), `"cluster"`) {
 		t.Errorf("the client file names a cluster: %s", data)
 	}
-	if err := ta.run(context.Background(), append(slices.Clone(args), "--inventory", ta.fleetFile)); err == nil || !strings.Contains(err.Error(), "unknown flag: --inventory") {
-		t.Errorf("client new --inventory: %v, want the flag unknown", err)
+	if err := ta.run(context.Background(), append(slices.Clone(args), "--fleet", ta.fleetFile)); err == nil || !strings.Contains(err.Error(), "unknown flag: --fleet") {
+		t.Errorf("client new --fleet: %v, want the flag unknown", err)
 	}
 	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode())
@@ -318,16 +318,16 @@ func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	ta := newTestApp(t)
 	// Port 1 refuses the connection at once.
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: 127.0.0.1:1", 1))
-	err := ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.fleetFile})
+	err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the fleet documents "+ta.fleetFile+")") {
 		t.Errorf("an unreachable address of the fleet documents: %v, want it named with them", err)
 	}
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	if err := ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.fleetFile, "--address", addr}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", addr}); err != nil {
 		t.Errorf("--address before the fleet documents': %v", err)
 	}
-	err = ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.fleetFile, "--address", "127.0.0.1:1"})
+	err = ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "127.0.0.1:1"})
 	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from --address)") {
 		t.Errorf("an unreachable --address: %v, want it named with --address", err)
 	}
@@ -373,10 +373,10 @@ func TestNamedAddressOfOneNode(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	if err := ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.fleetFile, "--address", "n1=" + addr}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "n1=" + addr}); err != nil {
 		t.Errorf("--address n1=ADDR: %v", err)
 	}
-	err := ta.run(context.Background(), []string{"status", "n1", "--inventory", ta.fleetFile, "--address", "n9=" + addr})
+	err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "n9=" + addr})
 	if err == nil || !strings.Contains(err.Error(), "has no node n9") {
 		t.Errorf("--address n9=ADDR: %v, want the node refused", err)
 	}

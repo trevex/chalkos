@@ -44,7 +44,7 @@ func (a *app) revocationFlavors() []revocationFlavor {
 	return list
 }
 
-// wordError is err in the plugin's words, and with --inventory for a partial cluster.
+// wordError is err in the plugin's words, and with --fleet for a partial cluster.
 func (f revocationFlavor) wordError(err error) error {
 	if err == nil {
 		return nil
@@ -53,7 +53,7 @@ func (f revocationFlavor) wordError(err error) error {
 		err = f.advice.RevocationError(err)
 	}
 	if p, ok := errors.AsType[*sdkflavor.PartialClusterError](err); ok {
-		return fmt.Errorf("%w; pass --inventory", p.Err)
+		return fmt.Errorf("%w; pass --fleet", p.Err)
 	}
 	return err
 }

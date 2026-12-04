@@ -530,7 +530,7 @@ func (c *haCluster) rolloutControlPlane(ctx context.Context, cs kubernetes.Inter
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"config", "apply", "cp1", "cp2", "cp3", "--inventory", fleetPath("ha")}
+	args := []string{"config", "apply", "cp1", "cp2", "cp3", "--fleet", fleetPath("ha")}
 	for _, hn := range haNodes {
 		args = append(args, "--address", hn.name+"="+c.nodes[hn.name].addr)
 	}
@@ -704,7 +704,7 @@ func (c *haCluster) rollingUpgrade(ctx context.Context) {
 		}
 	}()
 	args := []string{"upgrade", "--image", os.Getenv("CHALKLAB_K8S_HA_UPGRADE_IMAGE_DIR"), "--config", config,
-		"--inventory", fleetPath("ha"), "--timeout", "15m"}
+		"--fleet", fleetPath("ha"), "--timeout", "15m"}
 	args = append(args, upgraded...)
 	for _, name := range all {
 		args = append(args, "--address", name+"="+c.nodes[name].addr)

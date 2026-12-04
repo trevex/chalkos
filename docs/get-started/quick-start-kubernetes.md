@@ -109,7 +109,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
-  inventory: ./chalkos.yaml
+  fleet: ./chalkos.yaml
   nodes:
     cp1: {mac: "52:54:00:7b:00:11"}
     w1: {mac: "52:54:00:7b:00:12"}
@@ -220,7 +220,7 @@ wrote /home/alice/.local/state/chalklab/lab/kubeconfig; its certificate is valid
 the lab lab runs cp1, w1; next:
   export KUBECONFIG=/home/alice/.local/state/chalklab/lab/kubeconfig
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/lab/chalkctl.json
-  export CHALKOSINVENTORY=/home/alice/.local/state/chalklab/lab/chalkos.yaml
+  export CHALKOSFLEET=/home/alice/.local/state/chalklab/lab/chalkos.yaml
   kubectl get nodes
   chalkctl status cp1
   chalklab status
@@ -252,8 +252,8 @@ The output follows the life of a node:
 
 The commands chalklab prints last export the kubeconfig for kubectl, and the client file and the
 lab's fleet documents for chalkctl. chalkctl reads the client file `$CHALKOSCONFIG` names when a
-command passes neither `--config` nor `--secrets`. It reads the fleet documents `$CHALKOSINVENTORY`
-names when a command passes no `--inventory`.
+command passes neither `--config` nor `--secrets`. It reads the fleet documents `$CHALKOSFLEET`
+names when a command passes no `--fleet`.
 
 The last lines are about upgrades. The nodes boot copies of the image that chalklab signed with
 the lab's key, but the fleet documents name the unsigned image in the registry. The lab's firmware
@@ -299,7 +299,7 @@ chalklab pulled, so it keeps naming the image the nodes booted even when the tag
 paths are absolute, so it reads the YAML files of the lab directory: an edit of them reaches both
 fleet documents.
 
-Once you export `$CHALKOSINVENTORY`, every chalkctl command reads the lab's fleet documents. That
+Once you export `$CHALKOSFLEET`, every chalkctl command reads the lab's fleet documents. That
 includes `chalkctl validate`, which reaches no node: both fleet documents name the same image and
 files, so it gives the same answer with either. On real machines, which chalkctl reaches at their
 own addresses, one set of fleet documents serves both.
@@ -313,7 +313,7 @@ Then list the nodes:
 ```console
 $ export KUBECONFIG=~/.local/state/chalklab/lab/kubeconfig
 $ export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
-$ export CHALKOSINVENTORY=~/.local/state/chalklab/lab/chalkos.yaml
+$ export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
 $ kubectl get nodes
 NAME   STATUS   ROLES           AGE   VERSION
 cp1    Ready    control-plane   21s   v1.37.2
@@ -346,7 +346,7 @@ or two of the bootstrap.
 
 The nodes have no SSH and no login. chalkctl talks to chalkd on each node over mutual TLS instead,
 with the client file `$CHALKOSCONFIG` names, and reaches them at the forwarded ports of the
-fleet documents `$CHALKOSINVENTORY` names. [`chalkctl status`](../reference/cli/chalkctl_status.md)
+fleet documents `$CHALKOSFLEET` names. [`chalkctl status`](../reference/cli/chalkctl_status.md)
 shows what a node runs:
 
 ```console
@@ -506,7 +506,7 @@ The exported variables still name the removed lab's files, so clear them before 
 reads another cluster:
 
 ```sh
-unset KUBECONFIG CHALKOSCONFIG CHALKOSINVENTORY
+unset KUBECONFIG CHALKOSCONFIG CHALKOSFLEET
 ```
 
 The files stay, so `chalklab create --secrets=secrets.json` makes the same cluster again, and pulls

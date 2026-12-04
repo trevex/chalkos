@@ -60,8 +60,8 @@ draws the line in detail. [Config and fleet documents](config.md) explains the c
 
 ## chalkctl and chalklab run on the operator's machine
 
-chalkctl reads the cluster from fleet documents: the file `--inventory` names, else the file
-`$CHALKOSINVENTORY` names, else `chalkos.yaml` in the current directory. The fleet documents name
+chalkctl reads the cluster from fleet documents: the file `--fleet` names, else the file
+`$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. The fleet documents name
 each node, the address chalkctl reaches it at, the YAML files of its config and the image it
 runs, by the image directory of its build. chalkctl reads the image directory when a command needs
 the image. Without fleet documents, a command that only reaches a node works with a client file and

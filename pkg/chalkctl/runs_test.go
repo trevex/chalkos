@@ -24,7 +24,7 @@ func (l *upgradeLab) readRun() *engine.Record {
 
 // describe runs chalkctl runs describe with the lab's fleet documents.
 func (l *upgradeLab) describe(args ...string) error {
-	return l.ta.run(context.Background(), append([]string{"runs", "describe", "--inventory", l.fleetFile}, args...))
+	return l.ta.run(context.Background(), append([]string{"runs", "describe", "--fleet", l.fleetFile}, args...))
 }
 
 // A failed upgrade names its record; a rerun names the run it replaces; runs describe prints the
@@ -38,7 +38,7 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 	failed := l.readRun()
 	secrets := filepath.Join(l.ta.dir, "secrets.json")
 	// The resume command keeps the addresses the lab passed.
-	line := "chalkctl: run " + failed.ID + " failed at w1: ensure-activated; chalkctl upgrade --resume --inventory " + l.fleetFile + " --cluster lab --secrets " + secrets + " --address "
+	line := "chalkctl: run " + failed.ID + " failed at w1: ensure-activated; chalkctl upgrade --resume --fleet " + l.fleetFile + " --cluster lab --secrets " + secrets + " --address "
 	end := " continues it, chalkctl runs describe --cluster lab --secrets " + secrets + " shows its trail\n"
 	if status != 1 || !strings.Contains(stderr, line) || !strings.HasSuffix(stderr, end) || !strings.Contains(stderr, "chalkctl: w1: ") {
 		t.Fatalf("status %d, stderr:\n%s", status, stderr)
@@ -275,8 +275,8 @@ func TestNodeRebootResumeDoesNotRebootAgain(t *testing.T) {
 // was given, quoted for a shell where they need it; the one that describes it its secrets file and
 // run directory.
 func TestResumeCommand(t *testing.T) {
-	f := flavor.NodeFlags{ClusterFlags: flavor.ClusterFlags{Inventory: "lab/chalkos.yaml"}, Secrets: flavor.SecretsFlags{Path: "lab/secrets.age"}, RunsDir: "/srv/chalkos runs"}
-	if got, want := resumeCommand("node reboot w2", f), "chalkctl node reboot w2 --resume --inventory lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs'"; got != want {
+	f := flavor.NodeFlags{ClusterFlags: flavor.ClusterFlags{Fleet: "lab/chalkos.yaml"}, Secrets: flavor.SecretsFlags{Path: "lab/secrets.age"}, RunsDir: "/srv/chalkos runs"}
+	if got, want := resumeCommand("node reboot w2", f), "chalkctl node reboot w2 --resume --fleet lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs'"; got != want {
 		t.Errorf("resumeCommand = %q, want %q", got, want)
 	}
 	if got, want := resumeCommand("upgrade", flavor.NodeFlags{Config: "it's.yaml"}), `chalkctl upgrade --resume --config 'it'\''s.yaml'`; got != want {
@@ -288,7 +288,7 @@ func TestResumeCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, want := resumeCommand("upgrade", f), "chalkctl upgrade --resume --inventory lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs' --address w2=10.0.0.12 --address 'w3=[fd00::13]:7443'"; got != want {
+	if got, want := resumeCommand("upgrade", f), "chalkctl upgrade --resume --fleet lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs' --address w2=10.0.0.12 --address 'w3=[fd00::13]:7443'"; got != want {
 		t.Errorf("resumeCommand = %q, want %q", got, want)
 	}
 	if got, want := describeCommand("lab", f), "chalkctl runs describe --cluster lab --secrets lab/secrets.age --runs-dir '/srv/chalkos runs'"; got != want {
@@ -306,7 +306,7 @@ func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
 	}
 	status := func() error {
 		ta.stdout.Reset()
-		return ta.run(context.Background(), []string{"status", "--inventory", ta.fleetFile, "--address", "n1=" + addr})
+		return ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--address", "n1=" + addr})
 	}
 	if err := status(); err != nil {
 		t.Fatal(err)

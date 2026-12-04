@@ -27,8 +27,8 @@ The command needs the secrets file.
 | --- | --- | --- | --- |
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--context`{ #flag-context } | string | the cluster's name | Name of the kubeconfig's cluster, user and context. |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--name`{ #flag-name } | string | `admin` | User name in the admin certificate. |
 | `--out`{ #flag-out } | string | `kubeconfig` | File to write, - for standard output. |
 | `--overwrite`{ #flag-overwrite } | boolean | `false` | Replace an existing file. |

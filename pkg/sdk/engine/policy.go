@@ -135,4 +135,4 @@ type NodeResult struct {
 }
 
 // ErrNoCoordinator is Exec.Via's error while the cluster has no coordinator to ask.
-var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --inventory")
+var ErrNoCoordinator = errors.New("the cluster has no coordinator to ask; pass --fleet")

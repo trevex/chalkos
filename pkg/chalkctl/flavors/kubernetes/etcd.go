@@ -83,7 +83,7 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 	}
 	c := nodes.Cluster()
 	if c.Partial() {
-		return errors.New("fleet documents name the control planes; name one with --via, or pass --inventory")
+		return errors.New("fleet documents name the control planes; name one with --via, or pass --fleet")
 	}
 	names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 	if err != nil {

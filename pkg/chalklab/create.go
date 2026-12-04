@@ -508,7 +508,7 @@ var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprin
 // last labValidity.
 func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 	docs := filepath.Join(l.Dir, fleetFile)
-	cluster := []string{"--inventory", docs, "--secrets", f.secrets}
+	cluster := []string{"--fleet", docs, "--secrets", f.secrets}
 	if err := a.chalkctl(ctx, a.stdout, "client", "new", "--name", "chalklab", "--role", "admin", "--ttl", labValidity, "--out", filepath.Join(l.Dir, clientFile), "--secrets", f.secrets); err != nil {
 		return err
 	}
@@ -538,7 +538,7 @@ func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 	}
 	if cp != nil {
 		fmt.Fprintf(a.stdout, "waiting for %s to wait for its bootstrap\n", cp.Name)
-		if err := a.waitBootstrap(ctx, cp.Name, []string{"--inventory", docs, "--config", filepath.Join(l.Dir, clientFile)}); err != nil {
+		if err := a.waitBootstrap(ctx, cp.Name, []string{"--fleet", docs, "--config", filepath.Join(l.Dir, clientFile)}); err != nil {
 			return err
 		}
 		if err := a.chalkctl(ctx, a.stdout, append([]string{"bootstrap", cp.Name}, cluster...)...); err != nil {
@@ -554,7 +554,7 @@ func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 }
 
 // printNext prints the commands that use the lab, after exporting KUBECONFIG (with Kubernetes),
-// CHALKOSCONFIG and CHALKOSINVENTORY, so they name none of the files, and how to upgrade with a
+// CHALKOSCONFIG and CHALKOSFLEET, so they name none of the files, and how to upgrade with a
 // signed copy of an image.
 func (a *app) printNext(l *lab.Lab, withKubernetes bool) {
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
@@ -562,7 +562,7 @@ func (a *app) printNext(l *lab.Lab, withKubernetes bool) {
 		fmt.Fprintf(a.stdout, "  export KUBECONFIG=%s\n", filepath.Join(l.Dir, kubeconfigFile))
 	}
 	fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", filepath.Join(l.Dir, clientFile))
-	fmt.Fprintf(a.stdout, "  export CHALKOSINVENTORY=%s\n", filepath.Join(l.Dir, fleetFile))
+	fmt.Fprintf(a.stdout, "  export CHALKOSFLEET=%s\n", filepath.Join(l.Dir, fleetFile))
 	if withKubernetes {
 		fmt.Fprintln(a.stdout, "  kubectl get nodes")
 	}

@@ -51,7 +51,7 @@ The command needs no secrets file or client file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 
 ## Examples
@@ -61,7 +61,7 @@ The command needs no secrets file or client file.
 chalkctl validate
 
 # Check two nodes of other fleet documents.
-chalkctl validate cp1 w1 --inventory lab/chalkos.yaml
+chalkctl validate cp1 w1 --fleet lab/chalkos.yaml
 ```
 
 ## See also

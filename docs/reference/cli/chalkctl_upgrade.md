@@ -78,7 +78,7 @@ on nodes that fell back from it. See
 
 A run that names no node takes every node of every cluster of the fleet documents, one cluster
 after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
-alone. A wrong $CHALKOSINVENTORY reaches another fleet, so chalkctl prints the nodes of each cluster's
+alone. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes of each cluster's
 run before it asks.
 
 ## Flags
@@ -91,9 +91,9 @@ run before it asks.
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--delete-emptydir-data`{ #flag-delete-emptydir-data } | boolean | `false` | Evict pods with emptyDir volumes too, deleting their data. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role. |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--image`{ #flag-image } | string | the image each node's pool names | Image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--max-unavailable`{ #flag-max-unavailable } | integer | `1` | How many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
 | `--pool`{ #flag-pool } | list of string | — | POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated. |

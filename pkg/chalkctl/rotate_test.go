@@ -87,7 +87,7 @@ func (l *rotationLab) rotate(args ...string) error {
 // rotateWith runs chalkctl rotate with the lab's cluster until ctx ends.
 func (l *rotationLab) rotateWith(ctx context.Context, args ...string) error {
 	args = append([]string{"rotate"}, args...)
-	args = append(args, "--inventory", l.ta.fleetFile)
+	args = append(args, "--fleet", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
@@ -196,7 +196,7 @@ func TestRotateOSCA(t *testing.T) {
 		}
 	}
 	// A client file of the old OS CA is refused; one issued at the pause or now works.
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--inventory", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--fleet", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
 		t.Error("a client file of the old OS CA reached a node after the finish")
 	}
 	if err := l.authenticatesWith(oldConfig, "w1"); err == nil {
@@ -432,7 +432,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		// A second chalkctl with its own output, as another process would be.
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
-		base := []string{"--inventory", l.ta.fleetFile, "--secrets", path}
+		base := []string{"--fleet", l.ta.fleetFile, "--secrets", path}
 		for _, args := range [][]string{{"rotate", "kubernetes-ca", "--resume"}, {"rotate", "os-ca", "--finish"}, {"rotate", "node-ca"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
@@ -807,7 +807,7 @@ func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
 	if err := os.WriteFile(l.ta.fleetFile, []byte(inv), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"rotate", "os-ca", "--inventory", l.ta.fleetFile}
+	args := []string{"rotate", "os-ca", "--fleet", l.ta.fleetFile}
 	for name, addr := range l.Addrs {
 		if name != "w1" {
 			args = append(args, "--address", name+"="+addr)

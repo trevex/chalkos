@@ -126,7 +126,7 @@ func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, 
 func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
 	if fleetName != "" {
-		args = append(args, "--inventory", fleetPath(fleetName))
+		args = append(args, "--fleet", fleetPath(fleetName))
 	}
 	args = append(args, "--secrets", os.Getenv("CHALKLAB_SECRETS"))
 	if n != nil {

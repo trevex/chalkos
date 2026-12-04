@@ -80,7 +80,7 @@ const testLab = `apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
-  inventory: ./chalkos.yaml
+  fleet: ./chalkos.yaml
   nodes:
     cp1: {mac: "52:54:00:7B:00:11", forwards: [5000]}
     w1: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
@@ -842,7 +842,7 @@ func TestCommandsDescribed(t *testing.T) {
 }
 
 // TestPrintNext names the lab's client file and fleet documents in exports of CHALKOSCONFIG and
-// CHALKOSINVENTORY, so the chalkctl commands after it name neither, and the kubeconfig only once a
+// CHALKOSFLEET, so the chalkctl commands after it name neither, and the kubeconfig only once a
 // control plane runs.
 func TestPrintNext(t *testing.T) {
 	a, out := testApp()
@@ -852,7 +852,7 @@ func TestPrintNext(t *testing.T) {
 the lab lab runs cp1, w1; next:
   export KUBECONFIG=/state/lab/kubeconfig
   export CHALKOSCONFIG=/state/lab/chalkctl.json
-  export CHALKOSINVENTORY=/state/lab/chalkos.yaml
+  export CHALKOSFLEET=/state/lab/chalkos.yaml
   kubectl get nodes
   chalkctl status cp1
   chalklab status

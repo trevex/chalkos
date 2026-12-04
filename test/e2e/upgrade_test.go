@@ -70,7 +70,7 @@ func TestUpgrade(t *testing.T) {
 	})
 	pinnedPrefix := mirroredGuest + "/chalkos/test-upgrade@sha256:"
 	upgraded := time.Now()
-	out, err := chalkctl(t, nil, "", "upgrade", "chalklab", "--inventory", pullFleet, "--address", "chalklab="+n.addr, "--until", "stage")
+	out, err := chalkctl(t, nil, "", "upgrade", "chalklab", "--fleet", pullFleet, "--address", "chalklab="+n.addr, "--until", "stage")
 	if err != nil || !strings.Contains(out, "chalklab: config 4 added, 0 removed, 0 changed\n") ||
 		!strings.Contains(out, "chalklab: installing "+nextHash[:12]+", which it pulls from "+pinnedPrefix) ||
 		!strings.Contains(out, "chalklab: installed "+nextHash[:12]+", staged as .staged-chalkos_2.efi\n") ||
@@ -80,22 +80,22 @@ func TestUpgrade(t *testing.T) {
 	if _, ok := reg.served.Load(layers[ociimage.StoreType]); !ok {
 		t.Error("the node did not pull the store from the registry")
 	}
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet); err != nil || !strings.Contains(out, "upgrade to "+nextHash[:12]+" staged; node activate makes it boot next\n") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--fleet", pullFleet); err != nil || !strings.Contains(out, "upgrade to "+nextHash[:12]+" staged; node activate makes it boot next\n") {
 		t.Errorf("status with the image staged: %v", err)
 	}
 	// Config for the running image goes to the staged one too, which checks it with its own chalkd,
 	// so it must suit both: the fleet documents' without the Farewell the test image lacks, and
 	// with another Greeting.
 	both := bothImagesFleet(t, pullFleet)
-	out, err = chalkctl(t, n, "", "config", "apply", "chalklab", "--inventory", both)
+	out, err = chalkctl(t, n, "", "config", "apply", "chalklab", "--fleet", both)
 	delivered := runsConfig.FindStringSubmatch(out)
 	if err != nil || delivered == nil || !strings.Contains(out, "chalklab boots config "+delivered[1]+" with its staged image too\n") {
 		t.Fatalf("config apply with the image staged: %v", err)
 	}
-	if out, err := chalkctl(t, n, "", "node", "activate", "chalklab", "--inventory", pullFleet); err != nil || !strings.Contains(out, "chalklab: activated "+nextHash[:12]+", which boots next as chalkos_2+3.efi\n") {
+	if out, err := chalkctl(t, n, "", "node", "activate", "chalklab", "--fleet", pullFleet); err != nil || !strings.Contains(out, "chalklab: activated "+nextHash[:12]+", which boots next as chalkos_2+3.efi\n") {
 		t.Fatalf("activate %s: %v", nextHash[:12], err)
 	}
-	if out, err := chalkctl(t, n, "", "node", "reboot", "chalklab", "--inventory", pullFleet, "--timeout", "10m"); err != nil || !strings.Contains(out, "chalklab: runs "+nextHash[:12]+", found healthy\n") {
+	if out, err := chalkctl(t, n, "", "node", "reboot", "chalklab", "--fleet", pullFleet, "--timeout", "10m"); err != nil || !strings.Contains(out, "chalklab: runs "+nextHash[:12]+", found healthy\n") {
 		t.Fatalf("reboot into %s: %v", nextHash[:12], err)
 	}
 	t.Logf("pulled and upgraded to %s in %v", nextHash[:12], time.Since(upgraded).Round(time.Second))
@@ -111,7 +111,7 @@ func TestUpgrade(t *testing.T) {
 		"state_boots":     "3",
 		"var_boots":       "2",
 	})
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the fleet documents')\n") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--fleet", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the fleet documents')\n") {
 		t.Errorf("status after the upgrade: %v", err)
 	}
 	// The commands of the upgrade fenced the node: an older token and none are refused, and
@@ -169,7 +169,7 @@ func TestUpgrade(t *testing.T) {
 	}
 	// Another config apply --staged replaces the pending config with the fleet documents', which
 	// the next operator upgrade gives the upgrade image: it boots it as chalkos_4 from slot B.
-	out, err = chalkctl(t, n, "", "config", "apply", "--staged", "chalklab", "--inventory", pullFleet)
+	out, err = chalkctl(t, n, "", "config", "apply", "--staged", "chalklab", "--fleet", pullFleet)
 	pending := pendingHeld.FindStringSubmatch(out)
 	if err != nil || pending == nil || pending[1] == stay[1] {
 		t.Fatalf("config apply --staged replacing the pending config: %v\n%s", err, out)
@@ -179,7 +179,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("upgrade back to %s with the pending config: %v", nextHash[:12], err)
 	}
 	assertFacts(t, readFacts(t, n.vm, time.Minute), map[string]string{"store_label": "store_" + nextHash[:16], "store_partition": "5", "state_boots": "5", "var_boots": "4"})
-	if out, err := chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet); err != nil || !fleetConfig.MatchString(out) || strings.Contains(out, "pending config") {
+	if out, err := chalkctl(t, n, "", "status", "chalklab", "--fleet", pullFleet); err != nil || !fleetConfig.MatchString(out) || strings.Contains(out, "pending config") {
 		t.Errorf("status after the upgrade with the pending config: %v\n%s", err, out)
 	}
 	t.Logf("rolled back and upgraded again in %v", time.Since(rolled).Round(time.Second))
@@ -197,7 +197,7 @@ func TestUpgrade(t *testing.T) {
 	assertFacts(t, readFacts(t, n.vm, time.Minute), map[string]string{"store_label": "store_" + nextHash[:16], "store_partition": "5", "state_boots": "7", "var_boots": "6"})
 	// The upgrade image runs the config the upgrade gave it, not the one sent with the unhealthy
 	// image.
-	out, err = chalkctl(t, n, "", "status", "chalklab", "--inventory", pullFleet)
+	out, err = chalkctl(t, n, "", "status", "chalklab", "--fleet", pullFleet)
 	if err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_4.efi\n") || !strings.Contains(out, "upgrade to "+badHash[:12]+" failed: rolled back to "+nextHash[:12]) ||
 		!strings.Contains(out, "units failed: chalktest-broken.service") || !fleetConfig.MatchString(out) {
 		t.Errorf("status after the fallback: %v", err)
@@ -229,7 +229,7 @@ func TestUpgrade(t *testing.T) {
 	// a plain chalkos_2.efi, as chalkctl upgrade and chalkctl node reboot wait for earlier in this
 	// test.
 	waitFor(t, 5*time.Minute, "the installed image's boot to be found healthy", func() error {
-		out, err = chalkctl(t, m, "", "status", "chalklab", "--inventory", pullFleet)
+		out, err = chalkctl(t, m, "", "status", "chalklab", "--fleet", pullFleet)
 		if err != nil {
 			return err
 		}

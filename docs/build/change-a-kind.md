@@ -227,7 +227,7 @@ To see what such a node accepts, validate against the old image. Here `chalkos-o
 of the fleet documents whose `spec.images` names a build of the commit before:
 
 ```console
-$ chalkctl validate --inventory chalkos-old.yaml
+$ chalkctl validate --fleet chalkos-old.yaml
 chalkctl: the config of 1 node is invalid:
 node server1: does not accept kind "Hardware" of apiVersion "hardware.example.org/v1alpha2"
 ```

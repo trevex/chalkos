@@ -42,7 +42,7 @@ chalklab create --secrets=secrets.json
 `chalklab create` resolves the image's tag to its digest, pulls the image into the lab's state
 directory once for both nodes, and names it by that digest in the lab's fleet documents. It then
 prints the next commands: the client file to export as `CHALKOSCONFIG`, the lab's fleet documents
-to export as `CHALKOSINVENTORY`, `chalkctl status`, `chalklab status` and `chalklab destroy`.
+to export as `CHALKOSFLEET`, `chalkctl status`, `chalklab status` and `chalklab destroy`.
 
 The published image carries no OS CA: until chalklab installs a node, the node accepts any client
 in maintenance mode. That is fine on the lab's private network. The images `flake.nix` builds

@@ -306,7 +306,7 @@ directory](#image-directory) or its reference in a registry, the files every nod
 [secrets file](#secrets-file). A Cluster names its [flavor](#flavor), the clusters it depends on and
 the files its nodes get. A [pool](#pool) names its cluster, the image its nodes run, and each node
 with the address chalkctl reaches it at and its own files. Paths are relative to the file that names
-them. chalkctl reads the file or directory `--inventory` names, else the one `$CHALKOSINVENTORY`
+them. chalkctl reads the file or directory `--fleet` names, else the one `$CHALKOSFLEET`
 names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. A pool's
 keys of `nodes` are the [node names](#node-name). See [Fleet documents](fleet-documents.md) and
 [Config and fleet

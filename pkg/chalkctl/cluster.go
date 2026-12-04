@@ -39,7 +39,7 @@ type cluster struct {
 // Partial reports whether the cluster comes without fleet documents.
 func (c *cluster) Partial() bool { return c.fc == nil }
 
-// loadCluster reads the fleet documents --inventory or $CHALKOSINVENTORY names, or else
+// loadCluster reads the fleet documents --fleet or $CHALKOSFLEET names, or else
 // ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
 // cluster is partial. A flavor may refuse the cluster's nodes, such as nodes with different
 // Cluster, Flannel or ClusterRegistry specs.
@@ -83,7 +83,7 @@ func (c *cluster) check() error {
 // RequireNodes refuses a partial cluster for a command that needs the nodes' config.
 func (c *cluster) RequireNodes(command string) error {
 	if c.Partial() {
-		return fmt.Errorf("%s needs fleet documents, which give the cluster's nodes and their config; pass --inventory", command)
+		return fmt.Errorf("%s needs fleet documents, which give the cluster's nodes and their config; pass --fleet", command)
 	}
 	return nil
 }
@@ -150,7 +150,7 @@ func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error)
 // its directory or its reference in a registry.
 func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
-		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --inventory")
+		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --fleet")
 	}
 	return c.config(name)
 }
@@ -175,7 +175,7 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 		return flagValue, "--address", nil
 	}
 	if c.Partial() {
-		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --inventory", name)
+		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
 	}
 	p := c.fc.Pool(name)
 	file := c.set.Display(p.Path)
@@ -189,7 +189,7 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 // addresses, as its config gives them.
 func (c *cluster) certNames(name string) (pki.NodeNames, error) {
 	if c.Partial() {
-		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which fleet documents give; pass --inventory")
+		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which fleet documents give; pass --fleet")
 	}
 	nc, err := c.config(name)
 	if err != nil {

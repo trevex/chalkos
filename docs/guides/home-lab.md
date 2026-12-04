@@ -815,10 +815,10 @@ router drops its NAT64 and serves the nodes' time, and gives the nodes `air-gapp
 which turns the cluster registry on. The workstation keeps its tunnel and its own internet access.
 Follow [Build an air-gapped cluster](air-gapped.md) from [Prepare on a connected
 machine](air-gapped.md#prepare-on-a-connected-machine) on, with
-`CHALKOSINVENTORY=chalkos-air-gapped.yaml` and the lab's nodes in place of `cp1` to `cp3`. Deliver
+`CHALKOSFLEET=chalkos-air-gapped.yaml` and the lab's nodes in place of `cp1` to `cp3`. Deliver
 the router's config with `--try 5m`, as it changes the firewall. DNS queries still leave through the
 router's resolver, so the variant is no strict air gap. To connect the lab again, unset
-`CHALKOSINVENTORY` and deliver the config of `chalkos.yaml` the same way.
+`CHALKOSFLEET` and deliver the config of `chalkos.yaml` the same way.
 
 ## Troubleshooting
 
