@@ -71,35 +71,24 @@ program writes there to the journal itself, through the journal's native protoco
 logs through its call's logger, `hook.Call.Log`, which writes the same JSON lines to the same
 place.
 
-A hook's log may hold a credential that chalkd learns only from the hook's answer, so chalkd holds
-a call's standard error in `runner.Log` until the hook has answered, up to 1 MiB. Past that it
-drops the rest, together with the line the bound cuts in two, and ends the log with a line that
-says how many bytes it dropped. Once the hook has answered, `Log.Lines` turns the log into entries:
+chalkd writes a hook's standard error to the journal as the hook wrote it, and looks for no
+secrets in it. The hook is part of the image, so keeping secrets out of its log is the image
+author's job: a hook must not log a password, a token or a key, and that includes its arguments
+of type credential.
 
-1. It replaces every credential value in the whole log with `<redacted credential>`: each value
-   of an argument or a fact that the hook's schema marks as a credential, and each line of a
-   value that holds a newline. Masking the log before it is split into lines catches a
-   credential that holds a newline, such as a private key.
-2. It splits the log into lines.
-3. It decodes a line that is JSON, masks every string in it again, keys and nested objects and
-   lists too, and encodes it again. A credential that JSON escapes, such as one with a quote, is
-   caught once it is decoded.
-4. A line that slog's JSON handler wrote becomes an entry with the priority of its `level`, the
+`runner.Lines` splits standard error into lines as they come and writes each line to the journal
+at once, so a hook's entries are in the journal while the hook still runs:
+
+1. A line that slog's JSON handler wrote becomes an entry with the priority of its `level`, the
    `msg` as its message and a field for each other attribute, named in upper case. An attribute
    named like a field that the journal or chalkd sets, such as `message`, `priority`, a `SYSLOG_`
    or a `CHALKOS_` field, gets the prefix `X_`, so a hook cannot forge one. Any other line is a
    message of priority info.
-5. It cuts the message and each field at 4 KiB, never inside a UTF-8 character, after turning
-   bytes that are not UTF-8 into U+FFFD, and ends a cut one in ` [cut]`. The cut comes after the
-   masking, so no credential is cut in two.
+2. `runner.Cut` cuts the message and each field at 4 KiB, never inside a UTF-8 character, after
+   turning bytes that are not UTF-8 into U+FFFD, and ends a cut one in ` [cut]`. chalkd reads at
+   most 64 KiB of a line; a JSON line longer than that becomes a plain message of priority info.
 
-chalkd writes at most 2000 entries of a call, with a notice for the rest. A hook that declares
-credential facts and answers without facts, or gives no answer at all, may have logged a
-credential chalkd cannot know. chalkd withholds its log and writes one line in its place:
-
-```text
-leader-transfer: its log is withheld: it declares credential facts and gave no answer
-```
+chalkd writes at most 2000 entries of a call, with a notice for the rest.
 
 A hook's entries carry `SYSLOG_IDENTIFIER=chalkos-hook` and the fields `CHALKOS_CALL_ID`,
 `CHALKOS_FLAVOR`, `CHALKOS_HOOK`, `CHALKOS_METHOD` and `CHALKOS_ATTEMPT`. Each message starts with
@@ -109,17 +98,15 @@ failed:
 ```text
 $ journalctl CHALKOS_CALL_ID=7f3a91c2
 Dec 04 09:41:31 db-1 chalkos-hook[2210]: leader-transfer attempt 3: leader is db-1, transferring to db-2
-Dec 04 09:41:31 db-1 chalkos-hook[2210]: leader-transfer attempt 3: issued token=<redacted credential> for replication
+Dec 04 09:41:31 db-1 chalkos-hook[2210]: leader-transfer attempt 3: waiting for db-2 to catch up
 Dec 04 09:41:31 db-1 chalkos-hook[2210]: leader-transfer answered RESULT_RETRY: transferring leadership from db-1
 ```
 
-chalkd writes a call's entries to the journal after the answer, all at the call's end. The
-answer's message and the metadata of its reason are masked the same way, and its credential facts
-are replaced by `<redacted credential>`. `log_tail`, which a `RESULT_DENIED` carries, and the error
-of a failure hold the last 20 of the call's entries, or the withheld line.
+`log_tail`, which a `RESULT_DENIED` carries, and the error of a failure hold the last 20 lines
+the hook logged, each cut at 4 KiB, without the hook and attempt in front. chalkd keeps them also
+past the 2000th entry.
 
-Command facts take another path, as they declare no credentials: `runner.Lines` writes each line
-to the journal as it comes, cut at 4 KiB in the same way. Their entries carry
+Command facts go through `runner.Lines` in the same way. Their entries carry
 `SYSLOG_IDENTIFIER=chalkos-fact` and `CHALKOS_FACT`, and chalkd keeps every line, however fast they
 come, also of a fact that succeeds. A fact that reads an
 input such as the fallback secret is the exception: chalkd logs only how many bytes it wrote to

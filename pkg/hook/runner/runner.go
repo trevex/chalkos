@@ -60,7 +60,10 @@ func (s Systemd) Run(ctx context.Context, p Program, stderr io.Writer) ([]byte, 
 		stopUnit(unit)
 		close(stopped)
 	})
-	out, err := command.RunTo(ctx, args, p.Stdin, command.MaxOutput, stderr, command.Manager)
+	// Through the system bus, as command facts run: systemd-run --pipe --wait on the manager's
+	// private socket fails to start the unit ("Invalid request descriptor"). Hooks run once the
+	// node serves its API, after the bus started.
+	out, err := command.RunTo(ctx, args, p.Stdin, command.MaxOutput, stderr)
 	if !stop() {
 		<-stopped
 	}

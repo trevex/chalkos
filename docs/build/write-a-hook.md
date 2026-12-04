@@ -73,8 +73,10 @@ exits 0. This one says the transfer has started and is not done:
 ```
 
 Anything else on standard output makes the call fail. Logs go to standard error, one line each.
-chalkd puts each line in the journal with the call's ID, and masks every credential before the line
-leaves chalkd.
+chalkd writes each line to the journal with the call's ID as soon as the hook writes it, and cuts a
+line at 4 KiB. chalkd writes the line as it is and does not look for secrets in it, so a hook must
+not log a password, a token or a key. The last 20 lines come back in the answer's `log_tail` when
+the hook denies, and at the end of the error when it fails.
 
 The exit status says how the call ended:
 
@@ -198,10 +200,12 @@ type loginArgs struct {
 }
 ```
 
-The hook's description then lists `/args/password` among its credentials, and chalkd masks the
-value in messages, logs and records as `<redacted credential>`. A credential in a list or a map
-is listed with `*` for any element, as `/facts/users/*/token`. A `/` or `~` in a field's name is
-escaped as `~1` or `~0`, as in any JSON pointer.
+The hook's description then lists `/args/password` among its credentials, so a client can hide
+the value in what it shows. chalkd passes the value to the hook as it is, and writes the hook's
+log, message and facts as the hook gave them: keep the value out of all three. A credential in a
+list or a map is listed with `*` for any element, as `/args/users/*/token`. A `/` or `~` in a
+field's name is escaped as `~1` or `~0`, as in any JSON pointer. Only arguments take the tag;
+writing a hook whose facts have a credential field panics.
 
 ### Options
 
@@ -229,13 +233,11 @@ anything. A second call then reports the state the first one reached.
 `pkg/hook/hooktest` runs a built program as chalkd would and checks that it keeps the protocol:
 
 - Its description lists the protocol version, unique hook names, an effect and a positive timeout
-  for each hook, schemas that compile and credentials under `/args/` or `/facts/`.
+  for each hook, schemas that compile and credentials under `/args/`.
 - It refuses a hook it lacks and input that is no JSON with exit status 64, a call past its
   deadline with exit status 3, and writes nothing on standard output for any of them.
 - Each call you give answers the result you expect, with exactly one JSON document on standard
   output, facts that match the hook's schema and a declared reason when it denies.
-- Neither its log nor its message shows a credential value of the call's arguments or facts,
-  also not escaped in a JSON log line.
 
 Give `hooktest.Conform` the program's path and the calls to make:
 

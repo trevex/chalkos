@@ -37,27 +37,6 @@ func fixtureProgram() hooktest.Program {
 
 func TestConformance(t *testing.T) { hooktest.Conform(t, fixtureProgram()) }
 
-// TestConformanceFindsALeakedCredential: the token hook logs its credential, which Conform names,
-// also when the JSON log escapes it.
-func TestConformanceFindsALeakedCredential(t *testing.T) {
-	for _, token := range []string{"s3cret-value", "s3cret\nvalue", `s3cret"value`} {
-		p := fixtureProgram()
-		p.Calls = []hooktest.Call{{Hook: "token", Args: map[string]any{"token": token}, Want: "RESULT_OK"}}
-		problems := hooktest.Check(t.Context(), p)
-		if len(problems) != 1 || problems[0] != `token: its log shows the credential /args/token` {
-			t.Errorf("%q: problems = %q", token, problems)
-		}
-	}
-}
-
-type secretArgs struct {
-	Token string `json:"token" chalkos:"credential"`
-}
-
-type slashArgs struct {
-	Token string `json:"auth/token" chalkos:"credential"`
-}
-
 // badHandlers describe the bad program's hooks; it answers them itself.
 func badHandlers() []hook.Handler {
 	none := func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") }
@@ -65,12 +44,6 @@ func badHandlers() []hook.Handler {
 		hook.Read("two-docs", none),
 		hook.Read("chatty", none),
 		hook.Read("undeclared", none, hook.Reasons("LAGGING")),
-		hook.Read("leaky-message", func(context.Context, hook.Call, secretArgs) hook.Result[hook.None] {
-			return hook.OK(hook.None{}, "")
-		}),
-		hook.Read("leaky-slash", func(context.Context, hook.Call, slashArgs) hook.Result[hook.None] {
-			return hook.OK(hook.None{}, "")
-		}),
 	}
 }
 
@@ -80,8 +53,8 @@ const (
 )
 
 // serveBad is a program that breaks the protocol: it ignores deadlines, exits 1 for a hook it
-// lacks, writes two documents or text to standard output, denies with a reason it does not
-// declare, and shows a credential in its message.
+// lacks, writes two documents or text to standard output, and denies with a reason it does not
+// declare.
 func serveBad() int {
 	data, err := io.ReadAll(os.Stdin)
 	if err != nil {
@@ -108,12 +81,6 @@ func serveBad() int {
 		out = chatty
 	case "undeclared":
 		out = `{"run":{"result":"RESULT_DENIED","message":"no","reason":{"reason":"NOPE"}}}`
-	case "leaky-message":
-		token := req.GetRun().GetArgs().GetFields()["token"].GetStringValue()
-		out = `{"run":{"result":"RESULT_OK","message":"logged in with ` + token + `"}}`
-	case "leaky-slash":
-		token := req.GetRun().GetArgs().GetFields()["auth/token"].GetStringValue()
-		out = `{"run":{"result":"RESULT_OK","message":"logged in with ` + token + `"}}`
 	default:
 		return hook.ExitFailed
 	}
@@ -127,8 +94,6 @@ func TestConformanceFindsBreaches(t *testing.T) {
 		{Hook: "two-docs", Want: "RESULT_OK"},
 		{Hook: "chatty", Want: "RESULT_OK"},
 		{Hook: "undeclared", Want: "RESULT_DENIED"},
-		{Hook: "leaky-message", Args: map[string]any{"token": "s3cret-value"}, Want: "RESULT_OK"},
-		{Hook: "leaky-slash", Args: map[string]any{"auth/token": "s3cret-value"}, Want: "RESULT_OK"},
 	}}
 	want := []string{
 		"a call of a hook it lacks: exit status 1, want 64",
@@ -137,8 +102,6 @@ func TestConformanceFindsBreaches(t *testing.T) {
 		"two-docs: standard output holds more than one JSON document",
 		"chatty: standard output holds no JSON document",
 		"undeclared: denied with NOPE, which it does not declare",
-		"leaky-message: its message shows the credential /args/token",
-		"leaky-slash: its message shows the credential /args/auth~1token",
 	}
 	if got := hooktest.Check(t.Context(), p); !reflect.DeepEqual(got, want) {
 		t.Errorf("problems:\n%q\nwant:\n%q", got, want)

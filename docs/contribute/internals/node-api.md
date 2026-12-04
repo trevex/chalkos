@@ -200,8 +200,12 @@ table, or `operator` for a staged call, whose hook's role it does not read.
    `RESULT_OK`, `RESULT_RETRY` and `RESULT_DENIED`, `RESULT_RETRY` has a delay, a `RESULT_DENIED` reason
    is one the hook declares, and the facts match their schema. A reason without a domain gets the
    flavor's name as its domain.
-6. It masks credentials in the message, the facts and the log tail.
-7. For a write hook, it records a final result before it answers, and releases the step.
+6. For a write hook, it records a final result before it answers, and releases the step.
+
+While the hook runs, chalkd writes each line of its log to the journal
+([Logs of hooks and command facts](sandbox.md#logs-of-hooks-and-command-facts)). chalkd passes on
+the log, the message, the facts and the reason's metadata as the hook gave them, and records them
+so, so a hook must not put a secret in any of them.
 
 A write hook's call names its run and step, each at most 238 bytes once path-escaped, so the temporary file a result is written to fits a
 file name. chalkd keeps

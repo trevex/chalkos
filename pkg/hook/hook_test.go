@@ -243,6 +243,15 @@ func TestHandlerRefusesSchema(t *testing.T) {
 		"a domain in upper case": func() { Read("a", none, Reasons("ACME/LAGGING")) },
 		"no timeout":             func() { Read("a", none, Timeout(0)) },
 		"a negative timeout":     func() { Read("a", none, Timeout(-time.Second)) },
+		"a credential fact": func() {
+			Read("a", func(context.Context, Call, None) Result[struct {
+				Token string `json:"token" chalkos:"credential"`
+			}] {
+				return Result[struct {
+					Token string `json:"token" chalkos:"credential"`
+				}]{}
+			})
+		},
 	} {
 		func() {
 			defer func() {

@@ -311,16 +311,16 @@ type RunResponse struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Result     RunResponse_Result     `protobuf:"varint,1,opt,name=result,proto3,enum=chalkos.hook.v1.RunResponse_Result" json:"result,omitempty"`
 	RetryAfter *durationpb.Duration   `protobuf:"bytes,2,opt,name=retry_after,json=retryAfter,proto3" json:"retry_after,omitempty"`
-	// Shown to the operator and recorded in the trail; credential values are masked.
+	// Shown to the operator and recorded in the trail as the hook wrote it.
 	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	// Output a later step reads; checked against the hook's facts schema, credentials redacted in
-	// every record.
+	// Output a later step reads; checked against the hook's facts schema.
 	Facts *structpb.Struct `protobuf:"bytes,4,opt,name=facts,proto3" json:"facts,omitempty"`
 	// Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema.
 	Reason *v1.ReasonDetail `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The result chalkd recorded for (run, step) earlier.
 	Replayed bool `protobuf:"varint,6,opt,name=replayed,proto3" json:"replayed,omitempty"`
-	// The last lines of the hook's log, for RESULT_DENIED and errors, masked.
+	// The last lines of the hook's log as the hook wrote them, each cut at 4 KiB, for RESULT_DENIED;
+	// a failed call's error ends in them.
 	LogTail []string `protobuf:"bytes,7,rep,name=log_tail,json=logTail,proto3" json:"log_tail,omitempty"`
 	// The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged.
 	CallId        string `protobuf:"bytes,8,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
@@ -655,8 +655,9 @@ type HookSchema struct {
 	Timeout *durationpb.Duration `protobuf:"bytes,5,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	// Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME".
 	Reasons []string `protobuf:"bytes,6,rep,name=reasons,proto3" json:"reasons,omitempty"`
-	// JSON pointers of arguments and facts of type credential, masked everywhere but their target,
-	// as "/args/password" or "/facts/users/*/token".
+	// JSON pointers of the arguments of type credential, as "/args/password" or
+	// "/args/users/*/token", so a client can hide their values in what it shows. chalkd passes them
+	// to the hook as they are and does not look for them in what the hook logs or answers.
 	Credentials   []string `protobuf:"bytes,7,rep,name=credentials,proto3" json:"credentials,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

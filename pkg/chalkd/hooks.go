@@ -44,7 +44,7 @@ type hookService struct{ s *Server }
 var callIDs = regexp.MustCompile(`^[0-9a-f]{8,32}$`)
 
 // Run runs one hook: it checks the caller's role against the hook's, finds a write hook's
-// recorded result, validates the arguments, runs the hook, validates and masks its answer, and
+// recorded result, validates the arguments, runs the hook, validates its answer, and
 // records a write hook's final result before it answers. A staged call reads the staged image's
 // hook table and runs its hook from that image's store.
 func (h hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
@@ -280,35 +280,9 @@ type hookCall struct {
 // maxCallLines bounds the log lines chalkd writes to the journal of one call.
 const maxCallLines = 2000
 
-// run runs the hook and checks its answer. The hook's log is held until it answered, when the
-// credentials among its facts are known too, and then goes to the journal masked, followed by a
-// line with the answer. The log of a hook that declares credential facts and gave none is
-// withheld: it may hold a credential chalkd cannot know.
+// run runs the hook and checks its answer. Each line the hook logs goes to the journal as it
+// comes, as the hook wrote it, and the answer follows in a line of its own.
 func (c hookCall) run(ctx context.Context) (*hookv1.RunResponse, error) {
-	var log runner.Log
-	resp, err := c.answer(ctx, &log)
-	if _, ok := errors.AsType[*notStartedError](err); ok {
-		return nil, err
-	}
-	var facts *structpb.Struct
-	if resp != nil {
-		facts = resp.Facts
-	}
-	mask := runner.NewMask(runner.CredentialValues(c.schema.Credentials, c.req.Args, facts))
-	var lines []runner.Line
-	switch {
-	case facts == nil && c.credentialFacts():
-		withheld := "gave no answer"
-		if resp != nil {
-			withheld = "gave no facts"
-		}
-		lines = []runner.Line{{Priority: 4, Message: c.req.Hook + ": its log is withheld: it declares credential facts and " + withheld}}
-	default:
-		lines = log.Lines(mask)
-		if len(lines) > maxCallLines {
-			lines = append(lines[:maxCallLines], runner.Line{Priority: 4, Message: fmt.Sprintf("chalkos: the hook logged more than %d lines; the rest are dropped", maxCallLines)})
-		}
-	}
 	emit := c.s.hookJournal(map[string]string{
 		"CHALKOS_CALL_ID": c.id,
 		"CHALKOS_FLAVOR":  c.table.Flavor,
@@ -316,40 +290,50 @@ func (c hookCall) run(ctx context.Context) (*hookv1.RunResponse, error) {
 		"CHALKOS_METHOD":  hookv1.ProgramRequest_METHOD_RUN.String(),
 		"CHALKOS_ATTEMPT": strconv.FormatUint(uint64(c.req.Attempt), 10),
 	})
-	prefix := fmt.Sprintf("%s attempt %d: ", c.req.Hook, c.req.Attempt)
-	var tail []string
-	for i, l := range lines {
-		if i >= len(lines)-runner.TailLines {
-			tail = append(tail, l.Message)
-		}
-		l.Message = prefix + l.Message
-		emit(l)
+	log := callLog{emit: emit, prefix: fmt.Sprintf("%s attempt %d: ", c.req.Hook, c.req.Attempt)}
+	lines := &runner.Lines{Emit: log.add}
+	resp, err := c.answer(ctx, lines)
+	lines.Close()
+	if _, ok := errors.AsType[*notStartedError](err); ok {
+		return nil, err
 	}
 	if err != nil {
-		msg := mask.String(err.Error())
+		msg := err.Error()
 		emit(runner.Line{Priority: 3, Message: c.req.Hook + " failed: " + msg})
-		if len(tail) > 0 {
-			msg += "; its last log lines:\n  " + strings.Join(tail, "\n  ")
+		if len(log.tail) > 0 {
+			msg += "; its last log lines:\n  " + strings.Join(log.tail, "\n  ")
 		}
 		return nil, errors.New(msg)
 	}
-	resp.Message = mask.String(resp.Message)
-	resp.Facts = runner.MaskCredentials(c.schema.Credentials, resp.Facts)
-	if resp.Reason != nil {
-		for k, v := range resp.Reason.Metadata {
-			resp.Reason.Metadata[k] = mask.String(v)
-		}
-	}
 	if resp.Result == hookv1.RunResponse_RESULT_DENIED {
-		resp.LogTail = tail
+		resp.LogTail = log.tail
 	}
 	emit(runner.Line{Priority: 6, Message: fmt.Sprintf("%s answered %s: %s", c.req.Hook, resp.Result, resp.Message)})
 	return resp, nil
 }
 
-// credentialFacts reports whether the hook's schema marks facts as credentials.
-func (c hookCall) credentialFacts() bool {
-	return slices.ContainsFunc(c.schema.Credentials, func(p string) bool { return p == "/facts" || strings.HasPrefix(p, "/facts/") })
+// callLog passes a call's log lines to the journal with the call's prefix, at most maxCallLines of
+// them, and keeps the last runner.TailLines for the answer.
+type callLog struct {
+	emit   func(runner.Line)
+	prefix string
+	n      int
+	tail   []string
+}
+
+func (l *callLog) add(line runner.Line) {
+	if len(l.tail) == runner.TailLines {
+		l.tail = slices.Delete(l.tail, 0, 1)
+	}
+	l.tail = append(l.tail, line.Message)
+	l.n++
+	switch {
+	case l.n <= maxCallLines:
+		line.Message = l.prefix + line.Message
+		l.emit(line)
+	case l.n == maxCallLines+1:
+		l.emit(runner.Line{Priority: 4, Message: fmt.Sprintf("chalkos: the hook logged more than %d lines; the rest are dropped", maxCallLines)})
+	}
 }
 
 // answer runs the hook within its timeout and checks its answer against its schema. It checks the

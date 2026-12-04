@@ -130,11 +130,14 @@ func handler[A, F any](name string, effect hookv1.HookSchema_Effect, fn func(con
 		panic(fmt.Sprintf("hook %s: its arguments: %v", name, err))
 	}
 	factsSchema, factCreds, err := schemaOf(reflect.TypeFor[F](), "/facts")
+	if err == nil && len(factCreds) > 0 {
+		err = fmt.Errorf("%s is tagged credential, which only arguments may be", factCreds[0])
+	}
 	if err != nil {
 		panic(fmt.Sprintf("hook %s: its facts: %v", name, err))
 	}
 	s := &hookv1.HookSchema{Name: name, Effect: effect, Args: mustStruct(argsSchema), Facts: mustStruct(factsSchema),
-		Timeout: durationpb.New(DefaultTimeout), Credentials: append(argCreds, factCreds...)}
+		Timeout: durationpb.New(DefaultTimeout), Credentials: argCreds}
 	for _, o := range opts {
 		o(s)
 	}
