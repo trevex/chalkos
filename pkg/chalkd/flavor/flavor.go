@@ -22,6 +22,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/pki"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/tool"
@@ -135,4 +136,11 @@ type Commands interface {
 // <flavor>:<action>. chalkd runs those of the active plugin.
 type Actions interface {
 	Actions() map[string]func(context.Context) error
+}
+
+// Hooks is a plugin whose flavor serves hooks in chalkd's process: the built-in hooks an image's
+// hooks.json names with builtin, which HookService.Run runs and chalkd hooks describe describes.
+// Asked of the active plugin.
+type Hooks interface {
+	Hooks() []hook.Handler
 }

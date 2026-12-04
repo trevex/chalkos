@@ -3,6 +3,7 @@ package chalkd
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,7 @@ func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
 // stdinRecorder answers every command fact with null and keeps what it read.
 type stdinRecorder struct{ stdin []byte }
 
-func (r *stdinRecorder) Run(_ context.Context, _ facts.Command, stdin []byte, _ int) ([]byte, error) {
+func (r *stdinRecorder) Run(_ context.Context, _ facts.Command, stdin []byte, _ int, _ io.Writer) ([]byte, error) {
 	r.stdin = stdin
 	return []byte("null"), nil
 }

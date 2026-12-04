@@ -46,6 +46,19 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// RunTo streams standard error to its writer, apart from the output.
+func TestRunToStreams(t *testing.T) {
+	var stderr bytes.Buffer
+	out, err := RunTo(context.Background(), []string{"sh", "-c", "echo a >&2; echo out; echo b >&2"}, nil, 100, &stderr)
+	if err != nil || string(out) != "out\n" || stderr.String() != "a\nb\n" {
+		t.Errorf("RunTo = %q, %v; stderr %q", out, err, stderr.String())
+	}
+	_, err = RunTo(context.Background(), []string{"sh", "-c", "echo gone >&2; exit 2"}, nil, 100, &stderr)
+	if failed, ok := errors.AsType[*Error](err); !ok || failed.Status != "exit 2" || failed.Stderr != "" {
+		t.Errorf("a failed program: %#v", err)
+	}
+}
+
 // ResolveInStore follows a program's links within the image's store, absolute and relative, and
 // refuses one that leads out of it.
 func TestResolveInStore(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/command"
+	"github.com/trevex/chalkos/pkg/hook/runner"
 	"github.com/trevex/chalkos/pkg/jsonfile"
 )
 
@@ -80,9 +82,10 @@ func (d Definition) Check() error {
 }
 
 // Runner runs a command fact's program with stdin and returns what it prints, at most limit
-// bytes; more is an error. It stops the program when ctx ends.
+// bytes; more is an error. It writes what the program writes to standard error to stderr as it
+// comes, and stops the program when ctx ends.
 type Runner interface {
-	Run(ctx context.Context, c Command, stdin []byte, limit int) ([]byte, error)
+	Run(ctx context.Context, c Command, stdin []byte, limit int, stderr io.Writer) ([]byte, error)
 }
 
 // Command is a command fact to run: the fact's name, its program with its arguments, and whether
@@ -110,6 +113,9 @@ type Loader struct {
 	Install bool
 	// Timeout bounds each command; zero is Timeout.
 	Timeout time.Duration
+	// Journal emits the lines a command writes to standard error with the fact's fields; nil sends
+	// them to the journal as chalkos-fact. Tests replace it.
+	Journal func(fields map[string]string) func(runner.Line)
 
 	ctx context.Context
 	// loaded holds the facts by name as this loader's rules read them, overrides among them;
@@ -238,10 +244,11 @@ func (l *Loader) stdin(def Definition) ([]byte, error) {
 	return json.Marshal(input)
 }
 
-// command runs the command fact name with stdin. What a program that fails wrote to standard error
-// and why what it printed is no JSON go to the journal, not into the error, since the program can
-// echo the config it reads. Readers read the journal, so of a program that reads an input, such as
-// the fallback secret, only the length of what it wrote goes there.
+// command runs the command fact name with stdin. What a program writes to standard error goes to
+// the journal line by line, under SYSLOG_IDENTIFIER chalkos-fact and CHALKOS_FACT, and why what it
+// printed is no JSON goes there too, not into the error, since the program can echo the config it
+// reads. Readers read the journal, so of a program that reads an input, such as the fallback
+// secret, only the length of what it wrote goes there.
 func (l *Loader) command(name string, def Definition, stdin []byte) (any, error) {
 	argv := def.Command
 	if len(argv) == 0 {
@@ -257,17 +264,26 @@ func (l *Loader) command(name string, def Definition, stdin []byte) (any, error)
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	out, err := l.Run.Run(ctx, Command{Name: name, Argv: argv, Secret: slices.Contains(def.Inputs, FallbackSecret)}, stdin, command.MaxOutput)
+	counted := &counter{}
+	var stderr io.WriteCloser = counted
+	if len(def.Inputs) == 0 {
+		stderr = &runner.Lines{Emit: l.journal(map[string]string{"CHALKOS_FACT": name})}
+	}
+	out, err := l.Run.Run(ctx, Command{Name: name, Argv: argv, Secret: slices.Contains(def.Inputs, FallbackSecret)}, stdin, command.MaxOutput, stderr)
+	stderr.Close()
+	if len(def.Inputs) > 0 && counted.n > 0 {
+		status := ""
+		if failed, ok := errors.AsType[*command.Error](err); ok {
+			status = " failed (" + failed.Status + ") and"
+		}
+		log.Printf("fact %s: %s%s wrote %d bytes to standard error, which chalkd does not log, since the program reads %s", name, argv[0], status, counted.n, strings.Join(def.Inputs, ", "))
+	}
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
 		return nil, fmt.Errorf("%s did not finish within %s", argv[0], timeout)
 	case err != nil:
-		if failed, ok := errors.AsType[*command.Error](err); ok {
-			if len(def.Inputs) > 0 {
-				log.Printf("fact %s: %s failed (%s) and wrote %d bytes to standard error, which chalkd does not log, since the program reads %s", name, argv[0], failed.Status, len(failed.Stderr), strings.Join(def.Inputs, ", "))
-			} else {
-				log.Printf("fact %s: %s failed (%s): %q", name, argv[0], failed.Status, failed.Stderr)
-			}
+		if failed, ok := errors.AsType[*command.Error](err); ok && len(def.Inputs) == 0 {
+			log.Printf("fact %s: %s failed (%s); journalctl CHALKOS_FACT=%s shows what it wrote to standard error", name, argv[0], failed.Status, name)
 		}
 		return nil, err
 	case len(out) > command.MaxOutput:
@@ -280,3 +296,21 @@ func (l *Loader) command(name string, def Definition, stdin []byte) (any, error)
 	}
 	return v, nil
 }
+
+// journal is where a command fact's lines go.
+func (l *Loader) journal(fields map[string]string) func(runner.Line) {
+	if l.Journal != nil {
+		return l.Journal(fields)
+	}
+	return (&runner.Journal{Identifier: "chalkos-fact", Fields: fields}).Emit
+}
+
+// counter counts what is written to it.
+type counter struct{ n int }
+
+func (c *counter) Write(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
+}
+
+func (c *counter) Close() error { return nil }

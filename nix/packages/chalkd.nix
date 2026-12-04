@@ -28,6 +28,7 @@ buildGoProgram {
     ../../pkg/facts
     ../../pkg/fencefile
     ../../pkg/fatfs
+    ../../pkg/hook
     ../../pkg/identity
     ../../pkg/image
     ../../pkg/imagepart

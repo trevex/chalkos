@@ -45,7 +45,8 @@ func Serve(handlers ...Handler) {
 // ServeIO is Serve on the streams given, returning the exit status. It sets the process's slog
 // default logger, and with it the log package's output, to write JSON lines to errOut.
 func ServeIO(ctx context.Context, in io.Reader, out, errOut io.Writer, handlers ...Handler) (status int) {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(errOut, nil)))
+	logger := slog.New(slog.NewJSONHandler(errOut, nil))
+	slog.SetDefault(logger)
 	fail := func(status int, format string, args ...any) int {
 		fmt.Fprintf(errOut, format+"\n", args...)
 		return status
@@ -101,7 +102,7 @@ func ServeIO(ctx context.Context, in io.Reader, out, errOut io.Writer, handlers 
 		}
 		r := req.GetRun()
 		run, err := handlers[i].Run(ctx, Call{ID: req.CallId, Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step,
-			Target: r.Target, Self: req.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline}, r.Args)
+			Target: r.Target, Self: req.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline, Log: logger}, r.Args)
 		if err != nil {
 			return fail(ExitFailed, "%v", err)
 		}

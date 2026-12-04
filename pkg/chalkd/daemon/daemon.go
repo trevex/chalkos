@@ -34,6 +34,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -105,9 +106,8 @@ func linkedCommand(argv []string) ([]string, bool) {
 }
 
 // newCommand is chalkd's command tree: its own commands, and those of each flavor below the
-// flavor's name, as the units of the flavor's own module run them.
-// modules/node/runtime/effects.nix lists the names of chalkd's own commands, which an effect's run
-// of chalkd may use without naming a flavor.
+// flavor's name, as the units of the flavor's own module run them. A flavor may not be named like
+// one of chalkd's own commands.
 func (d daemon) newCommand() (*cobra.Command, error) {
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	reg, err := flavor.NewRegistry(imageflavor.None, d.plugins(node)...)
@@ -131,8 +131,9 @@ func (d daemon) newCommand() (*cobra.Command, error) {
 		},
 		healthCommand(d.health),
 		d.checkCommand(),
+		d.hooksCommand(),
 	}
-	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...), nil
+	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
 
 // checkCommand is chalkd check --system <system> --facts <socket>.
@@ -440,6 +441,13 @@ func (d daemon) serve() error {
 	if srv.Loader.Contract, err = contract.Load(contract.DefaultDir, contract.RenderRoot(srv.Loader.Render.Root)); err != nil {
 		return err
 	}
+	// The image's hooks, which its build checked: a table that does not parse is a defect of
+	// chalkd or of the image, and chalkd does not start with it. Maintenance mode runs no hooks.
+	if creds.mode == nodev1.Mode_MODE_NORMAL {
+		if srv.HookTable, err = loadHookTable(filepath.Join(contract.DefaultDir, hook.TableFile)); err != nil {
+			return err
+		}
+	}
 	srv.RenewOnApplyConfig = renewOnApplyConfig(os.Getenv)
 	// The image's chalkos.console options: serve the console on its socket, and let it act.
 	serveConsole := os.Getenv("CHALKD_CONSOLE") == "1"
@@ -499,6 +507,7 @@ func (d daemon) serve() error {
 		// resumes once they run and once chalkd listens, which keeps the node reachable meanwhile.
 		// It ends with ctx, and chalkd waits for it as for the loops.
 		loops.Go(func() { srv.ResumeTrial(ctx) })
+		loops.Go(func() { srv.PruneHookResults(ctx) })
 	}
 	go announceAddresses(ctx, srv.CurrentFingerprint)
 	// The Logs streams end once chalkd stops, as nothing they hold needs to finish.
@@ -606,4 +615,20 @@ func addresses() string {
 		return "none yet"
 	}
 	return strings.Join(ips, " ")
+}
+
+// loadHookTable reads the image's hook table at path; nil for an image without one.
+func loadHookTable(path string) (*hook.Table, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	table, err := hook.ParseTable(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return table, nil
 }

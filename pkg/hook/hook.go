@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math/big"
 	"reflect"
@@ -46,6 +47,10 @@ type Call struct {
 	Staged       bool
 	// Deadline is when the call's answer is of no more use.
 	Deadline time.Time
+	// Log writes the hook's log lines to the call's log, which chalkd puts in the journal with the
+	// call's ID; slog's default logger when nil. A built-in hook logs through it: chalkd's own
+	// default logger is not the call's.
+	Log *slog.Logger
 }
 
 // Result is a hook's answer with facts of type F.
@@ -144,6 +149,9 @@ func handler[A, F any](name string, effect hookv1.HookSchema_Effect, fn func(con
 		}
 		if err := decode(args, &a); err != nil {
 			return nil, fmt.Errorf("hook %s: its arguments: %w", name, err)
+		}
+		if c.Log == nil {
+			c.Log = slog.Default()
 		}
 		r := fn(ctx, c, a)
 		return r.response(s)

@@ -45,6 +45,15 @@ var (
 	// FenceRequired: a call that changes the node carried no fencing token while the node holds
 	// one. The metadata names the node's token (accepted) and when it accepted it (acceptedAt).
 	FenceRequired = Reason{Core, "FENCE_REQUIRED"}
+	// HookFailed: a hook failed rather than answered: its program exited non-zero, timed out,
+	// printed more than 1 MiB or no response, or answered against its schema. The metadata names
+	// the hook (hook) and the call (callId).
+	HookFailed = Reason{Core, "HOOK_FAILED"}
+	// HookArgs: a call named no hook of the image's hook table, its call ID is not 8 to 32
+	// lower-case hex digits, its arguments do not match the hook's schema, a write hook's call
+	// names no run or step, or one too long or not valid as a name, or the step holds the result
+	// of another hook. The metadata names the hook (hook).
+	HookArgs = Reason{Core, "HOOK_ARGS"}
 )
 
 // String is domain/NAME, such as kubernetes.chalkos.dev/REVOKED_LIST_FULL; NAME alone without a

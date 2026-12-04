@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"slices"
 	"time"
 
@@ -55,13 +56,13 @@ var passphraseTest = []string{
 	"--property=ReadWritePaths=-/run/cryptsetup",
 }
 
-func (s Sandbox) Run(ctx context.Context, c Command, stdin []byte, limit int) ([]byte, error) {
+func (s Sandbox) Run(ctx context.Context, c Command, stdin []byte, limit int, stderr io.Writer) ([]byte, error) {
 	unit := unitName(c.Name)
 	args, err := s.command(unit, c, runTime(ctx))
 	if err != nil {
 		return nil, err
 	}
-	out, err := command.Run(ctx, args, stdin, limit)
+	out, err := command.RunTo(ctx, args, stdin, limit, stderr)
 	if ctx.Err() != nil {
 		// systemd-run is gone, and the unit may run on.
 		command.StopUnit(unit)

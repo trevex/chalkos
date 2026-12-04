@@ -7,22 +7,23 @@ description: "Where the node API and the flavors' APIs are defined, how chalkd s
 
 [chalkd checks the role of every request](../../how-it-works/node/security.md#chalkd-checks-the-role-of-every-request) explains the API's roles; this page maps the API to the code.
 
-## Four proto files define the APIs
+## Five proto files define the APIs
 
-The API is defined in four files below `api/chalkos/`:
+The API is defined in five files below `api/chalkos/`:
 
 | File | What it holds |
 | --- | --- |
 | `node/v1/node.proto` | NodeService, which every image serves. |
 | `kubernetes/v1/kubernetes.proto` | The Kubernetes flavor's API. |
 | `router/v1/router.proto` | The router flavor's API. |
+| `hook/v1/hook.proto` | HookService, which runs a flavor's hooks, and what chalkd and a hook program exchange. |
 | `check/v1/check.proto` | What chalkd and an image's checker exchange. No client calls it, and the API reference leaves it out. |
 
 `buf generate` writes the Go code below `pkg/api/`. Comments in the proto files become the
 [Node API](../../reference/api.md) page, so they are written for users.
 
-chalkd serves NodeService over Connect on TCP port 50000 with mutual TLS. It mounts the service of each
-flavor plugin it is built with beside it.
+chalkd serves NodeService and HookService over Connect on TCP port 50000 with mutual TLS. It mounts
+the service of each flavor plugin it is built with beside them.
 
 ## Each method has a permission entry
 
@@ -166,3 +167,59 @@ if client.IsReason(err, reason.StaleFence) {
 	// another executor took over the cluster; stop
 }
 ```
+
+## HookService runs a flavor's hooks
+
+`HookService.Run` runs one hook of the image's hook table, `/etc/chalkos/hooks.json`. The handler
+is `hookService` in `pkg/chalkd/hooks.go`. Its permission sits in `Server.gates`, not in
+`permissions`, because it reads the hook table: normal mode only, the reader role, the console
+allowed, and fenced, with `Unfenced` set for the running image's read hooks and for a hook the
+table lacks, which `Run` refuses. A read hook is admitted without a token. A write hook and a
+staged call are fenced as every change is: they need a token while the node holds a fence, and
+pass without one while it holds none. A staged call is fenced whatever its hook does, as its hook
+is the staged image's, whose effect the authoriser does not read. Each hook declares its own role in the
+table, `operator` unless it says otherwise. `Run` checks that role itself, as `RunDiagnostic`
+checks a diagnostic's. The console passes every role.
+
+The authoriser checks the role once before it admits a fenced call's token, so a caller that may
+not run the hook cannot raise the node's fence with it: the hook's role from the running image's
+table, or `operator` for a staged call, whose hook's role it does not read.
+
+`Run` handles a call in this order:
+
+1. It finds the hook in the table and checks the caller's role.
+2. For a write hook, it checks the fence again, reserves the run's step, so a second call of the
+   step waits until the first has recorded its result, and looks for a recorded result. A result
+   file that cannot be read fails the call with `INTERNAL`, as the step may have run.
+3. It checks the arguments against the hook's schema.
+4. It checks the fence once more, just before the hook starts, and refuses the call with the
+   fence's reason when a newer token was admitted meanwhile. It runs the hook: a built-in hook in chalkd's process, a program as a transient unit
+   ([Hook units](sandbox.md#hook-units)). A staged call holds the lock of upgrades while it runs,
+   so the inactive slot stays as it is, and leaves the node's other changes free.
+5. It checks the answer: it came within the hook's timeout, a result is given and is one of
+   `RESULT_OK`, `RESULT_RETRY` and `RESULT_DENIED`, `RESULT_RETRY` has a delay, a `RESULT_DENIED` reason
+   is one the hook declares, and the facts match their schema. A reason without a domain gets the
+   flavor's name as its domain.
+6. It masks credentials in the message, the facts and the log tail.
+7. For a write hook, it records a final result before it answers, and releases the step.
+
+A write hook's call names its run and step, each at most 238 bytes once path-escaped, so the temporary file a result is written to fits a
+file name. chalkd keeps
+a final result, `RESULT_OK` or `RESULT_DENIED` but not `RESULT_RETRY`, with the hook's name in
+`<STATE>/hooks/results/<run>/<step>.json`. A later call of the same hook, run and step gets that
+result with `replayed` set, and the hook does not run again; a call of another hook for that step
+is refused with `HOOK_ARGS`. This
+covers an executor that lost an answer and asks again. chalkd removes results older than 7 days
+when it starts and once a day after that, and the run directories they leave empty unless a result
+is being written into one.
+
+Two reasons tell a caller's mistake from a hook's failure. Both are `chalkos.dev` reasons:
+
+| Reason | Code | When |
+| --- | --- | --- |
+| `HOOK_ARGS` | `INVALID_ARGUMENT` | The image declares no such hook, the arguments do not match its schema, the call ID is malformed, or a write hook's run and step are missing, too long, or hold another hook's result. The hook did not run. |
+| `HOOK_FAILED` | `INTERNAL` | The hook ran and failed: its program exited non-zero, ran past its timeout or answered after it, printed no response or more than one, or answered against its schema. The metadata names the call ID, whose journal holds the hook's log. |
+
+A hook that answers `RESULT_DENIED` has not failed. The call succeeds, and the answer carries the
+reason and the last lines of the hook's log.
+

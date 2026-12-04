@@ -4,6 +4,7 @@
 package chalkdtest
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -11,11 +12,15 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	routerplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/router"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/effects"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
 // effectsFixture is the Kubernetes image's effects.json, test/fixtures/kinds/effects.json,
@@ -68,3 +73,16 @@ func Effects(t testing.TB, image string) map[string]json.RawMessage {
 	})
 	return defs
 }
+
+// Stub is a plugin of the flavor Name with no API and no loops, which tests embed to give a
+// flavor the parts they test, such as flavor.Hooks.
+type Stub struct{ Name string }
+
+func (s Stub) Flavor() sdkflavor.Flavor             { return stubFlavor(s.Name) }
+func (Stub) Register(*connect.Server)               {}
+func (Stub) Permissions() map[string]rpc.Permission { return nil }
+func (Stub) Start(context.Context) error            { return nil }
+
+type stubFlavor string
+
+func (f stubFlavor) Name() string { return string(f) }

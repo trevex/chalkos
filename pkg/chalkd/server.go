@@ -21,6 +21,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
@@ -30,6 +31,8 @@ import (
 	"github.com/trevex/chalkos/pkg/facts"
 	"github.com/trevex/chalkos/pkg/fencefile"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/runner"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/modulepolicy"
@@ -189,6 +192,13 @@ type Server struct {
 	// Diagnose runs the diagnostics' commands; nil runs them as transient systemd units. Tests
 	// replace it.
 	Diagnose diagnostics.Runner
+	// HookTable is the image's hook table, /etc/chalkos/hooks.json; nil on an image without
+	// hooks, which HookService.Run then refuses every call of.
+	HookTable *hook.Table
+	// HookRunner runs hook programs; nil runs them as transient systemd units. Tests replace it.
+	HookRunner runner.Runner
+	// HookJournal emits a hook's log lines; nil sends them to the journal. Tests replace it.
+	HookJournal func(fields map[string]string) func(runner.Line)
 	// Plugins are the flavors chalkd is built with and the one of them the image carries; nil
 	// serves the node API alone, as on an image of the base alone.
 	Plugins *flavor.Registry
@@ -237,6 +247,13 @@ type Server struct {
 	logStreams quota
 	// diagnosticRuns counts the RunDiagnostic calls running.
 	diagnosticRuns quota
+	// hookSchemas are the compiled JSON Schemas of HookTable's hooks, by compiledKey.
+	hookSchemas sync.Map
+	// hookSteps reserves a write hook's run and step for one call at a time.
+	hookSteps stepReservations
+	// hookResultsMu is held for reading while a write hook's result is written, and for writing
+	// while pruning removes a run's directory.
+	hookResultsMu sync.RWMutex
 	// streamIdle bounds how long the client of an install or an upgrade may send nothing; zero is
 	// idleStream. Tests shorten it.
 	streamIdle time.Duration
@@ -295,6 +312,9 @@ func Permissions() map[string]rpc.Permission { return maps.Clone(permissions) }
 type gate struct {
 	rpc.Permission
 	flavor string
+	// authorize, for a procedure with Permission.Unfenced, refuses a request its caller may not
+	// make before the authorizer admits the request's token, so the caller cannot raise the fence.
+	authorize func(ctx context.Context, req any) error
 }
 
 // gates are the permissions of the node API and of every plugin's API. The authorizer
@@ -303,11 +323,17 @@ type gate struct {
 func (s *Server) gates() map[string]gate {
 	g := map[string]gate{}
 	for procedure, p := range permissions {
-		g[procedure] = gate{p, imageflavor.None}
+		g[procedure] = gate{Permission: p, flavor: imageflavor.None}
 	}
+	g[hookv1connect.HookServiceRunProcedure] = gate{rpc.Permission{
+		Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed,
+		// A write hook is admitted by its fence once the request names it, and once its caller
+		// has the hook's role; a read hook unfenced. Run checks each hook's own role again.
+		Fenced: true, Unfenced: s.readHook,
+	}, imageflavor.None, s.hookFenceRole}
 	for _, plugin := range s.Plugins.All() {
 		for procedure, p := range plugin.Permissions() {
-			g[procedure] = gate{p, plugin.Flavor().Name()}
+			g[procedure] = gate{Permission: p, flavor: plugin.Flavor().Name()}
 		}
 	}
 	return g
@@ -378,6 +404,7 @@ func (s *Server) mux() http.Handler {
 	for _, p := range s.Plugins.All() {
 		p.Register(server)
 	}
+	hookv1connect.RegisterHookServiceHandler(server, hookService{s})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server,
 		connecthttp.WithReadMaxBytes(maxMessageBytes),
@@ -472,7 +499,7 @@ func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 		}
 		if g.Unfenced != nil {
 			// Admitted once the request is read, which says whether it changes anything.
-			r := &admitOnReceive{ServerStream: stream, a: a, ctx: ctx, unfenced: g.Unfenced}
+			r := &admitOnReceive{ServerStream: stream, a: a, ctx: ctx, unfenced: g.Unfenced, authorize: g.authorize}
 			return next(rpc.WithFenceCheck(ctx, r.still), spec, r)
 		}
 		still, err := a.fence(ctx)
@@ -500,7 +527,9 @@ type admitOnReceive struct {
 	a        authorizer
 	ctx      context.Context
 	unfenced func(req any) bool
-	received bool
+	// authorize, when set, refuses a request before its token is admitted.
+	authorize func(ctx context.Context, req any) error
+	received  bool
 	// check is the fence check of the admitted call; nil for one that passed unfenced.
 	check func() error
 }
@@ -512,6 +541,11 @@ func (r *admitOnReceive) Receive(msg any) error {
 	r.received = true
 	if r.unfenced(msg) {
 		return nil
+	}
+	if r.authorize != nil {
+		if err := r.authorize(r.ctx, msg); err != nil {
+			return domainCodes.Error(err)
+		}
 	}
 	check, err := r.a.fence(r.ctx)
 	if err != nil {

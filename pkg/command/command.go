@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,13 +31,23 @@ const maxStderr = 4096
 // output, refusing more than limit bytes. A failed program is an Error holding the start of its
 // standard error; Run returns its output too, since a renderer prints its refusals and then fails.
 func Run(ctx context.Context, argv []string, stdin []byte, limit int, env ...string) ([]byte, error) {
+	stderr := &capped{limit: maxStderr}
+	out, err := RunTo(ctx, argv, stdin, limit, stderr, env...)
+	if failed, ok := errors.AsType[*Error](err); ok {
+		failed.Stderr = strings.TrimSpace(stderr.buf.String())
+	}
+	return out, err
+}
+
+// RunTo is Run with standard error written to stderr as the command writes it, uncapped; the
+// Error of a failed command then holds no Stderr.
+func RunTo(ctx context.Context, argv []string, stdin []byte, limit int, stderr io.Writer, env ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	cmd.Stdin = bytes.NewReader(stdin)
 	out := &limited{limit: limit}
-	stderr := &capped{limit: maxStderr}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
 	err := cmd.Run()
@@ -48,7 +59,7 @@ func Run(ctx context.Context, argv []string, stdin []byte, limit int, env ...str
 		if exit.ExitCode() < 0 {
 			status = exit.String()
 		}
-		return out.buf.Bytes(), &Error{Status: status, Stderr: strings.TrimSpace(stderr.buf.String())}
+		return out.buf.Bytes(), &Error{Status: status}
 	}
 	if err != nil {
 		return nil, err

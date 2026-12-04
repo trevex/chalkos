@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -377,7 +378,7 @@ func TestApplyConfigUndoesAFailedDeliveryOnItsFacts(t *testing.T) {
 // others follow.
 type factSequence struct{ values []string }
 
-func (f *factSequence) Run(context.Context, facts.Command, []byte, int) ([]byte, error) {
+func (f *factSequence) Run(context.Context, facts.Command, []byte, int, io.Writer) ([]byte, error) {
 	v := f.values[0]
 	if len(f.values) > 1 {
 		f.values = f.values[1:]
