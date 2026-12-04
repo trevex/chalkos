@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -22,34 +23,154 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func generate(t *testing.T) Secrets {
-	t.Helper()
+func noIdentities() ([]age.Identity, error) { return nil, errors.New("asked for an identity") }
+
+func TestGenerateHoldsCoreMaterialAlone(t *testing.T) {
 	s, err := Generate(now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
-}
-
-var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
-
-func noIdentities() ([]age.Identity, error) { return nil, errors.New("asked for an identity") }
-
-func TestGenerate(t *testing.T) {
-	s := generate(t)
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, _, err := s.NodeCA.Parse()
+	if s.Version != 4 || s.StoreVersion != 0 || len(s.Clusters) != 0 || len(s.RecoverySecret) != RecoverySecretSize {
+		t.Errorf("Generate = %v, want version 4, store version 0, a recovery secret and no cluster", s)
+	}
+	if _, _, err := s.OSCA.Parse(); err != nil {
+		t.Errorf("OS CA: %v", err)
+	}
+	if s.NodeCA() != (pki.CertKey{}) {
+		t.Error("a node CA without clusters")
+	}
+}
+
+func TestAddCluster(t *testing.T) {
+	s, err := Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCluster("lab", "kubernetes", now); err != nil {
+		t.Fatal(err)
+	}
+	nodeCA, _, err := s.NodeCA().Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !pki.IsNodeCA(nodeCA) {
 		t.Error("the node CA is no node CA")
 	}
+	if err := pki.ValidateNodeCA(s.NodeCA(), s.OSCA.Certificate); err != nil {
+		t.Errorf("the node CA: %v", err)
+	}
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
+	if s.Clusters["edge"].NodeCA.Current.CertKey() != s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "router" {
+		t.Error("the second cluster holds another node CA")
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	err = s.AddCluster("lab", "kubernetes", now)
+	if want := "the secrets file holds the cluster lab already"; err == nil || err.Error() != want {
+		t.Errorf("adding lab again: %v, want %q", err, want)
+	}
+}
+
+func TestValidateRefusesNodeCAsThatDiffer(t *testing.T) {
+	s := generate(t)
+	if err := s.AddCluster("zone", "router", now); err != nil {
+		t.Fatal(err)
+	}
+	other, err := pki.NewNodeCA(s.OSCA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Clusters["zone"].NodeCA = nodeCAMaterial(other)
+	err = s.Validate()
+	if want := "clusters.zone.nodeCA: every cluster holds the same node CA"; err == nil || err.Error() != want {
+		t.Errorf("Validate = %v, want %q", err, want)
+	}
+}
+
+func TestValidateMaterial(t *testing.T) {
+	foreign, err := pki.NewCA("foreign", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		material Material
+		want     string
+	}{
+		"an x509-ca whose key does not match": {Material{Type: "x509-ca", Current: Value{Certificate: generate(t).OSCA.Certificate, Key: foreign.Key}},
+			"clusters.lab.materials.m: private key does not belong to the certificate"},
+		"a signing-key that does not parse": {Material{Type: "signing-key", Current: Value{Key: "not a key"}},
+			"clusters.lab.materials.m: the key is no PEM PRIVATE KEY"},
+		"a named-symmetric-key without a name": {Material{Type: "named-symmetric-key", Current: Value{Key: "c2l4dGVlbiBieXRlIGtleSE="}},
+			`clusters.lab.materials.m: the name "" is empty or holds a colon, space or control character`},
+		"a random without a value": {Material{Type: "random"},
+			"clusters.lab.materials.m: no value"},
+		"another type": {Material{Type: "leaf", Current: Value{Value: []byte("x")}},
+			`clusters.lab.materials.m: type "leaf" is none of x509-ca, signing-key, named-symmetric-key, random`},
+	} {
+		s := generate(t)
+		s.Clusters["lab"].Materials["m"] = &tc.material
+		if err := s.Validate(); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: Validate = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestPublicHoldsCertificatesAlone(t *testing.T) {
+	s := generate(t)
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
+	s.Clusters["edge"].Materials = map[string]*Material{"token": {Type: "random", Current: Value{Value: []byte("a token of the edge")}}}
 	pub := s.Public()
-	if pub.OSCA.Key != "" || pub.OSCA.Certificate != s.OSCA.Certificate || pub.NodeCA.Key != "" || pub.NodeCA.Certificate != s.NodeCA.Certificate {
-		t.Errorf("public part = %+v, want the CA certificate only", pub)
+	if pub.Version != 4 || pub.OSCA.Certificate != s.OSCA.Certificate || pub.OSCA.Key != "" {
+		t.Errorf("public OS CA = %v", pub.OSCA)
+	}
+	k := kube(t, s)
+	lab := pub.Clusters["lab"]
+	if lab.NodeCA != s.NodeCA().Certificate || pub.Clusters["edge"].NodeCA != s.NodeCA().Certificate {
+		t.Error("the public half lacks a cluster's node CA")
+	}
+	if len(lab.Materials) != 4 || lab.Materials["ca"] != k.CA.Certificate || lab.Materials["kubeletServingCA"] != k.KubeletServingCA.Certificate {
+		t.Errorf("the public materials of lab = %v, want the four CA certificates", lab.Materials)
+	}
+	if len(pub.Clusters["edge"].Materials) != 0 {
+		t.Errorf("the public materials of edge = %v, want none", pub.Clusters["edge"].Materials)
+	}
+	data, err := json.Marshal(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"key"`) || strings.Contains(string(data), "PRIVATE KEY") || strings.Contains(string(data), "token") {
+		t.Errorf("the public half holds a key: %s", data)
+	}
+	read, err := ReadPublic(data)
+	if err != nil || read.Clusters["lab"].Materials["etcdCA"] != k.EtcdCA.Certificate {
+		t.Errorf("ReadPublic = %v, %v", read, err)
+	}
+}
+
+func TestStringRedacts(t *testing.T) {
+	s := generate(t)
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
+	s.Clusters["edge"].Materials = map[string]*Material{"token": {Type: "random", Current: Value{Value: []byte("a token of the edge")}}}
+	out := fmt.Sprintf("%v %+v %#v %s %v %#v %v", s, s, s, s, *s.Clusters["lab"], s.Clusters["edge"], s.Clusters["edge"].Materials)
+	k := kube(t, s)
+	for _, secret := range []string{"PRIVATE KEY", string(s.RecoverySecret), base64.StdEncoding.EncodeToString(s.RecoverySecret),
+		base64.StdEncoding.EncodeToString(k.EncryptionKey), "a token of the edge", base64.StdEncoding.EncodeToString([]byte("a token of the edge"))} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%s holds %q", out, secret)
+		}
+	}
+	if !strings.Contains(out, "edge lab") || !strings.Contains(out, "version: 4") {
+		t.Errorf("%s does not name the version and the clusters", out)
 	}
 }
 
@@ -63,7 +184,7 @@ func TestReadPlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OSCA != s.OSCA || got.NodeCA != s.NodeCA || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
+	if got.OSCA != s.OSCA || got.NodeCA() != s.NodeCA() || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
 		t.Error("plaintext round trip changed the secrets")
 	}
 }
@@ -283,16 +404,32 @@ func TestSecretsValidateRejectsNonCAOSCA(t *testing.T) {
 	}
 }
 
-func TestReadRefusesOlderVersions(t *testing.T) {
+func TestReadRefusesOtherVersions(t *testing.T) {
 	s := generate(t)
-	for _, version := range []int{1, 2} {
+	for _, version := range []int{1, 2, 3, 5} {
 		old := s
 		old.Version = version
 		data, _ := old.Encode()
 		_, err := Read(data, noIdentities)
-		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("version %d is not supported", version)) || !strings.Contains(err.Error(), "chalkctl gen secrets") {
-			t.Errorf("version %d: %v, want a refusal naming chalkctl gen secrets", version, err)
+		want := fmt.Sprintf("version %d is not supported; chalkos reads version 4 only, so generate new secrets with chalkctl gen secrets", version)
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("version %d: %v, want %q", version, err, want)
 		}
+		if _, ok := errors.AsType[*VersionError](err); !ok {
+			t.Errorf("version %d: %v is no VersionError", version, err)
+		}
+	}
+	// A version 3 file holds fields version 4 lacks: it is refused for its version all the same.
+	_, err := Read([]byte(`{"version": 3, "kubernetes": {}, "nodeCA": {}}`), noIdentities)
+	if err == nil || !strings.Contains(err.Error(), "version 3 is not supported") {
+		t.Errorf("a version 3 file: %v", err)
+	}
+}
+
+func TestReadPublicRefusesOtherVersions(t *testing.T) {
+	_, err := ReadPublic([]byte(`{"version": 3, "osCA": {"certificate": ""}, "kubernetes": {}}`))
+	if want := "the public secrets file is version 3; chalkos reads version 4 only"; err == nil || err.Error() != want {
+		t.Errorf("ReadPublic = %v, want %q", err, want)
 	}
 }
 
@@ -311,16 +448,18 @@ func TestSecretsValidateRejectsNodeCA(t *testing.T) {
 	}
 	rootWithoutIntermediates := generate(t)
 	rootWithoutIntermediates.OSCA = leafCA
-	if rootWithoutIntermediates.NodeCA, err = pki.NewNodeCA(leafCA, now); err != nil {
+	underLeafCA, err := pki.NewNodeCA(leafCA, now)
+	if err != nil {
 		t.Fatal(err)
 	}
+	rootWithoutIntermediates.SetNodeCA(underLeafCA)
 	for name, edit := range map[string]func(s *Secrets){
-		"from another OS CA":            func(s *Secrets) { s.NodeCA = foreign },
-		"the OS CA itself":              func(s *Secrets) { s.NodeCA = s.OSCA },
-		"a Kubernetes CA":               func(s *Secrets) { s.NodeCA = s.Kubernetes.CA },
-		"without its key":               func(s *Secrets) { s.NodeCA.Key = "" },
+		"from another OS CA":            func(s *Secrets) { s.SetNodeCA(foreign) },
+		"the OS CA itself":              func(s *Secrets) { s.SetNodeCA(s.OSCA) },
+		"a Kubernetes CA":               func(s *Secrets) { s.SetNodeCA(kube(t, *s).CA) },
+		"without its key":               func(s *Secrets) { s.SetNodeCA(pki.CertKey{Certificate: s.NodeCA().Certificate}) },
 		"under an OS CA of leaves only": func(s *Secrets) { *s = rootWithoutIntermediates },
-		"missing":                       func(s *Secrets) { s.NodeCA = pki.CertKey{} },
+		"missing":                       func(s *Secrets) { s.SetNodeCA(pki.CertKey{}) },
 	} {
 		s := generate(t)
 		edit(&s)
@@ -386,7 +525,7 @@ func TestReadPublic(t *testing.T) {
 // or keys leaves the original as it is.
 func TestCloneSharesNothing(t *testing.T) {
 	s := generate(t)
-	if err := s.BeginRotation(RotateOSCA, time.Now()); err != nil {
+	if err := s.BeginRotation(RotateOSCA, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.Clone()
@@ -398,8 +537,8 @@ func TestCloneSharesNothing(t *testing.T) {
 	}
 	c.Rotation.Phase = PhaseSwitch
 	c.Accepted.OSCA[0] = "changed"
-	c.Kubernetes.EncryptionKey[0] ^= 0xff
-	if s.Rotation.Phase != PhaseAccept || s.Accepted.OSCA[0] == "changed" || bytes.Equal(c.Kubernetes.EncryptionKey, s.Kubernetes.EncryptionKey) {
+	c.Clusters["lab"].Materials["encryptionKey"].Current.Key = "changed"
+	if s.Rotation.Phase != PhaseAccept || s.Accepted.OSCA[0] == "changed" || s.Clusters["lab"].Materials["encryptionKey"].Current.Key == "changed" {
 		t.Error("changing the clone changed the secrets")
 	}
 }

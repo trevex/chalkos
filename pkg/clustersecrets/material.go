@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,9 @@ type MaterialType = materials.Type
 
 // Material is a managed material of a cluster: its type, its current value, the values still
 // accepted besides it while it rotates, the digest of the declaration it was generated from, and
-// whether no image of the cluster declares it any more.
+// whether no image of the cluster declares it any more. A material written without its
+// declaration's digest, as a hand-made file's, is never reported for changed generation
+// parameters.
 type Material struct {
 	Type        MaterialType `json:"type"`
 	Current     Value        `json:"current"`
@@ -28,6 +31,37 @@ type Material struct {
 	Declaration string       `json:"declaration,omitempty"`
 	Orphaned    bool         `json:"orphaned,omitempty"`
 }
+
+// clone is a copy of the material that shares no value with it.
+func (m Material) clone() Material {
+	m.Current = m.Current.clone()
+	accepted := make([]Value, 0, len(m.Accepted))
+	for _, a := range m.Accepted {
+		accepted = append(accepted, a.clone())
+	}
+	if m.Accepted != nil {
+		m.Accepted = accepted
+	}
+	return m
+}
+
+// clone is a copy of the value that shares no bytes with it.
+func (v Value) clone() Value {
+	v.Value = slices.Clone(v.Value)
+	return v
+}
+
+// String names the material's type and what it holds and never prints a key or a value.
+func (m Material) String() string {
+	orphaned := ""
+	if m.Orphaned {
+		orphaned = ", orphaned"
+	}
+	return fmt.Sprintf("clustersecrets.Material{type: %s, current: %v, accepted: %d%s}", m.Type, m.Current, len(m.Accepted), orphaned)
+}
+
+// GoString redacts like String.
+func (m Material) GoString() string { return m.String() }
 
 // Value is one value of a material. An x509-ca holds Certificate and Key (PEM); a signing-key Key
 // (PEM PKCS#8) and, among the accepted values, PublicKey (PEM); a named-symmetric-key Name and Key

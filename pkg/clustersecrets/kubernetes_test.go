@@ -1,18 +1,16 @@
 package clustersecrets
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-func TestGenerateHasKubernetes(t *testing.T) {
+func TestKubernetesOfACluster(t *testing.T) {
 	s := generate(t)
-	if s.Version != 3 {
-		t.Errorf("version = %d, want 3", s.Version)
-	}
-	k := s.Kubernetes
+	k := kube(t, s)
 	for name, ca := range map[string]pki.CertKey{"ca": k.CA, "frontProxyCA": k.FrontProxyCA, "etcdCA": k.EtcdCA, "kubeletServingCA": k.KubeletServingCA} {
 		cert, _, err := ca.Parse()
 		if err != nil {
@@ -25,14 +23,66 @@ func TestGenerateHasKubernetes(t *testing.T) {
 	if _, err := pki.ParseECKey(k.ServiceAccountKey); err != nil {
 		t.Errorf("service account key: %v", err)
 	}
-	if len(k.EncryptionKey) != EncryptionKeySize {
-		t.Errorf("encryption key has %d bytes", len(k.EncryptionKey))
+	if len(k.EncryptionKey) != EncryptionKeySize || !strings.HasPrefix(k.EncryptionKeyName, "chalkos-") {
+		t.Errorf("encryption key %s has %d bytes", k.EncryptionKeyName, len(k.EncryptionKey))
 	}
-	pub := s.Public()
-	if pub.Kubernetes.CA.Certificate != k.CA.Certificate || pub.Kubernetes.CA.Key != "" ||
-		pub.Kubernetes.EtcdCA.Key != "" || pub.Kubernetes.FrontProxyCA.Key != "" || pub.Kubernetes.KubeletServingCA.Key != "" ||
-		pub.Kubernetes.KubeletServingCA.Certificate != k.KubeletServingCA.Certificate {
-		t.Errorf("public Kubernetes part = %+v, want the CA certificates only", pub.Kubernetes)
+}
+
+// TestKubernetesViewRoundTrip reads a cluster's materials, accepted values of each kind among
+// them, as the Kubernetes view and writes the view back without a change.
+func TestKubernetesViewRoundTrip(t *testing.T) {
+	s := generate(t)
+	other := generate(t)
+	ok := kube(t, other)
+	sa, err := pki.ServiceAccountPublicKey(ok.ServiceAccountKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	editKube(t, &s, func(k *KubernetesSecrets) {
+		k.Accepted = KubernetesAccepted{
+			CA: []string{ok.CA.Certificate}, FrontProxyCA: []string{ok.FrontProxyCA.Certificate},
+			EtcdCA: []string{ok.EtcdCA.Certificate}, KubeletServingCA: []string{ok.KubeletServingCA.Certificate},
+			ServiceAccountKeys: []string{sa}, EncryptionKeys: []EncryptionKey{{Name: "old", Key: ok.EncryptionKey}},
+		}
+	})
+	before, err := json.Marshal(s.Clusters["lab"].Materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range s.Clusters["lab"].Materials {
+		if m.Declaration == "" || len(m.Accepted) != 1 {
+			t.Fatalf("material %v lost its declaration or holds %d accepted values", m, len(m.Accepted))
+		}
+	}
+	k := kube(t, s)
+	if k.Accepted.EtcdCA[0] != ok.EtcdCA.Certificate || k.Accepted.ServiceAccountKeys[0] != sa || k.Accepted.EncryptionKeys[0].Name != "old" ||
+		string(k.Accepted.EncryptionKeys[0].Key) != string(ok.EncryptionKey) {
+		t.Errorf("the view reads accepted %v", k.Accepted)
+	}
+	if err := s.SetKubernetes("lab", k); err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(s.Clusters["lab"].Materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Errorf("writing the view back changed the materials:\n%s\n%s", before, after)
+	}
+}
+
+func TestKubernetesOfAClusterWithoutMaterials(t *testing.T) {
+	s := generate(t)
+	if err := s.AddCluster("edge", "kubernetes", now); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.KubernetesOf("edge")
+	if want := "cluster edge holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster edge"; err == nil || err.Error() != want {
+		t.Errorf("KubernetesOf = %v, want %q", err, want)
+	}
+	_, err = s.KubernetesOf("nope")
+	if want := "the secrets file holds no cluster nope; add it with chalkctl secrets sync --cluster nope"; err == nil || err.Error() != want {
+		t.Errorf("KubernetesOf = %v, want %q", err, want)
 	}
 }
 
@@ -41,17 +91,13 @@ func TestValidateRejectsKubernetesMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notCA := generate(t)
-	notCA.Kubernetes.EtcdCA = leaf
-	shortKey := generate(t)
-	shortKey.Kubernetes.EncryptionKey = shortKey.Kubernetes.EncryptionKey[:16]
-	badSA := generate(t)
-	badSA.Kubernetes.ServiceAccountKey = "not a key"
-	for name, s := range map[string]Secrets{
-		"etcd CA not a CA":     notCA,
-		"short encryption key": shortKey,
-		"service account key":  badSA,
+	for name, edit := range map[string]func(k *KubernetesSecrets){
+		"etcd CA not a CA":     func(k *KubernetesSecrets) { k.EtcdCA = leaf },
+		"short encryption key": func(k *KubernetesSecrets) { k.EncryptionKey = k.EncryptionKey[:16] },
+		"service account key":  func(k *KubernetesSecrets) { k.ServiceAccountKey = "not a key" },
 	} {
+		s := generate(t)
+		editKube(t, &s, edit)
 		if err := s.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
@@ -61,16 +107,16 @@ func TestValidateRejectsKubernetesMismatch(t *testing.T) {
 func TestValidateRejectsSharedCAs(t *testing.T) {
 	for _, tc := range []struct {
 		name, a, b string
-		edit       func(s *Secrets)
+		edit       func(s *Secrets, k *KubernetesSecrets)
 	}{
-		{"etcd CA is the Kubernetes CA", "kubernetes.ca", "kubernetes.etcdCA", func(s *Secrets) { s.Kubernetes.EtcdCA = s.Kubernetes.CA }},
-		{"front-proxy CA is the Kubernetes CA", "kubernetes.ca", "kubernetes.frontProxyCA", func(s *Secrets) { s.Kubernetes.FrontProxyCA = s.Kubernetes.CA }},
-		{"kubelet serving CA is the Kubernetes CA", "kubernetes.ca", "kubernetes.kubeletServingCA", func(s *Secrets) { s.Kubernetes.KubeletServingCA = s.Kubernetes.CA }},
-		{"etcd CA is the OS CA", "osCA", "kubernetes.etcdCA", func(s *Secrets) { s.Kubernetes.EtcdCA = s.OSCA }},
-		{"Kubernetes CA is the node CA", "nodeCA", "kubernetes.ca", func(s *Secrets) { s.Kubernetes.CA = s.NodeCA }},
+		{"etcd CA is the Kubernetes CA", "clusters.lab.materials.ca", "clusters.lab.materials.etcdCA", func(_ *Secrets, k *KubernetesSecrets) { k.EtcdCA = k.CA }},
+		{"front-proxy CA is the Kubernetes CA", "clusters.lab.materials.ca", "clusters.lab.materials.frontProxyCA", func(_ *Secrets, k *KubernetesSecrets) { k.FrontProxyCA = k.CA }},
+		{"kubelet serving CA is the Kubernetes CA", "clusters.lab.materials.ca", "clusters.lab.materials.kubeletServingCA", func(_ *Secrets, k *KubernetesSecrets) { k.KubeletServingCA = k.CA }},
+		{"etcd CA is the OS CA", "osCA", "clusters.lab.materials.etcdCA", func(s *Secrets, k *KubernetesSecrets) { k.EtcdCA = s.OSCA }},
+		{"Kubernetes CA is the node CA", "nodeCA", "clusters.lab.materials.ca", func(s *Secrets, k *KubernetesSecrets) { k.CA = s.NodeCA() }},
 	} {
 		s := generate(t)
-		tc.edit(&s)
+		editKube(t, &s, func(k *KubernetesSecrets) { tc.edit(&s, k) })
 		err := s.Validate()
 		if err == nil {
 			t.Errorf("%s: accepted", tc.name)
@@ -85,20 +131,19 @@ func TestValidateRejectsSharedCAs(t *testing.T) {
 		}
 	}
 
-	k := generate(t).Kubernetes
+	// Two clusters share no CA either.
+	s := generate(t)
+	k := kube(t, s)
+	addDeclared(t, &s, "edge", "kubernetes", kubernetesDeclarations())
+	if err := s.SetKubernetes("edge", k); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "clusters.edge.materials.ca") {
+		t.Errorf("two clusters with one Kubernetes CA: %v", err)
+	}
+
 	k.EtcdCA = k.CA
 	if err := k.Validate(); err == nil {
 		t.Error("KubernetesSecrets.Validate accepted an etcd CA that is the Kubernetes CA")
-	}
-}
-
-// TestValidateNamesMissingKubeletServingCA checks that secrets without the kubelet serving CA, as
-// from before chalkos had it, are refused with the way to new ones.
-func TestValidateNamesMissingKubeletServingCA(t *testing.T) {
-	s := generate(t)
-	s.Kubernetes.KubeletServingCA = pki.CertKey{}
-	err := s.Validate()
-	if err == nil || !strings.Contains(err.Error(), "kubernetes.kubeletServingCA is missing") || !strings.Contains(err.Error(), "chalkctl gen secrets") {
-		t.Errorf("Validate = %v, want kubernetes.kubeletServingCA named missing with chalkctl gen secrets", err)
 	}
 }

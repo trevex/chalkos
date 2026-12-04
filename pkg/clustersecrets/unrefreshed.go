@@ -6,15 +6,13 @@ import (
 	"time"
 )
 
-// Unrefreshed is the revocation of a node, which a flavor lists as revoked, that a command run with
-// --ignore-revoked did not refresh after it handed the node certificates or CA material. Until a
-// refresh succeeds, pruning the flavor's revoked nodes may drop the node while what it got is still
-// valid, so chalkctl prunes nothing for the flavor and retries the refresh first.
+// Unrefreshed is the revocation of a node, which the flavor of its cluster lists as revoked, that a
+// command run with --ignore-revoked did not refresh after it handed the node certificates or CA
+// material. Until a refresh succeeds, pruning the cluster's revoked nodes may drop the node while
+// what it got is still valid, so chalkctl prunes nothing for the cluster and retries the refresh
+// first.
 type Unrefreshed struct {
-	// Flavor is the name of the flavor that lists the node as revoked. The JSON key stays layer
-	// until the secrets file's next format.
-	Flavor string `json:"layer"`
-	Node   string `json:"node"`
+	Node string `json:"node"`
 	// Listed is set when the flavor listed the node as revoked before it was handed what it got,
 	// so a refresh that finds it dropped from the list since revokes it again. Otherwise whether
 	// it was revoked was unknown, and a refresh first reads whether it is.
@@ -25,20 +23,34 @@ type Unrefreshed struct {
 	Recorded time.Time `json:"recorded,omitzero"`
 }
 
-// RecordRefreshes updates Unrefreshed after a refresh of the revocations tried, of which those in
+// PendingOf are the cluster's pending revocations; none for a cluster the file does not hold.
+func (s Secrets) PendingOf(cluster string) []Unrefreshed {
+	if c := s.Clusters[cluster]; c != nil {
+		return c.PendingRevocations
+	}
+	return nil
+}
+
+// RecordRefreshes updates the cluster's pending revocations after a refresh of the revocations tried, of which those in
 // left were not refreshed. Each of tried carries the time the record held it with when the
 // refresh read the record, the zero time if it held none. RecordRefreshes drops an entry of
 // tried unless it is left or another command recorded it again since, at another time; it lists
-// each of left once, recorded at now, in place of an entry for the same flavor and node, and
-// listed if either is; it keeps every other entry. It reports whether the record changed. The
-// slice it replaces is left as it was.
-func (s *Secrets) RecordRefreshes(tried, left []Unrefreshed, now time.Time) bool {
+// each of left once, recorded at now, in place of an entry for the same node, and listed if
+// either is; it keeps every other entry. It reports whether the record changed. The slice it
+// replaces is left as it was. A cluster the file does not hold records nothing: chalkctl hands no
+// flavor material to the nodes of a cluster without secrets.
+func (s *Secrets) RecordRefreshes(cluster string, tried, left []Unrefreshed, now time.Time) bool {
+	if s.Clusters[cluster] == nil {
+		return false
+	}
+	s.own()
+	c := s.Clusters[cluster]
 	same := func(a Unrefreshed) func(Unrefreshed) bool {
-		return func(b Unrefreshed) bool { return a.Flavor == b.Flavor && a.Node == b.Node }
+		return func(b Unrefreshed) bool { return a.Node == b.Node }
 	}
 	left = slices.Clone(left)
 	var record []Unrefreshed
-	for _, u := range s.Unrefreshed {
+	for _, u := range c.PendingRevocations {
 		if i := slices.IndexFunc(left, same(u)); i >= 0 {
 			// Left again: recorded anew below.
 			left[i].Listed = left[i].Listed || u.Listed
@@ -54,29 +66,21 @@ func (s *Secrets) RecordRefreshes(tried, left []Unrefreshed, now time.Time) bool
 			record = append(record, u)
 		}
 	}
-	slices.SortFunc(record, func(a, b Unrefreshed) int {
-		if a.Flavor != b.Flavor {
-			return strings.Compare(a.Flavor, b.Flavor)
-		}
-		return strings.Compare(a.Node, b.Node)
-	})
-	if slices.EqualFunc(record, s.Unrefreshed, func(a, b Unrefreshed) bool {
+	slices.SortFunc(record, func(a, b Unrefreshed) int { return strings.Compare(a.Node, b.Node) })
+	if slices.EqualFunc(record, c.PendingRevocations, func(a, b Unrefreshed) bool {
 		return same(a)(b) && a.Listed == b.Listed && a.Recorded.Equal(b.Recorded)
 	}) {
 		return false
 	}
-	s.Unrefreshed = record
+	c.PendingRevocations = record
 	return true
 }
 
-// UnrefreshedOf are the nodes whose revocations by the flavor called flavor Unrefreshed records, in
-// name order.
-func (s Secrets) UnrefreshedOf(flavor string) []string {
+// UnrefreshedOf are the nodes of the cluster whose revocations are pending, in name order.
+func (s Secrets) UnrefreshedOf(cluster string) []string {
 	var names []string
-	for _, u := range s.Unrefreshed {
-		if u.Flavor == flavor {
-			names = append(names, u.Node)
-		}
+	for _, u := range s.PendingOf(cluster) {
+		names = append(names, u.Node)
 	}
 	return names
 }

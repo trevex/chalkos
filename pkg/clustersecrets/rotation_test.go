@@ -3,6 +3,7 @@ package clustersecrets
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -31,7 +32,7 @@ func roundTrip(t *testing.T, s Secrets) Secrets {
 // names of encryption keys, the issuing value first.
 func trusted(t *testing.T, s Secrets, kind RotationKind) []string {
 	t.Helper()
-	k := s.Kubernetes
+	k := kube(t, s)
 	var out []string
 	certs := func(bundles ...string) {
 		for _, b := range bundles {
@@ -88,10 +89,13 @@ func TestRotationPhases(t *testing.T) {
 					others[k] = trusted(t, s, k)
 				}
 			}
-			if err := s.BeginRotation(kind, now); err != nil {
+			if err := s.BeginRotation(kind, clusterOf(kind), now); err != nil {
 				t.Fatal(err)
 			}
 			s = roundTrip(t, s)
+			if s.Rotation.Cluster != clusterOf(kind) {
+				t.Errorf("the rotation's cluster is %q, want %q", s.Rotation.Cluster, clusterOf(kind))
+			}
 			accepting := trusted(t, s, kind)
 			old := len(before)
 			if len(accepting) != 2*old || !slices.Equal(accepting[:old], firstOfEach(before, kind)) && kind != RotateKubernetesCA {
@@ -187,18 +191,102 @@ func TestRotationPhases(t *testing.T) {
 	}
 }
 
+// clusterOf is the cluster a rotation of kind names: lab for the Kubernetes kinds, none for the
+// others.
+func clusterOf(kind RotationKind) string {
+	if kind.flavors() {
+		return "lab"
+	}
+	return ""
+}
+
+// TestRotationChangesItsClusterAlone rotates the Kubernetes materials of one cluster and leaves
+// another Kubernetes cluster's as they are.
+func TestRotationChangesItsClusterAlone(t *testing.T) {
+	for _, kind := range []RotationKind{RotateKubernetesCA, RotateServiceAccountKey, RotateEncryptionKey} {
+		t.Run(string(kind), func(t *testing.T) {
+			s := generate(t)
+			addDeclared(t, &s, "edge", "kubernetes", kubernetesDeclarations())
+			edge, err := json.Marshal(s.Clusters["edge"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			lab, err := json.Marshal(s.Clusters["lab"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.BeginRotation(kind, "lab", now); err != nil {
+				t.Fatal(err)
+			}
+			s.Rotation.Applied = true
+			if err := s.SwitchRotation(); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := json.Marshal(s.Clusters["edge"])
+			if string(after) != string(edge) {
+				t.Error("rotating lab changed edge")
+			}
+			if after, _ := json.Marshal(s.Clusters["lab"]); string(after) == string(lab) {
+				t.Error("rotating lab left it as it was")
+			}
+		})
+	}
+}
+
+func TestBeginRotationNeedsAKubernetesCluster(t *testing.T) {
+	s := generate(t)
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
+	err := s.BeginRotation(RotateKubernetesCA, "edge", now)
+	if want := "cluster edge has the flavor router; kubernetes-ca rotates a Kubernetes cluster's CAs"; err == nil || err.Error() != want {
+		t.Errorf("BeginRotation = %v, want %q", err, want)
+	}
+	if err := s.BeginRotation(RotateEncryptionKey, "nope", now); err == nil || !strings.Contains(err.Error(), "holds no cluster nope") {
+		t.Errorf("BeginRotation of a cluster the file lacks = %v", err)
+	}
+	if err := s.BeginRotation(RotateOSCA, "lab", now); err == nil {
+		t.Error("a rotation of the OS CA named a cluster")
+	}
+	if s.Rotation != nil {
+		t.Errorf("a refused rotation is recorded: %v", s.Rotation)
+	}
+}
+
+// TestKubernetesCARotationKeepsTheSubjects creates the new CAs with the subjects and lifetimes of
+// those they replace.
+func TestKubernetesCARotationKeepsTheSubjects(t *testing.T) {
+	s := generate(t)
+	before := kube(t, s)
+	later := now.Add(24 * time.Hour)
+	if err := s.BeginRotation(RotateKubernetesCA, "lab", later); err != nil {
+		t.Fatal(err)
+	}
+	old, _, _ := before.EtcdCA.Parse()
+	created, _, err := s.Rotation.New.EtcdCA.Parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Subject.CommonName != "etcd-ca" || created.NotAfter.Sub(later) != old.NotAfter.Sub(now) {
+		t.Errorf("the new etcd CA is %s until %s, want etcd-ca for as long as the old one", created.Subject, created.NotAfter)
+	}
+}
+
 // TestNodeCARotation runs the node CA's phases: the new node CA waits in the rotation until the
 // switch makes it the one that issues, nothing is accepted besides, and nothing else changes.
 func TestNodeCARotation(t *testing.T) {
 	s := generate(t)
-	before := s
-	if err := s.BeginRotation(RotateNodeCA, now); err != nil {
+	before, err := s.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginRotation(RotateNodeCA, "", now); err != nil {
 		t.Fatal(err)
 	}
 	s = roundTrip(t, s)
 	n := s.Rotation.New
-	if n == nil || n.NodeCA == nil || n.OSCA != nil || s.NodeCA != before.NodeCA || len(s.Accepted.OSCA) != 0 {
-		t.Fatalf("after the start: new %v, node CA changed %v", n, s.NodeCA != before.NodeCA)
+	if n == nil || n.NodeCA == nil || n.OSCA != nil || s.NodeCA() != before.NodeCA() || len(s.Accepted.OSCA) != 0 {
+		t.Fatalf("after the start: new %v, node CA changed %v", n, s.NodeCA() != before.NodeCA())
 	}
 	if err := pki.ValidateNodeCA(*n.NodeCA, s.OSCA.Certificate); err != nil {
 		t.Errorf("the new node CA: %v", err)
@@ -214,8 +302,8 @@ func TestNodeCARotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = roundTrip(t, s)
-	if s.NodeCA != next || s.Rotation.New != nil {
-		t.Fatalf("after the switch: node CA is the new one %v, new values %v", s.NodeCA == next, s.Rotation.New)
+	if s.NodeCA() != next || s.Rotation.New != nil {
+		t.Fatalf("after the switch: node CA is the new one %v, new values %v", s.NodeCA() == next, s.Rotation.New)
 	}
 	for _, step := range []func() error{
 		func() error { return s.RecordApplied(now) }, s.RefreshRotation,
@@ -227,7 +315,7 @@ func TestNodeCARotation(t *testing.T) {
 		}
 	}
 	s = roundTrip(t, s)
-	if s.Rotation != nil || s.OSCA != before.OSCA || s.Kubernetes.CA != before.Kubernetes.CA || s.NodeCA != next {
+	if s.Rotation != nil || s.OSCA != before.OSCA || kube(t, s).CA != kube(t, before).CA || s.NodeCA() != next {
 		t.Errorf("after the rotation: %v", s.Rotation)
 	}
 }
@@ -254,7 +342,7 @@ func sameSet(a, b []string) bool {
 func TestOSCARotationIssuesFromTheNewRoot(t *testing.T) {
 	s := generate(t)
 	oldRoot := s.OSCA.Certificate
-	if err := s.BeginRotation(RotateOSCA, now); err != nil {
+	if err := s.BeginRotation(RotateOSCA, "", now); err != nil {
 		t.Fatal(err)
 	}
 	newRoot := s.Rotation.New.OSCA.Certificate
@@ -265,10 +353,10 @@ func TestOSCARotationIssuesFromTheNewRoot(t *testing.T) {
 	if s.OSCA.Certificate != newRoot || !slices.Equal(s.Accepted.OSCA, []string{oldRoot}) {
 		t.Error("the switch did not make the new OS CA the issuing one")
 	}
-	if err := pki.ValidateNodeCA(s.NodeCA, newRoot); err != nil {
+	if err := pki.ValidateNodeCA(s.NodeCA(), newRoot); err != nil {
 		t.Errorf("the node CA after the switch: %v", err)
 	}
-	node, err := pki.IssueNode(s.NodeCA, pki.NodeNames{CommonName: "w1"}, now)
+	node, err := pki.IssueNode(s.NodeCA(), pki.NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,24 +370,27 @@ func TestOSCARotationIssuesFromTheNewRoot(t *testing.T) {
 // switch makes the encrypting key's.
 func TestEncryptionKeyNames(t *testing.T) {
 	s := generate(t)
-	if s.Kubernetes.EncryptionKeyName != DefaultEncryptionKeyName {
-		t.Errorf("a new secrets file's key is %s", s.Kubernetes.EncryptionKeyName)
+	first := kube(t, s).EncryptionKeyName
+	if first != "chalkos-20261006t120000z" {
+		t.Errorf("a new secrets file's key is %s", first)
 	}
-	if err := s.BeginRotation(RotateEncryptionKey, now); err != nil {
+	// Rotated at the time the first key was made, the new key needs a name of its own all the same.
+	if err := s.BeginRotation(RotateEncryptionKey, "lab", now); err != nil {
 		t.Fatal(err)
 	}
-	keys := s.Kubernetes.EncryptionKeys()
-	if len(keys) != 2 || keys[0].Name != DefaultEncryptionKeyName || keys[1].Name == DefaultEncryptionKeyName || strings.Contains(keys[1].Name, ":") {
+	keys := kube(t, s).EncryptionKeys()
+	if len(keys) != 2 || keys[0].Name != first || keys[1].Name == first || strings.Contains(keys[1].Name, ":") {
 		t.Fatalf("keys while accepting: %v", keys)
 	}
 	s.Rotation.Applied = true
 	if err := s.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
-	if s.Kubernetes.EncryptionKeyName != keys[1].Name || string(s.Kubernetes.EncryptionKey) != string(keys[1].Key) {
-		t.Errorf("the switch made %s the encrypting key, want %s", s.Kubernetes.EncryptionKeyName, keys[1].Name)
+	k := kube(t, s)
+	if k.EncryptionKeyName != keys[1].Name || string(k.EncryptionKey) != string(keys[1].Key) {
+		t.Errorf("the switch made %s the encrypting key, want %s", k.EncryptionKeyName, keys[1].Name)
 	}
-	if acc := s.Kubernetes.Accepted.EncryptionKeys; len(acc) != 1 || acc[0].Name != DefaultEncryptionKeyName {
+	if acc := k.Accepted.EncryptionKeys; len(acc) != 1 || acc[0].Name != first {
 		t.Errorf("accepted after the switch: %v", acc)
 	}
 }
@@ -307,17 +398,17 @@ func TestEncryptionKeyNames(t *testing.T) {
 // TestOneRotationAtATime checks that a running rotation refuses another, naming it.
 func TestOneRotationAtATime(t *testing.T) {
 	s := generate(t)
-	if err := s.BeginRotation(RotateServiceAccountKey, now); err != nil {
+	if err := s.BeginRotation(RotateServiceAccountKey, "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range RotationKinds {
 		var runs *ErrRotationRuns
-		err := s.BeginRotation(kind, now)
+		err := s.BeginRotation(kind, clusterOf(kind), now)
 		if !errors.As(err, &runs) || !strings.Contains(err.Error(), "service-account-key") {
 			t.Errorf("a rotation of the %s while one of the service-account key runs: %v", kind, err)
 		}
 	}
-	if err := generatePtr(t).BeginRotation("everything", now); err == nil {
+	if err := generatePtr(t).BeginRotation("everything", "", now); err == nil {
 		t.Error("an unknown kind started")
 	}
 }
@@ -331,135 +422,163 @@ func generatePtr(t *testing.T) *Secrets {
 // write that way is refused for.
 func TestValidateRefusesInconsistentRotations(t *testing.T) {
 	other := generate(t)
-	leaf, err := pki.IssueLeaf(other.Kubernetes.CA, pki.Leaf{CommonName: "leaf", Client: true}, now)
+	ok := kube(t, other)
+	leaf, err := pki.IssueLeaf(ok.CA, pki.Leaf{CommonName: "leaf", Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, edit := range map[string]func(s *Secrets){
-		"accepted values without a rotation": func(s *Secrets) {
+	otherSA, _ := pki.ServiceAccountPublicKey(ok.ServiceAccountKey)
+	otherNodeCA := other.NodeCA()
+	allCAs := func(k *KubernetesSecrets) {
+		k.Accepted.CA, k.Accepted.FrontProxyCA, k.Accepted.EtcdCA = []string{ok.CA.Certificate}, []string{ok.FrontProxyCA.Certificate}, []string{ok.EtcdCA.Certificate}
+		k.Accepted.KubeletServingCA = []string{ok.KubeletServingCA.Certificate}
+	}
+	for name, edit := range map[string]func(s *Secrets, k *KubernetesSecrets){
+		"accepted values without a rotation": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
 		},
-		"an accepted leaf": func(s *Secrets) {
-			s.Kubernetes.Accepted.CA = []string{leaf.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseRefresh, Switched: now}
+		"accepted Kubernetes values without a rotation": func(_ *Secrets, k *KubernetesSecrets) {
+			k.Accepted.ServiceAccountKeys = []string{otherSA}
 		},
-		"an accepted OS CA that is a node CA": func(s *Secrets) {
-			s.Accepted.OSCA = []string{other.NodeCA.Certificate}
+		"an accepted leaf": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.CA = []string{leaf.Certificate}
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
+		},
+		"an accepted OS CA that is a node CA": func(s *Secrets, _ *KubernetesSecrets) {
+			s.Accepted.OSCA = []string{otherNodeCA.Certificate}
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseRefresh, Switched: now}
 		},
-		"an accepted certificate followed by a key": func(s *Secrets) {
+		"an accepted certificate followed by a key": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate + other.OSCA.Key}
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseRefresh, Switched: now}
 		},
-		"an accepted CA that is the issuing one": func(s *Secrets) {
-			s.Kubernetes.Accepted.EtcdCA = []string{s.Kubernetes.EtcdCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseRefresh, Switched: now}
+		"an accepted CA that is the issuing one": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.EtcdCA = []string{k.EtcdCA.Certificate}
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"an unknown kind": func(s *Secrets) {
+		"an unknown kind": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Rotation = &Rotation{Kind: "everything", Phase: PhaseAccept}
 		},
-		"an unknown phase": func(s *Secrets) {
+		"an unknown phase": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: "done"}
 		},
-		"values of another kind accepted": func(s *Secrets) {
-			s.Kubernetes.Accepted.EncryptionKeys = []EncryptionKey{{Name: "old", Key: make([]byte, EncryptionKeySize)}}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseFinish}
-		},
-		"two encryption keys of one name": func(s *Secrets) {
-			s.Kubernetes.Accepted.EncryptionKeys = []EncryptionKey{{Name: s.Kubernetes.EncryptionKeyName, Key: make([]byte, EncryptionKeySize)}}
-			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Phase: PhaseRefresh, Switched: now}
-		},
-		"an encryption key name with a colon": func(s *Secrets) {
-			s.Kubernetes.EncryptionKeyName = "a:b"
-		},
-		"a short accepted encryption key": func(s *Secrets) {
-			s.Kubernetes.Accepted.EncryptionKeys = []EncryptionKey{{Name: "old", Key: []byte("short")}}
-			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Phase: PhaseRefresh, Switched: now}
-		},
-		"a repeated service-account key": func(s *Secrets) {
-			pub, _ := pki.ServiceAccountPublicKey(s.Kubernetes.ServiceAccountKey)
-			s.Kubernetes.Accepted.ServiceAccountKeys = []string{pub}
+		"a Kubernetes rotation without its cluster": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.ServiceAccountKeys = []string{otherSA}
 			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Phase: PhaseRefresh, Switched: now}
 		},
-		"a switch without its time": func(s *Secrets) {
-			pub, _ := pki.ServiceAccountPublicKey(other.Kubernetes.ServiceAccountKey)
-			s.Kubernetes.Accepted.ServiceAccountKeys = []string{pub}
-			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Phase: PhaseSwitch, Applied: true}
-		},
-		"a refresh without the switch's time": func(s *Secrets) {
-			pub, _ := pki.ServiceAccountPublicKey(other.Kubernetes.ServiceAccountKey)
-			s.Kubernetes.Accepted.ServiceAccountKeys = []string{pub}
-			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Phase: PhaseRefresh}
-		},
-		"new values after the switch": func(s *Secrets) {
+		"a rotation of the OS CA with a cluster": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseSwitch, Switched: now, New: &NewValues{OSCA: &other.OSCA, NodeCA: &other.NodeCA}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"an accept phase without new values": func(s *Secrets) {
+		"values of another kind accepted": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.EncryptionKeys = []EncryptionKey{{Name: "old", Key: make([]byte, EncryptionKeySize)}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseFinish}
+		},
+		"two encryption keys of one name": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.EncryptionKeys = []EncryptionKey{{Name: k.EncryptionKeyName, Key: make([]byte, EncryptionKeySize)}}
+			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
+		},
+		"an encryption key name with a colon": func(_ *Secrets, k *KubernetesSecrets) {
+			k.EncryptionKeyName = "a:b"
+		},
+		"a short accepted encryption key": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.EncryptionKeys = []EncryptionKey{{Name: "old", Key: []byte("short")}}
+			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
+		},
+		"a repeated service-account key": func(s *Secrets, k *KubernetesSecrets) {
+			pub, _ := pki.ServiceAccountPublicKey(k.ServiceAccountKey)
+			k.Accepted.ServiceAccountKeys = []string{pub}
+			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
+		},
+		"a switch without its time": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.ServiceAccountKeys = []string{otherSA}
+			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Cluster: "lab", Phase: PhaseSwitch, Applied: true}
+		},
+		"a refresh without the switch's time": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.ServiceAccountKeys = []string{otherSA}
+			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Cluster: "lab", Phase: PhaseRefresh}
+		},
+		"new values after the switch": func(s *Secrets, _ *KubernetesSecrets) {
+			s.Accepted.OSCA = []string{other.OSCA.Certificate}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseSwitch, Switched: now, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
+		},
+		"an accept phase without new values": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept}
 		},
-		"a new OS CA that is not accepted": func(s *Secrets) {
+		"a new OS CA that is not accepted": func(s *Secrets, _ *KubernetesSecrets) {
 			third := generate(t)
 			s.Accepted.OSCA = []string{third.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &other.NodeCA}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
 		},
-		"new values of another kind": func(s *Secrets) {
+		"new values of another kind": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &other.NodeCA, ServiceAccountKey: other.Kubernetes.ServiceAccountKey}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA, ServiceAccountKey: ok.ServiceAccountKey}}
 		},
-		"a new OS CA in a rotation of the Kubernetes CAs": func(s *Secrets) {
-			k := other.Kubernetes
-			s.Kubernetes.Accepted.CA, s.Kubernetes.Accepted.FrontProxyCA, s.Kubernetes.Accepted.EtcdCA = []string{k.CA.Certificate}, []string{k.FrontProxyCA.Certificate}, []string{k.EtcdCA.Certificate}
-			s.Kubernetes.Accepted.KubeletServingCA = []string{k.KubeletServingCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseAccept, New: &NewValues{CA: &k.CA, FrontProxyCA: &k.FrontProxyCA, EtcdCA: &k.EtcdCA, KubeletServingCA: &k.KubeletServingCA, OSCA: &other.OSCA}}
+		"a new OS CA in a rotation of the Kubernetes CAs": func(s *Secrets, k *KubernetesSecrets) {
+			allCAs(k)
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseAccept, New: &NewValues{CA: &ok.CA, FrontProxyCA: &ok.FrontProxyCA, EtcdCA: &ok.EtcdCA, KubeletServingCA: &ok.KubeletServingCA, OSCA: &other.OSCA}}
 		},
-		"a node CA's rotation without the new node CA": func(s *Secrets) {
+		"a node CA's rotation without the new node CA": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{}}
 		},
-		"a node CA's rotation with a new OS CA": func(s *Secrets) {
-			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &other.NodeCA}}
+		"a node CA's rotation with a new OS CA": func(s *Secrets, _ *KubernetesSecrets) {
+			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
 		},
-		"a node CA's rotation with a node CA of another OS CA": func(s *Secrets) {
-			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{NodeCA: &other.NodeCA}}
+		"a node CA's rotation with a node CA of another OS CA": func(s *Secrets, _ *KubernetesSecrets) {
+			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{NodeCA: &otherNodeCA}}
 		},
-		"two accepted OS CAs": func(s *Secrets) {
+		"two accepted OS CAs": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate, generate(t).OSCA.Certificate}
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseRefresh, Switched: now}
 		},
-		"two accepted Kubernetes CAs": func(s *Secrets) {
-			k := other.Kubernetes
-			s.Kubernetes.Accepted.CA, s.Kubernetes.Accepted.FrontProxyCA, s.Kubernetes.Accepted.EtcdCA = []string{k.CA.Certificate, generate(t).Kubernetes.CA.Certificate}, []string{k.FrontProxyCA.Certificate}, []string{k.EtcdCA.Certificate}
-			s.Kubernetes.Accepted.KubeletServingCA = []string{k.KubeletServingCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseRefresh, Switched: now}
+		"two accepted Kubernetes CAs": func(s *Secrets, k *KubernetesSecrets) {
+			allCAs(k)
+			k.Accepted.CA = append(k.Accepted.CA, kube(t, generate(t)).CA.Certificate)
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"the Kubernetes CA accepted without the front-proxy and etcd CAs": func(s *Secrets) {
-			s.Kubernetes.Accepted.CA = []string{other.Kubernetes.CA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseRefresh, Switched: now}
+		"the Kubernetes CA accepted without the front-proxy and etcd CAs": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.CA = []string{ok.CA.Certificate}
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"two accepted encryption keys": func(s *Secrets) {
-			s.Kubernetes.Accepted.EncryptionKeys = []EncryptionKey{{Name: "a", Key: make([]byte, EncryptionKeySize)}, {Name: "b", Key: make([]byte, EncryptionKeySize)}}
-			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Phase: PhaseRefresh, Switched: now}
+		"two accepted encryption keys": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.EncryptionKeys = []EncryptionKey{{Name: "a", Key: make([]byte, EncryptionKeySize)}, {Name: "b", Key: make([]byte, EncryptionKeySize)}}
+			s.Rotation = &Rotation{Kind: RotateEncryptionKey, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"an accepted Kubernetes CA that is no root": func(s *Secrets) {
-			k := other.Kubernetes
-			s.Kubernetes.Accepted.CA, s.Kubernetes.Accepted.FrontProxyCA, s.Kubernetes.Accepted.EtcdCA = []string{other.NodeCA.Certificate}, []string{k.FrontProxyCA.Certificate}, []string{k.EtcdCA.Certificate}
-			s.Kubernetes.Accepted.KubeletServingCA = []string{k.KubeletServingCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Phase: PhaseRefresh, Switched: now}
+		"an accepted Kubernetes CA that is no root": func(s *Secrets, k *KubernetesSecrets) {
+			allCAs(k)
+			k.Accepted.CA = []string{otherNodeCA.Certificate}
+			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseRefresh, Switched: now}
 		},
-		"an encryption key name with a control character": func(s *Secrets) {
-			s.Kubernetes.EncryptionKeyName = "a\x01b"
+		"an encryption key name with a control character": func(_ *Secrets, k *KubernetesSecrets) {
+			k.EncryptionKeyName = "a\x01b"
 		},
-		"an encryption key name with a delete character": func(s *Secrets) {
-			s.Kubernetes.EncryptionKeyName = "a\x7fb"
+		"an encryption key name with a delete character": func(_ *Secrets, k *KubernetesSecrets) {
+			k.EncryptionKeyName = "a\x7fb"
 		},
-		"a finish that accepts old values": func(s *Secrets) {
+		"a finish that accepts old values": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
 			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseFinish, Switched: now}
 		},
+		"accepted values of another cluster": func(s *Secrets, _ *KubernetesSecrets) {
+			addDeclared(t, s, "edge", "kubernetes", kubernetesDeclarations())
+			edge, _ := s.KubernetesOf("edge")
+			pub, _ := pki.ServiceAccountPublicKey(kube(t, generate(t)).ServiceAccountKey)
+			edge.Accepted.ServiceAccountKeys = []string{pub}
+			if err := s.SetKubernetes("edge", edge); err != nil {
+				t.Fatal(err)
+			}
+			s.Rotation = &Rotation{Kind: RotateServiceAccountKey, Cluster: "lab", Phase: PhaseFinish}
+		},
+		"accepted values of a material outside Kubernetes": func(s *Secrets, _ *KubernetesSecrets) {
+			if err := s.AddCluster("edge", "router", now); err != nil {
+				t.Fatal(err)
+			}
+			s.Clusters["edge"].Materials = map[string]*Material{"token": {Type: "random", Current: Value{Value: []byte("new")}, Accepted: []Value{{Value: []byte("old")}}}}
+		},
 	} {
 		s := generate(t)
-		edit(&s)
+		editKube(t, &s, func(k *KubernetesSecrets) { edit(&s, k) })
 		err := s.Validate()
 		if err == nil {
 			t.Errorf("%s: accepted", name)
@@ -474,15 +593,16 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 func TestSecretsRedacted(t *testing.T) {
 	for _, kind := range []RotationKind{"", RotateServiceAccountKey, RotateEncryptionKey, RotateOSCA, RotateNodeCA} {
 		s := generate(t)
-		values := []any{s.Kubernetes.Accepted}
+		values := []any{kube(t, s).Accepted}
 		if kind != "" {
-			if err := s.BeginRotation(kind, now); err != nil {
+			if err := s.BeginRotation(kind, clusterOf(kind), now); err != nil {
 				t.Fatal(err)
 			}
-			values = []any{s.Kubernetes.Accepted, s.Rotation, *s.Rotation}
+			values = []any{kube(t, s).Accepted, s.Rotation, *s.Rotation}
 		}
-		ck := s.Kubernetes.CA
-		values = append(values, s, s.Kubernetes, ck, &ck)
+		k := kube(t, s)
+		ck := k.CA
+		values = append(values, s, k, ck, &ck, *s.Clusters["lab"], *s.Clusters["lab"].Materials["encryptionKey"])
 		secrets := []string{string(s.RecoverySecret), hex.EncodeToString(s.RecoverySecret), base64.StdEncoding.EncodeToString(s.RecoverySecret)}
 		if n := s.Rotation; n != nil && n.New != nil {
 			secrets = append(secrets, n.New.ServiceAccountKey)
@@ -493,7 +613,7 @@ func TestSecretsRedacted(t *testing.T) {
 				secrets = append(secrets, n.New.NodeCA.Key)
 			}
 		}
-		for _, key := range s.Kubernetes.EncryptionKeys() {
+		for _, key := range k.EncryptionKeys() {
 			secrets = append(secrets, base64.StdEncoding.EncodeToString(key.Key), hex.EncodeToString(key.Key), fmt.Sprint(key.Key), string(key.Key))
 		}
 		for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
@@ -509,7 +629,7 @@ func TestSecretsRedacted(t *testing.T) {
 				}
 			}
 		}
-		if out := fmt.Sprint(s.Kubernetes); !strings.Contains(out, "chalkos Kubernetes CA") {
+		if out := fmt.Sprint(k); !strings.Contains(out, "CN=kubernetes") {
 			t.Errorf("formatted Kubernetes secrets do not name the CA: %s", out)
 		}
 	}
@@ -531,10 +651,18 @@ func TestEncryptionKeyFingerprint(t *testing.T) {
 // one otherwise.
 func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	s := generate(t)
-	if s.ClientCA() != s.OSCA || s.KubeconfigCA() != s.Kubernetes.CA {
+	kubeconfigCA := func(s Secrets) pki.CertKey {
+		t.Helper()
+		ca, err := s.KubeconfigCA("lab")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ca
+	}
+	if s.ClientCA() != s.OSCA || kubeconfigCA(s) != kube(t, s).CA {
 		t.Error("without a rotation, clients are not issued from the issuing CAs")
 	}
-	if err := s.BeginRotation(RotateOSCA, now); err != nil {
+	if err := s.BeginRotation(RotateOSCA, "", now); err != nil {
 		t.Fatal(err)
 	}
 	if s.ClientCA() != s.OSCA {
@@ -546,21 +674,25 @@ func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	if s.ClientCA() != *s.Rotation.New.OSCA {
 		t.Error("client files do not come from the new OS CA once every node accepts it")
 	}
-	if s.KubeconfigCA() != s.Kubernetes.CA {
+	if kubeconfigCA(s) != kube(t, s).CA {
 		t.Error("a rotation of the OS CA changes what kubeconfigs come from")
 	}
 
 	k := generate(t)
-	if err := k.BeginRotation(RotateKubernetesCA, now); err != nil {
+	addDeclared(t, &k, "edge", "kubernetes", kubernetesDeclarations())
+	if err := k.BeginRotation(RotateKubernetesCA, "lab", now); err != nil {
 		t.Fatal(err)
 	}
-	if k.KubeconfigCA() != k.Kubernetes.CA {
+	if kubeconfigCA(k) != kube(t, k).CA {
 		t.Error("kubeconfigs come from the new CA before every node accepts it")
 	}
 	if err := k.RecordApplied(now); err != nil {
 		t.Fatal(err)
 	}
-	if k.KubeconfigCA() != *k.Rotation.New.CA || k.ClientCA() != k.OSCA {
+	if edge, err := k.KubeconfigCA("edge"); err != nil || edge != k.Clusters["edge"].Materials["ca"].Current.CertKey() {
+		t.Errorf("kubeconfigs of another cluster come from the rotated cluster's CA: %v", err)
+	}
+	if kubeconfigCA(k) != *k.Rotation.New.CA || k.ClientCA() != k.OSCA {
 		t.Error("once every node accepts the new Kubernetes CA, kubeconfigs do not come from it alone")
 	}
 }

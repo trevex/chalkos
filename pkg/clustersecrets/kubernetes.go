@@ -1,12 +1,12 @@
 package clustersecrets
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
+	"encoding/base64"
 	"fmt"
-	"time"
+	"maps"
+	"slices"
 
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -14,10 +14,32 @@ import (
 // (secretbox).
 const EncryptionKeySize = 32
 
-// DefaultEncryptionKeyName is the name of a new secrets file's encryption key.
-const DefaultEncryptionKeyName = "chalkos"
+// flavorKubernetes is the flavor of the clusters whose materials the Kubernetes view reads.
+const flavorKubernetes = "kubernetes"
 
-// KubernetesSecrets are the secrets of the cluster's Kubernetes control plane.
+// The Kubernetes flavor's materials, as its images declare them.
+const (
+	materialCA                = "ca"
+	materialFrontProxyCA      = "frontProxyCA"
+	materialEtcdCA            = "etcdCA"
+	materialKubeletServingCA  = "kubeletServingCA"
+	materialServiceAccountKey = "serviceAccountKey"
+	materialEncryptionKey     = "encryptionKey"
+)
+
+// kubernetesMaterials are the Kubernetes flavor's materials and their types.
+var kubernetesMaterials = map[string]MaterialType{
+	materialCA:                materials.X509CA,
+	materialFrontProxyCA:      materials.X509CA,
+	materialEtcdCA:            materials.X509CA,
+	materialKubeletServingCA:  materials.X509CA,
+	materialServiceAccountKey: materials.SigningKey,
+	materialEncryptionKey:     materials.NamedSymmetricKey,
+}
+
+// KubernetesSecrets are the secrets of a Kubernetes cluster's control plane, as the Kubernetes
+// code reads them: a view over the cluster's materials, which KubernetesOf reads and
+// SetKubernetes writes back.
 type KubernetesSecrets struct {
 	// CA issues the API server's certificate, the kubelets' client certificates and the clients'
 	// certificates.
@@ -40,62 +62,6 @@ type KubernetesSecrets struct {
 	Accepted KubernetesAccepted `json:"accepted,omitzero"`
 }
 
-// KubernetesPublic holds the certificates of the Kubernetes CAs.
-type KubernetesPublic struct {
-	CA               pki.CertKey `json:"ca"`
-	FrontProxyCA     pki.CertKey `json:"frontProxyCA"`
-	EtcdCA           pki.CertKey `json:"etcdCA"`
-	KubeletServingCA pki.CertKey `json:"kubeletServingCA"`
-}
-
-// NewKubernetesSecrets creates the Kubernetes CAs, the service account key and the encryption
-// key.
-func NewKubernetesSecrets(now time.Time) (*KubernetesSecrets, error) {
-	k := &KubernetesSecrets{}
-	var err error
-	for _, slot := range k.caSlots() {
-		if *slot.ca, err = pki.NewCA(slot.commonName, now); err != nil {
-			return nil, err
-		}
-	}
-	if k.ServiceAccountKey, err = newServiceAccountKey(); err != nil {
-		return nil, err
-	}
-	k.EncryptionKeyName = DefaultEncryptionKeyName
-	if k.EncryptionKey, err = newEncryptionKey(); err != nil {
-		return nil, err
-	}
-	return k, nil
-}
-
-// newServiceAccountKey creates a P-256 service-account key, PEM PKCS#8.
-func newServiceAccountKey() (string, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return "", err
-	}
-	return pki.EncodeKey(key)
-}
-
-// newEncryptionKey creates a random encryption key.
-func newEncryptionKey() ([]byte, error) {
-	key := make([]byte, EncryptionKeySize)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
-	return key, nil
-}
-
-// Public returns the CA certificates.
-func (k *KubernetesSecrets) Public() *KubernetesPublic {
-	return &KubernetesPublic{
-		CA:               pki.CertKey{Certificate: k.CA.Certificate},
-		FrontProxyCA:     pki.CertKey{Certificate: k.FrontProxyCA.Certificate},
-		EtcdCA:           pki.CertKey{Certificate: k.EtcdCA.Certificate},
-		KubeletServingCA: pki.CertKey{Certificate: k.KubeletServingCA.Certificate},
-	}
-}
-
 // String names the CAs and never prints a key, so logging the secrets does not leak them.
 func (k KubernetesSecrets) String() string {
 	return fmt.Sprintf("clustersecrets.KubernetesSecrets{ca: %v, frontProxyCA: %v, etcdCA: %v, kubeletServingCA: %v, serviceAccountKey: redacted, encryptionKey: redacted}",
@@ -107,43 +73,45 @@ func (k KubernetesSecrets) GoString() string {
 	return k.String()
 }
 
-// caSlot is one Kubernetes CA: the field the secrets file holds it in, the common name it is
-// created with, and where the CA, the certificates accepted besides it and its replacement during
-// a rotation are kept.
+// caSlot is one Kubernetes CA: the material that holds it, and where the CA, the certificates
+// accepted besides it and its replacement during a rotation are kept.
 type caSlot struct {
-	field      string
-	commonName string
-	ca         *pki.CertKey
-	accepted   *[]string
-	new        func(*NewValues) **pki.CertKey
+	field    string
+	ca       *pki.CertKey
+	accepted *[]string
+	new      func(*NewValues) **pki.CertKey
 }
 
-// caSlots lists the Kubernetes CAs in the order the secrets file holds them.
+// caSlots lists the Kubernetes CAs in the order the Kubernetes code names them.
 func (k *KubernetesSecrets) caSlots() []caSlot {
 	return []caSlot{
-		{"ca", "chalkos Kubernetes CA", &k.CA, &k.Accepted.CA, func(n *NewValues) **pki.CertKey { return &n.CA }},
-		{"frontProxyCA", "chalkos front-proxy CA", &k.FrontProxyCA, &k.Accepted.FrontProxyCA, func(n *NewValues) **pki.CertKey { return &n.FrontProxyCA }},
-		{"etcdCA", "chalkos etcd CA", &k.EtcdCA, &k.Accepted.EtcdCA, func(n *NewValues) **pki.CertKey { return &n.EtcdCA }},
-		{"kubeletServingCA", "chalkos kubelet serving CA", &k.KubeletServingCA, &k.Accepted.KubeletServingCA, func(n *NewValues) **pki.CertKey { return &n.KubeletServingCA }},
+		{materialCA, &k.CA, &k.Accepted.CA, func(n *NewValues) **pki.CertKey { return &n.CA }},
+		{materialFrontProxyCA, &k.FrontProxyCA, &k.Accepted.FrontProxyCA, func(n *NewValues) **pki.CertKey { return &n.FrontProxyCA }},
+		{materialEtcdCA, &k.EtcdCA, &k.Accepted.EtcdCA, func(n *NewValues) **pki.CertKey { return &n.EtcdCA }},
+		{materialKubeletServingCA, &k.KubeletServingCA, &k.Accepted.KubeletServingCA, func(n *NewValues) **pki.CertKey { return &n.KubeletServingCA }},
 	}
 }
 
-// cas names the Kubernetes CAs as the secrets file does.
-func (k *KubernetesSecrets) cas() []pki.NamedCA {
+// cas names the Kubernetes CAs, each with the prefix.
+func (k *KubernetesSecrets) cas(prefix string) []pki.NamedCA {
 	var cas []pki.NamedCA
 	for _, slot := range k.caSlots() {
-		cas = append(cas, pki.NamedCA{Name: "kubernetes." + slot.field, CA: *slot.ca})
+		cas = append(cas, pki.NamedCA{Name: prefix + slot.field, CA: *slot.ca})
 	}
 	return cas
 }
 
 // Validate checks that every CA is a CA certificate with its key and a key of its own, and the
-// sizes of the keys.
+// sizes of the keys, naming them as a Kubernetes share does.
 func (k *KubernetesSecrets) Validate() error {
-	cas := k.cas()
+	return k.validate("kubernetes.")
+}
+
+func (k *KubernetesSecrets) validate(prefix string) error {
+	cas := k.cas(prefix)
 	for _, ca := range cas {
 		if ca.CA == (pki.CertKey{}) {
-			return fmt.Errorf("%s is missing, as in secrets from before chalkos had it; create the cluster's secrets again with chalkctl gen secrets", ca.Name)
+			return fmt.Errorf("%s is missing", ca.Name)
 		}
 		if err := pki.ValidateCA(ca.CA); err != nil {
 			return fmt.Errorf("%s: %w", ca.Name, err)
@@ -153,10 +121,137 @@ func (k *KubernetesSecrets) Validate() error {
 		return err
 	}
 	if _, err := pki.ParseECKey(k.ServiceAccountKey); err != nil {
-		return fmt.Errorf("kubernetes.serviceAccountKey: %w", err)
+		return fmt.Errorf("%s%s: %w", prefix, materialServiceAccountKey, err)
 	}
 	if len(k.EncryptionKey) != EncryptionKeySize {
-		return fmt.Errorf("kubernetes.encryptionKey must be %d bytes", EncryptionKeySize)
+		return fmt.Errorf("%s%s must be %d bytes", prefix, materialEncryptionKey, EncryptionKeySize)
+	}
+	return nil
+}
+
+// KubernetesOf reads a Kubernetes cluster's materials as the Kubernetes code reads them.
+func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
+	c, err := s.ClusterOf(cluster)
+	if err != nil {
+		return KubernetesSecrets{}, err
+	}
+	get := func(name string) (*Material, error) {
+		m, ok := c.Materials[name]
+		if !ok || m == nil {
+			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", cluster, cluster)
+		}
+		if m.Type != kubernetesMaterials[name] {
+			return nil, fmt.Errorf("clusters.%s.materials.%s is %s; Kubernetes reads it as %s", cluster, name, m.Type, kubernetesMaterials[name])
+		}
+		return m, nil
+	}
+	var k KubernetesSecrets
+	for _, slot := range k.caSlots() {
+		m, err := get(slot.field)
+		if err != nil {
+			return KubernetesSecrets{}, err
+		}
+		*slot.ca = m.Current.CertKey()
+		for _, a := range m.Accepted {
+			*slot.accepted = append(*slot.accepted, a.Certificate)
+		}
+	}
+	sa, err := get(materialServiceAccountKey)
+	if err != nil {
+		return KubernetesSecrets{}, err
+	}
+	k.ServiceAccountKey = sa.Current.Key
+	for _, a := range sa.Accepted {
+		k.Accepted.ServiceAccountKeys = append(k.Accepted.ServiceAccountKeys, a.PublicKey)
+	}
+	enc, err := get(materialEncryptionKey)
+	if err != nil {
+		return KubernetesSecrets{}, err
+	}
+	if k.EncryptionKey, err = base64.StdEncoding.DecodeString(enc.Current.Key); err != nil {
+		return KubernetesSecrets{}, fmt.Errorf("clusters.%s.materials.%s: %w", cluster, materialEncryptionKey, err)
+	}
+	k.EncryptionKeyName = enc.Current.Name
+	for _, a := range enc.Accepted {
+		key, err := base64.StdEncoding.DecodeString(a.Key)
+		if err != nil {
+			return KubernetesSecrets{}, fmt.Errorf("clusters.%s.materials.%s: %w", cluster, materialEncryptionKey, err)
+		}
+		k.Accepted.EncryptionKeys = append(k.Accepted.EncryptionKeys, EncryptionKey{Name: a.Name, Key: key})
+	}
+	return k, nil
+}
+
+// SetKubernetes writes the view back into the cluster's materials, keeping each material's
+// declaration digest.
+func (s *Secrets) SetKubernetes(cluster string, k KubernetesSecrets) error {
+	if _, err := s.ClusterOf(cluster); err != nil {
+		return err
+	}
+	s.own()
+	c := s.Clusters[cluster]
+	if c.Materials == nil {
+		c.Materials = map[string]*Material{}
+	}
+	set := func(name string, current Value, accepted []Value) {
+		m := c.Materials[name]
+		if m == nil {
+			m = &Material{Type: kubernetesMaterials[name]}
+			c.Materials[name] = m
+		}
+		m.Current, m.Accepted = current, accepted
+	}
+	for _, slot := range k.caSlots() {
+		var accepted []Value
+		for _, a := range *slot.accepted {
+			accepted = append(accepted, Value{Certificate: a})
+		}
+		set(slot.field, Value{Certificate: slot.ca.Certificate, Key: slot.ca.Key}, accepted)
+	}
+	var accepted []Value
+	for _, a := range k.Accepted.ServiceAccountKeys {
+		accepted = append(accepted, Value{PublicKey: a})
+	}
+	set(materialServiceAccountKey, Value{Key: k.ServiceAccountKey}, accepted)
+	accepted = nil
+	for _, a := range k.Accepted.EncryptionKeys {
+		accepted = append(accepted, Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
+	}
+	set(materialEncryptionKey, Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
+	return nil
+}
+
+// kubernetesClusters are the clusters of the Kubernetes flavor that hold the Kubernetes materials,
+// in name order: those the Kubernetes view reads and Validate checks.
+func (s Secrets) kubernetesClusters() []string {
+	var names []string
+	for _, name := range s.ClusterNames() {
+		c := s.Clusters[name]
+		if c.Flavor != flavorKubernetes {
+			continue
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(kubernetesMaterials)), func(m string) bool { return c.Materials[m] == nil }) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// validateKubernetes checks the Kubernetes view of every Kubernetes cluster that holds its
+// materials.
+func (s Secrets) validateKubernetes() error {
+	for _, name := range s.kubernetesClusters() {
+		k, err := s.KubernetesOf(name)
+		if err != nil {
+			return err
+		}
+		prefix := "clusters." + name + ".materials."
+		if err := k.validate(prefix); err != nil {
+			return err
+		}
+		if err := k.validateAccepted(prefix); err != nil {
+			return err
+		}
 	}
 	return nil
 }
