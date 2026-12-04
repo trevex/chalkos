@@ -38,13 +38,13 @@
             "type": "string"
           },
           "default": {},
-          "description": "Kubernetes labels the node registers with; they are fixed once the node holds a Kubernetes share.",
+          "description": "Kubernetes labels the node registers with; they are fixed once the node holds Kubernetes materials.",
           "type": "object",
           "x-chalkos-rules": [
             {
-              "description": "The node keeps its labels once it holds a Kubernetes share.",
+              "description": "The node keeps its labels once it holds Kubernetes materials.",
               "message": "the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node",
-              "rule": "facts.share == null || self == oldSelf",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ]
@@ -98,19 +98,19 @@
             }
           ],
           "default": null,
-          "description": "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds a Kubernetes share.",
+          "description": "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials.",
           "x-chalkos-rules": [
             {
-              "description": "The node keeps its provider ID once it holds a Kubernetes share.",
+              "description": "The node keeps its provider ID once it holds Kubernetes materials.",
               "message": "the config changes the node's provider ID; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; keep the provider ID it registered with, or reinstall the node",
-              "rule": "facts.share == null || self == oldSelf",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ]
         },
         "taints": {
           "default": [],
-          "description": "Kubernetes taints the node registers with; they are fixed once the node holds a Kubernetes share.",
+          "description": "Kubernetes taints the node registers with; they are fixed once the node holds Kubernetes materials.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -149,15 +149,15 @@
           "type": "array",
           "x-chalkos-rules": [
             {
-              "description": "The node keeps its taints once it holds a Kubernetes share.",
+              "description": "The node keeps its taints once it holds Kubernetes materials.",
               "message": "the config changes the node's taints; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl taint instead, or reinstall the node",
-              "rule": "facts.share == null || self == oldSelf",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ]
         },
         "type": {
-          "description": "Type of the node in the cluster; it is fixed once the node holds a Kubernetes share.",
+          "description": "Type of the node in the cluster; it is fixed once the node holds Kubernetes materials.",
           "enum": [
             "controlplane",
             "worker"
@@ -211,9 +211,9 @@
     "multiple": false,
     "rules": [
       {
-        "description": "The node keeps the type its Kubernetes share is for.",
-        "messageExpression": "cel.bind(type, documents.map(n, documents[n].spec.type)[0],\n  \"the config changes the node's type from \\\"\" + facts.share.kind + \"\\\" to \\\"\" + type\n  + \"\\\"; a node keeps its type once it holds a Kubernetes share, so keep it, or reinstall the node as a \" + type)\n",
-        "rule": "facts.share == null || documents.all(n, documents[n].spec.type == facts.share.kind)",
+        "description": "The node keeps the type its Kubernetes materials are for.",
+        "messageExpression": "cel.bind(type, documents.map(n, documents[n].spec.type)[0],\n  \"the config changes the node's type from \\\"\" + facts.materials.kind + \"\\\" to \\\"\" + type\n  + \"\\\"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a \" + type)\n",
+        "rule": "facts.materials == null || documents.all(n, documents[n].spec.type == facts.materials.kind)",
         "takes": "refuse"
       }
     ],

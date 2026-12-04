@@ -266,7 +266,7 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 	if in.node.IPs, err = s.ReadNodeIPs(); err != nil {
 		t.Fatal(err)
 	}
-	files, err := kpki.ControlPlane(in.share, in.cluster, in.node, time.Now())
+	files, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 	}
 
 	// The control-plane loop renders them as it starts; unchanged, the manifests stay as they are.
-	if files, err = kpki.ControlPlane(in.share, in.cluster, in.node, time.Now()); err != nil {
+	if files, err = kpki.ControlPlane(in.secrets, in.cluster, in.node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := replaceDir(s.PKI, files); err != nil {

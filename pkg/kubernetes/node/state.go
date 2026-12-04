@@ -11,27 +11,40 @@ import (
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 )
 
-// State is the node's Kubernetes state in the files at its paths: the share, the markers of its
+// State is the node's Kubernetes state in the files at its paths: the materials, the markers of its
 // etcd membership and preparation, its addresses and its static pods.
 type State struct {
 	Paths
 }
 
-// ErrNoShare means the node has no Kubernetes share yet.
-var ErrNoShare = errors.New("the node has no Kubernetes share; deliver one with chalkctl install or chalkctl config apply --kubernetes-share")
+// ErrNoMaterials means the node holds no Kubernetes materials yet.
+var ErrNoMaterials = errors.New("the node has no Kubernetes materials; deliver them with chalkctl install or chalkctl config apply --materials")
 
-// ReadShare reads the node's share from STATE.
-func (s State) ReadShare() (kpki.Share, error) {
-	data, err := os.ReadFile(s.Share())
+// ReadSecrets reads the node's Kubernetes materials from STATE and validates them as the kind of
+// node they are for.
+func (s State) ReadSecrets() (kpki.Secrets, error) {
+	// One snapshot, so a delivery that replaces the materials meanwhile never mixes two of them.
+	held, err := materials.Open(s.Materials())
 	if errors.Is(err, fs.ErrNotExist) {
-		return kpki.Share{}, ErrNoShare
+		return kpki.Secrets{}, ErrNoMaterials
 	}
 	if err != nil {
-		return kpki.Share{}, err
+		return kpki.Secrets{}, err
 	}
-	return kpki.ParseShare(data)
+	secrets, err := kpki.ReadSecrets(held.Read)
+	if errors.Is(err, fs.ErrNotExist) {
+		return kpki.Secrets{}, ErrNoMaterials
+	}
+	if err != nil {
+		return kpki.Secrets{}, err
+	}
+	if err := secrets.Validate(secrets.Kind(), ""); err != nil {
+		return kpki.Secrets{}, err
+	}
+	return secrets, nil
 }
 
 // ErrEtcdDataMissing means etcd's data directory is empty on a node that initialised etcd, as

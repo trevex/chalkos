@@ -28,7 +28,7 @@ import (
 // the kubelet's flags and its configuration. The kubeconfig, which starts the kubelet, is not
 // among them.
 func (s State) writeKubeletFiles(in inputs, cert pki.CertKey, now time.Time) error {
-	if err := s.installKubeletClient(in.share.CA, cert, in.node.Name, now); err != nil {
+	if err := s.installKubeletClient(in.secrets.CA, cert, in.node.Name, now); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.KubeletDir(), 0o755); err != nil {
@@ -39,7 +39,7 @@ func (s State) writeKubeletFiles(in inputs, cert pki.CertKey, now time.Time) err
 		return err
 	}
 	for path, data := range map[string][]byte{
-		s.KubeletCA():                          []byte(in.share.CABundle()),
+		s.KubeletCA():                          []byte(in.secrets.CABundle()),
 		filepath.Join(s.KubeletDir(), "flags"): []byte("KUBELET_ARGS=" + strings.Join(kubeletFlags(in.cluster, in.node), " ") + "\n"),
 		s.KubeletConfig():                      config,
 	} {
@@ -158,7 +158,7 @@ func (s State) installKubeletClient(ca pki.CertKey, ck pki.CertKey, node string,
 	case err == nil:
 		return nil
 	case !errors.Is(err, fs.ErrNotExist):
-		log.Printf("kubelet: installing the share's client certificate instead of %s: %v", s.KubeletClient(), err)
+		log.Printf("kubelet: installing the delivered client certificate instead of %s: %v", s.KubeletClient(), err)
 	}
 	if err := os.MkdirAll(s.KubeletPKI, 0o700); err != nil {
 		return err
@@ -206,7 +206,7 @@ func checkRenewedClient(path string, ca pki.CertKey, want *x509.Certificate, nod
 		return fmt.Errorf("the certificate is for node %q, want %s", got, node)
 	}
 	if !cert.NotAfter.After(want.NotAfter) {
-		return errors.New("it expires no later than the share's certificate")
+		return errors.New("it expires no later than the delivered certificate")
 	}
 	return nil
 }

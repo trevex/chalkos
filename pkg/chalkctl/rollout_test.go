@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,8 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
@@ -473,16 +476,58 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A delivery that changes the API server goes without the flavor's payloads.
-func TestApplyConfigRolloutRefusesPayloads(t *testing.T) {
+// A delivery that changes the API server goes without --materials.
+func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
-	err := l.applyConfigTo([]string{"cp1"}, "--kubernetes-share")
-	if err == nil || !strings.Contains(err.Error(), "which --kubernetes-share does not go with") {
+	err := l.applyConfigTo([]string{"cp1"}, "--materials")
+	if err == nil || !strings.Contains(err.Error(), "which --materials does not go with") {
 		t.Errorf("err = %v", err)
 	}
 	if got := deliveries(l.takeEvents()); len(got) != 0 {
 		t.Errorf("events %q", got)
+	}
+}
+
+// A node that lacks its materials gets none on the trial of a delivery that changes the API
+// server, and --materials goes with no such delivery: the refusal says to deliver the materials
+// from fleet documents that keep the version, which then succeeds, as the rollout after it does.
+func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
+	l := newRolloutLab(t)
+	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.declarations = declared
+	images := map[string]string{}
+	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
+		images[v] = testUpgradeImage(t, v, "0.1.0")
+		if runsKubernetes(v) {
+			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(declared))
+		}
+	}
+	l.useFleet(t, images)
+	l.rollTo(t, "1.37.2")
+	err = l.applyConfigTo([]string{"cp1"})
+	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from fleet documents that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q\n%s", err, want, l.ta.stdout)
+	}
+	if got := deliveries(l.takeEvents()); slices.ContainsFunc(got, func(e string) bool { return e != "members" }) {
+		t.Errorf("events %q, want quorum checks alone", got)
+	}
+	l.rollTo(t, "1.37.1")
+	if err := l.applyConfigTo([]string{"cp1"}, "--materials"); err != nil {
+		t.Fatalf("--materials from fleet documents that keep the API server: %v\n%s", err, l.ta.stdout)
+	}
+	if l.nodes["cp1"].materials == nil {
+		t.Fatal("cp1 holds no materials")
+	}
+	l.rollTo(t, "1.37.2")
+	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
+		t.Fatalf("the rollout after the materials: %v\n%s", err, l.ta.stdout)
+	}
+	if got := l.nodes["cp1"].apiServerVersion(); got != "1.37.2" {
+		t.Errorf("cp1 runs the API server %s", got)
 	}
 }
 

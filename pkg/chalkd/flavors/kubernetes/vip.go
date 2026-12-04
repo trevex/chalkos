@@ -28,7 +28,7 @@ func (k *side) superviseVIP(ctx context.Context) {
 			return
 		}
 		if errors.Is(err, errEtcdTrustChanged) {
-			log.Print("kubernetes: the node's share changed the etcd CAs; starting the VIP election again")
+			log.Print("kubernetes: the node's materials changed the etcd CAs; starting the VIP election again")
 			continue
 		}
 		// An election that ran for a while failed afresh rather than again.
@@ -52,7 +52,7 @@ func (k *side) runVIP(ctx context.Context) error {
 	if err := k.state.CheckPrepared(); err != nil {
 		return err
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return err
 	}
@@ -72,10 +72,10 @@ func (k *side) runVIP(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The share is read for each check: while the Kubernetes CAs rotate, the API server may serve
-	// a certificate of a CA the share this election started with does not hold.
+	// The materials are read for each check: while the Kubernetes CAs rotate, the API server may serve
+	// a certificate of a CA the materials this election started with does not hold.
 	healthy := func(ctx context.Context) bool {
-		current, err := k.state.ReadShare()
+		current, err := k.state.ReadSecrets()
 		if err != nil {
 			current = share
 		}
@@ -91,9 +91,9 @@ func (k *side) runVIP(ctx context.Context) error {
 		Holding:   &k.vipHolder,
 	}
 	defer election.Close()
-	// The client verifies etcd and renews its credential with the CAs of the share it was dialled
+	// The client verifies etcd and renews its credential with the CAs of the materials it was dialled
 	// with, which a rotation of the etcd CA replaces. On such a change the election ends as when
-	// chalkd stops, releasing the VIPs and resigning, and starts again with the new share.
+	// chalkd stops, releasing the VIPs and resigning, and starts again with the new materials.
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	ectx, restart := context.WithCancelCause(ctx)
@@ -106,14 +106,14 @@ func (k *side) runVIP(ctx context.Context) error {
 	return err
 }
 
-// errEtcdTrustChanged means the node's share changed the etcd CAs it trusts or the one that
+// errEtcdTrustChanged means the node's materials changed the etcd CAs it trusts or the one that
 // issues its credential.
-var errEtcdTrustChanged = errors.New("the node's share changed the etcd CAs")
+var errEtcdTrustChanged = errors.New("the node's materials changed the etcd CAs")
 
-// watchEtcdTrust calls restart with errEtcdTrustChanged once the share in STATE differs from
-// started in its etcd CAs or the issuing one, looking every interval until ctx ends. A share that
-// cannot be read changes nothing: the election keeps what it has.
-func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Share, interval time.Duration, restart context.CancelCauseFunc) {
+// watchEtcdTrust calls restart with errEtcdTrustChanged once the materials in STATE differ from
+// started in its etcd CAs or the issuing one, looking every interval until ctx ends. Materials that
+// cannot be read change nothing: the election keeps what it has.
+func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Secrets, interval time.Duration, restart context.CancelCauseFunc) {
 	want := etcdTrust(started)
 	for {
 		select {
@@ -121,16 +121,16 @@ func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Share, inte
 			return
 		case <-time.After(interval):
 		}
-		if current, err := s.ReadShare(); err == nil && etcdTrust(current) != want {
+		if current, err := s.ReadSecrets(); err == nil && etcdTrust(current) != want {
 			restart(errEtcdTrustChanged)
 			return
 		}
 	}
 }
 
-// etcdTrust is what chalkd's etcd client takes from the share: the issuing etcd CA and the
+// etcdTrust is what chalkd's etcd client takes from the materials: the issuing etcd CA and the
 // bundle it verifies etcd with.
-func etcdTrust(s kpki.Share) string {
+func etcdTrust(s kpki.Secrets) string {
 	if s.EtcdCA == nil {
 		return ""
 	}
@@ -138,7 +138,7 @@ func etcdTrust(s kpki.Share) string {
 }
 
 // apiServerReady reports whether the node's API server answers ready.
-func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Share) bool {
+func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool {
 	roots, err := pki.BundlePool(share.CABundle())
 	if err != nil {
 		log.Printf("the API server's readiness is unknown: the share's CA: %v", err)

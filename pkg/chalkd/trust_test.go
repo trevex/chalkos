@@ -25,7 +25,6 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -160,8 +159,7 @@ func TestTrustKeepsTheControlPlanesNodeCA(t *testing.T) {
 	next, _ := pki.NewOSCA(time.Now())
 	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
 	k := secretstest.KubernetesSecrets(t, time.Now())
-	share, _ := kpki.ControlPlaneShare(k, nextNodeCA).Encode()
-	write(t, kubernetesState(s).Share(), string(share))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
 	_, admin := adminOf(t, osCA)
 	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "node CA") {
 		t.Errorf("OS CAs without the node CA's: %v, want a refusal naming the node CA", err)
@@ -181,8 +179,7 @@ func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	next, _ := pki.NewOSCA(time.Now())
 	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
 	k := secretstest.KubernetesSecrets(t, time.Now())
-	share, _ := kpki.ControlPlaneShare(k, nextNodeCA).Encode()
-	write(t, kubernetesState(s).Share(), string(share))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
 	_, admin := adminOf(t, osCA)
 	refuse := func() {
 		t.Helper()
@@ -250,12 +247,7 @@ func TestStatusReportsKubernetesTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	share := kpki.ControlPlaneShare(&k, kubernetestest.NodeCA(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ := share.Encode()
-	write(t, kubernetesState(s).Share(), string(data))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, k, kubernetestest.NodeCA(t), k8s.KindControlPlane, "n1", time.Now()))
 	if err := kubernetesState(s).Prepare(time.Now(), kubernetestest.NodeIP("192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +276,7 @@ func TestStatusReportsKubernetesTrust(t *testing.T) {
 	}
 
 	w, _ := kubernetesServer(t, k8s.KindWorker, true)
-	workerShare, _ := kubernetesState(w).ReadShare()
+	workerShare, _ := kubernetesState(w).ReadSecrets()
 	want, _ := pki.Fingerprints(workerShare.CABundle())
 	if tr := trustOf(t, w)["Kubernetes CA"]; tr == nil || !slices.Equal(tr.Fingerprints, want) || tr.Issuing != "" {
 		t.Errorf("worker: Kubernetes CA %v, want %v and nothing issuing", tr, want)

@@ -10,8 +10,8 @@ import (
 // Paths are where the node keeps the files of its Kubernetes State; tests point them at temporary
 // directories.
 type Paths struct {
-	// StateDir is the Kubernetes directory on STATE, holding the share and the bootstrap and etcd
-	// markers.
+	// StateDir is the Kubernetes directory on STATE, holding the materials fact and the bootstrap
+	// and etcd markers; the node's materials are beside it.
 	StateDir string
 	// Cluster is the cluster chalkd builds from the node's config and image.
 	Cluster string
@@ -43,7 +43,13 @@ func DefaultPaths() Paths {
 	}
 }
 
-func (p Paths) Share() string      { return filepath.Join(p.StateDir, "share.json") }
+// Materials is the directory of the node's materials on STATE, beside StateDir.
+func (p Paths) Materials() string { return filepath.Join(filepath.Dir(p.StateDir), "materials") }
+
+// MaterialsFact records the kind of node the Kubernetes materials are for and their digests, which
+// the image's rules and effects read as the fact materials.
+func (p Paths) MaterialsFact() string { return filepath.Join(p.StateDir, "materials.json") }
+
 func (p Paths) Manifests() string  { return filepath.Join(p.RunDir, "manifests") }
 func (p Paths) KubeletDir() string { return filepath.Join(p.RunDir, "kubelet") }
 

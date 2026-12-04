@@ -1,25 +1,27 @@
 package kubernetes
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -139,14 +141,10 @@ func TestWriteConfigWithoutSetOrImageRemovesTheCluster(t *testing.T) {
 // installIdentity is the identity of the node n1 on a Kubernetes image.
 const installIdentity = `{"hostname": "n1", "layers": {"kubernetes": {"nodeName": "n1"}}}`
 
-// planInstall plans an install of the share for the node with the identity, trusting osCA.
-func planInstall(t *testing.T, p *Plugin, share []byte, osCA string) (flavor.Commit, error) {
+// planInstall plans an install of the materials for the node with the identity, trusting osCA.
+func planInstall(t *testing.T, p *Plugin, ms *nodev1.Materials, osCA string) (flavor.Commit, error) {
 	t.Helper()
-	payload, err := kpki.Payload(share)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p.Plan(context.Background(), flavor.Planned{Payloads: []*anypb.Any{payload}, Identity: []byte(installIdentity), OSCA: osCA, Install: true})
+	return p.Plan(context.Background(), flavor.Planned{Materials: ms, Identity: []byte(installIdentity), OSCA: osCA, Install: true})
 }
 
 // osCAPEM is the test OS CA's certificate.
@@ -159,62 +157,85 @@ func osCAPEM(t *testing.T) string {
 	return osCA.Certificate
 }
 
-// An install checks the share alone, against the node and the OS CAs it is installed with, and
-// writes it to the STATE it lays out in its canonical encoding.
-func TestPlanInstallChecksTheShareAlone(t *testing.T) {
+// An install checks the materials alone, against the node and the OS CAs it is installed with, and
+// records their kind and, apart from it, their digests on the STATE it lays out, once the
+// materials are written there.
+func TestPlanInstallChecksTheMaterialsAlone(t *testing.T) {
 	p := deliveryFlavor(t)
 	// No cluster file exists: an install reads none.
-	c, err := planInstall(t, p, kubernetestest.Share(t, k8s.KindWorker, "n1"), osCAPEM(t))
+	ms := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	// A material may be named kind: the fact keeps the materials apart from the kind.
+	named := &nodev1.Material{Name: "kind", Type: "signing-key", Current: []byte("-----BEGIN PRIVATE KEY-----\nMAQ=\n-----END PRIVATE KEY-----\n")}
+	ms.Materials = append(ms.Materials, named)
+	c, err := planInstall(t, p, ms, osCAPEM(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Config != nil || c.Applied != nil || c.Payloads == nil {
-		t.Fatalf("commit = %+v, want the share's payload alone", c)
+	if c.Config != nil || c.Applied != nil || c.State == nil {
+		t.Fatalf("commit = %+v, want the materials' fact alone", c)
 	}
 	state := t.TempDir()
-	if err := c.Payloads(state); err != nil {
+	if err := materials.Write(filepath.Join(state, "materials"), ms); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(state, "kubernetes", "share.json")
-	share, err := kpki.ParseShare([]byte(readFile(t, path)))
-	if err != nil || share.Node() != "n1" {
-		t.Errorf("share.json for %q: %v", share.Node(), err)
+	if err := c.State(state); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(state, "kubernetes", "materials.json")
+	var fact struct {
+		Kind      string            `json:"kind"`
+		Materials map[string]string `json:"materials"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, path)), &fact); err != nil {
+		t.Fatal(err)
+	}
+	if fact.Kind != k8s.KindWorker || fact.Materials["ca"] != materials.Digest(ms.Materials[0]) || fact.Materials["kind"] != materials.Digest(named) || len(fact.Materials) != 4 {
+		t.Errorf("materials.json = %+v", fact)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("share.json mode = %v, %v; want 0600", info, err)
+		t.Errorf("materials.json mode = %v, %v; want 0600", info, err)
 	}
 	if info, err := os.Stat(filepath.Dir(path)); err != nil || info.Mode().Perm() != 0o700 {
 		t.Errorf("kubernetes/ mode = %v, %v; want 0700", info, err)
 	}
 
-	// A worker share for another node is refused: ParseShare alone cannot catch this, since the
-	// share is internally consistent and only wrong for this node.
-	if _, err := planInstall(t, p, kubernetestest.Share(t, k8s.KindWorker, "other"), osCAPEM(t)); rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Kubernetes share") {
-		t.Errorf("a share for another node: %v", err)
+	// A worker's materials for another node are refused: they are consistent in themselves and
+	// only wrong for this node.
+	if _, err := planInstall(t, p, kubernetestest.Materials(t, k8s.KindWorker, "other"), osCAPEM(t)); rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "is for node") {
+		t.Errorf("materials for another node: %v", err)
+	}
+	// A STATE without materials gets no fact.
+	c, err = planInstall(t, p, nil, osCAPEM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir()
+	if err := c.State(empty); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(empty, "kubernetes", "materials.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a STATE without materials got a fact: %v", err)
 	}
 }
 
-// An install refuses a share that does not parse, one with a field Share does not declare, and one
-// whose node CA the OS CAs do not verify.
-func TestPlanInstallRefusesShares(t *testing.T) {
-	k := secretstest.KubernetesSecrets(t, time.Now())
-	worker, err := kpki.WorkerShare(k, "n1", time.Now())
-	if err != nil {
-		t.Fatal(err)
+// A delivery replaces every material the node holds, so on a Kubernetes node a set without the
+// Kubernetes CA is refused, and no materials replace none.
+func TestPlanRefusesAnIncompleteReplacement(t *testing.T) {
+	s, _ := kubernetesNode(t, k8s.KindWorker, true)
+	ms := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	ms.Materials = slices.DeleteFunc(ms.Materials, func(m *nodev1.Material) bool { return m.Name == "ca" })
+	_, err := s.Plan(context.Background(), flavor.Planned{Materials: ms, Identity: []byte(installIdentity), OSCA: osCAPEM(t)})
+	if rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Kubernetes materials: material ca: ") {
+		t.Errorf("materials without the CA: %v, want them refused", err)
 	}
-	encoded, err := worker.Encode()
-	if err != nil {
-		t.Fatal(err)
+	if _, err := s.Plan(context.Background(), flavor.Planned{Identity: []byte(installIdentity), OSCA: osCAPEM(t)}); err != nil {
+		t.Errorf("no materials: %v", err)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
-	}
-	fields["extra"] = json.RawMessage(`"unexpected"`)
-	extra, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
+}
+
+// An install refuses materials that do not hold what a node needs and those whose node CA the OS
+// CAs do not verify.
+func TestPlanInstallRefusesMaterials(t *testing.T) {
 	other, err := pki.NewOSCA(time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -223,57 +244,40 @@ func TestPlanInstallRefusesShares(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := kpki.ControlPlaneShare(k, foreignCA).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
+	cp := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
+	foreign := cp
+	foreign.NodeCA = &foreignCA
+	w := kubernetestest.Secrets(t, k8s.KindWorker, "n1")
+	noKubelet := w
+	noKubelet.Kubelet = nil
 	for name, tc := range map[string]struct {
-		share []byte
-		want  string
+		ms   *nodev1.Materials
+		want string
 	}{
-		"invalid":        {[]byte(`{"kind": "worker", "ca": {"certificate": "not a certificate"}}`), "Kubernetes share"},
-		"an extra field": {extra, "Kubernetes share"},
-		"a foreign CA":   {foreign, "the share's node CA"},
+		"invalid":      {&nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{{Name: "ca", Type: "x509-ca", Current: []byte("not a certificate")}}}, "ca"},
+		"no kubelet":   {kubernetestest.MaterialsOf(noKubelet), "kubelet client certificate"},
+		"a foreign CA": {kubernetestest.MaterialsOf(foreign), "the materials' node CA"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := planInstall(t, deliveryFlavor(t), tc.share, osCAPEM(t)); rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), tc.want) {
+			if _, err := planInstall(t, deliveryFlavor(t), tc.ms, osCAPEM(t)); rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
 		})
 	}
 }
 
-// STATE holds the share Encode produces, not whatever bytes the request carried, even when both
-// describe the same share.
-func TestPlanKeepsTheCanonicalShare(t *testing.T) {
-	canonical := kubernetestest.Share(t, k8s.KindWorker, "n1")
-	share, err := kpki.ParseShare(canonical)
-	if err != nil {
-		t.Fatal(err)
-	}
-	indented, err := json.MarshalIndent(share, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Equal(indented, canonical) {
-		t.Fatal("the indented and canonical encodings are identical; this test proves nothing")
-	}
-	c, err := planInstall(t, deliveryFlavor(t), indented, osCAPEM(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := t.TempDir()
-	if err := c.Payloads(state); err != nil {
-		t.Fatal(err)
-	}
-	if got := readFile(t, filepath.Join(state, "kubernetes", "share.json")); got != string(canonical) {
-		t.Errorf("share.json = %s, want the canonical encoding %s", got, canonical)
+// A delivery refuses a control plane's materials on a node whose Node document says worker.
+func TestPlanRefusesMaterialsOfAnotherKind(t *testing.T) {
+	s, _ := kubernetesNode(t, k8s.KindWorker, true)
+	_, err := s.Plan(context.Background(), flavor.Planned{Materials: kubernetestest.Materials(t, k8s.KindControlPlane, "n1"), Identity: []byte(installIdentity), OSCA: osCAPEM(t)})
+	if want := "the materials are a control plane's, but the node's Node document gives it the type worker"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
 	}
 }
 
-// New OS CAs delivered without a share must verify the node CA the control plane keeps; with a
-// share, the delivered share's node CA is checked instead.
-func TestPlanChecksTheKeptNodeCAOnlyWithoutAShare(t *testing.T) {
+// New OS CAs delivered without materials must verify the node CA the control plane keeps; with
+// materials, the delivered node CA is checked instead.
+func TestPlanChecksTheKeptNodeCAOnlyWithoutMaterials(t *testing.T) {
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	p := s
 	other, err := pki.NewOSCA(time.Now())
@@ -282,7 +286,7 @@ func TestPlanChecksTheKeptNodeCAOnlyWithoutAShare(t *testing.T) {
 	}
 	trust := flavor.Planned{Identity: []byte(installIdentity), OSCA: other.Certificate, Trust: true}
 	if _, err := p.Plan(context.Background(), trust); rpc.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "do not verify the node's node CA") {
-		t.Errorf("trust without a share: %v, want the kept node CA refused", err)
+		t.Errorf("trust without materials: %v, want the kept node CA refused", err)
 	}
 
 	k := secretstest.KubernetesSecrets(t, time.Now())
@@ -290,20 +294,12 @@ func TestPlanChecksTheKeptNodeCAOnlyWithoutAShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	share, err := kpki.ControlPlaneShare(k, nodeCA).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := kpki.Payload(share)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trust.Payloads = []*anypb.Any{payload}
+	trust.Materials = secretstest.KubernetesMaterials(t, *k, nodeCA, k8s.KindControlPlane, "n1", time.Now())
 	c, err := p.Plan(context.Background(), trust)
 	if err != nil {
-		t.Fatalf("trust with a share of a node CA it verifies: %v", err)
+		t.Fatalf("trust with materials of a node CA it verifies: %v", err)
 	}
-	if c.Payloads == nil {
-		t.Error("the share is not recorded")
+	if c.State == nil {
+		t.Error("the materials are not recorded")
 	}
 }

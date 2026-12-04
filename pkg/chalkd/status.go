@@ -66,6 +66,8 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	cancel()
 	failed("failed units", err)
 	resp.Outputs = s.outputStatus()
+	resp.Materials, err = s.materialsStatus()
+	failed("materials", err)
 	now := time.Now()
 	resp.Certificates = s.certificates(now)
 	resp.Trust = s.trust()

@@ -27,13 +27,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
@@ -42,6 +42,7 @@ import (
 	"github.com/trevex/chalkos/pkg/install"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/outputs"
@@ -111,7 +112,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != "ca" || got.FallbackSecret != "recovery" || len(got.FlavorPayloads) != 0 ||
+	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != "ca" || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
 		got.Section.Disks[storage.SystemDisk].Ref.Selector.Serial != "chalk-target" {
 		t.Errorf("install request = %+v", got)
 	}
@@ -397,14 +398,19 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	h.Config = workerConfig
 	contractOf(h).Schemas = fixtureSchemas(t)
 	contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
-	h.FlavorPayloads = sharePayloads(t, share)
+	share := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	h.Materials = share
+	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractOf(h).Secrets = declared
 	h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal", Architecture: "x86-64", RootHash: newImage}
 
 	if err := sendInstall(t, s, h, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Section.Disks[storage.SystemDisk].Ref.Path != "/dev/vda" || len(got.Config.Identity) != 0 || len(got.FlavorPayloads) != 0 {
+	if got.Section.Disks[storage.SystemDisk].Ref.Path != "/dev/vda" || len(got.Config.Identity) != 0 || len(got.State) != 0 {
 		t.Errorf("parts request = %+v, want the section of the installer's translation and no config of its own", got.Request)
 	}
 	var id identity.Identity
@@ -417,15 +423,59 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if checked.Config.Version != hashOf(t, workerConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
 	}
-	if len(checked.FlavorPayloads) != 1 {
-		t.Fatalf("the check gave %d flavor payloads, want the share", len(checked.FlavorPayloads))
+	if len(checked.State) != 2 {
+		t.Fatalf("the check gave %d writers of STATE, want the materials' and the Kubernetes fact's", len(checked.State))
 	}
 	state := t.TempDir()
-	if err := checked.FlavorPayloads[0](state); err != nil {
+	for _, write := range checked.State {
+		if err := write(state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if index, err := materials.ReadIndex(filepath.Join(state, "materials")); err != nil || index.Materials["ca"].Digest != materials.Digest(share.Materials[0]) {
+		t.Errorf("the materials kept = %+v, %v", index, err)
+	}
+	if got := readFile(t, filepath.Join(state, "kubernetes", "materials.json")); !strings.Contains(got, `"kind":"worker"`) {
+		t.Errorf("materials.json = %s", got)
+	}
+}
+
+// The installer plans the materials by the plugin of the installed image's flavor alone: a plain
+// image's CA named ca is no Kubernetes material, so the Kubernetes plugin, which the installer is
+// built with, neither checks it nor records a fact of it.
+func TestInstallFromPartsPlainImageKeepsACANamedCA(t *testing.T) {
+	s, _ := newTestServer(t, maintenance, vda)
+	s.Installer = true
+	var got install.PartsRequest
+	var checked install.Checked
+	s.FromParts = checkedFromParts(imageWith(t, s, fixtureSchemas(t), ""), &got, &checked)
+	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
+	contractOf(h).Schemas = fixtureSchemas(t)
+	declared, err := json.Marshal(materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Materials:  map[string]materials.Material{"ca": {Type: materials.X509CA, Subject: &materials.Subject{CommonName: "acme"}, Algorithm: "ecdsa-p256", Lifetime: "10y"}},
+		Shares:     []materials.Share{{To: "true", Trust: []string{"ca"}}},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, filepath.Join(state, "kubernetes", "share.json")); got != string(share) {
-		t.Errorf("share.json = %s, want the share sent", got)
+	contractOf(h).Secrets = declared
+	ca := kubernetestest.Materials(t, k8s.KindWorker, "n1").Materials[0]
+	h.Materials = &nodev1.Materials{Cluster: "lab", StoreVersion: 1, Materials: []*nodev1.Material{ca}}
+	h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal", Architecture: "x86-64", RootHash: newImage}
+
+	if err := sendInstall(t, s, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(checked.State) != 1 {
+		t.Fatalf("the check gave %d writers of STATE, want the materials' alone", len(checked.State))
+	}
+	state := t.TempDir()
+	if err := checked.State[0](state); err != nil {
+		t.Fatal(err)
+	}
+	if index, err := materials.ReadIndex(filepath.Join(state, "materials")); err != nil || index.Materials["ca"].Digest != materials.Digest(ca) {
+		t.Errorf("the materials kept = %+v, %v", index, err)
 	}
 }
 
@@ -529,17 +579,25 @@ func TestInstallRefusesConfig(t *testing.T) {
 			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
 			contractOf(h).Schemas = map[string][]byte{"../x.json": []byte("{}")}
 		}, `"../x.json" is not the name of a schema file`},
-		// The payloads are checked against the installer's own translation before the disk changes.
-		"from the installer with a share for another node": {true, func(h *nodev1.InstallHeader) {
+		// The materials are checked against the installer's own translation before the disk changes.
+		"from the installer with materials for another node": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
 			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-			h.FlavorPayloads = sharePayloads(t, kubernetestest.Share(t, k8s.KindWorker, "other"))
-		}, "Kubernetes share"},
-		"from the installer with a payload no flavor takes": {true, func(h *nodev1.InstallHeader) {
+			contractOf(h).Secrets, _ = json.Marshal(secretstest.KubernetesDeclarations())
+			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "other")
+		}, "is for node"},
+		"from the installer with materials the image does not declare": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
 			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-			h.FlavorPayloads = []*anypb.Any{{TypeUrl: "type.googleapis.com/chalkos.unknown.v1.Payload"}}
-		}, "which no flavor of this image takes"},
+			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "n1")
+		}, "which the image does not declare"},
+		"from the installer with a material delivered twice": {true, func(h *nodev1.InstallHeader) {
+			fromInstaller(h)
+			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
+			contractOf(h).Secrets, _ = json.Marshal(secretstest.KubernetesDeclarations())
+			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "n1")
+			h.Materials.Materials = append(h.Materials.Materials, h.Materials.Materials[0])
+		}, "the material ca is delivered twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := newTestServer(t, maintenance, vda)

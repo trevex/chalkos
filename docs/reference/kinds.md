@@ -106,10 +106,10 @@ A node's config holds at most one. It has 6 [change rules](builtins.md#rules-clu
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.allowSchedulingOnControlPlanes` | boolean | `false` | Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds a Kubernetes share. |
+| `spec.allowSchedulingOnControlPlanes` | boolean | `false` | Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds Kubernetes materials. |
 | `spec.dnsIPs.ipv4` | IP address or null | `null` | Service address of the cluster DNS in the family's service range; null is its 10th address. Pods use the primary family's. |
 | `spec.dnsIPs.ipv6` | IP address or null | `null` | Service address of the cluster DNS in the family's service range; null is its 10th address. Pods use the primary family's. |
-| `spec.domain` | string | `"cluster.local"` | DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds a Kubernetes share. |
+| `spec.domain` | string | `"cluster.local"` | DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials. |
 | `spec.endpoint` | string | required | URL of the cluster's Kubernetes API server, which every node of the cluster names alike. |
 | `spec.extraArgs.etcd` | map of string | `{}` | Extra flags of etcd, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. |
 | `spec.extraArgs.kube-apiserver` | map of string | `{}` | Extra flags of the API server, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. Every flag chalkos sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalkos's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`. |
@@ -175,15 +175,15 @@ A node's config holds at most one. It has 5 [change rules](builtins.md#rules-nod
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `spec.kubeletExtraArgs` | map of string | `{}` | Extra flags of the kubelet, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. |
-| `spec.labels` | map of string | `{}` | Kubernetes labels the node registers with; they are fixed once the node holds a Kubernetes share. |
+| `spec.labels` | map of string | `{}` | Kubernetes labels the node registers with; they are fixed once the node holds Kubernetes materials. |
 | `spec.nodeIP.addresses` | list of IP address or null | `null` | Fixed addresses of the node, at most one per family; null takes the first static address of each family unless validSubnets apply. |
 | `spec.nodeIP.validSubnets` | list of string or null | `null` | Subnets the node picks its address from, which replace the Cluster's nodeIP.validSubnets as a whole; null takes the Cluster's. |
-| `spec.providerID` | string or null | `null` | Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds a Kubernetes share. |
-| `spec.taints` | list of object | `[]` | Kubernetes taints the node registers with; they are fixed once the node holds a Kubernetes share. |
+| `spec.providerID` | string or null | `null` | Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials. |
+| `spec.taints` | list of object | `[]` | Kubernetes taints the node registers with; they are fixed once the node holds Kubernetes materials. |
 | `spec.taints[].effect` | one of `NoSchedule`, `PreferNoSchedule`, `NoExecute` | required | Effect of the taint on pods that do not tolerate it. |
 | `spec.taints[].key` | string | required | Taint key. |
 | `spec.taints[].value` | string or null | `null` | Taint value; null for a taint without a value. |
-| `spec.type` | one of `controlplane`, `worker` | required | Type of the node in the cluster; it is fixed once the node holds a Kubernetes share. |
+| `spec.type` | one of `controlplane`, `worker` | required | Type of the node in the cluster; it is fixed once the node holds Kubernetes materials. |
 | `spec.vip.interface` | string or null | `null` | Interface the node adds the Cluster's VIP addresses to while it holds them; null means the one holding the node's address of their family, which a routed VIP does not allow. Only control planes hold the VIP, so a worker's stays null. |
 
 ## networkd.chalkos.dev { #networkd-chalkos-dev }

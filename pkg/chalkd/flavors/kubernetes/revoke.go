@@ -304,9 +304,9 @@ func (k *side) revokedStatus(ctx context.Context, st *kubernetesv1.StatusRespons
 	st.RevokedListLength = uint32(revoked.LiteralLength(list))
 }
 
-// trustedCAs are the OS CAs the node trusts and the Kubernetes CAs of the share: the one that
+// trustedCAs are the OS CAs the node trusts and the Kubernetes CAs of the materials: the one that
 // issues and those accepted during a rotation.
-func (p *Plugin) trustedCAs(share kpki.Share) (osCAs, kubernetesCAs []*x509.Certificate, err error) {
+func (p *Plugin) trustedCAs(share kpki.Secrets) (osCAs, kubernetesCAs []*x509.Certificate, err error) {
 	cert := p.node.NodeCertificate()
 	if cert == nil {
 		return nil, nil, errors.New("the node trusts no OS CA")
@@ -340,7 +340,7 @@ func staleAt(osCAs, kubernetesCAs []*x509.Certificate, at time.Time) []string {
 }
 
 // staleCAs is staleAt for the CAs the node trusts.
-func (p *Plugin) staleCAs(share kpki.Share, at time.Time) ([]string, error) {
+func (p *Plugin) staleCAs(share kpki.Secrets, at time.Time) ([]string, error) {
 	osCAs, kubernetesCAs, err := p.trustedCAs(share)
 	if err != nil {
 		return nil, err

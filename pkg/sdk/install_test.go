@@ -34,6 +34,7 @@ import (
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
@@ -64,7 +65,9 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	kubernetesImage(t, s)
 	conn := dialInstall(t, s, secrets)
 	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host, kubetest.ClusterDoc("default", "{}"), kubetest.NodeDoc("default", "{type: worker}"), monitoringAddon)
-	if err := sdk.Install(context.Background(), conn, installRequest(secrets, docs)); err != nil {
+	r := installRequest(secrets, docs)
+	r.Declarations = secretstest.KubernetesDeclarations()
+	if err := sdk.Install(context.Background(), conn, r); err != nil {
 		t.Fatal(err)
 	}
 	cert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), secrets.OSCA.Certificate, time.Now())
@@ -93,8 +96,9 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Addon %s", d.Name)
 		}
 	}
-	if len(got.FlavorPayloads) != 1 {
-		t.Errorf("%d flavor payloads, want the Kubernetes share", len(got.FlavorPayloads))
+	// The node's materials and the Kubernetes fact.
+	if len(got.State) != 2 {
+		t.Errorf("%d writers of STATE, want the materials' and the Kubernetes fact's", len(got.State))
 	}
 }
 
@@ -202,6 +206,44 @@ func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.
 	}
 }
 
+// An install cuts the node's materials only by the declarations the request carries, read from
+// the image by the caller: a node that declares materials the request lacks, or others, gets
+// nothing.
+func TestInstallCutsOnlyByTheRequestsDeclarations(t *testing.T) {
+	secrets := generateSecrets(t)
+	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host, kubetest.ClusterDoc("default", "{}"), kubetest.NodeDoc("default", "{type: worker}"))
+	greedy := secretstest.KubernetesDeclarations()
+	greedy.Shares = append(greedy.Shares, materials.Share{To: "true", Key: []string{"ca"}})
+	for name, tc := range map[string]struct {
+		declared *materials.Declarations
+		want     string
+	}{
+		"none":   {nil, "the install request carries no declarations read from that image"},
+		"others": {greedy, "w1 runs an image whose declarations differ from those of the install request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := sdktest.Maintenance()
+			s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed"); return nil }
+			kubernetesImage(t, s)
+			conn := dialInstall(t, s, secrets)
+			r := installRequest(secrets, docs)
+			r.Declarations = tc.declared
+			if name == "others" {
+				// The node claims declarations that give it the Kubernetes CA's key.
+				data, err := json.Marshal(greedy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
+				r.Declarations = secretstest.KubernetesDeclarations()
+			}
+			if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("install = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func parseDocuments(t *testing.T, docs ...string) []config.Document {
 	t.Helper()
 	parsed, err := config.Parse(strings.NewReader(strings.Join(docs, "---\n")))
@@ -231,6 +273,11 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	})
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
+	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(declared))
 }
 
 // TestInstallFromAnOCIImageSendsTheSource installs in place from an image in a registry: the

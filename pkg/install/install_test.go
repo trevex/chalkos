@@ -623,13 +623,13 @@ func TestBootLoader(t *testing.T) {
 }
 
 // The flavors write their payloads to STATE once the identity is written.
-func TestInPlaceWritesTheFlavorPayloads(t *testing.T) {
+func TestInPlaceWritesTheState(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
 	r.add(inPlaceRules(i)...)
 	req := testRequest(t, testSection(storage.EncryptionTPM2, "recovery-key", "/dev/vda"))
 	var identityWritten bool
-	req.FlavorPayloads = []func(string) error{func(stateDir string) error {
+	req.State = []func(string) error{func(stateDir string) error {
 		_, err := os.Stat(slot.Dir(filepath.Join(stateDir, "config"), runningHash))
 		identityWritten = err == nil
 		return os.WriteFile(filepath.Join(stateDir, "flavor"), []byte("payload"), 0o600)
@@ -826,7 +826,7 @@ func TestInPlaceTakesThePlacedImagesConfig(t *testing.T) {
 			if len(r.Calls) != 0 {
 				t.Errorf("placed the image after %v", r.Calls)
 			}
-			return Checked{Config: checked, FlavorPayloads: []func(string) error{func(string) error { wrote = true; return nil }}}, nil
+			return Checked{Config: checked, State: []func(string) error{func(string) error { wrote = true; return nil }}}, nil
 		}
 		if err := i.InPlace(context.Background(), req, placed); err != nil {
 			t.Fatal(err)

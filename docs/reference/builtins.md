@@ -281,17 +281,17 @@ cel.bind(names, cel.bind(nets, (("networkd.chalkos.dev/v1alpha1" in config && "N
 
 | Rule | Field | Guards | Takes | Expression | Message |
 | --- | --- | --- | --- | --- | --- |
-| 1 | — | The pod range of each family both configs have stays once the node holds a Kubernetes share. | `refuse` | after the table | after the table |
-| 2 | — | The service range of each family both configs have stays once the node holds a Kubernetes share. | `refuse` | after the table | after the table |
-| 3 | — | The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds a Kubernetes share. | `refuse` | after the table | after the table |
-| 4 | `spec.allowSchedulingOnControlPlanes` | Whether workloads run on control planes stays once the node holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes allowSchedulingOnControlPlanes; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node |
-| 5 | `spec.domain` | The field domain stays once the node holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | after the table |
-| 6 | `spec.ipFamilies` | The field ipFamilies stays once the node holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | after the table |
+| 1 | — | The pod range of each family both configs have stays once the node holds Kubernetes materials. | `refuse` | after the table | after the table |
+| 2 | — | The service range of each family both configs have stays once the node holds Kubernetes materials. | `refuse` | after the table | after the table |
+| 3 | — | The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds Kubernetes materials. | `refuse` | after the table | after the table |
+| 4 | `spec.allowSchedulingOnControlPlanes` | Whether workloads run on control planes stays once the node holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes allowSchedulingOnControlPlanes; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node |
+| 5 | `spec.domain` | The field domain stays once the node holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | after the table |
+| 6 | `spec.ipFamilies` | The field ipFamilies stays once the node holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | after the table |
 
 Expression of rule 1:
 
 ```text
-facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.podCIDRs[f]) == cidr(gets.podCIDRs[f]))))
+facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.podCIDRs[f]) == cidr(gets.podCIDRs[f]))))
 ```
 
 Message of rule 1:
@@ -300,14 +300,14 @@ Message of rule 1:
 cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),
   "the config changes the cluster's podCIDRs from "
   + families.map(f, f + " " + string(cidr(was.podCIDRs[f]))).join(", ") + " to "
-  + families.map(f, f + " " + string(cidr(gets.podCIDRs[f]))).join(", ") + "; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster")
+  + families.map(f, f + " " + string(cidr(gets.podCIDRs[f]))).join(", ") + "; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster")
 ))
 ```
 
 Expression of rule 2:
 
 ```text
-facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.serviceCIDRs[f]) == cidr(gets.serviceCIDRs[f]))))
+facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.serviceCIDRs[f]) == cidr(gets.serviceCIDRs[f]))))
 ```
 
 Message of rule 2:
@@ -316,14 +316,14 @@ Message of rule 2:
 cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),
   "the config changes the cluster's serviceCIDRs from "
   + families.map(f, f + " " + string(cidr(was.serviceCIDRs[f]))).join(", ") + " to "
-  + families.map(f, f + " " + string(cidr(gets.serviceCIDRs[f]))).join(", ") + "; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster")
+  + families.map(f, f + " " + string(cidr(gets.serviceCIDRs[f]))).join(", ") + "; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster")
 ))
 ```
 
 Expression of rule 3:
 
 ```text
-facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, (was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)) == (gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))))
+facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, (was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)) == (gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))))
 ```
 
 Message of rule 3:
@@ -332,20 +332,20 @@ Message of rule 3:
 cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),
   "the config changes the cluster's dnsIPs from "
   + families.map(f, f + " " + string((was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)))).join(", ") + " to "
-  + families.map(f, f + " " + string((gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))).join(", ") + "; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster")
+  + families.map(f, f + " " + string((gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))).join(", ") + "; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster")
 ))
 ```
 
 Message of rule 5:
 
 ```text
-"the config changes domain from " + oldSelf + " to " + self + "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster"
+"the config changes domain from " + oldSelf + " to " + self + "; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster"
 ```
 
 Message of rule 6:
 
 ```text
-"the config changes ipFamilies from " + oldSelf.join(", ") + " to " + self.join(", ") + "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster"
+"the config changes ipFamilies from " + oldSelf.join(", ") + " to " + self.join(", ") + "; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster"
 ```
 
 #### ClusterRegistry { #rules-clusterregistry }
@@ -370,18 +370,18 @@ Message of rule 1:
 
 | Rule | Field | Guards | Takes | Expression | Message |
 | --- | --- | --- | --- | --- | --- |
-| 1 | — | The node keeps the type its Kubernetes share is for. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; documents&#46;all&#40;n&#44; documents&#91;n&#93;&#46;spec&#46;type &#61;&#61; facts&#46;share&#46;kind&#41;</code> | after the table |
-| 2 | `spec.labels` | The node keeps its labels once it holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node |
-| 3 | `spec.providerID` | The node keeps its provider ID once it holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's provider ID; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; keep the provider ID it registered with, or reinstall the node |
-| 4 | `spec.taints` | The node keeps its taints once it holds a Kubernetes share. | `refuse` | <code>facts&#46;share &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's taints; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl taint instead, or reinstall the node |
+| 1 | — | The node keeps the type its Kubernetes materials are for. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; documents&#46;all&#40;n&#44; documents&#91;n&#93;&#46;spec&#46;type &#61;&#61; facts&#46;materials&#46;kind&#41;</code> | after the table |
+| 2 | `spec.labels` | The node keeps its labels once it holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node |
+| 3 | `spec.providerID` | The node keeps its provider ID once it holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's provider ID; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; keep the provider ID it registered with, or reinstall the node |
+| 4 | `spec.taints` | The node keeps its taints once it holds Kubernetes materials. | `refuse` | <code>facts&#46;materials &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code> | the config changes the node's taints; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl taint instead, or reinstall the node |
 | 5 | `spec.vip.interface` | A control plane of a cluster with a routed VIP names the interface it adds the VIP to. | `refuse` | after the table | the Cluster's VIP is routed, so a control plane needs vip.interface: the interface it adds the VIP to, such as a dummy interface its routing daemon announces |
 
 Message of rule 1:
 
 ```text
 cel.bind(type, documents.map(n, documents[n].spec.type)[0],
-  "the config changes the node's type from \"" + facts.share.kind + "\" to \"" + type
-  + "\"; a node keeps its type once it holds a Kubernetes share, so keep it, or reinstall the node as a " + type)
+  "the config changes the node's type from \"" + facts.materials.kind + "\" to \"" + type
+  + "\"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a " + type)
 ```
 
 Expression of rule 5:
@@ -1532,8 +1532,8 @@ The facts images with Kubernetes add.
 
 | Fact | Reads | Read by |
 | --- | --- | --- |
-| `cluster`{ #fact-cluster } | File `/run/chalkos/kubernetes/cluster.json`. | The effects `chalkd-cluster`, `chalkd-share` and `kubernetes`. |
-| `share`{ #fact-share } | The key `kind` of the file `/state/kubernetes/share.json`, and the SHA-256 of each other key. | The rules of `Cluster` and `Node`, and the effects `chalkd-share` and `kubernetes`. |
+| `cluster`{ #fact-cluster } | File `/run/chalkos/kubernetes/cluster.json`. | The effects `chalkd-cluster`, `chalkd-materials` and `kubernetes`. |
+| `materials`{ #fact-materials } | The keys `kind` and `materials` of the file `/state/kubernetes/materials.json`. | The rules of `Cluster` and `Node`, and the effects `chalkd-materials` and `kubernetes`. |
 
 ### Router images { #facts-router-images }
 
@@ -1637,11 +1637,11 @@ The effects images with Kubernetes add.
 | `bgp`{ #effect-bgp } | One of the outputs `bgp` and `bfd-firewall` changed. | Runs after `networkd` and `links` when those effects are due. Reloads `frr.service`. |
 | `bgp-speaker`{ #effect-bgp-speaker } | The `when` after the table holds, which reads the documents of `BGPSpeaker`. | Runs after `networkd` and `links` when those effects are due. Restarts `frr.service`, and starts them when they are stopped. |
 | `chalkd-cluster`{ #effect-chalkd-cluster } | The `when` after the table holds, which reads the documents of `Cluster` and `Flannel` and the fact `cluster`. | Runs after `kubernetes` when those effects are due. Runs chalkd's action `kubernetes:restart`. |
-| `chalkd-share`{ #effect-chalkd-share } | The `when` after the table holds, which reads the documents of `Addon`, `Cluster`, `Flannel` and `Node` and the facts `cluster` and `share`. | Runs after `kubernetes` when those effects are due. Runs chalkd's action `kubernetes:reload`. |
+| `chalkd-materials`{ #effect-chalkd-materials } | The `when` after the table holds, which reads the documents of `Addon`, `Cluster`, `Flannel` and `Node` and the facts `cluster` and `materials`. | Runs after `kubernetes` when those effects are due. Runs chalkd's action `kubernetes:reload`. |
 | `cluster-registry`{ #effect-cluster-registry } | The output `cluster-registry` changed, or the `when` after the table holds, which reads the documents of `Volume`. | Restarts `chalkos-registry.service`, and starts them when they are stopped. |
 | `containerd-config`{ #effect-containerd-config } | The `when` after the table holds, which reads the documents of `Cluster`. | Restarts `chalkos-containerd-config.service` and `containerd.service`. |
 | `controlplane-ports`{ #effect-controlplane-ports } | The `when` after the table holds, which reads the documents of `Node`. | Restarts `chalkos-controlplane.service`. |
-| `kubernetes`{ #effect-kubernetes } | The `when` after the table holds, which reads the documents of `Cluster`, `Flannel`, `Host`, `Network` and `Node` and the facts `cluster` and `share`. | Runs after `networkd`, `links`, `controlplane-ports`, `cluster-registry` and `registry-mirrors` when those effects are due. Restarts `chalkos-kubernetes.service` and `kubelet.service`, and starts them when they are stopped. |
+| `kubernetes`{ #effect-kubernetes } | The `when` after the table holds, which reads the documents of `Cluster`, `Flannel`, `Host`, `Network` and `Node` and the facts `cluster` and `materials`. | Runs after `networkd`, `links`, `controlplane-ports`, `cluster-registry` and `registry-mirrors` when those effects are due. Restarts `chalkos-kubernetes.service` and `kubelet.service`, and starts them when they are stopped. |
 | `registry-credentials`{ #effect-registry-credentials } | The documents of `Registry`, or a value of a Secret they reference, changed. | Restarts `chalkos-registry-credentials.service` and `kubelet.service`. |
 | `registry-mirrors`{ #effect-registry-mirrors } | The `when` after the table holds, which reads the documents of `ClusterRegistry`, `Mirror`, `Network` and `Registry`. | Restarts `chalkos-registry-mirrors.service`. |
 
@@ -1657,10 +1657,10 @@ The effects images with Kubernetes add.
 facts.cluster != oldFacts.cluster || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Cluster" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Cluster" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Flannel" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Flannel" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec))
 ```
 
-`when` of `chalkd-share`:
+`when` of `chalkd-materials`:
 
 ```text
-(cel.bind(was, oldFacts.share, cel.bind(gets, facts.share, was == null || gets == null ? was != gets : was.filter(k, k != "nodeCA").map(k, k + "=" + was[k]) != gets.filter(k, k != "nodeCA").map(k, k + "=" + gets[k]))) || (cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Node" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.exists(n, d[n].spec.type == "controlplane")) && cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Addon" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten() != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Addon" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten())) && !(facts.cluster != oldFacts.cluster || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Cluster" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Cluster" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Flannel" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Flannel" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)))
+(cel.bind(was, oldFacts.materials, cel.bind(gets, facts.materials, was == null || gets == null ? was != gets : was.materials.filter(k, k != "nodeCA").map(k, k + "=" + was.materials[k]) != gets.materials.filter(k, k != "nodeCA").map(k, k + "=" + gets.materials[k]))) || (cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Node" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.exists(n, d[n].spec.type == "controlplane")) && cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Addon" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten() != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Addon" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten())) && !(facts.cluster != oldFacts.cluster || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Cluster" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Cluster" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Flannel" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Flannel" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)))
 ```
 
 `when` of `cluster-registry`:
@@ -1684,7 +1684,7 @@ cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Node" in config["k
 `when` of `kubernetes`:
 
 ```text
-cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Node" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Node" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.map(n, d[n].spec)) || cel.bind(d, (("chalkos.dev/v1alpha1" in config && "Host" in config["chalkos.dev/v1alpha1"]) ? config["chalkos.dev/v1alpha1"].Host : {}), d.map(n, d[n].spec)) != cel.bind(d, (("chalkos.dev/v1alpha1" in oldConfig && "Host" in oldConfig["chalkos.dev/v1alpha1"]) ? oldConfig["chalkos.dev/v1alpha1"].Host : {}), d.map(n, d[n].spec)) || cel.bind(d, (("networkd.chalkos.dev/v1alpha1" in config && "Network" in config["networkd.chalkos.dev/v1alpha1"]) ? config["networkd.chalkos.dev/v1alpha1"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) != cel.bind(d, (("networkd.chalkos.dev/v1alpha1" in oldConfig && "Network" in oldConfig["networkd.chalkos.dev/v1alpha1"]) ? oldConfig["networkd.chalkos.dev/v1alpha1"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) || facts.cluster != oldFacts.cluster || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Cluster" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Cluster" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Flannel" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Flannel" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) || cel.bind(was, oldFacts.share, cel.bind(gets, facts.share, was == null || gets == null ? was != gets : was.filter(k, k != "nodeCA").map(k, k + "=" + was[k]) != gets.filter(k, k != "nodeCA").map(k, k + "=" + gets[k])))
+cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Node" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Node" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Node : {}), d.map(n, d[n].spec)) || cel.bind(d, (("chalkos.dev/v1alpha1" in config && "Host" in config["chalkos.dev/v1alpha1"]) ? config["chalkos.dev/v1alpha1"].Host : {}), d.map(n, d[n].spec)) != cel.bind(d, (("chalkos.dev/v1alpha1" in oldConfig && "Host" in oldConfig["chalkos.dev/v1alpha1"]) ? oldConfig["chalkos.dev/v1alpha1"].Host : {}), d.map(n, d[n].spec)) || cel.bind(d, (("networkd.chalkos.dev/v1alpha1" in config && "Network" in config["networkd.chalkos.dev/v1alpha1"]) ? config["networkd.chalkos.dev/v1alpha1"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) != cel.bind(d, (("networkd.chalkos.dev/v1alpha1" in oldConfig && "Network" in oldConfig["networkd.chalkos.dev/v1alpha1"]) ? oldConfig["networkd.chalkos.dev/v1alpha1"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) || facts.cluster != oldFacts.cluster || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Cluster" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Cluster" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in config && "Flannel" in config["kubernetes.chalkos.dev/v1alpha1"]) ? config["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, (("kubernetes.chalkos.dev/v1alpha1" in oldConfig && "Flannel" in oldConfig["kubernetes.chalkos.dev/v1alpha1"]) ? oldConfig["kubernetes.chalkos.dev/v1alpha1"].Flannel : {}), d.map(n, d[n].spec)) || cel.bind(was, oldFacts.materials, cel.bind(gets, facts.materials, was == null || gets == null ? was != gets : was.materials.filter(k, k != "nodeCA").map(k, k + "=" + was.materials[k]) != gets.materials.filter(k, k != "nodeCA").map(k, k + "=" + gets.materials[k])))
 ```
 
 `when` of `registry-mirrors`:

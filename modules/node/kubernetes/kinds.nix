@@ -83,21 +83,21 @@ let
       };
     };
   };
-  # The Kubernetes flavor's state on a node: the share it holds once it bootstrapped or joined a
+  # The Kubernetes flavor's state on a node: the materials it holds once it bootstrapped or joined a
   # cluster, from which the fields marked fixed = "node" keep their value.
   kubernetesState = {
-    fact = "share";
-    description = "the node holds a Kubernetes share";
+    fact = "materials";
+    description = "the node holds Kubernetes materials";
     remedy = "reinstall the node into a new cluster";
   };
-  # The end of the message of a rule that keeps per-family settings while the node holds a share,
+  # The end of the message of a rule that keeps per-family settings while the node holds materials,
   # in the words of the rules generated from the kind's state.
   fixedTail = "they are fixed once ${kubernetesState.description}, so keep them, or ${kubernetesState.remedy}";
-  # A rule that keeps a setting the node registers with once it holds a Kubernetes share. The
+  # A rule that keeps a setting the node registers with once it holds Kubernetes materials. The
   # message names `what` the config changes and suggests `instead`.
   # The kubelet applies the node's labels and taints, the control-plane taint among them, only when
   # it registers the node, and chalkd never changes the Node object after that. A node that holds
-  # a Kubernetes share has registered, or registers with the config it holds.
+  # Kubernetes materials has registered, or registers with the config it holds.
   registered =
     {
       description,
@@ -106,7 +106,7 @@ let
     }:
     {
       inherit description;
-      rule = "facts.share == null || self == oldSelf";
+      rule = "facts.materials == null || self == oldSelf";
       message = "the config changes ${what}; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; ${instead}, or reinstall the node";
     };
   # The documents of a Kubernetes kind in the delivered config, by name.
@@ -115,8 +115,8 @@ let
   bindSpecs =
     expr:
     "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], ${expr}))";
-  # A rule that keeps the Cluster's per-family setting `field` once the node holds a Kubernetes
-  # share: the cluster's certificates, etcd and the ranges its control plane allocated were made
+  # A rule that keeps the Cluster's per-family setting `field` once the node holds Kubernetes
+  # materials: the cluster's certificates, etcd and the ranges its control plane allocated were made
   # for it. `value s f` is the setting in spec s and family f, compared with == and shown with
   # string(). The node's one Cluster document is compared with the running config's whatever its
   # name, over the families both have; the ipFamilies rule refuses a change of the families.
@@ -128,7 +128,7 @@ let
     }:
     {
       inherit description;
-      rule = "facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || ${bindSpecs "was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, ${value "was" "f"} == ${value "gets" "f"})"}";
+      rule = "facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || ${bindSpecs "was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, ${value "was" "f"} == ${value "gets" "f"})"}";
       messageExpression = bindSpecs ''
         cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),
           "the config changes the cluster's ${field} from "
@@ -143,30 +143,32 @@ let
 in
 {
   config = lib.mkIf kubernetes {
-    # The Kubernetes share the node holds, null until it has one: rules compare the node's type with
-    # its kind and keep the cluster's settings while there is one, and the kubelet restarts when it
-    # changes. The fact keeps the kind and the hashes of the share's other keys, so no rule or
-    # message sees its certificates and private keys, and every key a share gains counts.
-    chalkos.facts.share = {
-      file = "/state/kubernetes/share.json";
-      fields = [ "kind" ];
-      hashOthers = true;
+    # The Kubernetes materials the node holds, null until it has them: rules compare the node's type
+    # with their kind and keep the cluster's settings while there are some, and the kubelet restarts
+    # when they change. The fact keeps the kind and, under materials, each material's digest, so no
+    # rule or message sees a certificate or a private key, and every material the node gains counts.
+    chalkos.facts.materials = {
+      file = "/state/kubernetes/materials.json";
+      fields = [
+        "kind"
+        "materials"
+      ];
     };
 
     chalkos.kinds = {
       Node = builtin groups.kubernetes // {
         description = "The node's part in the Kubernetes cluster: its type, the provider ID, labels and taints it registers with, its address, the interface of the VIP and its kubelet's flags.";
-        # The share's certificates are those of its kind, and a control plane's etcd data stays its
-        # own, until the node is reinstalled; a share of another type delivered with the config
-        # changes neither.
+        # The materials' certificates are those of the node's kind, and a control plane's etcd data
+        # stays its own, until the node is reinstalled; materials of another type delivered with the
+        # config change neither.
         rules = [
           {
-            description = "The node keeps the type its Kubernetes share is for.";
-            rule = "facts.share == null || documents.all(n, documents[n].spec.type == facts.share.kind)";
+            description = "The node keeps the type its Kubernetes materials are for.";
+            rule = "facts.materials == null || documents.all(n, documents[n].spec.type == facts.materials.kind)";
             messageExpression = ''
               cel.bind(type, documents.map(n, documents[n].spec.type)[0],
-                "the config changes the node's type from \"" + facts.share.kind + "\" to \"" + type
-                + "\"; a node keeps its type once it holds a Kubernetes share, so keep it, or reinstall the node as a " + type)
+                "the config changes the node's type from \"" + facts.materials.kind + "\" to \"" + type
+                + "\"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a " + type)
             '';
           }
         ];
@@ -176,15 +178,15 @@ in
               "controlplane"
               "worker"
             ];
-            description = "Type of the node in the cluster; it is fixed once the node holds a Kubernetes share.";
+            description = "Type of the node in the cluster; it is fixed once the node holds Kubernetes materials.";
           };
           providerID = chalkosLib.mkOption {
             type = types.nullOr types.nonEmptyStr;
             default = null;
-            description = "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds a Kubernetes share.";
+            description = "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials.";
             rules = [
               (registered {
-                description = "The node keeps its provider ID once it holds a Kubernetes share.";
+                description = "The node keeps its provider ID once it holds Kubernetes materials.";
                 what = "the node's provider ID";
                 instead = "keep the provider ID it registered with";
               })
@@ -193,10 +195,10 @@ in
           labels = chalkosLib.mkOption {
             type = types.attrsOf types.str;
             default = { };
-            description = "Kubernetes labels the node registers with; they are fixed once the node holds a Kubernetes share.";
+            description = "Kubernetes labels the node registers with; they are fixed once the node holds Kubernetes materials.";
             rules = [
               (registered {
-                description = "The node keeps its labels once it holds a Kubernetes share.";
+                description = "The node keeps its labels once it holds Kubernetes materials.";
                 what = "the node's labels";
                 instead = "change the Node object with kubectl label instead";
               })
@@ -205,10 +207,10 @@ in
           taints = chalkosLib.mkOption {
             type = types.listOf taint;
             default = [ ];
-            description = "Kubernetes taints the node registers with; they are fixed once the node holds a Kubernetes share.";
+            description = "Kubernetes taints the node registers with; they are fixed once the node holds Kubernetes materials.";
             rules = [
               (registered {
-                description = "The node keeps its taints once it holds a Kubernetes share.";
+                description = "The node keeps its taints once it holds Kubernetes materials.";
                 what = "the node's taints";
                 instead = "change the Node object with kubectl taint instead";
               })
@@ -248,17 +250,17 @@ in
         state = kubernetesState;
         rules = [
           (fixedRule {
-            description = "The pod range of each family both configs have stays once the node holds a Kubernetes share.";
+            description = "The pod range of each family both configs have stays once the node holds Kubernetes materials.";
             field = "podCIDRs";
             value = s: f: "cidr(${s}.podCIDRs[${f}])";
           })
           (fixedRule {
-            description = "The service range of each family both configs have stays once the node holds a Kubernetes share.";
+            description = "The service range of each family both configs have stays once the node holds Kubernetes materials.";
             field = "serviceCIDRs";
             value = s: f: "cidr(${s}.serviceCIDRs[${f}])";
           })
           (fixedRule {
-            description = "The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds a Kubernetes share.";
+            description = "The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds Kubernetes materials.";
             field = "dnsIPs";
             value = dnsIP;
           })
@@ -274,7 +276,7 @@ in
             # take the domain as written, so it is a lower-case name without the root's dot.
             type = types.strMatching "([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?";
             default = "cluster.local";
-            description = "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds a Kubernetes share.";
+            description = "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials.";
             # The service account issuer and every service's name follow the domain.
             fixed = [
               "node"
@@ -284,10 +286,10 @@ in
           allowSchedulingOnControlPlanes = chalkosLib.mkOption {
             type = types.bool;
             default = false;
-            description = "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds a Kubernetes share.";
+            description = "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds Kubernetes materials.";
             rules = [
               (registered {
-                description = "Whether workloads run on control planes stays once the node holds a Kubernetes share.";
+                description = "Whether workloads run on control planes stays once the node holds Kubernetes materials.";
                 what = "allowSchedulingOnControlPlanes";
                 instead = "add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead";
               })

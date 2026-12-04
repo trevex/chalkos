@@ -1,5 +1,5 @@
 // Package node prepares a node's Kubernetes files at boot: the node's address, the kubelet's
-// credentials, kubeconfig and flags from the node's share and identity, and on control-plane
+// credentials, kubeconfig and flags from the node's materials and identity, and on control-plane
 // nodes the control plane's certificates and, once bootstrapped, its static pods.
 package node
 
@@ -17,16 +17,16 @@ import (
 
 // inputs are what the node's Kubernetes files are made from.
 type inputs struct {
-	share   kpki.Share
+	secrets kpki.Secrets
 	cluster kubernetes.Cluster
 	// node is the node's identity, with the addresses the preparation picked once they are known.
 	node kubernetes.Node
 }
 
-// load reads the node's share, its cluster file and its identity, and checks they belong
+// load reads the node's materials, its cluster file and its identity, and checks they belong
 // together.
 func (s State) load() (inputs, error) {
-	share, err := s.ReadShare()
+	secrets, err := s.ReadSecrets()
 	if err != nil {
 		return inputs{}, err
 	}
@@ -34,14 +34,14 @@ func (s State) load() (inputs, error) {
 	if err != nil {
 		return inputs{}, err
 	}
-	in.share = share
+	in.secrets = secrets
 	if err := in.check(); err != nil {
 		return inputs{}, err
 	}
 	return in, nil
 }
 
-// readClusterNode reads the node's cluster file and its identity, without the share.
+// readClusterNode reads the node's cluster file and its identity, without the materials.
 func (s State) readClusterNode() (inputs, error) {
 	c, err := kubernetes.ReadCluster(s.Cluster)
 	if err != nil {
@@ -54,20 +54,20 @@ func (s State) readClusterNode() (inputs, error) {
 	return inputs{cluster: c, node: n}, nil
 }
 
-// check checks that the share belongs to the cluster file and the node's identity.
+// check checks that the materials belong to the cluster file and the node's identity.
 func (in inputs) check() error {
-	if in.share.Kind != in.cluster.Kind {
-		return fmt.Errorf("the node's share is for a %s node, but its config gives it the type %s", in.share.Kind, in.cluster.Kind)
+	if in.secrets.Kind() != in.cluster.Kind {
+		return fmt.Errorf("the node's materials are a %s's, but its config gives it the type %s", in.secrets.Kind(), in.cluster.Kind)
 	}
-	if in.share.Kind == kubernetes.KindWorker && in.share.Node() != in.node.Name {
-		return fmt.Errorf("the node's kubelet certificate is for node %s, not %s", in.share.Node(), in.node.Name)
+	if in.secrets.Kind() == kubernetes.KindWorker && in.secrets.Node() != in.node.Name {
+		return fmt.Errorf("the node's kubelet certificate is for node %s, not %s", in.secrets.Node(), in.node.Name)
 	}
 	return nil
 }
 
 // Prepare picks the node's address, writes the kubelet's files and, on a control plane, its
 // certificates and, once bootstrapped, its static pods, then lets the firewall, if any, accept
-// VXLAN to the address. Without a share or an address, or on any failure, the node keeps none of
+// VXLAN to the address. Without materials or an address, or on any failure, the node keeps none of
 // them, so its kubelet does not start and no VXLAN is accepted; PrepareError says why. The node is
 // marked prepared last.
 func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error {
@@ -118,7 +118,7 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 		}
 	}
 	in, err := s.load()
-	if errors.Is(err, ErrNoShare) {
+	if errors.Is(err, ErrNoMaterials) {
 		log.Print(err)
 		return os.RemoveAll(s.KubeletDir())
 	}
@@ -132,16 +132,16 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 	for _, a := range picked {
 		in.node.IPs = append(in.node.IPs, a.IP)
 	}
-	kubeletCert := in.share.Kubelet
+	kubeletCert := in.secrets.Kubelet
 	if in.cluster.Kind == kubernetes.KindControlPlane {
-		files, err := kpki.ControlPlane(in.share, in.cluster, in.node, now)
+		files, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, now)
 		if err != nil {
 			return err
 		}
 		if err := replaceDir(s.PKI, files); err != nil {
 			return err
 		}
-		issued, err := kpki.IssueKubeletClient(in.share.CA, in.node.Name, now)
+		issued, err := kpki.IssueKubeletClient(in.secrets.CA, in.node.Name, now)
 		if err != nil {
 			return err
 		}

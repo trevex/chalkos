@@ -335,16 +335,18 @@ changes the node's storage; while it is open, the node refuses other deliveries,
 image rollbacks. --no-confirm leaves the trial open for config confirm, and config rollback ends
 it at once.
 
-A flavor's payload flag, such as --kubernetes-share, delivers the flavor's payload too. It is refused
-to a node revoked with chalkctl node revoke, and while the flavor cannot say which nodes are revoked;
---ignore-revoked delivers it without asking, then refreshes the revocation of a revoked node as
-node renew does.`
+A node whose image declares managed materials gets them, cut from the secrets file for its role,
+when it does not hold them yet or holds older ones: another cluster's, or another value of a
+material other than its leaves. --materials delivers them, fresh leaves included, even when the
+node holds them and its config is unchanged. Materials are refused to a node revoked with chalkctl
+node revoke, and while the flavor cannot say which nodes are revoked; --ignore-revoked delivers
+them without asking, then refreshes the revocation of a revoked node as node renew does.`
 
 const applyConfigExample = `  # Apply w1's changed network and labels.
   chalkctl config apply w1 --secrets secrets.age
 
-  # Give w1 a new kubelet certificate.
-  chalkctl config apply w1 --secrets secrets.age --kubernetes-share
+  # Give w1 its materials again, with a new kubelet certificate.
+  chalkctl config apply w1 --secrets secrets.age --materials
 
   # Show what w1's config in the fleet documents changes on the node, changing nothing.
   chalkctl config apply w1 --secrets secrets.age --diff
@@ -400,8 +402,8 @@ const rollbackConfigLong = `Delivers a node's previous config again: the config 
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and flavor payloads such as a
-Kubernetes share stay as they are. An upgrade's image starts without a previous config. --diff
+the config documents alone: the OS CAs, the node certificate and the node's materials stay as
+they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
 During a trial, the rollback goes to the config from before the trial at once and ends the trial.

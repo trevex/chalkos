@@ -11,6 +11,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -31,8 +32,12 @@ type Node struct {
 	// Address is where its chalkd answers, host:port; a Driver.Call of its own may ignore it.
 	Address string
 	// Documents are the node's config documents, which the flavors read the node's part from,
-	// such as its Kubernetes type, and issue its payloads for.
+	// such as its Kubernetes type, and its materials are cut for.
 	Documents []config.Document
+	// Declarations are what the node's image declares of its managed materials, which its
+	// materials are cut by, as the caller reads them from the image itself, never from the node;
+	// nil cuts none.
+	Declarations *materials.Declarations
 }
 
 // Proceed is how far a rotation may go past the pauses a kind asks for.
@@ -54,7 +59,7 @@ type Request struct {
 	// secrets record a rotation of another kind.
 	Kind clustersecrets.RotationKind
 	// Cluster is the name of the cluster the nodes passed are of, in the secrets file: a flavor's
-	// kind rotates its materials, and the payloads the nodes are sent are cut from them.
+	// kind rotates its materials, and the materials the nodes are sent are cut from them.
 	Cluster string
 	// Begin starts a rotation of Kind when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
@@ -218,7 +223,7 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
 	// Flavors are the flavors the caller knows: they run the kinds besides the OS CA's and the node
-	// CA's, issue the nodes' payloads and say which nodes are revoked and hold the node CA.
+	// CA's, give the nodes' roles their materials are cut for and say which nodes are revoked and hold the node CA.
 	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
@@ -413,6 +418,9 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	r.hold(held)
 	if rot == nil {
 		r.rot = clustersecrets.Rotation{Kind: req.Kind, Phase: clustersecrets.PhaseAccept}
+		if err := r.checkHolders(); err != nil {
+			return progressOf(s), err
+		}
 		if err := rotator.CheckStart(ctx, r); err != nil {
 			return progressOf(s), err
 		}

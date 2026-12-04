@@ -31,6 +31,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/addons"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -90,25 +91,30 @@ func TestFixtureEffectsActionsResolve(t *testing.T) {
 	}
 }
 
-func TestApplyConfigDeliversShare(t *testing.T) {
+func TestApplyConfigDeliversMaterials(t *testing.T) {
 	s, r := kubernetesServer(t, k8s.KindWorker, false)
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
-	// STATE keeps the share as Encode writes it, not as it was delivered.
-	var delivered bytes.Buffer
-	if err := json.Indent(&delivered, share, "", "  "); err != nil {
-		t.Fatal(err)
-	}
-	resp, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, delivered.Bytes())})
+	ms := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	resp, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: ms})
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := kubernetesState(s).Share()
-	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, share) {
-		t.Fatalf("the recorded share is not the canonical encoding: %v", err)
+	path := kubernetesState(s).MaterialsFact()
+	var fact struct {
+		Kind      string            `json:"kind"`
+		Materials map[string]string `json:"materials"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, path)), &fact); err != nil || fact.Kind != k8s.KindWorker || fact.Materials["ca"] != materials.Digest(ms.Materials[0]) {
+		t.Fatalf("the recorded fact is %v: %v", fact, err)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("share mode %v", info.Mode())
+		t.Errorf("fact mode %v", info.Mode())
+	}
+	st, err := s.Status(context.Background(), &nodev1.StatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := st.GetMaterials(); m.GetCluster() != "lab" || len(m.GetMaterials()) != 3 || m.GetMaterials()[0].GetDigest() != materials.Digest(ms.Materials[0]) {
+		t.Errorf("status reports the materials %v", m)
 	}
 	if !slices.Contains(r.Calls, "systemctl restart chalkos-kubernetes.service kubelet.service") {
 		t.Errorf("commands %v", r.Calls)
@@ -131,23 +137,22 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := secretstest.KubernetesSecrets(t, time.Now())
-	foreignNodeCA, err := kpki.ControlPlaneShare(k, otherNodeCA).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
+	foreignNodeCA := secretstest.KubernetesMaterials(t, *k, otherNodeCA, k8s.KindControlPlane, "n1", time.Now())
+	broken := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	broken.Materials[0].Current = []byte("not a certificate")
 	for name, tc := range map[string]struct {
 		s        *Server
 		identity string
-		share    []byte
+		share    *nodev1.Materials
 		code     connect.Code
 	}{
-		"no Kubernetes":              {plain, kubernetesIdentity("n1"), kubernetestest.Share(t, k8s.KindWorker, "n1"), connect.CodeInvalidArgument},
-		"broken share":               {worker, kubernetesIdentity("n1"), []byte(`{"kind": "worker"}`), connect.CodeInvalidArgument},
-		"another node's share":       {worker, kubernetesIdentity("n1"), kubernetestest.Share(t, k8s.KindWorker, "n2"), connect.CodeInvalidArgument},
-		"no node name":               {worker, identityWith(section("", "")), kubernetestest.Share(t, k8s.KindWorker, "n1"), connect.CodeInvalidArgument},
+		"no Kubernetes":              {plain, kubernetesIdentity("n1"), kubernetestest.Materials(t, k8s.KindWorker, "n1"), connect.CodeInvalidArgument},
+		"broken share":               {worker, kubernetesIdentity("n1"), broken, connect.CodeInvalidArgument},
+		"another node's share":       {worker, kubernetesIdentity("n1"), kubernetestest.Materials(t, k8s.KindWorker, "n2"), connect.CodeInvalidArgument},
+		"no node name":               {worker, identityWith(section("", "")), kubernetestest.Materials(t, k8s.KindWorker, "n1"), connect.CodeInvalidArgument},
 		"a node CA of another OS CA": {controlPlane, kubernetesIdentity("n1"), foreignNodeCA, connect.CodeInvalidArgument},
 	} {
-		_, err := deliver(context.Background(), tc.s, tc.identity, &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, tc.share)})
+		_, err := deliver(context.Background(), tc.s, tc.identity, &nodev1.ApplyConfigRequest{Materials: tc.share})
 		if codeOf(err) != tc.code {
 			t.Errorf("%s: %v, want %v", name, err, tc.code)
 		}
@@ -155,7 +160,7 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 	if len(r.Calls) != 0 {
 		t.Errorf("a refused share ran %v", r.Calls)
 	}
-	if _, err := os.Stat(kubernetesState(worker).Share()); err == nil {
+	if _, err := os.Stat(kubernetesState(worker).MaterialsFact()); err == nil {
 		t.Error("a refused share was recorded")
 	}
 }
@@ -164,14 +169,14 @@ func TestApplyConfigRefusesShareOfAnotherKind(t *testing.T) {
 	for image, share := range map[string]string{k8s.KindWorker: k8s.KindControlPlane, k8s.KindControlPlane: k8s.KindWorker} {
 		s, r := kubernetesServer(t, image, false)
 		before, _ := readIdentity(s)
-		_, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, kubernetestest.Share(t, share, "n1"))})
-		if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), share) {
+		_, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: kubernetestest.Materials(t, share, "n1")})
+		if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Node document gives it the type "+image) {
 			t.Errorf("%s share on a %s image: %v", share, image, err)
 		}
 		if len(r.Calls) != 0 {
 			t.Errorf("%s share on a %s image ran %v", share, image, r.Calls)
 		}
-		if _, err := os.Stat(kubernetesState(s).Share()); err == nil {
+		if _, err := os.Stat(kubernetesState(s).MaterialsFact()); err == nil {
 			t.Errorf("%s share on a %s image was recorded", share, image)
 		}
 		if after, _ := readIdentity(s); !bytes.Equal(after, before) {
@@ -264,9 +269,9 @@ func TestApplyConfigRestartsKubernetesOnHostChange(t *testing.T) {
 // with it.
 func TestApplyConfigRestartsControlPlaneLoopWithNewShare(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		shares := make(chan kpki.Share, 4)
+		shares := make(chan kpki.Secrets, 4)
 		s, _ := kubernetesServer(t, k8s.KindControlPlane, true, func(o *kubernetesplugin.Options) {
-			o.Hooks.ControlPlane = func(ctx context.Context, share kpki.Share, applied func(int)) error {
+			o.Hooks.ControlPlane = func(ctx context.Context, share kpki.Secrets, applied func(int)) error {
 				shares <- share
 				applied(19)
 				<-ctx.Done()
@@ -277,12 +282,12 @@ func TestApplyConfigRestartsControlPlaneLoopWithNewShare(t *testing.T) {
 			t.Fatal(err)
 		}
 		<-shares
-		replaced := kubernetestest.Share(t, k8s.KindControlPlane, "n1")
-		want, err := kpki.ParseShare(replaced)
+		replaced := kubernetestest.Materials(t, k8s.KindControlPlane, "n1")
+		want, err := kpki.ReadSecrets(materials.Reader(replaced))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, replaced)}); err != nil {
+		if _, err := deliver(context.Background(), s, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: replaced}); err != nil {
 			t.Fatal(err)
 		}
 		// No time passes, so the loop starts again because of a reload, not after a failure.
@@ -382,21 +387,17 @@ func TestApplyConfigRefusesInvalidAddressSettingsWithoutTheFlavor(t *testing.T) 
 func TestApplyConfigRecordsNodeCAWithoutRestarts(t *testing.T) {
 	s, r := kubernetesServer(t, k8s.KindControlPlane, true)
 	p := kubernetesState(s)
-	current, err := p.ReadShare()
+	current, err := p.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
 	nodeCA := kubernetestest.NodeCA(t)
 	next := current
 	next.NodeCA = &nodeCA
-	data, err := next.Encode()
-	if err != nil {
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: kubernetestest.MaterialsOf(next)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, data)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := p.ReadShare(); err != nil || *got.NodeCA != nodeCA {
+	if got, err := p.ReadSecrets(); err != nil || *got.NodeCA != nodeCA {
 		t.Errorf("the new node CA was not recorded: %v", err)
 	}
 	if len(r.Calls) != 0 {
@@ -404,8 +405,9 @@ func TestApplyConfigRecordsNodeCAWithoutRestarts(t *testing.T) {
 	}
 
 	// Any other change prepares the node's files again.
-	other := kubernetestest.Share(t, k8s.KindControlPlane, "n1")
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, other)}); err != nil {
+	other := kubernetestest.Materials(t, k8s.KindControlPlane, "n1")
+	other.StoreVersion = 1
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: other}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(r.Calls, "systemctl restart chalkos-kubernetes.service kubelet.service") {
@@ -420,10 +422,17 @@ func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	if _, err := sendConfig(s, workerConfig); err != nil {
 		t.Fatal(err)
 	}
-	share := []byte(readFile(t, filepath.Join(s.Paths.StateDir, "kubernetes", "share.json")))
+	current, err := kubernetesState(s).ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	share := kubernetestest.MaterialsOf(current)
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: share}); err != nil {
+		t.Fatal(err)
+	}
 	acted := loops(s)
 	r.Calls = nil
-	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
+	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: share})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,18 +449,14 @@ func TestApplyConfigNodeCAWithConfig(t *testing.T) {
 	if _, err := sendConfig(s, controlPlane); err != nil {
 		t.Fatal(err)
 	}
-	withNodeCA := func() []byte {
-		current, err := kubernetesState(s).ReadShare()
+	withNodeCA := func() *nodev1.Materials {
+		current, err := kubernetesState(s).ReadSecrets()
 		if err != nil {
 			t.Fatal(err)
 		}
 		nodeCA := kubernetestest.NodeCA(t)
 		current.NodeCA = &nodeCA
-		data, err := current.Encode()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
+		return kubernetestest.MaterialsOf(current)
 	}
 	acted := loops(s)
 	for _, step := range []struct {
@@ -462,7 +467,7 @@ func TestApplyConfigNodeCAWithConfig(t *testing.T) {
 		{"a Demo", strings.NewReplacer("nodeIP: {addresses: [192.168.100.21]}}", "nodeIP: {addresses: [192.168.100.21], validSubnets: [192.168.100.0/24]}}", "name: first", "name: second").Replace(controlPlane), []string{"demo.service"}},
 	} {
 		r.Calls, *acted = nil, nil
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: step.config, FlavorPayloads: sharePayloads(t, withNodeCA())})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: step.config, Materials: withNodeCA()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -549,9 +554,9 @@ func TestApplyConfigRetriesAShareWhoseSlotFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	acted := loops(s)
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
+	share := kubernetestest.Materials(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, FlavorPayloads: sharePayloads(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: share})
 		if err != nil {
 			return nil, err
 		}
@@ -566,8 +571,8 @@ func TestApplyConfigRetriesAShareWhoseSlotFailed(t *testing.T) {
 	if _, err := send(); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	if recorded := readFile(t, filepath.Join(s.Paths.StateDir, "kubernetes", "share.json")); !strings.Contains(recorded, "BEGIN CERTIFICATE") {
-		t.Fatalf("share.json = %s, want the delivered share recorded", recorded)
+	if recorded := readFile(t, filepath.Join(s.Paths.StateDir, "kubernetes", "materials.json")); !strings.Contains(recorded, `"kubeletClient":"sha256:`) {
+		t.Fatalf("materials.json = %s, want the delivered materials recorded", recorded)
 	}
 	if slices.Contains(r.Calls, "systemctl restart chalkos-kubernetes.service kubelet.service") || !slices.Equal(*acted, []string{"kubernetes:reload"}) {
 		t.Errorf("ran %v, acted on the loops %v; want the loops reloaded alone", r.Calls, *acted)
@@ -585,6 +590,72 @@ func TestApplyConfigRetriesAShareWhoseSlotFailed(t *testing.T) {
 	}
 }
 
+// A delivery that stores new materials and fails before it grants them and records their fact
+// leaves the units and the fact on the generation before. Its retry carries no materials, as
+// chalkctl sends none once the node reports the stored generation, and activates that generation
+// all the same: it grants it, records its fact and so restarts the kubelet.
+func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
+	s, r := clusterServer(t, k8s.KindWorker)
+	d := secretstest.KubernetesDeclarations()
+	d.GrantTo = map[string][]string{"demo.service": {"kubeletClient"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Loader.Contract.Secrets = declared
+	first := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: first}); err != nil {
+		t.Fatal(err)
+	}
+	next := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	leaf := func(ms *nodev1.Materials) *nodev1.Material {
+		i := slices.IndexFunc(ms.Materials, func(m *nodev1.Material) bool { return m.Name == "kubeletClient" })
+		return ms.Materials[i]
+	}
+	if materials.Digest(leaf(first)) == materials.Digest(leaf(next)) {
+		t.Fatal("the two generations hold the same kubelet client certificate")
+	}
+	// A file where the granted units' materials go.
+	granted := filepath.Join(s.Loader.RunDir, "materials")
+	if err := os.RemoveAll(granted); err != nil {
+		t.Fatal(err)
+	}
+	write(t, granted, "")
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: next}); err == nil || !strings.Contains(err.Error(), "grant the materials") {
+		t.Fatalf("err = %v, want the grants' failure", err)
+	}
+	fact := func() string {
+		var f struct {
+			Materials map[string]string `json:"materials"`
+		}
+		if err := json.Unmarshal([]byte(readFile(t, kubernetesState(s).MaterialsFact())), &f); err != nil {
+			t.Fatal(err)
+		}
+		return f.Materials["kubeletClient"]
+	}
+	if fact() != materials.Digest(leaf(first)) {
+		t.Fatal("the failed delivery recorded the fact of its materials")
+	}
+	if err := os.Remove(granted); err != nil {
+		t.Fatal(err)
+	}
+	r.Calls = nil
+	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fact() != materials.Digest(leaf(next)) {
+		t.Error("the retry left the fact of the generation before")
+	}
+	want := string(leaf(next).Leaf)
+	if got := readFile(t, filepath.Join(granted, "demo.service", "kubeletClient.cert.pem")) + readFile(t, filepath.Join(granted, "demo.service", "kubeletClient.key.pem")); got != want {
+		t.Errorf("demo.service is granted %q, want the stored generation's %q", got, want)
+	}
+	if !slices.Contains(resp.RestartedUnits, "kubelet.service") {
+		t.Errorf("the retry restarted %v, ran %v", resp.RestartedUnits, r.Calls)
+	}
+}
+
 // A share delivered alone whose kubelet restart fails restarts the kubelet when it is delivered
 // again. The baseline the retry compares with holds the share's kind and the hashes of its other
 // keys, readable by root alone, and none of its certificates or keys.
@@ -593,9 +664,9 @@ func TestApplyConfigRetriesAShareWhoseRestartFailed(t *testing.T) {
 	if _, err := sendConfig(s, workerConfig); err != nil {
 		t.Fatal(err)
 	}
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
+	share := kubernetestest.Materials(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: share})
 		if err != nil {
 			return nil, err
 		}
@@ -723,9 +794,9 @@ func TestApplyConfigWritesTheGrantedConfigForAShareAfterAFailure(t *testing.T) {
 	if _, err := sendConfig(s, next); err == nil || !strings.Contains(err.Error(), "write the config for the granted units") {
 		t.Fatalf("err = %v, want the granted units' config to fail", err)
 	}
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
+	share := kubernetestest.Materials(t, k8s.KindWorker, "n1")
 	send := func() (*nodev1.ApplyConfigResponse, error) {
-		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{FlavorPayloads: sharePayloads(t, share)})
+		resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: share})
 		if err != nil {
 			return nil, err
 		}
@@ -828,12 +899,12 @@ func TestApplyConfigRefusesAnotherNodeType(t *testing.T) {
 	const refused = `the node's type from "worker" to "controlplane"`
 	for name, tc := range map[string]struct {
 		share, stored bool
-		delivered     []byte
+		delivered     *nodev1.Materials
 		want          string
 	}{
 		"a stored cluster":                 {true, true, nil, refused},
 		"no stored cluster":                {true, false, nil, refused},
-		"a share of the new type with it":  {true, true, kubernetestest.Share(t, k8s.KindControlPlane, "n1"), refused},
+		"a share of the new type with it":  {true, true, kubernetestest.Materials(t, k8s.KindControlPlane, "n1"), refused},
 		"no share":                         {false, true, nil, ""},
 		"the first config without a share": {false, false, nil, ""},
 	} {
@@ -847,7 +918,7 @@ func TestApplyConfigRefusesAnotherNodeType(t *testing.T) {
 				}
 			}
 			r.Calls = nil
-			_, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: controlPlane, FlavorPayloads: sharePayloads(t, tc.delivered)})
+			_, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: controlPlane, Materials: tc.delivered})
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -936,7 +1007,7 @@ func TestApplyConfigRestartsTheControlPlaneLoop(t *testing.T) {
 			return slices.Clone(events)
 		}
 		s, _ := clusterServer(t, k8s.KindControlPlane, func(o *kubernetesplugin.Options) {
-			o.Hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, applied func(int)) error {
+			o.Hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 				record("start")
 				applied(1)
 				<-ctx.Done()
@@ -1005,7 +1076,7 @@ func TestApplyConfigAppliesChangedAddons(t *testing.T) {
 	s, r := clusterServer(t, k8s.KindControlPlane, func(o *kubernetesplugin.Options) {
 		// The loop reports the last object it would apply: chalkos's add-ons, then the objects of
 		// the Addon documents stored by then.
-		o.Hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, _ func(int)) error {
+		o.Hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, _ func(int)) error {
 			c, err := k8s.ReadCluster(kubernetesState(s).Cluster)
 			if err != nil {
 				return err
@@ -1095,19 +1166,6 @@ spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
 	}
 }
 
-// sharePayloads are the flavor payloads that deliver a share; none for no share.
-func sharePayloads(t *testing.T, share []byte) []*anypb.Any {
-	t.Helper()
-	if len(share) == 0 {
-		return nil
-	}
-	p, err := kpki.Payload(share)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return []*anypb.Any{p}
-}
-
 // factsPayload are the flavor facts of an image.json.
 func factsPayload(t *testing.T, imageJSON string) *anypb.Any {
 	t.Helper()
@@ -1118,24 +1176,30 @@ func factsPayload(t *testing.T, imageJSON string) *anypb.Any {
 	return p
 }
 
-// A delivery is refused with a payload no flavor takes and with two shares.
-func TestApplyConfigRefusesPayloads(t *testing.T) {
+// A delivery is refused with materials the image does not declare, and with the materials of
+// another cluster than those the node holds.
+func TestApplyConfigRefusesUndeclaredMaterials(t *testing.T) {
 	worker, _ := kubernetesServer(t, k8s.KindWorker, true)
-	other, err := anypb.New(&nodev1.InfoRequest{})
-	if err != nil {
+	undeclared := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	undeclared.Materials = append(undeclared.Materials, &nodev1.Material{Name: "undeclared", Type: "random", Current: []byte("x")})
+	_, err := deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: undeclared})
+	if want := "the materials name undeclared, which the image does not declare"; codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), want) {
+		t.Errorf("undeclared: %v, want %q", err, want)
+	}
+	older := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	newer := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	newer.StoreVersion = 9
+	if _, err := deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: newer}); err != nil {
 		t.Fatal(err)
 	}
-	share := kubernetestest.Share(t, k8s.KindWorker, "n1")
-	for name, tc := range map[string]struct {
-		flavors []*anypb.Any
-		want    string
-	}{
-		"another type": {[]*anypb.Any{other}, "which no flavor of this image takes"},
-		"two shares":   {append(sharePayloads(t, share), sharePayloads(t, share)...), "two shares"},
-	} {
-		_, err := deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{FlavorPayloads: tc.flavors})
-		if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want %q", name, err, tc.want)
-		}
+	_, err = deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: older})
+	if want := "the node holds materials of store version 9, newer than the delivered ones' 0"; codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
+		t.Errorf("older: %v, want %q", err, want)
+	}
+	edge := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	edge.Cluster = "edge"
+	_, err = deliver(context.Background(), worker, kubernetesIdentity("n1"), &nodev1.ApplyConfigRequest{Materials: edge})
+	if want := "the node holds the materials of cluster lab; a node moves to another cluster by a reinstall"; codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
+		t.Errorf("another cluster: %v, want %q", err, want)
 	}
 }

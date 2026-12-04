@@ -18,9 +18,11 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -128,6 +130,11 @@ func writeImageDir(t *testing.T, dir, name, platform, rootHash string, kubernete
 	t.Helper()
 	if kubernetes {
 		writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), testImageJSON)
+		declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, materials.File), string(declared))
 	}
 	flavor := ""
 	if kubernetes {

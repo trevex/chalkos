@@ -1,34 +1,44 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -56,24 +66,41 @@ func installShare(t *testing.T, ta *testApp) (install.Request, error) {
 	return got, err
 }
 
-// shareOf is the share an install request has its flavor write to STATE; nil when it writes
-// none.
-func shareOf(t *testing.T, req install.Request) []byte {
+// installedMaterials are the Kubernetes materials the writers of an install request leave on
+// STATE, as the node reads them; ok is false when they leave none.
+func installedMaterials(t *testing.T, writers []func(stateDir string) error) (_ kpki.Secrets, ok bool) {
 	t.Helper()
 	state := t.TempDir()
-	for _, write := range req.FlavorPayloads {
+	for _, write := range writers {
 		if err := write(state); err != nil {
 			t.Fatal(err)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(state, "kubernetes", "share.json"))
+	dir := filepath.Join(state, "materials")
+	s, err := kpki.ReadSecrets(func(name string) (materials.Files, error) { return materials.Read(dir, name) })
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return kpki.Secrets{}, false
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data
+	return s, true
+}
+
+// holdMaterials gives the node n1 of the kind the materials the secrets cut for it.
+func holdMaterials(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, kind string) {
+	t.Helper()
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, kubeOf(t, secrets), secrets.NodeCA(), kind, "n1", time.Now()))
+}
+
+// declareMaterials has the image the node runs declare the Kubernetes materials.
+func declareMaterials(t *testing.T, s *chalkd.Server) {
+	t.Helper()
+	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(declared))
 }
 
 func TestInstallSendsShareOfTheNodeKind(t *testing.T) {
@@ -82,28 +109,25 @@ func TestInstallSendsShareOfTheNodeKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shareOf(t, got) != nil {
-		t.Error("a node whose image has no Kubernetes got a share")
+	if _, ok := installedMaterials(t, got.State); ok {
+		t.Error("a node whose image has no Kubernetes got materials")
 	}
 
 	withKind(t, ta, k8s.KindWorker)
 	if got, err = installShare(t, ta); err != nil {
 		t.Fatal(err)
 	}
-	share, err := kpki.ParseShare(shareOf(t, got))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if share.Kind != "worker" || share.Node() != "n1" || share.CA.Key != "" || share.CA.Certificate != kubeOf(t, ta.secrets).CA.Certificate {
-		t.Errorf("worker share for %q of kind %s", share.Node(), share.Kind)
+	share, ok := installedMaterials(t, got.State)
+	if !ok || share.Kind() != "worker" || share.Node() != "n1" || share.CA.Key != "" || share.CA.Certificate != kubeOf(t, ta.secrets).CA.Certificate {
+		t.Errorf("worker materials for %q of kind %s", share.Node(), share.Kind())
 	}
 
 	withKind(t, ta, k8s.KindControlPlane)
 	if got, err = installShare(t, ta); err != nil {
 		t.Fatal(err)
 	}
-	if share, err = kpki.ParseShare(shareOf(t, got)); err != nil || share.Kind != "controlplane" || share.CA != kubeOf(t, ta.secrets).CA {
-		t.Errorf("control-plane share: %v", err)
+	if share, ok = installedMaterials(t, got.State); !ok || share.Kind() != "controlplane" || share.CA != kubeOf(t, ta.secrets).CA {
+		t.Errorf("control-plane materials: %v", ok)
 	}
 }
 
@@ -136,11 +160,11 @@ func kubernetesNodeWith(t *testing.T, ta *testApp, o kubernetesplugin.Options) (
 	}
 	if o.Hooks.APIClient == nil {
 		// The API server keeps no objects.
-		o.Hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return fake.NewClientset(), nil }
+		o.Hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return fake.NewClientset(), nil }
 	}
 	if o.Hooks.CheckControlPlane == nil {
 		// The control plane runs with the certificates the node holds.
-		o.Hooks.CheckControlPlane = func(context.Context, k8s.Cluster, kpki.Share) error { return nil }
+		o.Hooks.CheckControlPlane = func(context.Context, k8s.Cluster, kpki.Secrets) error { return nil }
 	}
 	o.ImageFile = imageJSON(t)
 	o.ClusterFile = o.Paths.Cluster
@@ -155,38 +179,44 @@ func kubernetesNodeWith(t *testing.T, ta *testApp, o kubernetesplugin.Options) (
 	writeFile(t, kubernetesState(s).Cluster, clusterFile(t, "worker"))
 	// The facts the kubelet's restart rules read, as the image declares them.
 	sdktest.WriteContract(t, s, imagecontract.FactsFile, `{"recorded": {"file": "`+filepath.Join(s.Paths.StateDir, "storage", "storage.json")+`"},
-	  "share": {"file": "`+kubernetesState(s).Share()+`", "fields": ["kind"], "hashOthers": true},
+	  "materials": {"file": "`+kubernetesState(s).MaterialsFact()+`", "fields": ["kind", "materials"]},
 	  "cluster": {"file": "`+kubernetesState(s).Cluster+`"}}`)
 	return s, r
 }
 
-func TestApplyConfigDeliversShare(t *testing.T) {
+// config apply delivers a node's materials when it lacks them, and with --materials fresh leaves
+// even when it holds them; otherwise the node keeps its own.
+func TestApplyConfigDeliversMaterials(t *testing.T) {
 	ta := newTestApp(t)
 	withKind(t, ta, k8s.KindWorker)
 	s, r := kubernetesNode(t, ta)
+	declareMaterials(t, s)
 	addr := ta.startNode(t, s)
 
-	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--kubernetes-share"}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(kubernetesState(s).Share())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if share, err := kpki.ParseShare(data); err != nil || share.Node() != "n1" {
-		t.Errorf("share on the node: %v", err)
+	first, err := kubernetesState(s).ReadSecrets()
+	if err != nil || first.Node() != "n1" {
+		t.Fatalf("materials on the node: %v", err)
 	}
 	if !slices.Contains(r.calls, "systemctl restart chalkos-kubernetes.service kubelet.service") {
 		t.Errorf("node ran %v", r.calls)
 	}
 
-	// Without --kubernetes-share the node keeps its share.
+	// The node holds them now, so they go again only with --materials.
 	r.calls = nil
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(r.calls, "systemctl restart chalkos-kubernetes.service kubelet.service") {
-		t.Error("config apply without --kubernetes-share restarted the kubelet")
+		t.Error("config apply of materials the node holds restarted the kubelet")
+	}
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if fresh, err := kubernetesState(s).ReadSecrets(); err != nil || fresh.Kubelet.Certificate == first.Kubelet.Certificate {
+		t.Errorf("--materials delivered no fresh kubelet certificate: %v", err)
 	}
 }
 func TestKubeconfig(t *testing.T) {
@@ -298,14 +328,15 @@ func TestStatusShowsKubernetes(t *testing.T) {
 	ta := newTestApp(t)
 	withKind(t, ta, k8s.KindWorker)
 	s, _ := kubernetesNode(t, ta)
+	declareMaterials(t, s)
 	addr := ta.startNode(t, s)
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "kubernetes worker: no share") {
+	if !strings.Contains(ta.stdout.String(), "kubernetes worker: no materials") {
 		t.Errorf("status without share = %q", ta.stdout)
 	}
-	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--kubernetes-share"}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr)); err != nil {
 		t.Fatal(err)
 	}
 	ta.stdout.Reset()
@@ -422,4 +453,101 @@ func readKubeconfig(t *testing.T, path string) testKubeconfig {
 		t.Fatal(err)
 	}
 	return kc
+}
+
+// chalkctl cuts a node's materials by its fleet image's declarations, never by those the node
+// reports: a node that claims the Kubernetes CA's key and an admin certificate gets nothing.
+func TestApplyConfigCutsByTheFleetImage(t *testing.T) {
+	ta := newTestApp(t)
+	withKind(t, ta, k8s.KindWorker)
+	s, _ := kubernetesNode(t, ta)
+	greedy := secretstest.KubernetesDeclarations()
+	greedy.Leaves["admin"] = materials.LeafSpec{From: "ca", Subject: materials.Subject{CommonName: "'admin'", Organizations: []string{"system:masters"}}, Usages: []string{"client"}, Lifetime: "1y"}
+	greedy.Shares = append(greedy.Shares, materials.Share{To: "true", Key: []string{"ca"}, Leaves: []string{"admin"}})
+	data, err := json.Marshal(greedy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
+	addr := ta.startNode(t, s)
+	err = ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr))
+	if want := "n1 runs an image whose declarations differ from its pool's image; finish the upgrade first"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("config apply = %v, want %q", err, want)
+	}
+	if _, err := kubernetesState(s).ReadSecrets(); !errors.Is(err, knode.ErrNoMaterials) {
+		t.Errorf("the node holds materials: %v", err)
+	}
+}
+
+// A node that holds materials of a newer store version than the secrets file's gets none of an
+// older file's, and a delivery on trial needs the node to hold its current materials.
+func TestApplyConfigRefusesStaleMaterials(t *testing.T) {
+	ta := newTestApp(t)
+	withKind(t, ta, k8s.KindWorker)
+	s, _ := kubernetesNode(t, ta)
+	declareMaterials(t, s)
+	addr := ta.startNode(t, s)
+	err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--try", "1m"}, addr))
+	if want := "n1 does not hold its current materials; deliver them first with chalkctl config apply n1 --materials"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("config apply --try = %v, want %q", err, want)
+	}
+	newer := secretstest.KubernetesMaterials(t, kubeOf(t, ta.secrets), ta.secrets.NodeCA(), k8s.KindWorker, "n1", time.Now())
+	newer.StoreVersion = ta.secrets.StoreVersion + 5
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, newer)
+	err = ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr))
+	if want := fmt.Sprintf("n1 holds materials of store version %d, newer than the secrets file's %d; use the current secrets file", newer.StoreVersion, ta.secrets.StoreVersion); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("config apply = %v, want %q", err, want)
+	}
+}
+
+// A dry run hands the node no materials, although chalkctl cuts them and checks them as for a
+// delivery, and --ignore-readiness, which delivers config alone, needs the node to hold its current
+// materials.
+func TestApplyConfigDryRunAndIgnoreReadinessCarryNoMaterials(t *testing.T) {
+	ta := newTestApp(t)
+	withKind(t, ta, k8s.KindWorker)
+	s, _ := kubernetesNode(t, ta)
+	declareMaterials(t, s)
+	addr := ta.startNode(t, s)
+	var mu sync.Mutex
+	var carried []bool
+	ta.setWrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == nodev1connect.NodeServiceApplyConfigProcedure {
+				body, err := io.ReadAll(r.Body)
+				var req nodev1.ApplyConfigRequest
+				if err == nil {
+					err = proto.Unmarshal(body, &req)
+				}
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				mu.Lock()
+				carried = append(carried, req.Materials != nil)
+				mu.Unlock()
+				r.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--dry-run"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if !slices.Equal(carried, []bool{false}) {
+		t.Errorf("the dry run's requests carried materials: %v", carried)
+	}
+	mu.Unlock()
+
+	err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--ignore-readiness"}, addr))
+	if want := "n1 does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply n1 --materials"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("config apply --ignore-readiness = %v, want %q", err, want)
+	}
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--ignore-readiness"}, addr)); err != nil {
+		t.Errorf("config apply --ignore-readiness with the materials current: %v", err)
+	}
 }

@@ -1,0 +1,222 @@
+package materials
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+)
+
+const (
+	testCert = "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n"
+	testKey  = "-----BEGIN PRIVATE KEY-----\nMAE=\n-----END PRIVATE KEY-----\n"
+	testPub  = "-----BEGIN PUBLIC KEY-----\nMAI=\n-----END PUBLIC KEY-----\n"
+)
+
+// delivered holds a material of each type and a leaf, the way a cut gives them.
+func delivered() *nodev1.Materials {
+	return &nodev1.Materials{Cluster: "lab", StoreVersion: 7, Materials: []*nodev1.Material{
+		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey), Accepted: [][]byte{[]byte(testCert)}},
+		{Name: "clusterToken", Type: "random", Current: []byte("token")},
+		{Name: "encryptionKey", Type: "named-symmetric-key", Current: []byte("0123456789abcdef"), CurrentName: "k-1", Accepted: [][]byte{[]byte(`{"name":"k-0","key":"MDEyMw=="}`)}},
+		{Name: "kubeletClient", Type: "leaf", Leaf: []byte(testCert + testKey)},
+		{Name: "serviceAccountKey", Type: "signing-key", Current: []byte(testPub)},
+	}}
+}
+
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		out = append(out, rel+" "+info.Mode().Perm().String())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestWriteAndRead(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "materials")
+	if err := Write(dir, delivered()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		". -rwx------",
+		"ca -rwx------", "ca/accepted.pem -r--------", "ca/cert.pem -r--------", "ca/key.pem -r--------",
+		"clusterToken -rwx------", "clusterToken/value -r--------",
+		"encryptionKey -rwx------", "encryptionKey/accepted.json -r--------", "encryptionKey/key -r--------", "encryptionKey/name -r--------",
+		"kubeletClient -rwx------", "kubeletClient/cert.pem -r--------", "kubeletClient/key.pem -r--------",
+		"materials.json -r--------",
+		"serviceAccountKey -rwx------", "serviceAccountKey/pub.pem -r--------",
+	}
+	if got := files(t, dir); !slices.Equal(got, want) {
+		t.Fatalf("files = %q, want %q", got, want)
+	}
+	index, err := ReadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index.Cluster != "lab" || index.StoreVersion != 7 || index.Materials["ca"].Type != X509CA || index.Materials["ca"].Digest != Digest(delivered().Materials[0]) {
+		t.Fatalf("index = %+v", index)
+	}
+	ca, err := Read(dir, "ca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(ca.Cert) != testCert || string(ca.Key) != testKey || string(ca.Accepted) != testCert {
+		t.Fatalf("ca = cert %q key %q accepted %q", ca.Cert, ca.Key, ca.Accepted)
+	}
+	enc, err := Read(dir, "encryptionKey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := enc.AcceptedKeys()
+	if err != nil || enc.Name != "k-1" || string(enc.KeyBytes) != "0123456789abcdef" || len(keys) != 1 || keys[0].Name != "k-0" || string(keys[0].Key) != "0123" {
+		t.Fatalf("encryptionKey = %q %q %+v, %v", enc.Name, enc.KeyBytes, keys, err)
+	}
+
+	// A second delivery replaces the set whole.
+	fewer := &nodev1.Materials{Cluster: "lab", StoreVersion: 8, Materials: delivered().Materials[1:2]}
+	if err := Write(dir, fewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(dir, "ca"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Read(ca) after the second write = %v, want ErrNotExist", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ca")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ca's directory is left: %v", err)
+	}
+	if stale, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), ".materials-*")); len(stale) > 0 {
+		t.Fatalf("left %q", stale)
+	}
+}
+
+func TestReadIndexWithoutMaterials(t *testing.T) {
+	if _, err := ReadIndex(filepath.Join(t.TempDir(), "materials")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadIndex = %v, want ErrNotExist", err)
+	}
+}
+
+func TestWriteRefusesWhatTheTypeDoesNotHold(t *testing.T) {
+	for _, m := range []*nodev1.Material{
+		{Name: "ca", Type: "x509-ca", Current: []byte(testCert), Leaf: []byte(testCert)},
+		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey + testKey)},
+		{Name: "token", Type: "random"},
+		{Name: "enc", Type: "named-symmetric-key", Current: []byte("k")},
+		{Name: "x", Type: "password", Current: []byte("v")},
+		{Name: "../x", Type: "random", Current: []byte("v")},
+	} {
+		if err := Write(filepath.Join(t.TempDir(), "materials"), &nodev1.Materials{Materials: []*nodev1.Material{m}}); err == nil {
+			t.Errorf("Write(%v) passed", m)
+		}
+	}
+}
+
+func TestGrant(t *testing.T) {
+	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
+	if err := Write(dir, delivered()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(run, "materials", "old.service"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	grants := map[string][]string{"acmedb.service": {"ca", "clusterToken"}, "other.service": {"missing"}}
+	if err := Grant(run, grants, dir); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		". -rwx------",
+		"acmedb.service -rwx------",
+		"acmedb.service/ca.accepted.pem -rw-------", "acmedb.service/ca.cert.pem -rw-------", "acmedb.service/ca.key.pem -rw-------",
+		"acmedb.service/clusterToken.value -rw-------",
+		"other.service -rwx------",
+	}
+	if got := files(t, filepath.Join(run, "materials")); !slices.Equal(got, want) {
+		t.Fatalf("files = %q, want %q", got, want)
+	}
+	if data, _ := os.ReadFile(filepath.Join(run, "materials", "acmedb.service", "clusterToken.value")); !bytes.Equal(data, []byte("token")) {
+		t.Fatalf("clusterToken.value = %q", data)
+	}
+}
+
+func TestDigestIgnoresNothingButOrder(t *testing.T) {
+	a, b := delivered().Materials[0], delivered().Materials[0]
+	if Digest(a) != Digest(b) {
+		t.Fatal("equal materials have different digests")
+	}
+	b.Current = []byte(testCert)
+	if Digest(a) == Digest(b) {
+		t.Fatal("a changed current keeps the digest")
+	}
+}
+
+// A snapshot holds one generation of the materials whole: a Write that exchanges the directory
+// while the snapshot reads it, after one of the leaf's files and before the other, leaves it with
+// the new generation, never the old certificate beside the new key.
+func TestOpenReadsOneGeneration(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "materials")
+	if err := Write(dir, delivered()); err != nil {
+		t.Fatal(err)
+	}
+	const newCert = "-----BEGIN CERTIFICATE-----\nMAM=\n-----END CERTIFICATE-----\n"
+	const newKey = "-----BEGIN PRIVATE KEY-----\nMAQ=\n-----END PRIVATE KEY-----\n"
+	next := &nodev1.Materials{Cluster: "lab", StoreVersion: 8, Materials: []*nodev1.Material{
+		{Name: "ca", Type: "x509-ca", Current: []byte(newCert + newKey)},
+		{Name: "kubeletClient", Type: "leaf", Leaf: []byte(newCert + newKey)},
+	}}
+	written, leafReads := false, 0
+	readHook = func(file string) {
+		if file != filepath.Join("kubeletClient", "cert.pem") && file != filepath.Join("kubeletClient", "key.pem") {
+			return
+		}
+		// The second leaf file: the first one was read from the old generation, whichever the
+		// directory lists first.
+		if leafReads++; !written && leafReads == 2 {
+			written = true
+			if err := Write(dir, next); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(func() { readHook = nil })
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !written {
+		t.Fatal("the snapshot read no second kubelet client file")
+	}
+	if s.Index.StoreVersion != 8 {
+		t.Errorf("the snapshot holds store version %d, want the new generation's 8", s.Index.StoreVersion)
+	}
+	for _, name := range []string{"ca", "kubeletClient"} {
+		f, err := s.Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(f.Cert) != newCert || string(f.Key) != newKey {
+			t.Errorf("%s = cert %q key %q, want the new generation's", name, f.Cert, f.Key)
+		}
+	}
+	if _, err := s.Read("clusterToken"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Read(clusterToken) = %v, want ErrNotExist", err)
+	}
+	if _, err := Open(filepath.Join(t.TempDir(), "none")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Open of no materials = %v, want ErrNotExist", err)
+	}
+}

@@ -32,14 +32,14 @@ let
   ];
   # The pod sandbox's image of the Cluster documents of c, config or oldConfig.
   sandboxImage = c: "${cel.specs c apiVersions.kubernetes "Cluster"}.map(s, s.images.pause)";
-  # A share that differs in more than its node CA: the node CA is read from the share whenever a
-  # node certificate is issued, and nothing else uses it, so a new one restarts nothing. The share
-  # fact, declared in kinds.nix, keeps the hashes of its keys.
-  withoutNodeCA = s: ''${s}.filter(k, k != "nodeCA").map(k, k + "=" + ${s}[k])'';
-  shareChanged = "cel.bind(was, oldFacts.share, cel.bind(gets, facts.share, was == null || gets == null ? was != gets : ${withoutNodeCA "was"} != ${withoutNodeCA "gets"}))";
+  # Materials that differ in more than the node CA: the node CA is read from the materials
+  # whenever a node certificate is issued, and nothing else uses it, so a new one restarts nothing.
+  # The materials fact, declared in kinds.nix, keeps their digests under materials.
+  withoutNodeCA = s: ''${s}.materials.filter(k, k != "nodeCA").map(k, k + "=" + ${s}.materials[k])'';
+  materialsChanged = "cel.bind(was, oldFacts.materials, cel.bind(gets, facts.materials, was == null || gets == null ? was != gets : ${withoutNodeCA "was"} != ${withoutNodeCA "gets"}))";
   # A change of what the preparation and the kubelet read: the preparation writes the node's
   # address, the firewall's VXLAN rule, the kubelet's credentials and flags and the control
-  # plane's certificates from the share, the node's identity and its cluster. Other parts of the
+  # plane's certificates from the materials, the node's identity and its cluster. Other parts of the
   # identity, such as the storage or the time servers, restart neither.
   kubernetesChanged = lib.concatStringsSep " || " [
     # The node's type, which is the cluster's kind, its labels, taints, addresses and its
@@ -49,7 +49,7 @@ let
     (cel.specsChanged apiVersions.core "Host")
     "${staticAddresses "config"} != ${staticAddresses "oldConfig"}"
     clusterChanged
-    shareChanged
+    materialsChanged
   ];
   # A control plane applies the objects of changed Addon documents at once, as its loop does
   # whenever it starts. A worker applies none: chalkctl delivers none to it, and one it is given
@@ -105,7 +105,7 @@ in
         when = cel.specsChanged apiVersions.kubernetes "Node";
         restart = [ "chalkos-controlplane.service" ];
       };
-      # Both start too: a node runs no kubelet until it holds a share, which the delivery of
+      # Both start too: a node runs no kubelet until it holds materials, which the delivery of
       # its first one changes.
       kubernetes = {
         when = kubernetesChanged;
@@ -136,7 +136,7 @@ in
         };
       };
       # chalkd's Kubernetes loops, which chalkd starts again itself: every loop reads the
-      # cluster when it starts, and the control plane's loop reads the share and applies the
+      # cluster when it starts, and the control plane's loop reads the materials and applies the
       # control plane's objects.
       chalkd-cluster = {
         when = clusterChanged;
@@ -145,8 +145,8 @@ in
       };
       # A restart for a new cluster starts the control plane's loop again too, so a reload is due
       # only without one.
-      chalkd-share = {
-        when = "(${shareChanged} || ${addonsApplied}) && !(${clusterChanged})";
+      chalkd-materials = {
+        when = "(${materialsChanged} || ${addonsApplied}) && !(${clusterChanged})";
         after = [ "kubernetes" ];
         chalkd = "kubernetes:reload";
       };

@@ -91,10 +91,12 @@ changes the node's storage; while it is open, the node refuses other deliveries,
 image rollbacks. --no-confirm leaves the trial open for config confirm, and config rollback ends
 it at once.
 
-A flavor's payload flag, such as --kubernetes-share, delivers the flavor's payload too. It is refused
-to a node revoked with chalkctl node revoke, and while the flavor cannot say which nodes are revoked;
---ignore-revoked delivers it without asking, then refreshes the revocation of a revoked node as
-node renew does.
+A node whose image declares managed materials gets them, cut from the secrets file for its role,
+when it does not hold them yet or holds older ones: another cluster's, or another value of a
+material other than its leaves. --materials delivers them, fresh leaves included, even when the
+node holds them and its config is unchanged. Materials are refused to a node revoked with chalkctl
+node revoke, and while the flavor cannot say which nodes are revoked; --ignore-revoked delivers
+them without asking, then refreshes the revocation of a revoked node as node renew does.
 
 ## Flags
 
@@ -109,9 +111,9 @@ node renew does.
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-readiness`{ #flag-ignore-readiness } | boolean | `false` | Make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue. |
-| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | With --kubernetes-share, deliver without asking whether the node is revoked. |
+| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Deliver materials without asking whether the node is revoked. |
 | `--ignore-unit`{ #flag-ignore-unit } | list of string | — | With --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores. |
-| `--kubernetes-share`{ #flag-kubernetes-share } | boolean | `false` | Also deliver a new Kubernetes share, such as a new kubelet certificate for a worker; refused to a node revoked with chalkctl node revoke, and while no control plane says which nodes are revoked. |
+| `--materials`{ #flag-materials } | boolean | `false` | Deliver the nodes' materials, fresh leaves included, even when they hold them and their config is unchanged. |
 | `--no-confirm`{ #flag-no-confirm } | boolean | `false` | With --try, leave the trial open for config confirm. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
 | `--resume`{ #flag-resume } | boolean | `false` | Continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try and --no-confirm. |
@@ -127,8 +129,8 @@ node renew does.
 # Apply w1's changed network and labels.
 chalkctl apply w1 --secrets secrets.age
 
-# Give w1 a new kubelet certificate.
-chalkctl apply w1 --secrets secrets.age --kubernetes-share
+# Give w1 its materials again, with a new kubelet certificate.
+chalkctl apply w1 --secrets secrets.age --materials
 
 # Show what w1's config in the fleet documents changes on the node, changing nothing.
 chalkctl apply w1 --secrets secrets.age --diff

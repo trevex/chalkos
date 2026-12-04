@@ -51,11 +51,7 @@ func controlPlaneOf(t *testing.T, c creds, adjust ...func(*kubernetesplugin.Opti
 	}
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, true, append([]func(*kubernetesplugin.Options){noneRevoked}, adjust...)...)
 	k := secretstest.KubernetesSecrets(t, time.Now())
-	data, err := kpki.ControlPlaneShare(k, c.nodeCA).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, kubernetesState(s).Share(), string(data))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, c.nodeCA, k8s.KindControlPlane, "n1", time.Now()))
 	return s
 }
 
@@ -214,7 +210,7 @@ func TestRenewNodeCertificateReadsRevokedNodes(t *testing.T) {
 	cs := fake.NewClientset()
 	s := controlPlaneOf(t, c, func(o *kubernetesplugin.Options) {
 		o.Hooks.RevokedNodes = nil
-		o.Hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return cs, nil }
+		o.Hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return cs, nil }
 	})
 	write(t, kubernetesState(s).BootstrappedMarker(), "")
 	if _, err := kubernetesOf(s).RevokeNode(context.Background(), &kubernetesv1.RevokeNodeRequest{Node: "w1"}); err != nil {

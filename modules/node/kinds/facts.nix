@@ -14,7 +14,7 @@ let
       file = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        example = "/state/kubernetes/share.json";
+        example = "/state/kubernetes/materials.json";
         description = "File whose JSON content is the fact: null while the file is missing. A file that cannot be read, or holds no JSON, refuses the delivery.";
       };
       fields = lib.mkOption {

@@ -13,6 +13,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
+	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
@@ -83,12 +84,7 @@ func TestStatusCertificatesOfAWorker(t *testing.T) {
 	// VAR lost the kubelet's renewed certificate and the share's expired too.
 	past := time.Now().Add(-2 * pki.LeafValidity)
 	k := secretstest.KubernetesSecrets(t, past)
-	share, err := kpki.WorkerShare(k, "n1", past)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ := share.Encode()
-	write(t, kubernetesState(s).Share(), string(data))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, pki.CertKey{}, k8s.KindWorker, "n1", past))
 	if err := os.Remove(kubernetesState(s).KubeletClient()); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +94,7 @@ func TestStatusCertificatesOfAWorker(t *testing.T) {
 			kubelet = c
 		}
 	}
-	if kubelet == nil || !strings.Contains(kubelet.Problem, "chalkctl config apply n1 --kubernetes-share") {
+	if kubelet == nil || !strings.Contains(kubelet.Problem, "chalkctl config apply n1 --materials") {
 		t.Errorf("kubelet client: %v, want the command that delivers a new one", kubelet)
 	}
 }
@@ -222,18 +218,22 @@ func TestStatusNamesTheOSCA(t *testing.T) {
 	}
 }
 
-// A share chalkd cannot read leaves the Kubernetes certificates unknown, which status says.
-func TestStatusReportsAnUnreadableShare(t *testing.T) {
+// Materials chalkd cannot read leave the Kubernetes certificates unknown, which status says.
+func TestStatusReportsUnreadableMaterials(t *testing.T) {
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	write(t, kubernetesState(s).Share(), "not a share")
+	cert := filepath.Join(kubernetesState(s).Materials(), "ca", "cert.pem")
+	if err := os.Remove(cert); err != nil {
+		t.Fatal(err)
+	}
+	write(t, cert, "not a certificate")
 	var found bool
 	for _, c := range status(t, s).Certificates {
-		if strings.Contains(c.Problem, "share") {
+		if c.Name == "Kubernetes materials" && strings.Contains(c.Problem, "unreadable") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("certificates %v, want the unreadable share", certificateNames(status(t, s).Certificates))
+		t.Errorf("certificates %v, want the unreadable materials", certificateNames(status(t, s).Certificates))
 	}
 }
 

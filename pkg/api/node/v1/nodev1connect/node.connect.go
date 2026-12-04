@@ -252,8 +252,8 @@ type NodeServiceClient interface {
 	// maintenance mode, where the same Install repeated finishes the install. An install that did
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context) (NodeServiceInstallClientStream, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
-	// such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
+	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
+	// certificate or OS CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
 	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -544,8 +544,8 @@ type NodeServiceHandler interface {
 	// maintenance mode, where the same Install repeated finishes the install. An install that did
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context, NodeServiceInstallServerStream) (*v1.InstallResponse, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
-	// such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
+	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
+	// certificate or OS CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
 	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with

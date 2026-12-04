@@ -602,7 +602,7 @@ func TestApplyConfigTrialUsage(t *testing.T) {
 		{[]string{"--try", "25h"}, "--try takes from 10s to 24h0m0s, not 25h0m0s"},
 		{[]string{"--try", "1m", "--staged"}, "[staged try] were all set"},
 		{[]string{"--try", "1m", "--diff"}, "[diff try] were all set"},
-		{[]string{"--try", "1m", "--kubernetes-share"}, "[kubernetes-share try] were all set"},
+		{[]string{"--try", "1m", "--materials"}, "[materials try] were all set"},
 		{[]string{"--ignore-unit", "late.service"}, "--ignore-unit goes with --try"},
 	} {
 		err := ta.run(context.Background(), ta.args(append([]string{"config", "apply", "n1"}, tc.args...), "127.0.0.1:1"))

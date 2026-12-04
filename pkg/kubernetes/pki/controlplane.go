@@ -66,10 +66,10 @@ const (
 )
 
 // ControlPlane issues the certificates and kubeconfigs of a control-plane node's static pods
-// from its share: one year each, issued again at every boot.
-func ControlPlane(s Share, c kubernetes.Cluster, n kubernetes.Node, now time.Time) (map[string][]byte, error) {
-	if s.Kind != kubernetes.KindControlPlane {
-		return nil, errors.New("the node's share is not a control-plane share")
+// from its materials: one year each, issued again at every boot.
+func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.Time) (map[string][]byte, error) {
+	if s.Kind() != kubernetes.KindControlPlane {
+		return nil, errors.New("the node's materials are not a control plane's")
 	}
 	host := c.EndpointHost()
 	loopback := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}
@@ -264,8 +264,8 @@ func ParseEncryptionConfig(data []byte) ([]clustersecrets.EncryptionKey, error) 
 }
 
 // IssueChalkd issues chalkd's client certificate on a control-plane node, valid for validity.
-func IssueChalkd(s Share, validity time.Duration, now time.Time) (pki.CertKey, error) {
-	if s.Kind != kubernetes.KindControlPlane {
+func IssueChalkd(s Secrets, validity time.Duration, now time.Time) (pki.CertKey, error) {
+	if s.Kind() != kubernetes.KindControlPlane {
 		return pki.CertKey{}, errors.New("only control-plane nodes hold the CA key")
 	}
 	if validity <= 0 {
@@ -274,10 +274,10 @@ func IssueChalkd(s Share, validity time.Duration, now time.Time) (pki.CertKey, e
 	return pki.IssueLeaf(s.CA, pki.Leaf{CommonName: ChalkdUser, Organization: []string{MastersGroup}, Client: true, Validity: validity}, now)
 }
 
-// IssueEtcdClient issues chalkd's client certificate for etcd from the share's etcd CA, valid
+// IssueEtcdClient issues chalkd's client certificate for etcd from the etcd CA the node holds, valid
 // for validity. etcd accepts any client certificate of its CA.
-func IssueEtcdClient(s Share, validity time.Duration, now time.Time) (pki.CertKey, error) {
-	if s.Kind != kubernetes.KindControlPlane || s.EtcdCA == nil {
+func IssueEtcdClient(s Secrets, validity time.Duration, now time.Time) (pki.CertKey, error) {
+	if s.Kind() != kubernetes.KindControlPlane || s.EtcdCA == nil {
 		return pki.CertKey{}, errors.New("only control-plane nodes hold the etcd CA key")
 	}
 	if validity <= 0 {

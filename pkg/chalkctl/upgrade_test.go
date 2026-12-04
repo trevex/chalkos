@@ -39,6 +39,7 @@ import (
 	"github.com/trevex/chalkos/pkg/image/imagetest"
 	"github.com/trevex/chalkos/pkg/internal/golden"
 	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -167,6 +168,8 @@ type upgradeFake struct {
 	// apiServer is the API server the node runs while its config names none, and kubelet its image's
 	// kubelet; 1.37.1 when empty.
 	apiServer, kubelet string
+	// materials are the materials the node holds, as its status reports them; nil without any.
+	materials *nodev1.MaterialsStatus
 }
 
 // upgradeLab is a cluster of fake nodes.
@@ -175,8 +178,11 @@ type upgradeLab struct {
 	ta *testApp
 	// schemas are the fixture schemas the nodes' contracts hold.
 	schemas map[string][]byte
-	nodes   map[string]*upgradeFake
-	addrs   map[string]string
+	// declarations are the materials the lab's Kubernetes images declare, as their contracts'
+	// secrets.json; none when nil.
+	declarations []byte
+	nodes        map[string]*upgradeFake
+	addrs        map[string]string
 	// fleetFile is the lab's fleet documents once useFleet wrote it.
 	fleetFile string
 
@@ -410,6 +416,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 		st.Boot.Failed = &nodev1.BootImage{RootHash: n.failedRoot, Generation: n.generation + 1}
 	}
 	st.ConfigVersion = versionOf(n.config)
+	st.Materials = n.materials
 	st.Trial = n.trial
 	st.Fence = n.fence
 	if n.pending != "" {
@@ -2260,6 +2267,12 @@ func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRe
 			n.trialPrevious = n.config
 		}
 		n.config = req.Config
+		if ms := req.Materials; ms != nil {
+			n.materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
+			for _, m := range ms.Materials {
+				n.materials.Materials = append(n.materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
+			}
+		}
 		resp := &nodev1.ApplyConfigResponse{}
 		switch {
 		case n.staged != "":
@@ -2294,6 +2307,7 @@ func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRe
 func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
 	resp := &nodev1.ContractResponse{Platform: n.platform, Schemas: n.lab.schemas}
 	if runsKubernetes(n.imageName) {
+		resp.Secrets = n.lab.declarations
 		facts, err := kubernetes.FactsPayload([]byte(testImageJSON))
 		if err != nil {
 			return nil, err

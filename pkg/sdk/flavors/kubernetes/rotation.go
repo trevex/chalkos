@@ -240,14 +240,14 @@ func controlPlanesInTurn(ctx context.Context, r *rotation.Run) ([]rotation.NodeW
 	c := rotation.Convergence{
 		What:    "to run on its new files",
 		Done:    "%s runs on its new files",
-		Deliver: r.DeliverPayloads,
+		Deliver: r.DeliverMaterials,
 		Check:   runsOn(want, statusVia(ctx, r)),
 	}
 	if rot.Phase == clustersecrets.PhaseRefresh {
 		c.Done, c.Switches = "", true
 		c.Deliver = func(ctx context.Context, name string) error {
 			r.SayOnce("  %s does not run on the switch's files yet; sending it its share", name)
-			return r.DeliverPayloads(ctx, name)
+			return r.DeliverMaterials(ctx, name)
 		}
 	}
 	return r.ConvergeInTurn(ctx, controlPlanes(r), c, func(ctx context.Context, name string) *rotation.NodeWait { return quorum(ctx, r, name) }), nil
@@ -329,7 +329,7 @@ func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, er
 	return r.Converge(ctx, workers(r), rotation.Convergence{
 		What:    "to trust the Kubernetes CAs",
 		Done:    "%s trusts the Kubernetes CAs",
-		Deliver: r.DeliverPayloads,
+		Deliver: r.DeliverMaterials,
 		Check:   func(_ context.Context, _ string, st *nodev1.StatusResponse) error { return applied(st, want) },
 	}), nil
 }
@@ -354,7 +354,7 @@ func refreshKubernetesCA(ctx context.Context, r *rotation.Run, refresh bool) ([]
 	}
 	if waits := r.Converge(ctx, workers(r), rotation.Convergence{
 		What:    "to use a kubelet client certificate of the new CA",
-		Deliver: r.DeliverPayloads,
+		Deliver: r.DeliverMaterials,
 		Check: func(_ context.Context, _ string, st *nodev1.StatusResponse) error {
 			return rotation.IssuedBy(st, kpki.NameKubeletClient, ca)
 		},

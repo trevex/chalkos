@@ -12,7 +12,6 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -87,7 +86,7 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 	}
 }
 
-// controlPlaneNode starts n1 as a Kubernetes control plane that holds a share of the secrets
+// controlPlaneNode starts n1 as a Kubernetes control plane that holds its materials of the secrets
 // file, with the node CA.
 func controlPlaneNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
 	t.Helper()
@@ -95,11 +94,8 @@ func controlPlaneNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, s
 	s, r := kubernetesNode(t, ta)
 	p := kubernetesState(s)
 	writeFile(t, p.Cluster, clusterFile(t, "controlplane"))
-	share, err := kpki.ControlPlaneShare(kubePtr(t, ta.secrets), ta.secrets.NodeCA()).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p.Share(), string(share))
+	holdMaterials(t, s, ta.secrets, kubernetes.KindControlPlane)
+	declareMaterials(t, s)
 	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", chalkd.CAFile), ta.secrets.OSCA.Certificate)
 	return s, r, ta.startNode(t, s)
 }
@@ -144,12 +140,8 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	if err := json.Unmarshal(pubData, &public); err != nil || public.Clusters["lab"].NodeCA != rotated.NodeCA().Certificate || strings.Contains(string(pubData), "PRIVATE") {
 		t.Errorf("public file: %v", err)
 	}
-	onNode, err := os.ReadFile(p.Share())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := kpki.ParseShare(onNode); err != nil || got.NodeCA == nil || *got.NodeCA != rotated.NodeCA() {
-		t.Errorf("the node's share does not hold the new node CA: %v", err)
+	if got, err := p.ReadSecrets(); err != nil || got.NodeCA == nil || *got.NodeCA != rotated.NodeCA() {
+		t.Errorf("the node's materials do not hold the new node CA: %v", err)
 	}
 	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, rotated.NodeCA().Certificate) {
 		t.Error("n1 does not serve a certificate of the new node CA")

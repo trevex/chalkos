@@ -68,8 +68,8 @@ service NodeService {
   // maintenance mode, where the same Install repeated finishes the install. An install that did
   // not finish continues when run again, from either. Available in maintenance mode to admins.
   rpc Install(stream InstallRequest) returns (InstallResponse);
-  // ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
-  // such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
+  // ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
+  // certificate or OS CAs. Destructive storage changes are
   // refused; additive ones are applied live. With try, the config is on trial: the node rolls it
   // back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
   // config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -460,9 +460,8 @@ message InstallHeader {
     // installed as without a source.
     ImageSource source = 11;
   }
-  // Payloads of the installed image's flavor, such as chalkos.kubernetes.v1.Share, which the
-  // node keeps on STATE. The node refuses a payload its flavor does not take.
-  repeated google.protobuf.Any flavor_payloads = 12;
+  // The node's materials, cut from the secrets file for its role, which the node keeps on STATE.
+  Materials materials = 12;
 }
 
 // The contract of the image an installer writes, as its image directory holds it.
@@ -575,8 +574,56 @@ message ImageChunk {
 // The response of Install, which the node sends before it reboots.
 message InstallResponse {}
 
-// The request of ApplyConfig: a config, or flavor payloads, a node certificate or OS CAs to
-// deliver.
+// The managed materials a node of a cluster receives, as its image's shares declare them.
+message Materials {
+  // The cluster the materials are of.
+  string cluster = 1;
+  // The store version of the secrets file they were cut from, which the node reports.
+  uint64 store_version = 2;
+  // The materials, in name order.
+  repeated Material materials = 3;
+}
+
+// One material, or a leaf issued for the node.
+message Material {
+  // The material's name, as the image declares it, such as "ca", "kubeletClient" or "nodeCA".
+  string name = 1;
+  // x509-ca, signing-key, named-symmetric-key, random or leaf.
+  string type = 2;
+  // An x509-ca's PEM certificate, followed by its PEM key when shared with its key; a
+  // signing-key's PEM private key, or its PEM public key when shared as trust; a
+  // named-symmetric-key's key bytes; a random value. Empty for a leaf.
+  bytes current = 3;
+  // The values still accepted besides current while the material rotates: PEM certificates of an
+  // x509-ca, PEM public keys of a signing-key, the JSON {"name": …, "key": …} of a
+  // named-symmetric-key, or random values.
+  repeated bytes accepted = 4;
+  // A leaf's PEM certificate followed by its PEM key.
+  bytes leaf = 5;
+  // A named-symmetric-key's name.
+  string current_name = 6;
+}
+
+// The materials a node holds: their cluster, the store version they were cut from, and a digest
+// of each.
+message MaterialsStatus {
+  // The cluster the materials are of.
+  string cluster = 1;
+  // The store version of the secrets file they were cut from.
+  uint64 store_version = 2;
+  // The digest of each material, in name order.
+  repeated MaterialDigest materials = 3;
+}
+
+// The digest of a material a node holds.
+message MaterialDigest {
+  // The material's name.
+  string name = 1;
+  // sha256: of the material's deterministic protobuf encoding, as delivered.
+  string digest = 2;
+}
+
+// The request of ApplyConfig: a config, or materials, a node certificate or OS CAs to deliver.
 message ApplyConfigRequest {
   // Recovery key or password enrolled on the encrypted volumes the config adds; required when it
   // adds one and the node's fallback is not none.
@@ -592,7 +639,7 @@ message ApplyConfigRequest {
   bytes trust = 4;
   // The node's config, as InstallHeader.config holds it, checked against the running image's
   // schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-  // storage, for a request that delivers only flavor payloads, a node certificate or OS CAs.
+  // storage, for a request that delivers only materials, a node certificate or OS CAs.
   //
   // Without staged, the config is for the running image and for the image staged in the inactive
   // slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
@@ -616,14 +663,14 @@ message ApplyConfigRequest {
   // that image with it, unless the upgrade carries config of its own. A pending config takes no
   // fallback secret; the upgrade that adds an encrypted volume carries it.
   bool staged = 6;
-  // Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the
-  // node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's
-  // payloads.
-  repeated google.protobuf.Any flavor_payloads = 7;
+  // The node's materials, cut from the secrets file for its role, which replace those it holds;
+  // unset keeps them. The node refuses a material its image does not declare and the materials of
+  // another cluster than those it holds.
+  Materials materials = 7;
   // How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
   // unless ConfirmConfig confirms it within the duration, and a boot before that restores the
   // config from before it. A trial takes config for the running image alone, without staged,
-  // flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
+  // materials, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
   // with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
   // undo, for the config it runs already and on a node without config. Unset applies the config
   // for good.
@@ -635,7 +682,7 @@ message ApplyConfigRequest {
   // Whether the node only checks the request: it runs every check a delivery runs, the image's
   // renderers and their checks among them, refuses the request as the delivery would, and
   // otherwise answers with the delivery's plan and storage changes. With try, it checks the
-  // trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate,
+  // trial's conditions too. It changes nothing: no config, storage, material, certificate,
   // effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the
   // response names the config it would hold pending, and nothing is kept. Without staged, the
   // staged image checks the config too, and the response names its slot as the delivery would
@@ -895,6 +942,8 @@ message StatusResponse {
   repeated SectionError errors = 17;
   // The newest fence the node accepted; unset until the first.
   Fence fence = 18;
+  // The materials the node holds; unset when it holds none.
+  MaterialsStatus materials = 19;
 }
 
 // A config on trial, which the node rolls back by itself at the deadline unless ConfirmConfig

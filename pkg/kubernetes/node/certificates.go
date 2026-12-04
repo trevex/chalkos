@@ -144,13 +144,13 @@ func (s State) RenewControlPlane(ctx context.Context, now time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if in.share, err = s.ReadShare(); err != nil {
+	if in.secrets, err = s.ReadSecrets(); err != nil {
 		return err
 	}
 	if err := in.check(); err != nil {
 		return err
 	}
-	files, err := kpki.ControlPlane(in.share, in.cluster, in.node, now)
+	files, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, now)
 	if err != nil {
 		return err
 	}

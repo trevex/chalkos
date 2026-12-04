@@ -84,7 +84,7 @@ func (p *Plugin) Status(ctx context.Context, _ *kubernetesv1.StatusRequest) (*ku
 var _ flavor.Actions = (*Plugin)(nil)
 
 // Actions start chalkd's Kubernetes loops again: restart every loop, which reads the cluster when
-// it starts; reload the control plane's loop, which reads the share and applies the control
+// it starts; reload the control plane's loop, which reads the materials and applies the control
 // plane's objects.
 func (p *Plugin) Actions() map[string]func(context.Context) error {
 	return map[string]func(context.Context) error{

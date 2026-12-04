@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
@@ -214,6 +216,25 @@ func TestLoadWithoutConfigMakesCredentialDirectories(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Join(l.RunDir, "credentials", "demo")); err != nil || len(entries) != 0 {
 		t.Errorf("demo's credentials = %v, %v; want an empty directory", entries, err)
+	}
+}
+
+// A boot grants each unit the image grants materials to the files of those the node holds.
+func TestMaterialsAreGrantedAtBoot(t *testing.T) {
+	l, _ := newTestLoader(t)
+	l.Materials = filepath.Join(filepath.Dir(l.Slots), "materials")
+	writeSlot(t, l, running, nodeIdentity, "")
+	writeContract(t, &l, contract.SecretsFile, `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "acmedb",
+		"materials": {"clusterToken": {"type": "random", "bytes": 32}},
+		"shares": [{"to": "true", "key": ["clusterToken"]}], "grantTo": {"acmedb.service": ["clusterToken"]}}`)
+	if err := materials.Write(l.Materials, &nodev1.Materials{Cluster: "db-a", Materials: []*nodev1.Material{{Name: "clusterToken", Type: "random", Current: []byte("token")}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(l.RunDir, "materials", "acmedb.service", "clusterToken.value")); got != "token" {
+		t.Errorf("acmedb.service's clusterToken = %q", got)
 	}
 }
 

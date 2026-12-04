@@ -9,28 +9,31 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 )
 
-// Payloads issue no share to a node without a Node document, and a worker's share to a worker.
-func TestPayloads(t *testing.T) {
+// A node's materials follow its role: a worker gets the CAs' certificates and its kubelet's
+// client certificate, a control plane every material with its key and the node CA.
+func TestMaterialsFollowTheRole(t *testing.T) {
 	now := time.Now()
 	secrets := secretstest.Kubernetes(t, "lab", now)
-	if got, err := (Flavor{}).Payloads(secrets, "lab", "w1", nil, now); err != nil || len(got) != 0 {
-		t.Errorf("payloads of a node without a Node document = %v, %v", got, err)
-	}
-	docs, err := config.Parse(strings.NewReader(kubetest.NodeDoc("w1", "{type: worker}")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := (Flavor{}).Payloads(secrets, "lab", "w1", docs, now)
-	if err != nil || len(got) != 1 || !kpki.IsPayload(got[0]) {
-		t.Fatalf("payloads of a worker = %v, %v", got, err)
-	}
-	data, err := kpki.SharePayload(got[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := kpki.ParseShare(data); err != nil {
-		t.Errorf("the worker's share: %v", err)
+	for kind, want := range map[string]int{"worker": 3, "controlplane": 7} {
+		docs, err := config.Parse(strings.NewReader(kubetest.NodeDoc("n1", "{type: "+kind+"}")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms, err := sdkmaterials.For(sdkflavor.Set{Flavor{}}, secrets, "lab", secretstest.KubernetesDeclarations(), "n1", docs, now)
+		if err != nil || len(ms.GetMaterials()) != want {
+			t.Fatalf("%s: %v, %v", kind, ms, err)
+		}
+		s, err := kpki.ReadSecrets(materials.Reader(ms))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(kind, "n1"); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
 	}
 }

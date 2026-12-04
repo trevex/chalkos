@@ -69,7 +69,7 @@ func memberNode(t *testing.T, others ...string) (*Plugin, *etcd.Client, map[stri
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	p := k.state
-	share, err := p.ReadShare()
+	share, err := p.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestEtcdRemoveMember(t *testing.T) {
 func TestEtcdLeave(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2")
-	share, err := s.k.state.ReadShare()
+	share, err := s.k.state.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func leavingNode(t *testing.T) *Plugin {
 	s, _, members := memberNode(t, "cp2")
 	k := s.k
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { members["n1"].Stop(); return nil }
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{members["cp2"].ClientURL}, nil
 	}
 	// The node's own etcd does not answer once stopped; asking it ends after the timeout.
@@ -272,7 +272,7 @@ func TestEtcdLeaveFinishesLocallyOnceLeft(t *testing.T) {
 	k := s.k
 	p := k.state
 	k.o.LocalEtcd = "https://127.0.0.1:1"
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return nil, errors.New("no control plane answers")
 	}
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { return nil }
@@ -384,7 +384,7 @@ func otherMembersOnly(t *testing.T, s *Plugin, others ...*etcdtest.Member) {
 	k := s.k
 	k.o.LocalEtcd = etcdtest.Silent(t)
 	k.timing.EtcdTimeout = silentEtcdTimeout
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		var urls []string
 		for _, m := range others {
 			urls = append(urls, m.ClientURL)
@@ -426,7 +426,7 @@ func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
 func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2", "cp3")
-	share, err := s.k.state.ReadShare()
+	share, err := s.k.state.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +608,7 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	s, cli, members := memberNode(t, "cp2", "cp3")
 	k := s.k
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { members["n1"].Stop(); return nil }
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{members["cp2"].ClientURL, members["cp3"].ClientURL}, nil
 	}
 	k.timing.EtcdTimeout = silentEtcdTimeout
@@ -648,7 +648,7 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 		t.Errorf("logged %q, want %q", logged, want)
 	}
 	mu.Unlock()
-	share, err := s.k.state.ReadShare()
+	share, err := s.k.state.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}

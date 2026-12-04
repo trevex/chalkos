@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"reflect"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -15,10 +16,12 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 	"github.com/trevex/chalkos/pkg/storage"
 )
 
@@ -42,21 +45,26 @@ func NodeNames(node string, docs []config.Document) pki.NodeNames {
 type InstallRequest struct {
 	// Node is the node's name, which its node certificate carries.
 	Node string
-	// Cluster is the name of the node's cluster, whose part of the secrets issues the flavor's
-	// payloads.
+	// Cluster is the name of the node's cluster, whose part of the secrets the node's materials are
+	// cut from.
 	Cluster string
 	// Documents are the node's config documents. Install keeps those that Flavors.NodeDocuments
 	// leaves the node, so documents a caller filtered already stay the same. Secret documents
 	// carry their values and no sources: the SDK resolves no sources.
 	Documents []config.Document
 	// Secrets are the fleet's secrets, which issue the node's certificate, its recovery key and,
-	// from the cluster's part, the flavor's payloads.
+	// from the cluster's part, its materials.
 	Secrets clustersecrets.Secrets
-	// Flavors are the flavors the client knows, which check the config and issue payloads.
+	// Declarations are what the installed image declares of its managed materials, which the
+	// node's materials are cut by; nil cuts none. The caller reads them from the image itself:
+	// Install without Image refuses a node whose image declares materials that these do not
+	// equal, and with Image takes them from the registry image's contract.
+	Declarations *materials.Declarations
+	// Flavors are the flavors the client knows, which check the config and give the node's role.
 	Flavors flavor.Set
 	// Password is the fallback secret of a config whose storage falls back to a password.
 	Password string
-	// Now is when the node's certificate and the flavor's payloads are issued; the zero time is
+	// Now is when the node's certificate and its materials' leaves are issued; the zero time is
 	// time.Now().
 	Now time.Time
 	// Image, when set, is the image the node installs in place of the one it runs: its reference
@@ -69,7 +77,7 @@ type InstallRequest struct {
 	// host among Documents, writes the image into its inactive slot, has the image's own checker
 	// check the config there and boots the image once it is installed. The node keeps the disk
 	// layout of the image it booted from, and its chalkd translates the config with the image's
-	// schemas only to plan the flavor's payloads: the image's checker decides. Empty installs the
+	// schemas only to plan its materials: the image's checker decides. Empty installs the
 	// image the node runs.
 	//
 	// Two failures are left to the caller. When the image's first boot is never found healthy, the
@@ -84,7 +92,7 @@ type InstallRequest struct {
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
-// node's certificate, the OS CA bundle, the fallback secret and the flavor's payloads. d is what
+// node's certificate, the OS CA bundle, the fallback secret and the node's materials. d is what
 // Check returned for r.Documents. The caller sets the target and the image; NewInstallHeader
 // ignores r.Image and r.Keychain, and takes r.Documents as they are, without Flavors.NodeDocuments.
 func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, error) {
@@ -100,7 +108,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if err != nil {
 		return nil, err
 	}
-	payloads, err := r.Flavors.Payloads(r.Secrets, r.Cluster, r.Node, r.Documents, now)
+	ms, err := sdkmaterials.For(r.Flavors, r.Secrets, r.Cluster, r.Declarations, r.Node, r.Documents, now)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +118,7 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 		NodeCertificate: []byte(cert.Certificate),
 		NodeKey:         []byte(cert.Key),
 		FallbackSecret:  fallback,
-		FlavorPayloads:  payloads,
+		Materials:       ms,
 	}, nil
 }
 
@@ -153,6 +161,20 @@ func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 	d, err := Check(ctx, c, r.Node, r.Documents)
 	if err != nil {
 		return fmt.Errorf("the config of %s: %w", r.Node, err)
+	}
+	// The node's materials are cut by declarations the caller read from the image itself, or from
+	// the registry image the install reads; never by those the node reports.
+	reported, err := c.Declarations()
+	if err != nil {
+		return err
+	}
+	switch {
+	case r.Image != "":
+		r.Declarations = reported
+	case reported != nil && r.Declarations == nil:
+		return fmt.Errorf("the image %s runs declares managed materials; the install request carries no declarations read from that image, so it cannot cut the node's materials", r.Node)
+	case !reflect.DeepEqual(reported, r.Declarations):
+		return fmt.Errorf("%s runs an image whose declarations differ from those of the install request", r.Node)
 	}
 	header, err := NewInstallHeader(r, d)
 	if err != nil {

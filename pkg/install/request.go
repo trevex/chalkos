@@ -24,10 +24,10 @@ type Request struct {
 	NodeCertificate, NodeKey, CA []byte
 	// FallbackSecret is enrolled as the second keyslot of every encrypted volume.
 	FallbackSecret string
-	// FlavorPayloads write the payloads of the image's flavor, such as the Kubernetes share, to the
+	// State write the node's materials and what the image's flavor keeps of them to the
 	// STATE mounted at stateDir, once the identity is written; chalkd checked them before the
 	// install. An install from the installer takes them from its Check instead.
-	FlavorPayloads []func(stateDir string) error
+	State []func(stateDir string) error
 	// Config is the node's config as the config slot of the image installed keeps it, with the
 	// identity it translates to as delivered (JSON), which the slot keeps as it is. An install
 	// from the installer takes it from its Check instead.
@@ -40,8 +40,8 @@ type Request struct {
 	Fence *fencefile.Record
 	// Place, when set, places the image an install in place installs, which the node does not run,
 	// in the inactive slot once the install's checks of the request passed and before anything
-	// else changes, and returns the config slot and the payloads that image's checker passed. The
-	// install takes the storage section, Config and FlavorPayloads from there on, and checks the
+	// else changes, and returns the config slot and the materials that image's checker passed. The
+	// install takes the storage section, Config and State from there on, and checks the
 	// section again. Its error stops the install there.
 	Place func(ctx context.Context) (Checked, error)
 	// ActivateImage, when set, makes the image Place placed boot next, once STATE holds its config
@@ -105,8 +105,8 @@ type PartsRequest struct {
 	// Check has the image's checker check the node's config once slot A holds the store and the ESP
 	// the UKI, before STATE holds anything of the node or the target boots. st is the store, mounted
 	// read-only through dm-verity, and system the NixOS system the UKI boots. It returns the config
-	// slot and flavor payloads the checker passed, which the install writes in place of
-	// Request.Config and Request.FlavorPayloads; its error refuses the install.
+	// slot and materials the checker passed, which the install writes in place of
+	// Request.Config and Request.State; its error refuses the install.
 	Check func(ctx context.Context, st Store, system string) (Checked, error)
 }
 
@@ -119,9 +119,9 @@ type Store interface {
 }
 
 // Checked is the config an image's checker passed for an install from the installer: the image's
-// config slot, with the identity the checker gave, and the writers of the flavor's payloads, which
+// config slot, with the identity the checker gave, and the writers of the materials, which
 // were checked against that identity.
 type Checked struct {
-	Config         slot.Stored
-	FlavorPayloads []func(stateDir string) error
+	Config slot.Stored
+	State  []func(stateDir string) error
 }

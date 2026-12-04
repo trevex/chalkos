@@ -161,12 +161,12 @@ let
               options = {
                 fact = lib.mkOption {
                   type = lib.types.strMatching "[a-z][A-Za-z0-9]*";
-                  example = "share";
+                  example = "materials";
                   description = "Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined.";
                 };
                 description = lib.mkOption {
                   type = lib.types.strMatching "[^\"\\\\[:cntrl:]]+";
-                  example = "the node holds a Kubernetes share";
+                  example = "the node holds Kubernetes materials";
                   description = "What holding the state means, as the generated rules' messages say it after \"fixed once\"; without quotes, backslashes or line breaks.";
                 };
                 remedy = lib.mkOption {

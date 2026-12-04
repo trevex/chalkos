@@ -13,7 +13,7 @@ import (
 )
 
 // apiConn is chalkd's client for the node's own API server with its own credential, kept until
-// the credential is at its half-life or the share or the API server's address changes.
+// the credential is at its half-life or the materials or the API server's address changes.
 type apiConn struct {
 	key       string
 	cred      *credential
@@ -21,9 +21,9 @@ type apiConn struct {
 	client    kubernetes.Interface
 }
 
-// apiKey identifies the share's Kubernetes CA, the CAs the API server's certificate may chain
+// apiKey identifies the materials' Kubernetes CA, the CAs the API server's certificate may chain
 // to, and the API server's address.
-func apiKey(c k8s.Cluster, share kpki.Share) string {
+func apiKey(c k8s.Cluster, share kpki.Secrets) string {
 	return share.CA.Certificate + "\x00" + share.CABundle() + "\x00" + c.LocalAPIServer()
 }
 
@@ -45,7 +45,7 @@ func (k *side) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Inte
 // due: the old client's idle connections close, and requests in flight finish on theirs, whose
 // certificate is still valid. One client serves every request, as one per request would issue a
 // certificate and open a connection each time.
-func (k *side) ownAPIClient(c k8s.Cluster, share kpki.Share) (kubernetes.Interface, error) {
+func (k *side) ownAPIClient(c k8s.Cluster, share kpki.Secrets) (kubernetes.Interface, error) {
 	key := apiKey(c, share)
 	k.apiMu.Lock()
 	defer k.apiMu.Unlock()

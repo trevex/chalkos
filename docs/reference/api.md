@@ -188,8 +188,8 @@ No fields.
 
 ### ApplyConfig { #method-applyconfig }
 
-ApplyConfig replaces the config of an installed node, or delivers it payloads of its flavor,
-such as a Kubernetes share, a node certificate or OS CAs. Destructive storage changes are
+ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
+certificate or OS CAs. Destructive storage changes are
 refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
 config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -208,8 +208,7 @@ Request: ApplyConfigRequest. Response: ApplyConfigResponse.
 
 #### ApplyConfigRequest { #message-applyconfigrequest }
 
-The request of ApplyConfig: a config, or flavor payloads, a node certificate or OS CAs to
-deliver.
+The request of ApplyConfig: a config, or materials, a node certificate or OS CAs to deliver.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -217,16 +216,18 @@ deliver.
 | `node_certificate` | bytes | A new node certificate for the node, followed by the certificate of the node CA that issued it (PEM), which chalkd serves from then on; empty keeps the node's. |
 | `node_key` | bytes | PEM key of node_certificate; empty keeps the node's. |
 | `trust` | bytes | The OS CAs the node trusts from now on (PEM), as InstallHeader.ca_certificate holds them; empty keeps the node's. They must verify the node's certificate, the caller's and a control plane's node CA. Not together with a node certificate. |
-| `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only flavor payloads, a node certificate or OS CAs.
+| `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only materials, a node certificate or OS CAs.
 
 Without staged, the config is for the running image and for the image staged in the inactive slot, staged or active, as BootStatus.staged names it, unless that image is the known-good one a rollback staged, which keeps the config it last ran. Both images check the config, the staged one with its own checker as for staged, before anything changes, and a refusal of either refuses the request. The running image applies the config, and then the staged image's config slot is written. When that write fails, the slot keeps its earlier config and the request fails naming it; the request sent again writes it. On a node without a staged image that holds a pending config, the config replaces the pending config, unchecked, once the running image applied it, so the next upgrade boots the config delivered last. With try, the staged image's slot or the pending config is written once ConfirmConfig confirms the trial. |
 | `staged` | bool | Whether the config is for the image in the inactive slot, staged or active, as BootStatus.staged names it: chalkd checks it against that image and keeps it in that image's config slot, changing nothing the running image runs but the machine's storage. The config meets that image's change rules, compared with the running slot's config and the machine as for the running image, and the storage changes they accept are made at once, with fallback_secret. It takes the config and the fallback secret alone. Without an image staged, chalkd parses the config and keeps it as the node's pending config, unchecked, in place of any it held: the next upgrade checks it against its image and boots that image with it, unless the upgrade carries config of its own. A pending config takes no fallback secret; the upgrade that adds an encrypted volume carries it. |
-| `flavor_payloads` | list of google.protobuf.Any | Payloads of the image's flavor, such as a new chalkos.kubernetes.v1.Share replacing the node's; the node refuses a payload its flavor does not take. Empty keeps the flavor's payloads. |
-| `try` | google.protobuf.Duration | How long the config is on trial: the node rolls it back by itself, as RollbackConfig does, unless ConfirmConfig confirms it within the duration, and a boot before that restores the config from before it. A trial takes config for the running image alone, without staged, flavor payloads, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot undo, for the config it runs already and on a node without config. Unset applies the config for good. |
+| `materials` | Materials | The node's materials, cut from the secrets file for its role, which replace those it holds; unset keeps them. The node refuses a material its image does not declare and the materials of another cluster than those it holds. |
+| `try` | google.protobuf.Duration | How long the config is on trial: the node rolls it back by itself, as RollbackConfig does, unless ConfirmConfig confirms it within the duration, and a boot before that restores the config from before it. A trial takes config for the running image alone, without staged, materials, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot undo, for the config it runs already and on a node without config. Unset applies the config for good. |
 | `ignore_units` | list of string | With try, systemd units the health check that ConfirmConfig waits for leaves out, besides those the image ignores, such as demo.service: a unit that failed before the trial and is not the trial's concern. Each must be a unit name. The node keeps them with the trial. |
-| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, flavor payload, certificate, effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
+| `dry_run` | bool | Whether the node only checks the request: it runs every check a delivery runs, the image's renderers and their checks among them, refuses the request as the delivery would, and otherwise answers with the delivery's plan and storage changes. With try, it checks the trial's conditions too. It changes nothing: no config, storage, material, certificate, effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the response names the config it would hold pending, and nothing is kept. Without staged, the staged image checks the config too, and the response names its slot as the delivery would write it, or the pending config the delivery would replace. |
 | `discard_pending` | bool | Whether chalkd drops the node's pending config, which staged without an image staged keeps. It goes with staged alone, without config. The response names the config dropped. |
 | `ignore_readiness` | bool | For a config delivery to the running image, ignore failed runtime readiness probes: an ignored readiness failure is a warning, and its effect continues. Validation, prerequisite actions and the trial's confirmation still apply, and a later rollback runs its readiness probes as usual. |
+
+Field types: [Materials](#message-materials).
 
 #### ApplyConfigResponse { #message-applyconfigresponse }
 
@@ -334,8 +335,9 @@ The response of Status: the state of an installed node.
 | `config_activation` | ConfigActivation | Progress of live activation for the running image. Older nodes omit this field. |
 | `errors` | list of SectionError | The sections of the status the node could not read, each with why: their fields are left empty, and the other sections answer all the same. Empty while every section was read. |
 | `fence` | Fence | The newest fence the node accepted; unset until the first. |
+| `materials` | MaterialsStatus | The materials the node holds; unset when it holds none. |
 
-Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence).
+Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus).
 
 ### Logs { #method-logs }
 
@@ -1053,9 +1055,56 @@ What an install delivers: the node's credentials and config, the target and the 
 | `config` | string | The node's config: YAML documents separated by ---. The image the node boots checks them as a set, fills in their defaults and translates them into what the node applies at boot, which STATE keeps with them: in place the running image, or the pulled image's own checker once its store is in the inactive slot, and from the installer the image's own checker, once its store is on the target disk. Required. |
 | `contract` | ImageContract, oneof origin | The contract of an image whose parts follow the header as chunks. Installer only: in place, chalkd checks the config against the running image or the pulled one. |
 | `source` | ImageSource, oneof origin | An image in a registry by digest, which the node pulls with the credentials of the Registry of its host in config. Its contract layer holds the image's contract, and the request carries nothing after the header. In place, an image the node runs already is installed as without a source. |
-| `flavor_payloads` | list of google.protobuf.Any | Payloads of the installed image's flavor, such as chalkos.kubernetes.v1.Share, which the node keeps on STATE. The node refuses a payload its flavor does not take. |
+| `materials` | Materials | The node's materials, cut from the secrets file for its role, which the node keeps on STATE. |
 
-Field types: [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource).
+Field types: [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource), [Materials](#message-materials).
+
+### Material { #message-material }
+
+One material, or a leaf issued for the node.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | string | The material's name, as the image declares it, such as "ca", "kubeletClient" or "nodeCA". |
+| `type` | string | x509-ca, signing-key, named-symmetric-key, random or leaf. |
+| `current` | bytes | An x509-ca's PEM certificate, followed by its PEM key when shared with its key; a signing-key's PEM private key, or its PEM public key when shared as trust; a named-symmetric-key's key bytes; a random value. Empty for a leaf. |
+| `accepted` | list of bytes | The values still accepted besides current while the material rotates: PEM certificates of an x509-ca, PEM public keys of a signing-key, the JSON {"name": …, "key": …} of a named-symmetric-key, or random values. |
+| `leaf` | bytes | A leaf's PEM certificate followed by its PEM key. |
+| `current_name` | string | A named-symmetric-key's name. |
+
+### MaterialDigest { #message-materialdigest }
+
+The digest of a material a node holds.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | string | The material's name. |
+| `digest` | string | sha256: of the material's deterministic protobuf encoding, as delivered. |
+
+### Materials { #message-materials }
+
+The managed materials a node of a cluster receives, as its image's shares declare them.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `cluster` | string | The cluster the materials are of. |
+| `store_version` | uint64 | The store version of the secrets file they were cut from, which the node reports. |
+| `materials` | list of Material | The materials, in name order. |
+
+Field types: [Material](#message-material).
+
+### MaterialsStatus { #message-materialsstatus }
+
+The materials a node holds: their cluster, the store version they were cut from, and a digest
+of each.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `cluster` | string | The cluster the materials are of. |
+| `store_version` | uint64 | The store version of the secrets file they were cut from. |
+| `materials` | list of MaterialDigest | The digest of each material, in name order. |
+
+Field types: [MaterialDigest](#message-materialdigest).
 
 ### ModulePolicyStatus { #message-modulepolicystatus }
 
@@ -1967,14 +2016,6 @@ A node revoked in the cluster.
 | ----- | ---- | ----------- |
 | `name` | string | The node's name in Kubernetes. |
 | `revoked_at` | google.protobuf.Timestamp | When the node was revoked; unset when the time it is listed with cannot be read. |
-
-### Share { #kubernetes-message-share }
-
-A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `share` | bytes | The share (JSON): the CAs and keys for a control-plane node, the CA certificate and a kubelet client certificate for a worker. |
 
 ## Enums of chalkos.kubernetes.v1 { #kubernetes-enums }
 

@@ -13,8 +13,8 @@ Delivers a node's previous config again: the config the running image ran before
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and flavor payloads such as a
-Kubernetes share stay as they are. An upgrade's image starts without a previous config. --diff
+the config documents alone: the OS CAs, the node certificate and the node's materials stay as
+they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
 During a trial, the rollback goes to the config from before the trial at once and ends the trial.

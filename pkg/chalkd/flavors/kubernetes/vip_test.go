@@ -83,7 +83,7 @@ func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	withVIP(t, k.state.Cluster)
 	addrs := &fakeAddresses{}
 	k.hooks.VIPAddresses = func(k8s.Cluster, knode.State) (vip.Holder, error) { return addrs, nil }
-	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Share) bool { return true }
+	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Secrets) bool { return true }
 	// A lease of seconds keeps a busy machine's delays within its renewals.
 	k.timing.VIPTTL, k.timing.VIPInterval = 6, 50*time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
@@ -93,19 +93,15 @@ func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	return k, addrs
 }
 
-// changeShare writes the node's share as change leaves it.
-func changeShare(t *testing.T, p knode.State, change func(*kpki.Share)) {
+// changeShare writes the node's materials as change leaves them.
+func changeShare(t *testing.T, p knode.State, change func(*kpki.Secrets)) {
 	t.Helper()
-	share, err := p.ReadShare()
+	share, err := p.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
 	change(&share)
-	data, err := share.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, p.Share(), string(data))
+	kubernetestest.WriteMaterials(t, p.Paths, kubernetestest.MaterialsOf(share))
 }
 
 // A share that changes the etcd CAs the node trusts restarts the VIP election, which dialled etcd
@@ -121,7 +117,7 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changeShare(t, k.state, func(s *kpki.Share) {
+	changeShare(t, k.state, func(s *kpki.Secrets) {
 		s.Accepted = &clustersecrets.KubernetesAccepted{EtcdCA: []string{etcdCA.Certificate}}
 	})
 	testwait.Eventually(t, "the VIPs released and held again", func() bool { return addrs.released.Load() > released && held() })
@@ -136,21 +132,20 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 // The etcd trust, on whose change the VIP election starts again, changes with the etcd CAs the
 // share accepts and the one that issues the node's credential, and with nothing else.
 func TestEtcdTrust(t *testing.T) {
-	share, err := kpki.ParseShare(kubernetestest.Share(t, k8s.KindControlPlane, "n1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	share := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
 	ca, err := pki.NewCA("new CA", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		change  func(s *kpki.Share)
+		change  func(s *kpki.Secrets)
 		changes bool
 	}{
-		"accepted Kubernetes CA": {func(s *kpki.Share) { s.Accepted = &clustersecrets.KubernetesAccepted{CA: []string{ca.Certificate}} }, false},
-		"accepted etcd CA":       {func(s *kpki.Share) { s.Accepted = &clustersecrets.KubernetesAccepted{EtcdCA: []string{ca.Certificate}} }, true},
-		"issuing etcd CA":        {func(s *kpki.Share) { s.EtcdCA = &ca }, true},
+		"accepted Kubernetes CA": {func(s *kpki.Secrets) { s.Accepted = &clustersecrets.KubernetesAccepted{CA: []string{ca.Certificate}} }, false},
+		"accepted etcd CA": {func(s *kpki.Secrets) {
+			s.Accepted = &clustersecrets.KubernetesAccepted{EtcdCA: []string{ca.Certificate}}
+		}, true},
+		"issuing etcd CA": {func(s *kpki.Secrets) { s.EtcdCA = &ca }, true},
 	} {
 		changed := share
 		tc.change(&changed)

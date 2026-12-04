@@ -70,8 +70,8 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 		return nil, err
 	}
 	st := &kubernetesv1.StatusResponse{Kind: c.Kind, Phase: kubernetesv1.Phase_PHASE_PREPARING, ApiServerVersion: c.APIServerVersion, KubeletVersion: c.Version}
-	if _, err := os.Stat(k.state.Share()); errors.Is(err, os.ErrNotExist) {
-		st.State = "no share"
+	if _, err := os.Stat(k.state.MaterialsFact()); errors.Is(err, os.ErrNotExist) {
+		st.State = "no materials"
 		return st, nil
 	}
 	if prep, err := readPreparation(k.state); err != nil {
@@ -87,8 +87,8 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	// The share of a bootstrapped control plane, which reaches its own API server.
-	var share *kpki.Share
+	// The materials of a bootstrapped control plane, which reaches its own API server.
+	var share *kpki.Secrets
 	switch {
 	case c.Kind == k8s.KindWorker:
 		st.State, st.Phase = "joined", kubernetesv1.Phase_PHASE_JOINED
@@ -112,7 +112,7 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 				st.Vip = "holder"
 			}
 		}
-		if s, err := k.state.ReadShare(); err == nil {
+		if s, err := k.state.ReadSecrets(); err == nil {
 			share = &s
 			st.ControlPlane, st.ControlPlaneCurrent = controlPlaneCurrent, true
 			if err := k.hooks.CheckControlPlane(ctx, c, s); err != nil {
@@ -172,7 +172,7 @@ const controlPlaneCurrent = "current"
 // mounts now and is Ready. Once the files are replaced, the kubelet starts the static pods again;
 // until then they run on the files before, as an API server on its encryption config before,
 // which serves the same certificates.
-func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
+func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, server := range []struct{ name, url, file string }{

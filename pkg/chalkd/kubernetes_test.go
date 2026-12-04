@@ -16,6 +16,7 @@ import (
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/effects"
 	"github.com/trevex/chalkos/pkg/flavor"
@@ -67,6 +68,7 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 		f(&o)
 	}
 	k := kubernetesplugin.New(s, o)
+	declareKubernetes(t, s)
 	// The loops a test started would run on against its removed files, and load the tests after
 	// it, until the test binary ends.
 	t.Cleanup(k.Stop)
@@ -76,6 +78,18 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 	s.Loader.Writer = k
 	kubernetestest.WriteNode(t, paths, kind, share)
 	return k
+}
+
+// declareKubernetes has the running image of s declare the Kubernetes images' materials.
+func declareKubernetes(t *testing.T, s *Server) {
+	t.Helper()
+	data, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A test that loads the contract again from its directory keeps them.
+	write(t, contractFile(s, contract.SecretsFile), string(data))
+	s.Loader.Contract.Secrets = data
 }
 
 // kubernetesOf is the Kubernetes flavor of s.
@@ -122,7 +136,7 @@ func TestStatusKubernetes(t *testing.T) {
 	preparing, _ := kubernetesServer(t, k8s.KindControlPlane, true)
 	kubernetestest.WithoutAddress(t, kubernetesState(preparing).Paths, "")
 	otherKind, _ := kubernetesServer(t, k8s.KindWorker, false)
-	kubernetestest.OtherKindsShare(t, kubernetesState(otherKind).Paths)
+	kubernetestest.OtherKindsMaterials(t, kubernetesState(otherKind).Paths)
 	noFirewall, _ := kubernetesServer(t, k8s.KindWorker, true)
 	kubernetestest.WithoutFirewall(t, kubernetesState(noFirewall).Paths)
 	// The preparation picked the address and still writes the certificates.
@@ -154,9 +168,9 @@ func TestStatusKubernetes(t *testing.T) {
 	}{
 		"waiting":               {waiting, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_WAITING, Kind: "controlplane", State: "waiting for the cluster at https://192.168.100.11:6443; bootstrap only the first control plane of a new cluster"}},
 		"bootstrapped":          {bootstrapped, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_BOOTSTRAPPED, Kind: "controlplane", State: "bootstrapped", NodeReady: "True"}},
-		"no share":              {noShare, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARING, Kind: "worker", State: "no share"}},
+		"no share":              {noShare, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARING, Kind: "worker", State: "no materials"}},
 		"no address":            {noAddress, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARATION_FAILED, Kind: "worker", State: "preparation failed: no node address matches the default filter (the node has no addresses)"}},
-		"share of another kind": {otherKind, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARATION_FAILED, Kind: "worker", State: "preparation failed: the node's share is for a controlplane node, but its config gives it the type worker"}},
+		"share of another kind": {otherKind, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARATION_FAILED, Kind: "worker", State: "preparation failed: the node's materials are a controlplane's, but its config gives it the type worker"}},
 		"firewall":              {noFirewall, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARATION_FAILED, Kind: "worker", State: "preparation failed: accept VXLAN to the node's address: exit status 1"}},
 		"preparing":             {preparing, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARING, Kind: "controlplane", State: "preparing"}},
 		"writing":               {writing, &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_PREPARING, Kind: "worker", State: "preparing"}},

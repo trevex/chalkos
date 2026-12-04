@@ -1,13 +1,18 @@
 // Package secretstest builds secrets files for tests: a fleet's core material with a Kubernetes
-// cluster whose materials are those the Kubernetes images declare.
+// cluster whose materials are those the Kubernetes images declare, and the materials a node of it
+// receives.
 package secretstest
 
 import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/pki"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 )
 
 // KubernetesDeclarations are the Kubernetes images' secrets.json, as modules/node/kubernetes
@@ -75,4 +80,24 @@ func KubernetesSecrets(t testing.TB, now time.Time) *clustersecrets.KubernetesSe
 		t.Fatal(err)
 	}
 	return &k
+}
+
+// KubernetesMaterials are the materials a node of the kind and name receives, cut at now as the
+// Kubernetes images' shares give them from the Kubernetes view k and the node CA.
+func KubernetesMaterials(t testing.TB, k clustersecrets.KubernetesSecrets, nodeCA pki.CertKey, kind, node string, now time.Time) *nodev1.Materials {
+	t.Helper()
+	s := clustersecrets.Secrets{Clusters: map[string]*clustersecrets.Cluster{"lab": {Flavor: "kubernetes"}}}
+	s.SetNodeCA(nodeCA)
+	if err := s.SetKubernetes("lab", k); err != nil {
+		t.Fatal(err)
+	}
+	n := sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Names: []string{kind}}}
+	if kind == "controlplane" {
+		n.Role.Coordinator = true
+	}
+	ms, err := sdkmaterials.Cut(s, "lab", KubernetesDeclarations(), n, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
 }

@@ -20,7 +20,7 @@ import (
 
 var _ flavor.Certificates = (*Plugin)(nil)
 
-// Certificates are the Kubernetes side's certificates and trust: the CAs of its share, the
+// Certificates are the Kubernetes side's certificates and trust: the CAs of its materials, the
 // control plane's and the kubelet's certificates, and the CAs and keys its components run with.
 func (p *Plugin) Certificates(_ context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
 	return p.k.certificates(now), p.k.trust()
@@ -107,17 +107,17 @@ func (k *side) trust() []*nodev1.TrustStatus {
 	return list
 }
 
-// certificates lists the certificates of the node's Kubernetes side: the CAs of its share, the
+// certificates lists the certificates of the node's Kubernetes side: the CAs of its materials, the
 // control plane's leaf certificates and the kubelet's.
 func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 	var list []*nodev1.CertificateStatus
-	share, err := k.state.ReadShare()
-	if errors.Is(err, knode.ErrNoShare) {
+	share, err := k.state.ReadSecrets()
+	if errors.Is(err, knode.ErrNoMaterials) {
 		return nil
 	}
 	if err != nil {
-		// Its expiry is unknown, as are those of the certificates the share holds.
-		return []*nodev1.CertificateStatus{{Name: kpki.NameKubernetesShare, Problem: "unreadable: " + err.Error()}}
+		// Its expiry is unknown, as are those of the certificates the materials holds.
+		return []*nodev1.CertificateStatus{{Name: kpki.NameKubernetesMaterials, Problem: "unreadable: " + err.Error()}}
 	}
 	// The CAs that may have issued the node's Kubernetes certificates.
 	var issuers []*x509.Certificate
@@ -153,7 +153,7 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 			add(ca.name, cert, problem)
 		}
 	}
-	if share.Kind == k8s.KindControlPlane {
+	if share.Kind() == k8s.KindControlPlane {
 		if _, first, err := k.state.ControlPlaneRenewAt(); err == nil {
 			problem := flavor.LeafProblem(first, now)
 			if p := k.leavesProblem(); p != "" {
@@ -166,7 +166,7 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 	if clientErr == nil {
 		add(kpki.NameKubeletClient, kubelet, kubeletProblem(kubelet, now))
 	}
-	// A worker whose kubelet renewed its certificate on VAR starts from the share's again once
+	// A worker whose kubelet renewed its certificate on VAR starts from the materials' again once
 	// VAR is lost; if that one expired too, the kubelet cannot join until a new one arrives.
 	if share.Kubelet != nil && (clientErr != nil || !now.Before(kubelet.NotAfter)) {
 		if cert, err := pki.ParseCertificate([]byte(share.Kubelet.Certificate)); err == nil && !now.Before(cert.NotAfter) {
@@ -174,7 +174,7 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 			if n, err := k8s.ReadNode(k.state.NodeFile); err == nil {
 				name = n.Name
 			}
-			add(kpki.NameKubeletClient, cert, "expired; deliver a new one with chalkctl config apply "+name+" --kubernetes-share")
+			add(kpki.NameKubeletClient, cert, "expired; deliver a new one with chalkctl config apply "+name+" --materials")
 		}
 	}
 	if serving, err := flavor.ReadPEMCertificate(k.state.KubeletServing()); err == nil {

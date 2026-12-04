@@ -42,7 +42,7 @@ func newRevokeLab(t *testing.T) *revokeLab {
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	write(t, s.k.state.BootstrappedMarker(), "")
 	l := &revokeLab{s: s, cs: fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}})}
-	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return l.cs, nil }
+	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return l.cs, nil }
 	return l
 }
 
@@ -60,7 +60,7 @@ func (l *revokeLab) trustOSCAs(t *testing.T, at time.Time) {
 	l.s.node.(*fakeNode).cert = &fakeCertificate{osCA: pki.Bundle(own.Certificate, other.Certificate)}
 }
 
-// kubernetesCAs gives the node a share whose Kubernetes CA was made at, and which accepts a
+// kubernetesCAs gives the node materials whose Kubernetes CA was made at, and which accepts a
 // Kubernetes CA made at each of accepted.
 func (l *revokeLab) kubernetesCAs(t *testing.T, at time.Time, accepted ...time.Time) {
 	t.Helper()
@@ -72,11 +72,7 @@ func (l *revokeLab) kubernetesCAs(t *testing.T, at time.Time, accepted ...time.T
 		}
 		k.Accepted.CA = append(k.Accepted.CA, old.Certificate)
 	}
-	data, err := kpki.ControlPlaneShare(k, kubernetestest.NodeCA(t)).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, l.s.k.state.Share(), string(data))
+	kubernetestest.WriteMaterials(t, l.s.k.state.Paths, secretstest.KubernetesMaterials(t, *k, kubernetestest.NodeCA(t), k8s.KindControlPlane, "n1", time.Now()))
 }
 
 func (l *revokeLab) list(t *testing.T) revoked.List {
@@ -343,7 +339,7 @@ func TestStatusListsRevokedNodes(t *testing.T) {
 		t.Errorf("status list %d of %d, want %d of %d", st.RevokedListLength, st.RevokedListCapacity, want, revoked.MaxLiteralLength)
 	}
 
-	l.s.k.hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
+	l.s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 		return nil, errors.New("connection refused")
 	}
 	if st, err = l.s.k.status(context.Background()); err != nil {

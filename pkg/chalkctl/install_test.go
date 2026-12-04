@@ -18,13 +18,14 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -315,6 +316,11 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
 	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
 	writeFile(t, filepath.Join(imageDir, "facts", "kubernetes.json"), testImageJSON)
+	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(imageDir, materials.File), string(declared))
 	// The image carries the flavor of n1's cluster.
 	md, err := os.ReadFile(filepath.Join(imageDir, "metadata.json"))
 	if err != nil {
@@ -349,9 +355,8 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if k, _, _ := kubernetes.NodeIdentityOf(id); checked.Config.Version == "" || k.NodeName != "n1" {
 		t.Errorf("checked config = %+v, kubernetes = %+v; want both translated for the image sent", checked.Config, k)
 	}
-	// The installer's Kubernetes plugin writes the share for the node.
-	share, err := kpki.ParseShare(shareOf(t, install.Request{FlavorPayloads: checked.FlavorPayloads}))
-	if err != nil || share.Node() != "n1" {
-		t.Errorf("the share the install writes: %v, for %q", err, share.Node())
+	// The installer writes the node's materials.
+	if share, ok := installedMaterials(t, checked.State); !ok || share.Node() != "n1" {
+		t.Errorf("the materials the install writes: %v, for %q", ok, share.Node())
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -36,11 +35,6 @@ func (f filtering) NodeDocuments(docs []config.Document) []config.Document {
 		}
 	}
 	return kept
-}
-
-func (f filtering) Payloads(_ clustersecrets.Secrets, _, node string, _ []config.Document, _ time.Time) ([]*anypb.Any, error) {
-	a, err := anypb.New(wrapperspb.String(string(f.named) + "/" + node))
-	return []*anypb.Any{a}, err
 }
 
 // Check refuses two flavors of one name.
@@ -130,17 +124,12 @@ func TestNotRefreshedError(t *testing.T) {
 	}
 }
 
-// NodeDocuments runs every flavor's filter in order; Payloads collects every flavor's payloads;
-// Hooks finds the flavors with a part.
-func TestSetDocumentsAndPayloads(t *testing.T) {
+// NodeDocuments runs every flavor's filter in order; Hooks finds the flavors with a part.
+func TestSetDocuments(t *testing.T) {
 	docs := []config.Document{{Kind: "Node"}, {Kind: "Addon"}}
 	s := flavor.Set{named("plain"), filtering{named("k"), "Node"}}
 	if got := s.NodeDocuments(docs); len(got) != 1 || got[0].Kind != "Node" {
 		t.Errorf("NodeDocuments = %v", got)
-	}
-	payloads, err := s.Payloads(clustersecrets.Secrets{}, "lab", "w1", docs, time.Now())
-	if err != nil || len(payloads) != 1 {
-		t.Fatalf("Payloads = %v, %v", payloads, err)
 	}
 	if got := flavor.Hooks[flavor.Documents](s); len(got) != 1 {
 		t.Errorf("Hooks[Documents] = %v", got)

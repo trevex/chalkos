@@ -23,7 +23,7 @@ import (
 // They allow everything, so they are short-lived and exist only in memory.
 const credentialValidity = time.Hour
 
-// credential issues one of chalkd's client certificates from a CA of the share when a connection
+// credential issues one of chalkd's client certificates from a CA of the materials when a connection
 // needs one, and again once half its lifetime has passed.
 type credential struct {
 	// issue issues the certificate; ca holds the PEM certificates of the CAs the server's
@@ -44,21 +44,21 @@ type credential struct {
 }
 
 // newCredential issues chalkd's client certificate for the API server, in system:masters.
-func newCredential(share kpki.Share, now func() time.Time) *credential {
+func newCredential(share kpki.Secrets, now func() time.Time) *credential {
 	return issuing(kpki.IssueChalkd, share, share.CABundle(), now)
 }
 
 // newEtcdCredential issues chalkd's client certificate for etcd.
-func newEtcdCredential(share kpki.Share, now func() time.Time) (*credential, error) {
+func newEtcdCredential(share kpki.Secrets, now func() time.Time) (*credential, error) {
 	if share.EtcdCA == nil {
 		return nil, errors.New("the node's share holds no etcd CA")
 	}
 	return issuing(kpki.IssueEtcdClient, share, share.EtcdCABundle(), now), nil
 }
 
-// issuing is a credential that issue issues from a CA of share, valid for credentialValidity, for
+// issuing is a credential that issue issues from a CA of the materials, valid for credentialValidity, for
 // a server whose certificate chains to the CAs in ca.
-func issuing(issue func(kpki.Share, time.Duration, time.Time) (pki.CertKey, error), share kpki.Share, ca string, now func() time.Time) *credential {
+func issuing(issue func(kpki.Secrets, time.Duration, time.Time) (pki.CertKey, error), share kpki.Secrets, ca string, now func() time.Time) *credential {
 	return &credential{
 		issue: func(now time.Time) (pki.CertKey, error) { return issue(share, credentialValidity, now) },
 		ca:    ca, now: now, conns: connrotation.NewConnectionTracker(),

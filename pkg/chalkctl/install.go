@@ -161,6 +161,9 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked
 		// it above to warn of unpinned images and learn whether the storage needs a password.
 		fmt.Fprintf(a.stdout, "installing %s in place\n", t.name)
+		if r.Declarations, err = declarationsOf(t, c, "fleet documents that name the node's image"); err != nil {
+			return err
+		}
 		err = sdk.Install(ctx, conn, r)
 	} else {
 		err = a.installOnto(ctx, conn, t, f.wipeDisk, r, d, img, definitions)
@@ -182,6 +185,10 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 // the request r and the checked config d: from the registry the image's source names, or from
 // img's files, which it sends with its contract's repart definitions, definitions.
 func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wipeDisk bool, r sdk.InstallRequest, d sdk.Delivery, img *diskImage, definitions map[string]string) error {
+	var err error
+	if r.Declarations, err = img.contract.Declarations(); err != nil {
+		return err
+	}
 	header, err := sdk.NewInstallHeader(r, d)
 	if err != nil {
 		return err

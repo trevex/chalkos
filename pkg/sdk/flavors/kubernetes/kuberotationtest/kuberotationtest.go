@@ -1,5 +1,5 @@
 // Package kuberotationtest extends rotationtest's fake chalkd nodes with the Kubernetes flavor: the
-// share a node of a kind holds, the kubelet's certificates, and the Kubernetes API a control
+// materials a node of a kind holds, the kubelet's certificates, and the Kubernetes API a control
 // plane answers, for the tests of the Kubernetes flavor's rotation and of chalkctl rotate.
 package kuberotationtest
 
@@ -12,18 +12,19 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
@@ -41,7 +42,7 @@ type Cluster struct {
 	// same nodes as the embedded Cluster's, with the Kubernetes flavor's part of each.
 	Nodes map[string]*Node
 
-	// OnShare, when set, runs as a node receives a share.
+	// OnShare, when set, runs as a node receives its share of the materials.
 	OnShare func(node string)
 	// Encrypted counts the objects etcd holds by encryption key name.
 	Encrypted map[string]uint64
@@ -72,7 +73,7 @@ type Cluster struct {
 	RefreshedAt time.Time
 }
 
-// Node is a fake chalkd node's Kubernetes flavor: the share it holds and the fingerprints of the
+// Node is a fake chalkd node's Kubernetes flavor: the materials it holds and the fingerprints of the
 // CAs that issued its kubelet's certificates (the Kubernetes CA and the kubelet serving CA), and
 // the Kubernetes API it answers for a node of a kind.
 type Node struct {
@@ -82,7 +83,7 @@ type Node struct {
 	// Kind is the node's Kubernetes kind, "" without Kubernetes.
 	Kind string
 
-	Share                         *kpki.Share
+	Share                         *kpki.Secrets
 	KubeletClient, KubeletServing string
 }
 
@@ -96,9 +97,9 @@ func (n *Node) Register(server *connect.Server) {
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, n)
 }
 
-// ApplyFlavor applies the node's share. Control planes issue their kubelet's client certificate
-// from it; workers get one in it.
-func (n *Node) ApplyFlavor(payload *anypb.Any) error {
+// ApplyFlavor applies the node's materials. Control planes issue their kubelet's client certificate
+// from them; workers get one in them.
+func (n *Node) ApplyFlavor(ms *nodev1.Materials) error {
 	n.c.Record(n.Name + " share")
 	// OnShare runs without Mu, so it may take it.
 	n.c.Mu.Lock()
@@ -107,12 +108,11 @@ func (n *Node) ApplyFlavor(payload *anypb.Any) error {
 	if onShare != nil {
 		onShare(n.Name)
 	}
-	data, err := kpki.SharePayload(payload)
+	share, err := kpki.ReadSecrets(materials.Reader(ms))
 	if err != nil {
 		return err
 	}
-	share, err := kpki.ParseShare(data)
-	if err != nil {
+	if err := share.Validate(share.Kind(), n.Name); err != nil {
 		return err
 	}
 	n.Mu.Lock()
@@ -126,7 +126,7 @@ func (n *Node) ApplyFlavor(payload *anypb.Any) error {
 	return nil
 }
 
-// AddStatus adds the flavor's trust and certificates to st, once ApplyFlavor gave the node a share.
+// AddStatus adds the flavor's trust and certificates to st, once ApplyFlavor gave the node materials.
 func (n *Node) AddStatus(st *nodev1.StatusResponse) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
@@ -371,7 +371,11 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		c.Nodes[spec.Name] = kn
 		rs := rotationtest.Spec{Name: spec.Name}
 		if spec.Kind != "" {
-			share, err := kpki.ShareFor(&s, names[0], spec.Kind, spec.Name, time.Now())
+			nodeCA, err := s.ClusterOf(names[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			share, err := kpki.ReadSecrets(materials.Reader(secretstest.KubernetesMaterials(t, k, nodeCA.NodeCA.Current.CertKey(), spec.Kind, spec.Name, time.Now())))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -390,12 +394,14 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 }
 
 // RotationNodes are the nodes of names as a rotation's caller passes them, in the order given, at
-// their addresses, those of a Kubernetes kind with a Node document of that type.
+// their addresses, those of a Kubernetes kind with a Node document of that type and the
+// Kubernetes images' declarations.
 func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
 	nodes := c.Cluster.RotationNodes(names...)
 	for i, name := range names {
 		if kind := c.Nodes[name].Kind; kind != "" {
 			nodes[i].Documents = []config.Document{{APIVersion: translate.API, Kind: "Node", Name: "default", Object: map[string]any{"spec": map[string]any{"type": kind}}}}
+			nodes[i].Declarations = secretstest.KubernetesDeclarations()
 		}
 	}
 	return nodes

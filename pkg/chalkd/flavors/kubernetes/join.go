@@ -159,7 +159,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 	if err := k.state.CheckPrepared(); err != nil {
 		return err
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return err
 	}
@@ -286,7 +286,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 
 // etcdEndpoints lists the client URLs of the etcd members other than the node's own, from the
 // mirror pods of etcd's static pods the API server at the endpoint has.
-func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share, self []netip.Addr) ([]string, error) {
+func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error) {
 	cfg, err := newCredential(share, time.Now).restConfig(c.Endpoint)
 	if err != nil {
 		return nil, err
@@ -301,12 +301,12 @@ func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Shar
 }
 
 // clusterAnswers reports whether the API server at the endpoint presents a certificate of the
-// share's CA, as the cluster's API servers do. A refused connection, a timeout or a closed
+// materials' CA, as the cluster's API servers do. A refused connection, a timeout or a closed
 // connection read as no cluster, which the first bootstrap behind a VIP no node holds yet needs. A
-// certificate the share's CA does not verify is an API server of another CA, as with a node
+// certificate the materials' CA does not verify is an API server of another CA, as with a node
 // installed from another secrets file, and returns a foreignCAError. It fails when it cannot tell:
 // an endpoint or a CA bundle it cannot use would otherwise read as no cluster.
-func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Share) (bool, error) {
+func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (bool, error) {
 	u, err := url.Parse(c.Endpoint)
 	if err != nil {
 		return false, fmt.Errorf("the cluster endpoint: %w", err)
@@ -337,7 +337,7 @@ func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Share) (bool,
 	return true, nil
 }
 
-// foreignCAError means an API server answers at the endpoint with a certificate the share's CA
+// foreignCAError means an API server answers at the endpoint with a certificate the materials' CA
 // does not verify.
 type foreignCAError struct {
 	endpoint string

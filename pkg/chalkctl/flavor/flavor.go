@@ -45,15 +45,6 @@ type StatusWriter interface {
 	WriteStatus(w io.Writer, s sdkflavor.Section) error
 }
 
-// Delivery is a plugin whose flavor takes payloads that chalkctl issues a node from the secrets
-// file; its SDK flavor issues them as an sdkflavor.Payloads. chalkctl asks every plugin it knows.
-type Delivery interface {
-	// ApplyFlags registers config apply's flags that ask for the flavor's payloads; chalkctl
-	// registers --ignore-revoked, which delivers them without the SDK flavor's
-	// sdkflavor.Revocation admitting the node and then has it refresh the revocations.
-	ApplyFlags(fs *pflag.FlagSet) ApplyFlags
-}
-
 // RevocationAdvice is a plugin whose SDK flavor lists revoked nodes, as an sdkflavor.Revocation:
 // it words the SDK flavor's revocation errors and what its Refresh did with chalkctl's commands.
 // chalkctl asks the plugin of the flavor whose Revocation it called.
@@ -67,20 +58,6 @@ type RevocationAdvice interface {
 	// UnrefreshedError refuses what does says to node while the secrets file records its
 	// revocation as not refreshed.
 	UnrefreshedError(node, does string) error
-}
-
-// ApplyFlags are config apply's flags of a flavor, as Delivery registered them.
-type ApplyFlags interface {
-	// Check refuses flags that do not go together; staged is --staged.
-	Check(staged bool) error
-	// Flag is the flag that asks for the flavor's payloads, such as --kubernetes-share.
-	Flag() string
-	// Requested reports whether the flags ask for the flavor's payloads.
-	Requested() bool
-	// Does says what config apply does to the node with them, for the SDK flavor's Admit.
-	Does() string
-	// None is the error of a node the flavor gives no payloads.
-	None(name string) error
 }
 
 // Options is a plugin that adds flags to the commands that run the orchestration engine, whose

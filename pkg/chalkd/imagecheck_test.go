@@ -151,7 +151,7 @@ func TestStagedFacts(t *testing.T) {
 	if v, err := f.Fact("recorded", nil); err != nil || v.(map[string]any)["fallback"] != "recovery-key" {
 		t.Errorf("recorded = %v, %v; want the override", v, err)
 	}
-	if v, err := f.Fact("share", nil); err != nil || v != nil {
+	if v, err := f.Fact("materials", nil); err != nil || v != nil {
 		t.Errorf("share = %v, %v; want null, as the image declares none", v, err)
 	}
 }

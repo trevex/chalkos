@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -475,16 +474,16 @@ func TestApplyConfigDiscardPendingTakesStagedAlone(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, baseConfig)
 	for name, req := range map[string]*nodev1.ApplyConfigRequest{
-		"config":          {Config: baseConfig},
-		"a dry run":       {DryRun: true},
-		"a secret":        {FallbackSecret: secret},
-		"flavor payloads": {FlavorPayloads: []*anypb.Any{{}}},
-		"a certificate":   {NodeCertificate: []byte("c")},
-		"a key":           {NodeKey: []byte("k")},
-		"trust":           {Trust: []byte("t")},
-		"a trial":         {Try: durationpb.New(time.Minute)},
-		"ignored units":   {IgnoreUnits: []string{"x.service"}},
-		"without staged":  {},
+		"config":         {Config: baseConfig},
+		"a dry run":      {DryRun: true},
+		"a secret":       {FallbackSecret: secret},
+		"materials":      {Materials: &nodev1.Materials{}},
+		"a certificate":  {NodeCertificate: []byte("c")},
+		"a key":          {NodeKey: []byte("k")},
+		"trust":          {Trust: []byte("t")},
+		"a trial":        {Try: durationpb.New(time.Minute)},
+		"ignored units":  {IgnoreUnits: []string{"x.service"}},
+		"without staged": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			req.DiscardPending, req.Staged = true, name != "without staged"

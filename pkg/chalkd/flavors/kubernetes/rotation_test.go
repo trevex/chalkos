@@ -42,7 +42,7 @@ func rotationStep(ctx context.Context, s *Plugin, step kubernetesv1.RotationStep
 // withAPI makes the node reach a fake API server holding the objects.
 func withAPI(s *Plugin, objects ...runtimeObject) *fake.Clientset {
 	client := fake.NewClientset(objects...)
-	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return client, nil }
+	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return client, nil }
 	s.k.timing.Poll = 10 * time.Millisecond
 	return client
 }
@@ -151,7 +151,7 @@ func TestRestartAddons(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 		write(t, s.k.state.BootstrappedMarker(), "")
-		share, err := s.k.state.ReadShare()
+		share, err := s.k.state.ReadSecrets()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,10 +215,7 @@ func TestRestartAddons(t *testing.T) {
 // secretsCA is the certificate of a CA of other secrets.
 func secretsCA(t *testing.T) string {
 	t.Helper()
-	share, err := kpki.ParseShare(kubernetestest.Share(t, k8s.KindControlPlane, "n1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	share := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
 	return share.CA.Certificate
 }
 
@@ -373,7 +370,7 @@ func TestRewriteEncryptedErrorsHoldNoData(t *testing.T) {
 func TestUnknownRotationStepMintsNothing(t *testing.T) {
 	s, _, _ := memberNode(t)
 	minted := false
-	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
+	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 		minted = true
 		return fake.NewClientset(), nil
 	}
@@ -389,7 +386,7 @@ func TestUnknownRotationStepMintsNothing(t *testing.T) {
 // not replace are restarted and reported, but not waited for.
 func TestRestartAddonsDoesNotWaitForWhatNeverRollsOut(t *testing.T) {
 	s, _, _ := memberNode(t)
-	share, err := s.k.state.ReadShare()
+	share, err := s.k.state.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
