@@ -11,37 +11,41 @@ import (
 	"cel.dev/cel-go/ext"
 )
 
-// newEnv is the environment rules compile in: CEL's standard library without bytes(string), the
-// lists, sets, strings and bindings extensions, chalkos's library, ordering across int, uint and
-// double, node of nodeType, and the variables given, all of type dyn. A rule's environment adds
-// self, oldSelf or documents with kindTypes.
+// newEnv is the environment rules compile in: BaseEnvOptions, node of nodeType, and the variables
+// given, all of type dyn. A rule's environment adds self, oldSelf or documents with SchemaTypes.
 func newEnv(variables ...string) (*cel.Env, error) {
 	provider, err := newNodeProvider()
 	if err != nil {
 		return nil, err
 	}
+	opts := append(BaseEnvOptions(), cel.CustomTypeProvider(provider), cel.Variable("node", nodeType))
+	for _, v := range variables {
+		opts = append(opts, cel.Variable(v, cel.DynType))
+	}
+	return cel.NewCustomEnv(opts...)
+}
+
+// BaseEnvOptions are the options every environment of chalkos's CEL starts from: CEL's standard
+// library without bytes(string), the lists, sets, strings and bindings extensions, chalkos's
+// Library, its adapter of JSON values, ordering across int, uint and double, and cost model 0.
+// Its types come from the environment's own provider.
+func BaseEnvOptions() []cel.EnvOption {
 	std := env.NewLibrarySubset().AddExcludedFunctions(
 		env.NewFunction("bytes", &env.Overload{ID: overloads.StringToBytes}))
-	opts := []cel.EnvOption{
+	return []cel.EnvOption{
 		cel.StdLib(cel.StdLibSubset(std)),
 		ext.Lists(),
 		ext.Sets(),
 		ext.Strings(),
 		ext.Bindings(),
-		library(),
+		Library(),
 		cel.CustomTypeAdapter(adapter{}),
-		cel.CustomTypeProvider(provider),
 		cel.CrossTypeNumericComparisons(true),
 		// cel-go 0.33 made cost model 1 the default, which estimates nested bindings and
 		// comprehensions over config far higher; model 0 keeps the estimates the rules were
 		// written against.
 		cel.CostModelVersion(0),
-		cel.Variable("node", nodeType),
 	}
-	for _, v := range variables {
-		opts = append(opts, cel.Variable(v, cel.DynType))
-	}
-	return cel.NewCustomEnv(opts...)
 }
 
 // nodeType is the type of node, as nodeOf gives it: a check refuses a field other than its name
@@ -53,7 +57,7 @@ var nodeFields = map[string]*types.Type{
 	"addresses": types.NewListType(types.StringType),
 }
 
-// nodeProvider declares nodeType beside the types of its Provider. As with kindTypes, the value
+// nodeProvider declares nodeType beside the types of its Provider. As with SchemaTypes, the value
 // stays a map, which evaluation selects from by key.
 type nodeProvider struct{ types.Provider }
 
