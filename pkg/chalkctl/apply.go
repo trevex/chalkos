@@ -315,7 +315,10 @@ type applyFront struct {
 	prepared map[string]*prepared
 }
 
-var _ engine.FrontEnd = (*applyFront)(nil)
+var (
+	_ engine.FrontEnd  = (*applyFront)(nil)
+	_ engine.Refresher = (*applyFront)(nil)
+)
 
 func (*applyFront) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (*applyFront) Progress(string, uint64) func(uint64)                    { return nil }
@@ -328,6 +331,29 @@ func (fr *applyFront) Version(ctx context.Context, conn *client.Conn, name strin
 	}
 	d, _, err := fr.s.cluster.deliveryFor(ctx, name, ct)
 	return d.Version, err
+}
+
+// Refresh has a node that runs the config get its materials all the same, when --materials asks
+// for them or it does not hold those its cut gives.
+func (fr *applyFront) Refresh(ctx context.Context, conn *client.Conn, name string) (bool, error) {
+	t, err := fr.s.target(name)
+	if err != nil || fr.f.diff || fr.f.dryRun {
+		return false, err
+	}
+	ct, err := sdk.NodeContract(ctx, conn, fr.s.cluster.flavors, name)
+	if err != nil {
+		return false, err
+	}
+	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+	if err != nil {
+		return false, err
+	}
+	docs, err := t.cluster.Documents(name)
+	if err != nil {
+		return false, err
+	}
+	ms, err := fr.a.materialsFor(fr.f, t, ct, st, docs)
+	return ms != nil, err
 }
 
 // Delivery prepares the node's delivery, on trial for try.

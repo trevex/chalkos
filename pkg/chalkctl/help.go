@@ -212,7 +212,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the fleet documents, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
+keyslot and the materials its image declares, cut for the node's role. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the fleet documents, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
@@ -301,13 +301,13 @@ Kubernetes control planes, go one at a time, each held by its flavor and on tria
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
-the flavors' payload flags. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
+--materials. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and its error names the nodes whose
 config is refused apart from those it could not check, such as a node on trial. It goes without
---diff, --try, --no-confirm, --ignore-unit and the flavors' payload flags. With --staged the plan
+--diff, --try, --no-confirm, --ignore-unit and --materials. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 
 For config delivered to the running image, --ignore-readiness makes failed runtime readiness
