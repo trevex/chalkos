@@ -212,7 +212,7 @@ which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the fleet documents, the OS CA, the secret of its volumes' second
-keyslot and the payloads of its flavor, such as a Kubernetes node's share. A node that runs its
+keyslot and the materials its image declares, cut for the node's role. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
 or the node's image in the fleet documents, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
@@ -301,13 +301,13 @@ Kubernetes control planes, go one at a time, each held by its flavor and on tria
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
-the flavors' payload flags. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
+--materials. See https://trevex.github.io/chalkos/kubernetes/upgrade-kubernetes/.
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and its error names the nodes whose
 config is refused apart from those it could not check, such as a node on trial. It goes without
---diff, --try, --no-confirm, --ignore-unit and the flavors' payload flags. With --staged the plan
+--diff, --try, --no-confirm, --ignore-unit and --materials. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 
 For config delivered to the running image, --ignore-readiness makes failed runtime readiness
@@ -335,16 +335,18 @@ changes the node's storage; while it is open, the node refuses other deliveries,
 image rollbacks. --no-confirm leaves the trial open for config confirm, and config rollback ends
 it at once.
 
-A flavor's payload flag, such as --kubernetes-share, delivers the flavor's payload too. It is refused
-to a node revoked with chalkctl node revoke, and while the flavor cannot say which nodes are revoked;
---ignore-revoked delivers it without asking, then refreshes the revocation of a revoked node as
-node renew does.`
+A node whose image declares managed materials gets them, cut from the secrets file for its role,
+when it does not hold them yet or holds older ones: another cluster's, or another value of a
+material other than its leaves. --materials delivers them, fresh leaves included, even when the
+node holds them and its config is unchanged. Materials are refused to a node revoked with chalkctl
+node revoke, and while the flavor cannot say which nodes are revoked; --ignore-revoked delivers
+them without asking, then refreshes the revocation of a revoked node as node renew does.`
 
 const applyConfigExample = `  # Apply w1's changed network and labels.
   chalkctl config apply w1 --secrets secrets.age
 
-  # Give w1 a new kubelet certificate.
-  chalkctl config apply w1 --secrets secrets.age --kubernetes-share
+  # Give w1 its materials again, with a new kubelet certificate.
+  chalkctl config apply w1 --secrets secrets.age --materials
 
   # Show what w1's config in the fleet documents changes on the node, changing nothing.
   chalkctl config apply w1 --secrets secrets.age --diff
@@ -400,8 +402,8 @@ const rollbackConfigLong = `Delivers a node's previous config again: the config 
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and flavor payloads such as a
-Kubernetes share stay as they are. An upgrade's image starts without a previous config. --diff
+the config documents alone: the OS CAs, the node certificate and the node's materials stay as
+they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
 During a trial, the rollback goes to the config from before the trial at once and ends the trial.

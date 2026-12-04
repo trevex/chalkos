@@ -453,7 +453,8 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 }
 
 // rotationNodes are the fleet documents' nodes as the driver takes them: coordinators first, each
-// with its documents. call finds a node's address only when the driver calls the node, so a node
+// with its documents and the declarations of its image in the fleet documents, which chalkctl reads
+// itself. call finds a node's address only when the driver calls the node, so a node
 // the flavors list as revoked, which the driver leaves out, needs none.
 func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 	var nodes []sdkrotation.Node
@@ -462,7 +463,15 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		nodes = append(nodes, sdkrotation.Node{Name: name, Documents: docs})
+		ct, err := r.cluster.imageContractOf(name)
+		if err != nil {
+			return nil, err
+		}
+		d, err := ct.Declarations()
+		if err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, sdkrotation.Node{Name: name, Documents: docs, Declarations: d})
 	}
 	return nodes, nil
 }

@@ -89,12 +89,10 @@ type Certificates interface {
 	Certificates(ctx context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus)
 }
 
-// Delivery is a plugin whose flavor takes payloads with config deliveries and checks the
-// identity's part of its own. What a flavor writes from the config is the hook nodeconfig.Writer.
+// Delivery is a plugin whose flavor checks config deliveries and the materials they carry, and
+// the identity's part of its own. What a flavor writes from the config is the hook
+// nodeconfig.Writer.
 type Delivery interface {
-	// Accepts reports whether the payload is one of the flavor's. chalkd asks the plugins it asks
-	// to Plan.
-	Accepts(payload *anypb.Any) bool
 	// CheckIdentity checks the flavor's part of an identity, as config translates to it, before a
 	// slot keeps it. chalkd asks every plugin: the identity may be for another image, as
 	// an upgrade's slot is, so the check passes without the flavor's part.

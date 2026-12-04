@@ -165,7 +165,7 @@ func TestApplyConfigStagedRefuses(t *testing.T) {
 		"an unknown kind":       {withoutDemo, &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true}, connect.CodeInvalidArgument, `does not accept kind "Demo"`},
 		"a VAR of another size": {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), Staged: true}, connect.CodeFailedPrecondition, "only a reinstall of"},
 		"no config":             {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Staged: true}, connect.CodeInvalidArgument, "delivers config alone"},
-		"a share":               {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true, FlavorPayloads: sharePayloads(t, []byte("{}"))}, connect.CodeInvalidArgument, "delivers config alone"},
+		"a share":               {fixtureSchemas(t), &nodev1.ApplyConfigRequest{Config: baseConfig, Staged: true, Materials: &nodev1.Materials{}}, connect.CodeInvalidArgument, "delivers config alone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, r := stagedServer(t, tc.schemas)

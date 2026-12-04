@@ -126,12 +126,12 @@ func lateNodeCAHolders(ctx context.Context, r *Run) ([]NodeWait, error) {
 	}
 	c.Deliver = func(ctx context.Context, name string) error {
 		r.SayOnce("  %s does not renew node certificates with the new node CA yet; sending it the node CA", name)
-		return r.DeliverPayloads(ctx, name)
+		return r.DeliverMaterials(ctx, name)
 	}
 	return r.Converge(ctx, r.NodeCAHolders(), c), nil
 }
 
-// nodeCAHeld is the convergence of a node to hold the secrets' node CA, which its payloads carry,
+// nodeCAHeld is the convergence of a node to hold the secrets' node CA, which its materials carry,
 // without lines to say.
 func nodeCAHeld(r *Run) (Convergence, error) {
 	nodeCA, err := FingerprintOf(r.Secrets().NodeCA().Certificate)
@@ -140,7 +140,7 @@ func nodeCAHeld(r *Run) (Convergence, error) {
 	}
 	return Convergence{
 		What:    "to hold the new node CA",
-		Deliver: r.DeliverPayloads,
+		Deliver: r.DeliverMaterials,
 		Check: func(_ context.Context, _ string, st *nodev1.StatusResponse) error {
 			if c := CertificateOf(st, client.NameNodeCA); c == nil || c.Fingerprint != nodeCA {
 				return errors.New("holds another node CA")

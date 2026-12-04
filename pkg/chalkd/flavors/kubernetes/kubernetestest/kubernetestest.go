@@ -1,17 +1,20 @@
 // Package kubernetestest holds the fixtures of the tests of chalkd's Kubernetes flavor, and of
-// chalkd's own tests that run it: a node's Kubernetes files, its shares and CAs, and the stand-ins
+// chalkd's own tests that run it: a node's Kubernetes files, its materials and CAs, and the stand-ins
 // for the preparation, the API server's Node and chalkd.
 package kubernetestest
 
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,12 +25,15 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -63,25 +69,84 @@ func NodeCA(t *testing.T) pki.CertKey {
 	return nodeCA
 }
 
-// Share is a new cluster's share for the node of the kind and name, with a node CA of the OS CA.
-func Share(t *testing.T, kind, nodeName string) []byte {
+// Materials are a new cluster's materials for the node of the kind and name, with a node CA of the
+// OS CA.
+func Materials(t *testing.T, kind, nodeName string) *nodev1.Materials {
 	t.Helper()
-	k := secretstest.KubernetesSecrets(t, time.Now())
-	var share kpki.Share
-	var err error
-	if kind == k8s.KindControlPlane {
-		share = kpki.ControlPlaneShare(k, NodeCA(t))
-	} else {
-		share, err = kpki.WorkerShare(k, nodeName, time.Now())
-	}
+	return secretstest.KubernetesMaterials(t, *secretstest.KubernetesSecrets(t, time.Now()), NodeCA(t), kind, nodeName, time.Now())
+}
+
+// Secrets are the materials of Materials as the node reads them.
+func Secrets(t *testing.T, kind, nodeName string) kpki.Secrets {
+	t.Helper()
+	s, err := kpki.ReadSecrets(materials.Reader(Materials(t, kind, nodeName)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := share.Encode()
+	return s
+}
+
+// MaterialsOf are materials that hold s, as a cut gives them, of the cluster lab.
+func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
+	ms := &nodev1.Materials{Cluster: "lab", StoreVersion: 1}
+	var a clustersecrets.KubernetesAccepted
+	if s.Accepted != nil {
+		a = *s.Accepted
+	}
+	bytesOf := func(list []string) [][]byte {
+		var out [][]byte
+		for _, v := range list {
+			out = append(out, []byte(v))
+		}
+		return out
+	}
+	ca := func(name string, ck *pki.CertKey, accepted []string) {
+		if ck != nil {
+			ms.Materials = append(ms.Materials, &nodev1.Material{Name: name, Type: "x509-ca", Current: []byte(ck.Certificate + ck.Key), Accepted: bytesOf(accepted)})
+		}
+	}
+	ca(kpki.MaterialCA, &s.CA, a.CA)
+	ca(kpki.MaterialKubeletServingCA, s.KubeletServingCA, a.KubeletServingCA)
+	ca(kpki.MaterialFrontProxyCA, s.FrontProxyCA, a.FrontProxyCA)
+	ca(kpki.MaterialEtcdCA, s.EtcdCA, a.EtcdCA)
+	ca(materials.NodeCA, s.NodeCA, nil)
+	if s.Kubelet != nil {
+		ms.Materials = append(ms.Materials, &nodev1.Material{Name: kpki.MaterialKubeletClient, Type: "leaf", Leaf: []byte(s.Kubelet.Certificate + s.Kubelet.Key)})
+	}
+	if s.ServiceAccountKey != "" {
+		ms.Materials = append(ms.Materials, &nodev1.Material{Name: kpki.MaterialServiceAccountKey, Type: "signing-key", Current: []byte(s.ServiceAccountKey), Accepted: bytesOf(a.ServiceAccountKeys)})
+	}
+	if s.EncryptionKey != nil {
+		m := &nodev1.Material{Name: kpki.MaterialEncryptionKey, Type: "named-symmetric-key", Current: s.EncryptionKey, CurrentName: s.EncryptionKeyName}
+		for _, k := range a.EncryptionKeys {
+			data, _ := json.Marshal(materials.NamedKey{Name: k.Name, Key: k.Key})
+			m.Accepted = append(m.Accepted, data)
+		}
+		ms.Materials = append(ms.Materials, m)
+	}
+	slices.SortFunc(ms.Materials, func(a, b *nodev1.Material) int { return strings.Compare(a.Name, b.Name) })
+	return ms
+}
+
+// WriteMaterials gives the node the materials, as an install or a delivery leaves them on STATE:
+// the materials and the Kubernetes fact.
+func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
+	t.Helper()
+	if err := materials.Write(p.Materials(), ms); err != nil {
+		t.Fatal(err)
+	}
+	kind, digests := k8s.KindWorker, map[string]string{}
+	for _, m := range ms.GetMaterials() {
+		if m.GetName() == materials.NodeCA {
+			kind = k8s.KindControlPlane
+		}
+		digests[m.GetName()] = materials.Digest(m)
+	}
+	data, err := json.Marshal(map[string]any{"kind": kind, "materials": digests})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data
+	write(t, p.MaterialsFact(), string(data))
 }
 
 // Paths are the Kubernetes files of a test node: its STATE's below stateDir, the others below
@@ -106,16 +171,17 @@ func ImageFile(p knode.Paths) string { return filepath.Join(filepath.Dir(p.Clust
 func ClusterFile(root string) string { return filepath.Join(root, "run", "chalkos", "cluster.json") }
 
 // WriteNode writes the files of node n1 of the kind, whose cluster's endpoint is
-// https://192.168.100.11:6443; with a share, which the preparation took, when share is set.
-func WriteNode(t *testing.T, p knode.Paths, kind string, share bool) {
+// https://192.168.100.11:6443; with materials, which the preparation took, when withMaterials is
+// set.
+func WriteNode(t *testing.T, p knode.Paths, kind string, withMaterials bool) {
 	t.Helper()
 	write(t, p.Cluster, kubetest.JSON(t, kubetest.Cluster(kind, kubetest.IPv4Only, func(c *k8s.Cluster) {
 		c.Endpoint = "https://192.168.100.11:6443"
 		c.ExtraArgs = map[string]map[string]string{}
 	})))
 	write(t, p.NodeFile, `{"hostname": "n1", "layers": {"kubernetes": {"nodeName": "n1", "nodeIPs": ["192.168.100.11"]}}}`)
-	if share {
-		write(t, p.Share(), string(Share(t, kind, "n1")))
+	if withMaterials {
+		WriteMaterials(t, p, Materials(t, kind, "n1"))
 		if err := prepare(p, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -156,9 +222,9 @@ func WithoutAddress(t *testing.T, p knode.Paths, reason string) {
 	}
 }
 
-// OtherKindsShare gives the node a share for another kind of node than its cluster file's and
+// OtherKindsMaterials gives the node materials for another kind of node than its cluster file's and
 // runs the preparation, which refuses it.
-func OtherKindsShare(t *testing.T, p knode.Paths) {
+func OtherKindsMaterials(t *testing.T, p knode.Paths) {
 	t.Helper()
 	c, err := k8s.ReadCluster(p.Cluster)
 	if err != nil {
@@ -168,13 +234,13 @@ func OtherKindsShare(t *testing.T, p knode.Paths) {
 	if c.Kind == k8s.KindWorker {
 		other = k8s.KindControlPlane
 	}
-	write(t, p.Share(), string(Share(t, other, "n1")))
+	WriteMaterials(t, p, Materials(t, other, "n1"))
 	if err := prepare(p, nil); err == nil {
-		t.Fatal("prepared a share of another kind")
+		t.Fatal("prepared materials of another kind")
 	}
 }
 
-// WithoutFirewall runs the preparation of the node, which has a share, with a firewall that cannot
+// WithoutFirewall runs the preparation of the node, which has materials, with a firewall that cannot
 // accept VXLAN.
 func WithoutFirewall(t *testing.T, p knode.Paths) {
 	t.Helper()
@@ -242,7 +308,7 @@ func NoObjects(k8s.Cluster) ([]map[string]any, error) {
 }
 
 // AppliedAtOnce is a control plane's loop that applies 19 objects at once.
-func AppliedAtOnce(_ context.Context, _ kpki.Share, applied func(int)) error {
+func AppliedAtOnce(_ context.Context, _ kpki.Secrets, applied func(int)) error {
 	applied(19)
 	return nil
 }
@@ -254,17 +320,17 @@ func NodeReady(context.Context) (*corev1.Node, error) { return ReadyNode(), nil 
 func NoPods(context.Context, string) ([]corev1.Pod, error) { return nil, nil }
 
 // NoEtcdEndpoints is a cluster endpoint at which no API server answers.
-func NoEtcdEndpoints(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+func NoEtcdEndpoints(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 	return nil, errors.New("connection refused")
 }
 
 // NoClusterAnswers is a cluster endpoint at which no API server answers.
-func NoClusterAnswers(context.Context, k8s.Cluster, kpki.Share) (bool, error) { return false, nil }
+func NoClusterAnswers(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return false, nil }
 
 // ControlPlaneCurrent is a control plane that runs with the certificates the node holds.
-func ControlPlaneCurrent(context.Context, k8s.Cluster, kpki.Share) error { return nil }
+func ControlPlaneCurrent(context.Context, k8s.Cluster, kpki.Secrets) error { return nil }
 
 // EmptyAPIServer is an API server that keeps no objects.
-func EmptyAPIServer(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
+func EmptyAPIServer(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 	return fake.NewClientset(), nil
 }

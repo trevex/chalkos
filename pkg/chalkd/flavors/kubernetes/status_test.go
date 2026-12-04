@@ -100,19 +100,19 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 		KubeScheduler:         "registry.k8s.io/kube-scheduler:v1.37.1",
 	}
 	for name, tc := range map[string]struct {
-		client  func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error)
+		client  func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error)
 		want    string
 		current bool
 		pods    int
 	}{
-		"current": {func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
+		"current": {func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 			return fake.NewClientset(
 				mirrorPod("kube-apiserver", "n1", images.KubeAPIServer, true),
 				mirrorPod("kube-controller-manager", "n1", images.KubeControllerManager, true),
 				mirrorPod("kube-scheduler", "n1", images.KubeScheduler, true),
 			), nil
 		}, "current", true, 4},
-		"no client": {func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) {
+		"no client": {func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 			return nil, errors.New("no share")
 		}, "its static pods are unknown: no share", false, 0},
 	} {
@@ -126,7 +126,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 				n.Name = "n1"
 				return n, nil
 			}
-			s.k.hooks.CheckControlPlane = func(context.Context, k8s.Cluster, kpki.Share) error { return nil }
+			s.k.hooks.CheckControlPlane = func(context.Context, k8s.Cluster, kpki.Secrets) error { return nil }
 			s.k.hooks.APIClient = tc.client
 			st := kubernetestest.Status(t, s)
 			if st.ControlPlane != "current" {

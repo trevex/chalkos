@@ -682,7 +682,7 @@ in
           "bgp"
           "kubernetes"
           "chalkd-cluster"
-          "chalkd-share"
+          "chalkd-materials"
           "registry-credentials"
         ] kube;
       };
@@ -719,7 +719,7 @@ in
           bgp = network;
           kubernetes = nodePreparation;
           chalkd-cluster = [ "kubernetes" ];
-          chalkd-share = [ "kubernetes" ];
+          chalkd-materials = [ "kubernetes" ];
           registry-credentials = [ ];
         };
       };
@@ -2151,6 +2151,49 @@ in
       refuses
         "chalkos.secrets.grantTo.acmedb.service: nope is declared neither as a material nor as a leaf"
         (acmedb [ { chalkos.secrets.grantTo."acmedb.service" = [ "nope" ]; } ]);
+    expected = true;
+  };
+  # A unit granted materials loads them as credentials from the directory chalkd writes for it, and
+  # the image's build checks that it runs something.
+  testGrantToAddsTheCredentials = {
+    expr =
+      let
+        c = acmedb [
+          {
+            chalkos.secrets.materials.clusterToken.type = "random";
+            chalkos.secrets.grantTo."acmedb.service" = [ "clusterToken" ];
+            systemd.services.acmedb.serviceConfig.ExecStart = "/bin/true";
+          }
+        ];
+        check = lib.findFirst (
+          d: lib.hasInfix "chalkos-material-grants-check" d.name
+        ) null c.chalkos.imageDirectory.checks;
+      in
+      {
+        inherit (c.systemd.services.acmedb.serviceConfig) LoadCredential SetCredential;
+        checked = check != null && lib.hasInfix "acmedb.service" check.buildCommand;
+      };
+    expected = {
+      LoadCredential = [ "material:/run/chalkos/materials/acmedb.service" ];
+      SetCredential = [ "material:none" ];
+      checked = true;
+    };
+  };
+  # The check fails the build for a granted unit that runs nothing.
+  testGrantToAUnitThatRunsNothingFails = {
+    expr =
+      let
+        c = acmedb [
+          {
+            chalkos.secrets.materials.clusterToken.type = "random";
+            chalkos.secrets.grantTo."nope.service" = [ "clusterToken" ];
+          }
+        ];
+        check = lib.findFirst (
+          d: lib.hasInfix "chalkos-material-grants-check" d.name
+        ) null c.chalkos.imageDirectory.checks;
+      in
+      lib.hasInfix "grants materials to $unit, which runs nothing" check.buildCommand;
     expected = true;
   };
   # A third party's declarations, as docs/build/pass-secrets.md shows them, render as declared.

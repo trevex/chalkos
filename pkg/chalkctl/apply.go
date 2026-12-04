@@ -6,22 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/spf13/cobra"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -32,18 +33,20 @@ type applyConfigFlags struct {
 	staged, diff bool
 	// dryRun has the node check the config and print the delivery's plan in place of applying it.
 	dryRun bool
-	// ignoreRevoked delivers the flavor's payloads without asking whether the node is revoked.
+	// materials delivers the nodes' materials, fresh leaves included, even when they hold them.
+	materials bool
+	// ignoreRevoked delivers materials without asking whether the node is revoked.
 	ignoreRevoked bool
 	// ignoreReadiness makes failed runtime readiness checks warnings.
 	ignoreReadiness bool
-	flavors         []flavorFlags
-	// payloadFlags lists the flavors' flags that request payloads.
-	payloadFlags string
 	// try is how long the config is on trial; zero applies it for good. noConfirm leaves the
 	// trial open. ignoreUnits are the units the trial's health check leaves out.
 	try         time.Duration
 	noConfirm   bool
 	ignoreUnits []string
+	// ordered is set on a delivery of a run that changes versions the cluster orders its nodes
+	// by, which puts the nodes that act for the others on trial.
+	ordered bool
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
@@ -59,31 +62,13 @@ type applyConfigFlags struct {
 // checks.
 func (f applyConfigFlags) unkept() []string {
 	var flags []string
-	for _, fl := range f.flavors {
-		if fl.f.Requested() {
-			flags = append(flags, fl.f.Flag())
-		}
-	}
-	for name, given := range map[string]bool{"--ignore-unit": len(f.ignoreUnits) > 0, "--ignore-readiness": f.ignoreReadiness, "--ignore-revoked": f.ignoreRevoked} {
+	for name, given := range map[string]bool{"--materials": f.materials, "--ignore-unit": len(f.ignoreUnits) > 0, "--ignore-readiness": f.ignoreReadiness, "--ignore-revoked": f.ignoreRevoked} {
 		if given {
 			flags = append(flags, name)
 		}
 	}
 	slices.Sort(flags)
 	return flags
-}
-
-// payloads reports whether a flavor's flag asks for payloads.
-func (f applyConfigFlags) payloads() bool {
-	return slices.ContainsFunc(f.flavors, func(fl flavorFlags) bool { return fl.f.Requested() })
-}
-
-// flavorFlags are a flavor's flags of config apply with the plugin that registered them and the
-// SDK flavor that issues its payloads.
-type flavorFlags struct {
-	p        flavor.Plugin
-	payloads sdkflavor.Payloads
-	f        flavor.ApplyFlags
 }
 
 // applyConfigCommand returns config apply, or with short its short form, chalkctl apply. Each call
@@ -111,22 +96,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	f.node.RegisterRuns(fs)
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
-	var payloadFlags, payloadNames []string
-	for _, p := range a.flavors {
-		d, delivers := p.(flavor.Delivery)
-		payloads, issues := p.Flavor().(sdkflavor.Payloads)
-		if !delivers || !issues {
-			continue
-		}
-		lf := d.ApplyFlags(fs)
-		f.flavors = append(f.flavors, flavorFlags{p, payloads, lf})
-		payloadFlags = append(payloadFlags, lf.Flag())
-		payloadNames = append(payloadNames, strings.TrimPrefix(lf.Flag(), "--"))
-	}
-	if len(payloadFlags) > 0 {
-		f.payloadFlags = strings.Join(payloadFlags, " or ")
-		fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "with "+f.payloadFlags+", deliver without asking whether the node is revoked")
-	}
+	fs.BoolVar(&f.materials, "materials", false, "deliver the nodes' materials, fresh leaves included, even when they hold them and their config is unchanged")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "deliver materials without asking whether the node is revoked")
 	fs.BoolVar(&f.ignoreReadiness, "ignore-readiness", false, "make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue")
 	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
 	fs.BoolVar(&f.diff, "diff", false, "print the diff against the node's config and change nothing; the node checks nothing")
@@ -141,12 +112,10 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
 	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
 	cmd.MarkFlagsMutuallyExclusive("dry-run", "diff")
-	for _, other := range append([]string{"staged", "diff", "dry-run"}, payloadNames...) {
+	for _, other := range []string{"staged", "diff", "dry-run", "materials"} {
 		cmd.MarkFlagsMutuallyExclusive("try", other)
 	}
-	for _, name := range payloadNames {
-		cmd.MarkFlagsMutuallyExclusive("dry-run", name)
-	}
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "materials")
 	return cmd
 }
 
@@ -180,15 +149,10 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		return cli.Usagef("--ignore-unit goes with --try")
 	case f.try != 0 && (f.try < minTrial || f.try > maxTrial):
 		return cli.Usagef("--try takes from %v to %v, not %v", minTrial, maxTrial, f.try)
-	case f.ignoreRevoked && !f.payloads():
-		return cli.Usagef("--ignore-revoked goes with %s; --ignore-readiness ignores failed readiness checks", f.payloadFlags)
-	case f.ignoreReadiness && (f.staged || f.diff || f.payloads()):
-		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or a flavor's payload flag")
-	}
-	for _, fl := range f.flavors {
-		if err := fl.f.Check(f.staged); err != nil {
-			return err
-		}
+	case f.materials && f.staged:
+		return cli.Usagef("--materials and --staged: staged config carries no materials")
+	case f.ignoreReadiness && (f.staged || f.diff || f.materials):
+		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or --materials")
 	}
 	if len(pos) == 0 {
 		switch {
@@ -247,7 +211,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 			}
 		}
 		g := f
-		if trial := c.rolloutTrial(nodes); trial != 0 && !f.changed("try") && !f.payloads() {
+		if trial := c.rolloutTrial(nodes); trial != 0 && !f.changed("try") && !f.materials {
 			if trial < minTrial || trial > maxTrial {
 				return fmt.Errorf("the rollout's trial of %s is %v; --try takes from %v to %v", strings.Join(nodes, ", "), trial, minTrial, maxTrial)
 			}
@@ -300,10 +264,7 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 	if err != nil {
 		return err
 	}
-	refused := []string{"until", "try", "no-confirm", "ignore-unit", "staged", "diff", "dry-run", "ignore-revoked", "ignore-readiness"}
-	for _, fl := range f.flavors {
-		refused = append(refused, strings.TrimPrefix(fl.f.Flag(), "--"))
-	}
+	refused := []string{"until", "try", "no-confirm", "ignore-unit", "staged", "diff", "dry-run", "ignore-revoked", "ignore-readiness", "materials"}
 	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, append(refused, f.options.names...)...)
 	if err != nil {
 		return err
@@ -331,13 +292,14 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
 		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
 	}
-	if f.payloads() {
-		req.RefuseOrdered = fmt.Errorf("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which %s does not go with; deliver it apart", f.payloadFlags)
+	if f.materials {
+		req.RefuseOrdered = errors.New("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which --materials does not go with; deliver it without --materials, and any materials before it from fleet documents that keep the versions the nodes run")
 	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
 		return err
 	}
+	front.f.ordered = e.Ordered()
 	if ctx, err = a.startRun(ctx, e, rec, s, store, "config apply", resumed != nil); err == nil {
 		err = e.Run(ctx)
 	}
@@ -353,7 +315,10 @@ type applyFront struct {
 	prepared map[string]*prepared
 }
 
-var _ engine.FrontEnd = (*applyFront)(nil)
+var (
+	_ engine.FrontEnd  = (*applyFront)(nil)
+	_ engine.Refresher = (*applyFront)(nil)
+)
 
 func (*applyFront) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (*applyFront) Progress(string, uint64) func(uint64)                    { return nil }
@@ -366,6 +331,29 @@ func (fr *applyFront) Version(ctx context.Context, conn *client.Conn, name strin
 	}
 	d, _, err := fr.s.cluster.deliveryFor(ctx, name, ct)
 	return d.Version, err
+}
+
+// Refresh has a node that runs the config get its materials all the same, when --materials asks
+// for them or it does not hold those its cut gives.
+func (fr *applyFront) Refresh(ctx context.Context, conn *client.Conn, name string) (bool, error) {
+	t, err := fr.s.target(name)
+	if err != nil || fr.f.diff || fr.f.dryRun {
+		return false, err
+	}
+	ct, err := sdk.NodeContract(ctx, conn, fr.s.cluster.flavors, name)
+	if err != nil {
+		return false, err
+	}
+	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+	if err != nil {
+		return false, err
+	}
+	docs, err := t.cluster.Documents(name)
+	if err != nil {
+		return false, err
+	}
+	ms, err := fr.a.materialsFor(fr.f, t, ct, st, docs)
+	return ms != nil, err
 }
 
 // Delivery prepares the node's delivery, on trial for try.
@@ -471,31 +459,17 @@ type prepared struct {
 	d      sdk.Delivery
 	st     *nodev1.StatusResponse
 	before refreshes
-	// refresh is set when the delivery hands out payloads with --ignore-revoked, so the flavors
+	// refresh is set when the delivery hands out materials with --ignore-revoked, so the flavors
 	// refresh the revocations once it ended.
 	refresh bool
 }
 
 // prepareDelivery prepares the delivery of the fleet documents' config to the node t over conn: it
-// admits the flavors' payloads, checks the config against the node's image and its rules, prints
-// what it changes, asks for the fallback secret and builds the request. f.try is the delivery's
+// checks the config against the node's image and its rules, prints what it changes, asks for the
+// fallback secret, cuts the node's materials when they changed or --materials asks for them,
+// admits them, and builds the request. f.try is the delivery's
 // trial. With --diff it prints the diff and returns nil.
 func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target, conn *client.Conn) (*prepared, error) {
-	// A dry run and a diff hand the node nothing.
-	handsOut := f.payloads() && !f.diff && !f.dryRun
-	var before refreshes
-	switch {
-	case handsOut && f.ignoreRevoked:
-		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
-	case !f.diff:
-		for _, fl := range f.flavors {
-			if fl.f.Requested() && !f.ignoreRevoked {
-				if err := a.admit(ctx, fl.p, t, fl.f.Does(), false); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
 	// The staged image is the fleet documents' image for the node; the node checks the config
 	// against it again, and without one holds the config pending for the next upgrade's image.
 	var (
@@ -604,22 +578,27 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	if err != nil {
 		return nil, err
 	}
-	var payloads []*anypb.Any
-	for _, fl := range f.flavors {
-		if !fl.f.Requested() {
-			continue
-		}
-		p, err := fl.payloads.Payloads(t.secrets, secretsCluster(t.cluster, t.secrets), t.name, docs, time.Now())
-		if err != nil {
+	ms, err := a.materialsFor(f, t, c, st, docs)
+	if err != nil {
+		return nil, err
+	}
+	// A dry run and a diff hand the node nothing, its materials neither: the checks above ran all
+	// the same.
+	if f.dryRun {
+		ms = nil
+	}
+	handsOut := ms != nil
+	var before refreshes
+	switch {
+	case handsOut && f.ignoreRevoked:
+		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
+	case handsOut:
+		if err := a.admitAll(ctx, t, "config apply delivers it materials", false); err != nil {
 			return nil, err
 		}
-		if len(p) == 0 {
-			return nil, fl.f.None(t.name)
-		}
-		payloads = append(payloads, p...)
 	}
 	req := &nodev1.ApplyConfigRequest{
-		Config: d.Text, FallbackSecret: fallback, FlavorPayloads: payloads,
+		Config: d.Text, FallbackSecret: fallback, Materials: ms,
 		Staged: f.staged, DryRun: f.dryRun, IgnoreReadiness: f.ignoreReadiness,
 	}
 	if f.try > 0 {
@@ -946,4 +925,77 @@ func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) erro
 	}
 	fmt.Fprintf(a.stdout, "%s holds no pending config\n", t.name)
 	return nil
+}
+
+// materialsFor are the materials a delivery carries to the node t, which reports the contract c
+// and the status st: its cut, when --materials asks for it or the node does not hold what the cut
+// gives, and nil otherwise. The cut follows the declarations of the image the fleet documents give
+// the node, which chalkctl reads itself: a node never chooses what it receives. Staged config
+// carries none, and without the secrets file nothing is cut.
+func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
+	if f.staged || t.creds.secrets == nil {
+		if f.materials {
+			return nil, fmt.Errorf("%s: --materials needs the secrets file", t.name)
+		}
+		return nil, nil
+	}
+	d, err := declarationsOf(t, c, "fleet documents that name the node's image")
+	if err != nil {
+		return nil, err
+	}
+	cut, err := sdkmaterials.For(t.cluster.flavors, t.secrets, secretsCluster(t.cluster, t.secrets), d, t.name, docs, time.Now())
+	switch {
+	case err != nil:
+		return nil, flavor.Named(t.name, err)
+	case cut == nil && f.materials:
+		return nil, fmt.Errorf("%s: its image declares no materials", t.name)
+	case cut == nil:
+		return nil, nil
+	}
+	if held := st.GetMaterials(); held != nil && held.GetCluster() == cut.GetCluster() && held.GetStoreVersion() > cut.GetStoreVersion() {
+		return nil, fmt.Errorf("%s holds materials of store version %d, newer than the secrets file's %d; use the current secrets file", t.name, held.GetStoreVersion(), cut.GetStoreVersion())
+	}
+	if !f.materials && sdkmaterials.Current(st.GetMaterials(), cut) {
+		return nil, nil
+	}
+	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that
+	// changes ordered versions puts the coordinators on trial and refuses --materials, so their
+	// materials go first with fleet documents that change none of those versions.
+	switch {
+	case f.try > 0 && f.ordered:
+		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from fleet documents that keep the versions the nodes run", t.name, t.name)
+	case f.try > 0:
+		return nil, fmt.Errorf("%s does not hold its current materials; deliver them first with chalkctl config apply %s --materials", t.name, t.name)
+	}
+	if f.ignoreReadiness {
+		return nil, fmt.Errorf("%s does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply %s --materials", t.name, t.name)
+	}
+	return cut, nil
+}
+
+// declarationsOf are the declarations the node t's materials are cut by: those of the image the
+// fleet documents give it, which chalkctl reads itself. The node's own contract c only has to agree
+// with them; a node that reports others runs another image than its pool's. A node whose image
+// chalkctl cannot read gets no materials, and when it declares some, the error names hint as what
+// gives chalkctl the image.
+func declarationsOf(t *target, c sdk.Contract, hint string) (*materials.Declarations, error) {
+	reported, err := c.Declarations()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", t.name, err)
+	}
+	ct, err := t.cluster.imageContractOf(t.name)
+	if err != nil {
+		if reported == nil {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%s: chalkctl cuts materials only by the declarations of an image it reads itself, and it cannot read %s's image: %w; give it %s", t.name, t.name, err, hint)
+	}
+	d, err := ct.Declarations()
+	if err != nil {
+		return nil, fmt.Errorf("%s's image: %w", t.name, err)
+	}
+	if !reflect.DeepEqual(d, reported) {
+		return nil, fmt.Errorf("%s runs an image whose declarations differ from its pool's image; finish the upgrade first", t.name)
+	}
+	return d, nil
 }

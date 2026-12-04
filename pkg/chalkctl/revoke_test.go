@@ -43,10 +43,11 @@ func revokeNode(t *testing.T, ta *testApp) (string, *fake.Clientset) {
 	t.Helper()
 	cs := fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}})
 	s := etcdNode(t, ta, func(o *kubernetesplugin.Options) {
-		o.Hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return cs, nil }
+		o.Hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return cs, nil }
 	})
 	// Its status reports it bootstrapped once its Kubernetes files are prepared.
 	writeFile(t, kubernetesState(s).PreparedMarker(), "")
+	declareMaterials(t, s)
 	return ta.startNode(t, s), cs
 }
 
@@ -152,7 +153,7 @@ func TestStatusListsRevokedNodes(t *testing.T) {
 	}
 }
 
-// node renew and config apply --kubernetes-share issue no certificate to a node a control plane
+// node renew and config apply --materials issue no certificate to a node a control plane
 // lists as revoked, nor while no control plane says which nodes are, unless forced.
 func TestCertificatesRefusedToRevokedNodes(t *testing.T) {
 	ta := newTestApp(t)
@@ -161,7 +162,7 @@ func TestCertificatesRefusedToRevokedNodes(t *testing.T) {
 	if _, err := revoked.Revoke(ctx, cs, "n1", revokedAt, pki.LeafValidity); err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range [][]string{{"node", "renew", "n1"}, {"config", "apply", "n1", "--kubernetes-share"}} {
+	for _, cmd := range [][]string{{"node", "renew", "n1"}, {"config", "apply", "n1", "--materials"}} {
 		err := ta.run(ctx, ta.args(cmd, addr))
 		if err == nil || !strings.Contains(err.Error(), "n1 is revoked since 2026-10-23T12:00:00Z") ||
 			!strings.Contains(err.Error(), "chalkctl node unrevoke n1") || !strings.Contains(err.Error(), "--ignore-revoked") {
@@ -176,10 +177,10 @@ func TestCertificatesRefusedToRevokedNodes(t *testing.T) {
 		t.Errorf("config apply --diff: %v", err)
 	}
 	if err := ta.run(ctx, ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
-		t.Errorf("config apply without --kubernetes-share: %v", err)
+		t.Errorf("config apply without --materials: %v", err)
 	}
-	if err := ta.run(ctx, ta.args([]string{"config", "apply", "n1", "--kubernetes-share", "--ignore-revoked"}, addr)); err != nil && strings.Contains(err.Error(), "revoked") {
-		t.Errorf("config apply --kubernetes-share --ignore-revoked: %v", err)
+	if err := ta.run(ctx, ta.args([]string{"config", "apply", "n1", "--materials", "--ignore-revoked"}, addr)); err != nil && strings.Contains(err.Error(), "revoked") {
+		t.Errorf("config apply --materials --ignore-revoked: %v", err)
 	}
 
 	if _, _, err := revoked.Unrevoke(ctx, cs, "n1", nil); err != nil {
@@ -535,12 +536,12 @@ func TestNodeRevokeRefresh(t *testing.T) {
 	}
 }
 
-// node renew and config apply --kubernetes-share with --ignore-revoked refresh the revocation of
+// node renew and config apply --materials with --ignore-revoked refresh the revocation of
 // the revoked node they handed certificates, once they did, also when the delivery failed. A
 // failed refresh fails the command, names the command that refreshes it, and is recorded in the
 // secrets file, until a later refresh succeeds.
 func TestIgnoreRevokedRefreshes(t *testing.T) {
-	for _, cmd := range [][]string{{"node", "renew", "n1", "--ignore-revoked"}, {"config", "apply", "n1", "--kubernetes-share", "--ignore-revoked"}} {
+	for _, cmd := range [][]string{{"node", "renew", "n1", "--ignore-revoked"}, {"config", "apply", "n1", "--materials", "--ignore-revoked"}} {
 		t.Run(cmd[0], func(t *testing.T) {
 			ta := newTestApp(t)
 			addr, cs := revokeNode(t, ta)
@@ -632,8 +633,8 @@ func TestDryRunRefreshesNothing(t *testing.T) {
 	if _, err := revoked.Revoke(ctx, cs, "n1", revokedAt, pki.LeafValidity); err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.run(ctx, ta.args([]string{"config", "apply", "n1", "--kubernetes-share", "--ignore-revoked", "--dry-run"}, addr)); err == nil || !strings.Contains(err.Error(), "dry-run") {
-		t.Errorf("--dry-run --kubernetes-share: %v, want them refused together", err)
+	if err := ta.run(ctx, ta.args([]string{"config", "apply", "n1", "--materials", "--ignore-revoked", "--dry-run"}, addr)); err == nil || !strings.Contains(err.Error(), "dry-run") {
+		t.Errorf("--dry-run --materials: %v, want them refused together", err)
 	}
 	if list, _ := revoked.Load(ctx, cs); !list["n1"].Equal(revokedAt) {
 		t.Errorf("revoked nodes %v, want n1 left as it was", list)
@@ -956,7 +957,7 @@ func TestNodeRevokeTakesAToken(t *testing.T) {
 	ta := newTestApp(t)
 	cs := fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}})
 	s := etcdNode(t, ta, func(o *kubernetesplugin.Options) {
-		o.Hooks.APIClient = func(k8s.Cluster, kpki.Share) (kubernetes.Interface, error) { return cs, nil }
+		o.Hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return cs, nil }
 	})
 	writeFile(t, kubernetesState(s).PreparedMarker(), "")
 	addr := ta.startNode(t, s)

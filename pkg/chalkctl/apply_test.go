@@ -259,7 +259,7 @@ func TestApplyConfigIgnoreRevokedHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := cmd.Flags().Lookup("ignore-revoked"); f == nil || f.Usage != "with --kubernetes-share, deliver without asking whether the node is revoked" {
+	if f := cmd.Flags().Lookup("ignore-revoked"); f == nil || f.Usage != "deliver materials without asking whether the node is revoked" {
 		t.Errorf("--ignore-revoked: %v", f)
 	}
 	if f := cmd.Flags().Lookup("ignore-readiness"); f == nil || !strings.Contains(f.Usage, "runtime readiness") {
@@ -370,14 +370,14 @@ func TestApplyIsConfigApply(t *testing.T) {
 	if !strings.Contains(short.Long, "short form of chalkctl config apply") {
 		t.Errorf("apply's help does not name config apply:\n%s", short.Long)
 	}
-	for _, flag := range []string{"--diff", "--staged", "--kubernetes-share"} {
+	for _, flag := range []string{"--diff", "--staged", "--materials"} {
 		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--fleet", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--ignore-readiness goes with config for the running image") {
 			t.Errorf("apply %s: err = %v", flag, err)
 		}
 	}
-	if err := ta.run(context.Background(), []string{"apply", "n1", "--ignore-revoked", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--ignore-revoked goes with --kubernetes-share") {
-		t.Errorf("apply --ignore-revoked: err = %v", err)
+	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
+		t.Errorf("apply --materials --staged: err = %v", err)
 	}
 }
 

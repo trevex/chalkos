@@ -13,8 +13,11 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 )
 
 // parallel is how many nodes Converge brings to a convergence at a time.
@@ -208,17 +211,18 @@ func (r *Run) Deliver(ctx context.Context, name string, req *nodev1.ApplyConfigR
 	})
 }
 
-// DeliverPayloads sends a node the payloads its flavor issues it from the secrets as they are now.
-func (r *Run) DeliverPayloads(ctx context.Context, name string) error {
+// DeliverMaterials sends a node its materials, cut from the secrets as they are now by the
+// declarations its Node carries; a node whose image declares none gets nothing.
+func (r *Run) DeliverMaterials(ctx context.Context, name string) error {
 	n, err := r.node(name)
 	if err != nil {
 		return err
 	}
-	payloads, err := r.d.Flavors.Payloads(r.s, r.cluster, name, n.Documents, time.Now())
-	if err != nil {
+	ms, err := sdkmaterials.For(r.d.Flavors, r.s, r.cluster, n.Declarations, name, n.Documents, time.Now())
+	if err != nil || ms == nil {
 		return err
 	}
-	return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{FlavorPayloads: payloads})
+	return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Materials: ms})
 }
 
 // ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
@@ -243,6 +247,29 @@ func (r *Run) NodeCAHolders() []string {
 		}
 	}
 	return names
+}
+
+// checkHolders refuses a node CA holder whose cut holds no node CA: a rotation delivers it the
+// node CA with its materials, cut as DeliverMaterials cuts them, so the rotation would wait for it
+// in vain.
+func (r *Run) checkHolders() error {
+	for _, name := range r.NodeCAHolders() {
+		n, err := r.node(name)
+		if err != nil {
+			return err
+		}
+		if n.Declarations == nil {
+			return fmt.Errorf("%s holds the node CA, but its image declares no materials (it has no %s), so no rotation can deliver it the node CA; run an image on %s that declares them first", name, contract.SecretsFile, name)
+		}
+		ms, err := sdkmaterials.For(r.d.Flavors, r.s, r.cluster, n.Declarations, name, n.Documents, time.Now())
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if !slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeCA }) {
+			return fmt.Errorf("%s holds the node CA, but the materials its image declares give it no %s, so no rotation can deliver it the node CA; run an image on %s whose %s shares %s with it first", name, materials.NodeCA, name, contract.SecretsFile, materials.NodeCA)
+		}
+	}
+	return nil
 }
 
 // Convergence is what Converge brings a node to.

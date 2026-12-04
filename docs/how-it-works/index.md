@@ -115,7 +115,7 @@ Kubernetes flavor.
 
     ---
 
-    What a Kubernetes node adds to the node OS: its components by node type, its share and its config
+    What a Kubernetes node adds to the node OS: its components by node type, its materials and its config
 
 -   __[The control plane](kubernetes/control-plane.md)__
 

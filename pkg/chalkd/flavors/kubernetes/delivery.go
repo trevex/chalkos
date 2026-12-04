@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
@@ -23,6 +22,7 @@ import (
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -31,9 +31,6 @@ var (
 	_ flavor.Delivery   = (*Plugin)(nil)
 	_ nodeconfig.Writer = (*Plugin)(nil)
 )
-
-// Accepts takes the node's share.
-func (p *Plugin) Accepts(payload *anypb.Any) bool { return kpki.IsPayload(payload) }
 
 // CheckIdentity refuses an identity whose Kubernetes part a node could not read, such as one
 // whose addresses it could not pick by: it would run no kubelet.
@@ -52,9 +49,11 @@ func (p *Plugin) CheckIdentity(data []byte) error {
 	return nil
 }
 
-// Plan checks the cluster the config gives on this image and a delivered share, and, when the
-// node trusts new OS CAs and keeps its share, the node CA the share holds. An install checks the
-// share alone.
+// Plan checks the cluster the config gives on this image and delivered materials, and, when the
+// node trusts new OS CAs and keeps its materials, the node CA they hold. An install checks the
+// materials alone. Every delivery records the fact of the materials STATE holds once they are
+// written, so a retry of a delivery that stored them and failed before their fact records it
+// without carrying them again.
 func (p *Plugin) Plan(_ context.Context, d flavor.Planned) (flavor.Commit, error) {
 	var c flavor.Commit
 	var cluster *k8s.Cluster
@@ -73,23 +72,20 @@ func (p *Plugin) Plan(_ context.Context, d flavor.Planned) (flavor.Commit, error
 			}
 		}
 	}
-	share, err := p.share(d, cluster)
-	if err != nil {
+	if err := p.materials(d, cluster); err != nil {
 		return c, err
 	}
-	switch {
-	case share != nil:
-		c.Payloads = func(stateDir string) error {
-			if err := writeShare(stateDir, share); err != nil {
-				return fmt.Errorf("record the Kubernetes share: %w", err)
-			}
-			return nil
-		}
-	case d.Trust:
-		// A control plane keeps renewing node certificates with the node CA it holds.
+	// A control plane keeps renewing node certificates with the node CA it holds.
+	if d.Materials == nil && d.Trust {
 		if err := p.k.checkKeptNodeCA(d.OSCA); err != nil {
 			return c, err
 		}
+	}
+	c.State = func(stateDir string) error {
+		if err := recordFact(stateDir); err != nil {
+			return fmt.Errorf("record the Kubernetes materials: %w", err)
+		}
+		return nil
 	}
 	if d.ForceRenewals && d.Documents != nil {
 		c.Applied = p.k.forceLeaves
@@ -156,89 +152,122 @@ func (p *Plugin) writeCluster(c *k8s.Cluster) error {
 	return atomicfile.WriteFile(file, data, 0o644)
 }
 
-// share validates a delivered share for the node the identity names, its node CA against the OS
-// CAs the node trusts after the delivery, and returns it in the canonical encoding STATE keeps;
-// nil when none was delivered, and a second one is refused. Outside an install its kind must be
-// the cluster's: cluster, from the request's config, or nil to read the node's cluster file.
-func (p *Plugin) share(d flavor.Planned, cluster *k8s.Cluster) ([]byte, error) {
-	var data []byte
-	for i, payload := range d.Payloads {
-		if i > 0 {
-			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request carries two shares; deliver one")
-		}
-		var err error
-		if data, err = kpki.SharePayload(payload); err != nil {
-			return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
-		}
+// materials validates delivered materials for the node the identity names, and their node CA
+// against the OS CAs the node trusts after the delivery; a delivery without materials keeps those
+// the node holds. A delivery replaces every material, so a set that lacks one a Kubernetes node
+// needs is refused. Outside an install their kind must be the cluster's: cluster, from the
+// request's config, or nil to read the node's cluster file.
+func (p *Plugin) materials(d flavor.Planned, cluster *k8s.Cluster) error {
+	if d.Materials == nil {
+		return nil
 	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	share, err := kpki.ParseShare(data)
+	secrets, err := kpki.ReadSecrets(materials.Reader(d.Materials))
 	if err != nil {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	if !d.Install {
 		if cluster == nil {
 			c, err := p.k.cluster()
 			if err != nil {
-				return nil, rpc.Errorf(connect.CodeInvalidArgument, "the share needs a Kubernetes cluster: %w", err)
+				return rpc.Errorf(connect.CodeInvalidArgument, "the materials need a Kubernetes cluster: %w", err)
 			}
 			cluster = &c
 		}
-		if share.Kind != cluster.Kind {
-			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the share is for a %s node, but the node's Node document gives it the type %s", share.Kind, cluster.Kind)
+		if secrets.Kind() != cluster.Kind {
+			return rpc.Errorf(connect.CodeInvalidArgument, "the materials are a %s's, but the node's Node document gives it the type %s", kindName(secrets.Kind()), cluster.Kind)
 		}
 	}
 	var id identity.Identity
 	if err := json.Unmarshal(d.Identity, &id); err != nil {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "parse the identity: %w", err)
+		return rpc.Errorf(connect.CodeInvalidArgument, "parse the identity: %w", err)
 	}
 	k, _, err := k8s.NodeIdentityOf(id)
 	if err != nil {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
+		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
-	nodeName := k.NodeName
 	// A node must never run its kubelet with a certificate issued for another node.
-	if err := share.ValidateFor(nodeName); err != nil {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
+	if k.NodeName == "" && secrets.Kind() == k8s.KindWorker {
+		return rpc.Errorf(connect.CodeInvalidArgument, "the identity names no Kubernetes node, which the worker's kubelet certificate is for")
+	}
+	if err := secrets.Validate(secrets.Kind(), k.NodeName); err != nil {
+		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
 	// Certificates of another node CA would never verify against the node's OS CA.
-	if share.NodeCA != nil {
-		if err := pki.ValidateNodeCA(*share.NodeCA, d.OSCA); err != nil {
-			return nil, rpc.Errorf(connect.CodeInvalidArgument, "the share's node CA: %w", err)
+	if secrets.NodeCA != nil {
+		if err := pki.ValidateNodeCA(*secrets.NodeCA, d.OSCA); err != nil {
+			return rpc.Errorf(connect.CodeInvalidArgument, "the materials' node CA: %w", err)
 		}
 	}
-	canonical, err := share.Encode()
-	if err != nil {
-		return nil, fmt.Errorf("encode the Kubernetes share: %w", err)
-	}
-	return canonical, nil
+	return nil
 }
 
-// writeShare records the node's Kubernetes share on STATE, in a directory only root can enter.
-func writeShare(stateDir string, share []byte) error {
-	dir := filepath.Join(stateDir, "kubernetes")
+// recordFact records on the STATE mounted at stateDir the fact of the Kubernetes materials it holds:
+// the kind of node they are for and each material's digest, as their index gives it. A STATE
+// without them gets no fact, and a fact that holds this one already is left as it is.
+func recordFact(stateDir string) error {
+	dir := filepath.Join(stateDir, "materials")
+	held, err := materials.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	secrets, err := kpki.ReadSecrets(held.Read)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The digests have a key of their own, so no material's name can stand for the kind.
+	digests := map[string]string{}
+	for name, e := range held.Index.Materials {
+		digests[name] = e.Digest
+	}
+	data, err := json.Marshal(map[string]any{"kind": secrets.Kind(), "materials": digests})
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	file := filepath.Join(stateDir, "kubernetes", "materials.json")
+	if old, err := os.ReadFile(file); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	return writeFact(file, data)
+}
+
+// kindName names a kind of node in a message.
+func kindName(kind string) string {
+	if kind == k8s.KindControlPlane {
+		return "control plane"
+	}
+	return kind
+}
+
+// writeFact records the Kubernetes materials' fact on STATE, in a directory only root can enter.
+func writeFact(file string, data []byte) error {
+	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(filepath.Join(dir, "share.json"), share, 0o600)
+	return atomicfile.WriteFile(file, data, 0o600)
 }
 
 // checkKeptNodeCA refuses OS CAs that the node CA a control plane holds does not chain to.
 func (k *side) checkKeptNodeCA(osCA string) error {
-	share, err := k.state.ReadShare()
-	if errors.Is(err, knode.ErrNoShare) {
+	secrets, err := k.state.ReadSecrets()
+	if errors.Is(err, knode.ErrNoMaterials) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if share.NodeCA != nil {
-		if err := pki.ValidateNodeCA(*share.NodeCA, osCA); err != nil {
+	if secrets.NodeCA != nil {
+		if err := pki.ValidateNodeCA(*secrets.NodeCA, osCA); err != nil {
 			return rpc.Errorf(connect.CodeInvalidArgument, "the OS CAs do not verify the node's node CA, which it renews node certificates with: %w", err)
 		}
 	}

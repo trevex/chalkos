@@ -60,7 +60,7 @@ tolerate the loss of one, like three. Two are less available than one, because e
 either of two machines fails.
 
 A node is a control plane when its `Node` document has `type: controlplane`, and a worker with
-`type: worker`. The type is fixed once the node holds a Kubernetes share; a node of the other type
+`type: worker`. The type is fixed once the node holds Kubernetes materials; a node of the other type
 is a reinstall. [Run a highly available control plane](ha-control-plane.md) installs three.
 
 ## Choose the cluster endpoint
@@ -129,10 +129,10 @@ default, as in the `cluster-metal` template, `[ipv6]` for IPv6 alone, or `[ipv4,
 stack. Each family has a pod range, `podCIDRs`, and a service range, `serviceCIDRs`. The families,
 the ranges and the cluster DNS addresses of `dnsIPs` are fixed once the cluster exists, because
 the certificates, etcd and the ranges the control plane allocated were made for them. A node that
-holds a Kubernetes share refuses a config that changes them, with a message such as:
+holds Kubernetes materials refuses a config that changes them, with a message such as:
 
 ```text
-the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4 10.245.0.0/16; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster
+the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4 10.245.0.0/16; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster
 ```
 
 A different choice later means a new cluster. Pick ranges that overlap none of your networks,

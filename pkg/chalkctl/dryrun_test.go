@@ -113,7 +113,7 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 		{[]string{"n1", "--dry-run", "--diff"}, "[diff dry-run] were all set"},
 		{[]string{"n1", "--dry-run", "--try", "1m"}, "[dry-run try] were all set"},
 		{[]string{"n1", "--dry-run", "--no-confirm"}, "--no-confirm goes with --try"},
-		{[]string{"n1", "--dry-run", "--kubernetes-share"}, "[dry-run kubernetes-share] were all set"},
+		{[]string{"n1", "--dry-run", "--materials"}, "[dry-run materials] were all set"},
 		{[]string{"n1", "n2", "--dry-run", "--address", "127.0.0.1:1"}, "with several nodes, give each node's address as NODE=ADDR"},
 	} {
 		err := ta.run(context.Background(), append(append([]string{"config", "apply"}, tc.args...), "--fleet", ta.fleetFile))

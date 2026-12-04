@@ -347,6 +347,7 @@ func TestApplyWarnsOfChangedGenerationParameters(t *testing.T) {
 	d.Materials["ca"] = ca
 	data, _ := json.Marshal(d)
 	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
+	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", materials.File), string(data))
 	addr := ta.startNode(t, s)
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)

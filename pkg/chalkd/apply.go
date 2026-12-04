@@ -39,7 +39,7 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 		return nil, err
 	}
 	if req.IgnoreReadiness && (req.Config == "" || req.Staged || req.DiscardPending ||
-		len(req.FlavorPayloads) != 0 || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
+		req.Materials != nil || len(req.Trust) != 0 || len(req.NodeCertificate) != 0 || len(req.NodeKey) != 0) {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "ignore_readiness requires a config-only delivery to the running image")
 	}
 	// A config on trial is confirmed or rolled back before the node takes another delivery.
@@ -175,6 +175,8 @@ type delivery struct {
 	identity delivered
 	// osCA is the OS CAs the node trusts once the delivery is applied.
 	osCA string
+	// materials writes the delivered materials on STATE; nil without materials.
+	materials func(stateDir string) error
 	// commits are what the image's flavor changes, as it planned the delivery.
 	commits []flavor.Commit
 	// held is set for a delivery of the config the slot runs already, which writes the slot no
@@ -195,10 +197,10 @@ type delivery struct {
 // refused request changes nothing. The caller discards the staged outputs of the delivery.
 func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, error) {
 	m := r.msg
-	// Without config the node keeps its own, which the flavor's payloads are checked against.
+	// Without config the node keeps its own, which the materials are checked against.
 	d := &delivery{s: s, msg: m, keep: r.identity == ""}
-	if d.keep && len(m.FlavorPayloads) == 0 && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
-		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, flavor payload, node certificate or OS CAs")
+	if d.keep && m.Materials == nil && len(m.NodeCertificate) == 0 && len(m.Trust) == 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, materials, node certificate or OS CAs")
 	}
 	// A node certificate is checked against the OS CAs the node trusts when it arrives.
 	if len(m.Trust) > 0 && len(m.NodeCertificate) > 0 {
@@ -229,13 +231,17 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if err != nil {
 		return nil, err
 	}
-	// The flavors check their payloads and what the config gives them before the rules.
+	// The materials are checked against the running image's declarations, and the flavors check
+	// them and what the config gives them, before the rules.
+	if d.materials, err = planMaterials(m.Materials, s.Loader.Contract.Secrets, materialsDir(s.Paths.StateDir)); err != nil {
+		return nil, err
+	}
 	var docs config.Documents
 	if !d.keep {
 		docs = r.next.Documents
 	}
-	if d.commits, err = flavor.Plan(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), m.FlavorPayloads, flavor.Planned{
-		Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: len(m.Trust) > 0,
+	if d.commits, err = flavor.Plan(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), flavor.Planned{
+		Materials: m.Materials, Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: len(m.Trust) > 0,
 		ForceRenewals: s.RenewOnApplyConfig,
 	}); err != nil {
 		return nil, err
@@ -300,7 +306,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 // commit applies a planned delivery. The changes come in this order:
 //  1. the OS CAs, which the flavor checked against what it keeps;
 //  2. the machine's storage, the identity and what the flavor derives from the config;
-//  3. the node certificate and the flavor's payloads;
+//  3. the node certificate, the materials and what the flavor keeps of them;
 //  4. the running slot, last, which keeps the config it replaces as the image's previous one;
 //  5. the effects.
 //
@@ -369,12 +375,23 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		}
 		log.Printf("serving a delivered node certificate; it expires %s", s.Certificate.Current().Leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
+	if d.materials != nil {
+		activation.step("keep materials")
+		if err := d.materials(s.Paths.StateDir); err != nil {
+			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
+			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
+		}
+		if err := s.Loader.GrantMaterials(); err != nil {
+			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
+			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
+		}
+	}
 	for _, c := range d.commits {
-		if c.Payloads == nil {
+		if c.State == nil {
 			continue
 		}
-		activation.step("apply flavor payloads")
-		if err := c.Payloads(s.Paths.StateDir); err != nil {
+		activation.step("apply flavor state")
+		if err := c.State(s.Paths.StateDir); err != nil {
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}

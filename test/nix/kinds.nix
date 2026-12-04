@@ -3125,7 +3125,7 @@ in
     };
   };
   # Every image declares the facts of the storage kinds' rules, and an image with Kubernetes
-  # the share, of which it keeps the kind and the hashes of the other keys, and the cluster file
+  # the materials, of which it keeps the kind and the hashes of the other keys, and the cluster file
   # the kubelet's restart rules read; the fallback secret reaches the command that checks it alone.
   testBuiltinFacts = {
     expr =
@@ -3135,7 +3135,7 @@ in
       {
         names = lib.attrNames defined;
         plain = lib.attrNames plainImage.system.build.chalkosFactDefinitions;
-        inherit (defined) recorded share cluster;
+        inherit (defined) recorded materials cluster;
         disks = lib.last defined.disks.command == "disks" && !(defined.disks ? inputs);
         fallback =
           lib.last defined.fallback.command == "fallback" && defined.fallback.inputs == [ "fallbackSecret" ];
@@ -3145,8 +3145,8 @@ in
         "cluster"
         "disks"
         "fallback"
+        "materials"
         "recorded"
-        "share"
       ];
       plain = [
         "disks"
@@ -3154,10 +3154,12 @@ in
         "recorded"
       ];
       recorded.file = "/state/storage/storage.json";
-      share = {
-        file = "/state/kubernetes/share.json";
-        fields = [ "kind" ];
-        hashOthers = true;
+      materials = {
+        file = "/state/kubernetes/materials.json";
+        fields = [
+          "kind"
+          "materials"
+        ];
       };
       cluster.file = "/run/chalkos/kubernetes/cluster.json";
       disks = true;

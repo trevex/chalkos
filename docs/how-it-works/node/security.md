@@ -35,7 +35,7 @@ intermediate of the OS CA that may issue only node certificates.
 !!! note "With the Kubernetes flavor, the Kubernetes CAs are anchors too"
 
     The Kubernetes, front-proxy, etcd and kubelet serving CAs live in the secrets file, and a
-    control plane holds them in its Kubernetes share. They vouch for the control plane's
+    control plane holds them in its materials. They vouch for the control plane's
     certificates, the kubelets' and admin kubeconfigs. Control planes hold their keys and issue
     their own certificates with them, as [Kubernetes certificates](../kubernetes/certificates.md)
     describes.
@@ -217,7 +217,7 @@ before it sends anything. With `--insecure`, it accepts whatever certificate the
 prints its fingerprint, which the operator compares with the console afterwards: trust on first
 use. chalkctl then opens a second connection pinned to that fingerprint and sends the secrets over
 it. Only the machine whose fingerprint was printed receives the config, the node certificate and
-the Kubernetes share. Every command that reaches a node in maintenance mode accepts `--insecure`.
+its materials. Every command that reaches a node in maintenance mode accepts `--insecure`.
 
 The node in turn decides whom it accepts. The images and the installer of an mkImages call with
 [`osCA`](../../reference/mkimages.md#osca) carry that OS CA and accept in maintenance mode only

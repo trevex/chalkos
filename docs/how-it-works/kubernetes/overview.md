@@ -1,6 +1,6 @@
 ---
 title: "How Kubernetes runs on a node"
-description: "What a Kubernetes node adds to the node OS: its components by node type, its share and its config"
+description: "What a Kubernetes node adds to the node OS: its components by node type, its materials and its config"
 ---
 
 # How Kubernetes runs on a node
@@ -69,18 +69,20 @@ the methods of KubernetesService, the Kubernetes flavor's API, such as Bootstrap
 `UNIMPLEMENTED`. [Components by node type](../../reference/kubernetes.md#components-by-node-type)
 lists them in one table.
 
-A node keeps its type once it holds its Kubernetes share. chalkd refuses config that changes the
-type, because the share holds certificates for that type.
+A node keeps its type once it holds its Kubernetes materials. chalkd refuses config that changes
+the type, because the materials a node holds depend on its type.
 
-## The Kubernetes share holds the secrets of a node
+## The Kubernetes materials hold the secrets of a node
 
-The Kubernetes share is the set of Kubernetes secrets a node receives at install, which chalkd
-keeps on STATE. On a control plane, it holds the cluster, front-proxy, etcd and kubelet serving
-CAs with their keys, the service-account key, the encryption key and the node CA. On a worker, it
-holds the certificates of the cluster CA and the kubelet serving CA, and a kubelet client
-certificate. A node without a Kubernetes share, which is not installed yet, runs no kubelet.
-`chalkctl config apply --kubernetes-share` gives an installed node a share.
-[Kubernetes certificates](certificates.md) describes what the control plane issues from it.
+The Kubernetes materials are the Kubernetes CAs, keys and certificates a node receives from the
+cluster's secrets file at install, which chalkd keeps on STATE below `/state/materials`. A control
+plane holds the cluster, front-proxy, etcd and kubelet serving CAs with their keys, the
+service-account key, the encryption key and the node CA. A worker holds the certificates of the
+cluster CA and the kubelet serving CA, and a kubelet client certificate issued for it. A node
+without materials, which is not installed yet, runs no kubelet. `chalkctl config apply` delivers
+materials to an installed node that lacks them, and `--materials` delivers them again.
+[Kubernetes certificates](certificates.md) describes what each node holds and what a control plane
+issues from it.
 
 ## Four kinds of document describe the cluster
 
@@ -174,11 +176,11 @@ starts its Kubernetes work again, so the static pods and add-ons follow the new 
 
 Some settings are fixed once the cluster exists: `ipFamilies`, the pod ranges of `podCIDRs`, the
 service ranges of `serviceCIDRs` and the addresses of `dnsIPs`. The certificates, etcd and the
-ranges the control plane allocated were made for them. On a node that holds a Kubernetes share,
-`chalkctl config apply` is refused when it changes them:
+ranges the control plane allocated were made for them. On a node that holds Kubernetes
+materials, `chalkctl config apply` is refused when it changes them:
 
 ```text
-the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4 10.245.0.0/16; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster
+the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4 10.245.0.0/16; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster
 ```
 
 The [change rules](../../build/guard-changes.md) of the `Cluster` kind decide this.
@@ -218,7 +220,7 @@ spec:
 A control plane is tainted `node-role.kubernetes.io/control-plane:NoSchedule` unless the `Cluster`
 document sets `allowSchedulingOnControlPlanes: true`. The kubelet applies the labels and taints,
 this taint among them, only when it registers the node. So `labels`, `taints` and
-`allowSchedulingOnControlPlanes` are fixed once the node holds a Kubernetes share, and kubectl
+`allowSchedulingOnControlPlanes` are fixed once the node holds Kubernetes materials, and kubectl
 changes them on the Kubernetes node. The kubelet may not set `node-role.kubernetes.io/` labels on
 its own node, so chalkd on each control plane labels its Node
 `node-role.kubernetes.io/control-plane` through the API server once the kubelet registered it. It
@@ -376,7 +378,7 @@ image's registry.
 
 ## Limits
 
-- A node keeps its type, labels and taints once it holds a Kubernetes share. A new type needs a
+- A node keeps its type, labels and taints once it holds Kubernetes materials. A new type needs a
   reinstall, and kubectl changes labels and taints.
 - Node credentials hold for every pod on the node, in every namespace. Any pod scheduled there can
   pull every image those credentials read. Images that only some workloads may read need an

@@ -43,15 +43,15 @@ func joiningNode(t *testing.T) (*Plugin, *etcdtest.Member, *etcd.Client) {
 	if err := k.state.Prepare(time.Now(), kubernetestest.NodeIP("127.0.0.2"), nil); err != nil {
 		t.Fatal(err)
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cp0 := etcdtest.StartNew(t, *share.EtcdCA, "cp0")
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{cp0.ClientURL}, nil
 	}
-	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Share) (bool, error) { return true, nil }
+	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return true, nil }
 	k.timing.JoinRetry = 50 * time.Millisecond
 	k.timing.Poll, k.timing.EtcdRetry = 50*time.Millisecond, etcdRetry
 	cli, err := etcd.Dial([]string{cp0.ClientURL}, etcdtest.ClientTLS(t, *share.EtcdCA))
@@ -79,9 +79,9 @@ func TestJoin(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
 	p := k.state
-	share, _ := p.ReadShare()
+	share, _ := p.ReadSecrets()
 	applied := make(chan struct{})
-	k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, done func(int)) error {
+	k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, done func(int)) error {
 		done(19)
 		close(applied)
 		<-ctx.Done()
@@ -197,7 +197,7 @@ func TestJoinWaitsForCluster(t *testing.T) {
 	k := s.k
 	k.timing.JoinRetry = 10 * time.Millisecond
 	var asked atomic.Int32
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		asked.Add(1)
 		return nil, errors.New("connection refused")
 	}
@@ -223,7 +223,7 @@ func TestJoinWaitsForCluster(t *testing.T) {
 func TestBootstrapRefusedWhileClusterAnswers(t *testing.T) {
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
-	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Share) (bool, error) { return true, nil }
+	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return true, nil }
 	_, err := kubernetestest.Bootstrap(context.Background(), s)
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "the cluster's API server answers at https://192.168.100.11:6443") {
 		t.Errorf("bootstrap: %v", err)
@@ -238,7 +238,7 @@ func TestBootstrapRefusedWhileClusterAnswers(t *testing.T) {
 func TestBootstrapFailsWhenClusterUnknown(t *testing.T) {
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
-	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Share) (bool, error) {
+	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) {
 		return false, errors.New("the share's CA: no PEM certificate")
 	}
 	_, err := kubernetestest.Bootstrap(context.Background(), s)
@@ -310,7 +310,7 @@ func TestBootstrapRefusedAfterJoinStarted(t *testing.T) {
 	if _, _, err := cli.AddLearner(context.Background(), "", joinPeerURL); err != nil {
 		t.Fatal(err)
 	}
-	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Share) (bool, error) { return false, nil }
+	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return false, nil }
 	_, err := kubernetestest.Bootstrap(context.Background(), s)
 	want := "the node started joining the cluster at https://192.168.100.11:6443; finish the join or remove its member and reinstall"
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
@@ -330,7 +330,7 @@ func TestJoinStatusAfterStall(t *testing.T) {
 	k := s.k
 	var unreachable atomic.Bool
 	endpoints := k.hooks.EtcdEndpoints
-	k.hooks.EtcdEndpoints = func(ctx context.Context, c k8s.Cluster, share kpki.Share, self []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error) {
 		if unreachable.Load() {
 			return nil, errors.New("connection refused")
 		}
@@ -371,7 +371,7 @@ func TestJoinBoundsEtcdRequests(t *testing.T) {
 	k.timing.EtcdTimeout = 100 * time.Millisecond
 	silent := etcdtest.Silent(t)
 	var asked atomic.Int32
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		asked.Add(1)
 		return []string{silent}, nil
 	}
@@ -394,9 +394,9 @@ func TestJoinBoundsEtcdRequests(t *testing.T) {
 func TestJoinRefusesSplitClusters(t *testing.T) {
 	s, cp0, cli := joiningNode(t)
 	k := s.k
-	share, _ := k.state.ReadShare()
+	share, _ := k.state.ReadSecrets()
 	other := etcdtest.StartNew(t, *share.EtcdCA, "other")
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{cp0.ClientURL, other.ClientURL}, nil
 	}
 	k.startLoops()
@@ -430,14 +430,14 @@ func TestControlPlaneReportsSplit(t *testing.T) {
 	k := s.k
 	write(t, k.state.BootstrappedMarker(), "")
 	write(t, k.state.Pin(), "192.168.100.11\n")
-	share, _ := k.state.ReadShare()
+	share, _ := k.state.ReadSecrets()
 	local := etcdtest.StartNew(t, *share.EtcdCA, "n1")
 	other := etcdtest.StartNew(t, *share.EtcdCA, "cp0")
 	k.o.LocalEtcd = local.ClientURL
-	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{other.ClientURL}, nil
 	}
-	k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, _ func(int)) error {
+	k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, _ func(int)) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -540,11 +540,8 @@ func TestJoinReportsPromoteTimeout(t *testing.T) {
 func TestClusterAnswers(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
-	own := kpki.Share{CA: pki.CertKey{Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))}}
-	other, err := kpki.ParseShare(kubernetestest.Share(t, k8s.KindControlPlane, "n1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	own := kpki.Secrets{CA: pki.CertKey{Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))}}
+	other := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
 	closed := httptest.NewUnstartedServer(nil)
 	closedURL := "https://" + closed.Listener.Addr().String()
 	closed.Listener.Close()
@@ -565,7 +562,7 @@ func TestClusterAnswers(t *testing.T) {
 func TestBootstrapRefusedWhileAnotherCAAnswers(t *testing.T) {
 	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
-	k.hooks.ClusterAnswers = func(_ context.Context, c k8s.Cluster, _ kpki.Share) (bool, error) {
+	k.hooks.ClusterAnswers = func(_ context.Context, c k8s.Cluster, _ kpki.Secrets) (bool, error) {
 		return false, foreignCAError{endpoint: c.Endpoint, err: errors.New("x509: certificate signed by unknown authority")}
 	}
 	_, err := kubernetestest.Bootstrap(context.Background(), s)

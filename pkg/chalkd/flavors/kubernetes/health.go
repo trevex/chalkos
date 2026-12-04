@@ -18,13 +18,13 @@ import (
 
 var _ flavor.Health = (*Plugin)(nil)
 
-// Health checks the node's part in its cluster once it holds a share: a worker's kubelet is
+// Health checks the node's part in its cluster once it holds materials: a worker's kubelet is
 // healthy and its Node registered; a bootstrapped control plane's etcd member answers, its API
-// server is ready and its kubelet healthy. A node without a share, and a control plane that is no
+// server is ready and its kubelet healthy. A node without materials, and a control plane that is no
 // etcd member yet, leave the decision to the common checks.
 func (p *Plugin) Health(ctx context.Context) (bool, error) {
 	k := p.k
-	if _, err := os.Stat(k.state.Share()); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(k.state.MaterialsFact()); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	switch prep, err := readPreparation(k.state); {
@@ -52,7 +52,7 @@ func (p *Plugin) Health(ctx context.Context) (bool, error) {
 	} else if m != knode.MembershipBootstrapped {
 		return false, nil
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return true, err
 	}
@@ -84,7 +84,7 @@ func (p *Plugin) kubeletHealthy(ctx context.Context) error {
 }
 
 // etcdHealthy checks that the node's own etcd member answers.
-func (p *Plugin) etcdHealthy(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
+func (p *Plugin) etcdHealthy(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error {
 	k := p.k
 	cli, err := k.dialEtcd(c, share)
 	if err != nil {

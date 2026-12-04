@@ -119,7 +119,7 @@ request. Each one undoes one kind of change:
   --rollback` boots the image the node ran before, which its inactive slot still holds.
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes it.
 
-The node's OS CAs, node certificate, storage and flavor payloads stay as they are with either
+The node's OS CAs, node certificate, storage and materials stay as they are with either
 rollback.
 
 A config change that might cut chalkctl off from the node, such as a firewall change, goes on trial

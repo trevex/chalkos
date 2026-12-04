@@ -106,6 +106,13 @@ type Image interface {
 	Origin() string
 }
 
+// Refresher is a FrontEnd that has a node that runs the config already get a delivery all the
+// same, such as one that does not hold the materials the delivery carries.
+type Refresher interface {
+	// Refresh reports whether node, read on conn, gets a delivery although it runs the config.
+	Refresh(ctx context.Context, conn *client.Conn, node string) (bool, error)
+}
+
 // FrontEnd is what a run asks its front end in the middle of a node's steps.
 type FrontEnd interface {
 	// BeforeStage runs on the node's connection before ensure-staged sends the image: chalkctl
@@ -284,6 +291,9 @@ type node struct {
 	rebooted *bootTarget
 	// version is the config a delivery gives it, and runs the config it runs.
 	version, runs string
+	// refresh is set for a node that runs the config but gets a delivery all the same, as a
+	// Refresher says.
+	refresh bool
 }
 
 // coordinator reports whether the node acts for the others in its flavor's cluster.

@@ -87,7 +87,7 @@ func (s *Server) storePending(next slot.Stored) (*nodev1.PendingConfig, error) {
 // discardPending drops the node's pending config and answers with the one it dropped; a node
 // without one answers with none. The caller holds s.mu and s.upgrading.
 func (s *Server) discardPending(m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
-	if !m.Staged || m.Config != "" || m.DryRun || m.FallbackSecret != "" || len(m.FlavorPayloads) > 0 || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 || m.Try != nil || len(m.IgnoreUnits) > 0 {
+	if !m.Staged || m.Config != "" || m.DryRun || m.FallbackSecret != "" || m.Materials != nil || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || len(m.Trust) > 0 || m.Try != nil || len(m.IgnoreUnits) > 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "discard_pending goes with staged alone")
 	}
 	p, err := s.pendingConfig()

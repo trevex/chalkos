@@ -416,6 +416,11 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 					return err
 				}
 				n.runs = st.ConfigVersion
+				if r, ok := e.FrontEnd.(Refresher); ok && n.runs == n.version {
+					if n.refresh, err = r.Refresh(ctx, conn, name); err != nil {
+						return err
+					}
+				}
 			}
 			return e.changes(ctx, conn, n)
 		}); err != nil {

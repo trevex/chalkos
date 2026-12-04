@@ -75,21 +75,21 @@ type Hooks struct {
 	// ControlPlane runs on a bootstrapped control-plane node until ctx ends or it fails. It
 	// applies the manifests, calls applied with their number once that succeeded, and approves
 	// kubelet serving certificates.
-	ControlPlane func(ctx context.Context, share kpki.Share, applied func(n int)) error
+	ControlPlane func(ctx context.Context, share kpki.Secrets, applied func(n int)) error
 	// Node returns the node's Node object.
 	Node func(ctx context.Context) (*corev1.Node, error)
 	// Pods returns the pods bound to the node, read with the kubelet's credentials.
 	Pods func(ctx context.Context, node string) ([]corev1.Pod, error)
 	// EtcdEndpoints returns the client URLs of the cluster's etcd members other than the node's,
 	// as the API server at the cluster's endpoint lists them. It fails while there is none.
-	EtcdEndpoints func(ctx context.Context, c k8s.Cluster, share kpki.Share, self []netip.Addr) ([]string, error)
+	EtcdEndpoints func(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error)
 	// ClusterAnswers reports whether the API server at the cluster's endpoint answers with the
-	// share's CA, and fails when it cannot tell.
-	ClusterAnswers func(ctx context.Context, c k8s.Cluster, share kpki.Share) (bool, error)
+	// materials' CA, and fails when it cannot tell.
+	ClusterAnswers func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (bool, error)
 	// VIPAddresses are the cluster's VIPs on this node's interfaces.
 	VIPAddresses func(c k8s.Cluster, s knode.State) (vip.Holder, error)
 	// APIServerReady reports whether the node's API server answers ready.
-	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Share) bool
+	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 	// EtcdStopped waits until the node's etcd stopped once its static pod is gone.
 	EtcdStopped func(ctx context.Context, c k8s.Cluster) error
 	// EtcdLogf logs what chalkd's etcd clients do beside a removal: the leadership they handed
@@ -97,9 +97,9 @@ type Hooks struct {
 	EtcdLogf func(format string, args ...any)
 	// CheckControlPlane checks that the node's API server and etcd run with the certificates the
 	// node holds now, and says what is not so.
-	CheckControlPlane func(ctx context.Context, c k8s.Cluster, share kpki.Share) error
+	CheckControlPlane func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error
 	// APIClient returns a client for the node's own API server.
-	APIClient func(c k8s.Cluster, share kpki.Share) (kubernetes.Interface, error)
+	APIClient func(c k8s.Cluster, share kpki.Secrets) (kubernetes.Interface, error)
 	// Approve approves kubelet serving certificates of cluster c with the API server at cfg until
 	// ctx ends.
 	Approve func(ctx context.Context, c k8s.Cluster, cfg *rest.Config)
@@ -376,7 +376,7 @@ func (k *side) restart(ctx context.Context) {
 	k.startLoops()
 }
 
-// reloadControlPlane starts a running control-plane loop again with the share and the config
+// reloadControlPlane starts a running control-plane loop again with the materials and the config
 // STATE holds now, so the loop applies the control plane's objects again. When no loop runs, it
 // starts it on a bootstrapped control plane.
 func (k *side) reloadControlPlane() {
@@ -390,7 +390,7 @@ func (k *side) reloadControlPlane() {
 	select {
 	case reload <- struct{}{}:
 	default:
-		// A reload is pending already and reads the share when it happens.
+		// A reload is pending already and reads the materials when it happens.
 	}
 }
 

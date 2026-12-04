@@ -21,12 +21,12 @@ import (
 func etcdNode(t *testing.T, ta *testApp, adjust func(*kubernetesplugin.Options)) *chalkd.Server {
 	t.Helper()
 	withKind(t, ta, k8s.KindControlPlane)
-	share := kpki.ControlPlaneShare(kubePtr(t, ta.secrets), ta.secrets.NodeCA())
+	ca := kubeOf(t, ta.secrets).EtcdCA
 	o := kubernetesplugin.Options{
-		LocalEtcd: etcdtest.StartNew(t, *share.EtcdCA, "n1").ClientURL,
+		LocalEtcd: etcdtest.StartNew(t, ca, "n1").ClientURL,
 		Hooks: kubernetesplugin.Hooks{
 			// No API server lists the other members.
-			EtcdEndpoints: func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+			EtcdEndpoints: func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 				return nil, errors.New("connection refused")
 			},
 		},
@@ -36,11 +36,7 @@ func etcdNode(t *testing.T, ta *testApp, adjust func(*kubernetesplugin.Options))
 	}
 	s, _ := kubernetesNodeWith(t, ta, o)
 	p := kubernetesState(s)
-	data, err := share.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p.Share(), string(data))
+	holdMaterials(t, s, ta.secrets, k8s.KindControlPlane)
 	writeFile(t, p.Cluster, clusterFile(t, "controlplane"))
 	writeFile(t, p.NodeFile, `{"layers": {"kubernetes": {"nodeName": "n1"}}}`)
 	writeFile(t, p.BootstrappedMarker(), "")
@@ -89,7 +85,7 @@ func TestEtcdLeaveThroughOthers(t *testing.T) {
 		// Each leave waits the timeout out for the silent member, while the other one must answer
 		// within it also on a busy machine.
 		o.Timing.EtcdTimeout = 10 * time.Second
-		o.Hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
+		o.Hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 			return []string{local}, nil
 		}
 	})

@@ -102,7 +102,7 @@ its disk. [Architecture](architecture.md#maintenance-mode-serves-a-node-that-is-
 describes both ways and the two modes. `chalkctl install` checks the fingerprint chalkd prints on
 the console, as [A node in maintenance mode is trusted by its
 fingerprint](security.md#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) explains. It
-sends the node its config, its certificates and its share of the secrets. A machine that runs the
+sends the node its config, its certificates and the materials of the secrets file it is to hold. A machine that runs the
 installer also receives the image the fleet documents name for it. chalkd lays out the disk, seals
 STATE to the TPM and marks the node installed. The node then reboots into normal mode.
 

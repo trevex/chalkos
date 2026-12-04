@@ -27,13 +27,13 @@
       "properties": {
         "allowSchedulingOnControlPlanes": {
           "default": false,
-          "description": "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds a Kubernetes share.",
+          "description": "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds Kubernetes materials.",
           "type": "boolean",
           "x-chalkos-rules": [
             {
-              "description": "Whether workloads run on control planes stays once the node holds a Kubernetes share.",
+              "description": "Whether workloads run on control planes stays once the node holds Kubernetes materials.",
               "message": "the config changes allowSchedulingOnControlPlanes; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node",
-              "rule": "facts.share == null || self == oldSelf",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ]
@@ -74,16 +74,16 @@
         },
         "domain": {
           "default": "cluster.local",
-          "description": "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds a Kubernetes share.",
+          "description": "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials.",
           "pattern": "^(?:([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)$",
           "type": "string",
           "x-chalkos-fixed": "cluster",
           "x-chalkos-rules": [
             {
-              "description": "The field domain stays once the node holds a Kubernetes share.",
-              "message": "the config changes domain; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster",
-              "messageExpression": "\"the config changes domain from \" + oldSelf + \" to \" + self + \"; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster\"",
-              "rule": "facts.share == null || self == oldSelf",
+              "description": "The field domain stays once the node holds Kubernetes materials.",
+              "message": "the config changes domain; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster",
+              "messageExpression": "\"the config changes domain from \" + oldSelf + \" to \" + self + \"; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster\"",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ]
@@ -228,10 +228,10 @@
           "x-chalkos-fixed": "cluster",
           "x-chalkos-rules": [
             {
-              "description": "The field ipFamilies stays once the node holds a Kubernetes share.",
-              "message": "the config changes ipFamilies; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster",
-              "messageExpression": "\"the config changes ipFamilies from \" + oldSelf.join(\", \") + \" to \" + self.join(\", \") + \"; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster\"",
-              "rule": "facts.share == null || self == oldSelf",
+              "description": "The field ipFamilies stays once the node holds Kubernetes materials.",
+              "message": "the config changes ipFamilies; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster",
+              "messageExpression": "\"the config changes ipFamilies from \" + oldSelf.join(\", \") + \" to \" + self.join(\", \") + \"; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster\"",
+              "rule": "facts.materials == null || self == oldSelf",
               "takes": "refuse"
             }
           ],
@@ -382,21 +382,21 @@
     "multiple": false,
     "rules": [
       {
-        "description": "The pod range of each family both configs have stays once the node holds a Kubernetes share.",
-        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's podCIDRs from \"\n  + families.map(f, f + \" \" + string(cidr(was.podCIDRs[f]))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string(cidr(gets.podCIDRs[f]))).join(\", \") + \"; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster\")\n))",
-        "rule": "facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.podCIDRs[f]) == cidr(gets.podCIDRs[f]))))",
+        "description": "The pod range of each family both configs have stays once the node holds Kubernetes materials.",
+        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's podCIDRs from \"\n  + families.map(f, f + \" \" + string(cidr(was.podCIDRs[f]))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string(cidr(gets.podCIDRs[f]))).join(\", \") + \"; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster\")\n))",
+        "rule": "facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.podCIDRs[f]) == cidr(gets.podCIDRs[f]))))",
         "takes": "refuse"
       },
       {
-        "description": "The service range of each family both configs have stays once the node holds a Kubernetes share.",
-        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's serviceCIDRs from \"\n  + families.map(f, f + \" \" + string(cidr(was.serviceCIDRs[f]))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string(cidr(gets.serviceCIDRs[f]))).join(\", \") + \"; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster\")\n))",
-        "rule": "facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.serviceCIDRs[f]) == cidr(gets.serviceCIDRs[f]))))",
+        "description": "The service range of each family both configs have stays once the node holds Kubernetes materials.",
+        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's serviceCIDRs from \"\n  + families.map(f, f + \" \" + string(cidr(was.serviceCIDRs[f]))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string(cidr(gets.serviceCIDRs[f]))).join(\", \") + \"; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster\")\n))",
+        "rule": "facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, cidr(was.serviceCIDRs[f]) == cidr(gets.serviceCIDRs[f]))))",
         "takes": "refuse"
       },
       {
-        "description": "The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds a Kubernetes share.",
-        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's dnsIPs from \"\n  + families.map(f, f + \" \" + string((was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string((gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))).join(\", \") + \"; they are fixed once the node holds a Kubernetes share, so keep them, or reinstall the node into a new cluster\")\n))",
-        "rule": "facts.share == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, (was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)) == (gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))))",
+        "description": "The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds Kubernetes materials.",
+        "messageExpression": "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),\n  \"the config changes the cluster's dnsIPs from \"\n  + families.map(f, f + \" \" + string((was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)))).join(\", \") + \" to \"\n  + families.map(f, f + \" \" + string((gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))).join(\", \") + \"; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster\")\n))",
+        "rule": "facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, (was.dnsIPs[f] != null ? ip(was.dnsIPs[f]) : cidr(was.serviceCIDRs[f]).ip(10)) == (gets.dnsIPs[f] != null ? ip(gets.dnsIPs[f]) : cidr(gets.serviceCIDRs[f]).ip(10)))))",
         "takes": "refuse"
       }
     ],

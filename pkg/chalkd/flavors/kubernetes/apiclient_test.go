@@ -45,7 +45,7 @@ func TestStatusReusesTheAPIClient(t *testing.T) {
 		t.Errorf("issued %d certificates, want 1", first.cred.issued)
 	}
 
-	write(t, k.state.Share(), string(kubernetestest.Share(t, k8s.KindControlPlane, "n1")))
+	kubernetestest.WriteMaterials(t, k.state.Paths, kubernetestest.Materials(t, k8s.KindControlPlane, "n1"))
 	if got := status(); got == first || got.cred == first.cred {
 		t.Error("a new share reused the client of the one before")
 	}

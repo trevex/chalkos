@@ -248,9 +248,9 @@ chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fi
 
 When reading the console is impractical, `--insecure` accepts any certificate and prints
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console
-afterwards. chalkctl sends the node its config, certificates and secrets, with the Kubernetes flavor
-its [Kubernetes share](../how-it-works/kubernetes/overview.md#the-kubernetes-share-holds-the-secrets-of-a-node)
-too. It refuses a node that is installed already, with
+afterwards. chalkctl sends the node its config, certificates and secrets, and the materials its
+image declares for its role, such as its
+[Kubernetes materials](../how-it-works/kubernetes/overview.md#the-kubernetes-materials-hold-the-secrets-of-a-node). It refuses a node that is installed already, with
 `cp1 at <address> is installed already`.
 
 !!! note "With the Kubernetes flavor, a revoked name is refused"

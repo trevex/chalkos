@@ -34,11 +34,17 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		n.runs = st.GetConfigVersion()
 		resume = n.runs == n.version && unfinished(st.GetConfigActivation(), n.version)
 	}
-	if resume {
+	// A refresh gives a node that runs the config a delivery all the same.
+	refresh := !resume && n.runs != "" && n.runs == n.version && n.refresh
+	if resume || refresh {
 		// The node takes a config it runs again only for good: a trial needs one that changes it.
-		// The activation it resumes may restart its services all the same, so a coordinator is held
-		// first.
-		e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
+		// The activation it resumes, or what the refresh brings, may restart its services all the
+		// same, so a coordinator is held first.
+		if resume {
+			e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
+		} else {
+			e.say("%s runs config %s, but gets a delivery all the same; delivering it for good", n.name, n.version)
+		}
 		if coordinator {
 			if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 				return false, err

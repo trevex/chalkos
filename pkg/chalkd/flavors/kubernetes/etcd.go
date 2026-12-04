@@ -31,10 +31,10 @@ import (
 type controlPlaneNode struct {
 	cluster k8s.Cluster
 	name    string
-	share   kpki.Share
+	share   kpki.Secrets
 }
 
-// controlPlane checks that the node is a control plane and reads its cluster, name and share. Its
+// controlPlane checks that the node is a control plane and reads its cluster, name and materials. Its
 // errors carry their codes, which callers such as notRevoked keep rather than give one of their own.
 func (k *side) controlPlane() (controlPlaneNode, error) {
 	c, err := k.cluster()
@@ -48,14 +48,14 @@ func (k *side) controlPlane() (controlPlaneNode, error) {
 	if err != nil {
 		return controlPlaneNode{}, rpc.Errorf(connect.CodeInternal, "%w", err)
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return controlPlaneNode{}, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}
 	return controlPlaneNode{cluster: c, name: n.Name, share: share}, nil
 }
 
-// etcdMember checks that the node is an etcd member and reads its cluster, name and share.
+// etcdMember checks that the node is an etcd member and reads its cluster, name and materials.
 func (k *side) etcdMember() (controlPlaneNode, error) {
 	cp, err := k.controlPlane()
 	if err != nil {
@@ -101,7 +101,7 @@ func holdsMembership(l knode.Leftovers) bool { return l.InitialCluster || l.Pinn
 
 // dialEtcd connects to the endpoints, the node's own member by default, with chalkd's etcd
 // credential.
-func (k *side) dialEtcd(c k8s.Cluster, share kpki.Share, endpoints ...string) (*etcd.Client, error) {
+func (k *side) dialEtcd(c k8s.Cluster, share kpki.Secrets, endpoints ...string) (*etcd.Client, error) {
 	if len(endpoints) == 0 {
 		endpoints = []string{k.localEtcd(c)}
 	}
@@ -232,7 +232,7 @@ func (k *side) ownMember(members []etcd.Member, name string) (etcd.Member, bool,
 
 // leaveEndpoints are the node's own etcd member and the other control planes' members the API
 // server lists. The others still answer once the node's member is removed.
-func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share) []string {
+func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secrets) []string {
 	endpoints := []string{k.localEtcd(c)}
 	// Without its addresses the node's own member is listed too, which only repeats it.
 	ips, _ := k.state.ReadNodeIPs()

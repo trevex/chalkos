@@ -177,8 +177,8 @@ on x86-64 and `\EFI\BOOT\BOOTAA64.EFI` on arm64.
 
 STATE is mounted at `/state`. It holds what makes the node this node and nothing else: a config
 slot for each image the node holds, below `config/<root-hash>`, and the machine state every image
-shares. The `chalkd` and `kubernetes` directories, and each slot's `secrets` directories, are
-readable by root alone.
+shares. The `chalkd`, `kubernetes` and `materials` directories, and each slot's `secrets`
+directories, are readable by root alone.
 
 | Path | Written by | What it holds |
 | --- | --- | --- |
@@ -189,7 +189,9 @@ readable by root alone.
 | `config/<root-hash>/version` | install, Upgrade, ApplyConfig | The SHA-256 of the slot's config as delivered, which Status reports. |
 | `chalkd/node.pem` | install, renewal | The node certificate's chain and its key in one file, so both are replaced together. |
 | `chalkd/ca.crt` | install, rotation | The certificates of the OS CAs the node trusts, a bundle. |
-| `kubernetes/share.json` | install, rotation | The node's Kubernetes share. |
+| `materials/materials.json` | install, ApplyConfig, rotation | The index of the node's materials: the cluster and the version of the secrets file they were cut from, and each material's type and SHA-256 digest, which Status reports. |
+| `materials/<name>/` | install, ApplyConfig, rotation | One material the node's image declares for its role, in files readable by root alone: `cert.pem`, `key.pem` when the node holds the key, and `accepted.pem` for an `x509-ca`; `key.pem` or, without the key, `pub.pem`, and `accepted.pem` for a `signing-key`; `key`, `name` and `accepted.json` for a `named-symmetric-key`; `value` and `accepted.json` for a `random` value; `cert.pem` and `key.pem` for a leaf. The `accepted` files hold the old values the node still accepts while a rotation replaces the material, and exist only while there are any. |
+| `kubernetes/materials.json` | install, ApplyConfig, rotation | The fact `materials`: under `kind`, the kind of node the Kubernetes materials are for, and under `materials`, the digest of each material by its name. |
 | `kubernetes/node-ip` | chalkd | A control plane's addresses, pinned when it became an etcd member, one per line. |
 | `kubernetes/joining` | chalkd | The node started joining the cluster, so it never bootstraps a cluster of its own. |
 | `kubernetes/bootstrapped` | Bootstrap | The node bootstrapped the cluster. |
@@ -394,6 +396,7 @@ another disk carrying the same image or the same labels for its own.
 | `/run/chalkos/kubernetes/cluster.json` | The node's Kubernetes cluster, which chalkd builds from the node's `Node`, `Cluster` and `Flannel` documents and `image.json` at boot and on every apply. It carries the release of the image's kubelet as `version` and the version `images.apiServer` names as `apiServerVersion`; rules read them as `facts.cluster.version` and `facts.cluster.apiServerVersion`. |
 | `/run/chalkos/config/<group>/<Kind>/<name>.json` | The node's config documents, `Secret`s and those of withheld kinds such as `Addon` excepted, which chalkcfg prints. |
 | `/run/chalkos/credentials/<unit>/<secret>.<key>` | The values the `secretRef` fields of a unit's kinds name; the unit loads them as the credentials `secret_<secret>.<key>`. |
+| `/run/chalkos/materials/<unit>/<material>.<file>` | The files of the materials `chalkos.secrets.grantTo` grants the unit, copied from `/state/materials` at boot and on each delivery; the unit loads them as the credentials `material_<material>.<file>`. |
 | `/run/chalkos/outputs/<name>` | An output's files, a link to the directory below `/run/chalkos/outputs/.rendered` that holds the last render; an output with another `dir` links from there. |
 | `/run/chalkos/outputs/.staging` | The outputs a delivery renders and checks before it swaps them in. |
 | `/run/chalkos/outputs/.status.json` | Each output's hash and last render or check failure, which status reports. |

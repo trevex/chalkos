@@ -166,6 +166,76 @@ the control planes first, one at a time and on trial, also when the command name
 [Roll the control plane out through config](../kubernetes/upgrade-kubernetes.md#roll-the-control-plane-out-through-config)
 describes that run.
 
+## Deliver a node's materials
+
+A node whose image declares managed materials, such as every Kubernetes node, holds the ones its
+role receives from the secrets file, as
+[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes.
+`chalkctl install` gives the node its first set. `config apply` reads the materials the node
+reports in its status and delivers its materials with the config when the node:
+
+- holds none;
+- holds another value of a material, as after a rotation;
+- lacks a leaf certificate that its image declares for its role.
+
+chalkctl issues leaf certificates, such as a Kubernetes worker's kubelet client certificate, anew
+for each delivery. A leaf that differs from the node's copy does not cause a delivery on its own.
+
+`--materials` delivers the node's materials, with new leaf certificates, even when the node holds
+the current ones and its config is unchanged:
+
+```sh
+chalkctl config apply w1 --materials --secrets=secrets.age
+```
+
+Use it when a leaf certificate expired, as when a worker lost VAR and with it the kubelet client
+certificate the kubelet renewed, which
+[The kubelet certificate was lost with VAR](../kubernetes/troubleshooting.md#the-kubelet-certificate-was-lost-with-var)
+describes. chalkctl refuses `--materials` with `--staged`, `--try` and `--dry-run`. A dry run
+checks the materials a delivery would carry, but sends the node none.
+
+A trial delivers config alone, because its rollback restores the config and nothing else. A
+delivery on trial to a node that does not hold its current materials fails before chalkctl sends
+anything:
+
+```text
+chalkctl: w1 does not hold its current materials; deliver them first with chalkctl config apply w1 --materials
+```
+
+A config that changes versions the cluster orders its nodes by, such as the Kubernetes API
+server's, reaches the control planes on trial, and chalkctl refuses `--materials` with it. Deliver
+the materials first with `config apply --materials` from fleet documents that keep the versions
+the nodes run, then deliver the version change without `--materials`.
+
+chalkctl cuts a node's materials by the declarations of the image the fleet documents give the
+node, which it reads from the image's directory or its registry artifact, never by those the node
+reports. A node that reports other declarations, as while an upgrade to a new image is under way,
+gets no materials:
+
+```text
+chalkctl: w1 runs an image whose declarations differ from its pool's image; finish the upgrade first
+```
+
+A node whose image chalkctl cannot read gets no materials either, and chalkctl says so when the
+node declares some. chalkctl reads only the image that the fleet documents name for the node's
+pool, so the fix is to make that image readable: build the image into the directory the pool
+names, or make the registry that holds the pool's image reachable from where chalkctl runs.
+
+A node keeps the materials of one cluster. A node that holds those of another cluster refuses the
+delivery with
+`the node holds the materials of cluster <cluster>; a node moves to another cluster by a reinstall`.
+It also refuses materials cut from an older secrets file than the ones it holds, and chalkctl
+refuses those first:
+
+```text
+chalkctl: w1 holds materials of store version 320, newer than the secrets file's 318; use the current secrets file
+```
+
+On a Kubernetes cluster, chalkctl refuses to deliver materials to a node that
+[`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) revoked, and while no control
+plane says which nodes are revoked. `--ignore-revoked` delivers them without asking, then
+refreshes the revocation of a revoked node, as `chalkctl node renew` does.
+
 ## Deliver config to a staged image
 
 After `chalkctl upgrade --until stage` or `--until activate`, the node's inactive slot holds an
@@ -247,7 +317,7 @@ The command needs the secrets file but no fleet documents: without one, give the
 `--address`. The previous config goes through the same checks, storage changes and restarts as any
 delivery. The config a rollback replaces becomes the previous one, so a second rollback undoes the
 first. A rollback restores the config documents alone. The OS CAs, the node certificate and the
-payloads of the node's flavor, such as a Kubernetes share, stay as they are.
+node's materials stay as they are.
 
 `chalkctl status` names the config a rollback restores, below the `config` line:
 
@@ -331,9 +401,13 @@ and the health checks for confirming a trial still apply. Use `--try` with
 `--ignore-readiness` when the node can accept a trial and you want rollback if it becomes
 unreachable. A later rollback runs its own readiness checks normally.
 
-`--ignore-readiness` goes with config alone. A delivery with `--kubernetes-share` runs the
-readiness checks as usual, and its own `--ignore-revoked` delivers the share without asking whether the
-node is revoked, then refreshes the revocation of a revoked node.
+`--ignore-readiness` goes with config for the running image alone, and chalkctl refuses it with
+`--staged`, `--diff` and `--materials`. It delivers config alone, so it fails before chalkctl
+sends anything when the node does not hold its current materials:
+
+```text
+chalkctl: cp1 does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply cp1 --materials
+```
 
 ## If it fails
 
@@ -380,8 +454,8 @@ Other common failures:
 - `cp1 runs config <version> on trial until <deadline>; confirm it with chalkctl config confirm cp1, or roll it back with chalkctl config rollback cp1, first`:
   a trial is open on the node, and it holds back other changes until it ends. Confirm the trial
   or roll it back first. `config apply --diff` still works.
-- `--staged delivers config alone; deliver the Kubernetes share to the running image`: `--staged`
-  and `--kubernetes-share` do not combine.
+- `--materials and --staged: staged config carries no materials`: deliver the materials to the
+  running image, without `--staged`.
 
 [Troubleshooting](troubleshooting.md#a-config-rollback-or-trial-is-refused) covers a refused rollback
 or trial, a trial that rolled back, a staged image that kept its earlier config and a pending

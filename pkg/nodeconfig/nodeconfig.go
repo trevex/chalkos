@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema"
@@ -37,8 +38,11 @@ type Loader struct {
 	// Slots is the directory of the node's config slots on STATE, one per image, and Cmdline the
 	// running kernel's command line, whose usrhash= names the running image and so its slot.
 	Slots, Cmdline string
-	// RunDir receives node.json, config/ and credentials/.
+	// RunDir receives node.json, config/, credentials/ and materials/.
 	RunDir string
+	// Materials is the directory of the node's materials on STATE, which the units the image
+	// grants them to read below RunDir/materials.
+	Materials string
 	// Contract is the running image's: its schemas, which tell the secretRef fields of its
 	// documents, the units it grants config kinds, its outputs, which Render renders below its
 	// root, and its validators, whose programs Render runs too.
@@ -60,6 +64,7 @@ func LoaderUnder(root string) Loader {
 	return Loader{
 		RunDir:          at("/run/chalkos"),
 		Slots:           at(filepath.Join(storage.StateDir, "config")),
+		Materials:       at(filepath.Join(storage.StateDir, "materials")),
 		Cmdline:         at("/proc/cmdline"),
 		Render:          outputs.Renderer{Root: at(outputs.DefaultRoot)},
 		NodeCertificate: at(filepath.Join(storage.StateDir, "chalkd", "node.pem")),
@@ -156,6 +161,9 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 	if err := slot.WriteRuntime(l.RunDir, stored.Documents, l.Contract.Schemas, kinds); err != nil {
 		return err
 	}
+	if err := l.GrantMaterials(); err != nil {
+		return err
+	}
 	var docs config.Documents
 	if len(stored.Documents) > 0 {
 		docs = stored.Documents
@@ -165,6 +173,23 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 		errs = append(errs, l.Writer.WriteConfig(docs))
 	}
 	return errors.Join(errs...)
+}
+
+// GrantMaterials gives each unit the image grants materials to the files of those the node holds,
+// below RunDir/materials/<unit>, as materials.Grant lays them out.
+func (l Loader) GrantMaterials() error {
+	var grants map[string][]string
+	if l.Contract.Secrets != nil {
+		d, err := materials.Decode(l.Contract.Secrets)
+		if err != nil {
+			return err
+		}
+		grants = d.GrantTo
+	}
+	if err := materials.Grant(l.RunDir, grants, l.Materials); err != nil {
+		return fmt.Errorf("grant the materials: %w", err)
+	}
+	return nil
 }
 
 // Apply writes what the identity determines and sets the hostname.

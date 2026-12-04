@@ -61,7 +61,7 @@ func (p *Plugin) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, e
 	case leftovers.EtcdData:
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%s holds etcd data; reset VAR before bootstrapping a new cluster on this node", k.state.EtcdData)
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}

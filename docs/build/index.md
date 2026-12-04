@@ -191,7 +191,7 @@ diagnostics operators run.
 
     ---
 
-    Reference a Secret from a field of your kind, so a granted unit gets its value as a systemd credential
+    Reference a Secret from a field of your kind, or declare managed materials, so a granted unit gets the value as a systemd credential
 
 -   __[Validate config with a program](validate-config.md)__
 

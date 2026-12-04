@@ -78,7 +78,7 @@ func TestHealthOfAControlPlane(t *testing.T) {
 	s, _, members := memberNode(t)
 	k := s.k
 	ready, healthy := true, true
-	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Share) bool { return ready }
+	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Secrets) bool { return ready }
 	k.o.Kubelet = kubelet(t, &healthy)
 	h := &chalkd.Health{Run: &tooltest.Runner{}, Flavor: s, Chalkd: addr, NodeCertificate: cert}
 	checkHealth(t, h, "")

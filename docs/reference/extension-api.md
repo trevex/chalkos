@@ -49,8 +49,8 @@ The options within each, by their path below `chalkos.kinds`:
 | `<name>.specRules.*.rule`{ #chalkoskindsspecrulesrule } | non-empty string | required | CEL expression that is true for every change the node accepts. Example: `"self == oldSelf"` |
 | `<name>.specRules.*.takes`{ #chalkoskindsspecrulestakes } | one of `refuse`, `reset`, `reinstall` | `"refuse"` | What a change the rule refuses needs: `refuse` cannot be made, `reset` takes `chalkctl storage reset`, `reinstall` a reinstall of the node. |
 | `<name>.state`{ #chalkoskindsstate } | submodule or null | `null` | State of the kind's flavor on a node, from which the fields that `chalkosLib.mkOption` marks `fixed = "node"` keep their value: each such field gets the rule <code>facts&#46;&#60;fact&#62; &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code>, whose message names the field. A field marked `fixed = "node"` in a kind without a state fails the evaluation. |
-| `<name>.state.description`{ #chalkoskindsstatedescription } | string matching `[^"\\[:cntrl:]]+` | required | What holding the state means, as the generated rules' messages say it after "fixed once"; without quotes, backslashes or line breaks. Example: `"the node holds a Kubernetes share"` |
-| `<name>.state.fact`{ #chalkoskindsstatefact } | string matching `[a-z][A-Za-z0-9]*` | required | Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined. Example: `"share"` |
+| `<name>.state.description`{ #chalkoskindsstatedescription } | string matching `[^"\\[:cntrl:]]+` | required | What holding the state means, as the generated rules' messages say it after "fixed once"; without quotes, backslashes or line breaks. Example: `"the node holds Kubernetes materials"` |
+| `<name>.state.fact`{ #chalkoskindsstatefact } | string matching `[a-z][A-Za-z0-9]*` | required | Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined. Example: `"materials"` |
 | `<name>.state.remedy`{ #chalkoskindsstateremedy } | string matching `[^"\\[:cntrl:]]+` | `"reinstall the node"` | What the user does instead of keeping the value, as the generated rules' messages say it after "so keep it, or"; without quotes, backslashes or line breaks. Example: `"reinstall the node into a new cluster"` |
 | `<name>.unique`{ #chalkoskindsunique } | list of submodule | `[ ]` | Tuples of the spec's fields that no two of the node's documents of the kind share. chalkctl and chalkd refuse a config in which two documents hold the same values in all of `by`'s fields. A field of `by` is a field name or `{ field; as; }`, where `as` normalises the value before the comparison: `ip`, `cidr`, `host` or `lower`. `hint` ends the refusal with what to do instead. A single field's values, and those of list items, are declared unique with `chalkosLib.mkOption`'s `unique`. Example: `[ { by = [ "from" "to" ]; hint = "give each pair of zones one policy"; } ]` |
 | `<name>.unique.*.by`{ #chalkoskindsuniqueby } | non-empty (list of (non-empty string or (submodule))) | required | Fields of the spec whose values together no two documents share. Example: `[ "from" "to" ]` |
@@ -115,7 +115,7 @@ The options within each, by their path below `chalkos.facts`:
 | --- | --- | --- | --- |
 | `<name>.command`{ #chalkosfactscommand } | list of a program and its arguments, command or package or null | `null` | Program of the image's store and its arguments, as a list or as a string split at white space, that prints the fact as JSON: the program itself or a script that calls it, not a link to a multi-call binary. [Facts](extension-runtime.md#facts) gives what it reads, and [Command fact sandbox](extension-runtime.md#command-fact-sandbox) its limits. Example: `[ "${pkgs.my-tool}/bin/my-tool" "facts" ]` |
 | `<name>.fields`{ #chalkosfactsfields } | list of non-empty string | `[ ]` | Keys of the file's JSON object the fact keeps, so rules and their messages see nothing else of the file; empty keeps the whole content, unless `hashOthers` is set. Example: `[ "kind" ]` |
-| `<name>.file`{ #chalkosfactsfile } | string or null | `null` | File whose JSON content is the fact: null while the file is missing. A file that cannot be read, or holds no JSON, refuses the delivery. Example: `"/state/kubernetes/share.json"` |
+| `<name>.file`{ #chalkosfactsfile } | string or null | `null` | File whose JSON content is the fact: null while the file is missing. A file that cannot be read, or holds no JSON, refuses the delivery. Example: `"/state/kubernetes/materials.json"` |
 | `<name>.hashOthers`{ #chalkosfactshashothers } | boolean | `false` | Keep the other keys of the file's JSON object too, each as the hex SHA-256 of its value, so rules see whether a value changed but not what it holds, as of a file of private keys. |
 | `<name>.inputs`{ #chalkosfactsinputs } | list of `fallbackSecret` | `[ ]` | Delivery inputs the command receives besides the config: `fallbackSecret`, the fallback secret delivered with it. |
 
@@ -487,7 +487,9 @@ The materials a flavor's clusters hold in the secrets file, the leaves issued fr
 
 Type: map of list of string · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
 
-The materials and leaves each unit, by its name, reads as systemd credentials.
+The materials and leaves each unit, by its name such as `acmedb.service`, reads as systemd
+credentials: each file of a material is the credential `material_<name>.<file>`, such as
+`material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`.
 
 ### `chalkos.secrets.leaves` { #chalkossecretsleaves }
 

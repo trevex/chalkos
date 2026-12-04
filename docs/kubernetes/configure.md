@@ -170,7 +170,7 @@ spec:
   taints: [{key: dedicated, value: storage, effect: NoSchedule}]
 ```
 
-`type` is `controlplane` or `worker`, and it is fixed once the node holds a Kubernetes share. A
+`type` is `controlplane` or `worker`, and it is fixed once the node holds Kubernetes materials. A
 taint's `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`, and its `value` may be left
 out.
 
@@ -190,7 +190,7 @@ API server, so `kubectl get nodes` shows the role.
 The kubelet applies the labels and taints when it registers its node, the first time the node
 joins, and chalkd changes the Kubernetes node after that only to keep a control plane's
 `node-role.kubernetes.io/control-plane` label. So `labels` and `taints` are fixed
-once the node holds a Kubernetes share, and a node refuses a delivery that changes them:
+once the node holds Kubernetes materials, and a node refuses a delivery that changes them:
 
 ```text
 the config is refused: Node/default: spec.labels: the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node
@@ -207,8 +207,8 @@ kubectl taint node w1 dedicated=storage:NoSchedule-
 A reinstall registers the node again with the labels and taints of its `Node` document.
 
 `providerID` sets the provider ID the node registers with, such as `kubevirt://w1`, by which
-Cluster API links a Machine to its node; like the labels, it is fixed once the node holds a
-Kubernetes share.
+Cluster API links a Machine to its node; like the labels, it is fixed once the node holds
+Kubernetes materials.
 
 The `Node` document also holds the node's own address settings, `nodeIP`, and on a control plane
 the interface it holds the VIP on, `vip.interface`.
@@ -233,7 +233,7 @@ spec:
 ```
 
 The taint is part of the control plane's registration, so `allowSchedulingOnControlPlanes` is fixed
-once a node holds a Kubernetes share. Every node gets the same `Cluster` document, so every
+once a node holds Kubernetes materials. Every node gets the same `Cluster` document, so every
 running node refuses a delivery that changes it:
 
 ```text
@@ -447,7 +447,7 @@ plane's ports by the node's type.
 A changed `Addon` document restarts nothing: the control planes apply its objects again.
 [Built-ins](../reference/builtins.md#effects-kubernetes) lists these effects.
 
-A node that holds a Kubernetes share refuses a config that changes `ipFamilies`, `podCIDRs`,
+A node that holds Kubernetes materials refuses a config that changes `ipFamilies`, `podCIDRs`,
 `serviceCIDRs`, `dnsIPs` or `domain`, or the node's `type`, and names what the change takes. The
 service account issuer and every service's DNS name follow the domain.
 

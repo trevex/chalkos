@@ -2155,53 +2155,6 @@ func (x *PruneRevokedResponse) GetListCapacity() uint32 {
 	return 0
 }
 
-// A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
-type Share struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The share (JSON): the CAs and keys for a control-plane node, the CA certificate and a kubelet
-	// client certificate for a worker.
-	Share         []byte `protobuf:"bytes,1,opt,name=share,proto3" json:"share,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Share) Reset() {
-	*x = Share{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Share) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Share) ProtoMessage() {}
-
-func (x *Share) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Share.ProtoReflect.Descriptor instead.
-func (*Share) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{32}
-}
-
-func (x *Share) GetShare() []byte {
-	if x != nil {
-		return x.Share
-	}
-	return nil
-}
-
 // The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 type ImageFacts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2213,7 +2166,7 @@ type ImageFacts struct {
 
 func (x *ImageFacts) Reset() {
 	*x = ImageFacts{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[33]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2225,7 +2178,7 @@ func (x *ImageFacts) String() string {
 func (*ImageFacts) ProtoMessage() {}
 
 func (x *ImageFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[33]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2238,7 +2191,7 @@ func (x *ImageFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageFacts.ProtoReflect.Descriptor instead.
 func (*ImageFacts) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{33}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ImageFacts) GetImageJson() []byte {
@@ -2375,9 +2328,7 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\x06pruned\x18\x01 \x03(\tR\x06pruned\x12\x1f\n" +
 	"\vlist_length\x18\x02 \x01(\rR\n" +
 	"listLength\x12#\n" +
-	"\rlist_capacity\x18\x03 \x01(\rR\flistCapacity\"\x1d\n" +
-	"\x05Share\x12\x14\n" +
-	"\x05share\x18\x01 \x01(\fR\x05share\"+\n" +
+	"\rlist_capacity\x18\x03 \x01(\rR\flistCapacity\"+\n" +
 	"\n" +
 	"ImageFacts\x12\x1d\n" +
 	"\n" +
@@ -2431,7 +2382,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP() []byte {
 }
 
 var file_chalkos_kubernetes_v1_kubernetes_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(Phase)(0),                           // 0: chalkos.kubernetes.v1.Phase
 	(RotationStep)(0),                    // 1: chalkos.kubernetes.v1.RotationStep
@@ -2467,24 +2418,23 @@ var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(*UnrevokeNodeResponse)(nil),         // 31: chalkos.kubernetes.v1.UnrevokeNodeResponse
 	(*PruneRevokedRequest)(nil),          // 32: chalkos.kubernetes.v1.PruneRevokedRequest
 	(*PruneRevokedResponse)(nil),         // 33: chalkos.kubernetes.v1.PruneRevokedResponse
-	(*Share)(nil),                        // 34: chalkos.kubernetes.v1.Share
-	(*ImageFacts)(nil),                   // 35: chalkos.kubernetes.v1.ImageFacts
-	(*v1.BGPStatus)(nil),                 // 36: chalkos.node.v1.BGPStatus
-	(*timestamppb.Timestamp)(nil),        // 37: google.protobuf.Timestamp
+	(*ImageFacts)(nil),                   // 34: chalkos.kubernetes.v1.ImageFacts
+	(*v1.BGPStatus)(nil),                 // 35: chalkos.node.v1.BGPStatus
+	(*timestamppb.Timestamp)(nil),        // 36: google.protobuf.Timestamp
 }
 var file_chalkos_kubernetes_v1_kubernetes_proto_depIdxs = []int32{
 	0,  // 0: chalkos.kubernetes.v1.StatusResponse.phase:type_name -> chalkos.kubernetes.v1.Phase
 	6,  // 1: chalkos.kubernetes.v1.StatusResponse.revoked_nodes:type_name -> chalkos.kubernetes.v1.RevokedNode
 	7,  // 2: chalkos.kubernetes.v1.StatusResponse.pods_not_running:type_name -> chalkos.kubernetes.v1.NodePod
 	8,  // 3: chalkos.kubernetes.v1.StatusResponse.control_plane_static_pods:type_name -> chalkos.kubernetes.v1.ControlPlanePod
-	36, // 4: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
-	37, // 5: chalkos.kubernetes.v1.RevokedNode.revoked_at:type_name -> google.protobuf.Timestamp
+	35, // 4: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
+	36, // 5: chalkos.kubernetes.v1.RevokedNode.revoked_at:type_name -> google.protobuf.Timestamp
 	12, // 6: chalkos.kubernetes.v1.EtcdMembersResponse.members:type_name -> chalkos.kubernetes.v1.EtcdMember
 	12, // 7: chalkos.kubernetes.v1.EtcdRemoveMemberResponse.removed:type_name -> chalkos.kubernetes.v1.EtcdMember
 	1,  // 8: chalkos.kubernetes.v1.RotationStepRequest.step:type_name -> chalkos.kubernetes.v1.RotationStep
 	23, // 9: chalkos.kubernetes.v1.RotationStepResponse.encrypted:type_name -> chalkos.kubernetes.v1.EncryptedObjects
-	37, // 10: chalkos.kubernetes.v1.RevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	37, // 11: chalkos.kubernetes.v1.UnrevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	36, // 10: chalkos.kubernetes.v1.RevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	36, // 11: chalkos.kubernetes.v1.UnrevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
 	2,  // 12: chalkos.kubernetes.v1.KubernetesService.Status:input_type -> chalkos.kubernetes.v1.StatusRequest
 	4,  // 13: chalkos.kubernetes.v1.KubernetesService.BGPStatus:input_type -> chalkos.kubernetes.v1.BGPStatusRequest
 	9,  // 14: chalkos.kubernetes.v1.KubernetesService.Bootstrap:input_type -> chalkos.kubernetes.v1.BootstrapRequest
@@ -2529,7 +2479,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc), len(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   34,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

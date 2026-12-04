@@ -506,13 +506,6 @@ message PruneRevokedResponse {
   uint32 list_capacity = 3;
 }
 
-// A node's Kubernetes share, as ApplyConfig and Install deliver it in their flavor payloads.
-message Share {
-  // The share (JSON): the CAs and keys for a control-plane node, the CA certificate and a kubelet
-  // client certificate for a worker.
-  bytes share = 1;
-}
-
 // The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 message ImageFacts {
   // The image's Kubernetes facts: the release of the image's kubelet and the pod network it ships.

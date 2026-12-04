@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/materials"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
@@ -580,4 +581,42 @@ func TestServiceAccountFinishNowReadsNoTokenLifetime(t *testing.T) {
 	}
 	req.Now = true
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+}
+
+// A rotation does not start while a node that holds the node CA runs an image that declares no
+// materials: it could never be delivered the node CA, and the rotation would wait for it in vain.
+func TestRotationRefusesAHolderWithoutDeclarations(t *testing.T) {
+	for _, kind := range []clustersecrets.RotationKind{clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA, clustersecrets.RotateKubernetesCA} {
+		t.Run(string(kind), func(t *testing.T) {
+			_, store, d, nodes := lab(t)
+			nodes[1].Declarations = nil
+			_, err := d.Step(context.Background(), store, nodes, rotation.Request{Cluster: "lab", Kind: kind, Begin: true})
+			if want := "cp2 holds the node CA, but its image declares no materials"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+			if rot := store.Secrets().Rotation; rot != nil {
+				t.Errorf("the rotation began: %+v", rot)
+			}
+		})
+	}
+}
+
+// A rotation does not start while a node that holds the node CA runs an image whose declarations
+// share no node CA with it: its cut, as a delivery cuts it, would never hold the node CA.
+func TestRotationRefusesAHolderWhoseCutOmitsTheNodeCA(t *testing.T) {
+	_, store, d, nodes := lab(t)
+	decl := *nodes[1].Declarations
+	decl.Shares = slices.Clone(decl.Shares)
+	for i, sh := range decl.Shares {
+		sh.Key = slices.DeleteFunc(slices.Clone(sh.Key), func(name string) bool { return name == materials.NodeCA })
+		decl.Shares[i] = sh
+	}
+	nodes[1].Declarations = &decl
+	_, err := d.Step(context.Background(), store, nodes, rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true})
+	if want := "cp2 holds the node CA, but the materials its image declares give it no nodeCA"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if rot := store.Secrets().Rotation; rot != nil {
+		t.Errorf("the rotation began: %+v", rot)
+	}
 }

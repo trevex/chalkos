@@ -204,20 +204,20 @@ address](ha-control-plane.md#a-control-plane-lost-its-pinned-address) describes.
 ## The kubelet certificate was lost with VAR
 
 A worker's kubelet renews its client certificate itself and keeps it on VAR. A worker whose VAR
-lost its data falls back to the kubelet certificate in its Kubernetes share on STATE, which it
-received at install. When that one expired too, the kubelet cannot join, and the certificates
+lost its data falls back to the kubelet client certificate in its materials on STATE, which it
+received at install or with its last delivery of materials. When that one expired too, the kubelet cannot join, and the certificates
 section of `chalkctl status w1` says:
 
 ```text
 certificates:
   ...
-  kubelet client  expires 2026-09-14  expired; deliver a new one with chalkctl config apply w1 --kubernetes-share
+  kubelet client  expires 2026-09-14  expired; deliver a new one with chalkctl config apply w1 --materials
 ```
 
-Deliver a new share with a new kubelet certificate:
+Deliver the node's materials again, with a new kubelet certificate:
 
 ```sh
-chalkctl config apply w1 --kubernetes-share --secrets=secrets.age
+chalkctl config apply w1 --materials --secrets=secrets.age
 ```
 
 chalkctl issues the certificate from the Kubernetes CA in the secrets file.

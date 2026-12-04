@@ -256,10 +256,10 @@ func (f storageFacts) Run(ctx context.Context, c facts.Command, stdin []byte, _ 
 func writeFacts(t *testing.T, s *Server, cluster string) {
 	t.Helper()
 	defined := map[string]facts.Definition{
-		"share":    {File: filepath.Join(s.Paths.StateDir, "kubernetes", "share.json"), Fields: []string{"kind"}, HashOthers: true},
-		"recorded": {File: filepath.Join(s.Paths.StateDir, "storage", "storage.json")},
-		"disks":    {Command: []string{storageCommand, "facts", "disks"}},
-		"fallback": {Command: []string{storageCommand, "facts", "fallback"}, Inputs: []string{facts.FallbackSecret}},
+		"materials": {File: filepath.Join(s.Paths.StateDir, "kubernetes", "materials.json"), Fields: []string{"kind", "materials"}},
+		"recorded":  {File: filepath.Join(s.Paths.StateDir, "storage", "storage.json")},
+		"disks":     {Command: []string{storageCommand, "facts", "disks"}},
+		"fallback":  {Command: []string{storageCommand, "facts", "fallback"}, Inputs: []string{facts.FallbackSecret}},
 	}
 	if cluster != "" {
 		defined["cluster"] = facts.Definition{File: cluster}

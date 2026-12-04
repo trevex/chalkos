@@ -21,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -69,6 +70,18 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	ta := newTestApp(t)
 	ta.pollInterval = 5 * time.Millisecond
 	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
+	// The images of the cluster's flavor, from which chalkctl reads what each node's materials are
+	// cut by: those of the nodes without Kubernetes declare none.
+	kubernetes := slices.ContainsFunc(nodes, func(n testNode) bool { return n.kind != "" })
+	for _, n := range nodes {
+		dir := filepath.Join(ta.dir, "images", n.image)
+		writeImageDir(t, dir, n.image, "metal", testRootHash, kubernetes)
+		if kubernetes && n.kind == "" {
+			if err := os.Remove(filepath.Join(dir, materials.File)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	var specs []kuberotationtest.Spec
 	for _, n := range nodes {
 		specs = append(specs, kuberotationtest.Spec{Name: n.name, Kind: n.kind})
@@ -534,6 +547,7 @@ func TestRotateRefusesWithoutRevokedNodes(t *testing.T) {
 
 	plain := newRotationLab(t)
 	plain.ta.fleetFile = writeNodes(t, plain.ta.dir, []testNode{{"n1", "", "plain-metal"}}, nil)
+	writeImageDir(t, filepath.Join(plain.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)
 	for name := range plain.Nodes {
 		if name != "n1" {
 			plain.Nodes[name].Down = true

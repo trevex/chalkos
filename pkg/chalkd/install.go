@@ -113,6 +113,10 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 			contract = nil
 		}
 	}
+	m, err := s.installMaterials(contract)
+	if err != nil {
+		return nil, err
+	}
 	name, err := headerName(h)
 	if err != nil {
 		return nil, err
@@ -136,17 +140,17 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	switch target := h.Target.(type) {
 	case *nodev1.InstallHeader_InPlace:
 		if placing {
-			// The payloads are planned against chalkd's own translation before anything changes,
+			// The materials are planned against chalkd's own translation before anything changes,
 			// as from the installer.
-			if _, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
+			if _, err := s.installState(ctx, m, h, stored.Identity); err != nil {
 				return nil, err
 			}
 			log.Printf("installing in place %q with the root hash %x, pulled from %s", h.Image.GetImageId(), h.Image.GetRootHash(), h.GetSource().GetOci().GetReference())
-			err = s.placeInPlace(ctx, h, name, stored, req, pull)
+			err = s.placeInPlace(ctx, h, m, name, stored, req, pull)
 			break
 		}
 		req.Config = stored
-		if req.FlavorPayloads, err = s.installPayloads(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
+		if req.State, err = s.installState(ctx, m, h, stored.Identity); err != nil {
 			return nil, err
 		}
 		log.Print("installing in place")
@@ -154,11 +158,11 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	case *nodev1.InstallHeader_Disk:
 		d := target.Disk
 		ref := storage.Ref{Path: d.Path, Selector: storage.Selector{Model: d.Model, Serial: d.Serial, WWN: d.Wwn, Size: d.Size, Type: d.Type}}
-		// The payloads are planned against the installer's own translation before the disk
-		// changes, so one no flavor takes, or a share for another node or kind, is refused with the
-		// disk untouched. installCheck plans them again against the identity the image's checker
+		// The materials are planned against the installer's own translation before the disk
+		// changes, so undeclared ones, or those of another node or kind, are refused with the disk
+		// untouched. installCheck plans them again against the identity the image's checker
 		// gives, which STATE records them with.
-		if _, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, stored.Identity); err != nil {
+		if _, err := s.installState(ctx, m, h, stored.Identity); err != nil {
 			return nil, err
 		}
 		img := imageHeader(h.Image)
@@ -180,7 +184,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 			SystemDefinitions: contract.GetSystemDefinitions(),
 			WipeDisk:          h.WipeDisk,
 			Check: func(ctx context.Context, st install.Store, system string) (install.Checked, error) {
-				return s.installCheck(ctx, st, system, h, name, stored.Delivered)
+				return s.installCheck(ctx, st, system, h, m, name, stored.Delivered)
 			},
 		})
 	}
@@ -200,20 +204,20 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 // inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
 // read null; its hardware is the node's. In place every fact reads null, as the running image
 // reads them there. It returns the image's config slot, Secret values restored, and the header's
-// payloads, checked against the checker's identity by the flavors chalkd is built with, as the
-// image's flavor need not run. Install holds s.mu.
-func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, name string, docs []config.Document) (install.Checked, error) {
+// materials, checked against the checker's identity by chalkd's plugin of the image's flavor, which
+// need not run. Install holds s.mu.
+func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, m installMaterials, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
 	next, warnings, err := s.checkWithImage(ctx, st, system, h.GetImage().GetPlatform(), name, imageCheck{delivered: docs, secret: h.FallbackSecret, image: root, writing: root, install: !s.Installer})
 	if err != nil {
 		return install.Checked{}, err
 	}
 	logWarnings(root, warnings)
-	payloads, err := s.installPayloads(ctx, flavor.All[flavor.Delivery](s.Plugins), h, next.Identity)
+	state, err := s.installState(ctx, m, h, next.Identity)
 	if err != nil {
 		return install.Checked{}, err
 	}
-	return install.Checked{Config: next, FlavorPayloads: payloads}, nil
+	return install.Checked{Config: next, State: state}, nil
 }
 
 // placeInPlace installs the node in place with the image pull, which the node does not run, with
@@ -221,11 +225,11 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 // the pulled image's schemas, which InPlace checks the request with before anything changes; the
 // pulled image's checker decides. Once those checks passed, the image goes into the inactive slot
 // through the slot writer of an upgrade and is staged there once installCheck passed the config
-// as delivered on its store. STATE then gets the storage, the config slot and the payloads that
+// as delivered on its store. STATE then gets the storage, the config slot and the materials that
 // check gave, and a provenance record of the image, and the image is activated before the node
 // is marked installed. An install that failed runs again: the slot writer passes over what it
 // wrote, and an image it staged is checked again. Install holds s.mu.
-func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, name string, stored slot.Stored, req install.Request, pull *ociimage.Pull) error {
+func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, m installMaterials, name string, stored slot.Stored, req install.Request, pull *ociimage.Pull) error {
 	img := imageHeader(h.Image)
 	slots := s.imageSlots()
 	req.Config = stored
@@ -237,7 +241,7 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, name
 		var checked install.Checked
 		res, err := slots.Place(ctx, img, func(st imageStore, system string) error {
 			var err error
-			checked, err = s.installCheck(ctx, st, system, h, name, stored.Delivered)
+			checked, err = s.installCheck(ctx, st, system, h, m, name, stored.Delivered)
 			return err
 		}, pull)
 		if err != nil {
@@ -262,17 +266,56 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, name
 	return s.InPlace(ctx, req, img.RootHash)
 }
 
-// installPayloads hands the header's payloads to the flavors among deliveries that take them,
-// planned as an install with the identity the node is installed with, and returns their writers.
-func (s *Server) installPayloads(ctx context.Context, deliveries []flavor.Delivery, h *nodev1.InstallHeader, identity []byte) ([]func(stateDir string) error, error) {
-	commits, err := flavor.Plan(ctx, deliveries, h.FlavorPayloads, flavor.Planned{Identity: identity, OSCA: string(h.CaCertificate), Install: true})
+// installMaterials are what an install plans the header's materials by: the declarations of the
+// image installed and the delivery plugin of its flavor.
+type installMaterials struct {
+	declared   []byte
+	deliveries []flavor.Delivery
+}
+
+// installMaterials are the materials of the image an install writes, whose contract is c: the
+// running image's, in place without an image of its own, when c is nil. The plugin of another
+// image's flavor is the one its contract's facts belong to; an image whose flavor has no facts
+// has none.
+func (s *Server) installMaterials(c *nodev1.ImageContract) (installMaterials, error) {
+	if c == nil {
+		m := installMaterials{deliveries: flavor.ActiveHooks[flavor.Delivery](s.Plugins)}
+		if s.Loader.Contract != nil {
+			m.declared = s.Loader.Contract.Secrets
+		}
+		return m, nil
+	}
+	p, err := s.Plugins.OfFacts(c.GetFlavorFacts())
+	if err != nil {
+		return installMaterials{}, rpc.Errorf(connect.CodeInvalidArgument, "the image's contract: %w", err)
+	}
+	m := installMaterials{declared: c.GetSecrets()}
+	if d, ok := p.(flavor.Delivery); ok {
+		m.deliveries = []flavor.Delivery{d}
+	}
+	return m, nil
+}
+
+// installState checks the header's materials against the declarations of the image installed and
+// has the plugin of its flavor plan them as an install with the identity the node is installed
+// with, and returns what writes them, and what the plugin keeps of them, on STATE.
+func (s *Server) installState(ctx context.Context, m installMaterials, h *nodev1.InstallHeader, identity []byte) ([]func(stateDir string) error, error) {
+	// An install lays out STATE afresh, so the node holds no materials yet.
+	write, err := planMaterials(h.Materials, m.declared, "")
+	if err != nil {
+		return nil, err
+	}
+	commits, err := flavor.Plan(ctx, m.deliveries, flavor.Planned{Materials: h.Materials, Identity: identity, OSCA: string(h.CaCertificate), Install: true})
 	if err != nil {
 		return nil, err
 	}
 	var writers []func(stateDir string) error
+	if write != nil {
+		writers = append(writers, write)
+	}
 	for _, c := range commits {
-		if c.Payloads != nil {
-			writers = append(writers, c.Payloads)
+		if c.State != nil {
+			writers = append(writers, c.State)
 		}
 	}
 	return writers, nil

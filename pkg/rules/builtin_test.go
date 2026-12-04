@@ -58,8 +58,8 @@ func TestRegistryRules(t *testing.T) {
 }
 
 // The kubelet applies the node's provider ID, labels and taints, and the control-plane taint,
-// when it registers the node, so a node holding a Kubernetes share refuses changes to them. A node
-// without a share, as at its install, and unchanged values pass.
+// when it registers the node, so a node holding Kubernetes materials refuses changes to them. A node
+// without materials, as at its install, and unchanged values pass.
 func TestRegistrationRules(t *testing.T) {
 	set := builtinRules(t)
 	docs := func(node, cluster string) []config.Document {
@@ -91,16 +91,16 @@ func TestRegistrationRules(t *testing.T) {
 				"add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			share := storageFacts{"share": map[string]any{"kind": "controlplane"}}
+			share := storageFacts{"materials": map[string]any{"kind": "controlplane"}}
 			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.node, tc.cluster)), Old: config.Redact(old), Facts: share, Node: "n1"}, tc.want)
-			// A node without a share has not registered.
-			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.node, tc.cluster)), Old: config.Redact(old), Facts: storageFacts{"share": nil}, Node: "n1"}, nil)
+			// A node without materials has not registered.
+			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.node, tc.cluster)), Old: config.Redact(old), Facts: storageFacts{"materials": nil}, Node: "n1"}, nil)
 		})
 	}
 }
 
-// A node that holds a Kubernetes share keeps its Cluster's domain and address families, refused
-// with the generated message that names the field and both values; a node without a share takes
+// A node that holds Kubernetes materials keeps its Cluster's domain and address families, refused
+// with the generated message that names the field and both values; a node without materials takes
 // any.
 func TestFixedNodeRules(t *testing.T) {
 	set := builtinRules(t)
@@ -109,7 +109,7 @@ func TestFixedNodeRules(t *testing.T) {
 			`"podCIDRs": {"ipv4": "10.244.0.0/16", "ipv6": "fd00:10:244::/56"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12", "ipv6": "fd00:10:96::/112"}, `+
 			`"dnsIPs": {"ipv4": null, "ipv6": null}, "allowSchedulingOnControlPlanes": false}`)}
 	}
-	const tail = "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster"
+	const tail = "; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster"
 	old := cluster(`["ipv4"]`, "cluster.local")
 	for _, tc := range []struct {
 		name string
@@ -121,9 +121,9 @@ func TestFixedNodeRules(t *testing.T) {
 		{"families", cluster(`["ipv4", "ipv6"]`, "cluster.local"), []string{"Cluster/default: spec.ipFamilies: the config changes ipFamilies from ipv4 to ipv4, ipv6" + tail}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			share := storageFacts{"share": map[string]any{"kind": "controlplane"}}
+			share := storageFacts{"materials": map[string]any{"kind": "controlplane"}}
 			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Old: config.Redact(old), Facts: share, Node: "n1"}, tc.want)
-			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Old: config.Redact(old), Facts: storageFacts{"share": nil}, Node: "n1"}, nil)
+			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Old: config.Redact(old), Facts: storageFacts{"materials": nil}, Node: "n1"}, nil)
 		})
 	}
 }

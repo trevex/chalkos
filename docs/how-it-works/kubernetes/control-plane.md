@@ -167,9 +167,9 @@ that voter in the request's `leader` field, as the Cluster API control-plane pro
 it, chalkd takes the first healthy voter by name. If the hand-off fails, the removal goes ahead and
 chalkd logs why.
 
-## Workers join with the certificate from their share
+## Workers join with the certificate from their materials
 
-A worker receives a kubelet client certificate for its own node name in its share at install. Its
+A worker receives a kubelet client certificate for its own node name in its materials at install. Its
 kubelet registers at the cluster endpoint with that certificate, so the worker needs no token and
 no join step. [Kubernetes certificates](certificates.md#kubelets-renew-their-own-certificates)
 explains how the kubelet renews it and gets its serving certificate.
@@ -241,7 +241,7 @@ stopped. The diagram shows how a node moves between the states.
 
 ```mermaid
 stateDiagram-v2
-    state "no share" as NoShare
+    state "no materials" as NoMaterials
     state "preparing" as Preparing
     state "preparation failed" as Failed
     state "waiting for the cluster" as Waiting
@@ -250,8 +250,8 @@ stateDiagram-v2
     state "joined" as Joined
     state "left etcd" as Left
     state "etcd data missing" as Missing
-    [*] --> NoShare
-    NoShare --> Preparing: share delivered (install or config apply --kubernetes-share)
+    [*] --> NoMaterials
+    NoMaterials --> Preparing: materials delivered (install or config apply)
     Preparing --> Failed: a step fails
     Preparing --> Joined: worker
     Preparing --> Waiting: control plane
@@ -282,7 +282,7 @@ acts on them.
 
 ## Related pages
 
-- [How Kubernetes runs on a node](overview.md): the components, the share and the config.
+- [How Kubernetes runs on a node](overview.md): the components, the materials and the config.
 - [Bootstrap and get a kubeconfig](../../kubernetes/bootstrap.md#bootstrap-the-first-control-plane)
   for the bootstrap, and [Run a highly available control plane](../../kubernetes/ha-control-plane.md)
   for joins and membership changes.

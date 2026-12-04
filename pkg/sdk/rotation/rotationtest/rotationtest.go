@@ -17,7 +17,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
@@ -102,8 +101,8 @@ type Flavor interface {
 	FlavorName() string
 	// Register registers the flavor's own API beside the node API, as a chalkd flavor does.
 	Register(server *connect.Server)
-	// ApplyFlavor applies the node's flavor payload (ApplyConfigRequest.flavor_payloads[0]).
-	ApplyFlavor(payload *anypb.Any) error
+	// ApplyFlavor applies the node's materials (ApplyConfigRequest.materials).
+	ApplyFlavor(ms *nodev1.Materials) error
 	// AddStatus adds the flavor's own trust and certificates to a node's status.
 	AddStatus(st *nodev1.StatusResponse)
 }
@@ -169,9 +168,9 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-	case len(req.FlavorPayloads) > 0:
+	case req.Materials != nil:
 		if n.Flavor != nil {
-			if err := n.Flavor.ApplyFlavor(req.FlavorPayloads[0]); err != nil {
+			if err := n.Flavor.ApplyFlavor(req.Materials); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 		}

@@ -93,12 +93,12 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/schema/schematest` | the fixture schemas of `test/fixtures`, loaded or copied | `pkg/chalkctl`, `cmd/chalkos-rules` |
 | `pkg/chalkd/chalkdtest` | chalkd's built-in flavors and the Kubernetes image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd` |
 | `pkg/chalkd/flavor/flavortest` | a flavor's API checked against its plugin's permissions, and the arguments its commands refuse | `pkg/chalkd/daemon`, the flavors of `pkg/chalkd/flavors` |
-| `pkg/chalkd/flavors/kubernetes/kubernetestest` | a node's Kubernetes files, shares and CAs, and stand-ins for the preparation, the API server's Node and chalkd | `pkg/chalkd`, `pkg/chalkctl` |
+| `pkg/chalkd/flavors/kubernetes/kubernetestest` | a node's Kubernetes files, materials and CAs, and stand-ins for the preparation, the API server's Node and chalkd | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/chalkd/renewal/renewaltest` | the waits of a `Renewal`, run in the test's synctest bubble, which hands the test each check | `pkg/chalkd` |
 | `pkg/clustersecrets/secretstest` | a fleet's secrets file with a Kubernetes cluster whose materials are those the Kubernetes images declare, and those declarations, which a test checks against a built image's `secrets.json` | `pkg/chalkctl`, `pkg/chalkd`, `pkg/kubernetes`, `pkg/sdk` |
 | `pkg/sdk/sdktest` | a chalkd node served over TLS, in maintenance mode or normal mode with a node certificate, for the tests that dial it | `pkg/sdk`, `pkg/chalkctl` |
-| `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and flavor payload it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
-| `pkg/sdk/flavors/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes flavor: the share it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the revoked nodes and the rotation steps | `pkg/sdk/flavors/kubernetes`, `pkg/chalkctl` |
+| `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and materials it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
+| `pkg/sdk/flavors/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes flavor: the materials it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the revoked nodes and the rotation steps | `pkg/sdk/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/kubernetes/kubetest` | a cluster and its images, a node, and the `Cluster` and `Node` documents that describe them | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/kubernetes/etcd/etcdtest` | etcd members in the test's process, with mutual TLS from a test CA | `pkg/chalkd/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/router/derive/derivetest` | a router's documents as its outputs and validator take them, and the scenarios both test | `cmd/chalkos-render`, `pkg/router` |
@@ -119,7 +119,7 @@ before. `newTestServer` returns a server in a given mode whose paths point at fi
 its storage section, and `configServer` one that runs the base config with a demo output and
 effect. `trialServer` is `configServer` whose trial deadlines stop with the test, and
 `stagedServer` is `configServer` after an upgrade without a reboot. `clusterServer` builds on
-`configServer` with a Kubernetes share, and `kubernetesServer` and `routerServer` build on
+`configServer` with Kubernetes materials, and `kubernetesServer` and `routerServer` build on
 `installedServer` with the files of their flavor. `enrolServer` is a maintenance server with
 firmware in Setup Mode or not. Each returns the server and its `tooltest.Runner`, except
 `trialServer` and `enrolServer`.

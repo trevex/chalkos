@@ -365,7 +365,7 @@ func whyNot(err error) string {
 // countEncrypted counts the objects of the encrypted resources the node's etcd member holds,
 // by the name of the key each is encrypted with, which the API server writes before the
 // ciphertext: k8s:enc:<provider>:v1:<name>:.
-func (k *side) countEncrypted(ctx context.Context, c k8s.Cluster, share kpki.Share) ([]*kubernetesv1.EncryptedObjects, error) {
+func (k *side) countEncrypted(ctx context.Context, c k8s.Cluster, share kpki.Secrets) ([]*kubernetesv1.EncryptedObjects, error) {
 	cli, err := k.dialEtcd(c, share)
 	if err != nil {
 		return nil, err

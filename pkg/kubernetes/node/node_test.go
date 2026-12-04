@@ -22,6 +22,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/vxlan"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/pki/pkitest"
 )
@@ -72,7 +73,7 @@ func withCluster(t *testing.T, s State, edit func(c *kubernetes.Cluster)) {
 	writeCluster(t, s, c)
 }
 
-// testNode prepares the files of a node of the kind named name, with a share issued from k.
+// testNode prepares the files of a node of the kind named name, with materials cut from k.
 func testNode(t *testing.T, kind, name string, k *clustersecrets.KubernetesSecrets) State {
 	t.Helper()
 	root := t.TempDir()
@@ -89,17 +90,17 @@ func testNode(t *testing.T, kind, name string, k *clustersecrets.KubernetesSecre
 	write(t, s.NodeFile, `{"hostname": "`+name+`", "network": {"networks": {"10-lan": {"address": ["192.168.100.11/24"]}}},
 	  "layers": {"kubernetes": {"nodeName": "`+name+`", "nodeIPs": ["192.168.100.11"], "labels": {"zone": "a", "disk": "ssd"}, "taints": []}}}`)
 	if k != nil {
-		share, err := kpki.WorkerShare(k, name, now)
-		if kind == kubernetes.KindControlPlane {
-			share = kpki.ControlPlaneShare(k, pkitest.NodeCA(t, time.Now()))
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _ := share.Encode()
-		write(t, s.Share(), string(data))
+		writeMaterials(t, s, k, kind, name, now)
 	}
 	return s
+}
+
+// writeMaterials gives the node of the kind the materials cut from k at at.
+func writeMaterials(t *testing.T, s State, k *clustersecrets.KubernetesSecrets, kind, name string, at time.Time) {
+	t.Helper()
+	if err := materials.Write(s.Materials(), secretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, time.Now()), kind, name, at)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // onNode picks the node's addresses among addrs on eth0, as Prepare does on a node whose
@@ -160,7 +161,7 @@ func TestPrepareWorker(t *testing.T) {
 	if err := s.Prepare(now, picked, nil); err != nil {
 		t.Fatal(err)
 	}
-	share, err := s.ReadShare()
+	share, err := s.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -731,12 +732,11 @@ func TestPrepareKeepsRenewedCertificate(t *testing.T) {
 	}
 
 	// A share delivered later carries a newer certificate, which replaces the renewed one.
-	newer, err := kpki.WorkerShare(k, "w1", now.Add(60*24*time.Hour))
+	writeMaterials(t, s, k, kubernetes.KindWorker, "w1", now.Add(60*24*time.Hour))
+	newer, err := s.ReadSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := newer.Encode()
-	write(t, s.Share(), string(data))
 	if err := s.Prepare(now.Add(61*24*time.Hour), picked, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +798,7 @@ func TestPrepareReplacesUntrustedRenewedCertificate(t *testing.T) {
 			if err := s.Prepare(tc.at, picked, nil); err != nil {
 				t.Fatal(err)
 			}
-			share, err := s.ReadShare()
+			share, err := s.ReadSecrets()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -857,17 +857,13 @@ func TestPrepareControlPlane(t *testing.T) {
 func TestPrepareRefusesMismatchedShare(t *testing.T) {
 	k := secrets(t)
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", nil)
-	worker, _ := kpki.WorkerShare(k, "cp1", now)
-	data, _ := worker.Encode()
-	write(t, s.Share(), string(data))
+	writeMaterials(t, s, k, kubernetes.KindWorker, "cp1", now)
 	if err := s.Prepare(now, picked, nil); err == nil || !strings.Contains(err.Error(), "worker") {
 		t.Errorf("err = %v, want a kind mismatch", err)
 	}
 
 	s = testNode(t, kubernetes.KindWorker, "w1", nil)
-	other, _ := kpki.WorkerShare(k, "w2", now)
-	data, _ = other.Encode()
-	write(t, s.Share(), string(data))
+	writeMaterials(t, s, k, kubernetes.KindWorker, "w2", now)
 	if err := s.Prepare(now, picked, nil); err == nil || !strings.Contains(err.Error(), "w2") {
 		t.Errorf("err = %v, want a node mismatch", err)
 	}
@@ -1016,7 +1012,7 @@ func TestPreparationError(t *testing.T) {
 	if err := s.Prepare(now, picked, nil); err == nil {
 		t.Fatal("prepared a worker's share on a control-plane image")
 	}
-	if got := reason(); got != "the node's share is for a worker node, but its config gives it the type controlplane" {
+	if got := reason(); got != "the node's materials are a worker's, but its config gives it the type controlplane" {
 		t.Errorf("share of another kind: %q", got)
 	}
 	if exists(s.PreparedMarker()) {
@@ -1246,18 +1242,21 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	if err := s.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
-	share, err := kpki.ShareFor(&s, "lab", kubernetes.KindWorker, "w1", now)
+	switched, err := s.KubernetesOf("lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := share.Encode()
-	write(t, st.Share(), string(data))
+	writeMaterials(t, st, &switched, kubernetes.KindWorker, "w1", now)
 	if err := st.Prepare(now, picked, nil); err != nil {
 		t.Fatal(err)
 	}
 	ca, _ := os.ReadFile(st.KubeletCA())
 	if k, _ = s.KubernetesOf("lab"); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
 		t.Error("the kubelet does not trust both Kubernetes CAs")
+	}
+	share, err := st.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
 	}
 	if got := currentClient(t, st); got == old || got != *share.Kubelet {
 		t.Error("the kubelet kept its client certificate of the CA that no longer issues")

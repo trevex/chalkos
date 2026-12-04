@@ -1246,6 +1246,60 @@ func TestDeliveryResumesAnUnfinishedActivation(t *testing.T) {
 	}
 }
 
+// A node that runs the config but gets a delivery all the same gets it for good, as on trial it
+// would refuse a config that does not change it: also an ordered delivery's coordinator, which is
+// held first, and with --until deliver.
+func TestDeliveryRefreshesForGood(t *testing.T) {
+	t.Run("coordinator", func(t *testing.T) {
+		l := newLab(t, "cp1", "w1")
+		var named []string
+		l.constraints = []Constraint{changeConstraint{named: &named}}
+		cp1 := l.nodes["cp1"]
+		cp1.config = "v2"
+		var out lines
+		e := l.engineOf(&out)
+		e.FrontEnd = refreshingFront{}
+		rec, err := e.Plan(context.Background(), Request{Kind: KindDeliver, All: l.names(), Nodes: []string{"w1", "cp1"}, Until: UntilConfirm})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, _, err := e.Start(context.Background(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Run(ctx); err != nil {
+			t.Fatalf("%v\n%s", err, &out)
+		}
+		if got, want := l.taken(), []string{"hold-delivery cp1", "delivered cp1"}; !slices.Equal(got, want) {
+			t.Errorf("hooks %q, want %q", got, want)
+		}
+		if cp1.called("ApplyConfig") != 1 || cp1.called("ConfirmConfig") != 0 || cp1.trial != nil {
+			t.Errorf("cp1 got %v", cp1.calls)
+		}
+	})
+	t.Run("until deliver", func(t *testing.T) {
+		l := newLab(t, "n1", "n2")
+		l.nodes["n1"].config = "v2"
+		var out lines
+		e := l.engineOf(&out)
+		e.FrontEnd = refreshingFront{}
+		rec, err := e.Plan(context.Background(), Request{Kind: KindDeliver, All: l.names(), Nodes: []string{"n1", "n2"}, Until: UntilDeliver})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, _, err := e.Start(context.Background(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Run(ctx); err != nil {
+			t.Fatalf("%v\n%s", err, &out)
+		}
+		if n1 := l.nodes["n1"]; n1.called("ApplyConfig") != 1 || n1.trial != nil {
+			t.Errorf("n1 got %v", n1.calls)
+		}
+	})
+}
+
 // An ordered delivery holds a coordinator before it gives it again a config whose activation did
 // not finish, as that may restart its services as much as a new one.
 func TestDeliveryHoldsACoordinatorBeforeResuming(t *testing.T) {
@@ -1633,5 +1687,33 @@ func TestRollbackSendsNothing(t *testing.T) {
 	st := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Running: bootImage(root(1)), Previous: bootImage(root(0))}}
 	if e.Sends("w1", st) {
 		t.Error("a rollback sends its image")
+	}
+}
+
+// refreshingFront has every node that runs the config get a delivery all the same.
+type refreshingFront struct{ testFrontEnd }
+
+func (refreshingFront) Refresh(context.Context, *client.Conn, string) (bool, error) { return true, nil }
+
+// A Refresher has a node that runs the config get a delivery all the same.
+func TestDeliveryRefreshesANodeThatRunsTheConfig(t *testing.T) {
+	l := newLab(t, "n1", "n2")
+	l.nodes["n2"].config = "v2"
+	var out lines
+	e := l.engineOf(&out)
+	e.FrontEnd = refreshingFront{}
+	rec, err := e.Plan(context.Background(), Request{Kind: KindDeliver, All: l.names(), Nodes: []string{"n1", "n2"}, Until: UntilConfirm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := e.Start(context.Background(), rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Run(ctx); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if n := l.nodes["n2"]; n.called("ApplyConfig") != 1 || out.has("n2 runs config v2 already") {
+		t.Errorf("n2 got %v:\n%s", n.calls, &out)
 	}
 }

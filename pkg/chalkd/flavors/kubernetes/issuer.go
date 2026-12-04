@@ -45,7 +45,7 @@ func (p *Plugin) RenewNodeCertificate(ctx context.Context, req *kubernetesv1.Ren
 	return &kubernetesv1.RenewNodeCertificateResponse{CertificateChain: []byte(chain)}, nil
 }
 
-// nodeCA returns the node CA of a control-plane node's share; only control planes hold it.
+// nodeCA returns the node CA of a control-plane node's materials; only control planes hold it.
 func (k *side) nodeCA() (pki.CertKey, error) {
 	notControlPlane := rpc.Errorf(connect.CodeFailedPrecondition, "the node is not a control plane; control-plane nodes renew node certificates")
 	c, err := k.cluster()
@@ -55,14 +55,14 @@ func (k *side) nodeCA() (pki.CertKey, error) {
 	if c.Kind != k8s.KindControlPlane {
 		return pki.CertKey{}, notControlPlane
 	}
-	// A node that left etcd is no control plane of the cluster any more, though its share still
+	// A node that left etcd is no control plane of the cluster any more, though its materials still
 	// holds the node CA until it is reinstalled.
 	if m, _, err := k.state.ReadMembership(); err != nil {
 		return pki.CertKey{}, err
 	} else if m == knode.MembershipLeft {
 		return pki.CertKey{}, rpc.Errorf(connect.CodeFailedPrecondition, "the node left etcd and signs no node certificates; reinstall it to join the cluster again")
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return pki.CertKey{}, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
 	}

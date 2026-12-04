@@ -17,8 +17,8 @@ const (
 	NameKubeletClient = "kubelet client"
 	// NameKubeletServing is the kubelet's serving certificate.
 	NameKubeletServing = "kubelet serving"
-	// NameKubernetesShare stands for the certificates of a share the node cannot read.
-	NameKubernetesShare = "Kubernetes share"
+	// NameKubernetesMaterials stands for the certificates of materials the node cannot read.
+	NameKubernetesMaterials = "Kubernetes materials"
 	// NameServiceAccountKeys is the keys service-account tokens are signed with.
 	NameServiceAccountKeys = "service-account keys"
 	// NameEncryptionKeys is the keys the API server encrypts secrets with.

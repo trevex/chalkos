@@ -121,7 +121,7 @@ The Kubernetes line of `chalkctl status` names the node's kind and one of these 
 
 | State | Meaning |
 | --- | --- |
-| `no share` | The node holds no Kubernetes share yet; it gets one at install or with `chalkctl config apply --kubernetes-share` |
+| `no materials` | The node holds no Kubernetes materials yet; it gets them at install or with `chalkctl config apply` |
 | `preparing` | The preparation of the node's addresses, certificates and kubelet flags runs |
 | `waiting for the cluster at <endpoint>; bootstrap only the first control plane of a new cluster` | A control plane that found no cluster to join yet |
 | `joining the cluster at <endpoint>: <step>` | A join that runs, with its step or its last error |

@@ -23,10 +23,10 @@ import (
 // next time, and changes nothing.
 func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
 	s, r := clusterServer(t, k8s.KindWorker)
-	write(t, kubernetesState(s).Share(), "{")
+	write(t, kubernetesState(s).MaterialsFact(), "{")
 	r.Calls = nil
 	_, err := sendConfig(s, workerConfig)
-	if codeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "cannot check: fact share: ") || !strings.Contains(err.Error(), "share.json is not JSON") {
+	if codeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "cannot check: fact materials: ") || !strings.Contains(err.Error(), "materials.json is not JSON") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(r.Calls) != 0 {
@@ -73,22 +73,24 @@ spec: {data: {token: plain-secret}}
 	}
 }
 
-// The share fact holds the share's kind and the SHA-256 of each of its other keys, none of its
-// certificates and keys.
-func TestShareFactHoldsNoKeys(t *testing.T) {
+// The materials fact holds the materials' kind and, under materials, each material's digest, none
+// of their certificates and keys.
+func TestMaterialsFactHoldsNoKeys(t *testing.T) {
 	s, _ := clusterServer(t, k8s.KindControlPlane)
 	f := s.factsFor(context.Background(), config.Redacted{}, config.Redacted{}, "")
-	v, err := f.Fact("share")
+	v, err := f.Fact("materials")
 	if err != nil {
 		t.Fatal(err)
 	}
 	share, _ := v.(map[string]any)
-	if share["kind"] != k8s.KindControlPlane || share["nodeCA"] == nil {
-		t.Fatalf("share = %v, want its kind and the hash of its node CA", v)
+	digests, _ := share["materials"].(map[string]any)
+	if share["kind"] != k8s.KindControlPlane || len(share) != 2 || digests["nodeCA"] == nil {
+		t.Fatalf("share = %v, want its kind and the digest of its node CA", v)
 	}
-	for key, value := range share {
-		if h, ok := value.(string); key != "kind" && (!ok || len(h) != 64 || strings.Trim(h, "0123456789abcdef") != "") {
-			t.Errorf("share[%s] = %v, want a hex SHA-256", key, value)
+	for name, value := range digests {
+		h, ok := value.(string)
+		if hex, found := strings.CutPrefix(h, "sha256:"); !ok || !found || len(hex) != 64 || strings.Trim(hex, "0123456789abcdef") != "" {
+			t.Errorf("materials[%s] = %v, want a SHA-256 digest", name, value)
 		}
 	}
 }

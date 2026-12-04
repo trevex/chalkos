@@ -444,6 +444,7 @@ func kubernetesImage(t *testing.T, s *chalkd.Server) {
 	})
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
+	declareMaterials(t, s)
 }
 
 // kubeOf is the Kubernetes view of the test cluster lab's materials in s.
@@ -454,13 +455,6 @@ func kubeOf(t testing.TB, s clustersecrets.Secrets) clustersecrets.KubernetesSec
 		t.Fatal(err)
 	}
 	return k
-}
-
-// kubePtr is kubeOf as a pointer, as the Kubernetes shares take it.
-func kubePtr(t testing.TB, s clustersecrets.Secrets) *clustersecrets.KubernetesSecrets {
-	t.Helper()
-	k := kubeOf(t, s)
-	return &k
 }
 
 // clusterOf is the cluster a rotation of kind names: the test cluster lab for a flavor's kind,

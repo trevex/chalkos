@@ -120,7 +120,7 @@ func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l l
 	if err != nil {
 		return err
 	}
-	req.Config, req.FlavorPayloads = checked.Config, checked.FlavorPayloads
+	req.Config, req.State = checked.Config, checked.State
 	if err := i.installOn(ctx, target, req.SystemDefinitions, req.Request, h.RootHash); err != nil {
 		return err
 	}

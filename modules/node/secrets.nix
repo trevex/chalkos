@@ -2,8 +2,14 @@
 # secrets file, leaves it issues from them for each node, what each role of the cluster receives,
 # and the units that read them as credentials. They are built into /etc/chalkos/secrets.json, which
 # the image's directory and the contract of its OCI artifact carry, so chalkctl reads them without
-# a node.
-{ config, lib, ... }:
+# a node. chalkd keeps a node's materials on STATE and copies those of grantTo to
+# /run/chalkos/materials/<unit>, which each granted unit loads as its credentials.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   inherit (lib) mkOption types;
   cfg = config.chalkos.secrets;
@@ -188,6 +194,19 @@ let
     }) cfg.shares;
     inherit (cfg) grantTo;
   };
+  # A grant to a unit the image runs nothing as creates an empty unit, as a typo would, so the build
+  # checks that each granted unit has ExecStart= in its unit file or a drop-in, as grants.nix does
+  # for config kinds.
+  grantToCheck = pkgs.runCommand "chalkos-material-grants-check" { } ''
+    units=${config.environment.etc."systemd/system".source}
+    for unit in ${lib.escapeShellArgs (lib.attrNames cfg.grantTo)}; do
+      if ! grep -qs '^ExecStart=' "$units/$unit" "$units/$unit.d"/*.conf; then
+        echo "chalkos.secrets.grantTo grants materials to $unit, which runs nothing: neither its unit file nor a drop-in has ExecStart=" >&2
+        exit 1
+      fi
+    done
+    touch $out
+  '';
   declaresAny = cfg.materials != { } || cfg.leaves != { } || cfg.shares != [ ] || cfg.grantTo != { };
   # What a share names: nodeCA, core material, only with key; everything else a declared material
   # in key or trust, or a declared leaf in leaves.
@@ -251,7 +270,9 @@ in
       type = types.attrsOf (types.listOf types.str);
       default = { };
       description = ''
-        The materials and leaves each unit, by its name, reads as systemd credentials.
+        The materials and leaves each unit, by its name such as `acmedb.service`, reads as systemd
+        credentials: each file of a material is the credential `material_<name>.<file>`, such as
+        `material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`.
       '';
     };
   };
@@ -300,6 +321,23 @@ in
         message = "chalkos.secrets.materials.${name}: the algorithm of an x509-ca is ecdsa-p256";
       }) cfg.materials;
     }
+    (lib.mkIf (cfg.grantTo != { }) {
+      # systemd loads every file of the directory as the credential material_<file>. chalkd writes
+      # the directory, empty or not, for every granted unit when it loads the node's config; before
+      # that, the credential of SetCredential= stands in for it, which systemd would otherwise fail
+      # the unit for.
+      systemd.services = lib.mapAttrs' (
+        unit: _:
+        lib.nameValuePair (lib.removeSuffix ".service" unit) {
+          serviceConfig = {
+            LoadCredential = [ "material:/run/chalkos/materials/${unit}" ];
+            # systemd ignores a SetCredential= of an empty value.
+            SetCredential = [ "material:none" ];
+          };
+        }
+      ) cfg.grantTo;
+      chalkos.imageDirectory.checks = [ grantToCheck ];
+    })
     (lib.mkIf (config.chalkos.flavor != null) {
       environment.etc."chalkos/secrets.json".text = builtins.toJSON json;
       chalkos.imageDirectory.contractFiles."secrets.json" =

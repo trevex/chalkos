@@ -87,7 +87,7 @@ func etcdMember(t *testing.T, others ...string) (*client.Conn, map[string]*etcdt
 	t.Helper()
 	members := map[string]*etcdtest.Member{}
 	conn := controlPlane(t, func(o *kubernetesplugin.Options, s knode.State) {
-		share, err := s.ReadShare()
+		share, err := s.ReadSecrets()
 		if err != nil {
 			t.Fatal(err)
 		}

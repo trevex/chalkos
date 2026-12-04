@@ -37,6 +37,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -86,7 +87,7 @@ func TestBootstrapRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherKind, _ := kubernetesNode(t, k8s.KindControlPlane, false)
-	kubernetestest.OtherKindsShare(t, otherKind.k.state.Paths)
+	kubernetestest.OtherKindsMaterials(t, otherKind.k.state.Paths)
 	noFirewall, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	kubernetestest.WithoutFirewall(t, noFirewall.k.state.Paths)
 	for name, tc := range map[string]struct {
@@ -94,11 +95,11 @@ func TestBootstrapRefusals(t *testing.T) {
 		want string
 	}{
 		"worker":                {worker, "is a worker"},
-		"no share":              {noShare, "no Kubernetes share"},
+		"no materials":          {noShare, "no Kubernetes materials"},
 		"etcd with data":        {etcdData, "holds etcd data"},
 		"no address":            {noAddress, "no node address matches validSubnets 192.168.100.0/24"},
 		"preparing":             {preparing, "the node's Kubernetes files are not prepared yet; see chalkctl logs n1 --unit chalkos-kubernetes"},
-		"share of another kind": {otherKind, "preparation failed: the node's share is for a worker node, but its config gives it the type controlplane"},
+		"share of another kind": {otherKind, "preparation failed: the node's materials are a worker's, but its config gives it the type controlplane"},
 		"firewall":              {noFirewall, "preparation failed: accept VXLAN to the node's address: exit status 1"},
 	} {
 		var before map[string]string
@@ -143,7 +144,7 @@ func files(t *testing.T, dirs ...string) map[string]string {
 func TestBootstrapReturnsBeforeManifestsApplied(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
-		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, _ func(int)) error { <-ctx.Done(); return ctx.Err() }
+		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, _ func(int)) error { <-ctx.Done(); return ctx.Err() }
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		_, err := kubernetestest.Bootstrap(ctx, s)
@@ -164,7 +165,7 @@ func TestRestartDuringBootstrap(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 		apply := make(chan struct{})
-		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, applied func(int)) error {
+		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 			select {
 			case <-apply:
 				applied(3)
@@ -207,7 +208,7 @@ func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 		apply := make(chan struct{})
-		controlPlane := func(ctx context.Context, _ kpki.Share, applied func(int)) error {
+		controlPlane := func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 			select {
 			case <-apply:
 				applied(3)
@@ -346,16 +347,16 @@ func TestControlPlaneLoopRestarts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 		k := s.k
-		replaced := kubernetestest.Share(t, k8s.KindControlPlane, "n1")
-		want, err := kpki.ParseShare(replaced)
+		replaced := kubernetestest.Materials(t, k8s.KindControlPlane, "n1")
+		want, err := kpki.ReadSecrets(materials.Reader(replaced))
 		if err != nil {
 			t.Fatal(err)
 		}
 		var runs atomic.Int32
-		var second kpki.Share
-		k.hooks.ControlPlane = func(_ context.Context, share kpki.Share, applied func(int)) error {
+		var second kpki.Secrets
+		k.hooks.ControlPlane = func(_ context.Context, share kpki.Secrets, applied func(int)) error {
 			if runs.Add(1) == 1 {
-				if err := os.WriteFile(k.state.Share(), replaced, 0o600); err != nil {
+				if err := materials.Write(k.state.Materials(), replaced); err != nil {
 					return err
 				}
 				return errors.New("the API server went away")
@@ -391,7 +392,7 @@ func TestControlPlaneLoopWaitsForPreparation(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs := make(chan struct{}, 1)
-		k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, _ func(int)) error {
+		k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, _ func(int)) error {
 			select {
 			case runs <- struct{}{}:
 			default:
@@ -420,10 +421,7 @@ func TestControlPlaneLoopWaitsForPreparation(t *testing.T) {
 }
 
 func TestCredentialIsShortLived(t *testing.T) {
-	share, err := kpki.ParseShare(kubernetestest.Share(t, k8s.KindControlPlane, "n1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	share := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
 	clock := time.Now()
 	c := newCredential(share, func() time.Time { return clock })
 	first, err := c.GetClientCertificate(nil)
@@ -485,7 +483,7 @@ func TestReloadWaitsForTheLoopToEnd(t *testing.T) {
 		write(t, k.state.BootstrappedMarker(), "")
 		write(t, k.state.Pin(), "192.168.100.11\n")
 		events := make(chan string, 4)
-		k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Share, applied func(int)) error {
+		k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 			events <- "start"
 			applied(1)
 			<-ctx.Done()

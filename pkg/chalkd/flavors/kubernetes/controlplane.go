@@ -54,7 +54,7 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 const restartBackoff, maxRestartBackoff = 5 * time.Second, time.Minute
 
 // superviseControlPlane runs the control plane's loop and starts it again with backoff when it
-// fails, and at once when reloadControlPlane asks for it. Each start reads the share from STATE, so a share
+// fails, and at once when reloadControlPlane asks for it. Each start reads the materials from STATE, so materials
 // delivered since takes effect.
 func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), reload <-chan struct{}) {
 	backoff := restartBackoff
@@ -110,7 +110,7 @@ func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) err
 	if err := k.state.RefreshStaticPods(); err != nil {
 		log.Printf("kubernetes: render the static pods: %v", err)
 	}
-	share, err := k.state.ReadShare()
+	share, err := k.state.ReadSecrets()
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) err
 // runControlPlane waits for the local API server, then approves kubelet serving certificates and
 // applies the control plane's objects until that succeeds. chalkd's credential exists only in
 // memory.
-func (k *side) runControlPlane(ctx context.Context, share kpki.Share, applied func(n int)) error {
+func (k *side) runControlPlane(ctx context.Context, share kpki.Secrets, applied func(n int)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -135,7 +135,7 @@ func (k *side) runControlPlane(ctx context.Context, share kpki.Share, applied fu
 		return err
 	}
 	cred := newCredential(share, time.Now)
-	// Issuing once up front fails the loop early on a share that cannot issue.
+	// Issuing once up front fails the loop early on materials that cannot issue.
 	if _, err := cred.GetClientCertificate(nil); err != nil {
 		return fmt.Errorf("issue chalkd's client certificate: %w", err)
 	}
@@ -250,7 +250,7 @@ const splitInterval = time.Minute
 // watchSplit compares the cluster of the node's etcd member with the ones of the other control
 // planes' members until ctx ends, and reports in the node's status when they differ. It changes
 // nothing: which cluster's data to keep is the operator's decision.
-func (k *side) watchSplit(ctx context.Context, share kpki.Share) {
+func (k *side) watchSplit(ctx context.Context, share kpki.Secrets) {
 	for {
 		split, err := k.checkSplit(ctx, share)
 		// A check that could not tell keeps what the last one found.
@@ -277,7 +277,7 @@ func (k *side) watchSplit(ctx context.Context, share kpki.Share) {
 
 // checkSplit asks the node's etcd member and the other control planes' which cluster they belong
 // to; the split is nil when they agree.
-func (k *side) checkSplit(ctx context.Context, share kpki.Share) (*etcd.SplitError, error) {
+func (k *side) checkSplit(ctx context.Context, share kpki.Secrets) (*etcd.SplitError, error) {
 	c, err := k.cluster()
 	if err != nil {
 		return nil, err

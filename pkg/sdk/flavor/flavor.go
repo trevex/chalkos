@@ -62,20 +62,6 @@ func (s Set) NodeDocuments(docs []config.Document) []config.Document {
 	return docs
 }
 
-// Payloads are the payloads every flavor issues the node of the cluster with the documents, from
-// the cluster's part of the secrets at now.
-func (s Set) Payloads(sec clustersecrets.Secrets, cluster, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error) {
-	var payloads []*anypb.Any
-	for _, p := range Hooks[Payloads](s) {
-		got, err := p.Payloads(sec, cluster, node, docs, now)
-		if err != nil {
-			return nil, err
-		}
-		payloads = append(payloads, got...)
-	}
-	return payloads, nil
-}
-
 // ContractFacts are the facts of the flavor of an image's contract, whose files read reads by their
 // names in the image's directory; nil for an image whose flavor has none. An image carries one
 // flavor, so the facts of two are refused.
@@ -137,14 +123,6 @@ type Documents interface {
 	// NodeDocuments are the documents of a node's files that the node gets: docs or a new slice,
 	// with no document changed.
 	NodeDocuments(docs []config.Document) []config.Document
-}
-
-// Payloads is a flavor that issues a node payloads from its cluster's part of the secrets, such as
-// the Kubernetes share.
-type Payloads interface {
-	// Payloads are the flavor's payloads for the node of the cluster with the documents, issued
-	// from the cluster's part of the secrets at now; none for a node the flavor gives nothing.
-	Payloads(s clustersecrets.Secrets, cluster, node string, docs []config.Document, now time.Time) ([]*anypb.Any, error)
 }
 
 // Expiry is when a CA of the secrets expires and from when it is reported as expiring, with the
