@@ -21,8 +21,8 @@ on the Kubernetes flavor.
 
 | CA or key | Lifetime | Issues or does | Held by | Status warns |
 | --- | --- | --- | --- | --- |
-| OS CA | 10 years | Client certificates and the node CA; path length 1 | The secrets file; its certificate is on every installed node and in every image built with `osCA` | in its last year |
-| Node CA | 5 years | Node certificates, for TLS servers and clients only; path length 0 | The secrets file and every control plane | in its last 18 months |
+| OS CA | 10 years | Client certificates and each cluster's node CA; path length 1 | The secrets file; its certificate is on every installed node and in every image built with `osCA` | in its last year |
+| Node CA, one per cluster, `chalkos node CA <cluster> <yyyy-mm>` | 5 years | The node certificates of its cluster, for TLS servers and clients only; path length 0 | The secrets file and every control plane of its cluster | in its last 18 months |
 | Kubernetes CA | 10 years | The certificates of the API server, the controllers and chalkd, the kubelets' client certificates, and admin kubeconfigs | The secrets file and every control plane; workers get its certificate | in its last year |
 | Front-proxy CA | 10 years | The certificate the API server presents to aggregated API servers | The secrets file and every control plane | in its last year |
 | etcd CA | 10 years | etcd's server and peer certificates and those of its clients | The secrets file and every control plane | in its last year |
@@ -36,7 +36,7 @@ The secrets file also holds the recovery secret, from which each node's recovery
 
 | Certificate | Issued by | Lifetime | Renewed | Kept in |
 | --- | --- | --- | --- | --- |
-| Node certificate | chalkctl at install; a control plane, or chalkctl node renew | 1 year | by chalkd once two thirds of its lifetime have passed, checked about hourly; on a node without Kubernetes, by chalkctl node renew | `/state/chalkd/node.pem` on STATE, with its key and the node CA's certificate |
+| Node certificate | chalkctl at install, from the node CA of the node's cluster; a control plane of that cluster, or chalkctl | 1 year | once two thirds of its lifetime have passed: by chalkd, checked about hourly, on a Kubernetes node; on another node, by any chalkctl run on its cluster with the secrets file, or by chalkctl node renew | `/state/chalkd/node.pem` on STATE, with its key and the node CA's certificate |
 | Client certificate of a client file | chalkctl client new | 1 year, or `--ttl` | by issuing a new client file | the client file |
 | chalkctl's admin certificate | chalkctl, from the secrets file, for one command | 1 hour | never; each command issues its own | memory |
 | Control plane certificates | the control plane, from the CAs in its materials | 1 year | at every boot, and once two thirds of the lifetime of the first to expire have passed | `/run/chalkos/kubernetes/pki`, a tmpfs |
@@ -66,12 +66,16 @@ carries a note when something needs doing:
 | `renewal failing: <reason>; expires <date>` | A renewal that failed |
 | `less than a tenth of its lifetime remains, though the kubelet renews it itself` | A kubelet certificate close to its end |
 | `<CA> expires <date>` | A CA in its last year |
-| `node CA expires <date>; run chalkctl rotate node-ca` | The node CA in its last 18 months |
+| `node CA expires <date>; run chalkctl rotate <cluster>/node-ca` | A cluster's node CA in its last 18 months |
 | `expired`, `<CA> expired <date>` | A certificate or CA past its end |
 | `expired; deliver a new one with chalkctl config apply <node> --materials` | A worker's kubelet client certificate, when the one the kubelet renewed was lost with VAR and the one in its materials has expired too |
 
 The node CA is reported six months before the other CAs because no node certificate outlives it,
 so the certificates it issues get shorter in its last year.
+
+Every chalkos issuer backdates a certificate's `notBefore` by exactly an hour, so its issuance
+time is `notBefore` plus an hour; `chalkctl node certificate` prints both. A certificate signed by
+a clock that lags its CA's starts with its CA instead.
 
 The clock's line is `time: synchronised to <source>, offset <seconds> s`, or
 `time: not synchronised; certificates are checked against this clock`.

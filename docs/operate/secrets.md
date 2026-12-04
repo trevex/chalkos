@@ -49,7 +49,8 @@ CAs, service-account key and encryption key.
   `current` value, the old values still `accepted` during a rotation, and the digest of the
   `declaration` it was generated from. `orphaned` marks a material no image of its cluster
   declares any more.
-- Every cluster holds the same node CA.
+- Every cluster holds a node CA of its own, signed by the OS CA, whose subject names the cluster,
+  such as `chalkos node CA lab 2026-12`. It issues the certificates of that cluster's nodes alone.
 - `pendingRevocations` lists, per cluster, the revocations a command run with `--ignore-revoked`
   did not refresh.
 
@@ -253,6 +254,16 @@ when using stdin for a rotation. With stdin, chalkctl locks no file and cannot d
 rotation of the same cluster, so run one at a time. See the
 [Kubernetes CA rotation guide](../kubernetes/rotate-kubernetes-cas.md) and
 [OS CA rotation guide](access.md#rotate-the-os-ca).
+
+Each cluster's node CA rotates on its own. `chalkctl rotate lab/node-ca` rotates the node CA of the
+cluster `lab` and records the cluster in the file's `rotation.cluster`; on a fleet of one cluster,
+`chalkctl rotate node-ca` names it. Until the rotation ends, the cluster's `nodeCA` keeps the old
+node CA's certificate in `accepted`. `chalkctl rotate os-ca` signs every cluster's node CA anew
+with the new OS CA in its switch, keeping each node CA's key.
+
+```sh
+chalkctl rotate lab/node-ca --secrets=secrets.enc.json
+```
 
 ## Keep the services' secrets in Secret documents
 
