@@ -7,7 +7,7 @@ description: "Build images for nodes that run other software or other machines"
 
 This page is for an image author whose nodes do not all run the same software, or do not all run
 on the same kind of machine. At the end your flake builds one image for each group of nodes, and the
-inventory gives each node the image it needs. It starts from the flake of
+fleet documents give each node the image it needs. It starts from the flake of
 [Your first image flake](first-image.md).
 
 An image has a name, a platform and NixOS modules. The modules are the software a group of nodes
@@ -234,36 +234,56 @@ sets both to different minors fails to build and names both.
 
 ## Give each node its image
 
-A node runs the image the [inventory](../reference/kinds.md#inventory) names for it. Add the new
-image to `spec.images`, beside `node-metal`, and name it on the node that runs it, here
-`storage1`:
+A node runs the image its pool names in the [fleet documents](../reference/fleet-documents.md).
+Add the new image to the Fleet's `images`, beside `node-metal`, and give the nodes that run it a
+pool of their own, here `storage1` in a cluster `storage`:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     storage-metal: {source: {directory: images/storage-metal}}
-  all: {imageName: node-metal}
-  groups:
-    kubernetes: {files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, groups: [kubernetes], files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, groups: [kubernetes], files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, groups: [kubernetes], files: [nodes/cp3.yaml]}
-    storage1: {address: 192.168.1.31, imageName: storage-metal, files: [nodes/storage1.yaml]}
+    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
+    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
+    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: storage}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: storage}
+spec:
+  clusterRef: {name: storage}
+  imageName: storage-metal
+  nodes:
+    storage1: {address: 192.168.1.31, files: [nodes/storage1.yaml]}
 ```
 
-The control planes get the files of `cluster/` through the group `kubernetes`, not through
-`spec.all`, because `storage-metal` carries no Kubernetes flavor and refuses the `Cluster`
-document.
-
-A node's own `imageName` wins, then the `imageName` of its groups, then `spec.all.imageName`.
-chalkctl refuses the inventory when a node is in two groups that name different images, or when
-a node ends up with no image. Several storage nodes can share a group with
-`imageName: storage-metal` instead.
+`storage1` is in a cluster of its own because every image of a cluster carries the cluster's
+flavor, and `storage-metal` carries no Kubernetes flavor; it would refuse the `Cluster` document of
+`cluster/` too. A cluster's nodes that run different images of its flavor, such as GPU nodes of a
+Kubernetes cluster, are pools of the same cluster. Several storage nodes share the pool `storage`.
 
 No check compares the software of two images. A node may move to another image with an upgrade.
 The node checks the config the upgrade carries against the new image's schemas before the image
@@ -401,7 +421,7 @@ which copies a flake's tracked files.
 | `mkImages` refuses an entry | Two entries share a name, or one is named `installer`. Rename it, as [List the images](#list-the-images) describes. |
 | The build refuses an image with both flavors | An image lists one flavor at most. Put each flavor in an image of its own. |
 | `does not accept kind "BGP"` | The image leaves the feature out. Remove its documents first, as [Leave router features out](#leave-router-features-out) describes. |
-| chalkctl refuses the inventory | A node is in two groups that name different images, or has no image. See [Give each node its image](#give-each-node-its-image). |
+| chalkctl refuses an image of a cluster | The image does not carry the cluster's flavor, or the pool names an image the Fleet does not define. See [Give each node its image](#give-each-node-its-image). |
 | The build names `chalkos.kubernetes.version` and `chalkos.kubernetes.package` | Both are set, to different minors. Set one of them. |
 | The build names `chalkos.consoles` | `boot.kernelParams` holds a `console=` entry. Set the consoles in `chalkos.consoles`. |
 | The evaluation says to generate new secrets | `osCA` names a secrets file of another version than 3. Generate new secrets. |

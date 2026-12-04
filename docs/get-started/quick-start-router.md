@@ -72,7 +72,7 @@ The files:
 
 | File | Holds |
 | --- | --- |
-| `chalkos.yaml` | The inventory: the nodes `router` and `client`, the image each runs and its file. |
+| `chalkos.yaml` | The fleet documents: the nodes `router` and `client`, the image each runs and its file. |
 | `flake.nix` | The development shell with the tools, and images of your own: `router-kvm`, with the router flavor, and `client-kvm`, without a flavor. |
 | `nodes/router.yaml` | The router's interfaces, firewall, NAT, DHCP server and resolver. |
 | `nodes/client.yaml` | The client's interfaces. |
@@ -162,24 +162,24 @@ chalkctl recovery-key router prints the key that unlocks it when its TPM fails
 
 the lab router-lab runs client, router; next:
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/router-lab/chalkctl.json
-  export CHALKOSINVENTORY=/home/alice/.local/state/chalklab/router-lab/chalkos.yaml
+  export CHALKOSFLEET=/home/alice/.local/state/chalklab/router-lab/chalkos.yaml
   chalkctl status client
   chalklab status
   chalklab destroy
-The lab's inventory names unsigned images, which its firmware refuses; upgrade with a copy
-signed by the lab's db key:
+The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
 ```
 <!-- x-release-please-end -->
 
-chalklab installs the nodes in the order of their names, so the client comes first. It takes its
-LAN address once the router runs. Export the client file and the lab's inventory, as the output
+chalklab installs the nodes in the order of their names, so the client comes first. It takes its LAN
+address once the router runs. Export the client file and the lab's fleet documents, as the output
 says. chalkctl then reaches both nodes at their forwarded ports without further flags:
 
 ```sh
 export CHALKOSCONFIG=~/.local/state/chalklab/router-lab/chalkctl.json
-export CHALKOSINVENTORY=~/.local/state/chalklab/router-lab/chalkos.yaml
+export CHALKOSFLEET=~/.local/state/chalklab/router-lab/chalkos.yaml
 ```
 
 ## Check the router
@@ -190,8 +190,8 @@ of its router services last:
 ```console
 $ chalkctl status router
 router: healthy
-config e3befdf104b789da4dd4f9c58b263905755e3428e7b9e9d560a75552e161b87e (the inventory's)
-platform kvm (the inventory's)
+config e3befdf104b789da4dd4f9c58b263905755e3428e7b9e9d560a75552e161b87e (the fleet documents')
+platform kvm (the fleet documents')
 image b5558bdbabdd, booted from chalkos_1.efi
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
@@ -321,8 +321,8 @@ $ chalkctl node diag client tcp-connect address=192.168.50.1 port=50000
 connected to 192.168.50.1 port 50000
 ```
 
-`chalkctl status router` now names the new config as the inventory's, and the config before it as
-the one `chalkctl config rollback` restores.
+`chalkctl status router` now names the new config as the fleet documents', and the config before it
+as the one `chalkctl config rollback` restores.
 
 ## Remove the lab
 
@@ -337,7 +337,7 @@ removed the lab in /home/alice/.local/state/chalklab/router-lab
 Clear the variables, which name the removed lab's files:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSINVENTORY
+unset CHALKOSCONFIG CHALKOSFLEET
 ```
 
 The files stay, so `chalklab create --secrets=secrets.json` makes the same lab again, and pulls
@@ -346,11 +346,11 @@ the image once more.
 ## What next
 
 The lab ran on the published router image. To run a router of your own on real machines with it,
-name `router-metal` from [Releases](releases.md) in the inventory. To add anything to the image,
-such as a package, an extension or an option, build your own: the template's `README.md` shows
-how to point the inventory at the `router-kvm` and `client-kvm` that `flake.nix` builds, and
-[Your first image flake](../build/first-image.md) starts the image author's pages.
-[Published images or your own](decisions.md#published-images-or-your-own) compares the two paths.
+name `router-metal` from [Releases](releases.md) in the fleet documents. To add anything to the
+image, such as a package, an extension or an option, build your own: the template's `README.md`
+shows how to point the fleet documents at the `router-kvm` and `client-kvm` that `flake.nix` builds,
+and [Your first image flake](../build/first-image.md) starts the image author's pages. [Published
+images or your own](decisions.md#published-images-or-your-own) compares the two paths.
 
 - [Set up a router](../router/set-up.md) covers the `Router` document and the node API's
   interfaces on a router of real machines.

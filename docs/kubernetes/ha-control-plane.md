@@ -26,7 +26,7 @@ The page follows the cluster of the `cluster-metal` template, whose control plan
 ## Before you begin
 
 - You have the workstation that [Set up your workstation](../operate/workstation.md) describes,
-  with the inventory, the secrets file `secrets.age` and the signed image directories.
+  with the fleet documents, the secrets file `secrets.age` and the signed image directories.
 - You made the decisions of [Plan a cluster](plan.md): three control planes and a VIP as the
   cluster endpoint.
 - The three machines share one layer-2 segment. Each has a static address, and one free address on
@@ -68,7 +68,7 @@ address on the port it matches by MAC address:
 ```
 
 `nodes/cp2.yaml` and `nodes/cp3.yaml` differ only in their disk, MAC address and address. The
-inventory names the three nodes at the same addresses:
+fleet documents name the three nodes at the same addresses:
 
 ```yaml title="chalkos.yaml"
 --8<-- "templates/cluster-metal/chalkos.yaml"
@@ -220,11 +220,11 @@ updates etcd before or after the machine changes:
 ```mermaid
 flowchart TD
     change{"Change"}
-    change -->|add| file["Add the node's file and inventory entry"]
+    change -->|add| file["Add the node's file and its entry in a pool"]
     file --> install["chalkctl install"]
     install --> join["The node joins etcd as a learner, then as a voter"]
     change -->|remove| leave["chalkctl etcd leave"]
-    leave --> off["kubectl delete node, power off, remove from the inventory"]
+    leave --> off["kubectl delete node, power off, remove from its pool"]
     change -->|replace a failed machine| remove["chalkctl etcd remove-member"]
     remove --> install
     change -->|reinstall| leave2["chalkctl etcd leave"]
@@ -238,8 +238,8 @@ write.
 
 ## Add a control plane
 
-Write the new node's file with `type: controlplane`, add the node to the inventory with its address
-and file, and install it. It joins as cp2 and cp3 did, with no further command.
+Write the new node's file with `type: controlplane`, add the node to the fleet documents with its
+address and file, and install it. It joins as cp2 and cp3 did, with no further command.
 
 Grow to five control planes, not four. Four voters need three for a quorum, so they tolerate one
 failure, the same as three.
@@ -265,10 +265,10 @@ The node's status now reports:
 kubernetes controlplane: left etcd; reinstall the node to join the cluster again
 ```
 
-It does not join again on its own, also after a reboot. Delete its Node with
-`kubectl delete node cp2`, power it off, and remove it from the inventory and its file from the
-repository. In a cluster with a `ClusterRegistry`, take its address out of `endpoints` and apply
-the config to every remaining node.
+It does not join again on its own, also after a reboot. Delete its Node with `kubectl delete node
+cp2`, power it off, and remove it from the fleet documents and its file from the repository. In a
+cluster with a `ClusterRegistry`, take its address out of `endpoints` and apply the config to every
+remaining node.
 
 The leave is refused when the voters left would have fewer healthy members than their quorum,
 because etcd would then stop accepting writes. With cp3 down, the leave of cp2 is refused, and the
@@ -304,9 +304,9 @@ The same quorum guard applies. `--ignore-quorum` skips it, and etcd then accepts
 enough of the remaining members are healthy again.
 
 Then install the replacement machine under the same name. Give it the addresses of the node's
-`Network` document, so the inventory's address stays right. Change its `SystemDisk` if the new disk
-has another serial number or path. Boot it into the installer and install it, with `--wipe-disk`
-when its disk holds data:
+`Network` document, so the fleet documents' address stays right. Change its `SystemDisk` if the new
+disk has another serial number or path. Boot it into the installer and install it, with
+`--wipe-disk` when its disk holds data:
 
 ```sh
 chalkctl install cp3 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \

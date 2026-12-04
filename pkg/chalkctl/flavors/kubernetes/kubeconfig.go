@@ -45,12 +45,14 @@ func kubeconfigCommand(h flavor.Host) *cobra.Command {
 	fs := cmd.Flags()
 	f.cluster.Register(fs)
 	f.secrets.Register(fs)
+	f.secrets.Cluster = &f.cluster
+	f.cluster.Flavor = flavorName
 	fs.DurationVar(&f.ttl, "ttl", 24*time.Hour, "validity of the admin certificate")
 	fs.StringVar(&f.out, "out", "kubeconfig", "file to write, - for standard output")
 	fs.BoolVar(&f.overwrite, "overwrite", false, "replace an existing file")
 	fs.StringVar(&f.server, "server", "", "URL clients reach the API server at, when it differs from the cluster endpoint; the certificate is still verified for the endpoint")
 	fs.StringVar(&f.name, "name", "admin", "user name in the admin certificate")
-	fs.StringVar(&f.context, "context", "", "name of the kubeconfig's cluster, user and context (default the inventory's metadata.name)")
+	fs.StringVar(&f.context, "context", "", "name of the kubeconfig's cluster, user and context (default the cluster's name)")
 	return cmd
 }
 
@@ -68,7 +70,7 @@ func kubeconfig(h flavor.Host, ctx context.Context, f kubeconfigFlags) error {
 	case f.contextSet && strings.TrimSpace(contextName) == "":
 		return errors.New("--context needs a name")
 	case !f.contextSet:
-		contextName = c.InventoryName()
+		contextName = c.Name()
 	}
 	server, err := sdkkubernetes.Endpoint(c)
 	if err != nil {

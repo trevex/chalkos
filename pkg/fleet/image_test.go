@@ -1,4 +1,4 @@
-package inventory
+package fleet
 
 import (
 	"context"
@@ -12,92 +12,61 @@ import (
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 )
 
-// images is an inventory whose nodes take their images from each place one may be named: cp1
-// names its own over its group's and spec.all.imageName, w1 takes its group's over
-// spec.all.imageName, w2 is in two groups that name the same image, and w3 takes
-// spec.all.imageName.
-const images = `apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+// imagesFleet is fleet documents whose pools name each image: an image directory relative to the
+// Fleet's file, one above it, and one absolute.
+const imagesFleet = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: homelab}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     node-gpu: {source: {directory: ../builds/./node-gpu}}
     node-kvm: {source: {directory: /srv/images/../images/node-kvm}}
-  all: {imageName: node-metal}
-  groups:
-    gpu: {imageName: node-gpu}
-    gpu-too: {imageName: node-gpu}
-    rack: {}
-  nodes:
-    cp1: {imageName: node-kvm, groups: [gpu]}
-    w1: {groups: [rack, gpu]}
-    w2: {groups: [gpu, gpu-too]}
-    w3: {groups: [rack]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: homelab}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: kvm}
+spec: {clusterRef: {name: homelab}, imageName: node-kvm, nodes: {cp1: {}}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: gpu}
+spec: {clusterRef: {name: homelab}, imageName: node-gpu, nodes: {w1: {}, w2: {}}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: metal}
+spec: {clusterRef: {name: homelab}, imageName: node-metal, nodes: {w3: {}}}
 `
 
-// TestImage gives a node its own image, else its groups', else spec.all.imageName, with the
-// directory the inventory names for it: a relative one against the inventory's directory, an
-// absolute one as written.
+// TestImage gives a node its pool's image, with the directory the Fleet names for it: a relative
+// one against the Fleet's directory, an absolute one as written.
 func TestImage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lab")
-	write(t, filepath.Join(dir, "chalkos.yaml"), images)
-	inv, err := Load(filepath.Join(dir, "chalkos.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	write(t, dir, "chalkos.yaml", imagesFleet)
+	c := homelabCluster(t, dir)
 	for node, want := range map[string]struct{ name, dir string }{
 		"cp1": {"node-kvm", "/srv/images/node-kvm"},
 		"w1":  {"node-gpu", filepath.Join(filepath.Dir(dir), "builds", "node-gpu")},
 		"w2":  {"node-gpu", filepath.Join(filepath.Dir(dir), "builds", "node-gpu")},
 		"w3":  {"node-metal", filepath.Join(dir, "images", "node-metal")},
 	} {
-		name, src, err := inv.Image(node)
-		if err != nil || name != want.name || src.Directory != want.dir || src.OCI != "" {
-			t.Errorf("image of %s = %s, %+v, %v; want %s, %s", node, name, src, err, want.name, want.dir)
+		nc, err := c.Node(node)
+		if err != nil || nc.ImageName != want.name || nc.ImageDir != want.dir || nc.ImageOCI != "" {
+			t.Errorf("image of %s = %+v, %v; want %s, %s", node, nc, err, want.name, want.dir)
 		}
 	}
-	if _, _, err := inv.Image("w9"); err == nil || !strings.Contains(err.Error(), "has no node w9") {
-		t.Errorf("image of w9 = %v", err)
-	}
 }
 
-// TestNodeTakesItsImage gives a node's config the image the inventory names for it, whatever
-// its files hold.
-func TestNodeTakesItsImage(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "chalkos.yaml"), strings.Replace(images, "    cp1: {imageName: node-kvm, groups: [gpu]}", "    cp1: {imageName: node-kvm, groups: [gpu], files: [cp1.yaml]}", 1))
-	write(t, filepath.Join(dir, "cp1.yaml"), nodeFile("cp1", "controlplane", "10.0.0.11"))
-	inv, err := Load(filepath.Join(dir, "chalkos.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cp1, err := inv.Node("cp1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cp1.ImageName != "node-kvm" || cp1.ImageDir != "/srv/images/node-kvm" {
-		t.Errorf("cp1 runs %s in %s", cp1.ImageName, cp1.ImageDir)
-	}
-}
-
-// TestLoadRefusesImages refuses a node without an image, one in two groups that name different
-// images, even when the node names its own, and an image the inventory does not define, wherever
-// it is named.
+// TestLoadRefusesImages refuses an image without a source, of two sources, of a reference that
+// names no registry or no tag, and of a name in caps.
 func TestLoadRefusesImages(t *testing.T) {
 	for name, tc := range map[string]struct{ old, new, want string }{
-		"no image": {"  all: {imageName: node-metal}\n", "",
-			"node w3 has no image; name one in spec.all.imageName, in a group of the node or on the node"},
-		"two groups of different images": {"gpu-too: {imageName: node-gpu}", "gpu-too: {imageName: node-metal}",
-			"node w2 is in the groups gpu and gpu-too, which name different images: node-gpu and node-metal"},
-		"two groups of different images of a node with its own": {"    rack: {}\n  nodes:\n    cp1: {imageName: node-kvm, groups: [gpu]}", "    rack: {}\n    metal: {imageName: node-metal}\n  nodes:\n    cp1: {imageName: node-kvm, groups: [gpu, metal]}",
-			"node cp1 is in the groups gpu and metal, which name different images: node-gpu and node-metal"},
-		"an undefined top-level image": {"all: {imageName: node-metal}", "all: {imageName: node-arm}",
-			"spec.all.imageName names the image node-arm, which the inventory does not define"},
-		"an undefined group image": {"rack: {}", "rack: {imageName: node-arm}",
-			"the group rack names the image node-arm, which the inventory does not define"},
-		"an undefined node image": {"cp1: {imageName: node-kvm", "cp1: {imageName: node-arm",
-			"node cp1 names the image node-arm, which the inventory does not define"},
 		"an image without a directory": {"node-metal: {source: {directory: images/node-metal}}", "node-metal: {source: {}}",
 			"directory"},
 		"an image of two sources": {"node-metal: {source: {directory: images/node-metal}}", "node-metal: {source: {directory: images/node-metal, oci: registry.example/lab/node-metal:v1}}",
@@ -109,12 +78,12 @@ func TestLoadRefusesImages(t *testing.T) {
 		"an image name in caps": {"    node-metal: {source:", "    Node-metal: {source:", "Node-metal"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "chalkos.yaml")
-			if !strings.Contains(images, tc.old) {
-				t.Fatalf("the inventory holds no %q", tc.old)
+			dir := t.TempDir()
+			if !strings.Contains(imagesFleet, tc.old) {
+				t.Fatalf("the fleet documents hold no %q", tc.old)
 			}
-			write(t, path, strings.Replace(images, tc.old, tc.new, 1))
-			if _, err := Load(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			write(t, dir, "chalkos.yaml", strings.Replace(imagesFleet, tc.old, tc.new, 1))
+			if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load = %v, want an error naming %q", err, tc.want)
 			}
 		})
@@ -132,13 +101,10 @@ func TestOCIImageReadOnce(t *testing.T) {
 	pinned := ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, c), ref)
 	manifests.Store(0)
 	dir := t.TempDir()
-	inv := strings.Replace(images, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	inv = strings.Replace(inv, "    w3: {groups: [rack]}\n", "    w3: {groups: [rack]}\n    w4: {}\n", 1)
-	write(t, filepath.Join(dir, "chalkos.yaml"), inv)
-	loaded, err := Load(filepath.Join(dir, "chalkos.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
+	docs = strings.Replace(docs, "nodes: {w3: {}}", "nodes: {w3: {}, w4: {}}", 1)
+	write(t, dir, "chalkos.yaml", docs)
+	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {
 		nc, err := loaded.Node(node)
 		if err != nil {
@@ -166,13 +132,10 @@ func TestOCIImageReadFailsOnce(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref := host + "/lab/node-metal:v1"
 	dir := t.TempDir()
-	inv := strings.Replace(images, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	inv = strings.Replace(inv, "    w3: {groups: [rack]}\n", "    w3: {groups: [rack]}\n    w4: {}\n", 1)
-	write(t, filepath.Join(dir, "chalkos.yaml"), inv)
-	loaded, err := Load(filepath.Join(dir, "chalkos.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
+	docs = strings.Replace(docs, "nodes: {w3: {}}", "nodes: {w3: {}, w4: {}}", 1)
+	write(t, dir, "chalkos.yaml", docs)
+	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {
 		nc, err := loaded.Node(node)
 		if err != nil {
@@ -229,10 +192,9 @@ func TestOCIImageReadEnds(t *testing.T) {
 	for name, cancelled := range map[string]bool{"cancelled": true, "timed out": false} {
 		t.Run(name, func(t *testing.T) {
 			ref := stalledRegistry(t) + "/lab/node-metal:v1"
-			inv := &Inventory{}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			inv.SetContext(ctx)
+			s := &Set{ctx: ctx}
 			if cancelled {
 				time.AfterFunc(100*time.Millisecond, cancel)
 			} else {
@@ -241,7 +203,7 @@ func TestOCIImageReadEnds(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				_, err := inv.Artifact(ref)
+				_, err := s.Artifact(ref)
 				done <- err
 			}()
 			select {

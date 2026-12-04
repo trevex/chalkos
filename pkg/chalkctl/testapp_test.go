@@ -44,13 +44,13 @@ import (
 	"github.com/trevex/chalkos/pkg/uki/ukitest"
 )
 
-// testApp is chalkctl with the test cluster's inventory and a plaintext secrets file in a
+// testApp is chalkctl with the test cluster's fleet documents and a plaintext secrets file in a
 // temporary directory.
 type testApp struct {
 	*app
 	dir string
-	// inventory is the test cluster's inventory in dir.
-	inventory string
+	// fleetFile is the test cluster's fleet documents in dir.
+	fleetFile string
 	secrets   clustersecrets.Secrets
 	stdout    *bytes.Buffer
 	stderr    *bytes.Buffer
@@ -99,7 +99,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	}
 	data, _ := secrets.Encode()
 	writeFile(t, filepath.Join(dir, "secrets.json"), string(data))
-	ta := &testApp{dir: dir, inventory: writeInventory(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
+	ta := &testApp{dir: dir, fleetFile: writeFleet(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
 	ta.app = &app{
 		stdin:  strings.NewReader(""),
 		stdout: ta.stdout,
@@ -122,7 +122,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 }
 
 // builtin is chalkctl with its built-in flavors and nothing else set, for tests that read an
-// inventory or an image without running a command.
+// fleet documents or an image without running a command.
 func builtin() *app {
 	a := &app{}
 	a.setFlavors(chalkctlflavors.Builtin())
@@ -155,7 +155,7 @@ func (ta *testApp) readSecrets(t *testing.T) clustersecrets.Secrets {
 
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
-	return append(cmd, "--inventory", ta.inventory, "--address", addr)
+	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)
 }
 
 // writeNode replaces n1's file with the documents given.
@@ -164,16 +164,16 @@ func (ta *testApp) writeNode(t *testing.T, docs ...string) {
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join(docs, "---\n"))
 }
 
-// configVersion is the version of n1's config as the inventory gives it.
+// configVersion is the version of n1's config as the fleet documents give it.
 func (ta *testApp) configVersion(t *testing.T) string {
 	t.Helper()
-	return inventoryVersion(t, ta.inventory)
+	return fleetVersion(t, ta.fleetFile)
 }
 
-// identity is n1's identity as its config translates on its image in the inventory.
+// identity is n1's identity as its config translates on its image in the fleet documents.
 func (ta *testApp) identity(t *testing.T) identity.Identity {
 	t.Helper()
-	c, err := ta.loadInventory(context.Background(), ta.inventory)
+	c, err := ta.loadAt(context.Background(), ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ in
       spec.hostname = mkOption {
         type = types.nullOr (types.strMatching dnsName);
         default = null;
-        description = "Host name set at boot; null takes the node's name in the inventory.";
+        description = "Host name set at boot; null takes the node's name in the fleet documents.";
       };
     };
     Secret = builtin groups.core // {

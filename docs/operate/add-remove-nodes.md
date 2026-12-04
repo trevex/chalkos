@@ -1,14 +1,14 @@
 ---
 title: "Add and remove nodes"
-description: "Add a node to the inventory and install it, reinstall a node, take it out of the cluster for good, or reuse its name"
+description: "Add a node to the fleet documents and install it, reinstall a node, take it out of the cluster for good, or reuse its name"
 ---
 
 # Add and remove nodes
 
 This page is for an operator who changes which machines belong to a running cluster. It adds a
 worker `w1` to the cluster of the `cluster-metal` template, reinstalls a node on its machine,
-removes and revokes `w1` again, and gives a revoked name to a new node. At the end the inventory
-names exactly the nodes that run, and `chalkctl validate` accepts it.
+removes and revokes `w1` again, and gives a revoked name to a new node. At the end the fleet
+documents names exactly the nodes that run, and `chalkctl validate` accepts it.
 
 ## Before you begin
 
@@ -18,10 +18,10 @@ secrets file. Installing and reinstalling a node need it.
 You need to know the new machine's disks and network interfaces, as for any node.
 [Write a node's config](node-config.md) describes the documents a node's file holds.
 
-## Add a node to the inventory
+## Add a node to the fleet documents
 
-A new node needs an entry in `spec.nodes` and a file of its own. Its name, the key in
-`spec.nodes`, stays the node's name until it is reinstalled. Its recovery key derives from that
+A new node needs an entry in a pool's `nodes` and a file of its own. Its name, the key in
+`nodes`, stays the node's name until it is reinstalled. Its recovery key derives from that
 name. The cluster gains a worker `w1` on the network of the control planes. Its file
 `nodes/w1.yaml` is a copy of `cp1`'s with the new machine's disk, the MAC address of its port,
 the address `192.168.1.14` and `type: worker`:
@@ -47,17 +47,31 @@ spec:
   network: {address: [192.168.1.14/24], gateway: 192.168.1.1, dns: [192.168.1.1]}
 ```
 
-The inventory names `w1` with its address and file. `spec.all` gives it the image and the files
-of `cluster/`, as it does the control planes:
+The fleet documents name `w1` with its address and file in the pool `control-plane`, here, which
+gives it the image, and its cluster gives it the files of `cluster/`, as it does the control
+planes. A pool `workers` of its own would hold the workers apart:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
-  all: {imageName: node-metal, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
@@ -106,8 +120,8 @@ chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fin
 ## Reinstall a node on its machine
 
 A reinstall gives a node a new disk layout, new keys sealed to its TPM and a fresh VAR, from the
-node's config in the inventory's files. Everything on its disks is lost. chalkctl has no command
-that wipes or resets a whole node. An installed node runs no maintenance mode, so chalkctl
+node's config in the fleet documents' files. Everything on its disks is lost. chalkctl has no
+command that wipes or resets a whole node. An installed node runs no maintenance mode, so chalkctl
 cannot reach it for an install until it boots the installer again.
 
 !!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
@@ -139,8 +153,8 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 
 ## Remove a node from the cluster
 
-Removing a node takes it out of the inventory and the repository. With the Kubernetes flavor, it also
-revokes the node, so the machine cannot come back with the certificates it still holds.
+Removing a node takes it out of the fleet documents and the repository. With the Kubernetes flavor,
+it also revokes the node, so the machine cannot come back with the certificates it still holds.
 
 !!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
 
@@ -156,22 +170,22 @@ To remove `w1`:
 1. With the Kubernetes flavor, revoke the node with `chalkctl node revoke w1`, as
    [Revoke a removed node](#revoke-a-removed-node) describes.
 2. Power the machine off.
-3. Delete its entry from `spec.nodes` in `chalkos.yaml`.
+3. Delete its entry from its pool's `nodes` in `chalkos.yaml`.
 4. Delete its file, `nodes/w1.yaml`, unless another node still names it.
 
 chalkctl then no longer knows the node:
 
 ```console
 $ chalkctl validate w1
-chalkctl: usage: the inventory chalkos.yaml has no node w1; its nodes are cp1, cp2, cp3
+chalkctl: usage: the cluster cluster of chalkos.yaml has no node w1; its nodes are cp1, cp2, cp3
 ```
 
 A control plane of a cluster with a `ClusterRegistry` serves an endpoint of the cluster registry.
-Once it is out of the inventory, take its address out of the document's `endpoints` and apply the
-config to every remaining node. Until then, containerd passes over the missing endpoint to the
+Once it is out of the fleet documents, take its address out of the document's `endpoints` and apply
+the config to every remaining node. Until then, containerd passes over the missing endpoint to the
 next source.
 
-Removing a node from the inventory changes nothing on the machine. Its disk still holds the
+Removing a node from the fleet documents changes nothing on the machine. Its disk still holds the
 installed node, with its encrypted volumes sealed to the machine's TPM. The node's recovery key
 still derives from the secrets file and the node's name, so whoever holds the secrets file can
 still unlock that disk. chalkos has no command that erases a disk. To use the machine for another
@@ -209,12 +223,12 @@ From then on:
   given. With `--ignore-revoked`, they and rotate refresh the node's revocation once they have
   handed it certificates.
 
-The command needs an admin client file or the secrets file. It goes through a control plane:
-the one `--via` names, or the first other one that answers. The removed node does not have to run,
-and it does not have to be in the inventory any more. Revoking a node twice keeps the first time.
+The command needs an admin client file or the secrets file. It goes through a control plane: the one
+`--via` names, or the first other one that answers. The removed node does not have to run, and it
+does not have to be in the fleet documents any more. Revoking a node twice keeps the first time.
 Every control plane applies the API server's admission policy again within about 10 seconds of a
-change to the ConfigMap, so an edit with `kubectl edit` takes effect too. Revoke and unrevoke
-nodes with chalkctl all the same, because an edit by hand skips the commands' checks.
+change to the ConfigMap, so an edit with `kubectl edit` takes effect too. Revoke and unrevoke nodes
+with chalkctl all the same, because an edit by hand skips the commands' checks.
 
 Before it revokes the node, `chalkctl node revoke` asks every other control plane whether it reads
 the revoked nodes, and refuses while one does not answer or cannot read the list:
@@ -278,7 +292,7 @@ A revoked name stays blocked for every machine, so a node installed afresh as `w
 well. To give the name to a new node, rotate the two CAs the old node's certificates chain to.
 The finish of the second rotation drops the name from the revoked nodes:
 
-1. Remove the revoked node from the inventory, if it is still there.
+1. Remove the revoked node from the fleet documents, if it is still there.
 2. Rotate the OS CA with `chalkctl rotate os-ca`, to its finish, as
    [Rotate the OS CA](access.md#rotate-the-os-ca) describes.
 3. Rotate the Kubernetes CA with `chalkctl rotate kubernetes-ca`, to its finish, as
@@ -301,23 +315,23 @@ The finish of the second rotation drops the name from the revoked nodes:
     the revoked nodes fill 0% of their room
     ```
 
-4. Add the node to the inventory and install it, as [Install the new node](#install-the-new-node)
-   describes. It joins as usual.
+4.  Add the node to the fleet documents and install it, as [Install the new
+   node](#install-the-new-node) describes. It joins as usual.
 
 The two rotations may run in either order. The finish of the first one drops no node for its CA,
 because the other CA still predates the revocation. Without the rotations, `chalkctl node prune-revoked` drops
 the name once the old node's certificates have expired, a year and two days after the revocation
 by default.
 
-Remove the revoked node from the inventory before you rotate with `--ignore-revoked`. Such a
-rotation gives every node of the inventory certificates of the new CA, the old node too. After
-each phase it refreshes the old node's revocation, so the name stays listed: the new CA predates
-the refresh, and the expiry counts from it. Freeing the name then takes the two rotations
-above again, each to its finish. When a refresh fails, rotate fails, names
-`chalkctl node revoke <node> --refresh`, and records the revocation in the secrets file. Later
-runs refresh it first, and the finish prunes nothing while it is recorded; run the named command
-once a control plane answers.
-[Pruning drops entries that keep no node out](../how-it-works/kubernetes/certificates.md#pruning-drops-entries-that-keep-no-node-out)
+Remove the revoked node from the fleet documents before you rotate with `--ignore-revoked`. Such a
+rotation gives every node of the fleet documents certificates of the new CA, the old node too. After
+each phase it refreshes the old node's revocation, so the name stays listed: the new CA predates the
+refresh, and the expiry counts from it. Freeing the name then takes the two rotations above again,
+each to its finish. When a refresh fails, rotate fails, names `chalkctl node revoke <node>
+--refresh`, and records the revocation in the secrets file. Later runs refresh it first, and the
+finish prunes nothing while it is recorded; run the named command once a control plane answers.
+[Pruning drops entries that keep no node
+out](../how-it-works/kubernetes/certificates.md#pruning-drops-entries-that-keep-no-node-out)
 explains the rules.
 
 `chalkctl node prune-revoked` refuses while the secrets file records a rotation of the OS CA or
@@ -351,8 +365,8 @@ deleted Node holds no pods to drain.
 
 ## Check that it worked
 
-`chalkctl validate` lists exactly the nodes of the inventory. After `w1` is added, it lists the
-three nodes before it and `w1`:
+`chalkctl validate` lists exactly the nodes of the fleet documents. After `w1` is added, it lists
+the three nodes before it and `w1`:
 
 ```console
 $ chalkctl validate

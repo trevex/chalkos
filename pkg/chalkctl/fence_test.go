@@ -167,18 +167,16 @@ func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
 	}
 }
 
-// A node whose fence names another cluster than the inventory is named, as its address may reach
-// another cluster's node.
-func TestFenceWarnsOfAnotherCluster(t *testing.T) {
+// A node whose fence names another cluster than the fleet documents' is refused before any node
+// is raised: its address may reach another cluster's node, or it moved without a reinstall.
+func TestFenceRefusesANodeOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	raiseAs(t, ta, addr, "staging", 40)
-	if err := ta.runner(addr)("config", "apply", "n1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := ta.stderr.String(); !strings.Contains(got, "chalkctl: n1 holds fence staging/40 of another cluster than lab; check that its address reaches lab's node\n") {
-		t.Errorf("stderr = %q", got)
+	err := ta.runner(addr)("config", "apply", "n1")
+	if err == nil || !strings.Contains(err.Error(), "n1 holds fence staging/40 of another cluster than lab; a node that moves to another cluster is reinstalled first") {
+		t.Errorf("config apply = %v, want the node of another cluster refused", err)
 	}
 }
 
@@ -385,18 +383,18 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 			addr := ta.startNode(t, s)
 			args := ta.args(cmd, addr)
 			if tc.n2 {
-				inventory, err := os.ReadFile(ta.inventory)
+				fleetPath, err := os.ReadFile(ta.fleetFile)
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, ta.inventory, string(inventory)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
+				writeFile(t, ta.fleetFile, string(fleetPath)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 				node, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(node))
 				// Nothing listens on port 1 of the loopback address.
-				args = append(cmd, "--inventory", ta.inventory, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
+				args = append(cmd, "--fleet", ta.fleetFile, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
 			}
 			held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
 			if err != nil {

@@ -13,8 +13,9 @@ The files:
 
 - `flake.nix` builds the image the nodes run, `node-metal`, and the installer, with
   `chalkos.lib.mkImages`.
-- `chalkos.yaml` is the inventory: the nodes, the address chalkctl reaches each at, the image
-  they run and their config files.
+- `chalkos.yaml` holds the fleet documents: the image the nodes run, the secrets file, the
+  cluster and its nodes, the address chalkctl reaches each at and their config files. chalkctl
+  reads the secrets file the Fleet names, so its commands need no `--secrets`.
 - `cluster/cluster.yaml` holds the Kubernetes cluster every node shares, with its VIP, and the
   network flannel takes its VXLAN from.
 - `nodes/cp1.yaml` to `nodes/cp3.yaml` hold each node's disk, MAC address and static address.
@@ -27,7 +28,7 @@ nix develop
 # The cluster's secrets, encrypted to your SSH key: secrets.age and secrets.pub.json.
 chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)"
 git add . && git commit -m "A chalkos cluster"
-# Build the image where the inventory points, and the installer for the USB stick.
+# Build the image where the fleet documents point, and the installer for the USB stick.
 nix build .#node-metal -o images/node-metal
 nix build .#installer -o installer
 ```

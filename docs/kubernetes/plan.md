@@ -35,9 +35,9 @@ how to read it, and where to find a set of references that matches.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](../operate/workstation.md) describes: the
-repository with the inventory, the secrets file and the image directories. The nodes' files are
-laid out as [Write a node's config](../operate/node-config.md) describes. Who may use the nodes and
-the Kubernetes API is on [Manage access and certificates](../operate/access.md).
+repository with the fleet documents, the secrets file and the image directories. The nodes' files
+are laid out as [Write a node's config](../operate/node-config.md) describes. Who may use the nodes
+and the Kubernetes API is on [Manage access and certificates](../operate/access.md).
 
 Know the machines: how many there are, which network segments they sit on and which addresses
 they can keep.
@@ -112,14 +112,14 @@ on one control plane, keeps the endpoint when control planes join.
 ## Keep the control planes' addresses
 
 Give every control plane a static address in a `Network` document of its own file, and the same
-address as its `address` in the inventory. A control plane's addresses are pinned on STATE when it
-becomes an etcd member, and every later boot waits for exactly those addresses before it starts
-etcd. Changing a control plane's address means taking it out of etcd and reinstalling
-it. The `cluster-metal` template's control planes hold their addresses on their Ethernet port, in
-a `Network` document that matches the port by its MAC address.
+address as its `address` in the fleet documents. A control plane's addresses are pinned on STATE
+when it becomes an etcd member, and every later boot waits for exactly those addresses before it
+starts etcd. Changing a control plane's address means taking it out of etcd and reinstalling it. The
+`cluster-metal` template's control planes hold their addresses on their Ethernet port, in a
+`Network` document that matches the port by its MAC address.
 
-Workers may take their address from DHCP. `spec.nodeIP.validSubnets` of the `Cluster` document
-then picks it from the subnets you list. The inventory names such a worker by an address or name
+Workers may take their address from DHCP. `spec.nodeIP.validSubnets` of the `Cluster` document then
+picks it from the subnets you list. The fleet documents name such a worker by an address or name
 that stays.
 
 ## Choose the IP families and ranges
@@ -180,8 +180,8 @@ cp2: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243
 cp3: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
 ```
 
-The output is the `cluster-metal` template's. Each node of your inventory gets a line. A refused
-config names the node and the field, as in the VIP message above.
+The output is the `cluster-metal` template's. Each node of your fleet documents gets a line. A
+refused config names the node and the field, as in the VIP message above.
 
 ## What next
 

@@ -88,7 +88,8 @@ func expiresSoon(leaf *x509.Certificate, now time.Time) bool {
 
 // loadCredentials picks the credentials of the commands a client file may run: --config's client
 // file or --secrets's secrets file, not both; else $CHALKOSCONFIG's client file, else
-// ~/.config/chalkos/config.
+// ~/.config/chalkos/config. Without any of them --secrets holds the Fleet's secrets file, as
+// fleetSecrets decided.
 func (a *app) loadCredentials(ctx context.Context, s flavor.SecretsFlags, config string) (*credentials, error) {
 	switch {
 	case config != "" && s.Path != "":

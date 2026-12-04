@@ -21,10 +21,12 @@
 *[node certificate]: The certificate chalkd serves and authenticates with.
 *[Config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[Firewall policy]: A FirewallPolicy document: what a router's firewall does with new connections from one firewall zone to another, or to the router itself, as rules in order and a default.
+*[Fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
 *[Image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[Previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
 *[config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[firewall policy]: A FirewallPolicy document: what a router's firewall does with new connections from one firewall zone to another, or to the router itself, as rules in order and a default.
+*[fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
 *[image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[module policies]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
@@ -93,7 +95,7 @@
 *[Exec paths]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as /var/lib/kubelet with the Kubernetes flavor.
 *[Extensions]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[Generation]: The number in a UKI's file name that orders a node's boot entries, the highest first.
-*[Node names]: A node's key in the inventory's spec.nodes, such as cp1.
+*[Node names]: A node's key in its pool's nodes, such as cp1.
 *[Provenance]: The git revision and tag an image was built from.
 *[chalkbuild]: The command that prepares the images Nix builds for a cluster's nodes.
 *[db and dbx]: The UEFI firmware's Secure Boot databases: db lists what the firmware boots, dbx what it refuses.
@@ -102,14 +104,13 @@
 *[exec paths]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as /var/lib/kubelet with the Kubernetes flavor.
 *[extensions]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[generation]: The number in a UKI's file name that orders a node's boot entries, the highest first.
-*[node names]: A node's key in the inventory's spec.nodes, such as cp1.
+*[node names]: A node's key in its pool's nodes, such as cp1.
 *[provenance]: The git revision and tag an image was built from.
 *[Bootstrap]: The one-time start of a cluster's etcd on its first control plane.
 *[Exec path]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as /var/lib/kubelet with the Kubernetes flavor.
 *[Extension]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[Installer]: An image that always boots into maintenance mode and writes a node's image to a disk of the machine.
-*[Inventory]: The file that tells chalkctl about a cluster: its nodes, their addresses, images and config files.
-*[Node name]: A node's key in the inventory's spec.nodes, such as cp1.
+*[Node name]: A node's key in its pool's nodes, such as cp1.
 *[OCI image]: A chalkos image published to a registry as one OCI artifact.
 *[Platforms]: The kind of machine an image is built for, such as metal or kvm, which each image names in its platform.
 *[Root hash]: The top hash of the store's dm-verity hash tree.
@@ -119,8 +120,7 @@
 *[exec path]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as /var/lib/kubelet with the Kubernetes flavor.
 *[extension]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[installer]: An image that always boots into maintenance mode and writes a node's image to a disk of the machine.
-*[inventory]: The file that tells chalkctl about a cluster: its nodes, their addresses, images and config files.
-*[node name]: A node's key in the inventory's spec.nodes, such as cp1.
+*[node name]: A node's key in its pool's nodes, such as cp1.
 *[platforms]: The kind of machine an image is built for, such as metal or kvm, which each image names in its platform.
 *[root hash]: The top hash of the store's dm-verity hash tree.
 *[rotations]: The replacement of a CA or key, in phases, with chalkctl rotate.

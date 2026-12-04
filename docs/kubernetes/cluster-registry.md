@@ -25,7 +25,7 @@ serves the registry and whose worker `w1` pulls from it. The lab's
 ## Before you begin
 
 - You have the workstation that [Set up your workstation](../operate/workstation.md) describes,
-  with the inventory of a Kubernetes cluster.
+  with the fleet documents of a Kubernetes cluster.
 - You have the cluster's secrets, from any source `--secrets` takes, as
   [Manage secrets](../operate/secrets.md) describes, or an admin client file. Pushing, deleting
   and collecting garbage need the admin role. Listing needs a client file of any role, because
@@ -74,7 +74,7 @@ the control plane <node> serves the cluster registry, but the ClusterRegistry's 
 `port` is 5000 by default. It must be 1024 or above, because chalkos-registry runs without
 privileges.
 
-Every Kubernetes node holds the same document. chalkctl refuses an inventory whose nodes hold
+Every Kubernetes node holds the same document. chalkctl refuses fleet documents whose nodes hold
 different `ClusterRegistry` specs, or one on some nodes and none on others, as it does for
 `Cluster`. A router image does not know the kind, so the file goes to the Kubernetes nodes alone.
 [Config kinds](../reference/kinds.md#clusterregistry) lists the fields.
@@ -359,7 +359,7 @@ To add a control plane:
    registry is empty.
 4. Push every image again, so the new endpoint holds them, and check with `chalkctl registry list`.
 
-To remove a control plane, take it out of etcd and the inventory as
+To remove a control plane, take it out of etcd and the fleet documents as
 [Remove a control plane](ha-control-plane.md#remove-a-control-plane) describes. Then take its
 address out of `endpoints` and apply the config to every remaining node. Until then, containerd
 passes over the missing endpoint to the next source.

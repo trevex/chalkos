@@ -11,6 +11,10 @@ import (
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
+// flavorName is the flavor's name: its commands without --cluster pick from the clusters of this
+// flavor.
+var flavorName = sdkkubernetes.Flavor{}.Name()
+
 // Plugin is chalkctl's Kubernetes flavor.
 type Plugin struct{}
 

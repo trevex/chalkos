@@ -450,7 +450,7 @@ jobs:
             echo '<!-- chalkos release images -->'
             echo '## Images'
             echo
-            echo "Name an image by its digest in the inventory's \`spec.images\`. An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's DataVolume or containerDisk volume:"
+            echo "Name an image by its digest in the Fleet's \`images\`. An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's DataVolume or containerDisk volume:"
             echo
             echo '```text'
             jq -rs 'sort_by(.name) | .[] | "\(.repository):\(.tag)@\(.digest)"' images/*.json

@@ -12,10 +12,10 @@ import (
 )
 
 // upgradeGroup is the nodes that get one image: the image given, or the one an image directory of
-// the inventory holds.
+// the fleet documents holds.
 type upgradeGroup struct {
 	// key tells groups apart: the image directory, the reference by digest of an image in a
-	// registry, or empty for the image given.
+	// registry, the pool of an image --pool names, or empty for the image --image names.
 	key, dir       string
 	name, platform string
 	nodes          []string
@@ -33,10 +33,11 @@ func (r *upgradeRun) closeImages() {
 
 // find picks the nodes to upgrade and groups them by the image they get. It asks every node what
 // it runs before any node is sent anything.
-//   - The nodes are those named, else every node of the inventory, else every node --address
-//     names. With an image and no nodes named, only those running an image of its name.
-//   - Without an image each node gets its image in the inventory. A node whose platform differs
-//     from that image's stops the run.
+//   - The nodes are those named, else every node of the cluster but the locked ones, else every
+//     node --address names. With an image and no nodes named, only those running an image of its
+//     name, and the nodes of the pools --pool names.
+//   - A node of a pool --pool names gets that image. Without an image each node gets its pool's.
+//     A node whose platform differs from that image's stops the run.
 //   - With an image, a node on another platform is skipped and named, or stops the run when named.
 //   - A node may get an image of another name than the one it runs, which is printed. The node
 //     checks its config against the image before the image becomes the next boot.
@@ -46,15 +47,19 @@ func (r *upgradeRun) closeImages() {
 func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (nodes []string, observed map[string]engine.Observation, err error) {
 	c := r.reach.cluster
 	candidates := named
-	if len(candidates) == 0 {
+	switch {
+	case len(candidates) > 0:
+	case c.Partial():
 		candidates = r.reach.names()
+	default:
+		candidates = r.a.unlocked(c, "upgrade it")
 	}
 	if len(candidates) == 0 && c.Partial() {
-		return nil, nil, errors.New("without an inventory, give each node's address with --address NODE=ADDR")
+		return nil, nil, errors.New("without fleet documents, give each node's address with --address NODE=ADDR")
 	}
 	groups := map[string]*upgradeGroup{}
 	var skipped []string
-	skip := func(name, platform string) error {
+	skip := func(name, platform string, img *diskImage) error {
 		if len(named) > 0 {
 			return fmt.Errorf("%s runs on %s; the image is built for %s", name, platform, img.Info.Platform())
 		}
@@ -73,23 +78,24 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 		}
 		info, st := o.Info, o.Status
 		observed[name] = o
-		// Without an image a node gets its image in the inventory, which must be built for the platform
-		// it runs.
+		// Without an image a node gets its pool's image, which must be built for the platform it
+		// runs.
 		if img == nil {
 			if err := c.samePlatform(name, info.Platform); err != nil {
 				return nil, nil, err
 			}
 		}
-		if img != nil && len(named) == 0 && info.Image != img.Info.Name() {
+		img, pool := r.imageOf(name, img)
+		if img != nil && len(named) == 0 && pool == "" && info.Image != img.Info.Name() {
 			continue
 		}
 		if img != nil && info.Platform != img.Info.Platform() {
-			if err := skip(name, info.Platform); err != nil {
+			if err := skip(name, info.Platform, img); err != nil {
 				return nil, nil, err
 			}
 			continue
 		}
-		g, err := r.groupOf(name, img)
+		g, err := r.groupOf(name, img, pool)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -135,14 +141,37 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 	return nodes, observed, nil
 }
 
-// groupOf is the group of the image a node gets: the image given, or the one the inventory names
-// for it: from its directory, or from a registry, which the node pulls.
-func (r *upgradeRun) groupOf(name string, img *diskImage) (*upgradeGroup, error) {
+// imageOf is the image the node gets when it is given one: that --pool names for its pool, and the
+// pool, else img, the one --image names.
+func (r *upgradeRun) imageOf(name string, img *diskImage) (*diskImage, string) {
+	c := r.reach.cluster
+	if c.Partial() {
+		return img, ""
+	}
+	if p := c.fc.Pool(name); p != nil && r.poolImages[p.Name] != nil {
+		return r.poolImages[p.Name], p.Name
+	}
+	return img, ""
+}
+
+// groupOf is the group of the image a node gets: the image given, by --pool for the pool when
+// pool is set, or the one its pool names: from its directory, or from a registry, which the node
+// pulls.
+func (r *upgradeRun) groupOf(name string, img *diskImage, pool string) (*upgradeGroup, error) {
 	if img != nil {
-		return &upgradeGroup{name: img.Info.Name(), platform: img.Info.Platform(), image: img}, nil
+		// An image --pool names was checked when it was opened.
+		if pool == "" {
+			if err := r.reach.cluster.sameImageFlavor("--image "+img.path, img); err != nil {
+				return nil, err
+			}
+		}
+		return &upgradeGroup{key: pool, name: img.Info.Name(), platform: img.Info.Platform(), image: img}, nil
 	}
 	nc, md, err := r.reach.cluster.image(name)
 	if err != nil {
+		return nil, err
+	}
+	if err := r.reach.cluster.sameFlavor(nc, md); err != nil {
 		return nil, err
 	}
 	if nc.ImageOCI != "" {

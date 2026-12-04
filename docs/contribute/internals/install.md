@@ -27,10 +27,10 @@ the ESP a random partition UUID and writes the `installed` marker.
 
 ## An install from the installer
 
-On a node that runs the installer (`Installer.FromParts`, in `pkg/install/parts.go`), chalkctl
-also sends an image. It is the image the inventory names for the node, or the one `--image` gives,
-sent in the same parts an upgrade sends, plus the boot loader. The sequence shows what the
-installer does with them.
+On a node that runs the installer (`Installer.FromParts`, in `pkg/install/parts.go`), chalkctl also
+sends an image. It is the image the fleet documents name for the node, or the one `--image` gives,
+sent in the same parts an upgrade sends, plus the boot loader. The sequence shows what the installer
+does with them.
 
 ```mermaid
 sequenceDiagram
@@ -54,7 +54,7 @@ sequenceDiagram
     chalkd-->>chalkctl: done, rebooting
 ```
 
-When the inventory names the image in a registry, the header carries the image's reference by
+When the fleet documents name the image in a registry, the header carries the image's reference by
 digest. It replaces the schemas, flavor facts and repart definitions, and no parts follow it. The
 installer reads those from the artifact's contract layer before it touches the disk. It pulls the
 store, hash tree, UKI and boot loader from the registry in the steps where the sequence receives

@@ -53,9 +53,9 @@ func TestValidateSecretSourcesMatchesLiteralConfig(t *testing.T) {
 	const secret = "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: bgp}\n"
 	validate := func(spec string) string {
 		t.Helper()
-		inventory := writeInventory(t, ta.dir, n1SystemDisk, n1Network, secret+spec)
+		fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret+spec)
 		ta.stdout.Reset()
-		if err := ta.run(t.Context(), []string{"validate", "--inventory", inventory}); err != nil {
+		if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err != nil {
 			t.Fatal(err)
 		}
 		return ta.stdout.String()
@@ -65,8 +65,8 @@ func TestValidateSecretSourcesMatchesLiteralConfig(t *testing.T) {
 	if fromSources != fromLiterals || !strings.Contains(fromSources, "n1: valid") {
 		t.Fatalf("sources = %q; literals = %q", fromSources, fromLiterals)
 	}
-	inventory := writeInventory(t, ta.dir, n1SystemDisk, n1Network, secret+"spec: {sources: {password: plain}}\n")
-	if err := ta.run(t.Context(), []string{"validate", "--inventory", inventory}); err == nil || !strings.Contains(err.Error(), "must use a provider URI") {
+	fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret+"spec: {sources: {password: plain}}\n")
+	if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err == nil || !strings.Contains(err.Error(), "must use a provider URI") {
 		t.Fatalf("expected URI error, got %v", err)
 	}
 }
@@ -77,8 +77,8 @@ func TestValidateDecryptsNoSecretSource(t *testing.T) {
 	ta := newTestApp(t)
 	calls := noSOPS(t, ta)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "vault.yaml.age"), "not age at all")
-	inventory := writeInventory(t, ta.dir, n1SystemDisk, n1Network, encryptedSecret)
-	if err := ta.run(t.Context(), []string{"validate", "--inventory", inventory}); err != nil {
+	fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, encryptedSecret)
+	if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err != nil {
 		t.Fatal(err)
 	}
 	if out := ta.stdout.String(); !strings.Contains(out, "n1: valid for the image") || !strings.HasSuffix(out, "config version unknown\n") {

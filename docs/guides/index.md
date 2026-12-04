@@ -41,7 +41,7 @@ example, an advanced setup of a router and three Kubernetes nodes on an IPv6 fab
 
     ---
 
-    Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the inventory and follow chalkos releases
+    Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the fleet documents and follow chalkos releases
 
 -   __[Run clusters with Cluster API](cluster-api.md)__
 

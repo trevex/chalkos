@@ -23,7 +23,7 @@ chalkctl upgrade --resume --secrets=secrets.age
 
 ## Where are the run files?
 
-Each cluster has three run files in the run directory, named after the inventory's cluster:
+Each cluster has three run files in the run directory, named after the fleet documents' cluster:
 
 - `<cluster>.json` is the record of the cluster's last run.
 - `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
@@ -35,8 +35,8 @@ With a client file, or a secrets file read from standard input or a provider URI
 `$XDG_STATE_HOME/chalkos/runs`, by default `~/.local/state/chalkos/runs`. Where chalkctl may not
 write `runs/` beside the secrets file, as on a read-only file system, and neither `--runs-dir` nor
 `$CHALKOSRUNSDIR` is set, it uses `$XDG_STATE_HOME/chalkos/runs` instead. Run every command for one
-cluster with the same run directory, so that each sees the others' lock and record. Without an
-inventory, the files are named `default`.
+cluster with the same run directory, so that each sees the others' lock and record. Without fleet
+documents, the files are named `default`.
 
 ## What does a run record hold?
 
@@ -96,10 +96,10 @@ chalkctl: run lab-20261203-43 failed at w2: ensure-booted; chalkctl upgrade --re
 `chalkctl status` without a node names the run too, after the table of nodes:
 
 ```text
-NODE  IMAGE                                BOOT     CONFIG       FENCE   PROBLEMS
-cp1   c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  inventory's  lab/43  0
-w1    c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  inventory's  lab/43  0
-w2    81bd02c4a9e1 (v1.4.0, 0f1e2d3c4b5a)  healthy  inventory's  lab/43  1
+CLUSTER  FLAVOR      NODE  IMAGE                                BOOT     CONFIG            FENCE   PROBLEMS
+lab      kubernetes  cp1   c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  fleet documents'  lab/43  0
+lab      kubernetes  w1    c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)  healthy  fleet documents'  lab/43  0
+lab      kubernetes  w2    81bd02c4a9e1 (v1.4.0, 0f1e2d3c4b5a)  healthy  fleet documents'  lab/43  1
 run lab-20261203-43 (chalkctl/alice@x1#3f9a, fence lab/43): failed at w2: ensure-booted; resume with --resume
 ```
 
@@ -109,7 +109,7 @@ carries each node's token in its status's `fence`.
 
 ## How does runs describe show a run?
 
-`chalkctl runs describe` prints the record of the inventory's cluster: a line on the run, its
+`chalkctl runs describe` prints the record of the fleet documents' cluster: a line on the run, its
 times, the command, a line per node and the trail. `--cluster` names another cluster, and
 `-o json` prints the record and the trail as stored, as `{"record": {...}, "trail": [...]}`.
 
@@ -135,10 +135,11 @@ secrets file's path or `--runs-dir`.
 
 ## Should a stopped run be run again or resumed?
 
-Running the same command again is the usual way on. A rerun plans afresh from the inventory and
-from what the nodes report, so it skips nodes that are done and continues the others, as
-[Running the command again continues](../how-it-works/node/upgrades.md#running-the-command-again-continues)
-describes. It replaces the unfinished record and names it:
+Running the same command again is the usual way on. A rerun plans afresh from the fleet documents
+and from what the nodes report, so it skips nodes that are done and continues the others, as
+[Running the command again
+continues](../how-it-works/node/upgrades.md#running-the-command-again-continues) describes. It
+replaces the unfinished record and names it:
 
 ```text
 chalkctl: replacing run lab-20261203-43 (upgrade, failed at w2: ensure-booted)
@@ -159,14 +160,14 @@ chalkctl config apply cp1 cp2 cp3 w1 --resume --secrets=secrets.age
 
 `node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
 
-`--resume` continues only while the nodes' images and config still match what the run recorded,
-and refuses otherwise, before any node is changed. These stop it: a node that would get another
-image or config than the run recorded, or no config where the run recorded one; a node the run did
-not plan, as one an upgrade of every node finds in the inventory now; and a node the run did not
-finish that the plan now leaves out. An upgrade that withheld config, as an operator's does,
-withholds it again when resumed, whatever the credentials. A run that stopped at its `--until` went as far as it was asked to, so
-`--resume` refuses it too: `chalkctl config confirm` keeps a trial it left open, and the command
-without `--resume` takes the nodes on.
+`--resume` continues only while the nodes' images and config still match what the run recorded, and
+refuses otherwise, before any node is changed. These stop it: a node that would get another image or
+config than the run recorded, or no config where the run recorded one; a node the run did not plan,
+as one an upgrade of every node finds in the fleet documents now; and a node the run did not finish
+that the plan now leaves out. An upgrade that withheld config, as an operator's does, withholds it
+again when resumed, whatever the credentials. A run that stopped at its `--until` went as far as it
+was asked to, so `--resume` refuses it too: `chalkctl config confirm` keeps a trial it left open,
+and the command without `--resume` takes the nodes on.
 
 ```text
 $ chalkctl upgrade --resume
@@ -219,7 +220,7 @@ w1: uncordoned
 chalkctl: stopped lab-20261203-43 after w1; resume with: chalkctl upgrade --resume --secrets secrets.age
 ```
 
-The command it names carries the `--inventory`, `--secrets`, `--config` and `--runs-dir` the run
+The command it names carries the `--fleet`, `--secrets`, `--config` and `--runs-dir` the run
 was given, so it finds the run's record.
 
 A second Ctrl-C stops the run at once. The release of a node the run holds still runs, as it does

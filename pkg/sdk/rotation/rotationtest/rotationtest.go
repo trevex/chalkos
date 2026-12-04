@@ -22,6 +22,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -116,6 +117,8 @@ type Node struct {
 
 	Mu   sync.Mutex
 	Down bool
+	// fence is the token the node accepted last; nil before any. Mu guards it.
+	fence *nodev1.Fence
 
 	// Flavor is another flavor's fake for this node, nil without one.
 	Flavor Flavor
@@ -182,7 +185,7 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	}
 	n.Mu.Lock()
 	osCAs, _ := pki.Fingerprints(n.Cert.OSCA())
-	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}}}
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}}, Fence: n.fence}
 	chain := n.Cert.Current().TLS.Certificate
 	nodeCA, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
@@ -193,12 +196,21 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	return st, nil
 }
 
-// Fence accepts every token, as a node that no other executor fenced.
+// Fence accepts every token, as a node that no other executor fenced, and holds it for Status to
+// report.
 func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
 	}
-	return &nodev1.FenceResponse{}, nil
+	info, _ := connect.CallInfoForServerContext(ctx)
+	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: info.RequestHeader().Get(client.ExecutorHeader)}
+	return &nodev1.FenceResponse{Fence: n.fence}, nil
 }
 
 // ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.

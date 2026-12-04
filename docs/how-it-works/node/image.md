@@ -261,13 +261,13 @@ slot sizes it was installed with, and refuses a store that does not fit them.
 
 ## The build is unsigned and chalkbuild signs a copy
 
-`nix build` builds one image directory: the raw disk image together with the files that describe
-its partitions and the config it accepts. The inventory names the directory, and chalkctl reads it
+`nix build` builds one image directory: the raw disk image together with the files that describe its
+partitions and the config it accepts. The fleet documents name the directory, and chalkctl reads it
 when it validates, installs or upgrades a node. The image is unsigned, and the signing key never
 enters `/nix/store`. `chalkbuild sign` signs a copy of the directory, the boot loader and the UKIs
-on its ESP, and nodes that enforce Secure Boot get the signed copy. Each image also builds as an
-OCI artifact, its `oci`, which `chalkbuild push` pushes to a registry for the nodes to pull.
-[Your first image flake](../../build/first-image.md), [Sign images for Secure Boot](../../build/sign-images.md)
+on its ESP, and nodes that enforce Secure Boot get the signed copy. Each image also builds as an OCI
+artifact, its `oci`, which `chalkbuild push` pushes to a registry for the nodes to pull. [Your first
+image flake](../../build/first-image.md), [Sign images for Secure Boot](../../build/sign-images.md)
 and [Publish images to a registry](../../build/publish-images.md) cover the build.
 
 ## Limits

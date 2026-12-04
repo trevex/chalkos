@@ -25,14 +25,14 @@ let
         );
     in
     walk ../.. "";
-  # The image directories the e2e fixtures' inventories name, by their paths below
+  # The image directories the e2e fixtures' fleet documents name, by their paths below
   # test/fixtures/clusters. images.json there names, for each path, the variable that names the
   # image in the e2e tests, which read it too.
   fixtureImages = lib.mapAttrs (_: variable: testEnv.imageDirs.${variable}) (
     lib.importJSON ../../test/fixtures/clusters/images.json
   );
-  # The inventories of the e2e fixtures that chalkctl validate refuses, each with the refusal it
-  # wants.
+  # The fleet documents of the e2e fixtures that chalkctl validate refuses, each with the refusal
+  # it wants.
   refusedFixtures = {
     "chalklab/router-twice.yaml" =
       "the config is refused: BGPPeer/fabric: spec.interfaces: BGPPeer again and BGPPeer fabric both name enp0s3 in the VRF default; give each session one peer";
@@ -69,10 +69,10 @@ let
     }
   '';
   # The check of a template: its flake's dev shell brings the tools it names, and chalkctl
-  # validate, or command, accepts the template's nodes with the images it builds where their
-  # inventory points, each image at images/<name>. The flake's mkImages gets the test secrets' OS
+  # validate, or command, accepts the template's nodes with the images it builds where its fleet
+  # documents point, each image at images/<name>. The flake's mkImages gets the test secrets' OS
   # CA in place of the secrets.pub.json chalkctl gen secrets writes, which the repository does not
-  # hold. An image the inventory takes from a registry, on a line of its own, must be a published
+  # hold. An image the fleet documents take from a registry, on a line of its own, must be a published
   # image of this release and one the flake builds too: the check reads no registry, but takes the
   # flake's build of the image's name in its place, which has the published image's flavor.
   templateCheck =
@@ -99,7 +99,7 @@ let
       };
       shell = template.devShells.${system}.default;
       packages = template.packages.${system};
-      # The inventory's images from a registry, by name: the reference of each.
+      # The fleet documents' images from a registry, by name: the reference of each.
       published = lib.listToAttrs (
         lib.concatMap (
           line:
@@ -119,9 +119,9 @@ let
             m != null && self.releaseImages.${system} ? ${lib.elemAt m 0} && lib.elemAt m 1 == self.lib.version
           )
           "the ${name} template takes the image ${image} from ${reference}, which chalkos v${self.lib.version} does not publish"
-        && lib.assertMsg (
-          packages ? ${image}
-        ) "the ${name} template's flake builds no ${image}, which its inventory takes from ${reference}";
+        &&
+          lib.assertMsg (packages ? ${image})
+            "the ${name} template's flake builds no ${image}, which its fleet documents take from ${reference}";
     in
     assert lib.all (p: lib.elem p shell.nativeBuildInputs) tools;
     assert lib.isString shell.drvPath;
@@ -326,8 +326,8 @@ in
 
   # The homelab example: its flake builds the router's metal image and the nodes', and chalkctl
   # validate accepts the router's and the nodes' YAML, BGPSpeaker and BGPPeer documents included,
-  # with those images where their groups point, and validatePinned checks its Cluster document's
-  # images. chalkctl validate accepts the air-gapped variant's inventory too, without the NAT64 and
+  # with those images where their pools point, and validatePinned checks its Cluster document's
+  # images. chalkctl validate accepts the air-gapped variant's fleet documents too, without the NAT64 and
   # with the cluster registry and the router's time. vm/vm.sh, the script that creates the lab as
   # libvirt VMs on a workstation, parses and passes shellcheck.
   example-homelab =
@@ -345,7 +345,7 @@ in
       };
       command = ''
         ${validatePinned}
-        chalkctl validate --inventory chalkos-air-gapped.yaml
+        chalkctl validate --fleet chalkos-air-gapped.yaml
         ${pkgs.bash}/bin/bash -n vm/vm.sh
         ${pkgs.shellcheck}/bin/shellcheck vm/vm.sh
       '';
@@ -585,31 +585,31 @@ in
   docs-generated = docs.generated;
 
   # Every node of the e2e fixtures has config its image accepts, as chalkctl validate checks it
-  # against the directory of its image in the inventory, but for the inventories the e2e tests
-  # want refused, which chalkctl validate refuses with their message.
+  # against the directory of its image in the fleet documents, but for the fleet documents the e2e
+  # tests want refused, which chalkctl validate refuses with their message.
   fixtures = checkLib.validateDirectory {
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
-    # Every inventory of every cluster; the clusters' other files at the top, such as lab files,
-    # are no inventories. Every image the clusters name is one the e2e tests' registry serves.
+    # Every file of fleet documents of every cluster; the clusters' other files at the top, such as
+    # lab files, hold none. Every image the clusters name is one the e2e tests' registry serves.
     command = ''
-      inventories=$(grep -l '^kind: Inventory$' */*.yaml)
-      test -n "$inventories"
-      for inventory in $inventories; do
-        case "$inventory" in
+      fleets=$(grep -l '^kind: Fleet$' */*.yaml)
+      test -n "$fleets"
+      for docs in $fleets; do
+        case "$docs" in
           ${lib.concatStrings (
-            lib.mapAttrsToList (inventory: message: ''
-              ${inventory})
-                if refusal=$(chalkctl validate --inventory "$inventory" 2>&1); then
-                  echo "$inventory: chalkctl validate accepts it" >&2
+            lib.mapAttrsToList (docs: message: ''
+              ${docs})
+                if refusal=$(chalkctl validate --fleet "$docs" 2>&1); then
+                  echo "$docs: chalkctl validate accepts it" >&2
                   exit 1
                 fi
                 grep -qF ${lib.escapeShellArg message} <<<"$refusal" || { echo "$refusal" >&2; exit 1; }
                 ;;
             '') refusedFixtures
           )}
-          *) chalkctl validate --inventory "$inventory" ;;
+          *) chalkctl validate --fleet "$docs" ;;
         esac
       done
       # The images the clusters name, and every image they name by its digest, are those the e2e

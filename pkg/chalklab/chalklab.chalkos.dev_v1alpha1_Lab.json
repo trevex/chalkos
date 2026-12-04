@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Lab",
-  "description": "The nodes of an inventory that chalklab runs as virtual machines, and their machines.",
+  "description": "The nodes of fleet documents that chalklab runs as virtual machines, and their machines.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
@@ -23,17 +23,17 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["inventory", "nodes"],
+      "required": ["fleet", "nodes"],
       "properties": {
-        "inventory": {
+        "fleet": {
           "type": "string",
           "minLength": 1,
-          "description": "The inventory of the cluster, relative to the lab file."
+          "description": "Fleet documents of the lab's nodes, a file or a directory, relative to the lab file."
         },
         "nodes": {
           "type": "object",
           "minProperties": 1,
-          "description": "The VMs of the lab by the names of their nodes in the inventory.",
+          "description": "The VMs of the lab by the names of their nodes in the fleet documents.",
           "propertyNames": { "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
           "additionalProperties": {
             "type": "object",

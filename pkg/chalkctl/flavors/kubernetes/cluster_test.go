@@ -16,9 +16,9 @@ type fakeCluster struct {
 	// apiServer is, by node, the images.apiServer of a Cluster document its config holds; none for a
 	// node it does not name.
 	apiServer map[string]string
-	// partial is set for a cluster without an inventory.
+	// partial is set for a cluster without fleet documents.
 	partial bool
-	// broken names the nodes whose config the inventory cannot read.
+	// broken names the nodes whose config the fleet documents cannot read.
 	broken map[string]bool
 }
 

@@ -88,7 +88,6 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	// The holder only names the run in another command's refusal.
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.sayUnread(taken)
-	a.sayOtherClusters(taken, s.cluster.InventoryName())
 	a.sayNewer(taken)
 	return ctx, nil
 }

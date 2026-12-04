@@ -41,7 +41,7 @@ func (a *app) installCommand() *cobra.Command {
 	f.node.Register(fs)
 	f.node.RegisterRuns(fs)
 	f.pin.register(fs)
-	fs.StringVar(&f.image, "image", "", "image to install when the node runs the installer: a raw image with repart-output.json and repart.d next to it, or an image directory, which chalkctl sends (default the node's image in the inventory: from its directory, or from a registry, which the installer pulls)")
+	fs.StringVar(&f.image, "image", "", "image to install when the node runs the installer: a raw image with repart-output.json and repart.d next to it, or an image directory, which chalkctl sends (default the image the node's pool names: from its directory, or from a registry, which the installer pulls)")
 	fs.BoolVar(&f.wipeDisk, "wipe-disk", false, "let the installer replace whatever the target disk holds, including an installed node; without it, the installer continues an earlier install of the node or takes a disk on which blkid finds no signature, which counts as empty even when it holds data")
 	registerPasswordFile(fs, &f.passwordFile)
 	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "install the node without asking whether its name is revoked")
@@ -227,14 +227,21 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 	return nil
 }
 
-// installerImage opens path, or else the node's image in the inventory: its directory, which must
-// hold the build its metadata.json names, or its OCI reference, which the installer pulls by the
-// digest chalkctl resolved.
+// installerImage opens path, which must carry the flavor of the node's cluster, or else the node's
+// image in the fleet documents: its directory, which must hold the build its metadata.json names,
+// or its OCI reference, which the installer pulls by the digest chalkctl resolved.
 func (a *app) installerImage(ctx context.Context, t *target, path string) (*diskImage, error) {
-	fromInventory := path == ""
-	if fromInventory {
-		nc, err := t.cluster.inventoryImage(t.name)
+	fromFleet := path == ""
+	if fromFleet {
+		nc, err := t.cluster.fleetImage(t.name)
 		if err != nil {
+			return nil, err
+		}
+		_, md, err := t.cluster.image(t.name)
+		if err != nil {
+			return nil, err
+		}
+		if err := t.cluster.sameFlavor(nc, md); err != nil {
 			return nil, err
 		}
 		if nc.ImageOCI != "" {
@@ -246,11 +253,14 @@ func (a *app) installerImage(ctx context.Context, t *target, path string) (*disk
 	if err != nil {
 		return nil, err
 	}
-	if fromInventory {
-		if err := t.cluster.sameBuild(t.name, img); err != nil {
-			img.Close()
-			return nil, err
-		}
+	if fromFleet {
+		err = t.cluster.sameBuild(t.name, img)
+	} else {
+		err = t.cluster.sameImageFlavor("--image "+path, img)
+	}
+	if err != nil {
+		img.Close()
+		return nil, err
 	}
 	return img, nil
 }

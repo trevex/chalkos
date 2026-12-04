@@ -54,7 +54,7 @@ func fenceVia(h flavor.Host, ctx context.Context, f viaFlags, what string) (_ co
 		if err != nil {
 			return ctx, nil, err
 		}
-		// Without an inventory, every node --address names.
+		// Without fleet documents, every node --address names.
 		read = nil
 		if c := nodes.Cluster(); !c.Partial() {
 			if read, err = sdkkubernetes.NodesOf(c, k8s.KindControlPlane, ""); err != nil {
@@ -83,7 +83,7 @@ func throughOrdered(h flavor.Host, ctx context.Context, f viaFlags, order func([
 	}
 	c := nodes.Cluster()
 	if c.Partial() {
-		return errors.New("an inventory names the control planes; name one with --via, or pass --inventory")
+		return errors.New("fleet documents name the control planes; name one with --via, or pass --fleet")
 	}
 	names, err := sdkkubernetes.NodesOf(c, k8s.KindControlPlane, "")
 	if err != nil {
@@ -126,6 +126,7 @@ func etcdMembersCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return etcdMembers(h, ctx, f, output) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.Flavor = flavorName
 	output.Register(cmd.Flags())
 	cmd.Flags().StringVar(&f.via, "via", "", "control plane to ask, which a bare --address reaches (default the first one that answers)")
 	return cmd
@@ -172,6 +173,7 @@ func etcdRemoveMemberCommand(h flavor.Host) *cobra.Command {
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return etcdRemoveMember(h, ctx, f, pos) })
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(fs)
 	fs.StringVar(&f.via, "via", "", "control plane that removes the member, which a bare --address reaches (default the first other one that answers)")
 	fs.BoolVar(&f.override, "ignore-quorum", false, "remove the member even when the voters left would have no healthy quorum")
@@ -206,6 +208,7 @@ func etcdLeaveCommand(h flavor.Host) *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.Admin}.Annotations(),
 	}, func(h flavor.Host, ctx context.Context, pos []string) error { return etcdLeave(h, ctx, f, pos) })
 	f.node.RegisterClient(cmd.Flags())
+	f.node.Flavor = flavorName
 	f.node.RegisterRuns(cmd.Flags())
 	cmd.Flags().BoolVar(&f.override, "through-others", false, "leave through the other members also when the node's own etcd member does not answer (for example when it lost its pinned address)")
 	return cmd

@@ -34,7 +34,7 @@ metadata: {name: token}
 spec: {data: {token: s3cret, kept: same}}
 `
 
-const diffInventory = `
+const diffFleet = `
 apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
@@ -51,12 +51,12 @@ metadata: {name: token}
 spec: {data: {token: n3w, kept: same}}
 `
 
-// TestDiffConfig compares a slot's documents, redacted as GetConfig returns them, with the
-// inventory's: documents added, removed and changed, and the changed ones field by field, in order;
+// TestDiffConfig compares a slot's documents, redacted as GetConfig returns them, with the fleet
+// documents': documents added, removed and changed, and the changed ones field by field, in order;
 // a Secret's field shows only that it changed.
 func TestDiffConfig(t *testing.T) {
 	node := config.Redact(parseDocs(t, diffNode))
-	changes := diffConfig(node, config.Redact(parseDocs(t, diffInventory)))
+	changes := diffConfig(node, config.Redact(parseDocs(t, diffFleet)))
 	if got, want := changes.summary(), `config 1 added, 1 removed (Volume "old"), 2 changed`; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
@@ -69,7 +69,7 @@ func TestDiffConfig(t *testing.T) {
     spec.labels.room: (none) → "b"
     spec.type: "worker" → "controlplane"
 + Volume "data"
-- Volume "old" (on the node, not in the inventory)
+- Volume "old" (on the node, not in the fleet documents)
 `
 	if b.String() != want {
 		t.Errorf("diff:\n%s\nwant:\n%s", b.String(), want)

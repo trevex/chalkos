@@ -114,11 +114,11 @@ type Host interface {
 	// Cluster loads the cluster the flags name.
 	Cluster(ctx context.Context, f ClusterFlags) (Cluster, error)
 	// Target addresses the node with the flags' credentials: the client file or the secrets file,
-	// at --address or else at the inventory's address.
+	// at --address or else at the fleet documents' address.
 	Target(ctx context.Context, f NodeFlags, name string) (Target, error)
 	// Nodes reaches the cluster's nodes with the flags' credentials, each at the address --address
-	// gives for it or else at the inventory's. A bare --address ADDR is via's; without via, Nodes
-	// refuses one.
+	// gives for it or else at the fleet documents'. A bare --address ADDR is via's; without via,
+	// Nodes refuses one.
 	Nodes(ctx context.Context, f NodeFlags, via string) (sdkflavor.Nodes, error)
 	// Fence takes the run lock of the cluster the flags name and a fencing token newer than the
 	// fences the nodes of read hold, the nodes the command calls, for a command that changes the
@@ -145,12 +145,11 @@ type Host interface {
 	Unrevoked(ctx context.Context, f NodeFlags, flavor, node string) error
 }
 
-// Cluster is what chalkctl knows of the cluster from its inventory. Its Documents are the node's
-// as the inventory gives them, after the sdkflavor.Documents filter of every flavor chalkctl knows.
+// Cluster is what chalkctl knows of the cluster from its fleet documents. Its Documents are the
+// node's as the fleet documents give them, after the sdkflavor.Documents filter of every flavor
+// chalkctl knows.
 type Cluster interface {
 	sdkflavor.Cluster
-	// InventoryName is the inventory's metadata.name.
-	InventoryName() string
 	// RequireNodes refuses a partial cluster for the command, which needs the nodes' config.
 	RequireNodes(command string) error
 }
@@ -165,6 +164,6 @@ type Target interface {
 	// place of <node>.
 	Call(fn func(conn *client.Conn) error) error
 	// Nodes reaches the cluster's nodes with the target's credentials, each at the address
-	// --address gave for it or else at the inventory's.
+	// --address gave for it or else at the fleet documents'.
 	Nodes() sdkflavor.Nodes
 }

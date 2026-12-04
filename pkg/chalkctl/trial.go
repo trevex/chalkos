@@ -26,7 +26,7 @@ const maxTrial = 24 * time.Hour
 var trialEnd = 2 * time.Minute
 
 func (a *app) confirmConfigCommand() *cobra.Command {
-	// The node keeps the config on trial, so no inventory needs to give it.
+	// The node keeps the config on trial, so no fleet documents needs to give it.
 	var n nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "confirm <node>",

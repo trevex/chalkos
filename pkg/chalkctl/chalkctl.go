@@ -15,6 +15,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/trevex/chalkos/pkg/fleet"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/version"
@@ -54,6 +55,9 @@ type app struct {
 	// executor names chalkctl's runs on the nodes, as "chalkctl/alice@x1#3f9a"; stateHome is
 	// $XDG_STATE_HOME, empty for ~/.local/state. New sets both.
 	executor, stateHome string
+	// fleets are the fleet documents the command that runs read, by their absolute path, so a
+	// command parses them once; nil reads them at each call.
+	fleets map[string]*fleet.Set
 }
 
 // Options are what New builds chalkctl from.
@@ -163,6 +167,10 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 			commandApp.yes, _ = c.Flags().GetBool("yes")
 		}
 		commandApp.warnedFiles = &warnedFiles{}
+		commandApp.fleets = map[string]*fleet.Set{}
+		if err := commandApp.fleetSecrets(ctx, c); err != nil {
+			return err
+		}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}
 		sources := &secretSources{ctx: ctx, app: commandApp, identities: identities}
 		return fencedOut(run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args))

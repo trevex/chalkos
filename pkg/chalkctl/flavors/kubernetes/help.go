@@ -8,7 +8,7 @@ the Kubernetes control-plane components and applies chalkos's add-ons and the ob
 documents. chalkctl waits until they are applied, up to --timeout. The other control planes join
 the first.
 
-With an inventory, chalkctl first asks the inventory's other control planes for their status and
+With fleet documents, chalkctl first asks the cluster's other control planes for their status and
 refuses while one is an etcd member, is joining or does not answer. --ignore-members skips this
 check, as
 when recovering a cluster whose other control planes are lost. The node itself refuses when it
@@ -26,7 +26,7 @@ written with mode 0600. Write a new one from the secrets file when it expires; p
 until it expires or the Kubernetes CA rotates. --server points clients at another URL than the
 cluster endpoint (a forwarded port, for example), while they still verify the API server's
 certificate for the endpoint. The kubeconfig's cluster, user and context are named after the
-inventory's metadata.name, or after --context. An existing file is replaced only with --overwrite.`
+cluster, or after --context. An existing file is replaced only with --overwrite.`
 
 const kubeconfigExample = `  chalkctl kubeconfig --secrets secrets.age --out lab.kubeconfig
 

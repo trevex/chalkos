@@ -63,9 +63,9 @@ lags slightly still accepts it.
 
 ## A node certificate carries the node's name
 
-A node's node certificate is what chalkd serves and what it presents to renew itself. Its subject
-is the node's name in the inventory, which chalkd takes as the node's name. It also names the host
-name the node's `Host` document gives and the node's addresses. It lives one year and is stored
+A node's node certificate is what chalkd serves and what it presents to renew itself. Its subject is
+the node's name in the fleet documents, which chalkd takes as the node's name. It also names the
+host name the node's `Host` document gives and the node's addresses. It lives one year and is stored
 with its key and the node CA's certificate in one file on STATE, `/state/chalkd/node.pem`. chalkctl
 issues the first one at install.
 

@@ -4,11 +4,11 @@
   "problems": [
     "trial rollback failed",
     "trial record unreadable",
-    "config not the inventory's",
-    "staged config not the inventory's",
+    "config not the fleet documents'",
+    "staged config not the fleet documents'",
     "boot not found healthy yet",
     "upgrade to deaddeaddead failed",
-    "image not the inventory's",
+    "image not the fleet documents'",
     "volume data missing",
     "disk data not found",
     "output unbound-conf failed",
@@ -16,7 +16,7 @@
     "certificate Kubernetes share unreadable: parse the Kubernetes share",
     "unit kea-dhcp4@guest.service failed"
   ],
-  "inventory": {
+  "fleet": {
     "config": "differs",
     "stagedConfig": "differs",
     "image": "differs",

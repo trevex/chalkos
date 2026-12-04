@@ -70,11 +70,11 @@ Back up these files to a place apart from the workstation:
 - The directory of the Secure Boot keys, PK, KEK and db, which
   [Sign images for Secure Boot](../build/sign-images.md) creates. Every machine's firmware trusts
   their certificates, so new keys mean enrolling new certificates on each machine.
-- The repository: the inventory, the config files, `secrets.pub.json` and `flake.lock`, which pins
-  the chalkos revision every image is built from.
+-  The repository: the fleet documents, the config files, `secrets.pub.json` and `flake.lock`, which
+  pins the chalkos revision every image is built from.
 - The image directory of the image the nodes ran before an upgrade, until the new image has
   proven itself. For an image the nodes pull from a registry, keep its digest in the registry
-  instead; the inventory's earlier commit names it. `chalkctl upgrade --rollback` boots the
+  instead; the fleet documents' earlier commit names it. `chalkctl upgrade --rollback` boots the
   previous image from the nodes' inactive slots until the next upgrade writes over them. After
   that, an upgrade to the kept image is the way back, as
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes.
@@ -108,7 +108,7 @@ nodes as new images:
     nix develop
     ```
 
-4. Build each image again into the directory the inventory names, and check every node's
+4. Build each image again into the directory the fleet documents name, and check every node's
    config against them:
 
     ```sh
@@ -126,7 +126,7 @@ nodes as new images:
 ## Check that it worked
 
 `chalkctl status <node>` shows no note about an expiring certificate or CA, and each node runs
-the image the inventory names for it.
+the image the fleet documents name for it.
 
 ## If it fails
 

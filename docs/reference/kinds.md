@@ -1,14 +1,14 @@
 ---
 title: "Config kinds"
-description: "The fields of the config kinds of chalkos's images, of the inventory and of the lab file"
+description: "The fields of the config kinds of chalkos's images, of fleet documents and of the lab file"
 ---
 
 # Config kinds
 
-This page is for operators who write a node's config documents, an inventory or a lab file. It
-lists the config kinds that an image with the Kubernetes flavor accepts, and those a router
-image adds, by API group, and the fields of the inventory and the lab file that chalkctl and
-chalklab read. An image whose modules declare kinds of their own under
+This page is for operators who write a node's config documents, fleet documents or a lab file.
+It lists the config kinds that an image with the Kubernetes flavor accepts, and those a router
+image adds, by API group, and the fields of the fleet documents and the lab file that chalkctl
+and chalklab read. An image whose modules declare kinds of their own under
 [`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.
 
 Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,
@@ -34,7 +34,7 @@ A node's config holds at most one.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.hostname` | string or null | `null` | Host name set at boot; null takes the node's name in the inventory. |
+| `spec.hostname` | string or null | `null` | Host name set at boot; null takes the node's name in the fleet documents. |
 
 ### Secret { #secret }
 
@@ -851,44 +851,84 @@ A node's config holds at most one.
 | `spec.servers[].nts` | boolean | `true` | Whether the node authenticates the server with Network Time Security (NTS). |
 | `spec.servers[].port` | integer from 0 to 65535 or null | `null` | UDP port of the server's NTP; null is NTP's port, 123. |
 
-## Inventory and lab files { #inventory-and-lab-files }
+## Fleet documents and lab files { #fleet-documents-and-lab-files }
 
-chalkctl reads an inventory and chalklab a lab file. Neither is part of a node's config.
+chalkctl reads fleet documents, and chalklab a lab file and the fleet documents it names. None of them is part of a node's config; [Fleet documents](fleet-documents.md) describes how chalkctl reads them.
 
-### Inventory { #inventory }
+### Fleet { #fleet }
 
-The nodes of a cluster, where chalkctl reaches each, the image each runs and the config files each gets. Paths are relative to the inventory's directory, and file lists take globs.
+The fleet: the images its nodes run, the config files every node gets and where its secrets are. Fleet documents hold exactly one Fleet. Paths are relative to the file that declares them, and file lists take globs.
 
-`apiVersion: chalkctl.chalkos.dev/v1alpha1`
+`apiVersion: fleet.chalkos.dev/v1alpha1`
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.all` | object | — | What every node gets: the image of the nodes that name none and whose groups name none, and the config files every node gets first. |
-| `spec.all.files` | list of string | — | Config files the nodes under it get. |
-| `spec.all.imageName` | string | — | The image of the nodes under it that name none of their own. |
-| `spec.groups` | map of object | — | Groups of nodes by name, which a node joins by naming them in its groups. |
-| `spec.groups.<name>.files` | list of string | — | Config files the nodes under it get. |
-| `spec.groups.<name>.imageName` | string | — | The image of the nodes under it that name none of their own. |
-| `spec.images` | map of object | — | The images the nodes run, by name. |
+| `spec.files` | list of string | — | Config files every node of the fleet gets, before those of its cluster, its pool and its own. |
+| `spec.images` | map of object | — | The images the nodes run, by name, which pools name in imageName. |
 | `spec.images.<name>.source` | object | required | Where the image comes from: exactly one of directory and oci. |
-| `spec.images.<name>.source.directory` | string | — | Directory of an image build as nix build makes it, holding its metadata.json; a relative directory is relative to the inventory's directory. |
+| `spec.images.<name>.source.directory` | string | — | Directory of an image build as nix build makes it, holding its metadata.json; a relative directory is relative to the file that declares it. |
 | `spec.images.<name>.source.oci` | string | — | Reference of the image in an OCI registry, naming the registry and a tag or a digest, such as ghcr.io/example/node-metal:v1 or the repository@sha256:… chalkbuild push prints. chalkctl resolves a tag to its digest once per command and reads the image's header and contract layer with the credentials of docker's config; an upgrade, and an install on a node that runs the installer, have the node pull the image by that digest. |
-| `spec.nodes` | map of object | — | The cluster's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the Kubernetes node name, the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. |
+| `spec.rotationPolicy` | object | — | Whether the chalkos controller rotates material in its renewal window. |
+| `spec.rotationPolicy.auto` | boolean | required | Rotate material in its renewal window without an operator. |
+| `spec.secrets` | object | — | Where the fleet's secrets are: at most one of file, secretRef and openbao. chalkctl reads file alone; --secrets overrides it. |
+| `spec.secrets.file` | object | — | A secrets file, age-encrypted, SOPS-encrypted or plaintext. |
+| `spec.secrets.file.path` | string | required | Path of the secrets file, relative to the file that declares it. |
+| `spec.secrets.openbao` | object, any fields | — | An OpenBao store of the secrets, which chalkctl does not read. |
+| `spec.secrets.secretRef` | object | — | A Kubernetes Secret that holds the secrets, which only the chalkos controller reads. |
+| `spec.secrets.secretRef.name` | string | required | Name of the Secret. |
+
+### Cluster { #cluster-fleet }
+
+A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are those of the StaticMachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.
+
+`apiVersion: fleet.chalkos.dev/v1alpha1`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `spec.dependsOn` | list of object | — | Clusters that commands over the whole fleet run before this one. |
+| `spec.dependsOn[].name` | string | required | Name of the cluster. |
+| `spec.files` | list of string | — | Config files every node of the cluster gets, after the Fleet's and before its pool's and its own. |
+| `spec.flavor` | string | — | The flavor every image of the cluster carries, such as kubernetes or router; left out for images without a flavor. |
+| `spec.rollout` | object | — | Defaults of the cluster's runs, which a pool narrows. |
+| `spec.rollout.allowDisruption` | boolean | — | Whether a run may disrupt the cluster's workloads. |
+| `spec.rollout.maxUnavailable` | integer of at least 1 | — | How many nodes an upgrade takes down at once, the default of upgrade --max-unavailable. |
+| `spec.rollout.stopOnFailure` | boolean | — | Whether a run stops at its first failure. chalkctl always does, and refuses false. |
+| `spec.rollout.trial` | string | — | The trial of config apply, a duration such as 10m, the default of --try. |
+| `spec.rotationPolicy` | object | — | Whether the chalkos controller rotates the cluster's material in its renewal window, over the Fleet's. |
+| `spec.rotationPolicy.auto` | boolean | required | Rotate material in its renewal window without an operator. |
+
+### StaticMachinePool { #staticmachinepool }
+
+Nodes of a cluster that run one image: where chalkctl reaches each and the config files each gets. Paths are relative to the file that declares them, and file lists take globs.
+
+`apiVersion: fleet.chalkos.dev/v1alpha1`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `spec.clusterRef` | object | required | The cluster the pool's nodes belong to. |
+| `spec.clusterRef.name` | string | required | Name of the cluster. |
+| `spec.files` | list of string | — | Config files every node of the pool gets, after its cluster's and before its own. |
+| `spec.imageName` | string | required | The image the pool's nodes run, of the Fleet's images. |
+| `spec.nodes` | map of object | required | The pool's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the Kubernetes node name, the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. A node belongs to one pool of the fleet. |
 | `spec.nodes.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
-| `spec.nodes.<name>.files` | list of string | — | The node's own config files. |
-| `spec.nodes.<name>.groups` | list of string | — | Groups whose files the node gets, in this order; the node runs their image unless it names its own. |
-| `spec.nodes.<name>.imageName` | string | — | The image the node runs, over that of its groups and spec.all.imageName. |
+| `spec.nodes.<name>.files` | list of string | — | The node's own config files, which it gets last. |
+| `spec.nodes.<name>.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
+| `spec.rollout` | object | — | Defaults of runs over the pool's nodes, which narrow the cluster's: the smaller maxUnavailable and the shorter trial win, and disruption is allowed only where both allow it. |
+| `spec.rollout.allowDisruption` | boolean | — | Whether a run may disrupt the workloads of the pool's nodes. |
+| `spec.rollout.maxUnavailable` | integer of at least 1 | — | How many nodes an upgrade takes down at once. |
+| `spec.rollout.stopOnFailure` | boolean | — | Whether a run stops at its first failure. chalkctl always does, and refuses false. |
+| `spec.rollout.trial` | string | — | The trial of config apply, a duration such as 10m. |
 
 ### Lab { #lab }
 
-The nodes of an inventory that chalklab runs as virtual machines, and their machines.
+The nodes of fleet documents that chalklab runs as virtual machines, and their machines.
 
 `apiVersion: chalklab.chalkos.dev/v1alpha1`
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.inventory` | string | required | The inventory of the cluster, relative to the lab file. |
-| `spec.nodes` | map of object | required | The VMs of the lab by the names of their nodes in the inventory. |
+| `spec.fleet` | string | required | Fleet documents of the lab's nodes, a file or a directory, relative to the lab file. |
+| `spec.nodes` | map of object | required | The VMs of the lab by the names of their nodes in the fleet documents. |
 | `spec.nodes.<name>.cpus` | integer of at least 1 | `2` | Number of the VM's virtual CPUs. |
 | `spec.nodes.<name>.disks` | list of object | `[{"size":"16G"}]` | The VM's disks: the first holds the node's image, the others start empty. |
 | `spec.nodes.<name>.disks[].serial` | string | — | Serial number the disk reports to the node, up to 20 letters, digits, _ and -, for a SystemDisk or Volume to select it by. |
@@ -901,5 +941,5 @@ Sources: the JSON Schemas in the `schemas` directory of an image
 [build](image-layout.md#outputs-of-an-image-build) with the Kubernetes flavor and of a
 router image, from `modules/node/kinds/builtin/`, `modules/node/kubernetes/kinds.nix`, the
 `kinds.nix` files of `modules/node/router/` and the tables of the image's systemd-networkd, and
-`pkg/inventory/chalkctl.chalkos.dev_v1alpha1_Inventory.json` and
+the schemas of fleet documents in `pkg/fleet/schemas/` and
 `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.

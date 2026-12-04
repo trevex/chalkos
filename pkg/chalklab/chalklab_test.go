@@ -22,8 +22,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/cli/clitest"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/inventory"
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/schema"
@@ -37,16 +37,23 @@ func testApp() (*app, *bytes.Buffer) {
 	}, &out
 }
 
-// writeLabFiles writes an inventory of cp1 and w1, whose image node-kvm is images/node-kvm, and
-// m1, whose image node-metal is a metal image, and the lab file given; it returns the lab file's
+// writeLabFiles writes fleet documents of the cluster lab, whose pool lab holds cp1 and w1, whose
+// image node-kvm is images/node-kvm, and whose pool metal holds m1, whose image node-metal is a
+// metal image, and of the cluster other with o1, and the lab file given; it returns the lab file's
 // path.
 func writeLabFiles(t *testing.T, dir, labFile string) string {
 	t.Helper()
 	files := map[string]string{
-		"chalkos.yaml": "apiVersion: chalkctl.chalkos.dev/v1alpha1\nkind: Inventory\nmetadata: {name: lab}\nspec:\n" +
+		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
-			"  all: {imageName: node-kvm, files: [cluster.yaml]}\n  nodes:\n" +
-			"    cp1: {address: 192.168.123.11, files: [cp1.yaml]}\n    w1: {address: 192.168.123.12, files: [w1.yaml]}\n    m1: {imageName: node-metal, files: [m1.yaml]}\n",
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: kubernetes, dependsOn: [{name: other}], files: [cluster.yaml]}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  nodes:\n" +
+			"    cp1: {address: 192.168.123.11, files: [cp1.yaml]}\n    w1: {address: 192.168.123.12, files: [w1.yaml]}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  nodes:\n" +
+			"    m1: {files: [m1.yaml]}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: other}\nspec: {}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: other}\nspec:\n  clusterRef: {name: other}\n  imageName: node-kvm\n  nodes:\n" +
+			"    o1: {address: 192.168.123.21}\n",
 		"cluster.yaml":  "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://192.168.123.11:6443\"}\n",
 		"cp1.yaml":      "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: controlplane}\n",
 		"w1.yaml":       "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: worker}\n",
@@ -73,16 +80,16 @@ const testLab = `apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
-  inventory: ./chalkos.yaml
+  fleet: ./chalkos.yaml
   nodes:
     cp1: {mac: "52:54:00:7B:00:11", forwards: [5000]}
     w1: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
 `
 
 // TestLabNodes runs the nodes of the lab file, each with its MAC address and the machine its type
-// gives it unless the lab file says otherwise, from the directory of its image in the inventory;
-// it refuses a node of a metal image, two nodes of one MAC address, a multicast MAC address, a
-// node the inventory lacks, and a forward of chalkd's or a control plane's API server's port.
+// gives it unless the lab file says otherwise, from the directory of its pool's image; it refuses a
+// node of a metal image, two nodes of one MAC address, a multicast MAC address, a node no pool
+// lists, and a forward of chalkd's or a control plane's API server's port.
 func TestLabNodes(t *testing.T) {
 	dir := t.TempDir()
 	lf, inv := loadLab(t, writeLabFiles(t, dir, testLab))
@@ -105,7 +112,7 @@ func TestLabNodes(t *testing.T) {
 		"a metal image":         {strings.Replace(testLab, "    w1:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    w1:", 1), "chalklab runs kvm images, but the image node-metal of m1 is built for metal"},
 		"one MAC address":       {strings.Replace(testLab, "52:54:00:7b:00:12", "52:54:00:7b:00:11", 1), "the same MAC address 52:54:00:7b:00:11"},
 		"a multicast MAC":       {strings.Replace(testLab, "52:54:00:7b:00:12", "01:00:5e:00:00:12", 1), "the MAC address 01:00:5e:00:00:12 of w1 is a multicast address"},
-		"no inventory node":     {strings.Replace(testLab, "    w1:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    w1:", 1), "has no node x9"},
+		"no node of a pool":     {strings.Replace(testLab, "    w1:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    w1:", 1), "no pool of the fleet lab lists the node x9"},
 		"chalkd's port":         {strings.Replace(testLab, "forwards: [5000]", "forwards: [50000]", 1), "chalklab forwards port 50000 of cp1 to its chalkd already"},
 		"the API server's port": {strings.Replace(testLab, "forwards: [5000]", "forwards: [6443]", 1), "chalklab forwards port 6443 of cp1 to its API server already"},
 	} {
@@ -118,8 +125,8 @@ func TestLabNodes(t *testing.T) {
 	}
 }
 
-// fromRegistry pushes a test image of the platform to ref and makes the inventory below dir, as
-// writeLabFiles writes it, take the image from ref; it returns the reference of the image by
+// fromRegistry pushes a test image of the platform to ref and makes the fleet documents below dir,
+// as writeLabFiles writes it, take the image from ref; it returns the reference of the image by
 // digest.
 func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	t.Helper()
@@ -134,7 +141,7 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	}
 	old := image + ": {source: {directory: images/" + image + "}}"
 	if !strings.Contains(string(data), old) {
-		t.Fatalf("the inventory has no %q", old)
+		t.Fatalf("the fleet documents have no %q", old)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, image+": {source: {oci: "+ref+"}}", 1)), 0o644); err != nil {
 		t.Fatal(err)
@@ -142,11 +149,11 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	return pinned
 }
 
-// TestImagesFromARegistry runs the nodes of an image in a registry from the digest its tag
-// resolves to, which the lab records as each VM's image and pins in the lab's inventory. The lab
-// pulls the image once into its cache, images/sha256-<hex> in its state directory, and the
-// second node and a second pull find it there. It refuses a metal image from a registry before it
-// pulls the image.
+// TestImagesFromARegistry runs the nodes of an image in a registry from the digest its tag resolves
+// to, which the lab records as each VM's image and pins in the lab's fleet documents. The lab pulls
+// the image once into its cache, images/sha256-<hex> in its state directory, and the second node
+// and a second pull find it there. It refuses a metal image from a registry before it pulls the
+// image.
 func TestImagesFromARegistry(t *testing.T) {
 	reg := ocitest.Registry(t)
 	dir := t.TempDir()
@@ -184,19 +191,19 @@ func TestImagesFromARegistry(t *testing.T) {
 		t.Errorf("the cached image's metadata = %+v, %v", md, err)
 	}
 
-	labInventory := filepath.Join(t.TempDir(), "chalkos.yaml")
-	if err := writeLabInventory(labInventory, inv, l); err != nil {
+	labFleet := filepath.Join(t.TempDir(), "chalkos.yaml")
+	if err := writeLabFleet(labFleet, inv, l); err != nil {
 		t.Fatal(err)
 	}
-	got, err := inventory.Load(labInventory)
+	got, err := fleet.Load(t.Context(), labFleet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src := got.Spec.Images["node-kvm"].Source; src.OCI != pinned {
-		t.Errorf("the lab's inventory takes node-kvm from %+v, want %s", src, pinned)
+	if src := got.Fleet.Spec.Images["node-kvm"].Source; src.OCI != pinned {
+		t.Errorf("the lab's fleet documents take node-kvm from %+v, want %s", src, pinned)
 	}
-	if src := inv.Spec.Images["node-kvm"].Source; src.OCI != ref {
-		t.Errorf("writing the lab's inventory changed the inventory's image to %+v", src)
+	if src := inv.Fleet.Spec.Images["node-kvm"].Source; src.OCI != ref {
+		t.Errorf("writing the lab's fleet documents changed the image to %+v", src)
 	}
 
 	t.Run("a metal image", func(t *testing.T) {
@@ -284,14 +291,14 @@ func TestReadLabFileRefuses(t *testing.T) {
 }
 
 // TestTheLabFiles reads the lab file of the e2e tests' main cluster and that of the lab template,
-// so neither can drift from its inventory unnoticed.
+// so neither can drift from its fleet documents unnoticed.
 func TestTheLabFiles(t *testing.T) {
 	t.Run("e2e", func(t *testing.T) { checkLabFile(t, "../../test/fixtures/clusters", "chalklab/lab.yaml") })
 	t.Run("template", func(t *testing.T) { checkLabFile(t, "../../templates/lab", "chalklab.yaml") })
 }
 
 // checkLabFile reads the lab file at labFile below a copy of src, with a kvm image where each of
-// its nodes' image in the inventory points, or at images/<image> for an image the inventory takes
+// its nodes' image in the fleet documents points, or at images/<image> for an image they take
 // from a registry, and checks that each node's MAC address is the one its Network documents match.
 func checkLabFile(t *testing.T, src, labFile string) {
 	t.Helper()
@@ -300,13 +307,20 @@ func checkLabFile(t *testing.T, src, labFile string) {
 		t.Fatal(err)
 	}
 	lf, inv := loadLab(t, filepath.Join(dir, labFile))
-	for name, image := range inv.Spec.Images {
+	for name, image := range inv.Fleet.Spec.Images {
 		if image.Source.OCI != "" {
-			inv.Spec.Images[name] = inventory.Image{Source: inventory.ImageSource{Directory: filepath.Join(dir, "images", name)}}
+			inv.Fleet.Spec.Images[name] = fleet.Image{Source: fleet.ImageSource{Directory: filepath.Join(dir, "images", name)}}
 		}
 	}
+	node := func(name string) (*fleet.NodeConfig, error) {
+		c, err := inv.NodeCluster(name)
+		if err != nil {
+			return nil, err
+		}
+		return c.Node(name)
+	}
 	for name := range lf.nodes {
-		nc, err := inv.Node(name)
+		nc, err := node(name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +340,7 @@ func checkLabFile(t *testing.T, src, labFile string) {
 		t.Fatal("the lab file runs no node")
 	}
 	for _, n := range nodes {
-		nc, err := inv.Node(n.Name)
+		nc, err := node(n.Name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -347,30 +361,35 @@ func checkLabFile(t *testing.T, src, labFile string) {
 	}
 }
 
-// TestLabInventory writes the inventory chalkctl reaches the lab with: the lab's nodes alone at
-// their forwarded ports, and every path absolute.
-func TestLabInventory(t *testing.T) {
+// TestLabFleetDocuments writes the fleet documents chalkctl reaches the lab with: the lab's nodes
+// alone at their forwarded ports, every path absolute, and of the pools and clusters those that
+// hold the lab's nodes.
+func TestLabFleetDocuments(t *testing.T) {
 	dir := t.TempDir()
 	_, inv := loadLab(t, writeLabFiles(t, dir, testLab))
 	path := filepath.Join(t.TempDir(), "chalkos.yaml")
 	l := &lab.Lab{Nodes: []lab.Node{{Name: "cp1", ChalkdPort: 15001}}}
-	if err := writeLabInventory(path, inv, l); err != nil {
+	if err := writeLabFleet(path, inv, l); err != nil {
 		t.Fatal(err)
 	}
-	got, err := inventory.Load(path)
+	got, err := fleet.Load(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.NodeNames(), []string{"cp1"}) || got.Spec.Nodes["cp1"].Address != "127.0.0.1:15001" ||
-		!slices.Equal(got.Spec.All.Files, []string{filepath.Join(dir, "cluster.yaml")}) {
-		t.Errorf("the lab's inventory = %+v", got.Spec)
+	if !slices.Equal(got.ClusterNames(), []string{"lab"}) {
+		t.Fatalf("the lab's clusters = %v, want lab alone", got.ClusterNames())
 	}
-	nc, err := got.Node("cp1")
+	c, _ := got.Cluster("lab")
+	if !slices.Equal(c.NodeNames(), []string{"cp1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Nodes["cp1"].Address != "127.0.0.1:15001" ||
+		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || len(c.Spec.DependsOn) != 0 || c.Spec.Flavor != "kubernetes" {
+		t.Errorf("the lab's cluster = %+v, pools %+v", c.Spec, c.Pools)
+	}
+	nc, err := c.Node("cp1")
 	if err != nil || nc.ImageDir != filepath.Join(dir, "images", "node-kvm") {
 		t.Errorf("cp1's config = %+v, %v", nc, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("the lab's inventory: %v, %v; want mode 0600", info.Mode(), err)
+		t.Errorf("the lab's fleet documents: %v, %v; want mode 0600", info.Mode(), err)
 	}
 }
 
@@ -421,7 +440,7 @@ func TestCreateKeys(t *testing.T) {
 
 // TestCreateLeavesNothingWhenItFails refuses a lab that exists, and removes what a failed create
 // made before anything ran. It needs a secrets file. The lab mylab keeps its state below its own
-// name, not below that of its inventory, lab.
+// name, not below that of its fleet documents, lab.
 func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	fakeKVM(t)
 	// Short, as the lab's socket paths must be.
@@ -464,7 +483,7 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a failed create left %s: %v", dir, err)
 	}
-	// A lab of the inventory's name is another lab and does not stand in the way.
+	// A lab of the fleet documents' name is another lab and does not stand in the way.
 	if err := os.MkdirAll(filepath.Join(state, "chalklab", "lab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -707,11 +726,11 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheLabsFiles names the kubeconfig, the inventory, the client file and the db key
-// and certificate an upgrade's images are signed with.
+// TestStatusNamesTheLabsFiles names the kubeconfig, the fleet documents, the client file and the db
+// key and certificate an upgrade's images are signed with.
 func TestStatusNamesTheLabsFiles(t *testing.T) {
 	dir := writeLab(t)
-	for _, name := range []string{kubeconfigFile, inventoryFile, clientFile, "keys/db.key", "keys/db.crt"} {
+	for _, name := range []string{kubeconfigFile, fleetFile, clientFile, "keys/db.key", "keys/db.crt"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -723,7 +742,7 @@ func TestStatusNamesTheLabsFiles(t *testing.T) {
 	if err := a.run(context.Background(), []string{"status"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"kubeconfig: " + dir + "/kubeconfig", "inventory: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
+	for _, want := range []string{"kubeconfig: " + dir + "/kubeconfig", "fleet documents: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status = %q, want %q", out, want)
 		}
@@ -739,7 +758,7 @@ func TestWaitBootstrapPrintsTheStatus(t *testing.T) {
 		if args[0] != "status" || args[1] != "cp1" {
 			return errors.New("unexpected chalkctl " + strings.Join(args, " "))
 		}
-		_, err := io.WriteString(w, "config abc (the inventory's)\n"+line+"\n")
+		_, err := io.WriteString(w, "config abc (the fleet documents')\n"+line+"\n")
 		return err
 	}
 	if err := a.waitBootstrap(context.Background(), "cp1", nil); err != nil {
@@ -822,8 +841,8 @@ func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the lab's client file and inventory in exports of CHALKOSCONFIG and
-// CHALKOSINVENTORY, so the chalkctl commands after it name neither, and the kubeconfig only once a
+// TestPrintNext names the lab's client file and fleet documents in exports of CHALKOSCONFIG and
+// CHALKOSFLEET, so the chalkctl commands after it name neither, and the kubeconfig only once a
 // control plane runs.
 func TestPrintNext(t *testing.T) {
 	a, out := testApp()
@@ -833,13 +852,13 @@ func TestPrintNext(t *testing.T) {
 the lab lab runs cp1, w1; next:
   export KUBECONFIG=/state/lab/kubeconfig
   export CHALKOSCONFIG=/state/lab/chalkctl.json
-  export CHALKOSINVENTORY=/state/lab/chalkos.yaml
+  export CHALKOSFLEET=/state/lab/chalkos.yaml
   kubectl get nodes
   chalkctl status cp1
   chalklab status
   chalklab destroy
-The lab's inventory names unsigned images, which its firmware refuses; upgrade with a copy
-signed by the lab's db key:
+The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir> --allow-downtime
 `
@@ -873,14 +892,14 @@ func TestPrintNextAllowsDowntimeBelowThreeControlPlanes(t *testing.T) {
 	}
 }
 
-// loadLab reads the lab file at path and the inventory it names.
-func loadLab(t *testing.T, path string) (*labFile, *inventory.Inventory) {
+// loadLab reads the lab file at path and the fleet documents it names.
+func loadLab(t *testing.T, path string) (*labFile, *fleet.Set) {
 	t.Helper()
 	lf, err := readLabFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv, err := inventory.Load(lf.inventory)
+	inv, err := fleet.Load(t.Context(), lf.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}

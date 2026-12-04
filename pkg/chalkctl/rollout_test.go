@@ -87,7 +87,7 @@ func (n *upgradeFake) RollbackConfig(ctx context.Context, req *nodev1.RollbackCo
 // cluster file.
 func (l *upgradeLab) rollTo(t *testing.T, version string) {
 	t.Helper()
-	path := filepath.Join(filepath.Dir(l.inventory), "cluster.yaml")
+	path := filepath.Join(filepath.Dir(l.fleetFile), "cluster.yaml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -96,9 +96,9 @@ func (l *upgradeLab) rollTo(t *testing.T, version string) {
 	writeFile(t, path, text)
 }
 
-// newRolloutLab is a lab of three control planes and w1 whose inventory names an image directory
-// for each image name, which config apply checks the config against. Its Kubernetes nodes run a
-// config of the lab's Cluster document alone, which names the API server 1.37.1.
+// newRolloutLab is a lab of three control planes and w1 whose fleet documents name an image
+// directory for each image name, which config apply checks the config against. Its Kubernetes nodes
+// run a config of the lab's Cluster document alone, which names the API server 1.37.1.
 func newRolloutLab(t *testing.T) *upgradeLab {
 	t.Helper()
 	l := newUpgradeLabOf(t, 3, []string{"w1"}, "cp-metal", "w-metal")
@@ -106,7 +106,7 @@ func newRolloutLab(t *testing.T) *upgradeLab {
 	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
 		images[v] = testUpgradeImage(t, v, "0.1.0")
 	}
-	l.useInventory(t, images)
+	l.useFleet(t, images)
 	l.runAPIServer("1.37.1")
 	return l
 }
@@ -134,7 +134,8 @@ func (l *upgradeLab) runAPIServer(version string, names ...string) {
 	}
 }
 
-// applyConfigTo runs config apply on the nodes with the lab's inventory and every node's address.
+// applyConfigTo runs config apply on the nodes with the lab's fleet documents and every node's
+// address.
 func (l *upgradeLab) applyConfigTo(names []string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
@@ -142,7 +143,7 @@ func (l *upgradeLab) applyConfigTo(names []string, args ...string) error {
 	return l.run(args...)
 }
 
-// confirmConfigOf runs config confirm on the node with the lab's inventory and every node's
+// confirmConfigOf runs config confirm on the node with the lab's fleet documents and every node's
 // address.
 func (l *upgradeLab) confirmConfigOf(name string) error {
 	l.ta.stdout.Reset()
@@ -182,7 +183,7 @@ func TestApplyConfigToSeveralNodes(t *testing.T) {
 		t.Errorf("a run again: events %q", got)
 	}
 	for _, name := range []string{"w1", "cp1"} {
-		if want := name + " runs config " + versionOf(l.inventoryConfig(name)) + " already\n"; !strings.Contains(l.ta.stdout.String(), want) {
+		if want := name + " runs config " + versionOf(l.fleetConfig(name)) + " already\n"; !strings.Contains(l.ta.stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, l.ta.stdout)
 		}
 	}
@@ -267,7 +268,7 @@ func TestApplyConfigRolloutKeepsQuorum(t *testing.T) {
 	}
 
 	single := newUpgradeLabOf(t, 1, []string{"w1"}, "cp-metal", "w-metal")
-	single.useInventory(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0")})
+	single.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0")})
 	single.runAPIServer("1.37.1")
 	single.rollTo(t, "1.37.2")
 	err = single.applyConfigTo([]string{"cp1"})
@@ -488,11 +489,11 @@ func TestApplyConfigRolloutRefusesPayloads(t *testing.T) {
 // --address gives one node's address bare, several nodes' as NODE=ADDR.
 func TestApplyConfigAddresses(t *testing.T) {
 	l := newRolloutLab(t)
-	// The other nodes' addresses spare the run's fence waiting for the inventory's.
+	// The other nodes' addresses spare the run's fence waiting for the fleet documents'.
 	others := l.otherAddresses("cp1", "w1")
 	run := func(args ...string) error {
 		l.ta.stdout.Reset()
-		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--inventory", l.inventory))
+		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--fleet", l.fleetFile))
 	}
 	if err := run("cp1", "w1", "--address", l.addrs["cp1"]); err == nil || !strings.Contains(err.Error(), "with several nodes, give each node's address as NODE=ADDR") {
 		t.Errorf("a bare address: %v", err)
@@ -574,7 +575,7 @@ func TestUpgradeRefusesAConfigThatChangesTheAPIServer(t *testing.T) {
 	l.rollTo(t, "1.37.2")
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	err := l.upgrade(img, "w1", "--until", "activate")
-	if want := "w1: the inventory's config changes the API server from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "w1: the fleet documents' config changes the API server from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	if events := l.takeEvents(); len(events) != 0 {
@@ -594,6 +595,8 @@ func TestUpgradeRefusesAConfigThatChangesTheAPIServer(t *testing.T) {
 // whose config names the cluster's API server too.
 func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	l := newRolloutLab(t)
+	// n1's plain image is of a cluster without a flavor.
+	l.splitN1(t)
 	l.nodes["cp1"].rebooting = true
 	if err := l.upgrade(testUpgradeImage(t, "plain-metal", "0.2.0"), "n1", "--until", "activate"); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, l.ta.stdout)

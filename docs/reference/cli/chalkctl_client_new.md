@@ -29,7 +29,7 @@ delete and collect garbage in the cluster registry. See
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
 the last third of its lifetime. An existing file is replaced only with --overwrite. The command
-needs no inventory.
+needs no fleet documents.
 
 The command needs the secrets file.
 
@@ -42,7 +42,7 @@ The command needs the secrets file.
 | `--out`{ #flag-out } | string | ~/.config/chalkos/config | File to write. |
 | `--overwrite`{ #flag-overwrite } | boolean | `false` | Replace an existing file. |
 | `--role`{ #flag-role } | string | required | The role the certificate grants: admin, operator or reader. |
-| `--secrets`{ #flag-secrets } | string | — | Cluster secrets path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--ttl`{ #flag-ttl } | duration | 720h for an admin, 2160h for an operator, 8760h for a reader | Validity of the certificate. |
 
 ## Examples

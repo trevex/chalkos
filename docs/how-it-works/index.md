@@ -14,7 +14,7 @@ protection stops. For the whole model on one page first, read
 
 1. [How a node works](node/overview.md) follows a node from build to upgrade.
 2. [The image](node/image.md) describes what a node boots.
-3. [Config and the inventory](node/config.md) describes how a node takes its YAML.
+3. [Config and fleet documents](node/config.md) describes how a node takes its YAML.
 4. [Chain of trust](node/trust.md) follows trust from the firmware to the API.
 5. [Security model](node/security.md) lists what each protection stops and where it ends.
 
@@ -52,11 +52,11 @@ flavor below describe what chalkos adds to run Kubernetes on it, or to route bet
 
     How a node boots, decides whether a boot is healthy, and falls back from an image that is not
 
--   __[Config and the inventory](node/config.md)__
+-   __[Config and fleet documents](node/config.md)__
 
     ---
 
-    How YAML config documents describe each node, how the inventory gives them out and how a node applies them
+    How YAML config documents describe each node, how fleet documents give them out and how a node applies them
 
 -   __[The config pipeline](node/config-pipeline.md)__
 

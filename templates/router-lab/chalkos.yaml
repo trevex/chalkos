@@ -1,8 +1,9 @@
-# The lab's two nodes, the image each runs and its config file. chalklab reaches the nodes at ports
-# it forwards from 127.0.0.1, through the inventory it writes into the lab's state directory, so
-# the nodes need no address here.
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+# The fleet documents of the lab: its image and secrets file, the cluster of the router flavor and
+# its two nodes, each with its config file. chalklab reaches the nodes at ports it forwards from
+# 127.0.0.1, through the fleet documents it writes into the lab's state directory, so the nodes
+# need no address here.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: router-lab}
 spec:
   images:
@@ -11,6 +12,20 @@ spec:
     # {directory: images/router-kvm} and {directory: images/client-kvm} and run
     # nix build .#router-kvm -o images/router-kvm and nix build .#client-kvm -o images/client-kvm.
     router-kvm: {source: {oci: ghcr.io/trevex/chalkos/router-kvm:v0.14.2}} # x-release-please-version
+  secrets: {file: {path: secrets.json}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: router-lab}
+spec:
+  flavor: router
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: nodes}
+spec:
+  clusterRef: {name: router-lab}
+  imageName: router-kvm
   nodes:
-    router: {imageName: router-kvm, files: [nodes/router.yaml]}
-    client: {imageName: router-kvm, files: [nodes/client.yaml]}
+    router: {files: [nodes/router.yaml]}
+    client: {files: [nodes/client.yaml]}

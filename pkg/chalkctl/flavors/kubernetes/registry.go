@@ -124,6 +124,8 @@ type endpointFlags struct {
 func (f *endpointFlags) register(fs *pflag.FlagSet, need pki.Role) {
 	f.node.ClusterFlags.Register(fs)
 	f.node.Secrets.Register(fs)
+	f.node.Secrets.Cluster = &f.node.ClusterFlags
+	f.node.Flavor = flavorName
 	file := "client file"
 	if need == pki.RoleAdmin {
 		file = "admin client file"
@@ -188,8 +190,8 @@ func endpointNames(es []netip.Addr) []string {
 	return names
 }
 
-// clusterRegistry is the ClusterRegistry the inventory's Kubernetes nodes hold, which the
-// inventory check holds to be one alike on all of them.
+// clusterRegistry is the ClusterRegistry the fleet documents' Kubernetes nodes hold, which the
+// cluster check holds to be one alike on all of them.
 func clusterRegistry(c flavor.Cluster) (clusterregistry.Registry, error) {
 	for _, n := range c.NodeNames() {
 		docs, err := c.Documents(n)

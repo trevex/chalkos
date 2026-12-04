@@ -40,7 +40,7 @@ func (Flavor) ClusterWarnings(c sdkflavor.Cluster) []string {
 	}
 	fix := "set it to the networks of the nodes' addresses"
 	if len(suggested) > 0 {
-		fix = "set it to the networks of the nodes' addresses, such as vxlanSourceSubnets: [" + strs.Join(suggested, ", ") + "], which covers the addresses the inventory gives"
+		fix = "set it to the networks of the nodes' addresses, such as vxlanSourceSubnets: [" + strs.Join(suggested, ", ") + "], which covers the addresses the fleet documents give"
 	}
 	return []string{"Flannel: vxlanSourceSubnets is empty, so every node takes flannel's VXLAN from any source, and any host that reaches a node can send it pod traffic from forged pod addresses; " + fix}
 }

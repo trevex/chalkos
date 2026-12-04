@@ -45,19 +45,19 @@ These pages go from a new workstation to the first installed node.
 
     ---
 
-    Give nodes their config files and images in the inventory, write the built-in kinds and validate them
+    Give nodes their config files and images in the fleet documents, write the built-in kinds and validate them
 
 -   __[Install a node](install.md)__
 
     ---
 
-    Boot a physical machine from the installer and install a node of the inventory on it with chalkctl install
+    Boot a physical machine from the installer and install a node of the fleet documents on it with chalkctl install
 
 -   __[Install a node in a VM](install-vm.md)__
 
     ---
 
-    Run a node of the inventory as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place
+    Run a node of the fleet documents as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place
 
 -   __[Enrol Secure Boot keys](secure-boot.md)__
 
@@ -86,7 +86,7 @@ storage, registries and the tasks that recur.
 
     ---
 
-    Add a node to the inventory and install it, reinstall a node, take it out of the cluster for good, or reuse its name
+    Add a node to the fleet documents and install it, reinstall a node, take it out of the cluster for good, or reuse its name
 
 -   __[Upgrade nodes](upgrade.md)__
 

@@ -1,12 +1,12 @@
 ---
 title: "Publish images to a registry"
-description: "Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the inventory"
+description: "Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the fleet documents"
 ---
 
 # Publish images to a registry
 
-This page is for an image author who ships images through an OCI registry instead of a directory
-on the operator's machine. At the end the image is in the registry, and the inventory names it by
+This page is for an image author who ships images through an OCI registry instead of a directory on
+the operator's machine. At the end the image is in the registry, and the fleet documents name it by
 digest, so nodes pull it themselves on an install or an upgrade.
 
 The registry holds the image as one OCI artifact, with the same parts as an image directory: the
@@ -95,31 +95,44 @@ type they do not recognise until an operator allow-lists `application/vnd.chalko
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
 
-## Name the digest in the inventory
+## Name the digest in the fleet documents
 
-The image's `source` in the inventory's `spec.images` takes the reference as `oci`, in place of
+The image's `source` in the Fleet's `images` takes the reference as `oci`, in place of
 `directory`. Use the reference by digest that `chalkbuild push` printed:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {oci: "ghcr.io/example/node-metal@sha256:<digest>"}}
-  all: {imageName: node-metal, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
     cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
 ```
 
-A reference by digest pins the image, so the inventory changes only when you push a new one. The
-inventory may name a tag instead, such as `ghcr.io/example/node-metal:v1.5.0`. chalkctl resolves
-a tag to a digest once per command, so one command reads one image even when the tag moves while
-it runs.
-[Config and the inventory](../how-it-works/node/config.md#the-inventory-names-the-image-each-node-runs)
-covers the rest of `spec.images`.
+A reference by digest pins the image, so the fleet documents change only when you push a new one.
+The fleet documents may name a tag instead, such as `ghcr.io/example/node-metal:v1.5.0`. chalkctl
+resolves a tag to a digest once per command, so one command reads one image even when the tag moves
+while it runs. [Config and fleet
+documents](../how-it-works/node/config.md#a-pool-names-the-image-its-nodes-run) covers the rest of
+the Fleet's `images`.
 
 ## Record the release's tag in the image
 
@@ -203,7 +216,7 @@ that stops partway continues when the command runs again, by a pull or with `--i
 
 ## Upgrade from the registry
 
-`chalkctl upgrade` resolves the inventory's reference to a digest once and sends each node the
+`chalkctl upgrade` resolves the fleet documents' reference to a digest once and sends each node the
 reference by that digest, so every node pulls the same image even when the tag moves during the
 run:
 
@@ -240,7 +253,7 @@ first 12 hex digits of the image's root hash and `<hash>` the hash of the node's
 cp1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
 ```
  The digest is that of the manifest chalkctl read, so it names
-the image that was checked even when the inventory names a tag.
+the image that was checked even when the fleet documents name a tag.
 
 ## What next
 

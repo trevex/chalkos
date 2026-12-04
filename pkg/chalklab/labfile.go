@@ -21,14 +21,14 @@ const labSchemaFile = "chalklab.chalkos.dev_v1alpha1_Lab.json"
 //go:embed chalklab.chalkos.dev_v1alpha1_Lab.json
 var labSchema []byte
 
-// labFile is a lab file: its name, the inventory of the cluster the lab runs, and the machine of
-// each node it runs.
+// labFile is a lab file: its name, the fleet documents of the clusters the lab runs, and the
+// machine of each node it runs.
 type labFile struct {
 	path string
 	// name is the lab file's metadata.name, which names the lab's state directory.
 	name string
-	// inventory is the inventory's absolute path.
-	inventory string
+	// fleetFile is the absolute path of the fleet documents, spec.fleet of the lab file.
+	fleetFile string
 	nodes     map[string]labMachine
 }
 
@@ -45,8 +45,8 @@ type labMachine struct {
 	Forwards []int `json:"forwards"`
 }
 
-// readLabFile reads a lab file and checks it against its schema; its inventory's path is relative
-// to it.
+// readLabFile reads a lab file and checks it against its schema; the path of its fleet documents is
+// relative to it.
 func readLabFile(path string) (*labFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,13 +67,13 @@ func readLabFile(path string) (*labFile, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var spec struct {
-		Inventory string                `json:"inventory"`
-		Nodes     map[string]labMachine `json:"nodes"`
+		Fleet string                `json:"fleet"`
+		Nodes map[string]labMachine `json:"nodes"`
 	}
 	if err := docs[0].DecodeSpec(&spec); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	inv := spec.Inventory
+	inv := spec.Fleet
 	if !filepath.IsAbs(inv) {
 		abs, err := filepath.Abs(filepath.Join(filepath.Dir(path), inv))
 		if err != nil {
@@ -81,5 +81,5 @@ func readLabFile(path string) (*labFile, error) {
 		}
 		inv = abs
 	}
-	return &labFile{path: path, name: docs[0].Name, inventory: inv, nodes: spec.Nodes}, nil
+	return &labFile{path: path, name: docs[0].Name, fleetFile: inv, nodes: spec.Nodes}, nil
 }

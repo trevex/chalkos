@@ -56,11 +56,11 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		t.Fatalf("info = %+v, want the installer", info)
 	}
 	image := signedImage(t, dir, "CHALKLAB_IMAGE_DIR")
-	inv, layers := publish(t, reg, image, ociInventory{
+	inv, layers := publish(t, reg, image, ociFleet{
 		base: "base", out: "install-oci.yaml", directory: "images/test-metal", repo: "chalkos/test",
 		files: "nodes/chalklab-target.yaml", registry: "nodes/chalklab-target-registry.yaml",
 	})
-	install := []string{"install", "chalklab-target", "--fingerprint", fingerprint, "--inventory", inv}
+	install := []string{"install", "chalklab-target", "--fingerprint", fingerprint, "--fleet", inv}
 	// An install streamed from the image's directory wipes the target, whose volume group stayed
 	// inactive, and is cancelled while chalkd writes slot A of the laid-out target; it continues
 	// without --wipe-disk from the registry.
@@ -76,7 +76,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	// A Greeting that shouts passes chalkctl's checks; the image's validator refuses it once the
 	// image's store is on the disk, and the target boots nothing. The refused install took the disk
 	// up where the cancelled one left it, not laid out anew, and pulled the store from the registry.
-	out, err := chalkctl(t, n, "", "install", "chalklab-target", "--fingerprint", fingerprint, "--inventory", shoutingTarget(t, inv))
+	out, err := chalkctl(t, n, "", "install", "chalklab-target", "--fingerprint", fingerprint, "--fleet", shoutingTarget(t, inv))
 	if err == nil || !strings.Contains(out, "Greeting/hello: spec.message: the message shouts; write it in lower case; the target disk boots nothing") {
 		t.Fatalf("an install of a Greeting that shouts: %v", err)
 	}
@@ -126,27 +126,27 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		"var_boots":       "1",
 	})
 	waitForNode(t, n, "chalklab-target")
-	if out, err := chalkctl(t, n, "", "status", "chalklab-target", "--inventory", inv); err != nil || !strings.Contains(out, "(the inventory's)") ||
+	if out, err := chalkctl(t, n, "", "status", "chalklab-target", "--fleet", inv); err != nil || !strings.Contains(out, "(the fleet documents')") ||
 		!strings.Contains(out, "image "+root[:12]+", booted from chalkos_1.efi\n") {
 		t.Errorf("status: %v", err)
 	}
 	t.Logf("the test took %v", time.Since(start).Round(time.Second))
 }
 
-// shoutingTarget writes, beside the inventory inv, one whose chalklab-target also gets the
+// shoutingTarget writes, beside the fleet documents inv, one whose chalklab-target also gets the
 // Greeting that shouts, which the image's validator refuses and chalkctl's checks pass, and its
 // token, and returns its path.
 func shoutingTarget(t *testing.T, inv string) string {
 	t.Helper()
 	files := "nodes/chalklab-target.yaml, nodes/chalklab-target-registry.yaml"
-	return deriveInventory(t, inv, "install-shout.yaml", files+"]", files+", nodes/chalklab/greeting-token.yaml, nodes/chalklab/greeting-shout.yaml]")
+	return deriveFleet(t, inv, "install-shout.yaml", files+"]", files+", nodes/chalklab/greeting-token.yaml, nodes/chalklab/greeting-shout.yaml]")
 }
 
-// cancelledInstall runs chalkctl with the inventory given, as chalkctl takes it, and the arguments
-// until chalkd retires slot A of the target, before it writes the store there, then kills it, and
-// waits for chalkd to give the install up while it receives the store. It returns what chalkctl
-// printed.
-func cancelledInstall(t *testing.T, n *node, inventory string, args []string) string {
+// cancelledInstall runs chalkctl with the fleet documents given, as chalkctl takes it, and the
+// arguments until chalkd retires slot A of the target, before it writes the store there, then kills
+// it, and waits for chalkd to give the install up while it receives the store. It returns what
+// chalkctl printed.
+func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -156,7 +156,7 @@ func cancelledInstall(t *testing.T, n *node, inventory string, args []string) st
 	}
 	done := make(chan result, 1)
 	go func() {
-		out, err := chalkctlContext(ctx, t, n, inventory, args...)
+		out, err := chalkctlContext(ctx, t, n, fleetName, args...)
 		done <- result{out, err}
 	}()
 	wait, stop := context.WithTimeout(context.Background(), 10*time.Minute)

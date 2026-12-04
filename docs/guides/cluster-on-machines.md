@@ -130,7 +130,7 @@ Run every later command in `cluster`. The files explain themselves in comments:
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Your own image `node-metal` with the Kubernetes flavor, the installer, and the development shell. |
-| `chalkos.yaml` | The inventory: the three nodes, the address chalkctl reaches each at, their image and files. |
+| `chalkos.yaml` | The fleet documents: the three nodes, the address chalkctl reaches each at, their image and files. |
 | `cluster/cluster.yaml` | The Kubernetes cluster all three nodes share, with its VIP and its pinned images, and the network flannel takes its VXLAN from. |
 | `nodes/cp1.yaml` to `nodes/cp3.yaml` | Each node's disk, MAC address and static address. |
 
@@ -233,21 +233,18 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 === "Published image"
 
     Copy the reference of `kubernetes-1.37-metal` with its digest from the notes of the release
-    whose tag `flake.nix` names, and name it as the source of `node-metal` in `chalkos.yaml`. The
-    digest pins the image, so the inventory keeps naming the same image even when a tag moves:
+    whose tag `flake.nix` names, and name it as the source of `node-metal` in the Fleet document
+    of `chalkos.yaml`. The digest pins the image, so the fleet documents keep naming the same image
+    even when a tag moves:
 
     ```yaml title="chalkos.yaml"
-    apiVersion: chalkctl.chalkos.dev/v1alpha1
-    kind: Inventory
+    apiVersion: fleet.chalkos.dev/v1alpha1
+    kind: Fleet
     metadata: {name: cluster}
     spec:
       images:
         node-metal: {source: {oci: "ghcr.io/trevex/chalkos/kubernetes-1.37-metal:<tag>@sha256:<digest>"}}
-      all: {imageName: node-metal, files: [cluster/*.yaml]}
-      nodes:
-        cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-        cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-        cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+      secrets: {file: {path: secrets.age}}
     ```
 
     `<tag>` is the release's tag, such as the one in `flake.nix`, and `<digest>` the image's
@@ -265,7 +262,7 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 
 === "Your own image"
 
-    Build the image where the inventory expects it, and the installer:
+    Build the image where the fleet documents expects it, and the installer:
 
     ```console
     $ nix build .#node-metal -o images/node-metal
@@ -289,18 +286,31 @@ chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
 ```
 
 The template's `.gitignore` keeps the `.key` files out of git. Keep a backup of `keys/` offline:
-whoever holds its keys decides what the machines boot. Point the inventory's image at the signed
-copy in `chalkos.yaml`:
+whoever holds its keys decides what the machines boot. Point the fleet documents' image at the
+signed copy in `chalkos.yaml`:
 
 ```yaml title="chalkos.yaml"
-apiVersion: chalkctl.chalkos.dev/v1alpha1
-kind: Inventory
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
 metadata: {name: cluster}
 spec:
   images:
     # chalkbuild sign writes the signed copy of the build here.
     node-metal: {source: {directory: images/node-metal-signed}}
-  all: {imageName: node-metal, files: [cluster/*.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: cluster}
+spec:
+  flavor: kubernetes
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: control-plane}
+spec:
+  clusterRef: {name: cluster}
+  imageName: node-metal
   nodes:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}

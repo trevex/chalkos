@@ -29,6 +29,7 @@ import (
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/cli"
@@ -93,11 +94,13 @@ func testImageOf(t *testing.T, imageName, platform, label string, blockSize int,
 	// The contract chalkctl checks a node's config against, and the metadata it reads the image's
 	// root hash from: the upgrade lab's images cp-*, w-* and k8s-* run Kubernetes.
 	schematest.Copy(t, filepath.Join(imgDir, "schemas"), sdktest.Schemas...)
+	flavor := ""
 	if runsKubernetes(imageName) {
+		flavor = "kubernetes"
 		writeFile(t, filepath.Join(imgDir, "facts", "kubernetes.json"), testImageJSON)
 	}
-	writeFile(t, filepath.Join(imgDir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "rootHash": %q, "kinds": []}`,
-		imageName, platform, hex.EncodeToString(root)))
+	writeFile(t, filepath.Join(imgDir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "flavor": %q, "rootHash": %q, "kinds": []}`,
+		imageName, platform, flavor, hex.EncodeToString(root)))
 	return imgDir
 }
 
@@ -113,7 +116,9 @@ type upgradeFake struct {
 	// flavor is the flavor of the image the node runs, as Info reports it.
 	flavor string
 
-	mu                    sync.Mutex
+	mu sync.Mutex
+	// fence is the token the node accepted last; nil before any.
+	fence                 *nodev1.Fence
 	image, staged, failed string
 	// root, stagedRoot and failedRoot are the root hashes of the stores of image, staged and
 	// failed, and generation the generation of the entry the node booted image from.
@@ -172,8 +177,8 @@ type upgradeLab struct {
 	schemas map[string][]byte
 	nodes   map[string]*upgradeFake
 	addrs   map[string]string
-	// inventory is the lab's inventory once useInventory wrote it.
-	inventory string
+	// fleetFile is the lab's fleet documents once useFleet wrote it.
+	fleetFile string
 
 	mu sync.Mutex
 	// events records what the nodes were asked, in order.
@@ -319,10 +324,19 @@ func (n *upgradeFake) down() error {
 	return nil
 }
 
-// Fence accepts every token, as a node that no other executor fenced. It takes no turn of the
-// node's reboot or unreachability, so the calls the tests count are the command's own.
-func (n *upgradeFake) Fence(context.Context, *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
-	return &nodev1.FenceResponse{}, nil
+// Fence accepts every token, as a node that no other executor fenced, and holds it for Status to
+// report. It takes no turn of the node's reboot or unreachability, so the calls the tests count
+// are the command's own.
+func (n *upgradeFake) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: info.RequestHeader().Get(client.ExecutorHeader)}
+	return &nodev1.FenceResponse{Fence: n.fence}, nil
 }
 
 func (n *upgradeFake) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
@@ -397,6 +411,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	}
 	st.ConfigVersion = versionOf(n.config)
 	st.Trial = n.trial
+	st.Fence = n.fence
 	if n.pending != "" {
 		st.PendingConfig = &nodev1.PendingConfig{Version: versionOf(n.pending), Since: timestamppb.New(pendingSince)}
 	}
@@ -774,7 +789,7 @@ func newUpgradeLab(t *testing.T, controlPlanes int) *upgradeLab {
 
 // newUpgradeLabOf runs a fake chalkd for each of the control planes cp1 and on, running
 // the image cpImage, the workers named, running wImage, which may be the same, and n1, a node
-// running plain-metal without Kubernetes, and describes them in an inventory.
+// running plain-metal without Kubernetes, and describes them in fleet documents.
 func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage, wImage string) *upgradeLab {
 	t.Helper()
 	ta := newTestApp(t)
@@ -815,39 +830,39 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 		l.addrs[name] = sdktest.ServeTLS(t, withRoles(mux), chalkd.TLSConfig(nc.GetCertificate, nc.ClientCAs))
 		l.nodes[name] = n
 	}
-	l.useInventory(t, nil)
+	l.useFleet(t, nil)
 	return l
 }
 
-// upgrade runs chalkctl upgrade with the image and the lab's inventory, confirmed with --yes.
+// upgrade runs chalkctl upgrade with the image and the lab's fleet documents, confirmed with --yes.
 func (l *upgradeLab) upgrade(img string, args ...string) error {
 	return l.run(append([]string{"upgrade", "--image", img, "--yes"}, args...)...)
 }
 
-// useInventory describes the lab's nodes in an inventory, which the lab's runs read from then on:
+// useFleet describes the lab's nodes in fleet documents, which the lab's runs read from then on:
 // each node runs its image on metal, whose directory images gives by name.
-func (l *upgradeLab) useInventory(t *testing.T, images map[string]string) {
+func (l *upgradeLab) useFleet(t *testing.T, images map[string]string) {
 	t.Helper()
 	var nodes []testNode
 	for _, name := range slices.Sorted(maps.Keys(l.nodes)) {
 		n := l.nodes[name]
 		nodes = append(nodes, testNode{name, n.kind, n.imageName})
 	}
-	l.inventory = writeNodes(t, l.ta.dir, nodes, images)
+	l.fleetFile = writeNodes(t, l.ta.dir, nodes, images)
 }
 
-// run runs chalkctl with the lab's inventory and every node's address.
+// run runs chalkctl with the lab's fleet documents and every node's address.
 func (l *upgradeLab) run(args ...string) error {
-	return l.ta.run(context.Background(), append(append(args, "--inventory", l.inventory), l.addressArgs()...))
+	return l.ta.run(context.Background(), append(append(args, "--fleet", l.fleetFile), l.addressArgs()...))
 }
 
-// execute runs chalkctl with the lab's inventory as its main does, and returns its exit status
-// and standard error.
+// execute runs chalkctl with the lab's fleet documents as its main does, and returns its exit
+// status and standard error.
 func (l *upgradeLab) execute(args ...string) (int, string) {
 	var stderr bytes.Buffer
 	l.ta.app.stderr = &stderr
 	root := newCommand(l.ta.app)
-	root.SetArgs(l.ta.withSecrets(append(append(args, "--inventory", l.inventory), l.addressArgs()...)))
+	root.SetArgs(l.ta.withSecrets(append(append(args, "--fleet", l.fleetFile), l.addressArgs()...)))
 	root.SetOut(l.ta.stdout)
 	root.SetErr(&stderr)
 	return Execute(context.Background(), root), stderr.String()
@@ -865,13 +880,15 @@ func (l *upgradeLab) addressArgs(names ...string) []string {
 	return args
 }
 
-// TestUpgradeGivesEachNodeItsImage upgrades each node to the image the inventory names for it.
+// TestUpgradeGivesEachNodeItsImage upgrades each node to the image the fleet documents name for it.
 func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	images := map[string]string{
 		"cp-metal": testUpgradeImage(t, "cp-metal", "0.2.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.2.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0"),
 	}
-	l.useInventory(t, images)
+	l.useFleet(t, images)
+	// n1, without Kubernetes, is a cluster of its own, which the upgrade runs first.
+	l.splitN1(t)
 	if err := l.run("upgrade", "--max-unavailable", "4", "--yes"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -880,13 +897,18 @@ func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 			t.Errorf("%s runs %s", name, v)
 		}
 	}
+	// The cluster edge, n1's, runs before lab's nodes.
 	events := l.takeEvents()
+	if i := slices.IndexFunc(events, func(e string) bool { return !strings.HasPrefix(e, "n1 ") }); i != 3 {
+		t.Errorf("events %q: n1's run did not come first", events)
+	}
+	events = slices.DeleteFunc(events, func(e string) bool { return strings.HasPrefix(e, "n1 ") })
 	if i := slices.Index(events, "cp3 uncordon"); i < 0 || slices.ContainsFunc(events[:i], func(e string) bool { return !strings.HasPrefix(e, "cp") }) {
 		t.Errorf("events %q: the other nodes did not wait for the control planes", events)
 	}
 	cp, w, plain := shortOf(t, images["cp-metal"]), shortOf(t, images["w-metal"]), shortOf(t, images["plain-metal"])
 	for _, line := range []string{"upgrading w-metal on metal to " + w + ": w1, w2, w3", "upgrading cp-metal on metal to " + cp + ": cp1, cp2, cp3",
-		"upgraded 7 nodes to " + strings.Join(slices.Sorted(slices.Values([]string{cp, w, plain})), ", ")} {
+		"upgraded 6 nodes to " + strings.Join(slices.Sorted(slices.Values([]string{cp, w})), ", "), "upgraded 1 node to " + plain} {
 		if !strings.Contains(l.ta.stdout.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, l.ta.stdout)
 		}
@@ -919,7 +941,8 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	closeImage()
 
 	l := newUpgradeLab(t, 1)
-	l.useInventory(t, map[string]string{"plain-metal": "oci:" + ref})
+	l.useFleet(t, map[string]string{"plain-metal": "oci:" + ref})
+	l.splitN1(t)
 	if err := l.run("upgrade", "n1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -1140,7 +1163,7 @@ func TestUpgradeContinues(t *testing.T) {
 	}
 	l.takeEvents()
 	l.nodes["w3"].staged, l.nodes["w3"].stagedRoot = "0.2.0", l.nodes["w1"].root
-	l.nodes["w3"].stagedConfig = l.inventoryConfig("w3")
+	l.nodes["w3"].stagedConfig = l.fleetConfig("w3")
 	l.cordoned["w3"] = false
 	if err := l.upgrade(img); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -1244,14 +1267,14 @@ func TestUpgradeUntilStageLeavesARunningNode(t *testing.T) {
 	}
 }
 
-// TestNodeActivate makes the node boot the image the inventory names for it next, which it must
-// have staged.
+// TestNodeActivate makes the node boot the image the fleet documents name for it next, which it
+// must have staged.
 func TestNodeActivate(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
-	l.useInventory(t, map[string]string{"w-metal": img})
+	l.useFleet(t, map[string]string{"w-metal": img})
 	activate := func(name string) error {
-		return l.ta.run(context.Background(), []string{"node", "activate", name, "--inventory", l.inventory, "--address", l.addrs[name]})
+		return l.ta.run(context.Background(), []string{"node", "activate", name, "--fleet", l.fleetFile, "--address", l.addrs[name]})
 	}
 	if err := activate("w1"); err == nil || !strings.Contains(err.Error(), "no image is staged") {
 		t.Errorf("activate without a staged image = %v", err)
@@ -1276,7 +1299,7 @@ func TestNodeActivate(t *testing.T) {
 }
 
 // TestNodeActivateImage activates the image --image names, as upgrade --image staged it, also
-// without an inventory; without --image the command needs one, for the node's image.
+// without fleet documents; without --image the command needs one, for the node's image.
 func TestNodeActivateImage(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img, other := testUpgradeImage(t, "w-metal", "0.2.0"), testUpgradeImage(t, "w-metal", "0.3.0")
@@ -1284,7 +1307,7 @@ func TestNodeActivateImage(t *testing.T) {
 		return l.ta.run(context.Background(), append([]string{"node", "activate", "w1", "--address", l.addrs["w1"]}, args...))
 	}
 	if err := activate(); err == nil || !strings.Contains(err.Error(), "node activate") {
-		t.Errorf("activate without an inventory or --image = %v, want it refused", err)
+		t.Errorf("activate without fleet documents or --image = %v, want it refused", err)
 	}
 	if err := l.upgrade(img, "w1", "--until", "stage"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -1535,10 +1558,17 @@ func TestUpgradeWith4KiBVerityBlocks(t *testing.T) {
 // cannot deliver it.
 func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	l := newUpgradeLab(t, 3)
+	// n1's plain image is of a cluster without a flavor.
+	l.splitN1(t)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
 	l.ta.withoutSecrets(t)
 	l.nodes["n1"].config = "{}"
-	if err := l.upgrade(testUpgradeImage(t, "plain-metal", "0.2.0"), "--config", config, "--until", "activate"); err != nil {
+	// The cluster edge alone, with n1's address alone.
+	upgradeEdge := func(args ...string) error {
+		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--config", config, "--fleet", l.fleetFile}, args...)
+		return l.ta.run(context.Background(), append(args, l.addressArgs("n1")...))
+	}
+	if err := upgradeEdge("--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if n := l.nodes["n1"]; n.staged != "0.2.0" || n.stagedConfig != "" {
@@ -1548,14 +1578,14 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	if line := "config not delivered: the operator role cannot deliver config; each node gives the image its pending config, else carries its own over\n"; strings.Count(out, line) != 1 || strings.Contains(out, "n1: config") {
 		t.Errorf("output:\n%s\nwant %q once and no node's config line", out, line)
 	}
-	err := l.upgrade(testUpgradeImage(t, "plain-metal", "0.2.0"), "--config", config, "--diff")
+	err := upgradeEdge("--diff")
 	if err == nil || !strings.Contains(err.Error(), "upgrade --diff compares the config an upgrade delivers, which needs the admin role") {
 		t.Errorf("upgrade --diff as an operator = %v", err)
 	}
 }
 
 // TestUpgradeWithAnOperatorClientFileAlone upgrades a partial cluster as an operator: there is no
-// inventory, so no config to withhold, and each node says it carries its own over.
+// fleet documents, so no config to withhold, and each node says it carries its own over.
 func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
@@ -1565,8 +1595,8 @@ func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	out := l.ta.stdout.String()
-	if !strings.Contains(out, "w1: no inventory to compare the config with; the node gives the image its pending config, else carries its own over") || strings.Contains(out, "config not delivered") {
-		t.Errorf("output:\n%s\nwant the line without an inventory and none about withheld config", out)
+	if !strings.Contains(out, "w1: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over") || strings.Contains(out, "config not delivered") {
+		t.Errorf("output:\n%s\nwant the line without fleet documents and none about withheld config", out)
 	}
 	if n := l.nodes["w1"]; n.staged != "0.2.0" || n.stagedConfig != "" {
 		t.Errorf("w1 stages %q with the config %q, want 0.2.0 without config", n.staged, n.stagedConfig)
@@ -1696,7 +1726,7 @@ func TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall(t *testing.T) {
 	withPasswordVolume(t, l, "w1", "w2")
 	prompts := recordPrompts(l)
 	l.nodes["w1"].image, l.nodes["w1"].root = "0.2.0", rootOf(t, img)
-	l.nodes["w2"].staged, l.nodes["w2"].stagedRoot, l.nodes["w2"].stagedConfig = "0.2.0", rootOf(t, img), l.inventoryConfig("w2")
+	l.nodes["w2"].staged, l.nodes["w2"].stagedRoot, l.nodes["w2"].stagedConfig = "0.2.0", rootOf(t, img), l.fleetConfig("w2")
 	if err := l.upgrade(img, "w1", "w2", "--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -1765,8 +1795,8 @@ func TestUpgradeAsksForPasswordsBeforeDraining(t *testing.T) {
 	}
 }
 
-// TestUpgradeChecksTheConfigBeforeDraining refuses an image the inventory's config does not suit
-// before any node changes.
+// TestUpgradeChecksTheConfigBeforeDraining refuses an image the fleet documents' config does not
+// suit before any node changes.
 func TestUpgradeChecksTheConfigBeforeDraining(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2038,10 +2068,10 @@ func TestUpgradeSkipsOtherPlatforms(t *testing.T) {
 func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w2"].platform = "kvm"
-	l.useInventory(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
+	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
 	want := "w2 runs an image built for kvm, but its image w-metal is built for metal; changing a node's platform is a reinstall"
 	if err := l.run("upgrade", "w1", "w2"); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("upgrade of the inventory's images = %v, want %q", err, want)
+		t.Errorf("upgrade of the fleet documents' images = %v, want %q", err, want)
 	}
 	if got := l.takeEvents(); len(got) != 0 {
 		t.Errorf("asked %q", got)
@@ -2049,7 +2079,7 @@ func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 }
 
 // TestUpgradeWithAClientFileAlone upgrades the --address nodes running the image's name
-// without an inventory.
+// without fleet documents.
 func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	config := l.ta.writeConfig(t, "ops", pki.RoleAdmin, time.Hour, time.Now())
@@ -2058,7 +2088,7 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 		t.Errorf("upgrade with a client file alone, without --image = %v", err)
 	}
 	if err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config}); err == nil || !strings.Contains(err.Error(), "--address NODE=ADDR") {
-		t.Errorf("upgrade without an inventory or addresses = %v", err)
+		t.Errorf("upgrade without fleet documents or addresses = %v", err)
 	}
 	// A worker is drained through a control plane, which only an address names.
 	err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "--address", "w1=" + l.addrs["w1"]})
@@ -2074,8 +2104,8 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	if v := l.images(); v["w1"] != "0.2.0" || v["w2"] != "0.2.0" || v["w3"] != "0.2.0" || v["cp1"] != "0.1.0" || v["n1"] != "0.1.0" {
 		t.Errorf("the nodes run %v", v)
 	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: no inventory to compare the config with; the node gives the image its pending config, else carries its own over") {
-		t.Errorf("output lacks the line without an inventory:\n%s", out)
+	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over") {
+		t.Errorf("output lacks the line without fleet documents:\n%s", out)
 	}
 }
 
@@ -2094,8 +2124,8 @@ func TestUpgradeNamedNodeOfAnotherImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAnImageGivesItToTheNodesOfItsName installs the image on the nodes running an
-// image of its name, and leaves a node of the inventory that runs another one; an image no node
+// TestUpgradeWithAnImageGivesItToTheNodesOfItsName installs the image on the nodes running an image
+// of its name, and leaves a node of the fleet documents that runs another one; an image no node
 // runs is refused before any node is sent anything.
 func TestUpgradeWithAnImageGivesItToTheNodesOfItsName(t *testing.T) {
 	l := newUpgradeLab(t, 3)
@@ -2129,10 +2159,10 @@ func versionOf(text string) string {
 	return v
 }
 
-// inventoryConfig is the config the inventory gives the node, as chalkctl delivers it.
-func (l *upgradeLab) inventoryConfig(name string) string {
+// fleetConfig is the config the fleet documents give the node, as chalkctl delivers it.
+func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
-	c, err := builtin().loadInventory(context.Background(), l.inventory)
+	c, err := builtin().loadCluster(context.Background(), ctlflavor.ClusterFlags{Fleet: l.fleetFile}, name)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -2147,20 +2177,20 @@ func (l *upgradeLab) inventoryConfig(name string) string {
 	return e.Text
 }
 
-// TestUpgradeSendsTheConfig sends each node the inventory's config with the image, which the node
-// keeps for the image.
+// TestUpgradeSendsTheConfig sends each node the fleet documents' config with the image, which the
+// node keeps for the image.
 func TestUpgradeSendsTheConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1", "--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got := l.nodes["w1"].stagedConfig; got == "" || got != l.inventoryConfig("w1") {
-		t.Errorf("w1 was sent the config %q, want the inventory's", got)
+	if got := l.nodes["w1"].stagedConfig; got == "" || got != l.fleetConfig("w1") {
+		t.Errorf("w1 was sent the config %q, want the fleet documents'", got)
 	}
 }
 
 // TestUpgradeSendsAStagedImageAgainForItsConfig sends a staged image again when the config kept
-// for it is not the inventory's, so the node replaces it, and leaves it when it is.
+// for it is not the fleet documents', so the node replaces it, and leaves it when it is.
 func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2171,8 +2201,8 @@ func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 activate"}) {
 		t.Errorf("events %q, want the image sent again", got)
 	}
-	if got := l.nodes["w1"].stagedConfig; got != l.inventoryConfig("w1") {
-		t.Errorf("w1 keeps the config %q, want the inventory's", got)
+	if got := l.nodes["w1"].stagedConfig; got != l.fleetConfig("w1") {
+		t.Errorf("w1 keeps the config %q, want the fleet documents'", got)
 	}
 	if err := l.upgrade(img, "w1", "--until", "activate"); err != nil {
 		t.Fatal(err)
@@ -2277,8 +2307,8 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 func (l *upgradeLab) applyConfig(name string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
-	// The other nodes' addresses spare the run's fence waiting for the inventory's.
-	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--inventory", l.inventory, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
+	// The other nodes' addresses spare the run's fence waiting for the fleet documents'.
+	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--fleet", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
 }
 
 // otherAddresses are the --address flags of every node but those named.
@@ -2286,20 +2316,23 @@ func (l *upgradeLab) otherAddresses(names ...string) []string {
 	return l.addressArgs(slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return slices.Contains(names, n) })...)
 }
 
-// TestApplyConfigStaged delivers the inventory's config for the staged image, checked against the
-// image the inventory names.
+// TestApplyConfigStaged delivers the fleet documents' config for the staged image, checked against
+// the image the fleet documents name.
 func TestApplyConfigStaged(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	// The other nodes' images are built too, so the delivery warns of nothing.
-	l.useInventory(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0"), "w-metal": img})
+	l.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0"), "w-metal": img})
+	// n1, without Kubernetes, is a cluster of its own, which w1's fixed fields are not compared
+	// with.
+	l.splitN1(t)
 	n := l.nodes["w1"]
 	n.staged, n.stagedRoot, n.stagedConfig = "0.2.0", rootOf(t, img), "{}"
 	if err := l.applyConfig("w1", "--staged"); err != nil {
 		t.Fatal(err)
 	}
-	want := versionOf(l.inventoryConfig("w1"))
-	if n.stagedConfig != l.inventoryConfig("w1") || n.config != "" {
+	want := versionOf(l.fleetConfig("w1"))
+	if n.stagedConfig != l.fleetConfig("w1") || n.config != "" {
 		t.Errorf("w1 keeps %q for the staged image and %q for the running one", n.stagedConfig, n.config)
 	}
 	if !strings.Contains(l.ta.stdout.String(), "w1 boots config "+want+" with its staged image") {
@@ -2315,15 +2348,15 @@ func TestApplyConfigStaged(t *testing.T) {
 	if err := l.applyConfig("w1"); err != nil {
 		t.Fatal(err)
 	}
-	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.inventoryConfig("w1") || l.ta.stderr.Len() != 0 {
+	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.fleetConfig("w1") || l.ta.stderr.Len() != 0 {
 		t.Errorf("stdout = %q, stderr %q", out, l.ta.stderr)
 	}
 	n.stagedConfig = "{}"
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--inventory", l.inventory, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"config " + want + " (the inventory's)", "staged config " + versionOf("{}") + " (not the inventory's; chalkctl config apply --staged w1 delivers it)"} {
+	for _, line := range []string{"config " + want + " (the fleet documents')", "staged config " + versionOf("{}") + " (not the fleet documents'; chalkctl config apply --staged w1 delivers it)"} {
 		if !strings.Contains(l.ta.stdout.String(), line) {
 			t.Errorf("status lacks %q:\n%s", line, l.ta.stdout)
 		}
@@ -2334,7 +2367,7 @@ func TestApplyConfigStaged(t *testing.T) {
 func TestApplyConfigStagedDryRun(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
-	l.useInventory(t, map[string]string{"w-metal": img})
+	l.useFleet(t, map[string]string{"w-metal": img})
 	n := l.nodes["w1"]
 	n.staged, n.stagedRoot, n.stagedConfig = "0.2.0", rootOf(t, img), "{}"
 	if err := l.applyConfig("w1", "--staged", "--dry-run"); err != nil {
@@ -2343,7 +2376,7 @@ func TestApplyConfigStagedDryRun(t *testing.T) {
 	if n.stagedConfig != "{}" {
 		t.Errorf("w1 keeps %q for the staged image, want the config it had", n.stagedConfig)
 	}
-	want := "w1: staged image's config " + versionOf("{}") + " → " + versionOf(l.inventoryConfig("w1")) + "\n" +
+	want := "w1: staged image's config " + versionOf("{}") + " → " + versionOf(l.fleetConfig("w1")) + "\n" +
 		"  storage:  volume extra: new\n"
 	if out := l.ta.stdout.String(); !strings.HasSuffix(out, want) || strings.Contains(out, "outputs:") {
 		t.Errorf("stdout = %q, want it to end with %q", out, want)
@@ -2371,9 +2404,9 @@ func TestApplyConfigStagedChecksRulesAgainstTheRunningConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, path, string(data))
-	l.useInventory(t, map[string]string{"w-metal": img})
+	l.useFleet(t, map[string]string{"w-metal": img})
 	n := l.nodes["w1"]
-	want := l.inventoryConfig("w1")
+	want := l.fleetConfig("w1")
 	n.staged, n.stagedRoot, n.stagedConfig = "0.2.0", rootOf(t, img), want
 	n.config = strings.Replace(want, `"type":"worker"`, `"type":"controlplane"`, 1)
 	err = l.applyConfig("w1", "--staged")
@@ -2433,7 +2466,7 @@ func (n *upgradeFake) GetConfig(ctx context.Context, req *nodev1.GetConfigReques
 // delivered, and with --diff the whole diff, delivering nothing.
 func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	l := newUpgradeLab(t, 1)
-	l.useInventory(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
+	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
 	n := l.nodes["w1"]
 	if err := l.applyConfig("w1"); err != nil {
 		t.Fatal(err)
@@ -2441,8 +2474,8 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	if want := "w1: config 4 added, 0 removed, 0 changed\n"; !strings.Contains(l.ta.stdout.String(), want) {
 		t.Errorf("stdout = %q, want %q", l.ta.stdout, want)
 	}
-	// The inventory's other nodes name images that are not built here: config apply delivers all
-	// the same and warns of each.
+	// The fleet documents' other nodes name images that are not built here: config apply delivers
+	// all the same and warns of each.
 	if want := "chalkctl: warning: w1: the image of node cp1 cannot be read, so chalkctl compared node w1 with it only on the fields w1's image marks: "; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
 	}
@@ -2454,7 +2487,7 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	want := `w1: config 0 added, 1 removed (Volume "old"), 1 changed
 ~ Network "10-uplink"
     spec.network.address[0]: "10.0.0.99/24" → "10.0.0.13/24"
-- Volume "old" (on the node, not in the inventory)
+- Volume "old" (on the node, not in the fleet documents)
 `
 	if l.ta.stdout.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", l.ta.stdout, want)
@@ -2469,7 +2502,7 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 func TestUpgradeDiff(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
-	l.nodes["w1"].config = l.inventoryConfig("w1")
+	l.nodes["w1"].config = l.fleetConfig("w1")
 	if err := l.upgrade(img, "--diff"); err != nil {
 		t.Fatal(err)
 	}
@@ -2652,9 +2685,9 @@ func TestUpgradeRollbackWithoutAReboot(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackWithoutAnInventory rolls back the nodes --address names, as a partial
-// cluster: the rollback needs no inventory, as it installs no image and delivers no config.
-func TestUpgradeRollbackWithoutAnInventory(t *testing.T) {
+// TestUpgradeRollbackWithoutFleetDocuments rolls back the nodes --address names, as a partial
+// cluster: the rollback needs no fleet documents, as it installs no image and delivers no config.
+func TestUpgradeRollbackWithoutFleetDocuments(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)

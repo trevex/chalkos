@@ -12,7 +12,7 @@ chalkctl runs describe [flags]
 Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
 trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
-"trail": […]}. The cluster is the inventory's, unless --cluster names another.
+"trail": […]}. The cluster is the fleet documents' only cluster, unless --cluster names one.
 
 The command needs no secrets file or client file.
 
@@ -20,8 +20,8 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the inventory's name, else default | Cluster whose record to print. |
-| `--inventory`{ #flag-inventory } | string | $CHALKOSINVENTORY, else chalkos.yaml in the current directory, when it exists | Inventory naming the cluster's nodes, their addresses and their config files. |
+| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | — | Cluster secrets path, beside which the run directory runs/ is. |
@@ -29,7 +29,7 @@ The command needs no secrets file or client file.
 ## Examples
 
 ```sh
-# The record of the inventory's cluster, beside the secrets file.
+# The record of the fleet documents' cluster, beside the secrets file.
 chalkctl runs describe --secrets secrets.age
 
 # Another cluster's, from a run directory of its own.

@@ -113,20 +113,20 @@ func chalkdInfo(n *node, timeout time.Duration) (*nodev1.InfoResponse, error) {
 }
 
 // chalkctl runs the chalkctl binary for the node, or for the cluster when n is nil, against the
-// test cluster, with the named inventory of the fixtures, or none for "", as chalkctl client new
-// takes none.
-func chalkctl(t *testing.T, n *node, inventory string, args ...string) (string, error) {
+// test cluster, with the named fleet documents of the fixtures, or none for "", as chalkctl client
+// new takes none.
+func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	return chalkctlContext(ctx, t, n, inventory, args...)
+	return chalkctlContext(ctx, t, n, fleetName, args...)
 }
 
 // chalkctlContext is chalkctl ended when ctx is.
-func chalkctlContext(ctx context.Context, t *testing.T, n *node, inventory string, args ...string) (string, error) {
+func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
-	if inventory != "" {
-		args = append(args, "--inventory", inventoryPath(inventory))
+	if fleetName != "" {
+		args = append(args, "--fleet", fleetPath(fleetName))
 	}
 	args = append(args, "--secrets", os.Getenv("CHALKLAB_SECRETS"))
 	if n != nil {
@@ -148,8 +148,8 @@ func install(t *testing.T, n *node, name string) error {
 	return installFrom(t, n, name, "base")
 }
 
-// installFrom installs the node as the named inventory of the fixtures defines it.
-func installFrom(t *testing.T, n *node, name, inventory string) error {
+// installFrom installs the node as the named fleet documents of the fixtures defines it.
+func installFrom(t *testing.T, n *node, name, fleetName string) error {
 	info, err := chalkdInfo(n, 5*time.Minute)
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func installFrom(t *testing.T, n *node, name, inventory string) error {
 	if info.Mode != nodev1.Mode_MODE_MAINTENANCE {
 		return fmt.Errorf("node %s is in mode %v, want maintenance", name, info.Mode)
 	}
-	if _, err := chalkctl(t, n, inventory, "install", name, "--insecure"); err != nil {
+	if _, err := chalkctl(t, n, fleetName, "install", name, "--insecure"); err != nil {
 		return fmt.Errorf("install %s: %w", name, err)
 	}
 	return nil

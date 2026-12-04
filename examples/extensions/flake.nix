@@ -21,8 +21,8 @@
       };
     in
     {
-      # nix build .#node-metal -o images/node-metal: the image where the inventory, chalkos.yaml,
-      # points.
+      # nix build .#node-metal -o images/node-metal: the image where the fleet documents,
+      # chalkos.yaml, point.
       packages.x86_64-linux.node-metal = images.node-metal;
 
       # The image's evaluated NixOS system, whose build outputs a guide builds on its own, such as

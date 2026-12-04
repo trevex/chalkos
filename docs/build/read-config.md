@@ -166,5 +166,5 @@ files hold one.
 - [Pass secrets to a service](pass-secrets.md) gives a granted unit the values its documents
   reference.
 - [Declare a config kind](declare-a-kind.md) adds fields to the kind.
-- [Config and the inventory](../how-it-works/node/config.md) explains how the documents reach the
+- [Config and fleet documents](../how-it-works/node/config.md) explains how the documents reach the
   node.

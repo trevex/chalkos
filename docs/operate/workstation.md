@@ -109,7 +109,7 @@ cluster/
 ├── .gitignore         keeps images/, the installer and nix build's result links out of git
 ├── flake.nix          the image author's flake, which builds the image and the installer
 ├── flake.lock         the chalkos revision the flake pins
-├── chalkos.yaml       the inventory
+├── chalkos.yaml       the fleet documents
 ├── cluster/           config files every node gets
 │   └── cluster.yaml
 ├── nodes/             each node's own config file
@@ -127,23 +127,23 @@ A larger cluster adds directories of its own. The home lab of
 [Build a home lab](../guides/home-lab.md) gives its router and its Kubernetes nodes separate
 directories and images.
 
-The inventory, `chalkos.yaml`, names the cluster's nodes, the address chalkctl reaches each at,
-the image each runs and the config files each gets:
+The fleet documents, `chalkos.yaml`, names the cluster's nodes, the address chalkctl reaches each
+at, the image each runs and the config files each gets:
 
 ```yaml title="chalkos.yaml"
 --8<-- "templates/cluster-metal/chalkos.yaml"
 ```
 
 chalkctl reads `chalkos.yaml` in the current directory, so you run chalkctl from the repository's
-root. `--inventory` or `$CHALKOSINVENTORY` names an inventory elsewhere, and either takes
-precedence over `./chalkos.yaml`. Paths in the inventory are relative to its directory.
-[Write a node's config](node-config.md) covers the inventory and the files it names.
+root. `--fleet` or `$CHALKOSFLEET` names fleet documents elsewhere, and either takes
+precedence over `./chalkos.yaml`. Paths in the fleet documents are relative to the file that names
+them. [Write a node's config](node-config.md) covers the fleet documents and the files it names.
 
 `images/` holds the image directories. `nix build` links a build there, and
 `chalkbuild sign` writes a signed copy beside it, such as `images/node-metal-signed`, for nodes
 that enforce Secure Boot. Both are outside git: the template's `.gitignore` lists `images/`.
 
-Commit the inventory, the config files and `secrets.pub.json`. A flake that names
+Commit the fleet documents, the config files and `secrets.pub.json`. A flake that names
 `secrets.pub.json` in `osCA` reads it, and a flake sees only the files git tracks. `secrets.age`
 may be committed too, as the next section explains.
 
@@ -229,17 +229,17 @@ with a message that names the role it needs, such as
 
 ## Choose which client file chalkctl uses
 
-The commands that need the secrets file read it only from `--secrets`. chalkctl never looks for a
-secrets file on its own. The commands that accept a client file take the first credential they
+The commands that need the secrets file read it from `--secrets`, else from the file the Fleet
+names. chalkctl never looks for a secrets file on its own. The commands that accept a client file take the first credential they
 find, in the order
 [Where chalkctl finds its credentials](../reference/access.md#where-chalkctl-finds-its-credentials)
 lists. With none of them, the command stops and says so.
 
-`$CHALKOSCONFIG` and `$CHALKOSINVENTORY` let you keep the files of several clusters apart:
+`$CHALKOSCONFIG` and `$CHALKOSFLEET` let you keep the files of several clusters apart:
 
 ```sh
 export CHALKOSCONFIG=~/clusters/cluster/alice.json
-export CHALKOSINVENTORY=~/clusters/cluster/chalkos.yaml
+export CHALKOSFLEET=~/clusters/cluster/chalkos.yaml
 ```
 
 A client file names no cluster. Its OS CA ties it to one: a node of another cluster fails the TLS
@@ -279,26 +279,26 @@ Boot keys, the repository and the previous image.
 
 ## Check that it worked
 
-`chalkctl validate` reads the inventory, the config files and the image directories without
+`chalkctl validate` reads the fleet documents, the config files and the image directories without
 connecting to the nodes. Provider-backed service secrets require their provider's keys. Build
-the image named by the inventory, then run the command in the repository's root.
+the image named by the fleet documents, then run the command in the repository's root.
 
 ```sh
 chalkctl validate
 ```
 
-It prints a line per node, as
-[Write a node's config](node-config.md#check-that-it-worked) shows. The lines show that chalkctl
-runs, finds the inventory and reads the image directory. The repository then holds your encrypted cluster secrets
-file and `secrets.pub.json`. Your client file lives in `~/.config/chalkos/config`.
+It prints a line per node, as [Write a node's config](node-config.md#check-that-it-worked) shows.
+The lines show that chalkctl runs, finds the fleet documents and reads the image directory. The
+repository then holds your encrypted cluster secrets file and `secrets.pub.json`. Your client file
+lives in `~/.config/chalkos/config`.
 
-If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the inventory
-with `--inventory` or `$CHALKOSINVENTORY`. If a command says that `no usable age identity was
-found`, pass the key the secrets file or the age source was encrypted to with `--identity`.
+If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the fleet
+documents with `--fleet` or `$CHALKOSFLEET`. If a command says that `no usable age identity
+was found`, pass the key the secrets file or the age source was encrypted to with `--identity`.
 
 ## What next
 
-- [Write a node's config](node-config.md) describes the inventory and the config documents of
+- [Write a node's config](node-config.md) describes the fleet documents and the config documents of
   each node.
 - [Install a node](install.md) installs the first node.
 - [Security model](../how-it-works/node/security.md) explains the CAs, the roles and how a node

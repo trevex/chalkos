@@ -125,7 +125,7 @@ func TestInstallNamesTheSourceOfAnUnreachableAddress(t *testing.T) {
 
 // TestInstallFromPartsStreamsTheImage sends the installer the image's store, hash tree, UKI and
 // boot loader with the header describing them, and the image's definitions. The image may be
-// another than the node's image in the inventory: the installer checks the config against the
+// another than the node's image in the fleet documents: the installer checks the config against the
 // image's schemas.
 func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 	ta := newTestApp(t)
@@ -179,7 +179,7 @@ func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 }
 
 // TestInstallChecksThePlatform refuses an image of another platform than the node's image in
-// the inventory before the installer is sent anything.
+// the fleet documents before the installer is sent anything.
 func TestInstallChecksThePlatform(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()
@@ -315,6 +315,12 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
 	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
 	writeFile(t, filepath.Join(imageDir, "facts", "kubernetes.json"), testImageJSON)
+	// The image carries the flavor of n1's cluster.
+	md, err := os.ReadFile(filepath.Join(imageDir, "metadata.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(imageDir, "metadata.json"), strings.Replace(string(md), `"flavor": ""`, `"flavor": "kubernetes"`, 1))
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	s := sdktest.Maintenance()
 	s.Installer = true

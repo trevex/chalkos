@@ -133,16 +133,17 @@ an upgrade, the operator role also lets chalkctl drain and uncordon the nodes.
 
 ## Where chalkctl finds its credentials
 
-Commands that need the secrets file read it only from the file `--secrets` names, or from
-standard input with `--secrets -`. chalkctl never looks for a secrets file on its own, and no
-inventory names one.
+Commands that need the secrets file read it from the file `--secrets` names, from standard input
+with `--secrets -`, or else from the file the Fleet's `spec.secrets.file.path` names. chalkctl
+never looks for a secrets file on its own.
 
 Commands that accept a client file take the first of:
 
 1. the client file `--config` names, or the secrets file `--secrets` names. Passing both fails
    with `pass --secrets or --config, not both`;
 2. the client file `$CHALKOSCONFIG` names;
-3. `~/.config/chalkos/config`, where `chalkctl client new` writes a client file without `--out`.
+3. `~/.config/chalkos/config`, where `chalkctl client new` writes a client file without `--out`;
+4. the secrets file the Fleet names. It comes last because it holds every key of the cluster.
 
 With none of them, the command fails with
 `there is no client file at <path>; pass --config or --secrets`.

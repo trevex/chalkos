@@ -27,8 +27,8 @@
       };
     in
     {
-      # nix build .#<image> -o images/<image>: the images where the inventory, chalkos.yaml,
-      # points. nix build .#installer builds the raw image and ISO that install them.
+      # nix build .#<image> -o images/<image>: the images where the fleet documents, chalkos.yaml,
+      # point. nix build .#installer builds the raw image and ISO that install them.
       packages.${system} = {
         inherit (images)
           router-metal

@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/poll"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 type rotateFlags struct {
@@ -46,7 +47,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
 	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
 	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the kind asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch")
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the inventory, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the cluster, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
 }
@@ -67,6 +68,23 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	if !slices.Contains(kinds, kind) {
 		return cli.Usagef("no flavor of chalkctl rotates the %s", kind.Name())
+	}
+	var changes string
+	switch kind {
+	case clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA:
+		// Every node of the fleet trusts the OS CA and the node CA, whichever cluster it is of.
+		changes = "every node of the fleet"
+	case clustersecrets.RotateKubernetesCA:
+		changes = "the Kubernetes CA of the secrets file, which every cluster of the fleet shares"
+	}
+	if changes != "" {
+		set, err := a.loadFleet(ctx, f.node.ClusterFlags)
+		if err != nil {
+			return err
+		}
+		if set != nil && len(set.Clusters) > 1 {
+			return fmt.Errorf("rotate %s changes %s, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters %s", kind, changes, strs.And(set.ClusterNames()))
+		}
 	}
 	c, err := a.nodeCluster(ctx, f.node)
 	if err != nil {
@@ -90,8 +108,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	defer file.Close()
 	r := &rotation{a: a, cluster: c, store: &fileStore{a: a, file: file}, addresses: addresses, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
 	if f.ignoreRevoked {
-		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the inventory "+
-			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the inventory first")
+		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents "+
+			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
 	}
 	// The secrets file, locked since it was opened, permits the request before any node's fence is
 	// raised.
@@ -127,7 +145,7 @@ type rotation struct {
 	addresses map[string]string
 	// timeout bounds each wait for a node; poll is the time between two steps that wait.
 	timeout, poll time.Duration
-	// ignoreRevoked rotates every node of the inventory and refreshes the revoked ones'
+	// ignoreRevoked rotates every node of the fleet documents and refreshes the revoked ones'
 	// revocations after each phase: pending are those the phase that runs handed something.
 	ignoreRevoked bool
 	pending       refreshes
@@ -434,9 +452,9 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 	return nil
 }
 
-// rotationNodes are the inventory's nodes as the driver takes them: coordinators first, each with
-// its documents. call finds a node's address only when the driver calls the node, so a node the
-// flavors list as revoked, which the driver leaves out, needs none.
+// rotationNodes are the fleet documents' nodes as the driver takes them: coordinators first, each
+// with its documents. call finds a node's address only when the driver calls the node, so a node
+// the flavors list as revoked, which the driver leaves out, needs none.
 func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 	var nodes []sdkrotation.Node
 	for _, name := range r.allNodes() {
@@ -449,7 +467,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 	return nodes, nil
 }
 
-// allNodes lists the inventory's nodes, the coordinators first, each group in name order. The
+// allNodes lists the fleet documents' nodes, the coordinators first, each group in name order. The
 // driver leaves the revoked ones out.
 func (r *rotation) allNodes() []string {
 	return coordinatorsFirst(r.cluster.NodeNames(), func(name string) bool {

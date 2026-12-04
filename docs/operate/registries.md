@@ -5,7 +5,7 @@ description: "Give nodes the credentials of a private registry, and pull images 
 
 # Registries and mirrors
 
-This page is for an operator whose inventory names an image in a registry, as
+This page is for an operator whose fleet documents name an image in a registry, as
 [Publish images to a registry](../build/publish-images.md) pushes one. At the end each node holds
 the credentials of a private registry in its config, and pulls through a mirror before it asks the
 registry itself. The examples on this page are for nodes that pull from `ghcr.io` through a mirror
@@ -19,7 +19,7 @@ config.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age`, and an inventory that names an image by `source.oci`.
+file `secrets.age`, and fleet documents that names an image by `source.oci`.
 
 chalkctl reads the image's manifest, header and contract on your workstation, with your docker
 config. The workstation needs a connection to the registry itself, because chalkctl uses no
@@ -204,7 +204,7 @@ The node pulls the image with the delivered config. A run that ends with
 ## What next
 
 - [Publish images to a registry](../build/publish-images.md) pushes the image and names it in the
-  inventory.
+  fleet documents.
 - [Ports and firewall](../reference/ports-and-firewall.md#connections-a-node-makes) lists the
   connections a node makes.
 - [Config kinds](../reference/kinds.md#registry) lists every field of `Registry` and `Mirror`.

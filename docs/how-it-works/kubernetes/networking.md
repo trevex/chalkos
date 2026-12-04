@@ -270,12 +270,12 @@ spec:
   mtu: 1480
 ```
 
-A cluster has at most one `Flannel` document, and every node holds the same one. chalkctl refuses an
-inventory whose nodes hold different `Flannel` specs. Only images whose pod network is flannel
+A cluster has at most one `Flannel` document, and every node holds the same one. chalkctl refuses
+fleet documents whose nodes hold different `Flannel` specs. Only images whose pod network is flannel
 accept the document; for another image it is an unknown kind. An image built with
-`chalkos.cni.provider = "none"` in its modules installs no pod network and ships every CNI
-reference plugin, for clusters whose `Addon` documents bring their own. Opening that network's ports
-is then up to the image's NixOS modules.
+`chalkos.cni.provider = "none"` in its modules installs no pod network and ships every CNI reference
+plugin, for clusters whose `Addon` documents bring their own. Opening that network's ports is then
+up to the image's NixOS modules.
 
 ## A CNI DaemonSet installs its plugins on the node
 
@@ -317,7 +317,7 @@ at boot checks the picked ones against the ranges again, and refuses to prepare 
 lies outside.
 
 The default, no `vxlanSourceSubnets`, takes VXLAN from any host that reaches a node's address.
-`chalkctl validate` warns about it and suggests ranges that cover the addresses the inventory
+`chalkctl validate` warns about it and suggests ranges that cover the addresses the fleet documents
 gives the nodes: the network of each node's static address, a fixed address alone when no static
 network holds it, and the subnets a node picks its address from. For nodes on `192.168.1.0/24`
 the warning ends with `such as vxlanSourceSubnets: [192.168.1.0/24]`. A Flannel document with the

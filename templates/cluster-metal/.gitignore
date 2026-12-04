@@ -1,7 +1,7 @@
 # The cluster's secrets in plain text, should you generate them without a recipient.
 # secrets.pub.json, their public part, belongs to the repository: the flake reads it.
 secrets.json
-# What nix build links: the image the inventory points at, the installer, and the signed copies
+# What nix build links: the image the fleet documents point at, the installer, and the signed copies
 # chalkbuild sign writes beside them.
 result*
 images/

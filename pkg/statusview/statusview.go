@@ -15,9 +15,9 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 )
 
-// Inventory compares what a node reports with what the inventory gives it. chalkctl compares;
-// the console has no inventory.
-type Inventory interface {
+// Fleet compares what a node reports with what the fleet documents give it. chalkctl compares;
+// the console has no fleet documents.
+type Fleet interface {
 	// ConfigState says whether the running image's slot of the node s describes holds the config
 	// chalkctl delivers.
 	ConfigState(s *nodev1.StatusResponse) string
@@ -25,10 +25,10 @@ type Inventory interface {
 	StagedConfigState(s *nodev1.StatusResponse) string
 	// PlatformLine is the status line of the platform the node reports.
 	PlatformLine(reported string) string
-	// ImageLine is the status line of a store other than the inventory's image; empty when there
-	// is nothing to say.
+	// ImageLine is the status line of a store other than the fleet documents' image; empty when
+	// there is nothing to say.
 	ImageLine(boot *nodev1.BootStatus) string
-	// Compare compares the node the status s describes with the inventory.
+	// Compare compares the node the status s describes with the fleet documents.
 	Compare(s *nodev1.StatusResponse) Comparison
 }
 
@@ -37,8 +37,8 @@ type Options struct {
 	// Node is the node's name, which replaces <node> in the commands a certificate's problem
 	// advises.
 	Node string
-	// Inventory compares the node with the inventory; nil compares nothing.
-	Inventory Inventory
+	// Fleet compares the node with the fleet documents; nil compares nothing.
+	Fleet Fleet
 	// Flavor writes the section of the image's flavor, after the outputs; nil writes none.
 	Flavor func(w io.Writer) error
 	// ModulePolicy is the module policy's state, which Info reports; nil writes no line, as on
@@ -67,8 +67,8 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 	if !unknown("config") {
 		// A node installed before config documents runs an identity alone.
 		config := "config " + cmp.Or(s.ConfigVersion, "none")
-		if o.Inventory != nil {
-			config += " (" + o.Inventory.ConfigState(s) + ")"
+		if o.Fleet != nil {
+			config += " (" + o.Fleet.ConfigState(s) + ")"
 		}
 		fmt.Fprintln(w, config)
 	}
@@ -87,8 +87,8 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 	unknown("previous config")
 	if s.Boot.GetStaged() != nil && !unknown("staged config") {
 		staged := "staged config " + cmp.Or(s.StagedConfigVersion, "none")
-		if o.Inventory != nil {
-			staged += " (" + o.Inventory.StagedConfigState(s) + ")"
+		if o.Fleet != nil {
+			staged += " (" + o.Fleet.StagedConfigState(s) + ")"
 		}
 		fmt.Fprintln(w, staged)
 	}
@@ -96,16 +96,16 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 		fmt.Fprintln(w, PendingLine(p))
 	}
 	unknown("pending config")
-	if o.Inventory != nil {
-		fmt.Fprintln(w, o.Inventory.PlatformLine(s.Platform))
+	if o.Fleet != nil {
+		fmt.Fprintln(w, o.Fleet.PlatformLine(s.Platform))
 	} else {
 		fmt.Fprintln(w, "platform "+s.Platform)
 	}
 	for _, line := range BootLines(s.Boot) {
 		fmt.Fprintln(w, line)
 	}
-	if o.Inventory != nil {
-		if line := o.Inventory.ImageLine(s.Boot); line != "" {
+	if o.Fleet != nil {
+		if line := o.Fleet.ImageLine(s.Boot); line != "" {
 			fmt.Fprintln(w, line)
 		}
 	}

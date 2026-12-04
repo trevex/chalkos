@@ -17,14 +17,14 @@ import (
 )
 
 // kindsDescription is the description of the page of config kinds.
-const kindsDescription = "The fields of the config kinds of chalkos's images, of the inventory and of the lab file"
+const kindsDescription = "The fields of the config kinds of chalkos's images, of fleet documents and of the lab file"
 
 // kindsIntro opens the page of config kinds, after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
-	"This page is for operators who write a node's config documents, an inventory or a lab file. It\n" +
-	"lists the config kinds that an image with the Kubernetes flavor accepts, and those a router\n" +
-	"image adds, by API group, and the fields of the inventory and the lab file that chalkctl and\n" +
-	"chalklab read. An image whose modules declare kinds of their own under\n" +
+	"This page is for operators who write a node's config documents, fleet documents or a lab file.\n" +
+	"It lists the config kinds that an image with the Kubernetes flavor accepts, and those a router\n" +
+	"image adds, by API group, and the fields of the fleet documents and the lab file that chalkctl\n" +
+	"and chalklab read. An image whose modules declare kinds of their own under\n" +
 	"[`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
 	"Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,\n" +
 	"`-` and `.`, and a `spec`, whose fields the tables list. A field within another is listed by its\n" +
@@ -40,7 +40,7 @@ const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of 
 	"[build](image-layout.md#outputs-of-an-image-build) with the Kubernetes flavor and of a\n" +
 	"router image, from `modules/node/kinds/builtin/`, `modules/node/kubernetes/kinds.nix`, the\n" +
 	"`kinds.nix` files of `modules/node/router/` and the tables of the image's systemd-networkd, and\n" +
-	"`pkg/inventory/chalkctl.chalkos.dev_v1alpha1_Inventory.json` and\n" +
+	"the schemas of fleet documents in `pkg/fleet/schemas/` and\n" +
 	"`pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
 
 // groupIntros open the sections of chalkos's API groups.
@@ -56,9 +56,9 @@ var groupIntros = map[string]string{
 
 // filesHeading and filesIntro open the section of the files given to writeKinds.
 const (
-	filesHeading = "Inventory and lab files"
-	filesAnchor  = "inventory-and-lab-files"
-	filesIntro   = "chalkctl reads an inventory and chalklab a lab file. Neither is part of a node's config."
+	filesHeading = "Fleet documents and lab files"
+	filesAnchor  = "fleet-documents-and-lab-files"
+	filesIntro   = "chalkctl reads fleet documents, and chalklab a lab file and the fleet documents it names. None of them is part of a node's config; [Fleet documents](fleet-documents.md) describes how chalkctl reads them."
 )
 
 // kindSchema is a kind, the compiled schemas that declare it, and how many change rules it has.
@@ -120,13 +120,22 @@ func writeKinds(page, dir string, files []string) error {
 	for _, k := range kinds {
 		anchors[groupAnchor(k.group)] = true
 	}
-	decls := make([]schema.Kind, len(kinds))
-	for i, k := range kinds {
-		decls[i] = k.decl
+	// The anchors of the images' kinds are those the page of built-ins links to, so the kinds of
+	// the files given take theirs apart: a name an image's kind carries too, such as Cluster, is
+	// followed by the first label of the file's group, as cluster-fleet.
+	var decls []schema.Kind
+	for _, k := range kinds {
+		if !k.file {
+			decls = append(decls, k.decl)
+		}
 	}
 	shared := sharedKindNames(decls)
 	for i, k := range kinds {
 		anchor := kindAnchor(k.decl, shared)
+		if k.file && anchors[anchor] {
+			label, _, _ := strings.Cut(k.group, ".")
+			anchor += "-" + label
+		}
 		if anchors[anchor] {
 			return fmt.Errorf("two kinds named %s would share the anchor #%s", k.decl.Kind, anchor)
 		}

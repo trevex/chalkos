@@ -1750,7 +1750,7 @@ cp1: runs 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), <span class="g">found healthy</sp
      SLIDE 14: DEMO OVERVIEW
      ===================================================================== -->
 <section class="slide s15" aria-label="Demo overview">
-    <aside class="notes" hidden>The router is already installed. Use CHALKOSINVENTORY=chalkos-air-gapped.yaml: the router leaves out router/nat64.yaml and adds air-gapped/router.yaml (TimeServer); the nodes get air-gapped/nodes.yaml (ClusterRegistry, TimeSync to fdc8:a1b2:c3d4:1::1). Install with chalkctl install nodeN --fingerprint from the console. Check: kubectl run airgap-check --image=busybox:1.37.0; chalkctl status node1 shows a time: line naming the router; chalkctl node diag node1 tcp-connect address=64:ff9b::101:101 port=443 fails. DNS still leaves through the router's resolver, so this is no strict air gap.</aside>
+    <aside class="notes" hidden>The router is already installed. Use CHALKOSFLEET=chalkos-air-gapped.yaml: the router leaves out router/nat64.yaml and adds air-gapped/router.yaml (TimeServer); the nodes get air-gapped/nodes.yaml (ClusterRegistry, TimeSync to fdc8:a1b2:c3d4:1::1). Install with chalkctl install nodeN --fingerprint from the console. Check: kubectl run airgap-check --image=busybox:1.37.0; chalkctl status node1 shows a time: line naming the router; chalkctl node diag node1 tcp-connect address=64:ff9b::101:101 port=443 fails. DNS still leaves through the router's resolver, so this is no strict air gap.</aside>
     <div class="frame">
         <div class="topbar">
             <h2>Demo: a fresh <em>air-gapped</em> cluster</h2>

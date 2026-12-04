@@ -48,7 +48,7 @@ config is the baseline also when the delivered config is for another image, as i
 | `oldDocuments` | a kind's | The running config's documents of the kind, by name. |
 | `config` | every | The whole delivered config by apiVersion, kind and name: `config["bgp.example.org/v1alpha1"].Peer["router"]`. |
 | `oldConfig` | every | The running config, in the same shape. |
-| `node.name` | every | The node's name in the inventory, which its node certificate carries. |
+| `node.name` | every | The node's name in the fleet documents, which its node certificate carries. |
 | `node.addresses` | every | The node's static addresses in the delivered config: the `Address=` values of its Network documents that are IP addresses, without prefix length, in the order of the networks' names, as its node certificate names them. A list of strings; compare them with `ip()`, which takes every spelling of an address alike. |
 | `facts.<name>` | every | The fact of that name. |
 
@@ -289,7 +289,7 @@ name and the documents of each input kind.
   kind. Each list is sorted by the documents' names.
 - The documents carry their schema defaults, so a field the YAML leaves out holds its default.
 - The object holds no `Secret`. A `secretRef` field holds the reference alone, never the value.
-- `node.name` is the node's name in the inventory, which its node certificate carries.
+- `node.name` is the node's name in the fleet documents, which its node certificate carries.
 
 A renderer writes its files into the directory that the environment variable `OUT` names. chalkd
 runs a validator as `<program> validate <name>`: it appends `validate` and the validator's name to

@@ -10,9 +10,9 @@ import (
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
-// overview is the Overview tab: what chalkctl status prints, without the inventory's comparisons,
-// which the console has no inventory for, and without the flavors' sections, which their own tabs
-// show.
+// overview is the Overview tab: what chalkctl status prints, without the fleet documents'
+// comparisons, which the console has no fleet documents for, and without the flavors' sections,
+// which their own tabs show.
 type overview struct {
 	info   Source[*nodev1.InfoResponse]
 	status Source[*nodev1.StatusResponse]

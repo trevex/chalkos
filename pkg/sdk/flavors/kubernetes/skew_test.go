@@ -26,7 +26,7 @@ type fakeCluster struct {
 	// apiServer is, by node, the images.apiServer of a Cluster document its config holds; none
 	// for a node it does not name.
 	apiServer map[string]string
-	// partial is set for a cluster without an inventory.
+	// partial is set for a cluster without fleet documents.
 	partial bool
 }
 
@@ -130,7 +130,7 @@ func threeAndOne(api, kubelet string) []runs {
 
 func apiServerRef(tag string) string { return "registry.k8s.io/kube-apiserver:" + tag }
 
-// Changes compares the API server the inventory's config names with the one the node's running
+// Changes compares the API server the fleet documents' config names with the one the node's running
 // config names, patch releases included.
 func TestRolloutChanges(t *testing.T) {
 	runningOn := func(ref string) []config.Document {

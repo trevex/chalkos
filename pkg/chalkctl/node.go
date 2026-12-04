@@ -51,8 +51,8 @@ func (a *app) disks(ctx context.Context, f nodePinFlags, output flavor.Output, p
 	case len(pos) == 0 && n.Address.Named():
 		return cli.Usagef("disks without a node reaches the one --address ADDR names; NODE=ADDR goes with a node")
 	case len(pos) == 0 && n.Address.Bare() != "":
-		// A node not in the inventory yet: only maintenance mode, with a certificate when a secrets
-		// file or a client file is given, for an image with an OS CA.
+		// A node not in the fleet documents yet: only maintenance mode, with a certificate when a
+		// secrets file or a client file is given, for an image with an OS CA.
 		var cert *tls.Certificate
 		if n.Secrets.Path != "" || n.Config != "" {
 			creds, err := a.loadCredentials(ctx, n.Secrets, n.Config)

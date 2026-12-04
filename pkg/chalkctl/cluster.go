@@ -5,82 +5,72 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/inventory"
+	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// cluster is the inventory chalkctl operates on, named as the inventory. Without one it is partial
-// and nameless: each command names its node and --address reaches it.
+// cluster is the cluster of the fleet documents chalkctl operates on. Without fleet documents it
+// is partial and nameless: each command names its node and --address reaches it.
 type cluster struct {
 	name string
-	inv  *inventory.Inventory
-	// configs holds each node's config, once read from the inventory.
-	configs map[string]*inventory.NodeConfig
-	// contracts holds the contract of each node's image, once read from the inventory.
+	// set is the fleet documents, and fc the cluster of them; both nil when partial.
+	set *fleet.Set
+	fc  *fleet.Cluster
+	// mu guards configs and contracts, which status fills from a goroutine per node.
+	mu sync.Mutex
+	// configs holds each node's config, once read from the fleet documents.
+	configs map[string]*fleet.NodeConfig
+	// contracts holds the contract of each node's image, once read from the fleet documents.
 	contracts map[string]sdk.Contract
 	sources   *secretSources
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
 }
 
-// Partial reports whether the cluster comes without an inventory.
-func (c *cluster) Partial() bool { return c.inv == nil }
+// Partial reports whether the cluster comes without fleet documents.
+func (c *cluster) Partial() bool { return c.fc == nil }
 
-// loadCluster reads the inventory --inventory or $CHALKOSINVENTORY names, or else ./chalkos.yaml;
-// without any the cluster is partial.
-func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags) (*cluster, error) {
-	if path := f.Path(); path != "" {
-		return a.loadInventory(ctx, path)
+// loadCluster reads the fleet documents --fleet or $CHALKOSFLEET names, or else
+// ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
+// cluster is partial. A flavor may refuse the cluster's nodes, such as nodes with different
+// Cluster, Flannel or ClusterRegistry specs.
+func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...string) (*cluster, error) {
+	set, err := a.loadFleet(ctx, f)
+	if err != nil || set == nil {
+		return a.partialCluster(), err
 	}
-	switch _, err := os.Stat(inventory.DefaultFile); {
-	case err == nil:
-		return a.loadInventory(ctx, inventory.DefaultFile)
-	case !errors.Is(err, fs.ErrNotExist):
-		return nil, err
-	}
-	return a.partialCluster(), nil
-}
-
-// partialCluster is the cluster without an inventory.
-func (a *app) partialCluster() *cluster {
-	return &cluster{flavors: a.sdk}
-}
-
-// loadInventory reads and checks the inventory at path. A flavor may refuse its nodes, such as
-// nodes with different Cluster, Flannel or ClusterRegistry specs.
-func (a *app) loadInventory(ctx context.Context, path string) (*cluster, error) {
-	c, err := a.readInventory(ctx, path)
+	fc, err := chooseCluster(set, f, nodes)
 	if err != nil {
 		return nil, err
 	}
+	c := a.clusterOf(ctx, set, fc)
 	if err := c.check(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", set.Display(fc.Path), err)
 	}
 	return c, nil
 }
 
-// readInventory reads the inventory at path, each node's documents filtered by chalkctl's flavors,
-// without checking it.
-func (a *app) readInventory(ctx context.Context, path string) (*cluster, error) {
-	inv, err := inventory.Load(path, a.sdk.NodeDocuments)
-	if err != nil {
-		return nil, err
-	}
-	inv.SetContext(ctx)
-	return &cluster{name: inv.Name, inv: inv, configs: map[string]*inventory.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk}, nil
+// partialCluster is the cluster without fleet documents.
+func (a *app) partialCluster() *cluster {
+	return &cluster{flavors: a.sdk}
 }
 
-// check refuses the inventory's nodes when a flavor refuses them together.
+// clusterOf is the cluster fc of the fleet documents set, each node's documents filtered by
+// chalkctl's flavors, without checking it.
+func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) *cluster {
+	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk}
+}
+
+// check refuses the cluster's nodes when a flavor refuses them together.
 func (c *cluster) check() error {
 	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](c.flavors) {
 		if err := cc.CheckCluster(c); err != nil {
@@ -93,17 +83,17 @@ func (c *cluster) check() error {
 // RequireNodes refuses a partial cluster for a command that needs the nodes' config.
 func (c *cluster) RequireNodes(command string) error {
 	if c.Partial() {
-		return fmt.Errorf("%s needs an inventory, which gives the cluster's nodes and their config; pass --inventory", command)
+		return fmt.Errorf("%s needs fleet documents, which give the cluster's nodes and their config; pass --fleet", command)
 	}
 	return nil
 }
 
-// NodeNames are the inventory's nodes, sorted; none on a partial cluster.
+// NodeNames are the cluster's nodes, sorted; none on a partial cluster.
 func (c *cluster) NodeNames() []string {
 	if c.Partial() {
 		return nil
 	}
-	return c.inv.NodeNames()
+	return c.fc.NodeNames()
 }
 
 // node refuses a node the cluster does not have. A partial cluster has every node a command
@@ -115,21 +105,30 @@ func (c *cluster) node(name string) error {
 	return fmt.Errorf("the cluster %s has no node %s; its nodes are %s", c.name, name, strings.Join(c.NodeNames(), ", "))
 }
 
-// config is a node's config as the inventory gives it, read once.
-func (c *cluster) config(name string) (*inventory.NodeConfig, error) {
-	if nc, ok := c.configs[name]; ok {
+// config is a node's config as the fleet documents give it, read once.
+func (c *cluster) config(name string) (*fleet.NodeConfig, error) {
+	c.mu.Lock()
+	nc, ok := c.configs[name]
+	c.mu.Unlock()
+	if ok {
 		return nc, nil
 	}
-	nc, err := c.inv.Node(name)
+	nc, err := c.fc.Node(name)
 	if err != nil {
 		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A node read side by side keeps the config read first, which every caller then shares.
+	if first, ok := c.configs[name]; ok {
+		return first, nil
 	}
 	c.configs[name] = nc
 	return nc, nil
 }
 
 // desiredConfig resolves sources when a command needs the actual desired values.
-func (c *cluster) desiredConfig(name string) (*inventory.NodeConfig, error) {
+func (c *cluster) desiredConfig(name string) (*fleet.NodeConfig, error) {
 	nc, err := c.config(name)
 	if err != nil {
 		return nil, err
@@ -137,8 +136,8 @@ func (c *cluster) desiredConfig(name string) (*inventory.NodeConfig, error) {
 	return c.sources.materialize(nc)
 }
 
-// image is the node's config in the inventory and the metadata of its image there.
-func (c *cluster) image(name string) (*inventory.NodeConfig, schema.Metadata, error) {
+// image is the node's config in the fleet documents and the metadata of its image there.
+func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error) {
 	nc, err := c.config(name)
 	if err != nil {
 		return nil, schema.Metadata{}, err
@@ -147,11 +146,11 @@ func (c *cluster) image(name string) (*inventory.NodeConfig, schema.Metadata, er
 	return nc, md, err
 }
 
-// inventoryImage is the config of the node in the inventory, which names the node's image: its
-// directory or its reference in a registry.
-func (c *cluster) inventoryImage(name string) (*inventory.NodeConfig, error) {
+// fleetImage is the config of the node in the fleet documents, which name the node's image:
+// its directory or its reference in a registry.
+func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
-		return nil, errors.New("the image comes from --image without an inventory, which names the nodes' images; pass --inventory")
+		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --fleet")
 	}
 	return c.config(name)
 }
@@ -170,25 +169,27 @@ func (c *cluster) sameBuild(name string, img *diskImage) error {
 }
 
 // address returns where a node's chalkd is reached and where that address comes from: --address,
-// else the inventory's address of the node.
+// else the fleet documents' address of the node.
 func (c *cluster) address(flagValue, name string) (addr, source string, err error) {
 	if flagValue != "" {
 		return flagValue, "--address", nil
 	}
 	if c.Partial() {
-		return "", "", fmt.Errorf("no inventory names the address of %s; pass --address, or --inventory", name)
+		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
 	}
-	if a := c.inv.Spec.Nodes[name].Address; a != "" {
-		return a, "the inventory " + c.inv.Path, nil
+	p := c.fc.Pool(name)
+	file := c.set.Display(p.Path)
+	if a := p.Spec.Nodes[name].Address; a != "" {
+		return a, "the fleet documents " + file, nil
 	}
-	return "", "", fmt.Errorf("the inventory %s names no address of %s; pass --address", c.inv.Path, name)
+	return "", "", fmt.Errorf("the fleet documents %s name no address of %s; pass --address", file, name)
 }
 
 // certNames are what a node's certificate is for: its name, its hostname and its static
 // addresses, as its config gives them.
 func (c *cluster) certNames(name string) (pki.NodeNames, error) {
 	if c.Partial() {
-		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which an inventory gives; pass --inventory")
+		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which fleet documents give; pass --fleet")
 	}
 	nc, err := c.config(name)
 	if err != nil {
@@ -219,7 +220,7 @@ var errEncryptedSources = errors.New("the config takes Secret values from sops o
 
 // checkedConfig is the node's config as status and validate read it, which decrypt nothing: a key of
 // a Secret from a sops or age source holds a placeholder, and encrypted names each such key.
-func (c *cluster) checkedConfig(name string) (_ *inventory.NodeConfig, encrypted []string, _ error) {
+func (c *cluster) checkedConfig(name string) (_ *fleet.NodeConfig, encrypted []string, _ error) {
 	nc, err := c.config(name)
 	if err != nil {
 		return nil, nil, err

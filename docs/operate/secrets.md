@@ -155,21 +155,21 @@ spec:
 ```
 
 The path is relative to `cluster/registry.yaml`, so this reads `registry.enc.yaml` in the
-repository's root. Name the `Secret` document in the inventory and keep the provider file outside
-its config file globs, which `cluster/*.yaml` would match.
-Other documents still use `secretRef: {name: registry, key: token}`. A document can mix literal
-and sourced keys. Defining the same key in both maps is an error.
+repository's root. Name the `Secret` document in the fleet documents and keep the provider file
+outside its config file globs, which `cluster/*.yaml` would match. Other documents still use
+`secretRef: {name: registry, key: token}`. A document can mix literal and sourced keys. Defining the
+same key in both maps is an error.
 
 The commands that deliver or compare the config, such as `config apply` with or without `--diff`
 and `--dry-run`, `upgrade` and `install`, resolve the sources. They read and decrypt each source
 file once per command and put the values in `spec.data` before checking and delivering the
 config. `chalkctl validate` and `chalkctl status` decrypt no `sops://` or `age://` source, so they
 ask for no key: `validate` checks a placeholder in place of each such value and prints no config
-version, and `status` does not compare the node's config with the inventory's.
+version, and `status` does not compare the node's config with the fleet documents'.
 [Change a node's config](change-config.md#change-the-files-and-validate-them) and
 [Read the config line](status-and-logs.md#read-the-config-line) show their output. Run
 `chalkctl config apply` after changing a provider value.
-Use inventories you trust, since their sources can read files available to the user running
+Use fleet documents you trust, since their sources can read files available to the user running
 chalkctl. On the node, chalkd keeps the delivered `Secret` documents readable by root alone and
 hands each value to units granted the kind that references it.
 

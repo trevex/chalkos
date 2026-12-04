@@ -136,7 +136,7 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Builds `router-metal`, `node-metal` and the installer. |
-| `chalkos.yaml` | The inventory: the four nodes, the address chalkctl reaches each at, their images and files. |
+| `chalkos.yaml` | The fleet documents: the four nodes, the address chalkctl reaches each at, their images and files. |
 | `router/router.yaml` | The router's ports, disk, firewall, resolver, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password. |
@@ -229,7 +229,7 @@ files out of it.
 
 ## Build the images and the installer
 
-Build the two images the inventory names where it expects them, and the installer:
+Build the two images the fleet documents name where it expects them, and the installer:
 
 ```console
 $ git add .
@@ -286,8 +286,8 @@ ports. The MACs and the disk serials are those the example's files select:
 | node2, node3 | as node1 | as node1, with `12` and `13` in place of `11` | `chalkos-node2`, `chalkos-node3` |
 
 `--nodes 1` or `--nodes 2` creates fewer nodes; run `create` again with a larger number to add the
-others later, which leaves the existing VMs as they are. The inventory lists node1 to node3 all the
-same. With fewer nodes, skip the steps for the missing ones and leave them out of every command
+others later, which leaves the existing VMs as they are. The fleet documents list node1 to node3 all
+the same. With fewer nodes, skip the steps for the missing ones and leave them out of every command
 that names nodes. The test of the VIP in [Check BGP and failover](#check-bgp-and-failover) needs
 three. `vm/vm.sh status` shows the VMs' states and disks.
 
@@ -430,7 +430,7 @@ manager lists the stick, which comes after the installed disk in the boot order.
 
 ### Check the router
 
-`chalkctl status` reaches the router at its address in the inventory:
+`chalkctl status` reaches the router at its address in the fleet documents:
 
 ```console
 $ chalkctl status router
@@ -644,17 +644,18 @@ node3   Ready    control-plane   1m    v1.37.2
 ```
 
 A node may show `NotReady` for the first minute, until flannel runs on it. `kubectl get nodes -o
-wide` shows each node's address, its /128 on `node0`, as `INTERNAL-IP`. The three nodes are
-control planes and run workloads too. `chalkctl status` without a node prints a line per node of
-the inventory; a node whose VM you did not create shows as `unreachable`:
+wide` shows each node's address, its /128 on `node0`, as `INTERNAL-IP`. The three nodes are control
+planes and run workloads too. `chalkctl status` without a node prints a line per node of each
+cluster of the fleet documents, the router's cluster `edge` first; a node whose VM you did not
+create shows as `unreachable`:
 
 ```console
 $ chalkctl status
-NODE    IMAGE    BOOT     CONFIG       PROBLEMS
-node1   <image>  healthy  inventory's  0
-node2   <image>  healthy  inventory's  0
-node3   <image>  healthy  inventory's  0
-router  <image>  healthy  inventory's  0
+CLUSTER  FLAVOR      NODE    IMAGE    BOOT     CONFIG            FENCE  PROBLEMS
+edge     router      router  <image>  healthy  fleet documents'  -      0
+lab      kubernetes  node1   <image>  healthy  fleet documents'  -      0
+lab      kubernetes  node2   <image>  healthy  fleet documents'  -      0
+lab      kubernetes  node3   <image>  healthy  fleet documents'  -      0
 ```
 
 The nodes reach the IPv4 internet through the router. The diagnostic `dns-query` asks the node's
@@ -809,15 +810,15 @@ secrets stay. To build the lab again, start at [Create the VMs](#create-the-vms)
 ## Run the lab without internet access (optional)
 
 The example holds a variant that cuts the fabric off the internet: `chalkos-air-gapped.yaml`, its
-inventory, gives the router `air-gapped/router.yaml` in place of `router/nat64.yaml`, so the router
-drops its NAT64 and serves the nodes' time, and gives the nodes `air-gapped/nodes.yaml`, which
-turns the cluster registry on. The workstation keeps its tunnel and its own internet access.
-Follow [Build an air-gapped cluster](air-gapped.md) from
-[Prepare on a connected machine](air-gapped.md#prepare-on-a-connected-machine) on, with
-`CHALKOSINVENTORY=chalkos-air-gapped.yaml` and the lab's nodes in place of `cp1` to `cp3`. Deliver
-the router's config with `--try 5m`, as it changes the firewall. DNS queries still leave through
-the router's resolver, so the variant is no strict air gap. To connect the lab again, unset
-`CHALKOSINVENTORY` and deliver the config of `chalkos.yaml` the same way.
+fleet documents, gives the router `air-gapped/router.yaml` in place of `router/nat64.yaml`, so the
+router drops its NAT64 and serves the nodes' time, and gives the nodes `air-gapped/nodes.yaml`,
+which turns the cluster registry on. The workstation keeps its tunnel and its own internet access.
+Follow [Build an air-gapped cluster](air-gapped.md) from [Prepare on a connected
+machine](air-gapped.md#prepare-on-a-connected-machine) on, with
+`CHALKOSFLEET=chalkos-air-gapped.yaml` and the lab's nodes in place of `cp1` to `cp3`. Deliver
+the router's config with `--try 5m`, as it changes the firewall. DNS queries still leave through the
+router's resolver, so the variant is no strict air gap. To connect the lab again, unset
+`CHALKOSFLEET` and deliver the config of `chalkos.yaml` the same way.
 
 ## Troubleshooting
 

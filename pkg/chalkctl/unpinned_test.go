@@ -33,7 +33,7 @@ func TestValidateWarnsOfUnpinnedImages(t *testing.T) {
 	ta.withoutSecrets(t)
 	unpinProxy(t, ta.dir)
 	closeVXLAN(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--inventory", ta.inventory}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "warning: node n1: " + unpinnedProxy + "\n"; ta.stderr.String() != want {

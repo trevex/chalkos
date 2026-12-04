@@ -81,7 +81,7 @@ the documents that set addresses, time servers and mirrors.
 
 Building images and operating nodes are separate, and may happen on separate machines. The build
 host runs Nix and builds the image directories. The workstation runs chalkctl, which never runs
-Nix: it reads the image directories with the inventory and its YAML files.
+Nix: it reads the image directories with the fleet documents and its YAML files.
 
 ### Build host
 
@@ -95,7 +95,7 @@ Nix: it reads the image directories with the inventory and its YAML files.
 | Requirement | What chalkos needs |
 | --- | --- |
 | chalkctl and kubectl | From the chalkos flake's packages or the `lab` template's development shell. chalkctl also comes with each release. |
-| Files | The inventory, `chalkos.yaml`, the YAML files it names, and the image directories the inventory names for the nodes, for installs, upgrades and `chalkctl validate`. |
+| Files | The fleet documents, `chalkos.yaml`, the YAML files it names, and the image directories the fleet documents name for the nodes, for installs, upgrades and `chalkctl validate`. |
 | age identity | To decrypt `secrets.age`: an age key in `~/.config/chalkos/age.key`, or the SSH key `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` the file was encrypted to, or a file named with `--identity`. A client file needs none. |
 | Network | Reach to each node's TCP 50000 and to the API server's TCP 6443. |
 

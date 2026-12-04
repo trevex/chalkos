@@ -1,3 +1,3 @@
-NODE  IMAGE                                BOOT         CONFIG                               FENCE  PROBLEMS
-n1    81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  not healthy  on trial until 2026-11-13T15:04:00Z  -      14
-n2    -                                    unreachable  -                                    -      -
+CLUSTER  FLAVOR  NODE  IMAGE                                BOOT         CONFIG                               FENCE  PROBLEMS
+lab      -       n1    81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  not healthy  on trial until 2026-11-13T15:04:00Z  -      14
+lab      -       n2    -                                    unreachable  -                                    -      -

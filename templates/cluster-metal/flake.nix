@@ -25,8 +25,8 @@
       };
     in
     {
-      # nix build .#node-metal -o images/node-metal: the image where the inventory, chalkos.yaml,
-      # points. nix build .#installer -o installer: the installer's raw image and ISO.
+      # nix build .#node-metal -o images/node-metal: the image where the fleet documents,
+      # chalkos.yaml, point. nix build .#installer -o installer: the installer's raw image and ISO.
       packages.${system} = {
         inherit (images) node-metal installer;
       };

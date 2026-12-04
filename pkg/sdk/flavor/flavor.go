@@ -333,7 +333,7 @@ func (e *NotRefreshedError) Error() string {
 }
 
 // PartialClusterError is the error of a call that needs the documents of a cluster known without
-// them, as chalkctl knows one without an inventory.
+// them, as chalkctl knows one without fleet documents.
 type PartialClusterError struct{ Err error }
 
 func (e *PartialClusterError) Error() string { return e.Err.Error() }
@@ -349,8 +349,8 @@ type ClusterChecks interface {
 	ClusterWarnings(c Cluster) []string
 }
 
-// Cluster is what a program knows of a cluster: chalkctl's inventory, a rotation's nodes, later
-// a fleet's documents.
+// Cluster is what a program knows of a cluster: chalkctl's fleet documents, a rotation's nodes,
+// later a fleet's documents.
 type Cluster interface {
 	// Name is the cluster's name in messages.
 	Name() string

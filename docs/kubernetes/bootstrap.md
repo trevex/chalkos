@@ -131,7 +131,7 @@ existing file unless `--overwrite` is given. Other flags change what it writes:
 | `--out` | `kubeconfig` | The file to write; `-` writes to standard output. |
 | `--ttl` | `24h` | How long the certificate is valid. |
 | `--name` | `admin` | The user name in the certificate, which the API server's audit log records. |
-| `--context` | the inventory's `metadata.name` | The name of the kubeconfig's cluster, user and context. |
+| `--context` | the fleet documents' `metadata.name` | The name of the kubeconfig's cluster, user and context. |
 | `--server` | the cluster endpoint | Another URL to reach the API server at, such as a forwarded port. The certificate is still verified for the endpoint. |
 
 `--context` keeps the names apart when you merge the file into a kubeconfig that holds other
@@ -174,7 +174,7 @@ cp2    Ready    control-plane   2m    v1.37.2
 cp3    Ready    control-plane   1m    v1.37.2
 ```
 
-Every node of the inventory appears, with the Kubernetes release of its image.
+Every node of the fleet documents appears, with the Kubernetes release of its image.
 `ROLES` shows `control-plane` for the control planes: chalkd on each control plane labels its
 Node `node-role.kubernetes.io/control-plane` once the kubelet registered it, and labels it again
 within about 10 seconds when the label is removed. A worker's `ROLES` shows `<none>`. A node may
@@ -189,9 +189,9 @@ show `NotReady` for the first minute, until flannel runs on it.
 | A control plane stays at `waiting for the cluster at ...; bootstrap only the first control plane of a new cluster` after the bootstrap | It cannot reach the API server at the endpoint. | Check that the endpoint reaches a bootstrapped control plane on port 6443. |
 | A worker's `node ready` stays `unknown` | Its kubelet cannot register at the endpoint. | Check `chalkctl logs <node> --unit=kubelet.service`. |
 | The bootstrap times out | The control plane is still pulling its images. | Wait, and watch `chalkctl status cp1`. |
-| `chalkctl bootstrap` fails with `another control plane may hold the cluster` | Another control plane of the inventory is an etcd member or is joining. A control plane that does not answer gets a warning instead. | Bootstrap only the first control plane of a new cluster. Pass `--ignore-members` only to recover a cluster whose other control planes are lost. |
+| `chalkctl bootstrap` fails with `another control plane may hold the cluster` | Another control plane of the cluster is an etcd member or is joining. A control plane that does not answer gets a warning instead. | Bootstrap only the first control plane of a new cluster. Pass `--ignore-members` only to recover a cluster whose other control planes are lost. |
 | The bootstrap fails with `an API server of another CA answers at ...` | The node was installed from another secrets file than the cluster at the endpoint, or another cluster uses the endpoint. | Reinstall the node from the cluster's secrets file, or give the new cluster an endpoint of its own. |
-| `chalkctl kubeconfig` fails with `no Cluster document of the cluster ... names an endpoint` | The inventory's files give no node a `Cluster` document. | Add the `Cluster` document to the files every node gets. |
+| `chalkctl kubeconfig` fails with `no Cluster document of the cluster ... names an endpoint` | The fleet documents' files give no node a `Cluster` document. | Add the `Cluster` document to the files every node gets. |
 
 [Troubleshoot Kubernetes](troubleshooting.md) covers further symptoms.
 
