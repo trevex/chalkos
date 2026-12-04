@@ -450,6 +450,19 @@ const nodeActivateExample = `  chalkctl upgrade w1 --until stage
   chalkctl upgrade w1 --image ./worker-image --until stage
   chalkctl node activate w1 --image ./worker-image`
 
+const nodeHookLong = `Runs one hook of the flavor of a node's image, as the image's hooks.json names it, through the
+node's HookService, and prints the call's journal lines and its answer: OK, RETRY with the delay
+the hook asks for, or DENIED with its reason, then the facts the hook gave as JSON. Each --arg sets
+an argument: a value that parses as JSON is that value, any other value is a string. The node
+checks the arguments against the hook's schema and the role the hook declares. A write hook takes
+a fence first, as every command that changes a node does. With --staged the hook runs from the
+image staged in the node's inactive slot and takes a fence whatever its effect, as the node admits
+a staged call fenced alone. The command exits 1 when the hook denies.`
+
+const nodeHookExample = `  chalkctl node hook db-1 caught-up
+  chalkctl node hook db-1 quorum --arg excluding=db-2
+  chalkctl node hook db-1 plan --staged`
+
 const nodeRebootLong = `Reboots a node as chalkctl upgrade does once the node's image is active: its flavor holds it
 first, as Kubernetes keeps etcd's quorum while a control plane reboots and drains the node; then
 the node reboots into the image it boots next, and chalkctl waits until that boot was found healthy

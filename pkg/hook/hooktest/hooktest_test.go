@@ -32,6 +32,7 @@ func fixtureProgram() hooktest.Program {
 		{Hook: "settle", Want: "RESULT_RETRY"},
 		{Hook: "settle", Attempt: 2, Want: "RESULT_OK"},
 		{Hook: "refuse", Want: "RESULT_DENIED"},
+		{Hook: "peek", Args: map[string]any{"path": "."}, Want: "RESULT_OK"},
 	}}
 }
 

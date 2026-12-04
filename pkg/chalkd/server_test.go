@@ -122,7 +122,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 		Host:      h,
 		InPlace:   func(context.Context, install.Request, []byte) error { return errors.New("no install expected") },
 		FromParts: func(context.Context, install.PartsRequest) error { return errors.New("no install expected") },
-		Journal: func(context.Context, string, bool, uint32) (io.ReadCloser, error) {
+		Journal: func(context.Context, *nodev1.LogsRequest) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader("")), nil
 		},
 		RebootNode:   stayUp,
@@ -715,7 +715,7 @@ func TestClientWithoutCertificateIsRejected(t *testing.T) {
 	for _, mode := range []nodev1.Mode{normal, maintenance} {
 		s, _ := newTestServer(t, mode, vda)
 		called := false
-		s.Journal = func(context.Context, string, bool, uint32) (io.ReadCloser, error) {
+		s.Journal = func(context.Context, *nodev1.LogsRequest) (io.ReadCloser, error) {
 			called = true
 			return io.NopCloser(strings.NewReader("")), nil
 		}
@@ -859,8 +859,8 @@ func TestLogsStreamsJournal(t *testing.T) {
 	var unit string
 	var follow bool
 	var last uint32
-	s.Journal = func(_ context.Context, u string, f bool, n uint32) (io.ReadCloser, error) {
-		unit, follow, last = u, f, n
+	s.Journal = func(_ context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error) {
+		unit, follow, last = req.Unit, req.Follow, req.Lines
 		return io.NopCloser(strings.NewReader("line one\nline two\n")), nil
 	}
 	conn := dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleReader])
@@ -987,7 +987,7 @@ func TestLogsLimitsStreams(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
 	var journal atomic.Int32
-	s.Journal = func(context.Context, string, bool, uint32) (io.ReadCloser, error) {
+	s.Journal = func(context.Context, *nodev1.LogsRequest) (io.ReadCloser, error) {
 		journal.Add(1)
 		return io.NopCloser(strings.NewReader("")), nil
 	}

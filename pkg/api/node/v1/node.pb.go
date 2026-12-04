@@ -4496,7 +4496,10 @@ type LogsRequest struct {
 	Follow bool `protobuf:"varint,2,opt,name=follow,proto3" json:"follow,omitempty"`
 	// How many of the boot's last entries the stream starts with, as journalctl --lines takes it;
 	// zero starts with the boot's first entry.
-	Lines         uint32 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
+	Lines uint32 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
+	// Only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
+	// digits; with it, unit is ignored.
+	CallId        string `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4550,6 +4553,13 @@ func (x *LogsRequest) GetLines() uint32 {
 		return x.Lines
 	}
 	return 0
+}
+
+func (x *LogsRequest) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
 }
 
 // A message of the Logs stream.
@@ -6827,11 +6837,12 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\a \x01(\x04R\tsizeBytes\x12\x1d\n" +
 	"\n" +
-	"used_bytes\x18\b \x01(\x04R\tusedBytes\"O\n" +
+	"used_bytes\x18\b \x01(\x04R\tusedBytes\"h\n" +
 	"\vLogsRequest\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\tR\x04unit\x12\x16\n" +
 	"\x06follow\x18\x02 \x01(\bR\x06follow\x12\x14\n" +
-	"\x05lines\x18\x03 \x01(\rR\x05lines\"\"\n" +
+	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x17\n" +
+	"\acall_id\x18\x04 \x01(\tR\x06callId\"\"\n" +
 	"\fLogsResponse\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\tR\x04line\"%\n" +
 	"\rRebootRequest\x12\x14\n" +

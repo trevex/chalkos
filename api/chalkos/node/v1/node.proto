@@ -1109,6 +1109,9 @@ message LogsRequest {
   // How many of the boot's last entries the stream starts with, as journalctl --lines takes it;
   // zero starts with the boot's first entry.
   uint32 lines = 3;
+  // Only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
+  // digits; with it, unit is ignored.
+  string call_id = 4;
 }
 
 // A message of the Logs stream.

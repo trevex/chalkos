@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
@@ -90,7 +91,9 @@ var procedures = map[string][]string{
 	"etcd remove-member": {kubernetesv1connect.KubernetesServiceEtcdMembersProcedure, kubernetesv1connect.KubernetesServiceEtcdRemoveMemberProcedure},
 	"logs":               {nodev1connect.NodeServiceLogsProcedure},
 	"node activate":      {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceActivateImageProcedure},
-	"node diag":          {nodev1connect.NodeServiceDiagnosticsProcedure, nodev1connect.NodeServiceRunDiagnosticProcedure},
+	"node hook": {nodev1connect.NodeServiceContractProcedure, nodev1connect.NodeServiceLogsProcedure, nodev1connect.NodeServiceStatusProcedure,
+		hookv1connect.HookServiceRunProcedure},
+	"node diag": {nodev1connect.NodeServiceDiagnosticsProcedure, nodev1connect.NodeServiceRunDiagnosticProcedure},
 	"node reboot": {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceRebootProcedure,
 		kubernetesv1connect.KubernetesServiceDrainNodeProcedure, kubernetesv1connect.KubernetesServiceUncordonNodeProcedure},
 	"node revoke": {kubernetesv1connect.KubernetesServiceStatusProcedure, kubernetesv1connect.KubernetesServiceEtcdMembersProcedure,
@@ -124,6 +127,8 @@ func TestCredentialsMatchChalkdRoles(t *testing.T) {
 	for procedure, p := range perms {
 		roles[procedure] = p.Role
 	}
+	// HookService.Run admits readers; each hook's own role is checked by the call.
+	roles[hookv1connect.HookServiceRunProcedure] = pki.RoleReader
 	all := commands(t)
 	for name, calls := range procedures {
 		cmd, ok := all[name]

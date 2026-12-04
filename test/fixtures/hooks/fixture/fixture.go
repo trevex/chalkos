@@ -1,10 +1,13 @@
 // Package fixture is the hooks of the test image's fixture hook program: a read hook that echoes,
-// a write hook that retries once, a hook that denies, and one with a credential.
+// a write hook that retries once, a hook that denies, one with a credential, and one that shows
+// what its unit's sandbox lets it see.
 package fixture
 
 import (
 	"context"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/trevex/chalkos/pkg/hook"
@@ -23,6 +26,18 @@ type echoFacts struct {
 
 type tokenArgs struct {
 	Token string `json:"token" chalkos:"credential"`
+}
+
+type peekArgs struct {
+	Path string `json:"path"`
+}
+
+// peekFacts are the entries of a directory, or why it could not be read, and the capability
+// bounding set of the hook's process, as /proc/self/status gives it in hex.
+type peekFacts struct {
+	Entries            []string `json:"entries"`
+	Error              string   `json:"error,omitempty"`
+	CapabilityBounding string   `json:"capabilityBounding"`
 }
 
 type countFacts struct {
@@ -45,6 +60,24 @@ func Handlers() []hook.Handler {
 		hook.Read("refuse", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
 			return hook.Denied[hook.None]("NOT_TODAY", "the fixture refuses")
 		}, hook.Reasons("NOT_TODAY")),
+		hook.Read("peek", func(_ context.Context, _ hook.Call, a peekArgs) hook.Result[peekFacts] {
+			f := peekFacts{Entries: []string{}}
+			entries, err := os.ReadDir(a.Path)
+			if err != nil {
+				f.Error = err.Error()
+			}
+			for _, e := range entries {
+				f.Entries = append(f.Entries, e.Name())
+			}
+			if status, err := os.ReadFile("/proc/self/status"); err == nil {
+				for line := range strings.Lines(string(status)) {
+					if v, ok := strings.CutPrefix(line, "CapBnd:"); ok {
+						f.CapabilityBounding = strings.TrimSpace(v)
+					}
+				}
+			}
+			return hook.OK(f, "%s holds %d entries", a.Path, len(f.Entries))
+		}),
 		hook.Read("token", func(_ context.Context, _ hook.Call, a tokenArgs) hook.Result[hook.None] {
 			slog.Info("logging in")
 			return hook.OK(hook.None{}, "logged in")
