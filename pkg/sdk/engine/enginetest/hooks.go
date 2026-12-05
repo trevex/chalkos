@@ -1,0 +1,141 @@
+package enginetest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/reason"
+)
+
+// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them.
+func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
+	t.Helper()
+	entries := map[string]any{}
+	for _, h := range hooks {
+		s, err := protojson.Marshal(h.Schema())
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[h.Name()] = map[string]any{"program": []string{"/nix/store/aaaa-" + flavor + "-hooks/bin/hooks"}, "role": hook.RoleReader, "schema": json.RawMessage(s)}
+	}
+	data, err := json.Marshal(map[string]any{"apiVersion": hook.TableAPIVersion, "flavor": flavor, "hooks": entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// hookService is a node's HookService: each hook answers from the node's script, the facts hook
+// with the node's Facts. As chalkd, a write hook's final result is kept by run and step and
+// answered again, replayed, to a call of the same step, which does not run the hook.
+type hookService struct{ n *Node }
+
+func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	n, unlock := s.n, s.n.c.Lock()
+	defer unlock()
+	c := n.c
+	_, schema, ok := c.table.Hook(req.Hook)
+	if !ok {
+		return nil, reasonError(connect.CodeInvalidArgument, reason.HookArgs, fmt.Sprintf("no hook %s", req.Hook))
+	}
+	write := schema.Effect == hookv1.HookSchema_EFFECT_WRITE
+	key := [2]string{req.Run, req.Step}
+	if write {
+		if err := n.fenced(ctx); err != nil {
+			return nil, err
+		}
+		if recorded, ok := n.results[key]; ok {
+			c.calls = append(c.calls, fmt.Sprintf("%s on %s (replayed): %s", req.Hook, n.Name, recorded.Result))
+			resp := proto.Clone(recorded).(*hookv1.RunResponse)
+			resp.Replayed = true
+			return resp, nil
+		}
+	}
+	script := n.Script[req.Hook]
+	answer := "OK"
+	if len(script) > 0 {
+		answer = script[min(n.answered[req.Hook], len(script)-1)]
+	}
+	n.answered[req.Hook]++
+	call := fmt.Sprintf("%s on %s", req.Hook, n.Name)
+	if req.Target != "" {
+		call += " for " + req.Target
+	}
+	if len(req.Args.GetFields()) > 0 {
+		data, _ := json.Marshal(req.Args.AsMap())
+		call += " with " + string(data)
+	}
+	c.calls = append(c.calls, fmt.Sprintf("%s (attempt %d): %s", call, req.Attempt, answer))
+	c.event("hook %s: %s", call, answer)
+	resp, err := parseAnswer(answer, c.table.Flavor)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Result == hookv1.RunResponse_RESULT_OK && n.Facts != nil && hookFacts(schema) {
+		if resp.Facts, err = structpb.NewStruct(maps.Clone(n.Facts)); err != nil {
+			return nil, err
+		}
+	}
+	if write && req.Run != "" && resp.Result != hookv1.RunResponse_RESULT_RETRY {
+		n.results[key] = resp
+	}
+	if c.OnCall != nil {
+		c.OnCall(req.Hook, n.Name)
+	}
+	return resp, nil
+}
+
+// hookFacts reports whether the hook's schema declares facts.
+func hookFacts(s *hookv1.HookSchema) bool {
+	return len(s.GetFacts().GetFields()["properties"].GetStructValue().GetFields()) > 0
+}
+
+// parseAnswer reads a script's answer: "OK [message]", "RETRY <delay> [message]", "DENIED
+// <REASON> [message]", a reason without a domain in the flavor's, or "FAILED [message]".
+func parseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
+	word, rest, _ := strings.Cut(answer, " ")
+	switch word {
+	case "OK":
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: rest}, nil
+	case "RETRY":
+		delay, msg, _ := strings.Cut(rest, " ")
+		d, err := time.ParseDuration(delay)
+		if err != nil {
+			return nil, fmt.Errorf("script answer %q: %w", answer, err)
+		}
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, RetryAfter: durationpb.New(d), Message: msg}, nil
+	case "DENIED":
+		name, msg, _ := strings.Cut(rest, " ")
+		domain := flavor
+		if d, r, ok := strings.Cut(name, "/"); ok {
+			domain, name = d, r
+		}
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: msg, Reason: &nodev1.ReasonDetail{Domain: domain, Reason: name}}, nil
+	case "FAILED":
+		return nil, reasonError(connect.CodeInternal, reason.HookFailed, "hook failed: "+rest)
+	}
+	return nil, fmt.Errorf("script answer %q is not OK, RETRY, DENIED or FAILED", answer)
+}
+
+func reasonError(code connect.Code, r reason.Reason, msg string) error {
+	detail, err := client.NewReasonDetail(r, nil)
+	if err != nil {
+		return connect.NewError(code, msg)
+	}
+	return connect.NewError(code, msg).WithDetail(detail)
+}
