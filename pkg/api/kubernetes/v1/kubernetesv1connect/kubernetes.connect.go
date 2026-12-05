@@ -123,7 +123,7 @@ var (
 // KubernetesServiceClient is a client for the chalkos.kubernetes.v1.KubernetesService service.
 type KubernetesServiceClient interface {
 	// Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
-	// its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
+	// its etcd membership, its Node, VIPs, control plane and the retired names. Available in normal
 	// mode to readers, on images with the Kubernetes flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in
@@ -184,7 +184,7 @@ func NewKubernetesServiceClient(client *connect.Client) KubernetesServiceClient 
 // service.
 type KubernetesServiceHandler interface {
 	// Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
-	// its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
+	// its etcd membership, its Node, VIPs, control plane and the retired names. Available in normal
 	// mode to readers, on images with the Kubernetes flavor. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in

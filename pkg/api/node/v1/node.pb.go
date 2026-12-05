@@ -2103,9 +2103,11 @@ type TrustBundle struct {
 	// node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
 	// secrets file.
 	Generation uint64 `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
-	// Certificates refused by name and issuance time, and names refused for good. Each is signed
-	// by an OS CA of os_ca; a node keeps the highest version it has seen of each.
-	Revocations   *SignedList `protobuf:"bytes,5,opt,name=revocations,proto3" json:"revocations,omitempty"`
+	// The revocation list: certificates refused by name and issuance time. It is signed by an OS
+	// CA of os_ca; a node keeps the highest version it has seen.
+	Revocations *SignedList `protobuf:"bytes,5,opt,name=revocations,proto3" json:"revocations,omitempty"`
+	// The retired names, refused for good and never issued again; signed and kept like
+	// revocations.
 	Retired       *SignedList `protobuf:"bytes,6,opt,name=retired,proto3" json:"retired,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2185,8 +2187,9 @@ func (x *TrustBundle) GetRetired() *SignedList {
 
 // A list and the OS CA's signature over its bytes.
 type SignedList struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	Version uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The list's version, which every change raises; the list's JSON names it too.
+	Version uint64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
 	// {"version", "names": [...]}.
 	List []byte `protobuf:"bytes,2,opt,name=list,proto3" json:"list,omitempty"`
@@ -2249,8 +2252,9 @@ func (x *SignedList) GetSignature() []byte {
 
 // The request of UpdateTrust.
 type UpdateTrustRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Trust         *TrustBundle           `protobuf:"bytes,1,opt,name=trust,proto3" json:"trust,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The bundle of the node's cluster, as a delivery carries it.
+	Trust         *TrustBundle `protobuf:"bytes,1,opt,name=trust,proto3" json:"trust,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2349,11 +2353,15 @@ func (x *UpdateTrustResponse) GetClosed() []string {
 
 // What a node trusts and refuses, as it holds it.
 type TrustState struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Cluster            string                 `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	Generation         uint64                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
-	RevocationsVersion uint64                 `protobuf:"varint,3,opt,name=revocations_version,json=revocationsVersion,proto3" json:"revocations_version,omitempty"`
-	RetiredVersion     uint64                 `protobuf:"varint,4,opt,name=retired_version,json=retiredVersion,proto3" json:"retired_version,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The cluster the node belongs to.
+	Cluster string `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The highest trust generation the node has been given.
+	Generation uint64 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	// The version of the revocation list the node holds.
+	RevocationsVersion uint64 `protobuf:"varint,3,opt,name=revocations_version,json=revocationsVersion,proto3" json:"revocations_version,omitempty"`
+	// The version of the retired names the node holds.
+	RetiredVersion uint64 `protobuf:"varint,4,opt,name=retired_version,json=retiredVersion,proto3" json:"retired_version,omitempty"`
 	// SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
 	NodeCaFingerprint string `protobuf:"bytes,5,opt,name=node_ca_fingerprint,json=nodeCaFingerprint,proto3" json:"node_ca_fingerprint,omitempty"`
 	unknownFields     protoimpl.UnknownFields
@@ -4177,7 +4185,7 @@ type StatusResponse struct {
 	Fence *Fence `protobuf:"bytes,18,opt,name=fence,proto3" json:"fence,omitempty"`
 	// The materials the node holds; unset when it holds none.
 	Materials *MaterialsStatus `protobuf:"bytes,19,opt,name=materials,proto3" json:"materials,omitempty"`
-	// What the node trusts and refuses; unset on an installer.
+	// What the node trusts and refuses; unset on an installer and on a node of no cluster.
 	TrustState    *TrustState `protobuf:"bytes,20,opt,name=trust_state,json=trustState,proto3" json:"trust_state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

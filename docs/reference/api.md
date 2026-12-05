@@ -336,7 +336,7 @@ The response of Status: the state of an installed node.
 | `errors` | list of SectionError | The sections of the status the node could not read, each with why: their fields are left empty, and the other sections answer all the same. Empty while every section was read. |
 | `fence` | Fence | The newest fence the node accepted; unset until the first. |
 | `materials` | MaterialsStatus | The materials the node holds; unset when it holds none. |
-| `trust_state` | TrustState | What the node trusts and refuses; unset on an installer. |
+| `trust_state` | TrustState | What the node trusts and refuses; unset on an installer and on a node of no cluster. |
 
 Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus), [TrustState](#message-truststate).
 
@@ -805,7 +805,7 @@ The request of UpdateTrust.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `trust` | TrustBundle |  |
+| `trust` | TrustBundle | The bundle of the node's cluster, as a delivery carries it. |
 
 Field types: [TrustBundle](#message-trustbundle).
 
@@ -1329,7 +1329,7 @@ A list and the OS CA's signature over its bytes.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `version` | uint64 |  |
+| `version` | uint64 | The list's version, which every change raises; the list's JSON names it too. |
 | `list` | bytes | The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or {"version", "names": [...]}. |
 | `signature` | bytes | ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key. |
 
@@ -1374,8 +1374,8 @@ fleet's lists. chalkd accepts a node peer only with a certificate from that node
 | `cluster` | string | The cluster the node belongs to. |
 | `node_ca` | bytes | PEM, the cluster's node CA first, then those accepted while it rotates. |
 | `generation` | uint64 | The secrets file's trust generation: it moves with every OS CA and node CA rotation phase, node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale secrets file. |
-| `revocations` | SignedList | Certificates refused by name and issuance time, and names refused for good. Each is signed by an OS CA of os_ca; a node keeps the highest version it has seen of each. |
-| `retired` | SignedList |  |
+| `revocations` | SignedList | The revocation list: certificates refused by name and issuance time. It is signed by an OS CA of os_ca; a node keeps the highest version it has seen. |
+| `retired` | SignedList | The retired names, refused for good and never issued again; signed and kept like revocations. |
 
 Field types: [SignedList](#message-signedlist).
 
@@ -1385,10 +1385,10 @@ What a node trusts and refuses, as it holds it.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `cluster` | string |  |
-| `generation` | uint64 |  |
-| `revocations_version` | uint64 |  |
-| `retired_version` | uint64 |  |
+| `cluster` | string | The cluster the node belongs to. |
+| `generation` | uint64 | The highest trust generation the node has been given. |
+| `revocations_version` | uint64 | The version of the revocation list the node holds. |
+| `retired_version` | uint64 | The version of the retired names the node holds. |
 | `node_ca_fingerprint` | string | SHA-256 of the DER of the cluster's current node CA, in lower-case hex. |
 
 ### TrustStatus { #message-truststatus }
@@ -1658,7 +1658,7 @@ and the role are checked.
 ### Status { #kubernetes-method-status }
 
 Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
-its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
+its etcd membership, its Node, VIPs, control plane and the retired names. Available in normal
 mode to readers, on images with the Kubernetes flavor. The console may call it.
 
 Request: StatusRequest. Response: StatusResponse.

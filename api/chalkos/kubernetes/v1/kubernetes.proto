@@ -14,7 +14,7 @@ import "chalkos/node/v1/node.proto";
 // and the role are checked.
 service KubernetesService {
   // Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
-  // its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
+  // its etcd membership, its Node, VIPs, control plane and the retired names. Available in normal
   // mode to readers, on images with the Kubernetes flavor. The console may call it.
   rpc Status(StatusRequest) returns (StatusResponse);
   // BGPStatus reports the node's local BGP sessions without contacting Kubernetes. Available in

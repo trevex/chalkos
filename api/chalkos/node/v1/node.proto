@@ -598,14 +598,17 @@ message TrustBundle {
   // node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
   // secrets file.
   uint64 generation = 4;
-  // Certificates refused by name and issuance time, and names refused for good. Each is signed
-  // by an OS CA of os_ca; a node keeps the highest version it has seen of each.
+  // The revocation list: certificates refused by name and issuance time. It is signed by an OS
+  // CA of os_ca; a node keeps the highest version it has seen.
   SignedList revocations = 5;
+  // The retired names, refused for good and never issued again; signed and kept like
+  // revocations.
   SignedList retired = 6;
 }
 
 // A list and the OS CA's signature over its bytes.
 message SignedList {
+  // The list's version, which every change raises; the list's JSON names it too.
   uint64 version = 1;
   // The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
   // {"version", "names": [...]}.
@@ -616,6 +619,7 @@ message SignedList {
 
 // The request of UpdateTrust.
 message UpdateTrustRequest {
+  // The bundle of the node's cluster, as a delivery carries it.
   TrustBundle trust = 1;
 }
 
@@ -629,9 +633,13 @@ message UpdateTrustResponse {
 
 // What a node trusts and refuses, as it holds it.
 message TrustState {
+  // The cluster the node belongs to.
   string cluster = 1;
+  // The highest trust generation the node has been given.
   uint64 generation = 2;
+  // The version of the revocation list the node holds.
   uint64 revocations_version = 3;
+  // The version of the retired names the node holds.
   uint64 retired_version = 4;
   // SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
   string node_ca_fingerprint = 5;
@@ -1025,7 +1033,7 @@ message StatusResponse {
   Fence fence = 18;
   // The materials the node holds; unset when it holds none.
   MaterialsStatus materials = 19;
-  // What the node trusts and refuses; unset on an installer.
+  // What the node trusts and refuses; unset on an installer and on a node of no cluster.
   TrustState trust_state = 20;
 }
 
