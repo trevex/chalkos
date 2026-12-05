@@ -116,12 +116,12 @@ func TestUpgrade(t *testing.T) {
 	// hook unit runs without capabilities and with STATE hidden behind an empty tmpfs, unless its
 	// sandbox widens that: peek's adds nothing to chalkd's floor.
 	called := time.Now()
-	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "echo", "--arg", "message=hello", "--address", "chalklab="+n.addr)
+	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "echo", "--arg", "message=hello", "--fleet", pullFleet, "--address", "chalklab="+n.addr)
 	if err != nil || !strings.Contains(out, `chalklab  echo  OK  "echoed \"hello\""`) || !strings.Contains(out, "echo attempt 1:") {
 		t.Fatalf("node hook echo: %v\n%s", err, out)
 	}
 	t.Logf("a hook program's call took %v on the upgrade image", time.Since(called).Round(time.Millisecond))
-	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "peek", "--arg", "path=/state", "--address", "chalklab="+n.addr)
+	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "peek", "--arg", "path=/state", "--fleet", pullFleet, "--address", "chalklab="+n.addr)
 	if err != nil || !strings.Contains(out, `"entries": []`) || !strings.Contains(out, `"capabilityBounding": "0000000000000000"`) {
 		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
 	}
