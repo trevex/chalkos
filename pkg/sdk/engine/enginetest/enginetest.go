@@ -49,6 +49,8 @@ type Cluster struct {
 	// read their config, as chalkd does. Partial makes the cluster one known without its
 	// documents, as without fleet documents.
 	Operator, Partial bool
+	// OnEvent, when set, hears each event as Events gives it, with the cluster's lock held.
+	OnEvent func(event string)
 
 	mu     sync.Mutex
 	events []string
@@ -68,8 +70,10 @@ type Node struct {
 	// reports.
 	Config, Version, Desired string
 	Activation               *nodev1.ConfigActivation
-	// Facts is what the facts hook answers on it.
-	Facts map[string]any
+	// Facts is what a hook that gives facts answers on it, as the facts hook; HookFacts replace
+	// them for the hooks they name, as a cluster health hook's.
+	Facts     map[string]any
+	HookFacts map[string]map[string]any
 	// Previous is the image its status names as the one it ran before; StagedOrchestration and
 	// StagedHooks the bundle of its staged image, whose contract it serves only while an image is
 	// staged.
@@ -79,8 +83,8 @@ type Node struct {
 	// node of another flavor than the cluster's hooks carries none of them.
 	Orchestration, Hooks []byte
 	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY 2s",
-	// "DENIED REASON message" or "FAILED message", which fails the call with HOOK_FAILED; the last
-	// one repeats. A hook without a script answers OK.
+	// "DENIED REASON message", "FAILED message", which fails the call with HOOK_FAILED, or "HANG",
+	// which never answers; the last one repeats. A hook without a script answers OK.
 	Script map[string][]string
 	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
 	Unhealthy, Down bool
@@ -88,11 +92,17 @@ type Node struct {
 	// connection that broke before the answer came does; Unreached makes that many of its next
 	// calls not reach it, as Down does.
 	LoseAnswers, Unreached int
+	// Pull is how long an upgrade takes to pull its image, after the event "pull <node>".
+	Pull time.Duration
+	// DeactivateFails makes DeactivateImage fail.
+	DeactivateFails bool
 
-	c     *Cluster
-	boot  int
-	fence *nodev1.Fence
-	trial *nodev1.ConfigTrial
+	c    *Cluster
+	boot int
+	// deactivated is set while the staged image waits under its staged name after DeactivateImage.
+	deactivated bool
+	fence       *nodev1.Fence
+	trial       *nodev1.ConfigTrial
 	// answered counts each hook's answers, which pick the script's next one.
 	answered map[string]int
 	// results are its write hooks' final results, by run and step.
@@ -199,7 +209,11 @@ func (c *Cluster) Lock() func() {
 }
 
 func (c *Cluster) event(format string, args ...any) {
-	c.events = append(c.events, fmt.Sprintf(format, args...))
+	ev := fmt.Sprintf(format, args...)
+	c.events = append(c.events, ev)
+	if c.OnEvent != nil {
+		c.OnEvent(ev)
+	}
 }
 
 type cluster struct{ c *Cluster }
@@ -253,9 +267,12 @@ func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoRes
 	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: "metal"}, nil
 }
 
+// Status reports the node; a trial past its deadline is rolled back first, as chalkd does at the
+// deadline.
 func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
+	n.expire()
 	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.boot), Blessed: true}
 	if n.Previous != nil {
 		b.Previous = &nodev1.BootImage{RootHash: n.Previous}
@@ -290,6 +307,14 @@ func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*
 
 // running is the orchestration and the hook table of the image the node runs: its own, else the
 // cluster's; an image of another flavor carries none of the cluster's. The lock is held.
+// expire rolls back a trial past its deadline, as chalkd does at the deadline. The lock is held.
+func (n *Node) expire() {
+	if n.trial != nil && !time.Now().Before(n.trial.Deadline.AsTime()) {
+		n.Version, n.trial = n.trial.PreviousVersion, nil
+		n.c.event("rollback-config %s at the trial's deadline", n.Name)
+	}
+}
+
 func (n *Node) running() (orch, hooks []byte) {
 	if n.Orchestration != nil || n.Hooks != nil {
 		return n.Orchestration, n.Hooks
@@ -359,6 +384,13 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 		}
 	}
 	n, unlock := s.lock()
+	pull := n.Pull
+	if pull > 0 {
+		n.c.event("pull %s", n.Name)
+	}
+	unlock()
+	time.Sleep(pull)
+	n, unlock = s.lock()
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
@@ -383,9 +415,29 @@ func (s nodeService) ActivateImage(ctx context.Context, req *nodev1.ActivateImag
 	case !bytes.Equal(req.GetRootHash(), n.Staged):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	}
-	n.Active = true
+	n.Active, n.deactivated = true, false
 	n.c.event("activate %s", n.Name)
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
+}
+
+// DeactivateImage has the running image boot next again, its staged image staged.
+func (s nodeService) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	switch {
+	case n.DeactivateFails:
+		return nil, connect.NewError(connect.CodeInternal, "rename the UKI: input/output error")
+	case n.Staged == nil || !bytes.Equal(req.GetRootHash(), n.Staged):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
+	case !n.Active:
+		return &nodev1.DeactivateImageResponse{AlreadyInactive: true}, nil
+	}
+	n.Active, n.deactivated = false, true
+	n.c.event("deactivate %s", n.Name)
+	return &nodev1.DeactivateImageResponse{}, nil
 }
 
 func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
@@ -393,6 +445,10 @@ func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImag
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
+	}
+	// As chalkd, a rollback is refused while a deactivated image waits under its staged name.
+	if n.deactivated {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is staged in the inactive slot", n.Staged))
 	}
 	n.Staged, n.Active = req.RootHash, true
 	return &nodev1.RollbackImageResponse{Entry: "chalkos_1+3.efi"}, nil
@@ -409,14 +465,17 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	if n.Active {
 		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
 		// chalkd, the node serves no bundle of the image that ran, which its inactive slot keeps.
+		// The image it ran waits in the inactive slot, with its bundle.
+		orch, hooks := n.running()
 		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
-		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, nil, nil
+		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
 	}
 	n.c.event("reboot %s", n.Name)
 	return &nodev1.RebootResponse{}, nil
 }
 
-// ApplyConfig takes the request's config as its documents and version; a trial is recorded.
+// ApplyConfig takes the request's config as its version, as a test's front end sends a version
+// alone; its documents stay. A trial is recorded.
 func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
@@ -439,6 +498,7 @@ func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfi
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
 	}
+	n.expire()
 	if n.trial == nil || req.GetVersion() != n.trial.Version {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
 	}

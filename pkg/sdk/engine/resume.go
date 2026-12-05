@@ -50,7 +50,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	timeout := rec.Inputs.Timeout
 	rec.Inputs = old.Inputs
 	rec.Inputs.Timeout = timeout
-	rec.Choices, rec.Trail = old.Choices, old.Trail
+	rec.Choices, rec.Trail, rec.Degraded = old.Choices, old.Trail, old.Degraded
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
 	// Each node keeps where the run left it until reconcile settles it, so a resume that fails
 	// before then leaves the next one what it needs.
@@ -116,8 +116,8 @@ func sameInputs(old, now *Record) error {
 	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
 		return refuse("disruption is", allowed(n), allowed(w))
 	}
-	if w, n := setFlags(old.Inputs.Set), setFlags(now.Inputs.Set); w != n {
-		return refuse("the flags set are", n, w)
+	if !maps.EqualFunc(old.Inputs.Set, now.Inputs.Set, maps.Equal) {
+		return refuse("the flags set are", setFlags(now.Inputs.Set), setFlags(old.Inputs.Set))
 	}
 	return nil
 }

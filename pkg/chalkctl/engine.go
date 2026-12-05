@@ -179,19 +179,24 @@ func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *
 	return o
 }
 
-// runFlags are the flags of a run's orchestration: --allow-disruption and --set.
+// runFlags are the flags of a run's orchestration: --allow-disruption, --set, --allow-degraded
+// and --max-pause.
 type runFlags struct {
 	allowDisruption bool
 	set             []string
+	allowDegraded   string
+	maxPause        time.Duration
 }
 
 // runFlagNames are the flags of runFlags, which --resume refuses: it takes their values from the
 // run's record.
-var runFlagNames = []string{"allow-disruption", "set"}
+var runFlagNames = []string{"allow-disruption", "set", "allow-degraded", "max-pause"}
 
 func (r *runFlags) register(fs *pflag.FlagSet) {
-	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the reason goes into the run's record")
+	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the run prints each reason before it starts")
 	fs.StringArrayVar(&r.set, "set", nil, "FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated")
+	fs.StringVar(&r.allowDegraded, "allow-degraded", "", "REASON: start the run although its cluster's health is not OK; the reason goes into the run's record")
+	fs.DurationVar(&r.maxPause, "max-pause", engine.DefaultMaxPause, "how long the run may pause for its cluster's health before it stops, paused, for --resume to continue")
 }
 
 // given reports whether a flag of runFlags was given, as changed tells.
@@ -222,11 +227,21 @@ func (r runFlags) values() (engine.Options, error) {
 // apply puts the flags into req, or with resumed the values the run recorded.
 func (r runFlags) apply(req *engine.Request, resumed *engine.Record) error {
 	if resumed != nil {
-		req.AllowDisruption, req.Set = resumed.Inputs.AllowDisruption, resumed.Inputs.Set
+		req.AllowDisruption, req.Set, req.AllowDegraded = resumed.Inputs.AllowDisruption, resumed.Inputs.Set, resumed.Inputs.AllowDegraded
+		if resumed.Inputs.MaxPause != "" {
+			d, err := time.ParseDuration(resumed.Inputs.MaxPause)
+			if err != nil {
+				return fmt.Errorf("run %s recorded --max-pause %q: %w", resumed.ID, resumed.Inputs.MaxPause, err)
+			}
+			req.MaxPause = d
+		}
 		return nil
 	}
+	if r.maxPause <= 0 {
+		return cli.Usagef("--max-pause %v: give a duration above zero", r.maxPause)
+	}
 	set, err := r.values()
-	req.AllowDisruption, req.Set = r.allowDisruption, set
+	req.AllowDisruption, req.Set, req.AllowDegraded, req.MaxPause = r.allowDisruption, set, r.allowDegraded, r.maxPause
 	return err
 }
 

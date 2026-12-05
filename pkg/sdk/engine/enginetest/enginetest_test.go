@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -112,6 +114,72 @@ func TestFakeNodesOwnBundles(t *testing.T) {
 		}
 		if _, err := c.Dial(ctx, "db-2"); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Errorf("Dial of a node that is down: %v", err)
+		}
+	})
+}
+
+// A trial past its deadline is rolled back before a confirmation, which it then refuses; a
+// reboot keeps the bundle of the image the node ran with that image in the inactive slot; a node
+// of another flavor runs none of the cluster's hooks.
+func TestFakeTrialsBundlesAndFlavors(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		hooks := Table(t, "acmedb", ok("quorum"))
+		orch := []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`)
+		c := New("lab", orch, hooks,
+			&Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true, Version: "v1"},
+			&Node{Name: "other", Flavor: "other", Running: []byte{1}})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			if _, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: "v2", Try: durationpb.New(time.Minute)}); err != nil {
+				return err
+			}
+			time.Sleep(2 * time.Minute)
+			if _, err := conn.ConfirmConfig(ctx, &nodev1.ConfirmConfigRequest{Version: "v2"}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Errorf("a confirmation after the deadline: %v", err)
+			}
+			if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+				return err
+			}
+			staged, err := conn.Contract(ctx, &nodev1.ContractRequest{Staged: true})
+			if err != nil {
+				return err
+			}
+			if string(staged.Orchestration) != string(orch) {
+				t.Errorf("the staged contract after the reboot has orchestration %q", staged.Orchestration)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = c.Call(ctx, "other", func(conn *client.Conn) error {
+			_, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "quorum", Attempt: 1})
+			return err
+		})
+		if !client.IsReason(err, reason.HookArgs) {
+			t.Errorf("a hook on a node of another flavor: %v", err)
+		}
+	})
+}
+
+// A staged call runs the hooks of the image the node keeps staged, which a call of the running
+// image's does not.
+func TestFakeStagedHooks(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb", ok("quorum")),
+			&Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, StagedHooks: Table(t, "acmedb", ok("new-hook"))})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		run := func(staged bool) error {
+			return c.Call(ctx, "db-1", func(conn *client.Conn) error {
+				_, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "new-hook", Attempt: 1, Staged: staged})
+				return err
+			})
+		}
+		if err := run(true); err != nil {
+			t.Errorf("the staged image's hook: %v", err)
+		}
+		if err := run(false); !client.IsReason(err, reason.HookArgs) {
+			t.Errorf("the staged image's hook on the running image: %v", err)
 		}
 	})
 }

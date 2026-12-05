@@ -121,6 +121,10 @@ func (e *Engine) record() *Record {
 		Command: r.Command, Nodes: r.Named, Image: r.Image, Until: r.Until, MaxUnavailable: r.MaxUnavailable,
 		Recover: r.Recover, RetryFailed: r.RetryFailed, NoHold: r.NoHold, NoConfirm: r.NoConfirm,
 		Options: r.Options, ConfigWithheld: e.Withheld(), Flags: r.Flags, AllowDisruption: r.AllowDisruption, Set: r.Set,
+		AllowDegraded: r.AllowDegraded,
+	}
+	if r.MaxPause > 0 {
+		in.MaxPause = r.MaxPause.String()
 	}
 	if r.Timeout > 0 {
 		in.Timeout = r.Timeout.String()
@@ -157,7 +161,7 @@ func (e *Engine) record() *Record {
 		}
 		stage.Nodes[name] = nr
 	}
-	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Plan: []Stage{stage}}
+	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Plan: []Stage{stage}, Degraded: e.degradedStart}
 }
 
 // observed is what the front end read of name, or else what Observe reads now.

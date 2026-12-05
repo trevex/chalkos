@@ -15,6 +15,7 @@ type fakeSlots struct {
 	disk       bootDisk
 	install    func(ctx context.Context, h upgrade.Header, config, secret string, stageOnly bool, image io.Reader) (upgrade.Result, imageConfig, error)
 	activate   func(ctx context.Context, rootHash []byte) (upgrade.Result, error)
+	deactivate func(ctx context.Context, rootHash []byte) (bool, error)
 	reactivate func(ctx context.Context, rootHash []byte, record func() error) (upgrade.Result, error)
 	read       func(ctx context.Context, rootHash []byte, read func(imageStore, string) error) error
 	place      func(ctx context.Context, h upgrade.Header, check func(imageStore, string) error, image io.Reader) (upgrade.Result, error)
@@ -69,6 +70,13 @@ func (f *fakeSlots) Activate(ctx context.Context, rootHash []byte) (upgrade.Resu
 		return f.disk.Activate(ctx, rootHash)
 	}
 	return f.activate(ctx, rootHash)
+}
+
+func (f *fakeSlots) Deactivate(ctx context.Context, rootHash []byte) (bool, error) {
+	if f.deactivate == nil {
+		return f.disk.Deactivate(ctx, rootHash)
+	}
+	return f.deactivate(ctx, rootHash)
 }
 
 func (f *fakeSlots) Reactivate(ctx context.Context, rootHash []byte, record func() error) (upgrade.Result, error) {

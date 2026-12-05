@@ -3611,6 +3611,99 @@ func (x *ActivateImageResponse) GetAlreadyInstalled() bool {
 	return false
 }
 
+// The request of DeactivateImage.
+type DeactivateImageRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The verity root hash of the staged image's store, which must be the one in the inactive slot.
+	// Required.
+	RootHash      []byte `protobuf:"bytes,1,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeactivateImageRequest) Reset() {
+	*x = DeactivateImageRequest{}
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeactivateImageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeactivateImageRequest) ProtoMessage() {}
+
+func (x *DeactivateImageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeactivateImageRequest.ProtoReflect.Descriptor instead.
+func (*DeactivateImageRequest) Descriptor() ([]byte, []int) {
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *DeactivateImageRequest) GetRootHash() []byte {
+	if x != nil {
+		return x.RootHash
+	}
+	return nil
+}
+
+// The response of DeactivateImage.
+type DeactivateImageResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the staged image did not boot next already, so nothing changed.
+	AlreadyInactive bool `protobuf:"varint,1,opt,name=already_inactive,json=alreadyInactive,proto3" json:"already_inactive,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DeactivateImageResponse) Reset() {
+	*x = DeactivateImageResponse{}
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeactivateImageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeactivateImageResponse) ProtoMessage() {}
+
+func (x *DeactivateImageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeactivateImageResponse.ProtoReflect.Descriptor instead.
+func (*DeactivateImageResponse) Descriptor() ([]byte, []int) {
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *DeactivateImageResponse) GetAlreadyInactive() bool {
+	if x != nil {
+		return x.AlreadyInactive
+	}
+	return false
+}
+
 // The request of ConfirmConfig.
 type ConfirmConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3622,7 +3715,7 @@ type ConfirmConfigRequest struct {
 
 func (x *ConfirmConfigRequest) Reset() {
 	*x = ConfirmConfigRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[42]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3634,7 +3727,7 @@ func (x *ConfirmConfigRequest) String() string {
 func (*ConfirmConfigRequest) ProtoMessage() {}
 
 func (x *ConfirmConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[42]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3647,7 +3740,7 @@ func (x *ConfirmConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmConfigRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmConfigRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{42}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ConfirmConfigRequest) GetVersion() string {
@@ -3670,7 +3763,7 @@ type ConfirmConfigResponse struct {
 
 func (x *ConfirmConfigResponse) Reset() {
 	*x = ConfirmConfigResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[43]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3682,7 +3775,7 @@ func (x *ConfirmConfigResponse) String() string {
 func (*ConfirmConfigResponse) ProtoMessage() {}
 
 func (x *ConfirmConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[43]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3695,7 +3788,7 @@ func (x *ConfirmConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmConfigResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmConfigResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{43}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ConfirmConfigResponse) GetWarnings() []string {
@@ -3718,7 +3811,7 @@ type StatusRequest struct {
 
 func (x *StatusRequest) Reset() {
 	*x = StatusRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[44]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3730,7 +3823,7 @@ func (x *StatusRequest) String() string {
 func (*StatusRequest) ProtoMessage() {}
 
 func (x *StatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[44]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3743,7 +3836,7 @@ func (x *StatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRequest.ProtoReflect.Descriptor instead.
 func (*StatusRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{44}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *StatusRequest) GetCheckHealth() bool {
@@ -3808,7 +3901,7 @@ type StatusResponse struct {
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[45]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3820,7 +3913,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[45]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3833,7 +3926,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{45}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *StatusResponse) GetDisks() []*DiskStatus {
@@ -4001,7 +4094,7 @@ type ConfigTrial struct {
 
 func (x *ConfigTrial) Reset() {
 	*x = ConfigTrial{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[46]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4013,7 +4106,7 @@ func (x *ConfigTrial) String() string {
 func (*ConfigTrial) ProtoMessage() {}
 
 func (x *ConfigTrial) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[46]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4026,7 +4119,7 @@ func (x *ConfigTrial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigTrial.ProtoReflect.Descriptor instead.
 func (*ConfigTrial) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{46}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ConfigTrial) GetVersion() string {
@@ -4088,7 +4181,7 @@ type OutputStatus struct {
 
 func (x *OutputStatus) Reset() {
 	*x = OutputStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[47]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4100,7 +4193,7 @@ func (x *OutputStatus) String() string {
 func (*OutputStatus) ProtoMessage() {}
 
 func (x *OutputStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[47]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4113,7 +4206,7 @@ func (x *OutputStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputStatus.ProtoReflect.Descriptor instead.
 func (*OutputStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{47}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *OutputStatus) GetName() string {
@@ -4190,7 +4283,7 @@ type BootStatus struct {
 
 func (x *BootStatus) Reset() {
 	*x = BootStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[48]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4202,7 +4295,7 @@ func (x *BootStatus) String() string {
 func (*BootStatus) ProtoMessage() {}
 
 func (x *BootStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[48]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4215,7 +4308,7 @@ func (x *BootStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootStatus.ProtoReflect.Descriptor instead.
 func (*BootStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{48}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *BootStatus) GetRunning() *BootImage {
@@ -4330,7 +4423,7 @@ type BootHealth struct {
 
 func (x *BootHealth) Reset() {
 	*x = BootHealth{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[49]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4342,7 +4435,7 @@ func (x *BootHealth) String() string {
 func (*BootHealth) ProtoMessage() {}
 
 func (x *BootHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[49]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4355,7 +4448,7 @@ func (x *BootHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootHealth.ProtoReflect.Descriptor instead.
 func (*BootHealth) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{49}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *BootHealth) GetHealthy() bool {
@@ -4400,7 +4493,7 @@ type BootImage struct {
 
 func (x *BootImage) Reset() {
 	*x = BootImage{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[50]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4412,7 +4505,7 @@ func (x *BootImage) String() string {
 func (*BootImage) ProtoMessage() {}
 
 func (x *BootImage) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[50]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4425,7 +4518,7 @@ func (x *BootImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootImage.ProtoReflect.Descriptor instead.
 func (*BootImage) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{50}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *BootImage) GetRootHash() []byte {
@@ -4475,7 +4568,7 @@ type TrustStatus struct {
 
 func (x *TrustStatus) Reset() {
 	*x = TrustStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[51]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4487,7 +4580,7 @@ func (x *TrustStatus) String() string {
 func (*TrustStatus) ProtoMessage() {}
 
 func (x *TrustStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[51]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4500,7 +4593,7 @@ func (x *TrustStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustStatus.ProtoReflect.Descriptor instead.
 func (*TrustStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{51}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *TrustStatus) GetName() string {
@@ -4554,7 +4647,7 @@ type CertificateStatus struct {
 
 func (x *CertificateStatus) Reset() {
 	*x = CertificateStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[52]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4566,7 +4659,7 @@ func (x *CertificateStatus) String() string {
 func (*CertificateStatus) ProtoMessage() {}
 
 func (x *CertificateStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[52]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4579,7 +4672,7 @@ func (x *CertificateStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateStatus.ProtoReflect.Descriptor instead.
 func (*CertificateStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{52}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *CertificateStatus) GetName() string {
@@ -4648,7 +4741,7 @@ type TimeStatus struct {
 
 func (x *TimeStatus) Reset() {
 	*x = TimeStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[53]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4660,7 +4753,7 @@ func (x *TimeStatus) String() string {
 func (*TimeStatus) ProtoMessage() {}
 
 func (x *TimeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[53]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4673,7 +4766,7 @@ func (x *TimeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimeStatus.ProtoReflect.Descriptor instead.
 func (*TimeStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{53}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *TimeStatus) GetSynchronised() bool {
@@ -4720,7 +4813,7 @@ type DiskStatus struct {
 
 func (x *DiskStatus) Reset() {
 	*x = DiskStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[54]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4732,7 +4825,7 @@ func (x *DiskStatus) String() string {
 func (*DiskStatus) ProtoMessage() {}
 
 func (x *DiskStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[54]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4745,7 +4838,7 @@ func (x *DiskStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskStatus.ProtoReflect.Descriptor instead.
 func (*DiskStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{54}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DiskStatus) GetName() string {
@@ -4794,7 +4887,7 @@ type VolumeStatus struct {
 
 func (x *VolumeStatus) Reset() {
 	*x = VolumeStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[55]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4806,7 +4899,7 @@ func (x *VolumeStatus) String() string {
 func (*VolumeStatus) ProtoMessage() {}
 
 func (x *VolumeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[55]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4819,7 +4912,7 @@ func (x *VolumeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeStatus.ProtoReflect.Descriptor instead.
 func (*VolumeStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{55}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *VolumeStatus) GetName() string {
@@ -4897,7 +4990,7 @@ type LogsRequest struct {
 
 func (x *LogsRequest) Reset() {
 	*x = LogsRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[56]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4909,7 +5002,7 @@ func (x *LogsRequest) String() string {
 func (*LogsRequest) ProtoMessage() {}
 
 func (x *LogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[56]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4922,7 +5015,7 @@ func (x *LogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsRequest.ProtoReflect.Descriptor instead.
 func (*LogsRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{56}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *LogsRequest) GetUnit() string {
@@ -4964,7 +5057,7 @@ type LogsResponse struct {
 
 func (x *LogsResponse) Reset() {
 	*x = LogsResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[57]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4976,7 +5069,7 @@ func (x *LogsResponse) String() string {
 func (*LogsResponse) ProtoMessage() {}
 
 func (x *LogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[57]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4989,7 +5082,7 @@ func (x *LogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsResponse.ProtoReflect.Descriptor instead.
 func (*LogsResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{57}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *LogsResponse) GetLine() string {
@@ -5012,7 +5105,7 @@ type RebootRequest struct {
 
 func (x *RebootRequest) Reset() {
 	*x = RebootRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[58]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5024,7 +5117,7 @@ func (x *RebootRequest) String() string {
 func (*RebootRequest) ProtoMessage() {}
 
 func (x *RebootRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[58]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5037,7 +5130,7 @@ func (x *RebootRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebootRequest.ProtoReflect.Descriptor instead.
 func (*RebootRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{58}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *RebootRequest) GetForce() bool {
@@ -5056,7 +5149,7 @@ type RebootResponse struct {
 
 func (x *RebootResponse) Reset() {
 	*x = RebootResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[59]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5068,7 +5161,7 @@ func (x *RebootResponse) String() string {
 func (*RebootResponse) ProtoMessage() {}
 
 func (x *RebootResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[59]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5081,7 +5174,7 @@ func (x *RebootResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebootResponse.ProtoReflect.Descriptor instead.
 func (*RebootResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{59}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{61}
 }
 
 // A message of the Upgrade stream: the header first, then the image's chunks.
@@ -5098,7 +5191,7 @@ type UpgradeRequest struct {
 
 func (x *UpgradeRequest) Reset() {
 	*x = UpgradeRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[60]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5110,7 +5203,7 @@ func (x *UpgradeRequest) String() string {
 func (*UpgradeRequest) ProtoMessage() {}
 
 func (x *UpgradeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[60]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5123,7 +5216,7 @@ func (x *UpgradeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeRequest.ProtoReflect.Descriptor instead.
 func (*UpgradeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{60}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *UpgradeRequest) GetMessage() isUpgradeRequest_Message {
@@ -5205,7 +5298,7 @@ type UpgradeHeader struct {
 
 func (x *UpgradeHeader) Reset() {
 	*x = UpgradeHeader{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[61]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5217,7 +5310,7 @@ func (x *UpgradeHeader) String() string {
 func (*UpgradeHeader) ProtoMessage() {}
 
 func (x *UpgradeHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[61]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5230,7 +5323,7 @@ func (x *UpgradeHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeHeader.ProtoReflect.Descriptor instead.
 func (*UpgradeHeader) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{61}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *UpgradeHeader) GetImage() *ImageHeader {
@@ -5300,7 +5393,7 @@ type UpgradeResponse struct {
 
 func (x *UpgradeResponse) Reset() {
 	*x = UpgradeResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[62]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5312,7 +5405,7 @@ func (x *UpgradeResponse) String() string {
 func (*UpgradeResponse) ProtoMessage() {}
 
 func (x *UpgradeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[62]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5325,7 +5418,7 @@ func (x *UpgradeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeResponse.ProtoReflect.Descriptor instead.
 func (*UpgradeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{62}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *UpgradeResponse) GetAlreadyInstalled() bool {
@@ -5383,7 +5476,7 @@ type PendingOutcome struct {
 
 func (x *PendingOutcome) Reset() {
 	*x = PendingOutcome{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[63]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5395,7 +5488,7 @@ func (x *PendingOutcome) String() string {
 func (*PendingOutcome) ProtoMessage() {}
 
 func (x *PendingOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[63]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5408,7 +5501,7 @@ func (x *PendingOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingOutcome.ProtoReflect.Descriptor instead.
 func (*PendingOutcome) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{63}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *PendingOutcome) GetVersion() string {
@@ -5434,7 +5527,7 @@ type DiagnosticsRequest struct {
 
 func (x *DiagnosticsRequest) Reset() {
 	*x = DiagnosticsRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[64]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5446,7 +5539,7 @@ func (x *DiagnosticsRequest) String() string {
 func (*DiagnosticsRequest) ProtoMessage() {}
 
 func (x *DiagnosticsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[64]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5459,7 +5552,7 @@ func (x *DiagnosticsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticsRequest.ProtoReflect.Descriptor instead.
 func (*DiagnosticsRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{64}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{66}
 }
 
 // The response of Diagnostics.
@@ -5473,7 +5566,7 @@ type DiagnosticsResponse struct {
 
 func (x *DiagnosticsResponse) Reset() {
 	*x = DiagnosticsResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[65]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5485,7 +5578,7 @@ func (x *DiagnosticsResponse) String() string {
 func (*DiagnosticsResponse) ProtoMessage() {}
 
 func (x *DiagnosticsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[65]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5498,7 +5591,7 @@ func (x *DiagnosticsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticsResponse.ProtoReflect.Descriptor instead.
 func (*DiagnosticsResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{65}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *DiagnosticsResponse) GetDiagnostics() []*Diagnostic {
@@ -5528,7 +5621,7 @@ type Diagnostic struct {
 
 func (x *Diagnostic) Reset() {
 	*x = Diagnostic{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[66]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5540,7 +5633,7 @@ func (x *Diagnostic) String() string {
 func (*Diagnostic) ProtoMessage() {}
 
 func (x *Diagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[66]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5553,7 +5646,7 @@ func (x *Diagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diagnostic.ProtoReflect.Descriptor instead.
 func (*Diagnostic) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{66}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *Diagnostic) GetName() string {
@@ -5619,7 +5712,7 @@ type DiagnosticParameter struct {
 
 func (x *DiagnosticParameter) Reset() {
 	*x = DiagnosticParameter{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[67]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5631,7 +5724,7 @@ func (x *DiagnosticParameter) String() string {
 func (*DiagnosticParameter) ProtoMessage() {}
 
 func (x *DiagnosticParameter) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[67]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5644,7 +5737,7 @@ func (x *DiagnosticParameter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticParameter.ProtoReflect.Descriptor instead.
 func (*DiagnosticParameter) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{67}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *DiagnosticParameter) GetName() string {
@@ -5723,7 +5816,7 @@ type RunDiagnosticRequest struct {
 
 func (x *RunDiagnosticRequest) Reset() {
 	*x = RunDiagnosticRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[68]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5735,7 +5828,7 @@ func (x *RunDiagnosticRequest) String() string {
 func (*RunDiagnosticRequest) ProtoMessage() {}
 
 func (x *RunDiagnosticRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[68]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5748,7 +5841,7 @@ func (x *RunDiagnosticRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunDiagnosticRequest.ProtoReflect.Descriptor instead.
 func (*RunDiagnosticRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{68}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *RunDiagnosticRequest) GetName() string {
@@ -5780,7 +5873,7 @@ type RunDiagnosticResponse struct {
 
 func (x *RunDiagnosticResponse) Reset() {
 	*x = RunDiagnosticResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[69]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5792,7 +5885,7 @@ func (x *RunDiagnosticResponse) String() string {
 func (*RunDiagnosticResponse) ProtoMessage() {}
 
 func (x *RunDiagnosticResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[69]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5805,7 +5898,7 @@ func (x *RunDiagnosticResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunDiagnosticResponse.ProtoReflect.Descriptor instead.
 func (*RunDiagnosticResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{69}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *RunDiagnosticResponse) GetOutput() isRunDiagnosticResponse_Output {
@@ -5882,7 +5975,7 @@ type DiagnosticExit struct {
 
 func (x *DiagnosticExit) Reset() {
 	*x = DiagnosticExit{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[70]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5894,7 +5987,7 @@ func (x *DiagnosticExit) String() string {
 func (*DiagnosticExit) ProtoMessage() {}
 
 func (x *DiagnosticExit) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[70]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5907,7 +6000,7 @@ func (x *DiagnosticExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticExit.ProtoReflect.Descriptor instead.
 func (*DiagnosticExit) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{70}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *DiagnosticExit) GetCode() int32 {
@@ -5945,7 +6038,7 @@ type EnrollSecureBootRequest struct {
 
 func (x *EnrollSecureBootRequest) Reset() {
 	*x = EnrollSecureBootRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[71]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5957,7 +6050,7 @@ func (x *EnrollSecureBootRequest) String() string {
 func (*EnrollSecureBootRequest) ProtoMessage() {}
 
 func (x *EnrollSecureBootRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[71]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5970,7 +6063,7 @@ func (x *EnrollSecureBootRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollSecureBootRequest.ProtoReflect.Descriptor instead.
 func (*EnrollSecureBootRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{71}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *EnrollSecureBootRequest) GetDb() []byte {
@@ -6024,7 +6117,7 @@ type EnrollSecureBootResponse struct {
 
 func (x *EnrollSecureBootResponse) Reset() {
 	*x = EnrollSecureBootResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[72]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6036,7 +6129,7 @@ func (x *EnrollSecureBootResponse) String() string {
 func (*EnrollSecureBootResponse) ProtoMessage() {}
 
 func (x *EnrollSecureBootResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[72]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6049,7 +6142,7 @@ func (x *EnrollSecureBootResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollSecureBootResponse.ProtoReflect.Descriptor instead.
 func (*EnrollSecureBootResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{72}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *EnrollSecureBootResponse) GetDbBefore() []string {
@@ -6096,7 +6189,7 @@ type SecureBootDriversRequest struct {
 
 func (x *SecureBootDriversRequest) Reset() {
 	*x = SecureBootDriversRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[73]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6108,7 +6201,7 @@ func (x *SecureBootDriversRequest) String() string {
 func (*SecureBootDriversRequest) ProtoMessage() {}
 
 func (x *SecureBootDriversRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[73]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6121,7 +6214,7 @@ func (x *SecureBootDriversRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecureBootDriversRequest.ProtoReflect.Descriptor instead.
 func (*SecureBootDriversRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{73}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{75}
 }
 
 // The response of SecureBootDrivers.
@@ -6138,7 +6231,7 @@ type SecureBootDriversResponse struct {
 
 func (x *SecureBootDriversResponse) Reset() {
 	*x = SecureBootDriversResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[74]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6150,7 +6243,7 @@ func (x *SecureBootDriversResponse) String() string {
 func (*SecureBootDriversResponse) ProtoMessage() {}
 
 func (x *SecureBootDriversResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[74]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6163,7 +6256,7 @@ func (x *SecureBootDriversResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecureBootDriversResponse.ProtoReflect.Descriptor instead.
 func (*SecureBootDriversResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{74}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *SecureBootDriversResponse) GetDrivers() []*SecureBootDriver {
@@ -6194,7 +6287,7 @@ type SecureBootDriver struct {
 
 func (x *SecureBootDriver) Reset() {
 	*x = SecureBootDriver{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[75]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6206,7 +6299,7 @@ func (x *SecureBootDriver) String() string {
 func (*SecureBootDriver) ProtoMessage() {}
 
 func (x *SecureBootDriver) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[75]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6219,7 +6312,7 @@ func (x *SecureBootDriver) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecureBootDriver.ProtoReflect.Descriptor instead.
 func (*SecureBootDriver) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{75}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *SecureBootDriver) GetSha256() []byte {
@@ -6247,7 +6340,7 @@ type ShutdownRequest struct {
 
 func (x *ShutdownRequest) Reset() {
 	*x = ShutdownRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[76]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6259,7 +6352,7 @@ func (x *ShutdownRequest) String() string {
 func (*ShutdownRequest) ProtoMessage() {}
 
 func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[76]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6272,7 +6365,7 @@ func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownRequest.ProtoReflect.Descriptor instead.
 func (*ShutdownRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{76}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ShutdownRequest) GetForce() bool {
@@ -6291,7 +6384,7 @@ type ShutdownResponse struct {
 
 func (x *ShutdownResponse) Reset() {
 	*x = ShutdownResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[77]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6303,7 +6396,7 @@ func (x *ShutdownResponse) String() string {
 func (*ShutdownResponse) ProtoMessage() {}
 
 func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[77]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6316,7 +6409,7 @@ func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownResponse.ProtoReflect.Descriptor instead.
 func (*ShutdownResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{77}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{79}
 }
 
 // The request of Fence: the token is the chalkos-fence header.
@@ -6330,7 +6423,7 @@ type FenceRequest struct {
 
 func (x *FenceRequest) Reset() {
 	*x = FenceRequest{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[78]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6342,7 +6435,7 @@ func (x *FenceRequest) String() string {
 func (*FenceRequest) ProtoMessage() {}
 
 func (x *FenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[78]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6355,7 +6448,7 @@ func (x *FenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FenceRequest.ProtoReflect.Descriptor instead.
 func (*FenceRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{78}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *FenceRequest) GetClear() bool {
@@ -6376,7 +6469,7 @@ type FenceResponse struct {
 
 func (x *FenceResponse) Reset() {
 	*x = FenceResponse{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[79]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6388,7 +6481,7 @@ func (x *FenceResponse) String() string {
 func (*FenceResponse) ProtoMessage() {}
 
 func (x *FenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[79]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6401,7 +6494,7 @@ func (x *FenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FenceResponse.ProtoReflect.Descriptor instead.
 func (*FenceResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{79}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *FenceResponse) GetFence() *Fence {
@@ -6430,7 +6523,7 @@ type Fence struct {
 
 func (x *Fence) Reset() {
 	*x = Fence{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[80]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6442,7 +6535,7 @@ func (x *Fence) String() string {
 func (*Fence) ProtoMessage() {}
 
 func (x *Fence) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[80]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6455,7 +6548,7 @@ func (x *Fence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Fence.ProtoReflect.Descriptor instead.
 func (*Fence) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{80}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *Fence) GetCluster() string {
@@ -6512,7 +6605,7 @@ type BGPPeerStatus struct {
 
 func (x *BGPPeerStatus) Reset() {
 	*x = BGPPeerStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[81]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6524,7 +6617,7 @@ func (x *BGPPeerStatus) String() string {
 func (*BGPPeerStatus) ProtoMessage() {}
 
 func (x *BGPPeerStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[81]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6537,7 +6630,7 @@ func (x *BGPPeerStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BGPPeerStatus.ProtoReflect.Descriptor instead.
 func (*BGPPeerStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{81}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *BGPPeerStatus) GetName() string {
@@ -6609,7 +6702,7 @@ type BGPStatus struct {
 
 func (x *BGPStatus) Reset() {
 	*x = BGPStatus{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[82]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6621,7 +6714,7 @@ func (x *BGPStatus) String() string {
 func (*BGPStatus) ProtoMessage() {}
 
 func (x *BGPStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[82]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6634,7 +6727,7 @@ func (x *BGPStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BGPStatus.ProtoReflect.Descriptor instead.
 func (*BGPStatus) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{82}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *BGPStatus) GetPeers() []*BGPPeerStatus {
@@ -6677,7 +6770,7 @@ type ConfigActivation struct {
 
 func (x *ConfigActivation) Reset() {
 	*x = ConfigActivation{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[83]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6689,7 +6782,7 @@ func (x *ConfigActivation) String() string {
 func (*ConfigActivation) ProtoMessage() {}
 
 func (x *ConfigActivation) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[83]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6702,7 +6795,7 @@ func (x *ConfigActivation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigActivation.ProtoReflect.Descriptor instead.
 func (*ConfigActivation) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{83}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ConfigActivation) GetTargetVersion() string {
@@ -6774,7 +6867,7 @@ type SectionError struct {
 
 func (x *SectionError) Reset() {
 	*x = SectionError{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[84]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6786,7 +6879,7 @@ func (x *SectionError) String() string {
 func (*SectionError) ProtoMessage() {}
 
 func (x *SectionError) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[84]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6799,7 +6892,7 @@ func (x *SectionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SectionError.ProtoReflect.Descriptor instead.
 func (*SectionError) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{84}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *SectionError) GetSection() string {
@@ -6874,7 +6967,7 @@ type ReasonDetail struct {
 
 func (x *ReasonDetail) Reset() {
 	*x = ReasonDetail{}
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[85]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6886,7 +6979,7 @@ func (x *ReasonDetail) String() string {
 func (*ReasonDetail) ProtoMessage() {}
 
 func (x *ReasonDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_node_v1_node_proto_msgTypes[85]
+	mi := &file_chalkos_node_v1_node_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6899,7 +6992,7 @@ func (x *ReasonDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReasonDetail.ProtoReflect.Descriptor instead.
 func (*ReasonDetail) Descriptor() ([]byte, []int) {
-	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{85}
+	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ReasonDetail) GetDomain() string {
@@ -7155,7 +7248,11 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x15ActivateImageResponse\x12\x14\n" +
 	"\x05entry\x18\x01 \x01(\tR\x05entry\x12%\n" +
 	"\x0ealready_active\x18\x02 \x01(\bR\ralreadyActive\x12+\n" +
-	"\x11already_installed\x18\x03 \x01(\bR\x10alreadyInstalled\"0\n" +
+	"\x11already_installed\x18\x03 \x01(\bR\x10alreadyInstalled\"5\n" +
+	"\x16DeactivateImageRequest\x12\x1b\n" +
+	"\troot_hash\x18\x01 \x01(\fR\brootHash\"D\n" +
+	"\x17DeactivateImageResponse\x12)\n" +
+	"\x10already_inactive\x18\x01 \x01(\bR\x0falreadyInactive\"0\n" +
 	"\x14ConfirmConfigRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"3\n" +
 	"\x15ConfirmConfigResponse\x12\x1a\n" +
@@ -7431,7 +7528,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x1cACTIVATION_STATE_IN_PROGRESS\x10\x03\x12 \n" +
 	"\x1cACTIVATION_STATE_INTERRUPTED\x10\x04\x12\x1b\n" +
 	"\x17ACTIVATION_STATE_FAILED\x10\x05\x12\x1d\n" +
-	"\x19ACTIVATION_STATE_COMPLETE\x10\x062\x9d\x0e\n" +
+	"\x19ACTIVATION_STATE_COMPLETE\x10\x062\x83\x0f\n" +
 	"\vNodeService\x12C\n" +
 	"\x04Info\x12\x1c.chalkos.node.v1.InfoRequest\x1a\x1d.chalkos.node.v1.InfoResponse\x12F\n" +
 	"\x05Disks\x12\x1d.chalkos.node.v1.DisksRequest\x1a\x1e.chalkos.node.v1.DisksResponse\x12O\n" +
@@ -7444,7 +7541,8 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x04Logs\x12\x1c.chalkos.node.v1.LogsRequest\x1a\x1d.chalkos.node.v1.LogsResponse0\x01\x12I\n" +
 	"\x06Reboot\x12\x1e.chalkos.node.v1.RebootRequest\x1a\x1f.chalkos.node.v1.RebootResponse\x12N\n" +
 	"\aUpgrade\x12\x1f.chalkos.node.v1.UpgradeRequest\x1a .chalkos.node.v1.UpgradeResponse(\x01\x12^\n" +
-	"\rActivateImage\x12%.chalkos.node.v1.ActivateImageRequest\x1a&.chalkos.node.v1.ActivateImageResponse\x12X\n" +
+	"\rActivateImage\x12%.chalkos.node.v1.ActivateImageRequest\x1a&.chalkos.node.v1.ActivateImageResponse\x12d\n" +
+	"\x0fDeactivateImage\x12'.chalkos.node.v1.DeactivateImageRequest\x1a(.chalkos.node.v1.DeactivateImageResponse\x12X\n" +
 	"\vDiagnostics\x12#.chalkos.node.v1.DiagnosticsRequest\x1a$.chalkos.node.v1.DiagnosticsResponse\x12`\n" +
 	"\rRunDiagnostic\x12%.chalkos.node.v1.RunDiagnosticRequest\x1a&.chalkos.node.v1.RunDiagnosticResponse0\x01\x12a\n" +
 	"\x0eRollbackConfig\x12&.chalkos.node.v1.RollbackConfigRequest\x1a'.chalkos.node.v1.RollbackConfigResponse\x12^\n" +
@@ -7468,7 +7566,7 @@ func file_chalkos_node_v1_node_proto_rawDescGZIP() []byte {
 }
 
 var file_chalkos_node_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_chalkos_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 91)
+var file_chalkos_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 93)
 var file_chalkos_node_v1_node_proto_goTypes = []any{
 	(Mode)(0),                         // 0: chalkos.node.v1.Mode
 	(SecureBoot)(0),                   // 1: chalkos.node.v1.SecureBoot
@@ -7518,184 +7616,188 @@ var file_chalkos_node_v1_node_proto_goTypes = []any{
 	(*RollbackImageResponse)(nil),     // 45: chalkos.node.v1.RollbackImageResponse
 	(*ActivateImageRequest)(nil),      // 46: chalkos.node.v1.ActivateImageRequest
 	(*ActivateImageResponse)(nil),     // 47: chalkos.node.v1.ActivateImageResponse
-	(*ConfirmConfigRequest)(nil),      // 48: chalkos.node.v1.ConfirmConfigRequest
-	(*ConfirmConfigResponse)(nil),     // 49: chalkos.node.v1.ConfirmConfigResponse
-	(*StatusRequest)(nil),             // 50: chalkos.node.v1.StatusRequest
-	(*StatusResponse)(nil),            // 51: chalkos.node.v1.StatusResponse
-	(*ConfigTrial)(nil),               // 52: chalkos.node.v1.ConfigTrial
-	(*OutputStatus)(nil),              // 53: chalkos.node.v1.OutputStatus
-	(*BootStatus)(nil),                // 54: chalkos.node.v1.BootStatus
-	(*BootHealth)(nil),                // 55: chalkos.node.v1.BootHealth
-	(*BootImage)(nil),                 // 56: chalkos.node.v1.BootImage
-	(*TrustStatus)(nil),               // 57: chalkos.node.v1.TrustStatus
-	(*CertificateStatus)(nil),         // 58: chalkos.node.v1.CertificateStatus
-	(*TimeStatus)(nil),                // 59: chalkos.node.v1.TimeStatus
-	(*DiskStatus)(nil),                // 60: chalkos.node.v1.DiskStatus
-	(*VolumeStatus)(nil),              // 61: chalkos.node.v1.VolumeStatus
-	(*LogsRequest)(nil),               // 62: chalkos.node.v1.LogsRequest
-	(*LogsResponse)(nil),              // 63: chalkos.node.v1.LogsResponse
-	(*RebootRequest)(nil),             // 64: chalkos.node.v1.RebootRequest
-	(*RebootResponse)(nil),            // 65: chalkos.node.v1.RebootResponse
-	(*UpgradeRequest)(nil),            // 66: chalkos.node.v1.UpgradeRequest
-	(*UpgradeHeader)(nil),             // 67: chalkos.node.v1.UpgradeHeader
-	(*UpgradeResponse)(nil),           // 68: chalkos.node.v1.UpgradeResponse
-	(*PendingOutcome)(nil),            // 69: chalkos.node.v1.PendingOutcome
-	(*DiagnosticsRequest)(nil),        // 70: chalkos.node.v1.DiagnosticsRequest
-	(*DiagnosticsResponse)(nil),       // 71: chalkos.node.v1.DiagnosticsResponse
-	(*Diagnostic)(nil),                // 72: chalkos.node.v1.Diagnostic
-	(*DiagnosticParameter)(nil),       // 73: chalkos.node.v1.DiagnosticParameter
-	(*RunDiagnosticRequest)(nil),      // 74: chalkos.node.v1.RunDiagnosticRequest
-	(*RunDiagnosticResponse)(nil),     // 75: chalkos.node.v1.RunDiagnosticResponse
-	(*DiagnosticExit)(nil),            // 76: chalkos.node.v1.DiagnosticExit
-	(*EnrollSecureBootRequest)(nil),   // 77: chalkos.node.v1.EnrollSecureBootRequest
-	(*EnrollSecureBootResponse)(nil),  // 78: chalkos.node.v1.EnrollSecureBootResponse
-	(*SecureBootDriversRequest)(nil),  // 79: chalkos.node.v1.SecureBootDriversRequest
-	(*SecureBootDriversResponse)(nil), // 80: chalkos.node.v1.SecureBootDriversResponse
-	(*SecureBootDriver)(nil),          // 81: chalkos.node.v1.SecureBootDriver
-	(*ShutdownRequest)(nil),           // 82: chalkos.node.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),          // 83: chalkos.node.v1.ShutdownResponse
-	(*FenceRequest)(nil),              // 84: chalkos.node.v1.FenceRequest
-	(*FenceResponse)(nil),             // 85: chalkos.node.v1.FenceResponse
-	(*Fence)(nil),                     // 86: chalkos.node.v1.Fence
-	(*BGPPeerStatus)(nil),             // 87: chalkos.node.v1.BGPPeerStatus
-	(*BGPStatus)(nil),                 // 88: chalkos.node.v1.BGPStatus
-	(*ConfigActivation)(nil),          // 89: chalkos.node.v1.ConfigActivation
-	(*SectionError)(nil),              // 90: chalkos.node.v1.SectionError
-	(*ReasonDetail)(nil),              // 91: chalkos.node.v1.ReasonDetail
-	nil,                               // 92: chalkos.node.v1.ContractResponse.SchemasEntry
-	nil,                               // 93: chalkos.node.v1.ImageContract.SystemDefinitionsEntry
-	nil,                               // 94: chalkos.node.v1.ImageContract.SchemasEntry
-	nil,                               // 95: chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
-	nil,                               // 96: chalkos.node.v1.ReasonDetail.MetadataEntry
-	(*anypb.Any)(nil),                 // 97: google.protobuf.Any
-	(*durationpb.Duration)(nil),       // 98: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),     // 99: google.protobuf.Timestamp
+	(*DeactivateImageRequest)(nil),    // 48: chalkos.node.v1.DeactivateImageRequest
+	(*DeactivateImageResponse)(nil),   // 49: chalkos.node.v1.DeactivateImageResponse
+	(*ConfirmConfigRequest)(nil),      // 50: chalkos.node.v1.ConfirmConfigRequest
+	(*ConfirmConfigResponse)(nil),     // 51: chalkos.node.v1.ConfirmConfigResponse
+	(*StatusRequest)(nil),             // 52: chalkos.node.v1.StatusRequest
+	(*StatusResponse)(nil),            // 53: chalkos.node.v1.StatusResponse
+	(*ConfigTrial)(nil),               // 54: chalkos.node.v1.ConfigTrial
+	(*OutputStatus)(nil),              // 55: chalkos.node.v1.OutputStatus
+	(*BootStatus)(nil),                // 56: chalkos.node.v1.BootStatus
+	(*BootHealth)(nil),                // 57: chalkos.node.v1.BootHealth
+	(*BootImage)(nil),                 // 58: chalkos.node.v1.BootImage
+	(*TrustStatus)(nil),               // 59: chalkos.node.v1.TrustStatus
+	(*CertificateStatus)(nil),         // 60: chalkos.node.v1.CertificateStatus
+	(*TimeStatus)(nil),                // 61: chalkos.node.v1.TimeStatus
+	(*DiskStatus)(nil),                // 62: chalkos.node.v1.DiskStatus
+	(*VolumeStatus)(nil),              // 63: chalkos.node.v1.VolumeStatus
+	(*LogsRequest)(nil),               // 64: chalkos.node.v1.LogsRequest
+	(*LogsResponse)(nil),              // 65: chalkos.node.v1.LogsResponse
+	(*RebootRequest)(nil),             // 66: chalkos.node.v1.RebootRequest
+	(*RebootResponse)(nil),            // 67: chalkos.node.v1.RebootResponse
+	(*UpgradeRequest)(nil),            // 68: chalkos.node.v1.UpgradeRequest
+	(*UpgradeHeader)(nil),             // 69: chalkos.node.v1.UpgradeHeader
+	(*UpgradeResponse)(nil),           // 70: chalkos.node.v1.UpgradeResponse
+	(*PendingOutcome)(nil),            // 71: chalkos.node.v1.PendingOutcome
+	(*DiagnosticsRequest)(nil),        // 72: chalkos.node.v1.DiagnosticsRequest
+	(*DiagnosticsResponse)(nil),       // 73: chalkos.node.v1.DiagnosticsResponse
+	(*Diagnostic)(nil),                // 74: chalkos.node.v1.Diagnostic
+	(*DiagnosticParameter)(nil),       // 75: chalkos.node.v1.DiagnosticParameter
+	(*RunDiagnosticRequest)(nil),      // 76: chalkos.node.v1.RunDiagnosticRequest
+	(*RunDiagnosticResponse)(nil),     // 77: chalkos.node.v1.RunDiagnosticResponse
+	(*DiagnosticExit)(nil),            // 78: chalkos.node.v1.DiagnosticExit
+	(*EnrollSecureBootRequest)(nil),   // 79: chalkos.node.v1.EnrollSecureBootRequest
+	(*EnrollSecureBootResponse)(nil),  // 80: chalkos.node.v1.EnrollSecureBootResponse
+	(*SecureBootDriversRequest)(nil),  // 81: chalkos.node.v1.SecureBootDriversRequest
+	(*SecureBootDriversResponse)(nil), // 82: chalkos.node.v1.SecureBootDriversResponse
+	(*SecureBootDriver)(nil),          // 83: chalkos.node.v1.SecureBootDriver
+	(*ShutdownRequest)(nil),           // 84: chalkos.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),          // 85: chalkos.node.v1.ShutdownResponse
+	(*FenceRequest)(nil),              // 86: chalkos.node.v1.FenceRequest
+	(*FenceResponse)(nil),             // 87: chalkos.node.v1.FenceResponse
+	(*Fence)(nil),                     // 88: chalkos.node.v1.Fence
+	(*BGPPeerStatus)(nil),             // 89: chalkos.node.v1.BGPPeerStatus
+	(*BGPStatus)(nil),                 // 90: chalkos.node.v1.BGPStatus
+	(*ConfigActivation)(nil),          // 91: chalkos.node.v1.ConfigActivation
+	(*SectionError)(nil),              // 92: chalkos.node.v1.SectionError
+	(*ReasonDetail)(nil),              // 93: chalkos.node.v1.ReasonDetail
+	nil,                               // 94: chalkos.node.v1.ContractResponse.SchemasEntry
+	nil,                               // 95: chalkos.node.v1.ImageContract.SystemDefinitionsEntry
+	nil,                               // 96: chalkos.node.v1.ImageContract.SchemasEntry
+	nil,                               // 97: chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
+	nil,                               // 98: chalkos.node.v1.ReasonDetail.MetadataEntry
+	(*anypb.Any)(nil),                 // 99: google.protobuf.Any
+	(*durationpb.Duration)(nil),       // 100: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),     // 101: google.protobuf.Timestamp
 }
 var file_chalkos_node_v1_node_proto_depIdxs = []int32{
-	0,  // 0: chalkos.node.v1.InfoResponse.mode:type_name -> chalkos.node.v1.Mode
-	1,  // 1: chalkos.node.v1.InfoResponse.secure_boot:type_name -> chalkos.node.v1.SecureBoot
-	8,  // 2: chalkos.node.v1.InfoResponse.module_policy:type_name -> chalkos.node.v1.ModulePolicyStatus
-	2,  // 3: chalkos.node.v1.ModulePolicyStatus.state:type_name -> chalkos.node.v1.ModulePolicyState
-	11, // 4: chalkos.node.v1.DisksResponse.disks:type_name -> chalkos.node.v1.Disk
-	12, // 5: chalkos.node.v1.Disk.partitions:type_name -> chalkos.node.v1.Partition
-	92, // 6: chalkos.node.v1.ContractResponse.schemas:type_name -> chalkos.node.v1.ContractResponse.SchemasEntry
-	97, // 7: chalkos.node.v1.ContractResponse.flavor_facts:type_name -> google.protobuf.Any
-	16, // 8: chalkos.node.v1.InstallRequest.header:type_name -> chalkos.node.v1.InstallHeader
-	24, // 9: chalkos.node.v1.InstallRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
-	26, // 10: chalkos.node.v1.InstallHeader.trust:type_name -> chalkos.node.v1.TrustBundle
-	18, // 11: chalkos.node.v1.InstallHeader.in_place:type_name -> chalkos.node.v1.InPlace
-	19, // 12: chalkos.node.v1.InstallHeader.disk:type_name -> chalkos.node.v1.DiskReference
-	20, // 13: chalkos.node.v1.InstallHeader.image:type_name -> chalkos.node.v1.ImageHeader
-	17, // 14: chalkos.node.v1.InstallHeader.contract:type_name -> chalkos.node.v1.ImageContract
-	22, // 15: chalkos.node.v1.InstallHeader.source:type_name -> chalkos.node.v1.ImageSource
-	27, // 16: chalkos.node.v1.InstallHeader.materials:type_name -> chalkos.node.v1.Materials
-	93, // 17: chalkos.node.v1.ImageContract.system_definitions:type_name -> chalkos.node.v1.ImageContract.SystemDefinitionsEntry
-	94, // 18: chalkos.node.v1.ImageContract.schemas:type_name -> chalkos.node.v1.ImageContract.SchemasEntry
-	97, // 19: chalkos.node.v1.ImageContract.flavor_facts:type_name -> google.protobuf.Any
-	21, // 20: chalkos.node.v1.ImageHeader.store:type_name -> chalkos.node.v1.ImagePart
-	21, // 21: chalkos.node.v1.ImageHeader.hash_tree:type_name -> chalkos.node.v1.ImagePart
-	21, // 22: chalkos.node.v1.ImageHeader.uki:type_name -> chalkos.node.v1.ImagePart
-	21, // 23: chalkos.node.v1.ImageHeader.boot_loader:type_name -> chalkos.node.v1.ImagePart
-	23, // 24: chalkos.node.v1.ImageSource.oci:type_name -> chalkos.node.v1.RegistryImage
-	28, // 25: chalkos.node.v1.Materials.materials:type_name -> chalkos.node.v1.Material
-	30, // 26: chalkos.node.v1.MaterialsStatus.materials:type_name -> chalkos.node.v1.MaterialDigest
-	26, // 27: chalkos.node.v1.ApplyConfigRequest.trust:type_name -> chalkos.node.v1.TrustBundle
-	27, // 28: chalkos.node.v1.ApplyConfigRequest.materials:type_name -> chalkos.node.v1.Materials
-	98, // 29: chalkos.node.v1.ApplyConfigRequest.try:type_name -> google.protobuf.Duration
-	39, // 30: chalkos.node.v1.ApplyConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
-	37, // 31: chalkos.node.v1.ApplyConfigResponse.plan:type_name -> chalkos.node.v1.Plan
-	36, // 32: chalkos.node.v1.ApplyConfigResponse.pending:type_name -> chalkos.node.v1.PendingConfig
-	35, // 33: chalkos.node.v1.ApplyConfigResponse.staged:type_name -> chalkos.node.v1.StagedSlot
-	99, // 34: chalkos.node.v1.PendingConfig.since:type_name -> google.protobuf.Timestamp
-	38, // 35: chalkos.node.v1.Plan.effects:type_name -> chalkos.node.v1.PlannedEffect
-	39, // 36: chalkos.node.v1.RollbackConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
-	60, // 37: chalkos.node.v1.StatusResponse.disks:type_name -> chalkos.node.v1.DiskStatus
-	61, // 38: chalkos.node.v1.StatusResponse.volumes:type_name -> chalkos.node.v1.VolumeStatus
-	58, // 39: chalkos.node.v1.StatusResponse.certificates:type_name -> chalkos.node.v1.CertificateStatus
-	59, // 40: chalkos.node.v1.StatusResponse.time:type_name -> chalkos.node.v1.TimeStatus
-	57, // 41: chalkos.node.v1.StatusResponse.trust:type_name -> chalkos.node.v1.TrustStatus
-	54, // 42: chalkos.node.v1.StatusResponse.boot:type_name -> chalkos.node.v1.BootStatus
-	53, // 43: chalkos.node.v1.StatusResponse.outputs:type_name -> chalkos.node.v1.OutputStatus
-	52, // 44: chalkos.node.v1.StatusResponse.trial:type_name -> chalkos.node.v1.ConfigTrial
-	36, // 45: chalkos.node.v1.StatusResponse.pending_config:type_name -> chalkos.node.v1.PendingConfig
-	89, // 46: chalkos.node.v1.StatusResponse.config_activation:type_name -> chalkos.node.v1.ConfigActivation
-	90, // 47: chalkos.node.v1.StatusResponse.errors:type_name -> chalkos.node.v1.SectionError
-	86, // 48: chalkos.node.v1.StatusResponse.fence:type_name -> chalkos.node.v1.Fence
-	29, // 49: chalkos.node.v1.StatusResponse.materials:type_name -> chalkos.node.v1.MaterialsStatus
-	99, // 50: chalkos.node.v1.ConfigTrial.deadline:type_name -> google.protobuf.Timestamp
-	56, // 51: chalkos.node.v1.BootStatus.running:type_name -> chalkos.node.v1.BootImage
-	56, // 52: chalkos.node.v1.BootStatus.staged:type_name -> chalkos.node.v1.BootImage
-	56, // 53: chalkos.node.v1.BootStatus.failed:type_name -> chalkos.node.v1.BootImage
-	56, // 54: chalkos.node.v1.BootStatus.previous:type_name -> chalkos.node.v1.BootImage
-	56, // 55: chalkos.node.v1.BootStatus.rollback:type_name -> chalkos.node.v1.BootImage
-	3,  // 56: chalkos.node.v1.BootStatus.staged_state:type_name -> chalkos.node.v1.SlotState
-	55, // 57: chalkos.node.v1.BootStatus.health:type_name -> chalkos.node.v1.BootHealth
-	99, // 58: chalkos.node.v1.CertificateStatus.not_after:type_name -> google.protobuf.Timestamp
-	99, // 59: chalkos.node.v1.CertificateStatus.not_before:type_name -> google.protobuf.Timestamp
-	99, // 60: chalkos.node.v1.CertificateStatus.issued_at:type_name -> google.protobuf.Timestamp
-	67, // 61: chalkos.node.v1.UpgradeRequest.header:type_name -> chalkos.node.v1.UpgradeHeader
-	24, // 62: chalkos.node.v1.UpgradeRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
-	20, // 63: chalkos.node.v1.UpgradeHeader.image:type_name -> chalkos.node.v1.ImageHeader
-	22, // 64: chalkos.node.v1.UpgradeHeader.source:type_name -> chalkos.node.v1.ImageSource
-	69, // 65: chalkos.node.v1.UpgradeResponse.pending:type_name -> chalkos.node.v1.PendingOutcome
-	4,  // 66: chalkos.node.v1.PendingOutcome.fate:type_name -> chalkos.node.v1.PendingFate
-	72, // 67: chalkos.node.v1.DiagnosticsResponse.diagnostics:type_name -> chalkos.node.v1.Diagnostic
-	73, // 68: chalkos.node.v1.Diagnostic.parameters:type_name -> chalkos.node.v1.DiagnosticParameter
-	95, // 69: chalkos.node.v1.RunDiagnosticRequest.arguments:type_name -> chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
-	76, // 70: chalkos.node.v1.RunDiagnosticResponse.exit:type_name -> chalkos.node.v1.DiagnosticExit
-	81, // 71: chalkos.node.v1.SecureBootDriversResponse.drivers:type_name -> chalkos.node.v1.SecureBootDriver
-	86, // 72: chalkos.node.v1.FenceResponse.fence:type_name -> chalkos.node.v1.Fence
-	99, // 73: chalkos.node.v1.Fence.accepted:type_name -> google.protobuf.Timestamp
-	87, // 74: chalkos.node.v1.BGPStatus.peers:type_name -> chalkos.node.v1.BGPPeerStatus
-	5,  // 75: chalkos.node.v1.ConfigActivation.state:type_name -> chalkos.node.v1.ActivationState
-	96, // 76: chalkos.node.v1.ReasonDetail.metadata:type_name -> chalkos.node.v1.ReasonDetail.MetadataEntry
-	6,  // 77: chalkos.node.v1.NodeService.Info:input_type -> chalkos.node.v1.InfoRequest
-	9,  // 78: chalkos.node.v1.NodeService.Disks:input_type -> chalkos.node.v1.DisksRequest
-	13, // 79: chalkos.node.v1.NodeService.Contract:input_type -> chalkos.node.v1.ContractRequest
-	15, // 80: chalkos.node.v1.NodeService.Install:input_type -> chalkos.node.v1.InstallRequest
-	31, // 81: chalkos.node.v1.NodeService.ApplyConfig:input_type -> chalkos.node.v1.ApplyConfigRequest
-	32, // 82: chalkos.node.v1.NodeService.GetConfig:input_type -> chalkos.node.v1.GetConfigRequest
-	40, // 83: chalkos.node.v1.NodeService.ResetVolume:input_type -> chalkos.node.v1.ResetVolumeRequest
-	50, // 84: chalkos.node.v1.NodeService.Status:input_type -> chalkos.node.v1.StatusRequest
-	62, // 85: chalkos.node.v1.NodeService.Logs:input_type -> chalkos.node.v1.LogsRequest
-	64, // 86: chalkos.node.v1.NodeService.Reboot:input_type -> chalkos.node.v1.RebootRequest
-	66, // 87: chalkos.node.v1.NodeService.Upgrade:input_type -> chalkos.node.v1.UpgradeRequest
-	46, // 88: chalkos.node.v1.NodeService.ActivateImage:input_type -> chalkos.node.v1.ActivateImageRequest
-	70, // 89: chalkos.node.v1.NodeService.Diagnostics:input_type -> chalkos.node.v1.DiagnosticsRequest
-	74, // 90: chalkos.node.v1.NodeService.RunDiagnostic:input_type -> chalkos.node.v1.RunDiagnosticRequest
-	42, // 91: chalkos.node.v1.NodeService.RollbackConfig:input_type -> chalkos.node.v1.RollbackConfigRequest
-	44, // 92: chalkos.node.v1.NodeService.RollbackImage:input_type -> chalkos.node.v1.RollbackImageRequest
-	48, // 93: chalkos.node.v1.NodeService.ConfirmConfig:input_type -> chalkos.node.v1.ConfirmConfigRequest
-	77, // 94: chalkos.node.v1.NodeService.EnrollSecureBoot:input_type -> chalkos.node.v1.EnrollSecureBootRequest
-	79, // 95: chalkos.node.v1.NodeService.SecureBootDrivers:input_type -> chalkos.node.v1.SecureBootDriversRequest
-	82, // 96: chalkos.node.v1.NodeService.Shutdown:input_type -> chalkos.node.v1.ShutdownRequest
-	84, // 97: chalkos.node.v1.NodeService.Fence:input_type -> chalkos.node.v1.FenceRequest
-	7,  // 98: chalkos.node.v1.NodeService.Info:output_type -> chalkos.node.v1.InfoResponse
-	10, // 99: chalkos.node.v1.NodeService.Disks:output_type -> chalkos.node.v1.DisksResponse
-	14, // 100: chalkos.node.v1.NodeService.Contract:output_type -> chalkos.node.v1.ContractResponse
-	25, // 101: chalkos.node.v1.NodeService.Install:output_type -> chalkos.node.v1.InstallResponse
-	34, // 102: chalkos.node.v1.NodeService.ApplyConfig:output_type -> chalkos.node.v1.ApplyConfigResponse
-	33, // 103: chalkos.node.v1.NodeService.GetConfig:output_type -> chalkos.node.v1.GetConfigResponse
-	41, // 104: chalkos.node.v1.NodeService.ResetVolume:output_type -> chalkos.node.v1.ResetVolumeResponse
-	51, // 105: chalkos.node.v1.NodeService.Status:output_type -> chalkos.node.v1.StatusResponse
-	63, // 106: chalkos.node.v1.NodeService.Logs:output_type -> chalkos.node.v1.LogsResponse
-	65, // 107: chalkos.node.v1.NodeService.Reboot:output_type -> chalkos.node.v1.RebootResponse
-	68, // 108: chalkos.node.v1.NodeService.Upgrade:output_type -> chalkos.node.v1.UpgradeResponse
-	47, // 109: chalkos.node.v1.NodeService.ActivateImage:output_type -> chalkos.node.v1.ActivateImageResponse
-	71, // 110: chalkos.node.v1.NodeService.Diagnostics:output_type -> chalkos.node.v1.DiagnosticsResponse
-	75, // 111: chalkos.node.v1.NodeService.RunDiagnostic:output_type -> chalkos.node.v1.RunDiagnosticResponse
-	43, // 112: chalkos.node.v1.NodeService.RollbackConfig:output_type -> chalkos.node.v1.RollbackConfigResponse
-	45, // 113: chalkos.node.v1.NodeService.RollbackImage:output_type -> chalkos.node.v1.RollbackImageResponse
-	49, // 114: chalkos.node.v1.NodeService.ConfirmConfig:output_type -> chalkos.node.v1.ConfirmConfigResponse
-	78, // 115: chalkos.node.v1.NodeService.EnrollSecureBoot:output_type -> chalkos.node.v1.EnrollSecureBootResponse
-	80, // 116: chalkos.node.v1.NodeService.SecureBootDrivers:output_type -> chalkos.node.v1.SecureBootDriversResponse
-	83, // 117: chalkos.node.v1.NodeService.Shutdown:output_type -> chalkos.node.v1.ShutdownResponse
-	85, // 118: chalkos.node.v1.NodeService.Fence:output_type -> chalkos.node.v1.FenceResponse
-	98, // [98:119] is the sub-list for method output_type
-	77, // [77:98] is the sub-list for method input_type
-	77, // [77:77] is the sub-list for extension type_name
-	77, // [77:77] is the sub-list for extension extendee
-	0,  // [0:77] is the sub-list for field type_name
+	0,   // 0: chalkos.node.v1.InfoResponse.mode:type_name -> chalkos.node.v1.Mode
+	1,   // 1: chalkos.node.v1.InfoResponse.secure_boot:type_name -> chalkos.node.v1.SecureBoot
+	8,   // 2: chalkos.node.v1.InfoResponse.module_policy:type_name -> chalkos.node.v1.ModulePolicyStatus
+	2,   // 3: chalkos.node.v1.ModulePolicyStatus.state:type_name -> chalkos.node.v1.ModulePolicyState
+	11,  // 4: chalkos.node.v1.DisksResponse.disks:type_name -> chalkos.node.v1.Disk
+	12,  // 5: chalkos.node.v1.Disk.partitions:type_name -> chalkos.node.v1.Partition
+	94,  // 6: chalkos.node.v1.ContractResponse.schemas:type_name -> chalkos.node.v1.ContractResponse.SchemasEntry
+	99,  // 7: chalkos.node.v1.ContractResponse.flavor_facts:type_name -> google.protobuf.Any
+	16,  // 8: chalkos.node.v1.InstallRequest.header:type_name -> chalkos.node.v1.InstallHeader
+	24,  // 9: chalkos.node.v1.InstallRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
+	26,  // 10: chalkos.node.v1.InstallHeader.trust:type_name -> chalkos.node.v1.TrustBundle
+	18,  // 11: chalkos.node.v1.InstallHeader.in_place:type_name -> chalkos.node.v1.InPlace
+	19,  // 12: chalkos.node.v1.InstallHeader.disk:type_name -> chalkos.node.v1.DiskReference
+	20,  // 13: chalkos.node.v1.InstallHeader.image:type_name -> chalkos.node.v1.ImageHeader
+	17,  // 14: chalkos.node.v1.InstallHeader.contract:type_name -> chalkos.node.v1.ImageContract
+	22,  // 15: chalkos.node.v1.InstallHeader.source:type_name -> chalkos.node.v1.ImageSource
+	27,  // 16: chalkos.node.v1.InstallHeader.materials:type_name -> chalkos.node.v1.Materials
+	95,  // 17: chalkos.node.v1.ImageContract.system_definitions:type_name -> chalkos.node.v1.ImageContract.SystemDefinitionsEntry
+	96,  // 18: chalkos.node.v1.ImageContract.schemas:type_name -> chalkos.node.v1.ImageContract.SchemasEntry
+	99,  // 19: chalkos.node.v1.ImageContract.flavor_facts:type_name -> google.protobuf.Any
+	21,  // 20: chalkos.node.v1.ImageHeader.store:type_name -> chalkos.node.v1.ImagePart
+	21,  // 21: chalkos.node.v1.ImageHeader.hash_tree:type_name -> chalkos.node.v1.ImagePart
+	21,  // 22: chalkos.node.v1.ImageHeader.uki:type_name -> chalkos.node.v1.ImagePart
+	21,  // 23: chalkos.node.v1.ImageHeader.boot_loader:type_name -> chalkos.node.v1.ImagePart
+	23,  // 24: chalkos.node.v1.ImageSource.oci:type_name -> chalkos.node.v1.RegistryImage
+	28,  // 25: chalkos.node.v1.Materials.materials:type_name -> chalkos.node.v1.Material
+	30,  // 26: chalkos.node.v1.MaterialsStatus.materials:type_name -> chalkos.node.v1.MaterialDigest
+	26,  // 27: chalkos.node.v1.ApplyConfigRequest.trust:type_name -> chalkos.node.v1.TrustBundle
+	27,  // 28: chalkos.node.v1.ApplyConfigRequest.materials:type_name -> chalkos.node.v1.Materials
+	100, // 29: chalkos.node.v1.ApplyConfigRequest.try:type_name -> google.protobuf.Duration
+	39,  // 30: chalkos.node.v1.ApplyConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
+	37,  // 31: chalkos.node.v1.ApplyConfigResponse.plan:type_name -> chalkos.node.v1.Plan
+	36,  // 32: chalkos.node.v1.ApplyConfigResponse.pending:type_name -> chalkos.node.v1.PendingConfig
+	35,  // 33: chalkos.node.v1.ApplyConfigResponse.staged:type_name -> chalkos.node.v1.StagedSlot
+	101, // 34: chalkos.node.v1.PendingConfig.since:type_name -> google.protobuf.Timestamp
+	38,  // 35: chalkos.node.v1.Plan.effects:type_name -> chalkos.node.v1.PlannedEffect
+	39,  // 36: chalkos.node.v1.RollbackConfigResponse.changes:type_name -> chalkos.node.v1.StorageChange
+	62,  // 37: chalkos.node.v1.StatusResponse.disks:type_name -> chalkos.node.v1.DiskStatus
+	63,  // 38: chalkos.node.v1.StatusResponse.volumes:type_name -> chalkos.node.v1.VolumeStatus
+	60,  // 39: chalkos.node.v1.StatusResponse.certificates:type_name -> chalkos.node.v1.CertificateStatus
+	61,  // 40: chalkos.node.v1.StatusResponse.time:type_name -> chalkos.node.v1.TimeStatus
+	59,  // 41: chalkos.node.v1.StatusResponse.trust:type_name -> chalkos.node.v1.TrustStatus
+	56,  // 42: chalkos.node.v1.StatusResponse.boot:type_name -> chalkos.node.v1.BootStatus
+	55,  // 43: chalkos.node.v1.StatusResponse.outputs:type_name -> chalkos.node.v1.OutputStatus
+	54,  // 44: chalkos.node.v1.StatusResponse.trial:type_name -> chalkos.node.v1.ConfigTrial
+	36,  // 45: chalkos.node.v1.StatusResponse.pending_config:type_name -> chalkos.node.v1.PendingConfig
+	91,  // 46: chalkos.node.v1.StatusResponse.config_activation:type_name -> chalkos.node.v1.ConfigActivation
+	92,  // 47: chalkos.node.v1.StatusResponse.errors:type_name -> chalkos.node.v1.SectionError
+	88,  // 48: chalkos.node.v1.StatusResponse.fence:type_name -> chalkos.node.v1.Fence
+	29,  // 49: chalkos.node.v1.StatusResponse.materials:type_name -> chalkos.node.v1.MaterialsStatus
+	101, // 50: chalkos.node.v1.ConfigTrial.deadline:type_name -> google.protobuf.Timestamp
+	58,  // 51: chalkos.node.v1.BootStatus.running:type_name -> chalkos.node.v1.BootImage
+	58,  // 52: chalkos.node.v1.BootStatus.staged:type_name -> chalkos.node.v1.BootImage
+	58,  // 53: chalkos.node.v1.BootStatus.failed:type_name -> chalkos.node.v1.BootImage
+	58,  // 54: chalkos.node.v1.BootStatus.previous:type_name -> chalkos.node.v1.BootImage
+	58,  // 55: chalkos.node.v1.BootStatus.rollback:type_name -> chalkos.node.v1.BootImage
+	3,   // 56: chalkos.node.v1.BootStatus.staged_state:type_name -> chalkos.node.v1.SlotState
+	57,  // 57: chalkos.node.v1.BootStatus.health:type_name -> chalkos.node.v1.BootHealth
+	101, // 58: chalkos.node.v1.CertificateStatus.not_after:type_name -> google.protobuf.Timestamp
+	101, // 59: chalkos.node.v1.CertificateStatus.not_before:type_name -> google.protobuf.Timestamp
+	101, // 60: chalkos.node.v1.CertificateStatus.issued_at:type_name -> google.protobuf.Timestamp
+	69,  // 61: chalkos.node.v1.UpgradeRequest.header:type_name -> chalkos.node.v1.UpgradeHeader
+	24,  // 62: chalkos.node.v1.UpgradeRequest.chunk:type_name -> chalkos.node.v1.ImageChunk
+	20,  // 63: chalkos.node.v1.UpgradeHeader.image:type_name -> chalkos.node.v1.ImageHeader
+	22,  // 64: chalkos.node.v1.UpgradeHeader.source:type_name -> chalkos.node.v1.ImageSource
+	71,  // 65: chalkos.node.v1.UpgradeResponse.pending:type_name -> chalkos.node.v1.PendingOutcome
+	4,   // 66: chalkos.node.v1.PendingOutcome.fate:type_name -> chalkos.node.v1.PendingFate
+	74,  // 67: chalkos.node.v1.DiagnosticsResponse.diagnostics:type_name -> chalkos.node.v1.Diagnostic
+	75,  // 68: chalkos.node.v1.Diagnostic.parameters:type_name -> chalkos.node.v1.DiagnosticParameter
+	97,  // 69: chalkos.node.v1.RunDiagnosticRequest.arguments:type_name -> chalkos.node.v1.RunDiagnosticRequest.ArgumentsEntry
+	78,  // 70: chalkos.node.v1.RunDiagnosticResponse.exit:type_name -> chalkos.node.v1.DiagnosticExit
+	83,  // 71: chalkos.node.v1.SecureBootDriversResponse.drivers:type_name -> chalkos.node.v1.SecureBootDriver
+	88,  // 72: chalkos.node.v1.FenceResponse.fence:type_name -> chalkos.node.v1.Fence
+	101, // 73: chalkos.node.v1.Fence.accepted:type_name -> google.protobuf.Timestamp
+	89,  // 74: chalkos.node.v1.BGPStatus.peers:type_name -> chalkos.node.v1.BGPPeerStatus
+	5,   // 75: chalkos.node.v1.ConfigActivation.state:type_name -> chalkos.node.v1.ActivationState
+	98,  // 76: chalkos.node.v1.ReasonDetail.metadata:type_name -> chalkos.node.v1.ReasonDetail.MetadataEntry
+	6,   // 77: chalkos.node.v1.NodeService.Info:input_type -> chalkos.node.v1.InfoRequest
+	9,   // 78: chalkos.node.v1.NodeService.Disks:input_type -> chalkos.node.v1.DisksRequest
+	13,  // 79: chalkos.node.v1.NodeService.Contract:input_type -> chalkos.node.v1.ContractRequest
+	15,  // 80: chalkos.node.v1.NodeService.Install:input_type -> chalkos.node.v1.InstallRequest
+	31,  // 81: chalkos.node.v1.NodeService.ApplyConfig:input_type -> chalkos.node.v1.ApplyConfigRequest
+	32,  // 82: chalkos.node.v1.NodeService.GetConfig:input_type -> chalkos.node.v1.GetConfigRequest
+	40,  // 83: chalkos.node.v1.NodeService.ResetVolume:input_type -> chalkos.node.v1.ResetVolumeRequest
+	52,  // 84: chalkos.node.v1.NodeService.Status:input_type -> chalkos.node.v1.StatusRequest
+	64,  // 85: chalkos.node.v1.NodeService.Logs:input_type -> chalkos.node.v1.LogsRequest
+	66,  // 86: chalkos.node.v1.NodeService.Reboot:input_type -> chalkos.node.v1.RebootRequest
+	68,  // 87: chalkos.node.v1.NodeService.Upgrade:input_type -> chalkos.node.v1.UpgradeRequest
+	46,  // 88: chalkos.node.v1.NodeService.ActivateImage:input_type -> chalkos.node.v1.ActivateImageRequest
+	48,  // 89: chalkos.node.v1.NodeService.DeactivateImage:input_type -> chalkos.node.v1.DeactivateImageRequest
+	72,  // 90: chalkos.node.v1.NodeService.Diagnostics:input_type -> chalkos.node.v1.DiagnosticsRequest
+	76,  // 91: chalkos.node.v1.NodeService.RunDiagnostic:input_type -> chalkos.node.v1.RunDiagnosticRequest
+	42,  // 92: chalkos.node.v1.NodeService.RollbackConfig:input_type -> chalkos.node.v1.RollbackConfigRequest
+	44,  // 93: chalkos.node.v1.NodeService.RollbackImage:input_type -> chalkos.node.v1.RollbackImageRequest
+	50,  // 94: chalkos.node.v1.NodeService.ConfirmConfig:input_type -> chalkos.node.v1.ConfirmConfigRequest
+	79,  // 95: chalkos.node.v1.NodeService.EnrollSecureBoot:input_type -> chalkos.node.v1.EnrollSecureBootRequest
+	81,  // 96: chalkos.node.v1.NodeService.SecureBootDrivers:input_type -> chalkos.node.v1.SecureBootDriversRequest
+	84,  // 97: chalkos.node.v1.NodeService.Shutdown:input_type -> chalkos.node.v1.ShutdownRequest
+	86,  // 98: chalkos.node.v1.NodeService.Fence:input_type -> chalkos.node.v1.FenceRequest
+	7,   // 99: chalkos.node.v1.NodeService.Info:output_type -> chalkos.node.v1.InfoResponse
+	10,  // 100: chalkos.node.v1.NodeService.Disks:output_type -> chalkos.node.v1.DisksResponse
+	14,  // 101: chalkos.node.v1.NodeService.Contract:output_type -> chalkos.node.v1.ContractResponse
+	25,  // 102: chalkos.node.v1.NodeService.Install:output_type -> chalkos.node.v1.InstallResponse
+	34,  // 103: chalkos.node.v1.NodeService.ApplyConfig:output_type -> chalkos.node.v1.ApplyConfigResponse
+	33,  // 104: chalkos.node.v1.NodeService.GetConfig:output_type -> chalkos.node.v1.GetConfigResponse
+	41,  // 105: chalkos.node.v1.NodeService.ResetVolume:output_type -> chalkos.node.v1.ResetVolumeResponse
+	53,  // 106: chalkos.node.v1.NodeService.Status:output_type -> chalkos.node.v1.StatusResponse
+	65,  // 107: chalkos.node.v1.NodeService.Logs:output_type -> chalkos.node.v1.LogsResponse
+	67,  // 108: chalkos.node.v1.NodeService.Reboot:output_type -> chalkos.node.v1.RebootResponse
+	70,  // 109: chalkos.node.v1.NodeService.Upgrade:output_type -> chalkos.node.v1.UpgradeResponse
+	47,  // 110: chalkos.node.v1.NodeService.ActivateImage:output_type -> chalkos.node.v1.ActivateImageResponse
+	49,  // 111: chalkos.node.v1.NodeService.DeactivateImage:output_type -> chalkos.node.v1.DeactivateImageResponse
+	73,  // 112: chalkos.node.v1.NodeService.Diagnostics:output_type -> chalkos.node.v1.DiagnosticsResponse
+	77,  // 113: chalkos.node.v1.NodeService.RunDiagnostic:output_type -> chalkos.node.v1.RunDiagnosticResponse
+	43,  // 114: chalkos.node.v1.NodeService.RollbackConfig:output_type -> chalkos.node.v1.RollbackConfigResponse
+	45,  // 115: chalkos.node.v1.NodeService.RollbackImage:output_type -> chalkos.node.v1.RollbackImageResponse
+	51,  // 116: chalkos.node.v1.NodeService.ConfirmConfig:output_type -> chalkos.node.v1.ConfirmConfigResponse
+	80,  // 117: chalkos.node.v1.NodeService.EnrollSecureBoot:output_type -> chalkos.node.v1.EnrollSecureBootResponse
+	82,  // 118: chalkos.node.v1.NodeService.SecureBootDrivers:output_type -> chalkos.node.v1.SecureBootDriversResponse
+	85,  // 119: chalkos.node.v1.NodeService.Shutdown:output_type -> chalkos.node.v1.ShutdownResponse
+	87,  // 120: chalkos.node.v1.NodeService.Fence:output_type -> chalkos.node.v1.FenceResponse
+	99,  // [99:121] is the sub-list for method output_type
+	77,  // [77:99] is the sub-list for method input_type
+	77,  // [77:77] is the sub-list for extension type_name
+	77,  // [77:77] is the sub-list for extension extendee
+	0,   // [0:77] is the sub-list for field type_name
 }
 
 func init() { file_chalkos_node_v1_node_proto_init() }
@@ -7718,12 +7820,12 @@ func file_chalkos_node_v1_node_proto_init() {
 	file_chalkos_node_v1_node_proto_msgTypes[16].OneofWrappers = []any{
 		(*ImageSource_Oci)(nil),
 	}
-	file_chalkos_node_v1_node_proto_msgTypes[60].OneofWrappers = []any{
+	file_chalkos_node_v1_node_proto_msgTypes[62].OneofWrappers = []any{
 		(*UpgradeRequest_Header)(nil),
 		(*UpgradeRequest_Chunk)(nil),
 	}
-	file_chalkos_node_v1_node_proto_msgTypes[67].OneofWrappers = []any{}
-	file_chalkos_node_v1_node_proto_msgTypes[69].OneofWrappers = []any{
+	file_chalkos_node_v1_node_proto_msgTypes[69].OneofWrappers = []any{}
+	file_chalkos_node_v1_node_proto_msgTypes[71].OneofWrappers = []any{
 		(*RunDiagnosticResponse_Stdout)(nil),
 		(*RunDiagnosticResponse_Stderr)(nil),
 		(*RunDiagnosticResponse_Exit)(nil),
@@ -7734,7 +7836,7 @@ func file_chalkos_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_node_v1_node_proto_rawDesc), len(file_chalkos_node_v1_node_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   91,
+			NumMessages:   93,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

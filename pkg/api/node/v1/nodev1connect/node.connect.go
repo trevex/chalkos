@@ -51,6 +51,9 @@ const (
 	NodeServiceUpgradeProcedure = "/chalkos.node.v1.NodeService/Upgrade"
 	// NodeServiceActivateImageProcedure is the procedure name of the NodeService's ActivateImage RPC.
 	NodeServiceActivateImageProcedure = "/chalkos.node.v1.NodeService/ActivateImage"
+	// NodeServiceDeactivateImageProcedure is the procedure name of the NodeService's DeactivateImage
+	// RPC.
+	NodeServiceDeactivateImageProcedure = "/chalkos.node.v1.NodeService/DeactivateImage"
 	// NodeServiceDiagnosticsProcedure is the procedure name of the NodeService's Diagnostics RPC.
 	NodeServiceDiagnosticsProcedure = "/chalkos.node.v1.NodeService/Diagnostics"
 	// NodeServiceRunDiagnosticProcedure is the procedure name of the NodeService's RunDiagnostic RPC.
@@ -156,6 +159,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("ActivateImage"),
 			Procedure:  NodeServiceActivateImageProcedure,
+		}
+	})
+	nodeServiceDeactivateImageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("DeactivateImage"),
+			Procedure:  NodeServiceDeactivateImageProcedure,
 		}
 	})
 	nodeServiceDiagnosticsSpec = sync.OnceValue(func() connect.Spec {
@@ -315,6 +325,12 @@ type NodeServiceClient interface {
 	// the UKI under its staged name, and the node keeps booting the running image. Available in
 	// normal mode to operators.
 	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
+	// DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
+	// next, its UKI back under its staged name, so the node boots the running image again. It
+	// answers already_inactive while the staged image does not boot next. It is refused with
+	// FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+	// Available in normal mode to operators.
+	DeactivateImage(context.Context, *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error)
 	// Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as
 	// ip route get, that RunDiagnostic runs. Available in maintenance and normal mode to readers.
 	// The console may call it.
@@ -607,6 +623,12 @@ type NodeServiceHandler interface {
 	// the UKI under its staged name, and the node keeps booting the running image. Available in
 	// normal mode to operators.
 	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
+	// DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
+	// next, its UKI back under its staged name, so the node boots the running image again. It
+	// answers already_inactive while the staged image does not boot next. It is refused with
+	// FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+	// Available in normal mode to operators.
+	DeactivateImage(context.Context, *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error)
 	// Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as
 	// ip route get, that RunDiagnostic runs. Available in maintenance and normal mode to readers.
 	// The console may call it.
@@ -719,6 +741,7 @@ func RegisterNodeServiceHandler(server *connect.Server, svc NodeServiceHandler) 
 		connect.Method{Spec: nodeServiceRebootSpec(), Handler: adapter.reboot},
 		connect.Method{Spec: nodeServiceUpgradeSpec(), Handler: adapter.upgrade},
 		connect.Method{Spec: nodeServiceActivateImageSpec(), Handler: adapter.activateImage},
+		connect.Method{Spec: nodeServiceDeactivateImageSpec(), Handler: adapter.deactivateImage},
 		connect.Method{Spec: nodeServiceDiagnosticsSpec(), Handler: adapter.diagnostics},
 		connect.Method{Spec: nodeServiceRunDiagnosticSpec(), Handler: adapter.runDiagnostic},
 		connect.Method{Spec: nodeServiceRollbackConfigSpec(), Handler: adapter.rollbackConfig},
@@ -839,6 +862,10 @@ func (UnimplementedNodeServiceHandler) Upgrade(context.Context, NodeServiceUpgra
 
 func (UnimplementedNodeServiceHandler) ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.ActivateImage is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) DeactivateImage(context.Context, *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.DeactivateImage is not implemented")
 }
 
 func (UnimplementedNodeServiceHandler) Diagnostics(context.Context, *v1.DiagnosticsRequest) (*v1.DiagnosticsResponse, error) {
@@ -972,6 +999,14 @@ func (c *nodeServiceClient) Upgrade(ctx context.Context) (NodeServiceUpgradeClie
 func (c *nodeServiceClient) ActivateImage(ctx context.Context, req *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error) {
 	var res v1.ActivateImageResponse
 	if err := c.client.CallUnary(ctx, nodeServiceActivateImageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) DeactivateImage(ctx context.Context, req *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error) {
+	var res v1.DeactivateImageResponse
+	if err := c.client.CallUnary(ctx, nodeServiceDeactivateImageSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1177,6 +1212,18 @@ func (h nodeServiceHandler) activateImage(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ActivateImage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) deactivateImage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeactivateImageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeactivateImage(ctx, &req)
 	if err != nil {
 		return err
 	}

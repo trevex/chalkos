@@ -188,11 +188,16 @@ func TestLater(t *testing.T) {
 		}
 
 		start = time.Now()
+		checks := 0
 		err = Until(t.Context(), "", 5*time.Second, time.Second, func(context.Context) error {
+			checks++
+			if checks > 1 {
+				return nil
+			}
 			return Later{After: time.Hour, Err: errors.New("x")}
 		})
-		if err == nil || err.Error() != "x" || time.Since(start) != 5*time.Second {
-			t.Errorf("err = %v after %v, want x at the deadline of 5s", err, time.Since(start))
+		if err == nil || err.Error() != "x" || time.Since(start) != 5*time.Second || checks != 1 {
+			t.Errorf("err = %v after %v and %d checks, want x at the deadline of 5s after one", err, time.Since(start), checks)
 		}
 	})
 }

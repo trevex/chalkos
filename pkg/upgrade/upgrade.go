@@ -374,6 +374,45 @@ func (n *Node) Activate(ctx context.Context, rootHash []byte) (Result, error) {
 	return Result{Entry: name, Active: true}, nil
 }
 
+// Deactivate undoes Activate: the image's entry that boots next goes back under its staged name,
+// with the generation it boots by, so the running image boots next again. alreadyInactive is set
+// while the image is staged and does not boot next. It refuses with no image staged, or with
+// another staged or booting next. The rename is the only change. The caller keeps Install,
+// Activate and Rollback from running meanwhile.
+func (n *Node) Deactivate(ctx context.Context, rootHash []byte) (alreadyInactive bool, err error) {
+	running, err := uki.RunningHash(n.Cmdline)
+	if err != nil {
+		return false, err
+	}
+	if bytes.Equal(rootHash, running) {
+		return false, refused(fmt.Errorf("the node runs the image %x, which is not staged", rootHash))
+	}
+	imageID, all, booted, err := n.bootState(running)
+	if err != nil {
+		return false, err
+	}
+	if active, ok := esp.StagedEntry(all, imageID, booted); ok {
+		if !bytes.Equal(active.RootHash, rootHash) {
+			return false, refused(fmt.Errorf("the image %x boots next from %s, not %x", active.RootHash, active.File, rootHash))
+		}
+		name := esp.StagedName(imageID, active.Generation)
+		if err := esp.Name(n.ESP, filepath.Join(n.ESP, esp.LinuxDir, active.File), name, n.Change); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	staged, ok, err := esp.Staged(n.ESP, imageID)
+	switch {
+	case err != nil:
+		return false, err
+	case !ok:
+		return false, refused(errors.New("no image is staged in the inactive slot"))
+	case !bytes.Equal(staged.RootHash, rootHash):
+		return false, refused(fmt.Errorf("the image staged in the inactive slot is %x, not %x", staged.RootHash, rootHash))
+	}
+	return true, nil
+}
+
 // slots is the slot writer of the node's boot disk.
 func (n *Node) slots() *storeslot.Writer {
 	return &storeslot.Writer{Run: n.Run, Disk: n.Disk, OpenPartition: n.OpenPartition, TableLock: n.TableLock, LockWait: n.LockWait, Change: n.Change}

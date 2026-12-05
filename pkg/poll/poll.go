@@ -45,15 +45,19 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 			return p.Err
 		}
 		pause := interval
-		if l, ok := errors.AsType[Later](err); ok {
+		l, later := errors.AsType[Later](err)
+		if later {
 			pause = l.After
 		}
+		// A check that asks to be retried after the deadline is not checked again.
+		last := false
 		if !deadline.IsZero() {
 			left := time.Until(deadline)
 			if left <= 0 {
 				return named(what, err)
 			}
 			prev = err
+			last = later && pause > left
 			pause = min(pause, left)
 		}
 		select {
@@ -63,6 +67,9 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 			}
 			return named(what, err)
 		case <-time.After(pause):
+			if last {
+				return named(what, err)
+			}
 		}
 	}
 }

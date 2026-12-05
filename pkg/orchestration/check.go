@@ -100,6 +100,10 @@ func (c *checks) hooks(d *Descriptor) {
 				c.step(at, s, c.read(at, s.Hook, "health hooks"))
 				if name == "health.cluster" {
 					c.where(at, s)
+					// A run's health has no target of its own.
+					if s.On.Target {
+						c.add(at+".on", "a cluster health hook runs on.anyOf or on.each")
+					}
 				}
 			}
 		}
@@ -114,7 +118,12 @@ func (c *checks) phases(d *Descriptor) {
 			c.add(at, "no such phase (they are: %s)", strings.Join(Phases, ", "))
 		}
 		switch p.OnTimeout {
-		case "", "pause", "fail":
+		case "", "fail":
+		case "pause":
+			// A run pauses at a node's safe point, which only the holds' phases start at.
+			if slices.Contains(Phases, name) && name != "beforeReboot" && name != "beforeDelivery" {
+				c.add(at+".onTimeout", "only beforeReboot and beforeDelivery pause on a timeout")
+			}
 		default:
 			c.add(at+".onTimeout", "%q; it is pause or fail", p.OnTimeout)
 		}

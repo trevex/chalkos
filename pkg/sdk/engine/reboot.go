@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/esp"
@@ -154,20 +156,7 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 		return nil
 	}
 	if !rollback {
-		if err := e.dispatch(ctx, n, Activating, "ensure-activated", &Expect{RootHash: hex.EncodeToString(target)}); err != nil {
-			return err
-		}
-		var resp *nodev1.ActivateImageResponse
-		if err := e.call(ctx, n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
-			return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
-		})); err != nil {
-			return err
-		}
-		e.say("%s", ActivatedLine(n.name, image, resp))
-		if resp.AlreadyInstalled {
-			return e.deliverInstalled(ctx, n)
-		}
-		return nil
+		return e.activateStaged(ctx, n, image, target)
 	}
 	if e.stagedAlready(n, st) && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE {
 		// A rollback stages its image without tries while the boot the node runs was not found
@@ -176,7 +165,32 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 		e.say("%s: %s is staged already", n.name, image)
 		return nil
 	}
-	return e.reactivate(ctx, n)
+	err := e.reactivate(ctx, n)
+	// A stop that undid the rollback's activation left its image under its staged name, which a
+	// rollback refuses and an activation makes boot next.
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED && bytes.Equal(boot.GetStaged().GetRootHash(), target) {
+		return e.activateStaged(ctx, n, image, target)
+	}
+	return err
+}
+
+// activateStaged makes the image staged on the node, called image, of the root hash target, boot
+// next, and delivers the run's config to a node that answers it runs the image already.
+func (e *Engine) activateStaged(ctx context.Context, n *node, image string, target []byte) error {
+	if err := e.dispatch(ctx, n, Activating, "ensure-activated", &Expect{RootHash: hex.EncodeToString(target)}); err != nil {
+		return err
+	}
+	var resp *nodev1.ActivateImageResponse
+	if err := e.call(ctx, n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+		return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
+	})); err != nil {
+		return err
+	}
+	e.say("%s", ActivatedLine(n.name, image, resp))
+	if resp.AlreadyInstalled {
+		return e.deliverInstalled(ctx, n)
+	}
+	return nil
 }
 
 // ActivatedLine says what an activation of the image on the node did, as resp answers.
@@ -336,7 +350,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return nil
 	}
 	if described {
-		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+		if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {
 			return err
 		}
 	}
@@ -469,7 +483,7 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 // the image boots next anyway.
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
 	if hold {
-		if err := e.hold(ctx, n, BeforeReboot); err != nil {
+		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
 			// A stop after some of the hold's actions released those that ran; a failure after one
 			// ran gets the phase's completion actions, as the action may have applied part way.
 			if n.held && !stopping(ctx) {
@@ -511,14 +525,26 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 			return e.unhold(ctx, n, err)
 		}
 	}
-	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
-		// Nothing was sent: a stop releases the node.
+	// A reboot that was not sent, for a stop, releases the node, once the image the run activated
+	// no longer boots next, as the node would boot it at a reboot nothing holds it for.
+	unsent := func(err error) error {
+		if activate != nil && n.held && stopping(ctx) {
+			if uerr := e.deactivate(ctx, n, st, t); uerr != nil {
+				return n.stillHeld(fmt.Errorf("%w; %s: %s boots next and the run could not undo that: %w", err, n.name, t.image, uerr))
+			}
+		}
 		return e.releaseOnStop(ctx, n, err)
+	}
+	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
+		return unsent(err)
 	}
 	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
 		_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
 		return err
 	}); err != nil {
+		if client.NotSent(err) && stopping(ctx) {
+			return unsent(err)
+		}
 		return n.stillHeld(err)
 	}
 	e.say("%s: rebooting into %s", n.name, t.image)
@@ -526,6 +552,29 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 		return n.stillHeld(err)
 	}
 	return e.release(ctx, n, t, hold)
+}
+
+// deactivate undoes the activation of t's image on the node, whose status st the run read under
+// its hold, as a completion step: the node boots the image it runs next again, and its record says
+// the image is staged.
+func (e *Engine) deactivate(ctx context.Context, n *node, st *nodev1.StatusResponse, t bootTarget) error {
+	done, cancel, err := e.completing(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	running := st.GetBoot().GetRunning().GetRootHash()
+	if err := e.dispatch(done, n, Activating, "ensure-deactivated", &Expect{RootHash: hex.EncodeToString(running)}); err != nil {
+		return err
+	}
+	if err := e.call(done, n.name, func(conn *client.Conn) error {
+		_, err := conn.DeactivateImage(done, &nodev1.DeactivateImageRequest{RootHash: t.root})
+		return err
+	}); err != nil {
+		return err
+	}
+	e.say("%s: %s no longer boots next; it stays staged", n.name, t.image)
+	return e.mark(done, n, Staged, "ensure-staged")
 }
 
 // unhold releases the node, unless the run did not hold it, after err, which nothing the run sent
@@ -585,6 +634,7 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		return nil
 	}
 	spec := n.policy.Phase(p)
+	e.expectFrom(n, p)
 	step := "hold"
 	if p == BeforeDelivery {
 		step = "hold-delivery"
@@ -625,14 +675,18 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		}
 	}
 	if spec.Rerun && dispatched {
-		return e.gates(ctx, n, p, spec)
+		err := e.gates(ctx, n, p, spec)
+		if gt, ok := errors.AsType[*gateTimeout](err); ok {
+			gt.afterActions = true
+		}
+		return err
 	}
 	return nil
 }
 
 // gates runs the phase's gates that apply to the node, each retried until the phase's timeout, a
-// poll.Later error after its delay. A gate's timeout under OnTimeoutPause says that it would pause
-// the run, which it fails for now.
+// poll.Later error after its delay. A gate's timeout under OnTimeoutPause is a *gateTimeout, which
+// pauses the run at the node's safe point.
 func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) error {
 	for _, h := range spec.Gates {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
@@ -649,7 +703,7 @@ func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) er
 			return err
 		})
 		if err != nil && !denied && ctx.Err() == nil && spec.OnTimeout == OnTimeoutPause {
-			return fmt.Errorf("%w; the phase pauses the run on a timeout, which comes with cluster health", err)
+			return &gateTimeout{err: err, obs: gateAnswer(err)}
 		}
 		if err != nil {
 			return err
@@ -687,6 +741,7 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 		n.held = false
 		return nil
 	}
+	e.expectFrom(n, AfterReboot)
 	done, cancel, err := e.completing(ctx)
 	if err != nil {
 		return err
@@ -806,6 +861,7 @@ func (e *Engine) heldForActivation(ctx context.Context, n *node, t bootTarget, e
 // it, unless held is false. While the node is held, each error notes that it stays held.
 func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) error {
 	n.held = held
+	e.expectFrom(n, Ready)
 	if err := e.waitHealthy(ctx, n, t); err != nil {
 		return err
 	}

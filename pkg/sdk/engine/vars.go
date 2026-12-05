@@ -93,16 +93,22 @@ func (p *descriptorPolicy) desiredConfig(name string) map[string]any {
 // desiredImage is the facts of the image the run gives the node: an upgrade's image, a
 // rollback's, else the one it runs.
 func (p *descriptorPolicy) desiredImage(name string, o Observation) map[string]any {
+	// An image without facts has none, whatever the running one has.
 	if n := p.e.nodes[name]; n != nil && n.image != nil {
-		if f := imageFacts(n.image.Facts()); f != nil {
-			return f
-		}
+		return orEmpty(imageFacts(n.image.Facts()))
 	}
 	return orEmpty(o.Image)
 }
 
-// changesImage reports whether the run boots the node into another image than it runs.
+// changesImage reports whether the run boots the node into another image than it runs: a run
+// that stops before the reboot, as until stage or until activate, boots none.
 func (p *descriptorPolicy) changesImage(name string) bool {
+	return p.e.req.Until == UntilReboot && p.targetsOther(name)
+}
+
+// targetsOther reports whether the image the run gives the node, which it boots or stages, is
+// another than the one it runs.
+func (p *descriptorPolicy) targetsOther(name string) bool {
 	n := p.e.nodes[name]
 	o, ok := p.e.seenAs(name)
 	if n == nil || !ok {
@@ -145,7 +151,11 @@ func (p *descriptorPolicy) delivers(name string) bool {
 	case KindDeliver:
 		return true
 	case KindUpgrade:
-		return p.e.req.Until == UntilReboot || p.e.req.Until == UntilActivate && !p.changesImage(name)
+		// A run that withholds config, as a resume of one that did, delivers none.
+		if p.e.Withheld() {
+			return false
+		}
+		return p.e.req.Until == UntilReboot || p.e.req.Until == UntilActivate && !p.targetsOther(name)
 	}
 	return false
 }

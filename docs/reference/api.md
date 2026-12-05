@@ -466,6 +466,32 @@ The response of ActivateImage.
 | `already_active` | bool | Whether the image boots next already, from entry, so nothing changed. |
 | `already_installed` | bool | Whether the node runs the image already, so nothing changed. |
 
+### DeactivateImage { #method-deactivateimage }
+
+DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
+next, its UKI back under its staged name, so the node boots the running image again. It
+answers already_inactive while the staged image does not boot next. It is refused with
+FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+Available in normal mode to operators.
+
+Request: DeactivateImageRequest. Response: DeactivateImageResponse.
+
+#### DeactivateImageRequest { #message-deactivateimagerequest }
+
+The request of DeactivateImage.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `root_hash` | bytes | The verity root hash of the staged image's store, which must be the one in the inactive slot. Required. |
+
+#### DeactivateImageResponse { #message-deactivateimageresponse }
+
+The response of DeactivateImage.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `already_inactive` | bool | Whether the staged image did not boot next already, so nothing changed. |
+
 ### Diagnostics { #method-diagnostics }
 
 Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as

@@ -192,6 +192,11 @@ func TestResumeRefusesOtherFlags(t *testing.T) {
 	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}); err != nil {
 		t.Errorf("the same flags: %v", err)
 	}
+	// Flags compare by value, not as they are said: these two say the same.
+	old.Inputs.Set = Options{"acmedb": {"a": "x, acmedb.b=y"}}
+	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"a": "x", "b": "y"}}}}); err == nil {
+		t.Error("other flags that read the same were taken as the same")
+	}
 }
 
 // A resume of a reboot that failed after the node rebooted, in the wait for its boot or in its

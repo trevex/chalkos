@@ -356,7 +356,7 @@ The options within each, by their path below `chalkos.orchestration`:
 | `phases.<name>.gates.*.maxParallel`{ #chalkosorchestrationphasesgatesmaxparallel } | integer of at least 1 | `1` | How many calls of an `on.each` step run at once. |
 | `phases.<name>.gates.*.on`{ #chalkosorchestrationphasesgateson } | value "target" (singular enum) or chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression or null | `null` | Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none. |
 | `phases.<name>.gates.*.when`{ #chalkosorchestrationphasesgateswhen } | CEL expression, as chalkosLib.cel "…" gives it or null | `null` | The targets the step runs for; every target when null. |
-| `phases.<name>.onTimeout`{ #chalkosorchestrationphasesontimeout } | one of `pause`, `fail` or null | `null` | What a timeout does: pause the run or fail the node; fail when null. |
+| `phases.<name>.onTimeout`{ #chalkosorchestrationphasesontimeout } | one of `pause`, `fail` or null | `null` | What a timeout does: pause the run or fail the node; fail when null. Only beforeReboot and beforeDelivery pause. |
 | `phases.<name>.timeout`{ #chalkosorchestrationphasestimeout } | duration such as 10s, 2m or 1h or null | `null` | How long the phase's gates are retried. |
 | `plan`{ #chalkosorchestrationplan } | attribute set or null | `null` | The hook that splits a change into stages. |
 | `roles`{ #chalkosorchestrationroles } | map of CEL expression, as chalkosLib.cel "…" gives it | `{ }` | A node's roles: the names whose expression holds for it. |

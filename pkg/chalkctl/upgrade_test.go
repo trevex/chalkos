@@ -1109,7 +1109,7 @@ func TestRunFlagsRefused(t *testing.T) {
 		t.Errorf("the refused upgrade asked %q", events)
 	}
 	// A reboot without its flavor's hold follows no orchestration.
-	if err := l.run("node", "reboot", "cp1", "--insecure", "--set", "acmedb.skipVacuum=true"); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "--set and --allow-disruption go with a reboot its flavor holds") {
+	if err := l.run("node", "reboot", "cp1", "--insecure", "--set", "acmedb.skipVacuum=true"); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "--set, --allow-disruption, --allow-degraded and --max-pause go with a reboot its flavor holds") {
 		t.Errorf("node reboot --insecure --set = %v", err)
 	}
 	if events := l.takeEvents(); len(events) != 0 {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
@@ -338,5 +339,36 @@ func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
 	want := "run " + rec.ID + " (" + ta.app.executor + ", fence lab/1): running at n1: ensure-delivered; resume with --resume\n"
 	if out := ta.stdout.String(); !strings.HasSuffix(out, want) {
 		t.Errorf("status, want it to end with %q:\n%s", want, out)
+	}
+}
+
+// runs describe says what paused a paused run, and since when.
+func TestRunsDescribeOfAPausedRun(t *testing.T) {
+	ta := newTestApp(t)
+	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Date(2026, 12, 4, 10, 12, 40, 0, time.UTC)
+	rec := &engine.Record{APIVersion: engine.APIVersion, ID: "lab-20261204-3", Cluster: "lab", Kind: engine.KindUpgrade, Executor: "chalkctl/alice@x1#3f9a",
+		Fence: engine.RecordFence{Cluster: "lab", Generation: 3}, State: engine.Paused, Reason: engine.PausedDegraded, Degraded: "cp3 is being replaced",
+		Health: &engine.HealthObservation{Result: "DENIED", Reason: "acmedb/LAGGING", Message: "cp3: behind", Since: since},
+		Plan:   []engine.Stage{{Waves: [][]string{{"cp1"}, {"cp2"}}, Nodes: map[string]*engine.NodeRecord{"cp1": {State: engine.Done}, "cp2": {State: engine.Staged, Step: "ensure-staged"}}}}}
+	if _, err := store.Save(context.Background(), rec, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if err := ta.run(context.Background(), []string{"runs", "describe", "--cluster", "lab", "--runs-dir", filepath.Join(ta.dir, "runs")}); err != nil {
+		t.Fatal(err)
+	}
+	out := ta.stdout.String()
+	for _, want := range []string{
+		"): paused at cp2: ensure-staged\n",
+		"started degraded: cp3 is being replaced\n",
+		"paused: ClusterDegraded since 2026-12-04T10:12:40Z: DENIED acmedb/LAGGING \"cp3: behind\"\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("runs describe lacks %q:\n%s", want, out)
+		}
 	}
 }

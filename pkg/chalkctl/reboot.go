@@ -45,7 +45,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	f.run.register(fs)
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-drain, the flavor options, --allow-disruption and --set; --timeout may change")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-drain, the flavor options, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change")
 	f.changed = fs.Changed
 	return cmd
 }
@@ -69,7 +69,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		case f.resume:
 			return cli.Usagef("--resume continues the reboot of an installed node; --fingerprint and --insecure go without it")
 		case f.run.given(f.changed):
-			return cli.Usagef("--set and --allow-disruption go with a reboot its flavor holds; --fingerprint and --insecure reboot the node without more")
+			return cli.Usagef("--set, --allow-disruption, --allow-degraded and --max-pause go with a reboot its flavor holds; --fingerprint and --insecure reboot the node without more")
 		}
 		t, err := s.target(name)
 		if err != nil {
