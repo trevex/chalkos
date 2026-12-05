@@ -18,10 +18,10 @@ The examples use the database flavor `acmedb` again, whose nodes run one leader 
 
     This release checks a descriptor when the image builds, ships it in the image's contract, and
     runs it in `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl config apply`: facts,
-    changes, roles, order, phases, constraints, consistency, flags and disruption gates. Cluster
-    health, node health hooks, `expectDegraded`, the plan hook and status columns are declared and
-    checked; the engine runs them from a later release on. `chalkctl node hook` runs each hook by
-    hand.
+    changes, roles, order, phases, constraints, consistency, flags, disruption gates, cluster
+    health and `expectDegraded`. Node health hooks, the plan hook and status columns are declared
+    and checked; the engine runs them from a later release on. `chalkctl node hook` runs each hook
+    by hand.
 
 ## Declare the hooks and the descriptor
 
@@ -174,6 +174,10 @@ run as a whole. Element by element:
 | `disruptive` | refuses the run in preflight while the condition holds, unless `--allow-disruption`, which lets the gate pass without its hook |
 | `constraints`, `consistency` | checked in preflight; a false rule refuses the run with its message |
 | `flags` | typed from `--set <flavor>.<flag>=<value>`, refused when the descriptor has no such flag |
+| `health.cluster`, `expect`, `tolerate` | looked at in preflight and every `interval`; a degraded cluster refuses the run, unless `--allow-degraded`, and pauses it at its next safe point |
+| `settle` | waited for before the run's first wave and after each: health OK for that long |
+| `onTimeout = "pause"` | pauses the run before the node's hold at a gate's timeout, and runs the phase again once health settled |
+| `expectDegraded` | keeps a degradation its `when` matches from pausing the run, for at most `for` |
 
 ## The descriptor
 
@@ -277,7 +281,7 @@ Each expression sees the variables of its place:
 | `node.status.<flavor>` | the facts hook's answer | everywhere but `changes` |
 | `running`, `desired` | the running and desired image and config | `changes` |
 | `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf` |
-| `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `health.expect` |
+| `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded` |
 | `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the image changes; the changed documents | `order`, phases, `constraints` |
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
@@ -330,6 +334,43 @@ $ chalkctl upgrade --set acmedb.skipVacuum=true
 
 A flag's `type` is `bool`, `int` or `string`, and its `default` must be of it. Expressions read it
 as `flags.skipVacuum`.
+
+## Cluster health
+
+`health.cluster` names the hooks that judge the whole cluster. Each runs `on.anyOf`, on the node
+the engine picks and pins, or `on.each`, on every node it selects; a cluster health hook has no
+target of its own, so the build refuses `on.target`. `expect` is CEL over `facts`, the hooks'
+facts merged by top-level field, where the lists of an `on.each` hook's nodes are joined into one:
+
+```nix
+chalkos.orchestration.health = {
+  cluster = [ (hooks.replication.on (on.anyOf (cel "role.leader")) { }) ];
+  expect = cel "facts.voters.all(v, v.lagBytes < 1048576) && facts.leader != ''";
+  settle = "2m";
+  interval = "10s";
+  tolerate.maxUnhealthyNodes = 0;
+};
+```
+
+A look at health is unhealthy when a hook answers `RETRY` or `DENIED` or fails, when `expect`
+does not hold, which gives the reason `chalkos.dev/EXPECT_FAILED`, or when more nodes outside the
+run's current wave than `tolerate.maxUnhealthyNodes` are unreachable or run a boot that was not
+found healthy, which gives `chalkos.dev/NODES_UNHEALTHY`. `interval` is 10s when unset; `settle`
+is how long health must stay OK before the run takes the next node.
+
+A phase declares the degradation it causes with `expectDegraded`: a condition over `facts` and
+`target`, and how long it may last. From the phase's start until the cluster settled after the
+node, an unhealthy look whose `when` holds does not pause the run:
+
+```nix
+chalkos.orchestration.phases.beforeReboot.expectDegraded = {
+  when = cel "facts.voters.filter(v, !v.healthy).map(v, v.name) == [target.name]";
+  for = "15m";
+};
+```
+
+The trail says each use, as `db-2: expected degradation: db-2 is not replicating, 2m14s of
+15m`. Past `for`, or once `when` no longer holds, the degradation pauses the run as any other.
 
 ## Constraints and consistency
 
