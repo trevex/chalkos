@@ -192,7 +192,20 @@ func TestCheckOperations(t *testing.T) {
 		}, acmeDeclarations, []string{cred + `[0].output.type: "text"; it is credential, as the step gives the leaf it issues`}},
 		"render of an issued leaf not a credential": {func(d *Descriptor) {
 			d.Operations["credential"].Steps[1].Output.Type = OutputText
-		}, acmeDeclarations, []string{cred + `[1].output.type: "text"; it is credential, as the step gives the leaf of step credential`}},
+		}, acmeDeclarations, []string{cred + `[1].output.type: "text"; it is credential, as the step gives the credential of step credential`}},
+		"render of a render of an issued leaf not a credential": {func(d *Descriptor) {
+			op := d.Operations["credential"]
+			op.Steps[1].Output = nil
+			op.Steps = append(op.Steps, OpStep{Name: "copy", Engine: EngineRender, Render: &Render{Template: "{{.x}}", Values: map[string]string{"x": "steps.render"}},
+				Output: &Output{Name: "copy", Type: OutputText}})
+			d.Operations["credential"] = op
+		}, acmeDeclarations, []string{cred + `[2].output.type: "text"; it is credential, as the step gives the credential of step render`}},
+		"steps by a computed name": {func(d *Descriptor) {
+			d.Operations["credential"].Steps[1].Render.Values["x"] = "steps[args.user]"
+		}, acmeDeclarations, []string{cred + "[1].render.values.x: steps is read by a step's name alone, as steps.<name>"}},
+		"an argument the operation does not take": {func(d *Descriptor) {
+			d.Operations["members"].Steps[0].On = On{AnyOf: "args.user == ''"}
+		}, acmeDeclarations, []string{"chalkos.orchestration.operations.members.steps[0].on.anyOf: ERROR: <input>:1:5: undefined field 'user'"}},
 		"template": {func(d *Descriptor) {
 			d.Operations["credential"].Steps[1].Render.Template = "{{.ca"
 		}, acmeDeclarations, []string{cred + "[1].render.template: template: render:1: unclosed action"}},

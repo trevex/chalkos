@@ -228,14 +228,15 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 				c.add(sat+".output.type", "%q; it is credential, as the step gives %s", o.Type, from)
 			}
 		}
-		if s.Engine == EngineIssue {
+		// A render of a credential is one too, whether or not it is an output.
+		if credentialFrom(s, issued) != "" {
 			issued = append(issued, s.Key())
 		}
 	}
 }
 
 // credentialFrom says what makes the step's value a credential: a leaf it issues, or one of the
-// issue steps issued that its render values read; empty for neither.
+// credentials, issued, of earlier steps that its render values read; empty for neither.
 func credentialFrom(s OpStep, issued []string) string {
 	switch {
 	case s.Engine == EngineIssue:
@@ -244,7 +245,7 @@ func credentialFrom(s OpStep, issued []string) string {
 		for _, name := range slices.Sorted(maps.Keys(s.Render.Values)) {
 			for _, read := range stepsRead(s.Render.Values[name]) {
 				if slices.Contains(issued, read) {
-					return "the leaf of step " + read
+					return "the credential of step " + read
 				}
 			}
 		}
@@ -429,6 +430,18 @@ func ArgSchemas(op Operation) (map[string]ArgSchema, error) {
 // laterSteps adds a problem for each steps.<name> the expression at path reads that is no
 // earlier step of the operation.
 func (c *checks) laterSteps(x expression, a *celast.AST) {
+	// steps is read by a literal name alone, so the check knows which steps an expression reads.
+	named := map[int64]bool{}
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if _, in, ok := fieldOf(e); ok && in.Kind() == celast.IdentKind && in.AsIdent() == "steps" {
+			named[in.ID()] = true
+		}
+	}))
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if e.Kind() == celast.IdentKind && e.AsIdent() == "steps" && !named[e.ID()] {
+			c.add(x.path, "steps is read by a step's name alone, as steps.<name>")
+		}
+	}))
 	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
 		field, in, ok := fieldOf(e)
 		if !ok || in.Kind() != celast.IdentKind || in.AsIdent() != "steps" {
@@ -518,28 +531,30 @@ func (e *envs) argsType(b *Bundle, op string) (*types.Type, error) {
 	if !ok {
 		return nil, fmt.Errorf("no operation %s", op)
 	}
-	at := types.NewMapType(types.StringType, types.DynType)
-	if len(o.Args) > 0 {
-		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(o.Args))
-		if err != nil {
-			return nil, err
-		}
-		// The arguments are the properties alone, so args.<name> of another name fails the check.
-		if m, ok := doc.(map[string]any); ok {
-			if _, given := m["additionalProperties"]; !given {
-				m["additionalProperties"] = false
-			}
-		}
-		comp := jsonschema.NewCompiler()
-		if err := comp.AddResource("args.json", doc); err != nil {
-			return nil, err
-		}
-		s, err := comp.Compile("args.json")
-		if err != nil {
-			return nil, err
-		}
-		at = e.provider.Of(s, []string{"args", op})
+	// An operation without arguments has an args of no fields, so args.<name> fails the check.
+	raw := o.Args
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{"type": "object", "properties": {}}`)
 	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	// The arguments are the properties alone, so args.<name> of another name fails the check.
+	if m, ok := doc.(map[string]any); ok {
+		if _, given := m["additionalProperties"]; !given {
+			m["additionalProperties"] = false
+		}
+	}
+	comp := jsonschema.NewCompiler()
+	if err := comp.AddResource("args.json", doc); err != nil {
+		return nil, err
+	}
+	s, err := comp.Compile("args.json")
+	if err != nil {
+		return nil, err
+	}
+	at := e.provider.Of(s, []string{"args", op})
 	e.args[op] = at
 	return at, nil
 }
