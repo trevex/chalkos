@@ -1,0 +1,462 @@
+// Package enginetest fakes a cluster for the orchestration engine: nodes that answer the node API
+// and HookService from a script, in this process, so tests run in a synctest bubble. Each node runs
+// a root hash, holds config and a fence, reboots at once into what it boots next, and answers each
+// hook from the script, else OK. It imports no part of the engine, so the engine's own tests use
+// it.
+package enginetest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
+)
+
+// Cluster is a fake cluster; it is a flavor.Nodes.
+type Cluster struct {
+	Name string
+	// Orchestration and Hooks are what every node's image carries unless the node gives its own:
+	// Contract serves them.
+	Orchestration, Hooks []byte
+	Nodes                map[string]*Node
+	// OnCall, when set, hears each hook a node answered, after the answer is made and with the
+	// cluster's lock held; the answer reaches the caller after it returns.
+	OnCall func(hook, node string)
+	// Operator makes the nodes answer the run as to a client of the operator role, which may not
+	// read their config, as chalkd does. Partial makes the cluster one known without its
+	// documents, as without fleet documents.
+	Operator, Partial bool
+
+	mu     sync.Mutex
+	events []string
+	calls  []string
+	table  *hook.Table
+}
+
+// Node is a fake node. Its fields are read and written under the cluster's lock once a test runs.
+type Node struct {
+	Name, Flavor string
+	// Running is the root hash it runs, Staged the one in its inactive slot, Active whether that
+	// boots next.
+	Running, Staged []byte
+	Active          bool
+	// Config is its documents as YAML, Version their version; Desired the documents the cluster
+	// gives it, its Config when empty. Activation is the activation of its config its status
+	// reports.
+	Config, Version, Desired string
+	Activation               *nodev1.ConfigActivation
+	// Facts is what the facts hook answers on it.
+	Facts map[string]any
+	// Previous is the image its status names as the one it ran before; StagedOrchestration and
+	// StagedHooks the bundle of its staged image, whose contract it serves only while an image is
+	// staged.
+	Previous                         []byte
+	StagedOrchestration, StagedHooks []byte
+	// Orchestration and Hooks replace the cluster's for this node's running image when set; a
+	// node of another flavor than the cluster's hooks carries none of them.
+	Orchestration, Hooks []byte
+	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY 2s",
+	// "DENIED REASON message" or "FAILED message", which fails the call with HOOK_FAILED; the last
+	// one repeats. A hook without a script answers OK.
+	Script map[string][]string
+	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
+	Unhealthy, Down bool
+	// LoseAnswers loses the answers of that many of its next calls after it took them, as a
+	// connection that broke before the answer came does; Unreached makes that many of its next
+	// calls not reach it, as Down does.
+	LoseAnswers, Unreached int
+
+	c     *Cluster
+	boot  int
+	fence *nodev1.Fence
+	trial *nodev1.ConfigTrial
+	// answered counts each hook's answers, which pick the script's next one.
+	answered map[string]int
+	// results are its write hooks' final results, by run and step.
+	results map[[2]string]*hookv1.RunResponse
+	mux     *http.ServeMux
+}
+
+// New is a cluster of the nodes, each served in process. A node without a flavor gets acmedb's.
+func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
+	c := &Cluster{Name: name, Orchestration: orchestration, Hooks: hooks, Nodes: map[string]*Node{}}
+	if len(hooks) > 0 {
+		t, err := hook.ParseTable(hooks)
+		if err != nil {
+			panic(err)
+		}
+		c.table = t
+	}
+	for _, n := range nodes {
+		if n.Flavor == "" && c.table != nil {
+			n.Flavor = c.table.Flavor
+		}
+		n.c, n.answered, n.results = c, map[string]int{}, map[[2]string]*hookv1.RunResponse{}
+		server := connect.NewServer()
+		nodev1connect.RegisterNodeServiceHandler(server, nodeService{n: n})
+		hookv1connect.RegisterHookServiceHandler(server, hookService{n})
+		n.mux = http.NewServeMux()
+		connecthttp.Mount(n.mux, server)
+		c.Nodes[n.Name] = n
+	}
+	return c
+}
+
+// Cluster is the cluster the nodes are of: its documents are the nodes' Desired, else their
+// Config.
+func (c *Cluster) Cluster() flavor.Cluster { return cluster{c} }
+
+// Call runs fn on a connection to node; fn's error names the node.
+func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	n, ok := c.Nodes[node]
+	if !ok {
+		return flavor.Named(node, fmt.Errorf("no node %s", node))
+	}
+	c.mu.Lock()
+	down := n.Down || n.Unreached > 0
+	if n.Unreached > 0 {
+		n.Unreached--
+	}
+	c.mu.Unlock()
+	if down {
+		return flavor.Named(node, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")))
+	}
+	err := fn(client.InProcess(n.mux))
+	c.mu.Lock()
+	lost := n.LoseAnswers > 0
+	if lost {
+		n.LoseAnswers--
+	}
+	c.mu.Unlock()
+	if lost {
+		err = connect.NewError(connect.CodeUnavailable, "read "+node+": connection reset by peer")
+	}
+	return flavor.Named(node, err)
+}
+
+// Dial connects to node anew, as an engine's Dial does; a node that is Down is not reached.
+func (c *Cluster) Dial(_ context.Context, node string) (*client.Conn, error) {
+	n, ok := c.Nodes[node]
+	if !ok {
+		return nil, fmt.Errorf("no node %s", node)
+	}
+	c.mu.Lock()
+	down := n.Down
+	c.mu.Unlock()
+	if down {
+		return nil, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused"))
+	}
+	return client.InProcess(n.mux), nil
+}
+
+// ViaFirst calls fn on the first of names that answers, as flavor.Nodes does.
+func (c *Cluster) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return flavor.ViaFirst(ctx, c.Call, names, next, fn)
+}
+
+// Events are what changed the nodes and which hooks ran, in order: "reboot cp1",
+// "hook drain on cp1 for w1: OK".
+func (c *Cluster) Events() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.events)
+}
+
+// Calls are the hook calls the nodes got, as "quorum on cp2 for cp1 (attempt 1): OK".
+func (c *Cluster) Calls() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.calls)
+}
+
+// Lock holds the cluster's lock, under which a test changes its nodes while a run goes on.
+func (c *Cluster) Lock() func() {
+	c.mu.Lock()
+	return c.mu.Unlock
+}
+
+func (c *Cluster) event(format string, args ...any) {
+	c.events = append(c.events, fmt.Sprintf(format, args...))
+}
+
+type cluster struct{ c *Cluster }
+
+func (c cluster) Name() string        { return c.c.Name }
+func (c cluster) Partial() bool       { return c.c.Partial }
+func (c cluster) NodeNames() []string { return slices.Sorted(maps.Keys(c.c.Nodes)) }
+func (c cluster) Documents(node string) ([]config.Document, error) {
+	n, ok := c.c.Nodes[node]
+	if !ok {
+		return nil, fmt.Errorf("no node %s", node)
+	}
+	c.c.mu.Lock()
+	text := n.Desired
+	if text == "" {
+		text = n.Config
+	}
+	c.c.mu.Unlock()
+	return config.Parse(strings.NewReader(text))
+}
+
+// Image is an image an upgrade stages, which the nodes pull: an engine.Image.
+type Image struct {
+	ImageName            string
+	Root                 []byte
+	Orchestration, Hooks []byte
+}
+
+func (i Image) Name() string                { return i.ImageName }
+func (i Image) Header() *nodev1.ImageHeader { return &nodev1.ImageHeader{RootHash: i.Root} }
+func (i Image) Source() *nodev1.ImageSource {
+	return &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: "registry.test/" + i.ImageName}}}
+}
+func (Image) Size() uint64                       { return 0 }
+func (Image) Stream() (io.Reader, func(), error) { return nil, nil, errors.New("pulled") }
+func (Image) Facts() *anypb.Any                  { return nil }
+func (i Image) Origin() string                   { return "registry.test/" + i.ImageName }
+func (i Image) Bundle() (*orchestration.Bundle, error) {
+	return orchestration.Load(i.Orchestration, i.Hooks)
+}
+
+// nodeService is a node's NodeService; the calls the engine does not make are not faked.
+type nodeService struct {
+	nodev1connect.UnimplementedNodeServiceHandler
+	n *Node
+}
+
+func (s nodeService) lock() (*Node, func()) { return s.n, s.n.c.Lock() }
+
+func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: "metal"}, nil
+}
+
+func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.boot), Blessed: true}
+	if n.Previous != nil {
+		b.Previous = &nodev1.BootImage{RootHash: n.Previous}
+	}
+	if req.GetCheckHealth() {
+		b.Health = &nodev1.BootHealth{Healthy: !n.Unhealthy, Settled: true}
+		if n.Unhealthy {
+			b.Health.Error = "it is scripted unhealthy"
+		}
+	}
+	if n.Staged != nil {
+		b.Staged, b.StagedState = &nodev1.BootImage{RootHash: n.Staged}, nodev1.SlotState_SLOT_STATE_STAGED
+		if n.Active {
+			b.StagedState = nodev1.SlotState_SLOT_STATE_ACTIVE
+		}
+	}
+	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence}, nil
+}
+
+func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if req.GetStaged() {
+		if n.Staged == nil {
+			return nil, connect.NewError(connect.CodeNotFound, "no image is staged in the inactive slot")
+		}
+		return &nodev1.ContractResponse{Orchestration: n.StagedOrchestration, Hooks: n.StagedHooks, DescriptorDigest: orchestration.Digest(n.StagedOrchestration, n.StagedHooks)}, nil
+	}
+	orch, hooks := n.running()
+	return &nodev1.ContractResponse{Orchestration: orch, Hooks: hooks, DescriptorDigest: orchestration.Digest(orch, hooks)}, nil
+}
+
+// running is the orchestration and the hook table of the image the node runs: its own, else the
+// cluster's; an image of another flavor carries none of the cluster's. The lock is held.
+func (n *Node) running() (orch, hooks []byte) {
+	if n.Orchestration != nil || n.Hooks != nil {
+		return n.Orchestration, n.Hooks
+	}
+	if n.c.table != nil && n.Flavor == n.c.table.Flavor {
+		return n.c.Orchestration, n.c.Hooks
+	}
+	return nil, nil
+}
+
+func (s nodeService) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if n.c.Operator {
+		return nil, connect.NewError(connect.CodePermissionDenied, "GetConfig needs the admin role")
+	}
+	if n.Config == "" {
+		return nil, connect.NewError(connect.CodeNotFound, "no config")
+	}
+	return &nodev1.GetConfigResponse{Documents: n.Config, Version: n.Version}, nil
+}
+
+// fenced checks the call's token as chalkd does: an older one, or an equal one of another
+// executor, is refused with STALE_FENCE, a newer one raises the node. The lock is held.
+func (n *Node) fenced(ctx context.Context) error {
+	info, ok := connect.CallInfoForServerContext(ctx)
+	if !ok {
+		return connect.NewError(connect.CodeInvalidArgument, "no call info")
+	}
+	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	if err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+	f.Executor = info.RequestHeader().Get(client.ExecutorHeader)
+	if n.fence != nil && (f.Generation < n.fence.Generation || f.Generation == n.fence.Generation && f.Executor != n.fence.Executor) {
+		accepted := client.Fence{Cluster: n.fence.Cluster, Generation: n.fence.Generation}.String()
+		detail, _ := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": f.String(), "accepted": accepted})
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("fence %s is older than %s", f, accepted)).WithDetail(detail)
+	}
+	if n.fence == nil || f.Generation > n.fence.Generation {
+		n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: f.Executor}
+	}
+	return nil
+}
+
+func (s nodeService) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	return &nodev1.FenceResponse{Fence: n.fence}, nil
+}
+
+func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServiceUpgradeServerStream) (*nodev1.UpgradeResponse, error) {
+	var root []byte
+	for {
+		req, err := stream.Receive()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h := req.GetHeader(); h != nil {
+			root = h.GetImage().GetRootHash()
+		}
+	}
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	if bytes.Equal(root, n.Running) {
+		return &nodev1.UpgradeResponse{AlreadyInstalled: true}, nil
+	}
+	n.Staged, n.Active = root, false
+	n.c.event("stage %s", n.Name)
+	return &nodev1.UpgradeResponse{Entry: "chalkos_2.efi"}, nil
+}
+
+func (s nodeService) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	switch {
+	case bytes.Equal(req.GetRootHash(), n.Running):
+		return &nodev1.ActivateImageResponse{AlreadyInstalled: true}, nil
+	case !bytes.Equal(req.GetRootHash(), n.Staged):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
+	}
+	n.Active = true
+	n.c.event("activate %s", n.Name)
+	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
+}
+
+func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	n.Staged, n.Active = req.RootHash, true
+	return &nodev1.RollbackImageResponse{Entry: "chalkos_1+3.efi"}, nil
+}
+
+// Reboot boots what boots next at once: a new boot ID, blessed, and healthy unless Unhealthy.
+func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	n.boot++
+	if n.Active {
+		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
+		// chalkd, the node serves no bundle of the image that ran, which its inactive slot keeps.
+		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
+		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, nil, nil
+	}
+	n.c.event("reboot %s", n.Name)
+	return &nodev1.RebootResponse{}, nil
+}
+
+// ApplyConfig takes the request's config as its documents and version; a trial is recorded.
+func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	if req.GetTry() != nil {
+		n.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: n.Version, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}
+		n.c.event("apply %s on trial", n.Name)
+	} else {
+		n.c.event("apply %s", n.Name)
+	}
+	n.Version, n.Activation = req.Config, nil
+	return &nodev1.ApplyConfigResponse{}, nil
+}
+
+func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	if n.trial == nil || req.GetVersion() != n.trial.Version {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
+	}
+	n.trial = nil
+	n.c.event("confirm %s", n.Name)
+	return &nodev1.ConfirmConfigResponse{}, nil
+}
+
+func (s nodeService) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	if n.trial == nil || req.GetVersion() != n.trial.PreviousVersion {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial rolls back to config %q", req.GetVersion()))
+	}
+	n.Version, n.trial = n.trial.PreviousVersion, nil
+	n.c.event("rollback-config %s", n.Name)
+	return &nodev1.RollbackConfigResponse{}, nil
+}

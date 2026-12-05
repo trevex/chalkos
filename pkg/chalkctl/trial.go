@@ -65,6 +65,14 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	defer fz.Close()
 	deadline := tr.Deadline.AsTime()
 	e := a.engine(t.nodes, nil, &printer{w: a.stdout})
+	// A descriptor's delivered gates take the flags the run that delivered the trial set.
+	rec, _, err := a.readRecord(n.NodeFlags, runsName(t.nodes.cluster))
+	if err != nil {
+		return err
+	}
+	if set, ok := engine.TrialFlags(rec, t.name, tr); ok {
+		e.ConfirmFlags(rec.ID, set)
+	}
 	return e.ConfirmTrial(ctx, t.name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
 }
 

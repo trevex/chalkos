@@ -121,10 +121,15 @@ func TestUpgradeResume(t *testing.T) {
 	}
 	failed := l.readRun()
 	for flag, want := range map[string]string{
-		"--image":           "--resume continues " + failed.ID + " with the image it recorded (" + shortOf(t, img) + "); --image goes without it",
-		"--max-unavailable": "--resume continues " + failed.ID + " with the inputs it recorded; --max-unavailable goes without it",
+		"--image":            "--resume continues " + failed.ID + " with the image it recorded (" + shortOf(t, img) + "); --image goes without it",
+		"--max-unavailable":  "--resume continues " + failed.ID + " with the inputs it recorded; --max-unavailable goes without it",
+		"--set":              "--resume continues " + failed.ID + " with the inputs it recorded; --set goes without it",
+		"--allow-disruption": "--resume continues " + failed.ID + " with the inputs it recorded; --allow-disruption goes without it",
 	} {
-		args := []string{"upgrade", "--resume", flag, map[string]string{"--image": img, "--max-unavailable": "2"}[flag]}
+		args := []string{"upgrade", "--resume", flag}
+		if value := map[string]string{"--image": img, "--max-unavailable": "2", "--set": "kubernetes.deleteEmptyDir=true"}[flag]; value != "" {
+			args = append(args, value)
+		}
 		if err := l.run(args...); err == nil || err.Error() != want {
 			t.Errorf("--resume %s: %v", flag, err)
 		}

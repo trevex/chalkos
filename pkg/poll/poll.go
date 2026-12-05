@@ -45,6 +45,9 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 			return p.Err
 		}
 		pause := interval
+		if l, ok := errors.AsType[Later](err); ok {
+			pause = l.After
+		}
 		if !deadline.IsZero() {
 			left := time.Until(deadline)
 			if left <= 0 {
@@ -77,6 +80,17 @@ type Permanent struct{ Err error }
 func (p Permanent) Error() string { return p.Err.Error() }
 
 func (p Permanent) Unwrap() error { return p.Err }
+
+// Later is a check's error that asks for the next look after After rather than after the wait's
+// interval, as a hook that answers RETRY with a delay does.
+type Later struct {
+	Err   error
+	After time.Duration
+}
+
+func (l Later) Error() string { return l.Err.Error() }
+
+func (l Later) Unwrap() error { return l.Err }
 
 // Sustained is a condition a wait finds again and again, which counts once it has held for
 // Window without a look finding it otherwise.

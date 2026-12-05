@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -50,8 +51,9 @@ type applyConfigFlags struct {
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
-	// options are the flags of the flavors' engine options.
+	// options are the flags of the flavors' engine options; run those of the run's orchestration.
 	options optionFlags
+	run     runFlags
 	// resume continues the cluster's unfinished delivery; changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
@@ -107,7 +109,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	f.options = a.registerOptions(fs, flavor.Options.ApplyOptions)
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try and --no-confirm")
+	f.run.register(fs)
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try, --no-confirm, --allow-disruption and --set")
 	f.changed = fs.Changed
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
 	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
@@ -123,6 +126,13 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 var errNoConfirmSeveral = cli.Usagef("--no-confirm leaves one node's trial open; with several nodes, --until deliver does")
 
 func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string) error {
+	if _, err := f.run.values(); err != nil {
+		return err
+	}
+	// These deliver without a run, which alone follows a flavor's orchestration.
+	if (f.staged || f.diff || f.dryRun) && f.run.given(f.changed) {
+		return cli.Usagef("--set and --allow-disruption go with a run, not with --staged, --diff or --dry-run")
+	}
 	// A node named twice gets the config once, as upgrade upgrades it once.
 	var names []string
 	for _, name := range pos {
@@ -265,7 +275,7 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 		return err
 	}
 	refused := []string{"until", "try", "no-confirm", "ignore-unit", "staged", "diff", "dry-run", "ignore-revoked", "ignore-readiness", "materials"}
-	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, append(refused, f.options.names...)...)
+	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, slices.Concat(refused, runFlagNames, f.options.names)...)
 	if err != nil {
 		return err
 	}
@@ -292,6 +302,9 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
 		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
 	}
+	if err := f.run.apply(&req, resumed); err != nil {
+		return err
+	}
 	if f.materials {
 		req.RefuseOrdered = errors.New("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which --materials does not go with; deliver it without --materials, and any materials before it from fleet documents that keep the versions the nodes run")
 	}
@@ -311,7 +324,9 @@ type applyFront struct {
 	a *app
 	f applyConfigFlags
 	s nodeSet
-	// prepared are the deliveries prepared, by node.
+	// mu guards prepared, the deliveries prepared, by node, which a wave of several nodes
+	// prepares side by side, and the refreshes of revocations their ends write.
+	mu       sync.Mutex
 	prepared map[string]*prepared
 }
 
@@ -368,7 +383,9 @@ func (fr *applyFront) Delivery(ctx context.Context, conn *client.Conn, name stri
 	if err != nil {
 		return nil, engine.DeliveredConfig{}, err
 	}
+	fr.mu.Lock()
 	fr.prepared[name] = p
+	fr.mu.Unlock()
 	return p.req, engine.DeliveredConfig{Version: p.d.Version, Running: p.st.ConfigVersion}, nil
 }
 
@@ -381,6 +398,8 @@ func (fr *applyFront) Applied(name string, resp *nodev1.ApplyConfigResponse) {
 // Finish refreshes the revocations of a delivery that handed out payloads with
 // --ignore-revoked, which may reach the node although the delivery failed.
 func (fr *applyFront) Finish(ctx context.Context, name string, err error) error {
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
 	p := fr.prepared[name]
 	if p == nil || !p.refresh {
 		return err
@@ -451,6 +470,10 @@ func refusedByNode(err error) bool {
 	}
 	return false
 }
+
+// prompting serialises the passwords a delivery to several nodes at once asks on the terminal, so
+// each password and its confirmation stay together.
+var prompting sync.Mutex
 
 // prepared is a delivery chalkctl prepared for a node: its request, the config it delivers, the
 // node's status before it, and the revocations to refresh once the delivery ended.
@@ -570,7 +593,15 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	// secret; a rerun succeeds.
 	var fallback string
 	if !pending {
-		if fallback, err = a.fallbackOf(ctx, st, t, d.Identity.Storage, f.passwordFile, ""); err != nil {
+		// A password asked on the terminal is asked of one node at a time.
+		if f.passwordFile == "" {
+			prompting.Lock()
+		}
+		fallback, err = a.fallbackOf(ctx, st, t, d.Identity.Storage, f.passwordFile, "")
+		if f.passwordFile == "" {
+			prompting.Unlock()
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
@@ -52,9 +53,10 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 		}
 		return err
 	case runs && e.req.Until != UntilReboot:
-		// Until stage and until activate leave the node as it runs, found healthy or not.
+		// Until stage and until activate leave the node as it runs, found healthy or not; until
+		// activate gives it the run's config.
 		e.say("%s: runs %s", n.name, image)
-		return nil
+		return e.deliverInstalled(ctx, n)
 	case runs && boot.GetBlessed():
 		// An earlier run may have stopped while the node did not serve its cluster; it is released
 		// only once it does.
@@ -83,7 +85,11 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 			return bootOf(image, target, st), func() error { return e.activate(ctx, n, st, sent) }
 		})
 	}
-	return e.release(ctx, n, bootTarget{image: image, root: target}, !e.req.Recover)
+	// A node that runs the image gets the run's config once it serves its cluster again.
+	if err := e.release(ctx, n, bootTarget{image: image, root: target}, !e.req.Recover); err != nil {
+		return err
+	}
+	return e.deliverInstalled(ctx, n)
 }
 
 // rebootNode reboots the node into the image it boots next, as it reports once held: the one an
@@ -158,6 +164,9 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 			return err
 		}
 		e.say("%s", ActivatedLine(n.name, image, resp))
+		if resp.AlreadyInstalled {
+			return e.deliverInstalled(ctx, n)
+		}
 		return nil
 	}
 	if e.stagedAlready(n, st) && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE {
@@ -206,6 +215,18 @@ func (e *Engine) Sends(name string, st *nodev1.StatusResponse) bool {
 		return false
 	}
 	return !e.stagedAlready(n, st)
+}
+
+// DeliversLive reports whether the run delivers the node called name its config to the image it
+// runs, as its status st says: an upgrade, unless it stops at staging, to a node that runs its
+// image already with another config. A front end asks for a fallback secret of such a node too.
+func (e *Engine) DeliversLive(name string, st *nodev1.StatusResponse) bool {
+	n, d := e.nodes[name], e.Delivery(name)
+	if e.req.Kind != KindUpgrade || e.req.Until == UntilStage || n == nil || d == nil {
+		return false
+	}
+	_, target := e.target(n)
+	return bytes.Equal(st.GetBoot().GetRunning().GetRootHash(), target) && st.GetConfigVersion() != d.Version
 }
 
 // install sends the node its image with its config, and the fallback secret when the config adds
@@ -268,6 +289,9 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 	switch {
 	case resp.AlreadyInstalled:
 		e.say("%s: runs %s already", n.name, img.Name())
+		if err := e.deliverInstalled(ctx, n); err != nil {
+			return err
+		}
 	case resp.AlreadyStaged && resp.Active:
 		e.say("%s: %s boots next already, as %s; its config is replaced", n.name, img.Name(), resp.Entry)
 	case resp.AlreadyStaged:
@@ -279,6 +303,64 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 		e.say("%s", note)
 	}
 	return e.mark(ctx, n, Staged, "ensure-staged")
+}
+
+// deliverInstalled delivers the run's config to a node that answered that it runs the run's image
+// already, which takes no config with it, when the node runs another config than the run gives
+// it; the node must then report the run's. A node of a flavor with a descriptor passes its
+// beforeDelivery phase first and its delivered gates after, as a delivery's node does; one that
+// runs the config already passes the delivered gates, so a resume after they failed checks it
+// again.
+func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
+	d := e.Delivery(n.name)
+	// Until stage changes no running node.
+	if d == nil || e.req.Until == UntilStage {
+		return nil
+	}
+	image, _ := e.target(n)
+	var st *nodev1.StatusResponse
+	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+		return conn.Status(ctx, &nodev1.StatusRequest{})
+	})); err != nil {
+		return err
+	}
+	_, described := n.policy.(*descriptorPolicy)
+	switch {
+	case st.GetConfigVersion() != d.Version:
+		e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
+	case unfinished(st.GetConfigActivation(), d.Version):
+		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
+	case described:
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+	default:
+		return nil
+	}
+	if described {
+		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+			return err
+		}
+	}
+	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
+		return err
+	}
+	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
+		_, err := conn.ApplyConfig(client.Unbounded(ctx), &nodev1.ApplyConfigRequest{Config: d.Text, FallbackSecret: n.secret})
+		if err != nil {
+			return err
+		}
+		st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+		return err
+	}); err != nil {
+		return err
+	}
+	if st.GetConfigVersion() != d.Version {
+		return fmt.Errorf("%s: runs config %s after the delivery of config %s", n.name, st.GetConfigVersion(), d.Version)
+	}
+	e.say("%s runs config %s", n.name, d.Version)
+	if described {
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+	}
+	return nil
 }
 
 // pendingOutcome says what the upgrade did with the node's pending config p, as the node answers:
@@ -388,7 +470,11 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
 	if hold {
 		if err := e.hold(ctx, n, BeforeReboot); err != nil {
-			// A stop after some of the hold's actions released those that ran.
+			// A stop after some of the hold's actions released those that ran; a failure after one
+			// ran gets the phase's completion actions, as the action may have applied part way.
+			if n.held && !stopping(ctx) {
+				return e.completeAfter(ctx, n, err)
+			}
 			return e.releaseOnStop(ctx, n, err)
 		}
 		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
@@ -476,11 +562,24 @@ func (e *Engine) releaseAfter(ctx context.Context, n *node, err error) error {
 // applies reports whether the hook runs for a node of the role.
 func (h Hook) applies(role flavor.Role) bool { return h.When == nil || h.When(role) }
 
+// applies reports whether the hook h of the phase p runs for the node: its Applies decides when
+// set, else its When over the node's role.
+func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, error) {
+	if h.Applies != nil {
+		return h.Applies(ctx, e.execFor(n, p, h), n.name)
+	}
+	return h.applies(n.role), nil
+}
+
 // hold runs the phase's gates for the node, each retried until the phase's timeout, then its
-// actions, each once the run may still send something; nothing for a node without a policy. Gates
-// alone hold nothing: the record says Holding from before the first action. Before a reboot, the
-// caller records the node held once hold passed, and the node is held once one action passed, so
-// a stop before the others releases it; a node no action held is never released.
+// actions, each once the run may still send something and retried while it asks to be, then, for
+// a phase that reruns them, the gates again when an action ran; nothing for a node without a
+// policy. Gates alone hold nothing: the record says Holding from before the first action. Before
+// a reboot the node counts as held from its first action on, which may apply part way before it
+// fails, so a stop or a failure after it releases the node; a node no action ran for is never
+// released. The caller records the node held once hold passed. A hold before a reboot counts in
+// the record from its first save, unless the record says the node is still held, by a hold that a
+// resume continues and whose release did not start: its steps are named by that count.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -490,22 +589,31 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if p == BeforeDelivery {
 		step = "hold-delivery"
 	}
-	for _, h := range spec.Gates {
-		if !h.applies(n.role) {
-			continue
+	if p == BeforeReboot {
+		e.mu.Lock()
+		// A hold whose release started is over, also when the release did not finish.
+		if r := e.nodeRecord(n.name); r != nil && (!r.Held || r.Step == "release") {
+			r.Holds++
 		}
-		x := e.execFor(n, p, h)
-		if err := poll.Until(ctx, "", cmp.Or(spec.Timeout, e.gateWait()), e.poll(), func(ctx context.Context) error { return h.Run(ctx, x, n.name) }); err != nil {
-			return err
-		}
+		e.mu.Unlock()
+	}
+	if err := e.gates(ctx, n, p, spec); err != nil {
+		return err
 	}
 	dispatched := false
 	for _, h := range spec.Actions {
-		if !h.applies(n.role) {
+		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
 			continue
 		}
+		// The record says the node held from before its first action, which a resume continues.
 		if !dispatched {
+			held := n.held
+			n.held = n.held || p == BeforeReboot
 			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
+				n.held = held
 				return err
 			}
 			dispatched = true
@@ -515,18 +623,54 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		if err := e.runAction(ctx, n, p, h); err != nil {
 			return err
 		}
-		if p == BeforeReboot {
-			n.held = true
+	}
+	if spec.Rerun && dispatched {
+		return e.gates(ctx, n, p, spec)
+	}
+	return nil
+}
+
+// gates runs the phase's gates that apply to the node, each retried until the phase's timeout, a
+// poll.Later error after its delay. A gate's timeout under OnTimeoutPause says that it would pause
+// the run, which it fails for now.
+func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) error {
+	for _, h := range spec.Gates {
+		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		x := e.execFor(n, p, h)
+		denied := false
+		err := poll.Until(ctx, "", cmp.Or(spec.Timeout, e.gateWait()), e.poll(), func(ctx context.Context) error {
+			err := h.Run(ctx, x, n.name)
+			_, denied = errors.AsType[poll.Permanent](err)
+			return err
+		})
+		if err != nil && !denied && ctx.Err() == nil && spec.OnTimeout == OnTimeoutPause {
+			return fmt.Errorf("%w; the phase pauses the run on a timeout, which comes with cluster health", err)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// runAction runs the action h of the phase p for the node, for the run's timeout at most.
+// runAction runs the action h of the phase p for the node, for the run's timeout at most, again
+// after the delay of each poll.Later error.
 func (e *Engine) runAction(ctx context.Context, n *node, p Phase, h Hook) error {
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
-	return h.Run(ctx, e.execFor(n, p, h), n.name)
+	x := e.execFor(n, p, h)
+	return poll.UntilDone(ctx, "", e.poll(), func(ctx context.Context) error {
+		err := h.Run(ctx, x, n.name)
+		if _, later := errors.AsType[poll.Later](err); err == nil || later {
+			return err
+		}
+		return poll.Permanent{Err: err}
+	})
 }
 
 // releaseHooks runs the node's afterReboot actions, which release it, and records it released.
@@ -534,6 +678,11 @@ func (e *Engine) runAction(ctx context.Context, n *node, p Phase, h Hook) error 
 // after a newer fence. An ordinary action a stop ended is followed by the completion actions all
 // the same, and its error returned once they released the node.
 func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
+	return e.releaseActions(ctx, n, false)
+}
+
+// releaseActions is releaseHooks, of the completion actions alone with completionOnly.
+func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly bool) error {
 	if n.policy == nil {
 		n.held = false
 		return nil
@@ -556,10 +705,13 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 	}
 	var stopped error
 	for _, h := range n.policy.Phase(AfterReboot).Actions {
-		if !h.applies(n.role) {
+		if !h.Completion && (ctx.Err() != nil || completionOnly) {
 			continue
 		}
-		if !h.Completion && ctx.Err() != nil {
+		if ok, err := e.applies(done, n, AfterReboot, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		hctx := ctx
@@ -583,6 +735,27 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 	}
 	n.held = false
 	return stopped
+}
+
+// completeAfter runs the completion actions of a node whose hold failed with err after an action
+// ran, and records it at the step that failed again; a node they cannot release stays held.
+func (e *Engine) completeAfter(ctx context.Context, n *node, err error) error {
+	e.mu.Lock()
+	var state NodeState
+	var step string
+	if r := e.nodeRecord(n.name); r != nil {
+		state, step = r.State, r.Step
+	}
+	e.mu.Unlock()
+	if rerr := e.releaseActions(ctx, n, true); rerr != nil {
+		return n.stillHeld(fmt.Errorf("%w; releasing it failed: %w", err, rerr))
+	}
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil && step != "" {
+		r.State, r.Step = state, step
+	}
+	e.mu.Unlock()
+	return err
 }
 
 // releaseOnStop is err of a node the run held, which it releases first when err is the run's stop:
@@ -648,13 +821,22 @@ func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) 
 	return nil
 }
 
-// ready checks, through the node's ready gates, that it serves its flavor's cluster again.
+// ready checks, through the node's ready gates, that it serves its flavor's cluster again. A
+// descriptor's gates read the node as it runs after the reboot: it is read again first.
 func (e *Engine) ready(ctx context.Context, n *node) error {
 	if n.policy == nil {
 		return nil
 	}
+	if _, ok := n.policy.(*descriptorPolicy); ok && len(n.policy.Phase(Ready).Gates) > 0 {
+		if _, err := e.Observe(ctx, n.name, true); err != nil {
+			return err
+		}
+	}
 	for _, h := range n.policy.Phase(Ready).Gates {
-		if h.When != nil && !h.When(n.role) {
+		if ok, err := e.applies(ctx, n, Ready, h); err != nil || !ok {
+			if err != nil {
+				return flavor.Named(n.name, err)
+			}
 			continue
 		}
 		if err := h.Run(ctx, e.execFor(n, Ready, h), n.name); err != nil {
@@ -681,6 +863,14 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	var unhealthyBoot string
 	// state is the wait's state the run printed last, so it prints a line when it changes.
 	var state string
+	// readyFrom is when the ready gates were first asked of the boot readyBoot, which a
+	// descriptor's Ready timeout counts from.
+	var readyFrom time.Time
+	var readyBoot string
+	var readyTimeout time.Duration
+	if _, ok := n.policy.(*descriptorPolicy); ok {
+		readyTimeout = n.policy.Phase(Ready).Timeout
+	}
 	look := func(ctx context.Context) error {
 		var st *nodev1.StatusResponse
 		// readyCheck is set once the boot is the one waited for and healthy: the ready gates then
@@ -716,7 +906,21 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 		}
 		var notReady error
 		if readyCheck {
-			notReady = e.ready(ctx, n)
+			// Each boot waited for gets the whole timeout.
+			if readyFrom.IsZero() || st.GetBoot().GetBootId() != readyBoot {
+				readyFrom, readyBoot = time.Now(), st.GetBoot().GetBootId()
+			}
+			// The phase's timeout bounds each look of the gates, and a pass that comes after it
+			// counts for nothing.
+			rctx, cancel := ctx, context.CancelFunc(func() {})
+			if readyTimeout > 0 {
+				rctx, cancel = context.WithDeadline(ctx, readyFrom.Add(readyTimeout))
+			}
+			notReady = e.ready(rctx, n)
+			cancel()
+			if readyTimeout > 0 && !time.Now().Before(readyFrom.Add(readyTimeout)) {
+				return poll.Permanent{Err: fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, cmp.Or(notReady, errors.New("they passed after it")))}
+			}
 		}
 		if readyCheck && notReady == nil {
 			// The gates passed for the boot the node runs now, which may be another one: the

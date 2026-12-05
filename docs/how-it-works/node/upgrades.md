@@ -425,6 +425,124 @@ expected, or whose reboot the record says was sent, is waited for and released w
 hold or reboot. A run that stops at a Ctrl-C stops between waves, once
 each node of its wave reached `release` or the end of its trial.
 
+## Runs from a descriptor
+
+A flavor whose images carry an orchestration descriptor, as [Orchestrate a
+flavor](../../build/orchestrate-a-flavor.md) writes one, is run from it. A flavor without one keeps
+the Go policy of its SDK flavor, as Kubernetes does in this release, and a flavor with neither has
+no roles: its nodes change in batches of `--max-unavailable`, with no holds and no gates. One run
+can hold flavors of both kinds; each node follows its own flavor's rules.
+
+The plan decides which descriptor each flavor follows:
+
+| Run | Follows | Refused when |
+|---|---|---|
+| upgrade | the descriptor of the images the nodes get | the images of one flavor carry different descriptors |
+| rollback | the descriptor of the image the nodes boot again | |
+| reboot, delivery | the descriptor the flavor's nodes run | the nodes of the flavor's cluster run different descriptors |
+
+The refusal of a reboot or delivery names each descriptor's digest and nodes, and asks to finish
+the upgrade first:
+
+```text
+chalkctl: the nodes of the acmedb flavor run different orchestration descriptors:
+  sha256:41c0a9e2b7d4… (db-1, db-2), sha256:7d2e60f1c8a3… (db-3); finish the upgrade first:
+  chalkctl upgrade
+```
+
+With a descriptor, the plan reads every node of the cluster: its status, its config, its image's
+facts and the answer of the descriptor's facts hook, which the node's roles come from. The engine
+reads them again before each wave, so a step sees the cluster as it is.
+
+The descriptor's `order` makes the waves. Each entry takes the nodes that no entry before it took
+and whose `select` holds, `maxParallel` at a time, or `--max-unavailable` at a time without it. An
+entry whose `when` holds for none of its nodes is skipped, and its nodes fall to the last waves,
+which take every node no entry took.
+
+In a delivery, every node passes its `beforeDelivery` phase before it gets the config and its
+`delivered` gates after. A node on trial retries the `delivered` gates until the trial's deadline
+and is confirmed once they pass. A node of an entry with `maxParallel: 1` always gets its config
+on trial, as a coordinator of an ordered delivery does. A node that gets its config for good runs
+the gates until the phase's `timeout`, and a failure stops the run before the next wave. A node
+that runs the config already runs the `delivered` gates too, so a rerun after a failed gate checks
+the node before it goes on. The gates read the node's current config and facts before each
+attempt. `chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs. An
+upgrade's node that runs the target image already, with other config, gets the run's config the
+same way, through its `beforeDelivery` phase and `delivered` gates, without a reboot, unless the
+upgrade stops at `--until stage`, which changes no running node. A delivery `--until deliver`
+gives its nodes the config one at a time, so it leaves one trial open.
+
+Each step of a phase calls `HookService.Run` on the target, on one node `on.anyOf` selects, or on
+every node `on.each` selects, `maxParallel` at a time. An `on.each` action starts no more nodes
+once one denied it. The node an `on.anyOf` step asks is pinned in the record, and a
+resume asks it again; the step moves to the next node only when the call does not reach the node.
+A write hook asks its pinned node also when the selector no longer matches it, as after the
+leader changed, and moves to another node only when its call never left chalkctl, as when the
+connection could not be made. Once a call may have reached the node, the record says so, and the
+step asks that node alone, also after a resume and while the node is not reached, and the node
+replays the result it kept. Arguments that do not evaluate fail the step without asking
+another node.
+A hook's answer decides what the run does:
+
+| Answer | From a gate | From an action |
+|---|---|---|
+| `OK` | the gate passes | the next step runs |
+| `RETRY` | asked again after its delay | asked again after its delay, until `--timeout` |
+| `DENIED` | asked again until the phase's `timeout`, then the node fails | the run fails with the hook's reason |
+| `DENIED` with a reason in the step's `done` | counts as `OK` | counts as `OK` |
+| a failed hook, `HOOK_FAILED` | the run stops at the step | the run stops at the step |
+
+Each step has its own name in the run: the node it is about, the hold the node is in, the phase
+and the step's place there, as `upgrade/db-1/beforeReboot/actions[1]/drain`. chalkd keeps a write
+hook's result by run and step, so a resume after a crash gets the result of a step that ran
+rather than running it again. A node released and then held again in the same run, as when a
+stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReboot/…`, which run
+anew. The record counts a hold when it starts, unless the node is still held by a hold the resume
+continues; a resumed hold or release keeps its steps and gets the results of those that ran. Two
+steps of one hook in a phase have a result and a pinned node each.
+
+`--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
+so a gate checks the state the action left. A phase whose `onTimeout` is `pause` fails the node at
+a gate's timeout in this release. The `ready` gates of a rebooted node are retried until the
+phase's `timeout`, else until `--timeout`. Each distinct answer goes into the trail once, as
+`db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind by 4 MiB"`.
+
+A node counts as held from its hold's first action on. When the hold fails after that action
+started, such as a drain that cordoned the node and then timed out, the run runs the phase's
+completion actions before it fails, so the node does not stay cordoned. When a node answers that
+it runs the run's image already and runs other config than the run gives it, the engine delivers
+that config before the node is done.
+
+Before the run starts, preflight checks what the descriptors ask, and refuses the run with the
+rule's message:
+
+- each `--set` names a flag of the flavor's descriptor, of its type, and a flavor a node of the run
+  carries;
+- each `consistency` rule holds over the cluster's desired documents;
+- each `constraints` rule holds over the cluster as the run leaves it: a run's node with its
+  desired image once the run reboots it into it, and its desired config and `change.documents`
+  once an upgrade boots it with it or gives it to a node that runs the image already, or a
+  delivery gives it; a reboot and a rollback give no config. The other nodes keep what they run,
+  and their `changes` are of their running state;
+- no disruptive gate the run passes holds its condition, unless the run has `--allow-disruption`;
+  a delivery checks the `beforeDelivery` gates of every node it gives the config, and an upgrade
+  those of a node that runs its image already.
+  Then preflight prints each reason, and the gate passes without its hook, with the reason in the
+  trail.
+
+The plan reads the descriptors of the nodes the run changes: a reboot or a delivery whose nodes
+run no descriptor follows their flavor's Go policy, if any, and does not look for a descriptor on
+the other nodes. A node's config documents are read only for a descriptor whose expressions read
+them, or give a hook or compare a value that carries a config whole, as a node, a list of nodes,
+a change or a config, which takes the admin role; a config's version comes from
+the node's status. The operator role reboots nodes of a flavor whose descriptor reads no documents,
+unless the cluster is known without fleet documents and the descriptor reads the desired ones,
+which are then the running ones.
+Introducing a descriptor through an upgrade needs the running images to serve its facts hook,
+which the plan calls on the nodes before they run the new images.
+
+`--recover` skips preflight, the facts hook, roles and every step, as it skips a Go policy's.
+
 ## A rollback boots the image before again
 
 After an upgrade, the inactive slot holds the image the node ran before, and its UKI and config

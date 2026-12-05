@@ -125,6 +125,11 @@ func TestResumeKeepsPinnedChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The run held w1 once, and the resume releases it without holding it again: its release is
+	// of that hold.
+	if got := rec.Plan[0].Nodes["w1"].Holds; got != 1 {
+		t.Fatalf("w1 recorded %d holds, want 1", got)
+	}
 	rec.Choices = []Choice{{Step: "upgrade/w1/afterReboot/uncordon", Node: "cp2"}}
 	rec.State = Stopped
 	l.mu.Lock()
@@ -173,6 +178,19 @@ func TestResumeRefusesChangedInputs(t *testing.T) {
 	_, err = l.resume(store, &lines{}, rec, l.upgradeRequest(UntilStage, "w1", "w2"))
 	if want := "the run now changes w2, which run " + rec.ID + " did not plan; rerun without --resume to plan afresh"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
+// A resume refuses descriptor flags set otherwise than the run recorded, as an SDK caller that
+// gives none.
+func TestResumeRefusesOtherFlags(t *testing.T) {
+	old := &Record{ID: "lab-1", Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}
+	want := "the flags set are none now, and run lab-1 recorded acmedb.skipVacuum=true; rerun without --resume to plan afresh"
+	if err := sameInputs(old, &Record{}); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}); err != nil {
+		t.Errorf("the same flags: %v", err)
 	}
 }
 

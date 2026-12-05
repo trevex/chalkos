@@ -379,6 +379,13 @@ func TestApplyIsConfigApply(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
 		t.Errorf("apply --materials --staged: err = %v", err)
 	}
+	// A delivery without a run follows no orchestration.
+	for _, flag := range []string{"--diff", "--staged", "--dry-run"} {
+		err = ta.run(context.Background(), []string{"apply", "n1", flag, "--set", "acmedb.skipVacuum=true", "--fleet", ta.fleetFile})
+		if err == nil || !strings.Contains(err.Error(), "--set and --allow-disruption go with a run, not with --staged, --diff or --dry-run") {
+			t.Errorf("apply %s --set: err = %v", flag, err)
+		}
+	}
 }
 
 // recordVarFormat has the node record its VAR volume, alone, as formatted with format.

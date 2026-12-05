@@ -14,6 +14,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -176,6 +177,57 @@ func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *
 		}
 	})
 	return o
+}
+
+// runFlags are the flags of a run's orchestration: --allow-disruption and --set.
+type runFlags struct {
+	allowDisruption bool
+	set             []string
+}
+
+// runFlagNames are the flags of runFlags, which --resume refuses: it takes their values from the
+// run's record.
+var runFlagNames = []string{"allow-disruption", "set"}
+
+func (r *runFlags) register(fs *pflag.FlagSet) {
+	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the reason goes into the run's record")
+	fs.StringArrayVar(&r.set, "set", nil, "FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated")
+}
+
+// given reports whether a flag of runFlags was given, as changed tells.
+func (r runFlags) given(changed func(string) bool) bool {
+	return slices.ContainsFunc(runFlagNames, changed)
+}
+
+// values are the --set values by flavor and flag; one that is no FLAVOR.FLAG=VALUE is refused.
+func (r runFlags) values() (engine.Options, error) {
+	var set engine.Options
+	for _, v := range r.set {
+		key, value, ok := strings.Cut(v, "=")
+		fl, name, dotted := strings.Cut(key, ".")
+		if !ok || !dotted || fl == "" || name == "" {
+			return nil, cli.Usagef("--set %s: give FLAVOR.FLAG=VALUE", v)
+		}
+		if set == nil {
+			set = engine.Options{}
+		}
+		if set[fl] == nil {
+			set[fl] = map[string]string{}
+		}
+		set[fl][name] = value
+	}
+	return set, nil
+}
+
+// apply puts the flags into req, or with resumed the values the run recorded.
+func (r runFlags) apply(req *engine.Request, resumed *engine.Record) error {
+	if resumed != nil {
+		req.AllowDisruption, req.Set = resumed.Inputs.AllowDisruption, resumed.Inputs.Set
+		return nil
+	}
+	set, err := r.values()
+	req.AllowDisruption, req.Set = r.allowDisruption, set
+	return err
 }
 
 // noDelivery is the FrontEnd part of a run that delivers no config by itself.

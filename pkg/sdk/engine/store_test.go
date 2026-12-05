@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // A second store of one cluster is refused while the first is open and names its holder; it
@@ -151,4 +153,34 @@ func TestFileStoreTrailOfTheRun(t *testing.T) {
 	if trail, err := ReadTrail(dir, "lab"); err != nil || len(trail) != 0 {
 		t.Errorf("the next run's trail: %+v, %v", trail, err)
 	}
+}
+
+// hangingStore is a store whose trail does not answer until its caller gives up.
+type hangingStore struct{ *MemoryStore }
+
+func (hangingStore) Trail(ctx context.Context, _ TrailEntry) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A trail that hangs holds the run up for its bound alone: the run finishes, warns once and saves
+// its record.
+func TestTrailOfAStoreThatHangs(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		c, e, out := acmeLab(t, d, acmeNodes(2, "")...)
+		var warnings lines
+		e.Warn = warnings.say
+		store := hangingStore{&MemoryStore{}}
+		e.Store = store
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d))); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := warnings.String(); got != "the run's trail: context deadline exceeded" {
+			t.Errorf("warnings %q", got)
+		}
+		if rec, _, _ := store.Load(t.Context()); rec == nil || rec.State != Succeeded {
+			t.Errorf("record %+v", rec)
+		}
+	})
 }

@@ -113,6 +113,10 @@ type Inputs struct {
 	NoHold         bool     `json:"noHold,omitempty"`
 	NoConfirm      bool     `json:"noConfirm,omitempty"`
 	Options        Options  `json:"options,omitempty"`
+	// Set are the values of descriptor flags the run was given, by flavor.
+	Set Options `json:"set,omitempty"`
+	// AllowDisruption lets gates pass that say the cluster loses availability.
+	AllowDisruption bool `json:"allowDisruption,omitempty"`
 	// Images are the images an upgrade stages, by name.
 	Images map[string]ImageInput `json:"images,omitempty"`
 	// Documents are the versions of the config each node gets, by node.
@@ -179,7 +183,9 @@ type NodeRecord struct {
 	Step string `json:"step,omitempty"`
 	// Held is set while the node's policy holds it: once its hold's actions passed, until its
 	// release.
-	Held       bool         `json:"held,omitempty"`
+	Held bool `json:"held,omitempty"`
+	// Holds counts the holds the run started of the node, which name the current hold's steps.
+	Holds      int          `json:"holds,omitempty"`
 	Dispatched time.Time    `json:"dispatched,omitzero"`
 	Expect     *Expect      `json:"expect,omitempty"`
 	Trial      *TrialRecord `json:"trial,omitempty"`
@@ -202,10 +208,13 @@ type TrialRecord struct {
 	Deadline time.Time `json:"deadline"`
 }
 
-// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes.
+// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes. Sent is set
+// for a write from before its call until the call is known never to have left: a write the node
+// may have run is asked of no other node.
 type Choice struct {
 	Step string `json:"step"`
 	Node string `json:"node"`
+	Sent bool   `json:"sent,omitempty"`
 }
 
 // TrailSummary is the last line of a run's trail and how many it has.
