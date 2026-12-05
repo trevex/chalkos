@@ -169,3 +169,30 @@ func TestSustained(t *testing.T) {
 		t.Error("the condition counts at once after a reset")
 	}
 }
+
+// A check that asks for its next look later is looked at again after its delay, not the interval;
+// a delay past the deadline ends the wait there with the check's error.
+func TestLater(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		start := time.Now()
+		var looks []time.Duration
+		err := Until(t.Context(), "", time.Minute, time.Second, func(context.Context) error {
+			looks = append(looks, time.Since(start))
+			if len(looks) == 1 {
+				return Later{After: 7 * time.Second, Err: errors.New("x")}
+			}
+			return nil
+		})
+		if err != nil || len(looks) != 2 || looks[1] != 7*time.Second {
+			t.Errorf("err = %v, looks at %v; want the second look after 7s", err, looks)
+		}
+
+		start = time.Now()
+		err = Until(t.Context(), "", 5*time.Second, time.Second, func(context.Context) error {
+			return Later{After: time.Hour, Err: errors.New("x")}
+		})
+		if err == nil || err.Error() != "x" || time.Since(start) != 5*time.Second {
+			t.Errorf("err = %v after %v, want x at the deadline of 5s", err, time.Since(start))
+		}
+	})
+}
