@@ -291,9 +291,10 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceRunDiagnosticProcedure: {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	// Upgrade needs the admin role when its header carries config or a fallback secret, as
 	// ApplyConfig does; Upgrade checks that itself, as the table cannot see the header.
-	nodev1connect.NodeServiceUpgradeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
-	nodev1connect.NodeServiceActivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
-	nodev1connect.NodeServiceRollbackImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceUpgradeProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	nodev1connect.NodeServiceActivateImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	nodev1connect.NodeServiceDeactivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+	nodev1connect.NodeServiceRollbackImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
 	// console clears it with Fence, as only the console may.
 	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},

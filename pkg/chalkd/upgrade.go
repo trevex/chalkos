@@ -359,6 +359,32 @@ func (s *Server) ActivateImage(ctx context.Context, req *nodev1.ActivateImageReq
 	return &nodev1.ActivateImageResponse{Entry: res.Entry, AlreadyActive: res.AlreadyStaged, AlreadyInstalled: res.AlreadyInstalled}, nil
 }
 
+// DeactivateImage undoes ActivateImage under the lock an upgrade and a rollback hold: the staged
+// image's UKI goes back under its staged name, so the node boots the running image next.
+// Refusals fail the precondition; a failure to read or change the ESP is internal.
+func (s *Server) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
+	root := req.RootHash
+	if len(root) == 0 {
+		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to deactivate")
+	}
+	unlock, err := s.lockSlots(ctx, "an image's deactivation")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	inactive, err := s.imageSlots().Deactivate(ctx, root)
+	if err != nil {
+		log.Printf("deactivation of %x failed: %v", root, err)
+		return nil, fmt.Errorf("deactivate: %w", err)
+	}
+	if inactive {
+		log.Printf("%x does not boot next already", root)
+	} else {
+		log.Printf("deactivated %x; the running image boots next", root)
+	}
+	return &nodev1.DeactivateImageResponse{AlreadyInactive: inactive}, nil
+}
+
 // checkStagedSlot refuses to activate the staged image, by its root hash, while STATE keeps no
 // config slot for it: the image would boot without config, fail its health check and fall back.
 func (s *Server) checkStagedSlot(rootHash []byte) error {
