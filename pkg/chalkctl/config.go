@@ -92,6 +92,7 @@ func (c *cluster) imageContractOf(name string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, err
 	}
+	c.cache.remember(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, ct)
 	c.mu.Lock()
 	c.contracts[name] = ct
 	c.mu.Unlock()

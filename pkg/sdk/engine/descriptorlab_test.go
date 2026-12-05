@@ -78,7 +78,7 @@ func acmeDescriptor(t *testing.T, fields string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := orchestration.Check(b); len(problems) > 0 {
+	if problems := orchestration.Check(b, nil); len(problems) > 0 {
 		t.Fatalf("the descriptor does not check: %q", problems)
 	}
 	return []byte(d)

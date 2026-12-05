@@ -35,6 +35,10 @@ const (
 	PlaceStage                    // a plan stage's select, requires, done: node, cluster, stage, flags
 	PlaceStatus                   // status.columns: node, role
 	PlaceNodeHealth               // a node health hook's args: node and target, the booting node's name alone
+	// An operation's steps: args, steps, materials, config, cluster, endpoints, flags.
+	PlaceOperation
+	// An operation's on.anyOf and on.each: those of PlaceOperation, node and role.
+	PlaceOperationNode
 )
 
 // The cost of evaluating one expression is bounded at evalCostLimit, a hundredfold of what the
@@ -68,21 +72,26 @@ type envs struct {
 	// clashes are the facts two health hooks give: "a and b both give facts.leader".
 	clashes []string
 	byPlace map[Place]*cel.Env
+	// args are each operation's args type, and byOp the environments of its places.
+	args map[string]*types.Type
+	byOp map[placeKey]*cel.Env
 }
 
 // placeVars are the variables each place sees; the type of change and cluster differ by place.
 var placeVars = map[Place][]string{
-	PlaceRoles:       {"node", "flags"},
-	PlaceChanges:     {"node:running", "running", "desired", "change", "flags"},
-	PlaceOrder:       {"node", "role", "target", "change", "cluster", "flags"},
-	PlaceStep:        {"node", "role", "target", "change", "cluster", "flags"},
-	PlaceHealth:      {"facts", "cluster", "flags"},
-	PlaceExpect:      {"facts", "target", "cluster", "flags"},
-	PlaceConstraint:  {"cluster:after", "change", "flags"},
-	PlaceConsistency: {"cluster", "flags"},
-	PlaceStage:       {"node", "cluster", "stage", "flags"},
-	PlaceStatus:      {"node", "role"},
-	PlaceNodeHealth:  {"node:booting", "target:booting"},
+	PlaceRoles:         {"node", "flags"},
+	PlaceChanges:       {"node:running", "running", "desired", "change", "flags"},
+	PlaceOrder:         {"node", "role", "target", "change", "cluster", "flags"},
+	PlaceStep:          {"node", "role", "target", "change", "cluster", "flags"},
+	PlaceHealth:        {"facts", "cluster", "flags"},
+	PlaceExpect:        {"facts", "target", "cluster", "flags"},
+	PlaceConstraint:    {"cluster:after", "change", "flags"},
+	PlaceConsistency:   {"cluster", "flags"},
+	PlaceStage:         {"node", "cluster", "stage", "flags"},
+	PlaceStatus:        {"node", "role"},
+	PlaceNodeHealth:    {"node:booting", "target:booting"},
+	PlaceOperation:     {"steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
+	PlaceOperationNode: {"node:declared", "role", "steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
 }
 
 // Env is the environment the expressions of place are checked and evaluated in, typed from the
@@ -145,7 +154,7 @@ func newEnvs(b *Bundle) (*envs, error) {
 	for name, f := range d.Flags {
 		flagFields[name] = flagType(f.Type)
 	}
-	e := &envs{provider: p, byPlace: map[Place]*cel.Env{}}
+	e := &envs{provider: p, byPlace: map[Place]*cel.Env{}, args: map[string]*types.Type{}, byOp: map[placeKey]*cel.Env{}}
 	factsType, err := e.healthFacts(b, d, st, obj)
 	if err != nil {
 		return nil, err
@@ -167,7 +176,10 @@ func newEnvs(b *Bundle) (*envs, error) {
 		"facts":          factsType,
 		"flags":          obj(typeFlags, flagFields),
 		"stage":          obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
+		// An operation's node is known by its desired documents alone, its status empty.
+		"node:declared": node,
 	}
+	e.operationVars(obj)
 	return e, nil
 }
 
@@ -267,12 +279,20 @@ func flagType(t string) *types.Type {
 	return types.DynType
 }
 
+// envOf is the environment of place, of the operation op for an operation's place.
+func (e *envs) envOf(b *Bundle, place Place, op string) (*cel.Env, error) {
+	if op != "" {
+		return e.opEnv(b, place, op)
+	}
+	return e.env(place)
+}
+
 func (e *envs) env(place Place) (*cel.Env, error) {
 	if env, ok := e.byPlace[place]; ok {
 		return env, nil
 	}
 	names, ok := placeVars[place]
-	if !ok {
+	if !ok || place == PlaceOperation || place == PlaceOperationNode {
 		return nil, fmt.Errorf("no place %d", place)
 	}
 	opts := append(rules.BaseEnvOptions(), library(), cel.CustomTypeProvider(e.provider))
@@ -338,8 +358,8 @@ type Program struct {
 }
 
 type programKey struct {
-	place Place
-	expr  string
+	place    Place
+	op, expr string
 }
 
 // Compiled are a bundle's expressions, compiled once.
@@ -365,12 +385,15 @@ func Compile(b *Bundle) (*Compiled, error) {
 	}
 	c := &Compiled{Bundle: b, envs: e, byKey: map[programKey]*Program{}}
 	for _, x := range expressionsOf(b.Descriptor) {
-		p, err := c.program(x.place, x.expr)
+		p, err := c.program(x.place, x.op, x.expr)
 		if err != nil {
 			return nil, fmt.Errorf("chalkos.orchestration.%s: %w", x.path, err)
 		}
-		c.ReadsConfig = c.ReadsConfig || p.reads.running
-		c.ReadsDesiredConfig = c.ReadsDesiredConfig || p.reads.desired
+		// An operation's node is its declared one, which no run reads of the node.
+		if x.op == "" {
+			c.ReadsConfig = c.ReadsConfig || p.reads.running
+			c.ReadsDesiredConfig = c.ReadsDesiredConfig || p.reads.desired
+		}
 	}
 	// A bundle of a hook table alone has no descriptor to order the changes of.
 	if b.Descriptor == nil {
@@ -382,15 +405,15 @@ func Compile(b *Bundle) (*Compiled, error) {
 	return c, nil
 }
 
-func (c *Compiled) program(place Place, expr string) (*Program, error) {
-	key := programKey{place, expr}
+func (c *Compiled) program(place Place, op, expr string) (*Program, error) {
+	key := programKey{place, op, expr}
 	if p, ok := c.byKey[key]; ok {
 		return p, nil
 	}
 	if expr == "" {
 		return nil, errEmpty
 	}
-	env, err := c.envs.env(place)
+	env, err := c.envs.envOf(c.Bundle, place, op)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +434,12 @@ func (c *Compiled) program(place Place, expr string) (*Program, error) {
 // []any, string, bool, float64, int64), and returns its value as such a value. An expression the
 // descriptor does not hold is compiled on first use.
 func (c *Compiled) Eval(place Place, expr string, vars map[string]any) (any, error) {
-	p, err := c.program(place, expr)
+	return c.EvalOp(place, "", expr, vars)
+}
+
+// EvalOp is Eval of an expression of the operation op, PlaceOperation or PlaceOperationNode.
+func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (any, error) {
+	p, err := c.program(place, op, expr)
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +456,12 @@ func (c *Compiled) Eval(place Place, expr string, vars map[string]any) (any, err
 
 // Bool is Eval of an expression that gives a bool.
 func (c *Compiled) Bool(place Place, expr string, vars map[string]any) (bool, error) {
-	v, err := c.Eval(place, expr, vars)
+	return c.BoolOp(place, "", expr, vars)
+}
+
+// BoolOp is EvalOp of an expression that gives a bool.
+func (c *Compiled) BoolOp(place Place, op, expr string, vars map[string]any) (bool, error) {
+	v, err := c.EvalOp(place, op, expr, vars)
 	if err != nil {
 		return false, err
 	}
@@ -512,6 +545,10 @@ type expression struct {
 	place      Place
 	want       *types.Type
 	hook, arg  string
+	// op is the operation of an operation's expression, and earlier and later the steps before
+	// its step and from it on.
+	op             string
+	earlier, later []string
 }
 
 // errEmpty is the problem of a required expression left empty.
@@ -586,5 +623,5 @@ func expressionsOf(d *Descriptor) []expression {
 	for i, c := range d.Status.Columns {
 		need(fmt.Sprintf("status.columns[%d].value", i), c.Value, PlaceStatus, nil)
 	}
-	return xs
+	return append(xs, operationExpressions(d)...)
 }

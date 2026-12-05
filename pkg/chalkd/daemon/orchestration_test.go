@@ -117,3 +117,33 @@ func TestOrchestrationCheckUndescribedHook(t *testing.T) {
 		t.Errorf("exit %d: %s", status, errOut)
 	}
 }
+
+// An operation's issue step names an x509-ca material the image's secrets.json, which --secrets
+// names, declares.
+func TestOrchestrationCheckSecrets(t *testing.T) {
+	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
+	descriptor := filepath.Join(dir, "descriptor.json")
+	data, err := os.ReadFile(descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withOp := strings.Replace(string(data), `"phases"`, `"commands": {"names": ["acmedb"]}, "operations": {"cert": {"help": "Issue a certificate", "steps": [
+		{"engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'alice'"}, "validity": "'1h'"},
+		 "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem", "mode": "0600"}}}]}}, "phases"`, 1)
+	secrets := filepath.Join(dir, "secrets.json")
+	for name, data := range map[string]string{
+		descriptor: withOp,
+		secrets:    `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "acmedb", "materials": {"ca": {"type": "x509-ca", "subject": {"commonName": "acmedb-ca"}, "algorithm": "ecdsa-p256", "lifetime": "87600h"}}}`,
+	} {
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"orchestration", "check", "--flavor", "acmedb", "--hooks", filepath.Join(dir, "spec.json"), "--out", filepath.Join(dir, "out")}
+	if status, _, errOut := hooksChalkd(t, "", append(args, descriptor)...); status != 1 || !strings.Contains(errOut, "chalkos.orchestration.operations.cert.steps[0].issue.from: ca is no x509-ca material of the image's secrets.json") {
+		t.Errorf("without --secrets: exit %d: %s", status, errOut)
+	}
+	if status, _, errOut := hooksChalkd(t, "", append(args, "--secrets", secrets, descriptor)...); status != 0 {
+		t.Errorf("with --secrets: exit %d: %s", status, errOut)
+	}
+}

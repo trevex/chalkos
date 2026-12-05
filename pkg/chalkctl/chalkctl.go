@@ -6,8 +6,10 @@ package chalkctl
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"text/tabwriter"
 	"time"
 
@@ -56,6 +58,16 @@ type app struct {
 	// executor names chalkctl's runs on the nodes, as "chalkctl/alice@x1#3f9a"; stateHome is
 	// $XDG_STATE_HOME, empty for ~/.local/state. New sets both.
 	executor, stateHome string
+	// cacheHome is $XDG_CACHE_HOME, else ~/.cache, which the descriptors chalkctl reads are kept
+	// under; empty keeps none. New sets it.
+	cacheHome string
+	// args are the command line New was given, which names the flavor commands chalkctl adds:
+	// those of the fleet's images, or of the node --address names, fromNode.
+	args     []string
+	fromNode *flavorCommands
+	// sources are the secret sources a flavor command read from a node runs again with, as
+	// standard input is read once; nil for a command's own.
+	sources *secretSources
 	// fleets are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	fleets map[string]*fleet.Set
@@ -72,6 +84,10 @@ type Options struct {
 	// Flavors are the flavors chalkctl knows, such as flavors.Builtin() of pkg/chalkctl/flavors
 	// with a program's own appended.
 	Flavors []flavor.Plugin
+	// Args is the command line the command tree will run, without the program's name, from
+	// which chalkctl adds the commands of the flavors of the fleet documents' images; nil adds
+	// none, as for generated reference pages.
+	Args []string
 }
 
 // New returns chalkctl's root command with the flavors of opts, age and SSH keys from the user's
@@ -81,6 +97,10 @@ func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
 	a := &app{home: home, readSecret: ttySecret}
 	a.executor, a.stateHome = executorName(), os.Getenv("XDG_STATE_HOME")
+	a.cacheHome, a.args = os.Getenv("XDG_CACHE_HOME"), opts.Args
+	if a.cacheHome == "" && home != "" {
+		a.cacheHome = filepath.Join(home, ".cache")
+	}
 	a.setFlavors(opts.Flavors)
 	if err := a.sdk.Check(); err != nil {
 		panic(err)
@@ -123,9 +143,10 @@ func newCommand(a *app) *cobra.Command {
 	image.AddCommand(a.imagePullCommand())
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
 	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot, image)
+	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the fleet's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
-		a.upgradeCommand(), node, storage, a.rotateCommand(), a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),
+		a.upgradeCommand(), node, storage, a.rotateCommand(), run, a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),
 	)
 	root.AddCommand(versionCommand())
 	groups := map[string]*cobra.Command{"": root, "node": node}
@@ -145,6 +166,7 @@ func newCommand(a *app) *cobra.Command {
 		}
 	}
 	declare(root, clientNew)
+	a.addFlavorCommands(root, run)
 	return root
 }
 
@@ -180,7 +202,10 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 			return err
 		}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}
-		sources := &secretSources{ctx: ctx, app: commandApp, identities: identities}
+		sources := a.sources
+		if sources == nil {
+			sources = &secretSources{ctx: ctx, app: commandApp, identities: identities}
+		}
 		return fencedOut(run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args))
 	}
 	return cmd
@@ -190,6 +215,9 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 // 2 and the command's usage after a usage error, 130 as after SIGINT when ctx ended, 75 when
 // another run took over the cluster, 1 after another error.
 func Execute(ctx context.Context, root *cobra.Command) int {
+	for _, w := range warnings(root) {
+		fmt.Fprintln(root.ErrOrStderr(), w)
+	}
 	return cli.Execute(ctx, root, cli.Options{Interruptible: true})
 }
 

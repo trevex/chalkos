@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,13 +16,13 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
 )
 
 // hookRun is the run every call of chalkctl node hook belongs to; its step names the call.
@@ -104,9 +105,9 @@ func (a *app) nodeHook(ctx context.Context, f nodeHookFlags, name, hookName stri
 		logCtx, stopLogs := context.WithCancel(ctx)
 		defer stopLogs()
 		logs := a.followHook(logCtx, conn, hookName, callID)
-		resp, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(client.Unbounded(ctx), &hookv1.RunRequest{
+		answer, err := hookcall.Call(ctx, conn, hookcall.Request{
 			Hook: hookName, Run: hookRun, Step: fmt.Sprintf("node-hook/%s/%s/%s", name, hookName, callID),
-			Target: name, Args: args, Attempt: 1, Staged: f.staged, CallId: callID,
+			Target: name, Args: args, Staged: f.staged, CallID: callID,
 		})
 		select {
 		case <-logs:
@@ -115,11 +116,7 @@ func (a *app) nodeHook(ctx context.Context, f nodeHookFlags, name, hookName stri
 		// The lines end before the answer is printed.
 		stopLogs()
 		<-logs
-		if err != nil {
-			// A failed hook's error carries its last log lines.
-			return err
-		}
-		return a.printHookAnswer(name, hookName, resp)
+		return a.printHookAnswer(name, hookName, answer, err)
 	})
 }
 
@@ -182,26 +179,32 @@ func journalLine(line string) (string, string) {
 	return clock, rest
 }
 
-// printHookAnswer prints the node, the hook, its result without the enum's prefix and its
-// message, with the retry's delay or the denial's reason, then its facts as indented JSON.
-func (a *app) printHookAnswer(name, hookName string, resp *hookv1.RunResponse) error {
-	result := strings.TrimPrefix(resp.Result.String(), "RESULT_")
-	line := fmt.Sprintf("%s  %s  %s  %q", name, hookName, result, resp.Message)
-	switch resp.Result {
-	case hookv1.RunResponse_RESULT_RETRY:
-		line += fmt.Sprintf(" (retry in %s)", resp.RetryAfter.AsDuration())
-	case hookv1.RunResponse_RESULT_DENIED:
-		line += " " + resp.Reason.GetDomain() + "/" + resp.Reason.GetReason()
+// printHookAnswer prints the node, the hook, its result and its message, with the retry's delay
+// or the denial's reason, then an OK answer's facts as indented JSON. A failed hook's error
+// carries its last log lines.
+func (a *app) printHookAnswer(name, hookName string, answer *hookcall.Answer, err error) error {
+	var line string
+	denied, isDenied := errors.AsType[*hookcall.Denied](err)
+	retry, isRetry := errors.AsType[*hookcall.Retry](err)
+	switch {
+	case isDenied:
+		line = fmt.Sprintf("%s  %s  DENIED  %q %s", name, hookName, denied.Message, denied.Reason)
+	case isRetry:
+		line = fmt.Sprintf("%s  %s  RETRY  %q (retry in %s)", name, hookName, retry.Message, retry.After)
+	case err != nil:
+		return err
+	default:
+		line = fmt.Sprintf("%s  %s  OK  %q", name, hookName, answer.Message)
 	}
 	fmt.Fprintln(a.stdout, line)
-	if len(resp.Facts.GetFields()) > 0 {
-		data, err := json.MarshalIndent(resp.Facts.AsMap(), "", "  ")
+	if answer != nil && len(answer.Facts) > 0 {
+		data, err := json.MarshalIndent(answer.Facts, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(a.stdout, "%s\n", data)
 	}
-	if resp.Result == hookv1.RunResponse_RESULT_DENIED {
+	if isDenied {
 		return cli.Status(1)
 	}
 	return nil

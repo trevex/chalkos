@@ -34,6 +34,8 @@ type cluster struct {
 	sources   *secretSources
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
+	// cache keeps the descriptors of the images read.
+	cache descriptorCache
 }
 
 // Partial reports whether the cluster comes without fleet documents.
@@ -61,13 +63,13 @@ func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...s
 
 // partialCluster is the cluster without fleet documents.
 func (a *app) partialCluster() *cluster {
-	return &cluster{flavors: a.sdk}
+	return &cluster{flavors: a.sdk, cache: a.descriptorCache()}
 }
 
 // clusterOf is the cluster fc of the fleet documents set, each node's documents filtered by
 // chalkctl's flavors, without checking it.
 func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) *cluster {
-	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk}
+	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
 // check refuses the cluster's nodes when a flavor refuses them together.

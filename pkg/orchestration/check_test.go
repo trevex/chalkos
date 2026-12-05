@@ -169,7 +169,7 @@ func TestCheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := Check(&Bundle{Descriptor: d, Hooks: table})
+			got := Check(&Bundle{Descriptor: d, Hooks: table}, nil)
 			if len(got) != len(tc.wants) {
 				t.Fatalf("got %q, want %q", got, tc.wants)
 			}
@@ -189,12 +189,12 @@ func TestCheckCostNamesNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Check(&Bundle{Descriptor: d, Hooks: table})
+	got := Check(&Bundle{Descriptor: d, Hooks: table}, nil)
 	if len(got) != 1 || !strings.Contains(string(got[0]), "with 100 nodes, more than 1000000; simplify it or lower maxNodes") {
 		t.Errorf("got %q", got)
 	}
 	d.MaxNodes = 5
-	if got := Check(&Bundle{Descriptor: d, Hooks: table}); len(got) != 0 {
+	if got := Check(&Bundle{Descriptor: d, Hooks: table}, nil); len(got) != 0 {
 		t.Errorf("5 nodes: %q", got)
 	}
 }

@@ -221,14 +221,8 @@ func (s Secrets) validateKubernetes() error {
 // from: the new one once every node accepts it, so a kubeconfig issued during the rotation keeps
 // working after its finish, else the issuing one.
 func (s Secrets) KubeconfigCA(cluster string) (pki.CertKey, error) {
-	k, err := s.KubernetesOf(cluster)
-	if err != nil {
+	if _, err := s.KubernetesOf(cluster); err != nil {
 		return pki.CertKey{}, err
 	}
-	if r := s.acceptedEverywhere(cluster); r.covers(materialCA) {
-		if next := s.Clusters[cluster].Materials[materialCA].Next; next != nil {
-			return next.CertKey(), nil
-		}
-	}
-	return k.CA, nil
+	return s.IssuerOf(cluster, materialCA)
 }

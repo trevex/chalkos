@@ -680,6 +680,186 @@ in
         ]).system.build.chalkosOrchestrationSource;
     expected = true;
   };
+  # An operation's arguments become a JSON Schema of the flags chalkctl gives it; its steps carry
+  # CEL as their expressions and Nix values as CEL literals, and a render step its template's
+  # text.
+  testOperationJSON = {
+    expr =
+      (builtins.fromJSON
+        (acme [
+          acmeFlavor
+          acmeDescriptor
+          (
+            { config, ... }:
+            let
+              inherit (flakeLib) cel on operation;
+            in
+            {
+              chalkos.orchestration.commands.names = [
+                "acmedb"
+                "adb"
+              ];
+              chalkos.orchestration.operations = {
+                credential = operation {
+                  help = "Write a credential";
+                  args = {
+                    user = lib.mkOption {
+                      type = lib.types.str;
+                      default = "admin";
+                    };
+                    groups = lib.mkOption {
+                      type = lib.types.listOf lib.types.str;
+                      default = [ "ops" ];
+                    };
+                    validity = lib.mkOption {
+                      type = flakeLib.types.duration;
+                      default = "8h";
+                      description = "How long the credential is valid.";
+                    };
+                  };
+                  steps = [
+                    (on.engine.issue {
+                      name = "credential";
+                      from = "ca";
+                      subject = {
+                        commonName = cel "args.user";
+                        organizations = cel "args.groups";
+                      };
+                      validity = cel "args.validity";
+                    })
+                    (on.engine.render {
+                      template = ./fixtures/operation/kubeconfig.tmpl;
+                      values = {
+                        endpoint = cel.endpointURL "config.documents.Cluster.spec.endpoint";
+                        credential = cel "steps.credential";
+                        cluster = "lab";
+                      };
+                      output = {
+                        name = "kubeconfig";
+                        type = "credential";
+                        file = {
+                          default = "kubeconfig";
+                          mode = "0600";
+                        };
+                      };
+                    })
+                  ];
+                };
+                members = operation {
+                  help = "List the members";
+                  steps = [
+                    (config.chalkos.hooks.quorum.on (on.anyOf (cel "role.voter")) {
+                      args.excluding = "";
+                      output = {
+                        name = "members";
+                        type = "table";
+                      };
+                    })
+                  ];
+                };
+              };
+            }
+          )
+        ]).system.build.chalkosOrchestrationSource
+      ).operations
+      // {
+        inherit
+          (builtins.fromJSON
+            (acme [
+              acmeFlavor
+              { chalkos.orchestration.commands.names = [ "acmedb" ]; }
+            ]).system.build.chalkosOrchestrationSource
+          )
+          commands
+          ;
+      };
+    expected = {
+      commands.names = [ "acmedb" ];
+      credential = {
+        help = "Write a credential";
+        args = {
+          type = "object";
+          properties = {
+            user = {
+              type = "string";
+              default = "admin";
+            };
+            groups = {
+              type = "array";
+              items.type = "string";
+              default = [ "ops" ];
+            };
+            validity = {
+              type = "string";
+              format = "duration";
+              default = "8h";
+              description = "How long the credential is valid.";
+            };
+          };
+        };
+        steps = [
+          {
+            name = "credential";
+            engine = "issue";
+            issue = {
+              from = "ca";
+              usages = [ "client" ];
+              subject = {
+                commonName = "args.user";
+                organizations = "args.groups";
+              };
+              validity = "args.validity";
+            };
+          }
+          {
+            name = "render";
+            engine = "render";
+            render = {
+              template = "server: {{.endpoint}}\ncertificate: {{.credential.cert}}\n";
+              values = {
+                endpoint = "endpoints[(config.documents.Cluster.spec.endpoint).endpointRef.name].urls[(config.documents.Cluster.spec.endpoint).endpointRef.port]";
+                credential = "steps.credential";
+                cluster = ''"lab"'';
+              };
+            };
+            output = {
+              name = "kubeconfig";
+              type = "credential";
+              file = {
+                default = "kubeconfig";
+                mode = "0600";
+              };
+            };
+          }
+        ];
+      };
+      members = {
+        help = "List the members";
+        steps = [
+          {
+            hook = "quorum";
+            on.anyOf = "role.voter";
+            args.excluding = ''""'';
+            output = {
+              name = "members";
+              type = "table";
+            };
+          }
+        ];
+      };
+    };
+  };
+  # An argument of a type chalkctl makes no flag of fails the evaluation.
+  testOperationArgumentType = {
+    expr =
+      fails
+        (flakeLib.operation {
+          help = "x";
+          args.x = lib.mkOption { type = lib.types.attrsOf lib.types.int; };
+          steps = [ ];
+        }).args;
+    expected = true;
+  };
   # Check the prerequisites serialized for live apply, including images without optional effects.
   testBuiltinEffectPrerequisites =
     let

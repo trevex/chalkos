@@ -1,6 +1,6 @@
 # CEL that rules and effects share. A rule reads config and oldConfig, each a config by apiVersion,
 # kind and name, and node. chalkosLib.cel adds a __functor to these helpers, so cel "expr" marks
-# an expression of an orchestration descriptor.
+# an expression of an orchestration descriptor; endpointURL gives one.
 let
   api = import ./kinds/api.nix;
 in
@@ -17,6 +17,12 @@ rec {
   # Whether the specs of a kind differ between oldConfig and config.
   specsChanged =
     apiVersion: kind: "${specs "config" apiVersion kind} != ${specs "oldConfig" apiVersion kind}";
+  # The URL of the endpointRef ref, CEL that gives one, such as
+  # "config.documents.Cluster.spec.endpoint": that of the port it names of the Endpoint it names,
+  # read from endpoints. It is a descriptor's CEL, as chalkosLib.cel "…" gives it.
+  endpointURL = ref: {
+    __cel = "endpoints[(${ref}).endpointRef.name].urls[(${ref}).endpointRef.port]";
+  };
   # x as a list: a section or a value of networkd's documents is one, or a list of them.
   oneOrMany = x: "(type(${x}) == list ? ${x} : [${x}])";
   # The names and globs of Name= in the [Match] sections of the Network documents of the config c,

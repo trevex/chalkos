@@ -465,6 +465,164 @@ chalkos.orchestration.consistency = [
 ];
 ```
 
+## Commands and operations
+
+A flavor's operations are chalkctl commands its images describe, such as writing a kubeconfig or
+rebalancing shards. `chalkos.orchestration.commands.names` names the flavor's command, the
+first name canonical and the others aliases, and `chalkos.orchestration.operations` holds one
+subcommand per operation. chalkctl reads them from the descriptor of the fleet documents' images,
+so a flavor adds commands without a chalkctl release.
+
+The test images' `chalktest` flavor has one operation, `greet`, which calls the hook `echo` on a
+node and prints its message:
+
+```nix
+chalkos.orchestration = {
+  commands.names = [ "chalktest" "ct" ];
+  operations.greet = chalkosLib.operation {
+    help = "Echo a greeting on a node of the cluster";
+    args.text = lib.mkOption {
+      type = lib.types.str;
+      default = "hello";
+      description = "The greeting.";
+    };
+    steps = [
+      (config.chalkos.hooks.echo.on (chalkosLib.on.anyOf (chalkosLib.cel "true")) {
+        args.message = chalkosLib.cel "args.text";
+        output = { name = "greeting"; type = "text"; };
+      })
+    ];
+  };
+};
+```
+
+```text
+$ chalkctl run chalktest greet --text hi
+echo    echo on n1                                          OK  echoed "hi"
+echoed "hi"
+```
+
+`chalkctl chalktest greet` and `chalkctl ct greet` run the same operation; `chalkctl run` is the
+form for scripts, since a later chalkctl command of the same name would take the short form over.
+The trail lines go to standard error and the outputs to standard output.
+
+### Arguments and steps
+
+An operation's `args` are `lib.mkOption`s of type `bool`, `int`, `str`, `listOf str` or
+`chalkosLib.types.duration`, and each becomes a flag: the argument `maxMoves` is `--max-moves`, and
+CEL reads it as `args.maxMoves`. Its default and description are the flag's. Every operation also
+takes chalkctl's node flags, `--timeout` and `--overwrite`, so no argument or output may take one
+of those names.
+
+The steps run in order, and a later step reads an earlier one as `steps.<name>`. A step has one of
+three kinds:
+
+- A hook step, `hooks.<name>.on (on.anyOf …) { … }`, calls a hook on the first node, by name, that
+  its CEL selects and that answers, or with `on.each` on every node it selects. `on` sees each
+  node's desired documents and the roles they declare, with empty status: an operation runs
+  without a facts sweep. `steps.<name>` is the hook's facts. A `RETRY` asks again after the hook's
+  delay; a `DENIED` ends the operation. `--timeout`, 10 minutes by default, bounds the whole
+  operation, every step included.
+- `on.engine.issue` issues a leaf from a managed `x509-ca` material of the cluster, from the
+  material's new value once every node accepts it during a rotation. `steps.<name>` holds `cert`,
+  `key` and `ca`, each PEM.
+- `on.engine.render` renders a Go `text/template`, which the descriptor carries as text, with
+  values given by CEL. `steps.<name>` is the text.
+
+The CEL of an operation's steps sees `args`, `steps` (each by its name, as `steps.credential`),
+`materials.<name>` (an `x509-ca`'s `cert` and `trust`, a `signing-key`'s `publicKey`),
+`config.documents` (the first node's desired documents by kind, a kind that appears once as its
+document), `cluster.name`, `endpoints` (the `Endpoint` documents by name, each with `urls` by port
+name) and `flags`. `chalkosLib.cel.endpointURL` gives the URL of an `endpointRef`. `trust` holds
+every certificate the cluster's nodes accept for the CA: during a rotation the new one beside the
+current, so a file rendered then keeps trusting servers through the switch. A hook step's `on` sees
+`node` and `role` besides. An operation that calls a write hook raises the cluster's fence before
+its first call, as `chalkctl node hook` does.
+
+An operation with an `issue` step needs the secrets file. The others run with a client file too,
+of the highest role their hooks need, as the operation's help says, and the node checks each
+hook's role.
+
+### Outputs
+
+A step's `output` gives what it holds as `credential`, `table`, `text` or `json`: a hook step's
+message is its text and its facts its table or JSON, a render step's text all of them. A table is
+a list of objects, or an object of one list, as a hook's facts give one. An output with `file` is
+written to the file's default path, or to the path of its flag, `--<name>`, with the file's mode,
+0600 for a credential and 0644 for another output when the descriptor gives none. Without
+`--overwrite` the file is created anew, so an existing one stays, also one another run created
+meanwhile. `-` writes it to standard output.
+
+The output of an `issue` step, and of a `render` step whose values read an issued leaf or a
+render of one, is of type `credential`, which the build checks. A credential is written to a file
+only, unless the operator names `-`, and never reaches the trail: the trail holds the SHA-256 of
+an issued certificate, and a hook step whose output is a credential leaves its message out.
+
+```nix
+chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
+  help = "Write an admin kubeconfig";
+  args = {
+    user = lib.mkOption { type = lib.types.str; default = "admin"; };
+    validity = lib.mkOption { type = chalkosLib.types.duration; default = "8h"; };
+  };
+  steps = [
+    (chalkosLib.on.engine.issue {
+      name = "credential";
+      from = "ca";
+      subject.commonName = chalkosLib.cel "args.user";
+      validity = chalkosLib.cel "args.validity";
+    })
+    (chalkosLib.on.engine.render {
+      template = ./kubeconfig.tmpl;
+      values = {
+        endpoint = chalkosLib.cel.endpointURL "config.documents.Cluster.spec.endpoint";
+        ca = chalkosLib.cel "materials.ca.cert";
+        credential = chalkosLib.cel "steps.credential";
+      };
+      output = { name = "kubeconfig"; type = "credential"; file = { default = "kubeconfig"; mode = "0600"; }; };
+    })
+  ];
+};
+```
+
+```text
+$ chalkctl run acmedb kubeconfig --user alice --secrets secrets.age
+issue   credential from lab/ca, CN=alice, 8h                OK  sha256:0c4e5a71d2f3… (credential, redacted)
+render  kubeconfig                                          OK
+wrote kubeconfig (mode 0600)
+```
+
+### How chalkctl finds a flavor's commands
+
+chalkctl resolves `chalkctl <word> <operation>` in this order:
+
+1. A chalkctl command of the name wins. A descriptor whose `commands.names` holds one of
+   `apply`, `client`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`,
+   `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
+   `upgrade`, `validate` or `version` fails the image's build.
+2. A name of a flavor of the fleet documents' images, of the cluster `--cluster` names when
+   several clusters carry the flavor. A name two flavors claim is dropped for both, with a
+   warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
+   it is a chalkctl command's.
+3. Without such a flavor, and with `--address NODE=ADDR`, the descriptor of the image that node
+   runs. An operation of it that issues from the cluster's CA is refused: a node never decides
+   what chalkctl issues.
+4. Otherwise `unknown command`, which names the flavors chalkctl found, after a warning for each
+   fleet document or image chalkctl could not read.
+
+chalkctl keeps every descriptor it reads under `$XDG_CACHE_HOME/chalkos/descriptors`, by digest.
+The help and completion list the flavors under "Flavors (from the fleet's images)" from an image
+directory, or from the cache for an image in a registry or a directory that is gone, so they read
+no registry and dial no node. A command line that names a flavor or `run` reads an image a tag
+names from its registry first, since the tag may have moved, and falls back to the cache when the
+registry fails. An image a digest pins is read once, also when it carries no descriptor. The root command takes no `--fleet`: its help finds the fleet documents through
+`$CHALKOSFLEET` or `chalkos.yaml` in the current directory.
+
+The build checks an operation as it checks the rest of the descriptor: its hooks and their
+arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
+names of arguments and outputs, the output types, and every expression's type, including that
+`steps.<name>` names an earlier step.
+
 ## Next steps
 
 - [Write a hook](write-a-hook.md) shows the hooks this page orchestrates, and how to run one on a

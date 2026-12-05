@@ -11,6 +11,7 @@ import (
 
 // execute runs args as the chalkctl program does and returns its exit status.
 func (a *app) execute(ctx context.Context, args ...string) int {
+	a.args = args
 	root := newCommand(a)
 	root.SetArgs(args)
 	root.SetIn(a.stdin)

@@ -1,0 +1,377 @@
+package operation
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
+	"github.com/trevex/chalkos/pkg/testwait"
+)
+
+var now = time.Date(2026, 12, 4, 9, 14, 0, 0, time.UTC)
+
+type membersFacts struct {
+	Members []struct {
+		Name  string `json:"name"`
+		Voter bool   `json:"voter"`
+	} `json:"members"`
+}
+
+// hooks are acmedb's hooks: members reads, settle writes, refuse denies.
+func hooks(t *testing.T) []byte {
+	t.Helper()
+	entries := map[string]any{}
+	for _, h := range []hook.Handler{
+		hook.Read("members", func(context.Context, hook.Call, hook.None) hook.Result[membersFacts] {
+			return hook.OK(membersFacts{}, "")
+		}),
+		hook.Write("settle", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
+			return hook.OK(hook.None{}, "")
+		}),
+		hook.Read("refuse", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
+			return hook.OK(hook.None{}, "")
+		}, hook.Reasons("NOT_TODAY")),
+	} {
+		s, err := protojson.Marshal(h.Schema())
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[h.Name()] = map[string]any{"program": []string{"/nix/store/aaaa-acmedb/bin/hooks"}, "role": "reader", "schema": json.RawMessage(s)}
+	}
+	data, err := json.Marshal(map[string]any{"apiVersion": hook.TableAPIVersion, "flavor": "acmedb", "hooks": entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+const descriptor = `{
+  "apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb",
+  "roles": {"coordinator": "node.name.startsWith('cp')"},
+  "commands": {"names": ["acmedb"]},
+  "operations": {
+    "members": {"help": "List the members",
+      "steps": [{"hook": "members", "on": {"anyOf": "role.coordinator"}, "output": {"name": "members", "type": "table"}}]},
+    "settle": {"help": "Settle", "steps": [{"hook": "settle", "on": {"each": "role.coordinator"}}]},
+    "refuse": {"help": "Refuse", "steps": [{"hook": "refuse", "on": {"anyOf": "true"}}]},
+    "credential": {"help": "Write a credential",
+      "args": {"type": "object", "properties": {
+        "user": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}},
+        "validity": {"type": "string", "default": "8h"}}},
+      "steps": [
+        {"name": "credential", "engine": "issue", "issue": {"from": "ca", "usages": ["client"],
+          "subject": {"commonName": "args.user", "organizations": "args.groups"}, "validity": "args.validity"}},
+        {"engine": "render", "render": {
+          "template": "server: {{.endpoint}}\nca: {{.ca}}\ncert: {{.credential.cert}}\n",
+          "values": {"endpoint": "endpoints.api.urls.https", "ca": "materials.ca.cert", "credential": "steps.credential"}},
+          "output": {"name": "kubeconfig", "type": "credential", "file": {"default": "kubeconfig", "mode": "0600"}}}]}
+  }
+}`
+
+func bundle(t *testing.T) *orchestration.Bundle {
+	t.Helper()
+	b, err := orchestration.Load([]byte(descriptor), hooks(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// node answers HookService.Run with answer, counting the calls.
+type node struct {
+	hookv1connect.UnimplementedHookServiceHandler
+	mu     sync.Mutex
+	answer func(*hookv1.RunRequest) (*hookv1.RunResponse, error)
+	calls  []*hookv1.RunRequest
+}
+
+func (n *node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	n.mu.Lock()
+	n.calls = append(n.calls, req)
+	n.mu.Unlock()
+	return n.answer(req)
+}
+
+// dialer reaches the nodes given, and fails to reach any other.
+func dialer(nodes map[string]*node) func(context.Context, string) (*client.Conn, error) {
+	return func(_ context.Context, name string) (*client.Conn, error) {
+		n, ok := nodes[name]
+		if !ok {
+			return nil, errors.New("connection refused")
+		}
+		server := connect.NewServer()
+		hookv1connect.RegisterHookServiceHandler(server, n)
+		mux := http.NewServeMux()
+		connecthttp.Mount(mux, server)
+		return client.InProcess(mux), nil
+	}
+}
+
+// ok answers OK with the facts and the message.
+func ok(facts map[string]any, message string) func(*hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	return func(*hookv1.RunRequest) (*hookv1.RunResponse, error) {
+		f, err := structpb.NewStruct(facts)
+		if err != nil {
+			return nil, err
+		}
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Facts: f, Message: message}, nil
+	}
+}
+
+func documents() map[string][]config.Document {
+	endpoint := config.FromObject(map[string]any{
+		"apiVersion": config.CoreAPI, "kind": "Endpoint", "metadata": map[string]any{"name": "api"},
+		"spec": map[string]any{"host": "api.lab", "addresses": []any{"10.0.0.1"}, "ports": []any{map[string]any{"name": "https", "port": float64(6443)}}},
+	})
+	return map[string][]config.Document{"cp0": {endpoint}, "cp1": {endpoint}, "w1": {endpoint}}
+}
+
+// The first coordinator does not answer, the next does: its facts print as a table.
+func TestRunHookStep(t *testing.T) {
+	var out, log bytes.Buffer
+	cp1 := &node{answer: ok(map[string]any{"members": []any{map[string]any{"name": "cp1", "voter": true}}}, "1 member")}
+	res, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "members", Cluster: "lab", Documents: documents(),
+		Dial: dialer(map[string]*node{"cp1": cp1}), Out: &out, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "NAME  VOTER\ncp1   true\n"; out.String() != want {
+		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), want)
+	}
+	last := res.Trail[len(res.Trail)-1]
+	if !strings.HasPrefix(last, "members members on cp1") || !strings.HasSuffix(last, "OK  1 member") || !strings.Contains(res.Trail[0], "members on cp0") {
+		t.Errorf("trail %q", res.Trail)
+	}
+	if log.String() != strings.Join(res.Trail, "\n")+"\n" {
+		t.Errorf("log %q", log.String())
+	}
+	if c := cp1.calls[0]; c.Cluster != "lab" || !strings.HasPrefix(c.Run, "op-") || c.Step != "members/members" || c.Target != "cp1" {
+		t.Errorf("call %v", c)
+	}
+}
+
+func secrets(t *testing.T) clustersecrets.Secrets {
+	t.Helper()
+	s, err := clustersecrets.Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCluster("lab", "acmedb", now); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := clustersecrets.GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "acmedb-ca"}, Lifetime: "87600h"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Clusters["lab"].Materials = map[string]*clustersecrets.Material{"ca": {Type: materials.X509CA, Current: ca}}
+	return s
+}
+
+func TestRunIssueAndRender(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kubeconfig")
+	s := secrets(t)
+	var out, log bytes.Buffer
+	res, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
+		Args: map[string]any{"user": "alice", "groups": []any{"ops"}}, Outputs: map[string]string{"kubeconfig": path},
+		Now: func() time.Time { return now }, Out: &out, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+	ca := s.Clusters["lab"].Materials["ca"].Current
+	text := string(data)
+	if !strings.HasPrefix(text, "server: https://api.lab:6443\nca: "+ca.Certificate) || !strings.Contains(text, "cert: -----BEGIN CERTIFICATE-----") {
+		t.Errorf("kubeconfig:\n%s", text)
+	}
+	cert, err := pki.ParseCertificate([]byte(text[strings.Index(text, "cert: ")+len("cert: "):]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert.Subject.CommonName != "alice" || strings.Join(cert.Subject.Organization, ",") != "ops" || cert.NotAfter.Sub(cert.NotBefore) != 8*time.Hour+pki.ClockSkew {
+		t.Errorf("certificate %v, %v to %v", cert.Subject, cert.NotBefore, cert.NotAfter)
+	}
+	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
+	if err := cert.CheckSignatureFrom(caCert); err != nil {
+		t.Errorf("the leaf is not issued from the material: %v", err)
+	}
+	if len(res.Trail) != 3 || !strings.HasPrefix(res.Trail[0], "issue   credential from lab/ca, CN=alice O=ops, 8h") || !strings.Contains(res.Trail[0], "OK  sha256:") ||
+		!strings.HasSuffix(res.Trail[0], "(credential, redacted)") || res.Trail[1] != "render  kubeconfig"+strings.Repeat(" ", 42)+"OK" || res.Trail[2] != "wrote "+path+" (mode 0600)" {
+		t.Errorf("trail %q", res.Trail)
+	}
+	if strings.Contains(strings.Join(res.Trail, "\n"), "BEGIN") || strings.Contains(log.String(), "BEGIN") || out.Len() != 0 {
+		t.Errorf("a credential reached the trail or stdout: %q, %q", res.Trail, out.String())
+	}
+
+	// A file is not replaced without --overwrite; - writes to standard output.
+	_, err = Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
+		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Out: &out,
+	})
+	if err == nil || err.Error() != path+" exists; pass --overwrite or --kubeconfig <another path>" {
+		t.Errorf("an existing file: %v", err)
+	}
+	if _, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
+		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Overwrite: true, Out: &out,
+	}); err != nil {
+		t.Errorf("--overwrite: %v", err)
+	}
+	if _, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
+		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": "-"}, Out: &out,
+	}); err != nil || !strings.HasPrefix(out.String(), "server: https://api.lab:6443\n") {
+		t.Errorf("-: %v\n%s", err, out.String())
+	}
+}
+
+// A DENIED step ends the operation with the hook's reason and message.
+func TestDeniedStepEndsTheOperation(t *testing.T) {
+	refusing := &node{answer: func(*hookv1.RunRequest) (*hookv1.RunResponse, error) {
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "not today", Reason: &nodev1.ReasonDetail{Domain: "acmedb", Reason: "NOT_TODAY"}}, nil
+	}}
+	other := &node{answer: ok(nil, "")}
+	_, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "refuse", Cluster: "lab", Documents: documents(),
+		Dial: dialer(map[string]*node{"cp0": refusing, "cp1": other}), Out: &bytes.Buffer{},
+	})
+	if d, ok := errors.AsType[*hookcall.Denied](err); !ok || d.Reason != "acmedb/NOT_TODAY" || err.Error() != "refuse: refuse denied it: acmedb/NOT_TODAY: not today" {
+		t.Errorf("Run = %v", err)
+	}
+	if len(other.calls) != 0 {
+		t.Error("a denied step was asked of another node")
+	}
+}
+
+// RETRY asks again after its delay, on every node of an on.each step, until the context ends.
+func TestRetryUntilTimeout(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		retries := 0
+		settling := &node{answer: func(req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+			if req.Attempt < 3 {
+				retries++
+				return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, Message: "settling", RetryAfter: durationpb.New(10 * time.Second)}, nil
+			}
+			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: "settled"}, nil
+		}}
+		start := time.Now()
+		_, err := Run(context.Background(), Request{
+			Bundle: bundle(t), Name: "settle", Cluster: "lab", Documents: documents(),
+			Dial: dialer(map[string]*node{"cp0": settling, "cp1": &node{answer: ok(nil, "settled")}}), Out: &bytes.Buffer{},
+		})
+		if err != nil || retries != 2 || time.Since(start) != 20*time.Second {
+			t.Errorf("Run = %v after %d retries in %v", err, retries, time.Since(start))
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		forever := &node{answer: func(*hookv1.RunRequest) (*hookv1.RunResponse, error) {
+			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, Message: "settling", RetryAfter: durationpb.New(10 * time.Second)}, nil
+		}}
+		_, err = Run(ctx, Request{
+			Bundle: bundle(t), Name: "settle", Cluster: "lab", Documents: documents(),
+			Dial: dialer(map[string]*node{"cp0": forever, "cp1": forever}), Out: &bytes.Buffer{},
+		})
+		if _, ok := errors.AsType[*hookcall.Retry](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Run past its timeout = %v", err)
+		}
+	})
+}
+
+// An operation whose time is up runs no further step and writes no output.
+func TestCancelledOperationDoesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Run(ctx, Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: secrets(t), Documents: documents(),
+		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Out: &bytes.Buffer{},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the output was written: %v", err)
+	}
+}
+
+// A hook step whose output is a credential keeps its message, the credential, out of the trail.
+func TestCredentialHookMessageRedacted(t *testing.T) {
+	b, err := orchestration.Load([]byte(strings.Replace(descriptor, `"output": {"name": "members", "type": "table"}`,
+		`"output": {"name": "members", "type": "credential", "file": {"default": "members"}}`, 1)), hooks(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "token")
+	var log bytes.Buffer
+	cp0 := &node{answer: ok(map[string]any{}, "s3cret")}
+	res, err := Run(context.Background(), Request{
+		Bundle: b, Name: "members", Cluster: "lab", Documents: documents(),
+		Dial: dialer(map[string]*node{"cp0": cp0}), Outputs: map[string]string{"members": path}, Out: &bytes.Buffer{}, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(res.Trail, "\n"), "s3cret") || strings.Contains(log.String(), "s3cret") {
+		t.Errorf("the credential reached the trail: %q", res.Trail)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "s3cret\n" {
+		t.Errorf("the credential's file: %q, %v", data, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the credential's mode: %v, %v", fi.Mode(), err)
+	}
+}
+
+// materials.<name>.trust holds the certificates nodes accept for a CA besides its current one.
+func TestMaterialTrust(t *testing.T) {
+	s := secrets(t)
+	ca := s.Clusters["lab"].Materials["ca"]
+	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate {
+		t.Errorf("trust without a rotation: %q", v["trust"])
+	}
+	other, err := clustersecrets.GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "other"}, Lifetime: "87600h"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca.Accepted = []clustersecrets.Value{{Certificate: other.Certificate}}
+	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
+		t.Errorf("trust with an accepted CA: %q", v["trust"])
+	}
+}
