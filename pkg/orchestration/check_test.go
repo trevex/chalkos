@@ -134,6 +134,9 @@ func TestCheck(t *testing.T) {
 		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},
+		"cluster health on target": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Health.Cluster[0].On = On{Target: true}
+		}, []string{"chalkos.orchestration.health.cluster[0].on: a cluster health hook runs on.anyOf or on.each"}},
 		"cost": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Constraints = []Rule{{Name: "n3", Rule: "cluster.nodes.all(a, cluster.nodes.all(b, cluster.nodes.all(c, a.name != c.name)))", Message: "'no'"}}
 		}, []string{"chalkos.orchestration.constraints[0].rule: its cost reaches "}},

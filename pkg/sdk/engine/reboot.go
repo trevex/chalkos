@@ -453,7 +453,7 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 // the image boots next anyway.
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
 	if hold {
-		if err := e.hold(ctx, n, BeforeReboot); err != nil {
+		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
 			// A stop after some of the hold's actions released those that ran; a failure after one
 			// ran gets the phase's completion actions, as the action may have applied part way.
 			if n.held && !stopping(ctx) {
@@ -569,6 +569,7 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		return nil
 	}
 	spec := n.policy.Phase(p)
+	e.expectFrom(n, p)
 	step := "hold"
 	if p == BeforeDelivery {
 		step = "hold-delivery"
@@ -608,14 +609,18 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		}
 	}
 	if spec.Rerun && dispatched {
-		return e.gates(ctx, n, p, spec)
+		err := e.gates(ctx, n, p, spec)
+		if gt, ok := errors.AsType[*gateTimeout](err); ok {
+			gt.afterActions = true
+		}
+		return err
 	}
 	return nil
 }
 
 // gates runs the phase's gates that apply to the node, each retried until the phase's timeout, a
-// poll.Later error after its delay. A gate's timeout under OnTimeoutPause says that it would pause
-// the run, which it fails for now.
+// poll.Later error after its delay. A gate's timeout under OnTimeoutPause is a *gateTimeout, which
+// pauses the run at the node's safe point.
 func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) error {
 	for _, h := range spec.Gates {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
@@ -632,7 +637,7 @@ func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) er
 			return err
 		})
 		if err != nil && !denied && ctx.Err() == nil && spec.OnTimeout == OnTimeoutPause {
-			return fmt.Errorf("%w; the phase pauses the run on a timeout, which comes with cluster health", err)
+			return &gateTimeout{err: err, obs: gateAnswer(err)}
 		}
 		if err != nil {
 			return err
@@ -670,6 +675,7 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 		n.held = false
 		return nil
 	}
+	e.expectFrom(n, AfterReboot)
 	done, cancel, err := e.completing(ctx)
 	if err != nil {
 		return err
@@ -789,6 +795,7 @@ func (e *Engine) heldForActivation(ctx context.Context, n *node, t bootTarget, e
 // it, unless held is false. While the node is held, each error notes that it stays held.
 func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) error {
 	n.held = held
+	e.expectFrom(n, Ready)
 	if err := e.waitHealthy(ctx, n, t); err != nil {
 		return err
 	}

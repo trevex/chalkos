@@ -81,6 +81,12 @@ type Request struct {
 	// AllowDisruption lets gates pass that say the cluster loses availability, as
 	// --allow-disruption does: their reason goes into the trail.
 	AllowDisruption bool
+	// AllowDegraded, as --allow-degraded gives it, is the reason the run starts on a cluster whose
+	// health is not OK, which its record keeps; empty refuses to start on one.
+	AllowDegraded string
+	// MaxPause bounds each pause for the cluster's health, after which the run stops Paused; 0 is
+	// DefaultMaxPause.
+	MaxPause time.Duration
 	// Resume is the unfinished run a resume continues, which Engine.Resume starts in place of
 	// Start. Plan then reads the version of the config each node of a delivery gets, and leaves
 	// alone a trial the run left open, which Resume settles.
@@ -233,6 +239,17 @@ type Engine struct {
 	version string
 	// wave is the index of the next wave step runs.
 	wave int
+
+	// healths are the cluster healths of the run's flavors, which the run watches; degradedStart
+	// is the AllowDegraded reason a run started with on a cluster whose health was not OK.
+	healths       []*health
+	degradedStart string
+	// settledOnce is set once the run settled before its first wave.
+	settledOnce bool
+	// pauseMu lets one node pause the run at a time; pausedOut is the error of a pause that
+	// lasted MaxPause, which stops every node at its next safe point.
+	pauseMu   sync.Mutex
+	pausedOut error
 
 	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
 	out       sync.Mutex
@@ -834,6 +851,13 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	if e.wave > 1 {
 		e.refresh(ctx)
 	}
+	// Each wave but the run's first follows the settle after the wave before.
+	if !e.settledOnce {
+		e.settledOnce = true
+		if err := e.settle(ctx, "before "+strs.And(wave)); err != nil {
+			return progress{}, e.halt(ctx, err)
+		}
+	}
 	e.mu.Lock()
 	e.rec.Current = wave
 	e.mu.Unlock()
@@ -857,6 +881,11 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 			if err == nil {
 				err = e.renewAfter(ctx, n)
 			}
+			// A node a pause stopped at its safe point stays where it stands.
+			if _, paused := errors.AsType[*PausedError](err); paused {
+				errs[i] = err
+				return
+			}
 			if err == nil {
 				// A trial the delivery leaves open keeps the node on trial.
 				state, step := Done, ""
@@ -876,14 +905,47 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	e.mu.Lock()
 	e.rec.Current = nil
 	e.mu.Unlock()
-	err := errors.Join(errs...)
-	if err != nil {
-		return progress{Wave: wave}, e.fail(ctx, err)
+	if err := errors.Join(errs...); err != nil {
+		return progress{Wave: wave}, e.halt(ctx, err)
+	}
+	// The degradation the wave's nodes expect lasts until the cluster settled after them.
+	if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
+		return progress{Wave: wave}, e.halt(ctx, err)
+	}
+	for _, h := range e.healths {
+		h.close(wave)
 	}
 	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
 		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
 	}
 	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
+}
+
+// halt ends the run after err: Paused when a pause that lasted MaxPause stopped it and nothing
+// else failed, as fail records it otherwise.
+func (e *Engine) halt(ctx context.Context, err error) error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	errs := []error{err}
+	if ok {
+		errs = joined.Unwrap()
+	}
+	var paused *PausedError
+	for _, one := range errs {
+		p, ok := errors.AsType[*PausedError](one)
+		if !ok {
+			return e.fail(ctx, err)
+		}
+		paused = p
+	}
+	saveCtx, cancel := afterStop(ctx)
+	defer cancel()
+	e.mu.Lock()
+	why := e.rec.Reason
+	e.mu.Unlock()
+	if serr := e.end(saveCtx, Paused, why); serr != nil {
+		return errors.Join(paused, serr)
+	}
+	return paused
 }
 
 // Run steps until every wave ran, a step failed or a stop request of the context's Stopper stopped
@@ -898,6 +960,10 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	ctx, e.cancel = context.WithCancelCause(ctx)
 	defer e.cancel(nil)
+	defer e.watchHealth(ctx)()
+	if e.degradedStart != "" {
+		e.say("cluster: the run starts on a degraded cluster: --allow-degraded=%q", e.degradedStart)
+	}
 	for {
 		p, err := e.step(ctx)
 		if err != nil {
@@ -992,6 +1058,9 @@ func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
 	e.rec.State, e.rec.Reason, e.rec.Plan[0].State = state, reason, state
 	e.rec.Open = nil
+	if state != Paused {
+		e.rec.Health = nil
+	}
 	if state == Failed || reason == "requested" {
 		e.rec.Open = e.open()
 	}

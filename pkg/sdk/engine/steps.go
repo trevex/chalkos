@@ -191,19 +191,9 @@ func (p *descriptorPolicy) each(ctx context.Context, x Exec, names []string, par
 
 // call calls the step's hook once on node, about target, and judges its answer.
 func (p *descriptorPolicy) call(ctx context.Context, conn *client.Conn, ph Phase, gate bool, s orchestration.Step, step, node, target string) error {
-	vars, err := p.stepVars(node, target)
+	in, err := p.args(s, node, target)
 	if err != nil {
 		return poll.Permanent{Err: err}
-	}
-	args := map[string]any{}
-	for name, expr := range s.Args {
-		if args[name], err = p.c.Eval(orchestration.PlaceStep, expr, vars); err != nil {
-			return poll.Permanent{Err: fmt.Errorf("%s: %s's argument %s: %w", target, s.Hook, name, err)}
-		}
-	}
-	in, err := structpb.NewStruct(args)
-	if err != nil {
-		return poll.Permanent{Err: fmt.Errorf("%s: %s's arguments: %w", target, s.Hook, err)}
 	}
 	p.mu.Lock()
 	p.attempts[step]++
@@ -239,13 +229,13 @@ func (p *descriptorPolicy) call(ctx context.Context, conn *client.Conn, ph Phase
 		if after <= 0 {
 			after = p.e.poll()
 		}
-		return hookAnswer{poll.Later{After: after, Err: fmt.Errorf("%s on %s answered %s: %s", s.Hook, node, word, resp.Message)}}
+		return hookAnswer{poll.Later{After: after, Err: fmt.Errorf("%s on %s answered %s: %s", s.Hook, node, word, resp.Message)}, resp}
 	case resp.Result == hookv1.RunResponse_RESULT_DENIED:
 		err := fmt.Errorf("%s on %s denied it: %s: %s", s.Hook, node, denied, resp.Message)
 		if gate {
-			return hookAnswer{err}
+			return hookAnswer{err, resp}
 		}
-		return hookAnswer{poll.Permanent{Err: err}}
+		return hookAnswer{poll.Permanent{Err: err}, resp}
 	}
 	return poll.Permanent{Err: fmt.Errorf("%s on %s answered %s", s.Hook, node, resp.Result)}
 }
@@ -259,9 +249,31 @@ func (p *descriptorPolicy) writes(hookName string) bool {
 	return ok && schema.GetEffect() == hookv1.HookSchema_EFFECT_WRITE
 }
 
-// hookAnswer is a hook's answer that does not let the run go on, as opposed to a call that did
-// not reach its node, which an on.anyOf step tries on the next.
-type hookAnswer struct{ error }
+// args are the step's arguments, evaluated for the step run on node about target.
+func (p *descriptorPolicy) args(s orchestration.Step, node, target string) (*structpb.Struct, error) {
+	vars, err := p.stepVars(node, target)
+	if err != nil {
+		return nil, err
+	}
+	args := map[string]any{}
+	for name, expr := range s.Args {
+		if args[name], err = p.c.Eval(orchestration.PlaceStep, expr, vars); err != nil {
+			return nil, fmt.Errorf("%s: %s's argument %s: %w", target, s.Hook, name, err)
+		}
+	}
+	in, err := structpb.NewStruct(args)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s's arguments: %w", target, s.Hook, err)
+	}
+	return in, nil
+}
+
+// hookAnswer is a hook's answer, resp, that does not let the run go on, as opposed to a call that
+// did not reach its node, which an on.anyOf step tries on the next.
+type hookAnswer struct {
+	error
+	resp *hookv1.RunResponse
+}
 
 func (a hookAnswer) Unwrap() error { return a.error }
 

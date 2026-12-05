@@ -66,8 +66,10 @@ type Node struct {
 	// Config is its documents as YAML, Version their version; Desired the documents the cluster
 	// gives it, its Config when empty.
 	Config, Version, Desired string
-	// Facts is what the facts hook answers on it.
-	Facts map[string]any
+	// Facts is what a hook that gives facts answers on it, as the facts hook; HookFacts replace
+	// them for the hooks they name, as a cluster health hook's.
+	Facts     map[string]any
+	HookFacts map[string]map[string]any
 	// Previous is the image its status names as the one it ran before; StagedOrchestration and
 	// StagedHooks the bundle of its staged image, whose contract it serves only while an image is
 	// staged.
