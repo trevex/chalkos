@@ -1,6 +1,7 @@
 package statusview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,8 +105,11 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 			p = append(p, "certificate "+cert.Name+" "+why)
 		}
 	}
+	// A failed unit is named below, among the failed units.
 	for _, u := range s.Materials.GetPendingUnits() {
-		p = append(p, "unit "+u+" not restarted with its materials")
+		if !slices.Contains(s.FailedUnits, u) {
+			p = append(p, "unit "+u+" not on its current materials")
+		}
 	}
 	switch t := s.Time; {
 	case t.GetError() != "":
