@@ -56,6 +56,7 @@ wrote: "/home/alice/lab/README.md"
 wrote: "/home/alice/lab/chalkos.yaml"
 wrote: "/home/alice/lab/chalklab.yaml"
 wrote: "/home/alice/lab/cluster/cluster.yaml"
+wrote: "/home/alice/lab/cluster/endpoints.yaml"
 wrote: "/home/alice/lab/flake.nix"
 wrote: "/home/alice/lab/nodes/cp1.yaml"
 wrote: "/home/alice/lab/nodes/w1.yaml"
@@ -75,7 +76,8 @@ and builds an image of your own, which the last part of this tutorial uses.
 --8<-- "templates/lab/chalkos.yaml"
 ```
 
-`cluster/cluster.yaml` gives Kubernetes with its defaults and the URL of its API server. The
+`cluster/cluster.yaml` gives Kubernetes with its defaults, and `cluster/endpoints.yaml` the
+address and port of its API server, which `cluster.yaml` references. The
 fleet documents' `metadata.name` names the cluster in chalkctl's messages and the kubeconfig. Each
 node's file says what the node is in Kubernetes, which disk holds its system, and its address on the
 lab network, a private network between the virtual machines:

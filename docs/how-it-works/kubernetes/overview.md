@@ -121,11 +121,14 @@ no Cluster: the config of a node whose image runs Kubernetes holds one Cluster d
 no Node: the config of a node whose image runs Kubernetes holds one Node document
 ```
 
-The `Cluster` document names the cluster endpoint, the URL of the API server, which every node
-names alike, and the images of the cluster's components. Every other field has a default. A
-cluster on IPv4 with the default ranges needs no more than the lab template's document:
+The `Cluster` document references the cluster endpoint, an `Endpoint` document with the API
+server's address and ports, which every node holds alike, and names the images of the cluster's
+components. Every other field has a default. A cluster on IPv4 with the default ranges needs no
+more than the lab template's documents:
 
 ```yaml
+--8<-- "templates/lab/cluster/endpoints.yaml"
+---
 --8<-- "templates/lab/cluster/cluster.yaml"
 ```
 

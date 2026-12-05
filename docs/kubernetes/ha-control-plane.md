@@ -36,12 +36,17 @@ The page follows the cluster of the `cluster-metal` template, whose control plan
 
 ## Define three control planes and the VIP
 
-Every node gets the `Cluster` document, which puts the VIP in `spec.vip.addresses` and makes it the
-cluster endpoint. The template has no workers, so `allowSchedulingOnControlPlanes` lets workloads
+Every node gets the `Endpoint` document `api`, which holds the VIP's address and the ports of the
+API server and chalkd, and the `Cluster` document, which references it as the cluster endpoint in
+`spec.endpoint` and as the VIP in `spec.vip`. The template has no workers, so `allowSchedulingOnControlPlanes` lets workloads
 run on the control planes. The `Flannel` document in the same file takes the pod network's VXLAN
 only from the nodes' network, as
 [Set the pod network's MTU and VXLAN sources](configure.md#set-the-pod-networks-mtu-and-vxlan-sources)
 explains:
+
+```yaml title="cluster/endpoints.yaml"
+--8<-- "templates/cluster-metal/cluster/endpoints.yaml"
+```
 
 ```yaml title="cluster/cluster.yaml"
 apiVersion: kubernetes.chalkos.dev/v1alpha1
@@ -49,8 +54,8 @@ kind: Cluster
 metadata: {name: default}
 spec:
   allowSchedulingOnControlPlanes: true
-  endpoint: https://192.168.1.10:6443
-  vip: {addresses: [192.168.1.10], mode: l2}
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}, mode: l2}
   --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
 ---
 apiVersion: kubernetes.chalkos.dev/v1alpha1
@@ -76,8 +81,10 @@ fleet documents name the three nodes at the same addresses:
 
 chalkd adds the VIP to the interface that holds the node's address of the VIP's family. A `Node`
 document can name another interface in `spec.vip.interface`. A cluster takes at most one VIP per
-family, and an endpoint that is an IP address must be one of the VIPs. Check the files with
-`chalkctl validate`.
+family, and the endpoint's first address must be one of the VIPs. Check the files with
+`chalkctl validate`. A DNS name for the API server goes into the `Endpoint`'s `host`, as
+[Choose the cluster endpoint](plan.md#choose-the-cluster-endpoint) shows; the VIP keeps the
+addresses either way.
 
 ## Announce the VIP over BGP
 
@@ -90,15 +97,27 @@ addresses of that interface to its peers. By default this is the Kubernetes flav
 FRR, which [Announce addresses with BGP](bgp.md) sets up. An image that leaves the speaker out
 can carry another daemon from an extension, such as bird, which chalkos does not configure.
 
-The `Cluster` document names the mode beside the addresses:
+The `Cluster` document names the mode beside the reference to the `Endpoint`, whose address is the
+VIP:
+
+```yaml title="cluster/endpoints.yaml"
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [10.0.100.10]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}
+```
 
 ```yaml title="cluster/cluster.yaml"
 apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.100.10:6443
-  vip: {addresses: [10.0.100.10], mode: routed}
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}, mode: routed}
   --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
 ```
 

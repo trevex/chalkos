@@ -111,10 +111,12 @@ and each role is allowed what the roles before it are. A certificate issued thro
 
 ## Cluster endpoint { #cluster-endpoint }
 
-The URL of the cluster's API server, which kubelets, kubeconfigs and joining control planes use.
-It is `spec.endpoint` of the [`Cluster`](kinds.md#cluster) document. Nodes also renew their
-[node certificates](#node-certificate) at port 50000 of its host, so it points at a control plane,
-a [VIP](#vip) or a load balancer that forwards both ports. See
+Where kubelets, kubeconfigs and joining control planes reach the cluster's API server: the
+[`Endpoint`](kinds.md#endpoint) document that `spec.endpoint` of the [`Cluster`](kinds.md#cluster)
+document references. Its URL names the `Endpoint`'s host, or else its first address. Nodes also
+renew their [node certificates](#node-certificate) at its first address on its `chalkd` port,
+50000 when it declares none, so it points at a control plane, a [VIP](#vip) or a load balancer
+that forwards both ports. See
 [Kubernetes networking](../how-it-works/kubernetes/networking.md).
 
 ## Cluster registry { #cluster-registry }

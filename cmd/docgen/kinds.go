@@ -29,7 +29,7 @@ const kindsIntro = "# Config kinds\n\n" +
 	"Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,\n" +
 	"`-` and `.`, and a `spec`, whose fields the tables list. A field within another is listed by its\n" +
 	"whole path, where `<name>` stands for each key of a map and `[]` for each item of a list:\n" +
-	"`spec.vip.addresses` is the field `addresses` of the object `spec.vip`. An object has a row of\n" +
+	"`spec.vip.mode` is the field `mode` of the object `spec.vip`. An object has a row of\n" +
 	"its own only when it has a description, may be null or must be set; an object a document leaves\n" +
 	"out takes the defaults of its fields. A default that reads \"required\" means the field must be\n" +
 	"set, and `—` means it has no default. A field the tables do not list is refused, except within a\n" +
@@ -45,7 +45,7 @@ const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of 
 
 // groupIntros open the sections of chalkos's API groups.
 var groupIntros = map[string]string{
-	"chalkos.dev":            "The kinds of `chalkos.dev` set the node's host name and hold the secrets that other documents name.",
+	"chalkos.dev":            "The kinds of `chalkos.dev` set the node's host name and hold the secrets and the endpoints that other documents name.",
 	"kubernetes.chalkos.dev": "The kinds of `kubernetes.chalkos.dev` set up the Kubernetes cluster and the node's part in it. Only images that run Kubernetes accept them, and Flannel only those whose CNI is flannel.",
 	"networkd.chalkos.dev":   "The kinds of `networkd.chalkos.dev` are the .link, .netdev and .network files of the image's systemd as documents. Their schemas are generated from that systemd, so they accept the sections and keys it reads.",
 	"oci.chalkos.dev":        "The kinds of `oci.chalkos.dev` set how the node reaches OCI registries: the credentials of each host and the mirrors of a registry.",

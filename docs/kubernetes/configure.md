@@ -50,18 +50,69 @@ document. Its fields fall into groups:
 
 | Fields | Set | Default |
 | --- | --- | --- |
-| `endpoint` | The URL of the API server, the cluster endpoint | required |
+| `endpoint` | The `Endpoint` of the API server, the cluster endpoint, and its port | required |
 | `images` | The images of the control plane, kube-proxy, CoreDNS, the pod sandbox and flannel | required |
 | `domain` | The cluster's DNS domain, a lower-case DNS name without a trailing dot; fixed once the cluster exists | `cluster.local` |
 | `ipFamilies`, `podCIDRs`, `serviceCIDRs`, `dnsIPs` | The address families, their pod and service ranges and the cluster DNS address of each; fixed once the cluster exists | IPv4, `10.244.0.0/16`, `10.96.0.0/12`, the 10th address of the service range |
 | `nodeCIDRMaskSizes` | The prefix length of each node's part of the pod range | 24 for IPv4, 64 for IPv6 |
 | `nodeIP` | The subnets nodes without a fixed address pick theirs from, and how long a node waits for it at boot | any global unicast address, 300 seconds |
-| `vip` | The VIPs the control planes hold | none |
+| `vip` | The `Endpoint` whose addresses are the VIPs the control planes hold, and how they are announced | none |
 | `allowSchedulingOnControlPlanes` | Whether workloads may run on control planes; fixed once the cluster exists | `false` |
 | `extraArgs` | Extra flags of etcd, the API server, the controller-manager and the scheduler | none |
 
 [Plan a cluster](plan.md) covers the endpoint, the VIP and the address families. The sections
-below cover the images, scheduling and the extra flags.
+below cover the `Endpoint` documents, the images, scheduling and the extra flags.
+
+## Write the Endpoint documents
+
+The `Cluster` document holds no address of the API server. An `Endpoint` document of the core kinds
+does, with the ports behind it, and `spec.endpoint` and `spec.vip` reference it with
+`endpointRef`. Put it into the files every node gets, beside the `Cluster` document, as the
+templates do in `cluster/endpoints.yaml`. Every node of a cluster holds the same `Endpoint`
+documents. Every command that loads the fleet documents refuses nodes whose `Endpoint` documents
+that `spec.endpoint` or `spec.vip` references differ, or that one node lacks. `chalkctl config
+apply` also compares every other `Endpoint` a node holds with the one of the same name on each
+other node of the cluster, and refuses a delivery whose `host`, `addresses` or `ports` differ. It
+does not compare an `Endpoint` that the other node lacks.
+
+A cluster of a single control plane at `192.0.2.11`, without a VIP, references the `Endpoint` from
+`spec.endpoint` alone:
+
+```yaml title="cluster/endpoints.yaml"
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [192.0.2.11]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}
+```
+
+```yaml title="cluster/cluster.yaml"
+apiVersion: kubernetes.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: default}
+spec:
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
+```
+
+`spec.endpoint` names the port of the API server; the cluster's URL is
+`https://192.0.2.11:6443`. A cluster behind a VIP references the same `Endpoint` from
+`spec.vip` too, as in [Run a highly available control plane](ha-control-plane.md#define-three-control-planes-and-the-vip),
+and its first address must then be one of the VIPs. With a `host`, such as `k8s.example.com`, the
+URL names the host, and the API server's certificate holds the host and every address, as
+[Choose the cluster endpoint](plan.md#choose-the-cluster-endpoint) explains. A reference to an
+`Endpoint` the config lacks, or to a port the `Endpoint` lacks, is refused:
+
+```text
+Cluster/default: spec.endpoint.endpointRef: Endpoint "api" has no port "apiserver"; its ports are chalkd
+```
+
+Changing an `Endpoint`'s addresses or ports is a config change like any other. The nodes restart
+their Kubernetes components with it, and every kubeconfig that names the old URL needs issuing
+again.
 
 ## Name the images of the components
 
@@ -92,7 +143,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://192.0.2.11:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
 ```
 
@@ -227,7 +278,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://192.0.2.11:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   allowSchedulingOnControlPlanes: true
   --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
 ```
@@ -257,7 +308,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://192.0.2.11:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   extraArgs:
     # NodePort services take ports from a smaller range.
     kube-apiserver: {service-node-port-range: 30000-31000}

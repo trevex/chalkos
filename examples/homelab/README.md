@@ -21,6 +21,7 @@ source is [`docs/guides/home-lab.md`](../../docs/guides/home-lab.md).
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password, as example values. |
 | `cluster/cluster.yaml` | The Kubernetes cluster that all three nodes share. |
+| `cluster/endpoints.yaml` | The Endpoint of the API server, whose address is the VIP. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
 | `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the fleet documents without the NAT64, the cluster registry and the router as the nodes' time server. |

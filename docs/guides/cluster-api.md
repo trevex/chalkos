@@ -72,6 +72,12 @@ Secret's type and labels.
 
 ### The control-plane endpoint
 
+!!! note
+    The providers still write `spec.endpoint` of the chalkos `Cluster` document as a URL, and
+    `spec.vip.addresses`. This release replaced both with references to an `Endpoint` document, so
+    the providers need updating before they work with it. The rest of this section describes them
+    as they are.
+
 The cluster endpoint, `spec.endpoint` of the chalkos `Cluster` document, comes from the Cluster
 API Cluster's `spec.controlPlaneEndpoint`. The providers fill it in and refuse documents that set
 it. On KubeVirt, CAPK creates the Service `lab-lb` in front of the control planes' VMs and makes
@@ -80,8 +86,8 @@ kind cluster; the host does not, so
 [Reach the API server from the host](#reach-the-api-server-from-the-host) adds a NodePort.
 
 The endpoint needs to forward only the API server's port, 6443, which is all that CAPK's `lab-lb`
-forwards. On its own, chalkd on a worker renews its node certificate through port 50000 of the
-endpoint's host, as [Plan a cluster](../kubernetes/plan.md) explains. Under the providers, the
+forwards. On its own, chalkd on a worker renews its node certificate through the endpoint's
+`chalkd` port at its first address, as [Plan a cluster](../kubernetes/plan.md) explains. Under the providers, the
 control plane renews the workers' node certificates instead: it holds the node CA, reaches each
 worker's chalkd at its Machine's address, and delivers a new certificate before the worker would
 ask for one. The ChalkosControlPlane's condition `NodeCertificatesRenewed` reports how the
