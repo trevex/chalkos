@@ -61,14 +61,21 @@ func (a *app) rotateCommand() *cobra.Command {
 }
 
 // rotationTargets are the targets of the fleet documents f names, as rotate takes them: os-ca,
-// then each cluster's node CA and the groups and materials of its images.
+// then each cluster's node CA and the groups and materials of its images; those of --cluster's
+// cluster alone, without the fleet's os-ca, when f names one.
 func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]string, error) {
 	set, err := a.loadFleet(ctx, f)
 	if err != nil || set == nil {
 		return []string{clustersecrets.TargetOSCA}, err
 	}
-	targets := []string{clustersecrets.TargetOSCA}
+	var targets []string
+	if f.Cluster == "" {
+		targets = append(targets, clustersecrets.TargetOSCA)
+	}
 	for _, fc := range set.Clusters {
+		if f.Cluster != "" && fc.Name() != f.Cluster {
+			continue
+		}
 		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetNodeCA)
 		cd, _, err := clusterDeclarations(set, fc, true)
 		if err != nil {
@@ -158,6 +165,13 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if f.ignoreRevoked {
 		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents "+
 			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
+	}
+	// A new rotation of materials names a material or group the cluster's images declare, before
+	// any node's fence is raised; a resume or a finish goes by the materials the record names.
+	if !f.resume && !f.finish && !t.IsOSCA() && !t.IsNodeCA() {
+		if _, err := t.Materials(r.parts[0].declarations); err != nil {
+			return err
+		}
 	}
 	// The secrets file permits the request before any node's fence is raised. It is checked again
 	// once the run locks are taken, each cluster's in dependsOn order: another command's run may have
@@ -420,7 +434,7 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	}
 	for _, line := range f.Pruned {
 		for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-			line = a.PrunedLine(line)
+			line = a.PrunedLine(f.Target.Cluster, line)
 		}
 		r.Say("%s", line)
 	}

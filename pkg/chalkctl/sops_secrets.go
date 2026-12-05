@@ -24,30 +24,37 @@ type sopsSecretsFile struct {
 }
 
 func readSOPSSecretsFile(ctx context.Context, stderr io.Writer, path string, data []byte, change changeFlags) (*secretsFile, error) {
+	secrets, sops, err := decodeSOPS(ctx, stderr, path, data)
+	if err != nil {
+		return nil, err
+	}
+	f := &secretsFile{secrets: secrets, path: path, out: path, sops: sops}
+	return f, f.configurePublic(change)
+}
+
+// decodeSOPS decrypts the SOPS file at path that holds data with sops, and returns the secrets and
+// what patching it again takes.
+func decodeSOPS(ctx context.Context, stderr io.Writer, path string, data []byte) (clustersecrets.Secrets, *sopsSecretsFile, error) {
 	format := "yaml"
 	if json.Valid(data) {
 		format = "json"
 	}
 	plain, err := runSOPS(ctx, stderr, data, "decrypt", "--input-type", format, "--output-type", format, "/dev/stdin")
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return clustersecrets.Secrets{}, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	plain, err = clusterBundleJSON(plain)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return clustersecrets.Secrets{}, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	secrets, err := clustersecrets.ReadJSON(plain)
 	if v, ok := errors.AsType[*clustersecrets.VersionError](err); ok {
-		return nil, versionError(path, v)
+		return clustersecrets.Secrets{}, nil, versionError(path, v)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return clustersecrets.Secrets{}, nil, fmt.Errorf("%s: %w", path, err)
 	}
-	f := &secretsFile{
-		secrets: secrets, path: path, out: path,
-		sops: &sopsSecretsFile{ctx: ctx, stderr: stderr, format: format, ciphertext: data, plaintext: plain},
-	}
-	return f, f.configurePublic(change)
+	return secrets, &sopsSecretsFile{ctx: ctx, stderr: stderr, format: format, ciphertext: data, plaintext: plain}, nil
 }
 
 // encode patches a private copy of the ciphertext. SOPS keeps the file's encryption

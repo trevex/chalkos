@@ -1,11 +1,13 @@
 package clustersecrets
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -168,5 +170,40 @@ func TestUpdateWaitEndsWithItsContext(t *testing.T) {
 	err = Update(Wait{Ctx: ctx, Waiting: cancel}, path, JSONCodec{}, func(*Secrets) error { return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Update after its context ended = %v", err)
+	}
+}
+
+// editingCodec is a JSON codec whose Encode runs edit, as an editor that writes the file while
+// it is encoded.
+type editingCodec struct {
+	JSONCodec
+	edit func()
+}
+
+func (c editingCodec) Encode(s Secrets) ([]byte, error) {
+	c.edit()
+	return c.JSONCodec.Encode(s)
+}
+
+// An edit made while Update encodes, which the lock does not keep out, is kept: Update refuses
+// with ErrChanged.
+func TestUpdateKeepsAnEditMadeMeanwhile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.json")
+	data, _ := twoClusters(t).Encode()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edited := append(slices.Clone(data), '\n')
+	codec := editingCodec{edit: func() {
+		if err := os.WriteFile(path, edited, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	err := Update(Wait{}, path, codec, func(s *Secrets) error { s.StoreVersion++; return nil })
+	if !errors.Is(err, ErrChanged) {
+		t.Errorf("Update = %v, want ErrChanged", err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, edited) {
+		t.Error("Update overwrote the edit")
 	}
 }

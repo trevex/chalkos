@@ -855,12 +855,12 @@ func (c secretsCodec) Decode(data []byte) (clustersecrets.Secrets, error) {
 			return clustersecrets.Secrets{}, err
 		}
 	} else {
-		fresh, err := readSOPSSecretsFile(c.ctx, c.a.stderr, f.path, data, changeFlags{})
-		if err != nil {
+		// The ciphertext read is the one the next write patches; where the public half goes stays
+		// as the command chose it.
+		var err error
+		if s, f.sops, err = decodeSOPS(c.ctx, c.a.stderr, f.path, data); err != nil {
 			return clustersecrets.Secrets{}, err
 		}
-		// The ciphertext read is the one the next write patches.
-		s, f.sops = fresh.secrets, fresh.sops
 	}
 	f.decrypts++
 	// A file another writer encrypted to other recipients keeps them, unless --recipient named

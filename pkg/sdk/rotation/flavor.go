@@ -2,6 +2,7 @@ package rotation
 
 import (
 	"context"
+	"slices"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/materials"
@@ -16,8 +17,8 @@ type Rotations interface {
 	// cluster.
 	Rotates(t clustersecrets.Target, d *materials.Declarations) bool
 	// CheckStart refuses to start a rotation of r's target, as on a cluster without the nodes it
-	// runs through. It runs before the rotation is saved; r.Rotation() is the zero Rotation of
-	// the target in its accept phase.
+	// runs through. It runs before the rotation is saved; r.Rotation() is the Rotation of the
+	// target in its accept phase, with the materials it changes and nothing else.
 	CheckStart(ctx context.Context, r *Run) error
 	// Converge converges the phase r.Rotation() is in on the nodes, a bounded unit of work, as
 	// Run.Converge and Run.ConvergeInTurn do, and returns the nodes that have not confirmed it;
@@ -53,15 +54,17 @@ func rotators(flavors flavor.Set) []Rotations {
 // rotatorOf is what runs t with the flavors and the declarations of t's cluster; nil when
 // nothing does. A rotation the secrets record, rot, whose materials an image change since its
 // begin dropped or moved to another group, continues as the generic rotation of the materials
-// its record names.
+// its record names, whatever flavor claims its target now.
 func rotatorOf(flavors flavor.Set, t clustersecrets.Target, d *materials.Declarations, rot *clustersecrets.Rotation) Rotations {
+	if rot != nil && len(rot.Materials) > 0 {
+		if names, err := t.Materials(d); err != nil || !slices.Equal(names, rot.Materials) {
+			return materialRotations{}
+		}
+	}
 	for _, r := range rotators(flavors) {
 		if r.Rotates(t, d) {
 			return r
 		}
-	}
-	if rot != nil && len(rot.Materials) > 0 {
-		return materialRotations{}
 	}
 	return nil
 }

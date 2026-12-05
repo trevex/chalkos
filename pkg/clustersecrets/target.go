@@ -43,6 +43,9 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 		return Target{Name: TargetOSCA}, nil
 	}
 	cluster, name, prefixed := strings.Cut(arg, "/")
+	if arg == "" {
+		return Target{}, errors.New("no target; name one as os-ca or <cluster>/<material or group>")
+	}
 	if !prefixed {
 		name = arg
 		switch len(clusters) {
@@ -71,6 +74,9 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 func (t Target) Materials(d *materials.Declarations) ([]string, error) {
 	if t.IsOSCA() || t.IsNodeCA() {
 		return nil, nil
+	}
+	if t.Name == "" {
+		return nil, fmt.Errorf("no target of cluster %s named", t.Cluster)
 	}
 	if d == nil || len(d.Materials) == 0 {
 		return nil, fmt.Errorf("the images of cluster %s declare no materials, so it has no %s to rotate", t.Cluster, t.Name)

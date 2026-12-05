@@ -1,6 +1,7 @@
 package clustersecrets
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -172,6 +173,13 @@ func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error
 	if err != nil {
 		return err
 	}
+	// The lock keeps other commands out, but not an editor or a checkout, whose change made while
+	// the file was encoded would be lost.
+	if again, err := os.ReadFile(path); err != nil {
+		return fmt.Errorf("read the secrets file again before replacing it: %w", err)
+	} else if !bytes.Equal(again, data) {
+		return ErrChanged
+	}
 	write := Replace
 	if rotating {
 		write = Overwrite
@@ -235,6 +243,12 @@ func lockFileWait(w Wait, path string) (*os.File, error) {
 	case l := <-done:
 		if l.err != nil {
 			return nil, fmt.Errorf("lock the secrets file: %w", l.err)
+		}
+		// The holder may have left as ctx ended, readying both cases: an ended wait takes no
+		// lock.
+		if err := ctx.Err(); err != nil {
+			l.f.Close()
+			return nil, err
 		}
 		return l.f, nil
 	case <-ctx.Done():

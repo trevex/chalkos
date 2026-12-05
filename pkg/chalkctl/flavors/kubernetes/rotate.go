@@ -57,8 +57,8 @@ func (p *Plugin) FinishAdvice(target clustersecrets.Target, advice string) strin
 }
 
 // PrunedLine names chalkctl's commands in how to make room in the revoked nodes' list.
-func (p *Plugin) PrunedLine(line string) string {
-	return strings.ReplaceAll(line, sdkkubernetes.RevokedRoomAdvice, kubernetesview.MakeRevokedRoom)
+func (p *Plugin) PrunedLine(cluster, line string) string {
+	return strings.ReplaceAll(line, sdkkubernetes.RevokedRoomAdvice, kubernetesview.MakeRevokedRoom(cluster))
 }
 
 // StepError says to give a rewrite of the encrypted objects that outlasted --timeout more time,

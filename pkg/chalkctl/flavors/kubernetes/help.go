@@ -77,7 +77,7 @@ https://trevex.github.io/chalkos/how-it-works/kubernetes/certificates/#revoking-
 Revoking a control plane does not cut it off, because its disk holds the node CA's and the
 Kubernetes CA's keys. The command refuses a node that is still an etcd member, and the control
 plane --via names: take it out with chalkctl etcd leave, or chalkctl etcd remove-member once it is
-gone, then rotate os-ca and cas. A cluster without Kubernetes keeps no revoked nodes, and
+gone, then rotate os-ca and <cluster>/cas. A cluster without Kubernetes keeps no revoked nodes, and
 there chalkctl rotate os-ca cuts a node off.
 
 The command first asks every other control plane whether it reads the revoked nodes, and refuses
@@ -102,7 +102,7 @@ const nodeRevokeExample = `  # Cut off w1, which was removed from the cluster.
 const nodeUnrevokeLong = `Removes a node from the revoked nodes, so a node of that name may join the cluster again. The old
 node's certificates would work again too, so the control plane refuses while the OS CA or the
 Kubernetes CA predates the revocation, and names the rotations missing. To reuse the name, run
-chalkctl rotate os-ca and chalkctl rotate cas, each to its finish, first; a node
+chalkctl rotate os-ca and chalkctl rotate <cluster>/cas, each to its finish, first; a node
 installed afresh under the name then joins as usual. See
 https://trevex.github.io/chalkos/how-it-works/kubernetes/certificates/#revoking-a-node-cuts-off-its-writes-and-renewals.
 
@@ -130,7 +130,7 @@ all expired, and those revoked before both the OS CA and the Kubernetes CA that 
 trusts were made, as no CA it trusts vouches for their old certificates. Control planes drop no
 revoked node by themselves: run this command to drop the expired ones, as when chalkctl status or
 chalkctl node revoke warns that the list fills up. chalkctl rotate os-ca --finish and chalkctl
-rotate cas --finish prune the same way once every node applied the finish; run this
+rotate <cluster>/cas --finish prune the same way once every node applied the finish; run this
 command when that prune failed.
 
 With the secrets file, the command refuses while the file records a rotation of the OS CA or the

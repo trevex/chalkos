@@ -710,6 +710,10 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		"a rotation of a material the cluster lacks": func(s *Secrets, _ *KubernetesSecrets) {
 			record(s, Rotation{Target: "token", Materials: []string{"token"}, Phase: PhaseFinish})
 		},
+		"a rotation that names a material twice": func(s *Secrets, k *KubernetesSecrets) {
+			k.Accepted.ServiceAccountKeys = []string{otherSA}
+			record(s, Rotation{Target: "serviceAccountKey", Materials: []string{"serviceAccountKey", "serviceAccountKey"}, Phase: PhaseRefresh, Switched: now})
+		},
 		"a rotation of no material": func(s *Secrets, _ *KubernetesSecrets) {
 			record(s, Rotation{Target: "cas", Phase: PhaseFinish})
 		},
@@ -941,5 +945,22 @@ func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	}
 	if kubeconfigCA(k) != k.Clusters["lab"].Materials["ca"].Next.CertKey() || k.ClientCA() != k.OSCA {
 		t.Error("once every node accepts the new Kubernetes CA, kubeconfigs do not come from it alone")
+	}
+}
+
+// A CA the file holds that is no root, as one given by hand, is refused before the rotation
+// begins: the switch would accept it as an old root.
+func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
+	s := generate(t)
+	intermediate, err := pki.NewNodeCA(s.OSCA, "lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &materials.Declarations{Materials: map[string]materials.Material{"replicationCA": {Type: materials.X509CA, Subject: &materials.Subject{CommonName: "r"}, Algorithm: "ecdsa-p256", Lifetime: "5y"}}}
+	addDeclared(t, &s, "db", "", d)
+	s.Clusters["db"].Materials["replicationCA"].Current = Value{Certificate: intermediate.Certificate, Key: intermediate.Key}
+	err = s.BeginRotation(Target{Cluster: "db", Name: "replicationCA"}, d, now)
+	if err == nil || !strings.Contains(err.Error(), "the current CA cannot be accepted after the switch") || s.Clusters["db"].Rotation != nil {
+		t.Errorf("BeginRotation = %v", err)
 	}
 }

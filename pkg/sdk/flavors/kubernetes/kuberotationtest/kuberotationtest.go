@@ -357,10 +357,19 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	if len(names) != 1 {
 		names = []string{"lab"}
 	}
+	// The nodes of a kind are of one Kubernetes cluster, whose materials they get.
+	named := ""
 	for _, spec := range nodes {
-		if spec.Kind != "" && spec.Cluster != "" {
-			names = []string{spec.Cluster}
+		if spec.Kind == "" || spec.Cluster == "" {
+			continue
 		}
+		if named != "" && named != spec.Cluster {
+			t.Fatalf("the Kubernetes nodes name the clusters %s and %s; a Cluster serves one", named, spec.Cluster)
+		}
+		named = spec.Cluster
+	}
+	if named != "" {
+		names = []string{named}
 	}
 	k, err := s.KubernetesOf(names[0])
 	if err != nil {
@@ -377,6 +386,9 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		kn := &Node{c: c, Kind: spec.Kind}
 		c.Nodes[spec.Name] = kn
 		rs := rotationtest.Spec{Name: spec.Name, Cluster: spec.Cluster}
+		if spec.Kind != "" {
+			rs.Cluster = names[0]
+		}
 		if spec.Kind != "" {
 			nodeCA, err := s.ClusterOf(names[0])
 			if err != nil {

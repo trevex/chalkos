@@ -419,6 +419,9 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	}
 	restarted, warnings, err := s.consume(ctx, d.fx, d.staged, activation, !d.keep, m.FallbackSecret, m.IgnoreReadiness)
 	if err != nil {
+		// The units' files are written: a retry finds them current and restarts nothing, so they
+		// are restarted now, whatever stopped the effects.
+		s.restartGranted(ctx, granted, nil)
 		return nil, err
 	}
 	if w := s.restartGranted(ctx, granted, restarted); w != "" {

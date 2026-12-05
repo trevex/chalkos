@@ -296,7 +296,7 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 // deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
 // the flavors' options: a new run, or with resumed the continuation of that unfinished run.
 func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
-	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1, prepared: map[string]*prepared{}}
+	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil, prepared: map[string]*prepared{}}
 	e := a.engine(s, front, &printer{w: a.stdout})
 	req := engine.Request{
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
@@ -324,7 +324,8 @@ type applyFront struct {
 	a *app
 	f applyConfigFlags
 	s nodeSet
-	// one is set for a delivery to one node, which --try refuses when it runs the config.
+	// one is set for a new delivery to one node, which --try refuses when it runs the config; a
+	// resumed run's node may run the config its own trial delivered.
 	one bool
 	// mu guards prepared, the deliveries prepared, by node, which a wave of several nodes
 	// prepares side by side, and the refreshes of revocations their ends write.

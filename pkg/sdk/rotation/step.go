@@ -430,7 +430,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	// A node CA holder whose image cannot be delivered the node CA is refused at every Step, also
 	// one that joined the rotation's nodes since its begin.
 	if rot == nil {
-		r.rot = clustersecrets.Rotation{Target: t.Name, Phase: clustersecrets.PhaseAccept}
+		names, _ := t.Materials(req.Declarations)
+		r.rot = clustersecrets.Rotation{Target: t.Name, Materials: names, Phase: clustersecrets.PhaseAccept}
 	}
 	if err := r.checkHolders(); err != nil {
 		if rot != nil {

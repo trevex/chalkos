@@ -74,7 +74,7 @@ func nodeRevoke(h flavor.Host, ctx context.Context, f revokeFlags, pos []string)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(h.Stdout(), revokedLine(name, resp))
+	fmt.Fprintln(h.Stdout(), revokedLine(name, clusterName(h, ctx, f.viaFlags), resp))
 	return nil
 }
 
@@ -109,14 +109,14 @@ func nodeRefresh(h flavor.Host, ctx context.Context, f viaFlags, name string) er
 
 // revokedLine says that the node is revoked and whether its Node was deleted, and warns while the
 // revoked nodes fill more than 80% of the room the admission policy leaves them.
-func revokedLine(name string, resp *kubernetesv1.RevokeNodeResponse) string {
+func revokedLine(name, cluster string, resp *kubernetesv1.RevokeNodeResponse) string {
 	deleted := "deleted its Node object"
 	if !resp.NodeDeleted {
 		deleted = "it had no Node object to delete"
 	}
 	line := fmt.Sprintf("revoked node %s (since %s); %s", name, resp.RevokedAt.AsTime().UTC().Format(time.RFC3339), deleted)
 	if _, warn := kubernetesview.RevokedFill(resp.ListLength, resp.ListCapacity); warn {
-		line += "\n" + sdkkubernetes.FillLine(resp.ListLength, resp.ListCapacity, kubernetesview.MakeRevokedRoom)
+		line += "\n" + sdkkubernetes.FillLine(resp.ListLength, resp.ListCapacity, kubernetesview.MakeRevokedRoom(cluster))
 	}
 	return line
 }
@@ -326,7 +326,7 @@ func nodePruneRevoked(h flavor.Host, ctx context.Context, f viaFlags) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(h.Stdout(), sdkkubernetes.PrunedLines(resp, kubernetesview.MakeRevokedRoom))
+	fmt.Fprintln(h.Stdout(), sdkkubernetes.PrunedLines(resp, kubernetesview.MakeRevokedRoom(clusterName(h, ctx, f))))
 	return nil
 }
 
@@ -416,4 +416,13 @@ func forgetUnrevoked(h flavor.Host, ctx context.Context, f flavor.NodeFlags, nam
 		return false
 	}
 	return true
+}
+
+// clusterName is the name of the cluster the command runs on, "" when it cannot be read.
+func clusterName(h flavor.Host, ctx context.Context, f viaFlags) string {
+	c, err := h.Cluster(ctx, f.node.ClusterFlags)
+	if err != nil || c.Partial() {
+		return ""
+	}
+	return c.Name()
 }

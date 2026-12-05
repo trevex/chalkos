@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,12 +67,34 @@ var targetNames = map[string]string{
 	TargetEncryptionKey:     "encryption key",
 }
 
-// Rotates claims the Kubernetes CAs' group, the service-account key and the encryption key of a
-// cluster whose images are of the Kubernetes flavor; the driver rotates other materials, and a
-// material of the same name another flavor declares, generically.
+// targetMaterials are the materials each target rotates, as the Kubernetes images group them.
+var targetMaterials = map[string][]string{
+	TargetCAs:               {"ca", "etcdCA", "frontProxyCA", "kubeletServingCA"},
+	TargetServiceAccountKey: {"serviceAccountKey"},
+	TargetEncryptionKey:     {"encryptionKey"},
+}
+
+// Rotates claims the targets of a cluster whose images are of the Kubernetes flavor that rotate
+// any of its materials: its CAs' group, the service-account key and the encryption key, and any
+// other grouping of them, which CheckStart refuses, as the generic rotation would drop an old
+// encryption key with Secrets still under it. The driver rotates other materials, and a material
+// of the same name another flavor declares, generically.
 func (f Flavor) Rotates(t clustersecrets.Target, d *materials.Declarations) bool {
-	_, ok := targetNames[t.Name]
-	return ok && t.Cluster != "" && d != nil && d.Flavor == f.Name()
+	if t.Cluster == "" || d == nil || d.Flavor != f.Name() {
+		return false
+	}
+	names, err := t.Materials(d)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(names, func(m string) bool {
+		for _, ms := range targetMaterials {
+			if slices.Contains(ms, m) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // nodesOfKind are the names of the nodes of a Kubernetes kind, in the order given.
@@ -93,9 +116,15 @@ func statusVia(ctx context.Context, r *rotation.Run) StatusFunc {
 	return StatusVia(r.Call)
 }
 
-// CheckStart refuses a rotation without a control-plane node, through which every step of the
-// Kubernetes rotations runs.
+// CheckStart refuses a target that rotates the Kubernetes materials otherwise than in the groups
+// the Kubernetes flavor rotates, and a rotation without a control-plane node, through which every
+// step of the Kubernetes rotations runs.
 func (Flavor) CheckStart(_ context.Context, r *rotation.Run) error {
+	rot := r.Rotation()
+	if want, ok := targetMaterials[rot.Target]; !ok || !slices.Equal(rot.Materials, want) {
+		return fmt.Errorf("the images of cluster %s group the Kubernetes materials otherwise than the Kubernetes flavor rotates them: %s rotates %s; it rotates cas (%s), serviceAccountKey and encryptionKey",
+			r.Cluster().Name(), rot.Target, strings.Join(rot.Materials, ", "), strings.Join(targetMaterials[TargetCAs], ", "))
+	}
 	if len(controlPlanes(r)) == 0 {
 		return fmt.Errorf("the cluster has no control-plane node, through which the rotation of the %s runs", targetNames[r.Rotation().Target])
 	}

@@ -290,9 +290,12 @@ func (s Secrets) validateClusterRotation(cluster string) error {
 		if err := r.validatePhase(path); err != nil {
 			return err
 		}
-		for _, m := range r.Materials {
+		for i, m := range r.Materials {
 			if c.Materials[m] == nil {
 				return fmt.Errorf("%s: the cluster holds no material %s", path, m)
+			}
+			if slices.Contains(r.Materials[:i], m) {
+				return fmt.Errorf("%s: names the material %s twice", path, m)
 			}
 		}
 	}
@@ -409,6 +412,13 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 			return fmt.Errorf("cluster %s holds no material %s; generate it with chalkctl secrets sync --cluster %s", t.Cluster, name, t.Cluster)
 		case have.Type != declared.Type:
 			return fmt.Errorf("material %s/%s is a %s in the secrets file and a %s in the image's declarations; declare it under a new name", t.Cluster, name, have.Type, declared.Type)
+		}
+		// The switch accepts the current value besides the next one, as a root: a CA the file was
+		// given by hand that is no root could never be switched away from.
+		if have.Type == materials.X509CA {
+			if err := pki.ValidateRoot(have.Current.Certificate); err != nil {
+				return fmt.Errorf("material %s/%s: the current CA cannot be accepted after the switch: %w", t.Cluster, name, err)
+			}
 		}
 		next, err := GenerateValue(declared, now)
 		if err != nil {

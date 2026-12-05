@@ -208,3 +208,34 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 		t.Errorf("the rotation's save dropped the recipient another writer added: %v", err)
 	}
 }
+
+// A record of what was done, as the revocations a phase did not refresh, is written although the
+// command's context ended, as on Ctrl-C, while another command held the file's lock.
+func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
+	ta := newTestApp(t)
+	path := filepath.Join(ta.dir, "secrets.json")
+	store := openPerWrite(t, ta, path)
+	held, _, err := clustersecrets.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &lineWriter{want: "waiting for another command that changes " + path, waiting: make(chan struct{})}
+	ta.app.stdout = out
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
+			s.RecordRefreshes("lab", nil, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}}, time.Now())
+			return nil
+		})
+	}()
+	<-out.waiting
+	held.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("the record after the context ended: %v", err)
+	}
+	if got := ta.readSecrets(t).PendingOf("lab"); len(got) != 1 || got[0].Node != "w1" {
+		t.Errorf("the file records %v", got)
+	}
+}

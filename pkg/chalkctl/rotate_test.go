@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
@@ -661,6 +662,10 @@ func TestRotateUnknownTarget(t *testing.T) {
 	if l.phase() != "" || plain.phase() != "" {
 		t.Errorf("the secrets files record %q and %q", l.phase(), plain.phase())
 	}
+	// The refusal comes before any fence is taken.
+	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec != nil {
+		t.Errorf("the run record after the refusal: %+v, %v", rec, err)
+	}
 }
 
 // TestRotateNodeCA runs the node CA's rotation in one go: the control planes hold the new node
@@ -956,5 +961,10 @@ func TestRotateTargetCompletion(t *testing.T) {
 	}
 	if got := l.ta.stdout.String(); !strings.Contains(got, "lab/cas\n") || !strings.Contains(got, "os-ca\n") {
 		t.Errorf("rotate's completion printed:\n%s", got)
+	}
+	// With --cluster, the targets of that cluster alone, without the fleet's os-ca.
+	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile, Cluster: "lab"})
+	if err != nil || slices.Contains(out, "os-ca") || !slices.Contains(out, "lab/cas") {
+		t.Errorf("targets of --cluster lab: %q, %v", out, err)
 	}
 }

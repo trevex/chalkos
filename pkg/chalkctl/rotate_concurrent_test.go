@@ -86,8 +86,12 @@ func TestTwoClusterRotationsInterleaveTheirSaves(t *testing.T) {
 			}
 			select {
 			case r.store.Gate <- struct{}{}:
-				<-r.store.Saved
-				saves++
+				select {
+				case <-r.store.Saved:
+					saves++
+				case err := <-r.done:
+					t.Fatalf("rotation %s: save: %v", r.cluster, err)
+				}
 			case err := <-r.done:
 				if err != nil {
 					t.Fatalf("rotation %s: %v", r.cluster, err)
@@ -184,7 +188,10 @@ func TestOSCARotationWithOutDoesNotWaitForARunLock(t *testing.T) {
 	}
 	defer held.Close()
 	out := filepath.Join(l.ta.dir, "rotated.json")
-	err = l.rotate("os-ca", "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json"))
+	// A regression that waits for the lock ends with the context, not the suite's timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	err = l.rotateWith(ctx, "os-ca", "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json"))
 	var locked *engine.LockedError
 	if !errors.As(err, &locked) || locked.Holder != "chalkctl rotate lab/serviceAccountKey (pid 7)" {
 		t.Fatalf("rotate os-ca --out while lab's run lock is held = %v, want the run lock's refusal", err)

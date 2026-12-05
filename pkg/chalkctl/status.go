@@ -390,12 +390,22 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 	if err != nil {
 		return lines
 	}
-	auto := !c.Partial() && c.fc.RotationPolicy().Auto
 	for _, e := range expiries {
-		if !e.Due(now) {
+		// A target that rotates already is said to run, above.
+		if r := s.RotationOf(e.Target.Cluster); !e.Due(now) || r != nil && r.Target == e.Target.Name {
 			continue
 		}
 		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s); ", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
+		// The OS CA is the fleet's, whose rotationPolicy applies to it; a cluster's target takes
+		// the cluster's, which narrows the fleet's.
+		auto := false
+		switch {
+		case c.Partial():
+		case e.Target.IsOSCA():
+			auto = c.set.Fleet != nil && c.set.Fleet.Spec.RotationPolicy != nil && c.set.Fleet.Spec.RotationPolicy.Auto
+		default:
+			auto = c.fc.RotationPolicy().Auto
+		}
 		if auto {
 			line += "rotationPolicy auto applies under the controller; "
 		}

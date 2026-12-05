@@ -24,6 +24,7 @@ func TestParseTarget(t *testing.T) {
 		{arg: "/cas", clusters: []string{"lab"}, err: `"/cas" is no target; name one as os-ca or <cluster>/<material or group>`},
 		{arg: "lab/", clusters: []string{"lab"}, err: `"lab/" is no target; name one as os-ca or <cluster>/<material or group>`},
 		{arg: "x/cas", clusters: []string{"lab"}, err: "no cluster x in the fleet documents (they have: lab)"},
+		{arg: "", clusters: []string{"lab"}, err: "no target; name one as os-ca or <cluster>/<material or group>"},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			got, err := clustersecrets.ParseTarget(tc.arg, tc.clusters)
@@ -52,6 +53,7 @@ func TestTargetMaterials(t *testing.T) {
 		{name: "node-ca"},
 		{name: "kubeletClient", err: "kubeletClient is a leaf, issued per node; rotate cas, the group of ca, which issues it"},
 		{name: "ca", err: "ca rotates with its group cas; rotate lab/cas"},
+		{name: "", err: "no target of cluster lab named"},
 		{name: "nope", err: "cluster lab declares no material or group nope (it has: cas, encryptionKey, serviceAccountKey)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

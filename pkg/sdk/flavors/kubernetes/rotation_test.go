@@ -60,6 +60,29 @@ func TestRotates(t *testing.T) {
 	if (sdkkubernetes.Flavor{}).Rotates(clustersecrets.Target{Cluster: "lab", Name: "cas"}, nil) {
 		t.Error("the Kubernetes flavor claims cas without declarations")
 	}
+	// An image that dropped the encryption key: its target no longer resolves.
+	dropped := secretstest.KubernetesDeclarations()
+	delete(dropped.Materials, "encryptionKey")
+	if (sdkkubernetes.Flavor{}).Rotates(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, dropped) {
+		t.Error("the Kubernetes flavor claims an encryptionKey the images no longer declare")
+	}
+}
+
+// An image that groups the encryption key otherwise is refused before the rotation begins, so
+// the generic rotation never drops an old key etcd still holds Secrets under.
+func TestRotationRefusesTheKubernetesMaterialsGroupedOtherwise(t *testing.T) {
+	_, store, d, nodes := lab(t)
+	grouped := secretstest.KubernetesDeclarations()
+	key := grouped.Materials["encryptionKey"]
+	key.Group = "keys"
+	grouped.Materials["encryptionKey"] = key
+	for i := range nodes {
+		nodes[i].Declarations = grouped
+	}
+	_, err := d.Step(context.Background(), store, nodes, rotation.Request{Declarations: grouped, Target: clustersecrets.Target{Cluster: "lab", Name: "keys"}, Begin: true})
+	if err == nil || !strings.Contains(err.Error(), "group the Kubernetes materials otherwise") || store.Secrets().Rotating() {
+		t.Errorf("err = %v, want the grouping refused and no rotation begun", err)
+	}
 }
 
 // A Step sends at most one control plane its share, and the next control plane only once the one

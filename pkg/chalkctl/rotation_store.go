@@ -38,8 +38,8 @@ type fileStore struct {
 
 var _ sdkrotation.Store = (*fileStore)(nil)
 
-func (f *fileStore) codec() secretsCodec {
-	return secretsCodec{ctx: f.ctx, a: f.a, sf: f.file.flags, f: f.file}
+func (f *fileStore) codec(ctx context.Context) secretsCodec {
+	return secretsCodec{ctx: ctx, a: f.a, sf: f.file.flags, f: f.file}
 }
 
 // Load returns a copy of the secrets: as the file holds them now, or as chalkctl last read or
@@ -49,7 +49,7 @@ func (f *fileStore) Load(context.Context) (clustersecrets.Secrets, string, error
 		s, err := f.file.secrets.Clone()
 		return s, strconv.Itoa(f.writes), err
 	}
-	s, err := clustersecrets.ReadLocked(f.a.secretsWait(f.ctx, f.file.path), f.file.path, f.codec())
+	s, err := clustersecrets.ReadLocked(f.a.secretsWait(f.ctx, f.file.path), f.file.path, f.codec(f.ctx))
 	if err != nil {
 		return clustersecrets.Secrets{}, "", err
 	}
@@ -77,7 +77,7 @@ func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version st
 		}
 		return err
 	}
-	return f.write(func(fresh *clustersecrets.Secrets) error {
+	return f.write(f.ctx, func(fresh *clustersecrets.Secrets) error {
 		merged, err := clustersecrets.Merge(*fresh, s, f.cluster, version, f.readVersion)
 		if pe, ok := errors.AsType[*clustersecrets.PartChangedError](err); ok {
 			part := "the OS CA"
@@ -97,10 +97,10 @@ func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version st
 
 // write locks the file, has change edit the secrets it holds then, and writes them with the store
 // version moved on, and their public half while the lock is held.
-func (f *fileStore) write(change func(fresh *clustersecrets.Secrets) error) error {
+func (f *fileStore) write(ctx context.Context, change func(fresh *clustersecrets.Secrets) error) error {
 	var written clustersecrets.Secrets
 	rotating := false
-	err := clustersecrets.Update(f.a.secretsWait(f.ctx, f.file.path), f.file.path, f.codec(), func(fresh *clustersecrets.Secrets) error {
+	err := clustersecrets.Update(f.a.secretsWait(ctx, f.file.path), f.file.path, f.codec(ctx), func(fresh *clustersecrets.Secrets) error {
 		rotating = fresh.Rotating()
 		version := fresh.StoreVersion
 		if err := change(fresh); err != nil {
@@ -110,6 +110,9 @@ func (f *fileStore) write(change func(fresh *clustersecrets.Secrets) error) erro
 		written = *fresh
 		return nil
 	})
+	if errors.Is(err, clustersecrets.ErrChanged) {
+		return fmt.Errorf("%s changed while chalkctl wrote it and was left as it is; look at what changed it, then run the command again", f.file.path)
+	}
 	// The codec's Written holds what was written once the main file is.
 	if written.Version == 0 || f.file.secrets.StoreVersion != written.StoreVersion {
 		return err
@@ -122,10 +125,12 @@ func (f *fileStore) write(change func(fresh *clustersecrets.Secrets) error) erro
 }
 
 // update saves a copy of the secrets that change changed: with per-write locking, change edits the
-// file as it is then, as it changes another part than the rotation's own.
+// file as it is then, as it changes another part than the rotation's own. It records what was
+// done already, as the revocations a phase did not refresh, so ctx ending, as on Ctrl-C, does not
+// end its wait for the file's lock.
 func (f *fileStore) update(ctx context.Context, t sdkrotation.Transition, change func(s *clustersecrets.Secrets) error) error {
 	if f.file.perWrite {
-		return f.write(change)
+		return f.write(context.WithoutCancel(ctx), change)
 	}
 	s, version, err := f.Load(ctx)
 	if err != nil {

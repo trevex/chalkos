@@ -120,6 +120,11 @@ func OpenFileStoreWait(ctx context.Context, dir, cluster, holder string, waiting
 	if o.err != nil {
 		return nil, fmt.Errorf("the run lock: %w", o.err)
 	}
+	// The holder may have left as ctx ended, readying both cases: an ended wait takes no lock.
+	if err := ctx.Err(); err != nil {
+		o.lock.Close()
+		return nil, err
+	}
 	s = &FileStore{dir: dir, cluster: cluster, lock: o.lock}
 	if err := s.SetHolder(holder); err != nil {
 		o.lock.Close()

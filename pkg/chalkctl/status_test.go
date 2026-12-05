@@ -323,4 +323,8 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	if lines := rotationLines(s, c, time.Now()); !slices.Equal(lines, []string{"rotation running: " + c.name + "/node-ca, phase accept"}) {
 		t.Errorf("lines %q, want the node CA's rotation running", lines)
 	}
+	// A due target that rotates already is said to run, not to be due.
+	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: os-ca") {
+		t.Errorf("lines %q, want the node CA's rotation running and the OS CA's due", lines)
+	}
 }
