@@ -85,9 +85,13 @@ type Node struct {
 	// Orchestration and Hooks replace the cluster's for this node's running image when set; a
 	// node of another flavor than the cluster's hooks carries none of them.
 	Orchestration, Hooks []byte
-	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY 2s",
-	// "DENIED REASON message", "FAILED message", which fails the call with HOOK_FAILED, or "HANG",
-	// which never answers; the last one repeats. A hook without a script answers OK.
+	// FlavorFacts are the flavor facts of the image it runs, StagedFlavorFacts those of its staged
+	// image, as its contract gives them.
+	FlavorFacts, StagedFlavorFacts *anypb.Any
+	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY",
+	// "RETRY 2s", "DENIED REASON message", "FAILED message", which fails the call with
+	// HOOK_FAILED, or "HANG", which never answers; the last one repeats. A hook without a script
+	// answers OK.
 	Script map[string][]string
 	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
 	Unhealthy, Down bool
@@ -243,6 +247,8 @@ type Image struct {
 	ImageName            string
 	Root                 []byte
 	Orchestration, Hooks []byte
+	// FlavorFacts are the image's flavor facts.
+	FlavorFacts *anypb.Any
 }
 
 func (i Image) Name() string                { return i.ImageName }
@@ -252,7 +258,7 @@ func (i Image) Source() *nodev1.ImageSource {
 }
 func (Image) Size() uint64                       { return 0 }
 func (Image) Stream() (io.Reader, func(), error) { return nil, nil, errors.New("pulled") }
-func (Image) Facts() *anypb.Any                  { return nil }
+func (i Image) Facts() *anypb.Any                { return i.FlavorFacts }
 func (i Image) Origin() string                   { return "registry.test/" + i.ImageName }
 func (i Image) Bundle() (*orchestration.Bundle, error) {
 	return orchestration.Load(i.Orchestration, i.Hooks)
@@ -302,10 +308,10 @@ func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*
 		if n.Staged == nil {
 			return nil, connect.NewError(connect.CodeNotFound, "no image is staged in the inactive slot")
 		}
-		return &nodev1.ContractResponse{Orchestration: n.StagedOrchestration, Hooks: n.StagedHooks, DescriptorDigest: orchestration.Digest(n.StagedOrchestration, n.StagedHooks)}, nil
+		return &nodev1.ContractResponse{Orchestration: n.StagedOrchestration, Hooks: n.StagedHooks, DescriptorDigest: orchestration.Digest(n.StagedOrchestration, n.StagedHooks), FlavorFacts: n.StagedFlavorFacts}, nil
 	}
 	orch, hooks := n.running()
-	return &nodev1.ContractResponse{Orchestration: orch, Hooks: hooks, DescriptorDigest: orchestration.Digest(orch, hooks)}, nil
+	return &nodev1.ContractResponse{Orchestration: orch, Hooks: hooks, DescriptorDigest: orchestration.Digest(orch, hooks), FlavorFacts: n.FlavorFacts}, nil
 }
 
 // running is the orchestration and the hook table of the image the node runs: its own, else the
@@ -404,7 +410,7 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 	n.Staged, n.Active = root, false
 	for _, img := range n.c.Images {
 		if bytes.Equal(img.Root, root) {
-			n.StagedOrchestration, n.StagedHooks = img.Orchestration, img.Hooks
+			n.StagedOrchestration, n.StagedHooks, n.StagedFlavorFacts = img.Orchestration, img.Hooks, img.FlavorFacts
 		}
 	}
 	n.c.event("stage %s", n.Name)
@@ -477,6 +483,7 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 		orch, hooks := n.running()
 		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
 		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
+		n.FlavorFacts, n.StagedFlavorFacts = n.StagedFlavorFacts, n.FlavorFacts
 	}
 	n.c.event("reboot %s", n.Name)
 	return &nodev1.RebootResponse{}, nil

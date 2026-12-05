@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -198,4 +201,21 @@ func TestDesiredImageWithoutFacts(t *testing.T) {
 			t.Error("db-2, which the run leaves alone, has no desired image")
 		}
 	})
+}
+
+// Flavor facts given as a google.protobuf.Struct, as a flavor without a facts message of its own
+// gives them, are the Struct's fields.
+func TestImageFactsOfAStruct(t *testing.T) {
+	s, err := structpb.NewStruct(map[string]any{"kubelet": "1.36", "minors": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := anypb.New(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := imageFacts(a)
+	if got["kubelet"] != "1.36" || fmt.Sprint(got["minors"]) != "2" || len(got) != 2 {
+		t.Errorf("the facts are %v", got)
+	}
 }

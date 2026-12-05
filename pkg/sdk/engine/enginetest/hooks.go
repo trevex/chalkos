@@ -138,7 +138,7 @@ func hookFacts(s *hookv1.HookSchema) bool {
 	return len(s.GetFacts().GetFields()["properties"].GetStructValue().GetFields()) > 0
 }
 
-// parseAnswer reads a script's answer: "OK [message]", "RETRY <delay> [message]", "DENIED
+// parseAnswer reads a script's answer: "OK [message]", "RETRY [<delay> [message]]", "DENIED
 // <REASON> [message]", a reason without a domain in the flavor's, or "FAILED [message]".
 func parseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
 	word, rest, _ := strings.Cut(answer, " ")
@@ -146,6 +146,9 @@ func parseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
 	case "OK":
 		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: rest}, nil
 	case "RETRY":
+		if rest == "" {
+			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY}, nil
+		}
 		delay, msg, _ := strings.Cut(rest, " ")
 		d, err := time.ParseDuration(delay)
 		if err != nil {
