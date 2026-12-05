@@ -143,7 +143,7 @@ quorum = chalkosLib.hook {
 | `order` | waves: `select`, `maxParallel` (the run's `--max-unavailable` when unset), an optional `when` over `change` |
 | `health.node` | hooks chalkd runs on the booting node during its boot health check |
 | `health.cluster`, `expect`, `settle`, `interval`, `tolerate` | the cluster's health: hooks whose facts `expect` reads |
-| `phases.<phase>` | `gates`, `actions`, `timeout`, `onTimeout` (`pause` or `fail`) and `expectDegraded` |
+| `phases.<phase>` | `gates`, `actions`, `timeout`, `onTimeout` (`pause` or `fail`; `pause` only for `beforeReboot` and `beforeDelivery`) and `expectDegraded` |
 | `constraints` | CEL rules with messages over the state a change leaves |
 | `consistency` | CEL rules over every node's desired documents of a cluster |
 | `plan` | the hook that splits a change into stages |

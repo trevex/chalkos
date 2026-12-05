@@ -135,6 +135,11 @@ func TestCheck(t *testing.T) {
 		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},
+		"pause after the hold": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["ready"]
+			p.OnTimeout = "pause"
+			d.Phases["ready"] = p
+		}, []string{"chalkos.orchestration.phases.ready.onTimeout: only beforeReboot and beforeDelivery pause on a timeout"}},
 		"cluster health on target": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{Target: true}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a cluster health hook runs on.anyOf or on.each"}},
