@@ -292,6 +292,8 @@ let
     )
   );
   source = pkgs.writeText "chalkos-orchestration-source.json" descriptorJSON;
+  # The image's declarations of materials, which an operation's issue step names.
+  secrets = config.environment.etc."chalkos/secrets.json".source or null;
   envelope = builtins.toJSON {
     apiVersion = "hook.chalkos.dev/v1";
     method = "METHOD_DESCRIBE";
@@ -310,8 +312,8 @@ let
         chalkd hooks describe --flavor ${lib.escapeShellArg flavor} > describe/builtin.json
         cd describe
         chalkd orchestration check --flavor ${lib.escapeShellArg flavor} --hooks ${hooksSpec} --out $out ${
-          lib.optionalString (cfg != null) source
-        }
+          lib.optionalString (secrets != null) "--secrets ${secrets}"
+        } ${lib.optionalString (cfg != null) source}
       '';
 in
 {

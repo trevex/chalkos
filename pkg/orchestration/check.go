@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/materials"
 )
 
 // Problem is what a check found wrong, at the option path of the place, as
@@ -29,11 +30,12 @@ const defaultMaxNodes = 100
 // listHint is the size cost estimates assume of every list but cluster.nodes.
 const listHint = 100
 
-// Check checks the bundle's descriptor against its hook table: hook names and effects, the
-// arguments each step gives, done reasons, phases and their settings, roles, flags, changes'
-// order, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
+// Check checks the bundle's descriptor against its hook table and the image's declarations of
+// materials, d, nil for an image without them: hook names and effects, the arguments each step
+// gives, done reasons, phases and their settings, roles, flags, changes' order, commands and
+// operations, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
 // bundle without a descriptor checks its table alone, which Load did.
-func Check(b *Bundle) []Problem {
+func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	d := b.Descriptor
 	if d == nil {
 		return nil
@@ -48,6 +50,7 @@ func Check(b *Bundle) []Problem {
 	}
 	c.flags(d)
 	c.changes(d)
+	c.operations(d, decl)
 	c.expressions(d)
 	slices.Sort(c.problems)
 	return slices.Compact(c.problems)
@@ -486,7 +489,7 @@ func (c *checks) expressions(d *Descriptor) {
 			c.add(x.path, "%v", errEmpty)
 			continue
 		}
-		env, err := e.env(x.place)
+		env, err := e.envOf(c.b, x.place, x.op)
 		if err != nil {
 			c.add(x.path, "%v", err)
 			continue
@@ -495,6 +498,9 @@ func (c *checks) expressions(d *Descriptor) {
 		if iss.Err() != nil {
 			c.add(x.path, "%v", iss.Err())
 			continue
+		}
+		if x.op != "" {
+			c.laterSteps(x, checked.NativeRep())
 		}
 		out := checked.OutputType()
 		switch {

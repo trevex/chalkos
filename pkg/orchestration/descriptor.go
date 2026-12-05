@@ -48,6 +48,9 @@ type Descriptor struct {
 	Consistency []Rule           `json:"consistency,omitempty"`
 	Flags       map[string]Flag  `json:"flags,omitempty"`
 	Status      Status           `json:"status,omitzero"`
+	// Commands names the flavor's chalkctl commands, and Operations are their subcommands.
+	Commands   *Commands            `json:"commands,omitempty"`
+	Operations map[string]Operation `json:"operations,omitempty"`
 	// MaxNodes bounds the clusters cost estimates assume; 100 when 0.
 	MaxNodes int `json:"maxNodes,omitempty"`
 }
