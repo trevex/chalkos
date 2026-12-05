@@ -41,8 +41,9 @@ func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
 }
 
 // hookService is a node's HookService: each hook answers from the node's script, a hook that
-// gives facts with the node's HookFacts of it, else its Facts. As chalkd, a write hook's final result is kept by run and step and
-// answered again, replayed, to a call of the same step, which does not run the hook.
+// gives facts with the node's HookFacts of it, else its Facts. As chalkd, a write hook's final
+// result is kept by run and step and answered again, replayed, to a call of the same step, which
+// does not run the hook.
 type hookService struct{ n *Node }
 
 func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
