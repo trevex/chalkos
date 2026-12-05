@@ -348,8 +348,8 @@ phases.
 `materials of cluster <cluster>, store version <n>` names the cluster and the version of the
 secrets file the node's materials were cut from. `; pending units <unit>, ...` follows when a unit
 granted materials failed, or still runs with the files from before its last delivery. The next
-delivery of materials restarts the pending units that run; read the journal of one that stays
-pending.
+delivery of materials restarts the pending units, failed ones too; read the journal of one that
+stays pending.
 
 ## Read the time line
 

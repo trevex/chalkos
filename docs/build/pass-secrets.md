@@ -383,7 +383,8 @@ restarted it already; a unit that is stopped stays stopped.
 A restart can fail, and chalkd then only warns. `Status` lists a granted unit as pending while it
 runs but started before its files last changed, or while it failed; a stopped unit is never
 pending. Each delivery of materials restarts the pending units again, also one that changes none
-of their files, so delivering the same materials again repeats a restart that failed.
+of their files, so delivering the same materials again repeats a restart that failed. A pending
+unit that failed gets `systemctl restart`, as it ran before; the others get `try-restart`.
 `chalkctl status` shows the pending units on the node's `materials` line.
 
 ## Check that it worked

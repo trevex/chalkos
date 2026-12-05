@@ -20,6 +20,7 @@ import (
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/strs"
 	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/trevex/chalkos/pkg/tool/systemctl"
 )
 
 // applyRequest is an ApplyConfig request once its config is translated: the identity the node
@@ -450,28 +451,47 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 // restartGranted restarts, after a delivery of materials, the units whose granted files it
 // changed and the pending ones, which an earlier delivery's restart left on the files before and
 // its retry finds current; but not those its effects restarted already: a unit reads its
-// credentials when it starts. try-restart leaves a unit that does not run as it is. A restart that
-// fails is a warning: the materials are delivered, and Status reports the unit as pending.
+// credentials when it starts. A unit that runs, or is starting or stopping, is try-restarted, so
+// one that stopped meanwhile stays stopped; a pending unit that failed, which ran before, is
+// restarted. A restart that fails is a warning: the materials are delivered, and Status reports
+// the unit as pending.
 func (s *Server) restartGranted(ctx context.Context, changed, restarted []string) string {
 	pending, err := s.pendingUnits(ctx)
 	if err != nil {
 		log.Printf("read which granted units run with their files: %v; restarting those whose files changed", err)
 	}
-	candidates := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(changed), pending...))))
-	var units []string
-	for _, unit := range candidates {
-		if !slices.Contains(restarted, unit) {
-			units = append(units, unit)
+	var tryRestart, restart []string
+	for _, unit := range changed {
+		if !slices.Contains(restarted, unit) && !slices.ContainsFunc(pending, func(u systemctl.UnitStart) bool { return u.Unit == unit }) {
+			tryRestart = append(tryRestart, unit)
 		}
 	}
-	if len(units) == 0 {
-		return ""
+	for _, u := range pending {
+		switch {
+		case slices.Contains(restarted, u.Unit):
+		case u.ActiveState == "failed":
+			restart = append(restart, u.Unit)
+		default:
+			tryRestart = append(tryRestart, u.Unit)
+		}
 	}
-	if _, err := tool.Run(ctx, s.Run, "systemctl", append([]string{"try-restart"}, units...)...); err != nil {
-		warning := fmt.Sprintf("restart the units that do not run with their granted materials, %s: %v", strings.Join(units, ", "), err)
-		log.Print(warning)
-		return warning
+	slices.Sort(tryRestart)
+	var warnings []string
+	for _, run := range []struct {
+		verb  string
+		units []string
+	}{{"try-restart", tryRestart}, {"restart", restart}} {
+		verb, units := run.verb, run.units
+		if len(units) == 0 {
+			continue
+		}
+		if _, err := tool.Run(ctx, s.Run, "systemctl", append([]string{verb}, units...)...); err != nil {
+			warning := fmt.Sprintf("restart the units that do not run with their granted materials, %s: %v", strings.Join(units, ", "), err)
+			log.Print(warning)
+			warnings = append(warnings, warning)
+			continue
+		}
+		log.Printf("%sed %s, which did not run with their granted materials", verb, strings.Join(units, ", "))
 	}
-	log.Printf("try-restarted %s, which did not run with their granted materials", strings.Join(units, ", "))
-	return ""
+	return strings.Join(warnings, "; ")
 }

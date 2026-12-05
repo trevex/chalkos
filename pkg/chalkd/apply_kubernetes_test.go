@@ -1377,3 +1377,19 @@ func TestDeliveryRestartsPendingUnits(t *testing.T) {
 		t.Errorf("the retry ran %v, want no restart of demo.service", r.Calls)
 	}
 }
+
+// A delivery restarts a granted unit that failed, as one whose restart onto its files failed
+// before, with systemctl restart: try-restart leaves a failed unit as it is.
+func TestDeliveryRevivesFailedGrantedUnits(t *testing.T) {
+	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	s, r, ms := grantedDemo(t, changed)
+	r.Rules = append([]tooltest.Rule{showDemo("failed", changed.Add(time.Second))}, r.Rules...)
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.Calls, "systemctl restart demo.service") || slices.ContainsFunc(r.Calls, func(c string) bool {
+		return strings.HasPrefix(c, "systemctl try-restart") && strings.Contains(c, "demo.service")
+	}) {
+		t.Errorf("the retry ran %v, want demo.service restarted, not try-restarted", r.Calls)
+	}
+}

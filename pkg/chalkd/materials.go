@@ -108,8 +108,12 @@ func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	if st.PendingUnits, err = s.pendingUnits(ctx); err != nil {
+	pending, err := s.pendingUnits(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("read which granted units run with their files: %w", err)
+	}
+	for _, u := range pending {
+		st.PendingUnits = append(st.PendingUnits, u.Unit)
 	}
 	return st, nil
 }
@@ -120,7 +124,7 @@ func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, 
 // A unit reads its credentials once it began to start, so InactiveExitTimestamp is the last time
 // it can have read them before. An inactive unit is not pending: try-restart leaves it as it is,
 // and it reads its files when it starts.
-func (s *Server) pendingUnits(ctx context.Context) ([]string, error) {
+func (s *Server) pendingUnits(ctx context.Context) ([]systemctl.UnitStart, error) {
 	units, err := s.Loader.GrantedUnits()
 	if err != nil {
 		return nil, err
@@ -146,15 +150,15 @@ func (s *Server) pendingUnits(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var pending []string
+	var pending []systemctl.UnitStart
 	for _, u := range starts {
 		switch u.ActiveState {
 		case "inactive":
 		case "failed":
-			pending = append(pending, u.Unit)
+			pending = append(pending, u)
 		default:
 			if !u.Since.After(changed[u.Unit]) {
-				pending = append(pending, u.Unit)
+				pending = append(pending, u)
 			}
 		}
 	}
