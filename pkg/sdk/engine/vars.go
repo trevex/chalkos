@@ -18,6 +18,7 @@ import (
 func (p *descriptorPolicy) nodeVars(name string) map[string]any {
 	p.mu.Lock()
 	v, ok := p.nodes[name]
+	gen := p.gen
 	p.mu.Unlock()
 	if ok {
 		return v
@@ -35,10 +36,13 @@ func (p *descriptorPolicy) nodeVars(name string) map[string]any {
 		"status":  map[string]any{p.flavor: facts},
 	}
 	p.mu.Lock()
-	if p.nodes == nil {
-		p.nodes = map[string]map[string]any{}
+	// A read of the nodes since the one v was made from replaced it.
+	if p.gen == gen {
+		if p.nodes == nil {
+			p.nodes = map[string]map[string]any{}
+		}
+		p.nodes[name] = v
 	}
-	p.nodes[name] = v
 	p.mu.Unlock()
 	return v
 }
@@ -118,39 +122,38 @@ func (p *descriptorPolicy) changesImage(name string) bool {
 }
 
 // change is what the run changes on the node: change.image, change.documents and the
-// descriptor's changes under its flavor, evaluated in the order they read each other.
+// descriptor's changes under its flavor, each evaluated after the changes it reads.
 func (p *descriptorPolicy) change(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
-	running := map[string]any{"image": nv["image"], "config": nv["config"]}
 	desired := nv["desired"].(map[string]any)
+	return p.changeOver(name, desired, p.changesImage(name), changedDocuments(nv["config"], desired["config"]))
+}
+
+// unchanged is the change of a node the run leaves as it is: no image, no documents, and the
+// descriptor's changes with the node's running config and image as desired.
+func (p *descriptorPolicy) unchanged(name string) (map[string]any, error) {
+	nv := p.nodeVars(name)
+	return p.changeOver(name, map[string]any{"image": nv["image"], "config": nv["config"]}, false, []any{})
+}
+
+// changeOver is the change of the node towards desired, its image and config, with image and
+// documents as change.image and change.documents.
+func (p *descriptorPolicy) changeOver(name string, desired map[string]any, image bool, documents []any) (map[string]any, error) {
+	nv := p.nodeVars(name)
+	running := map[string]any{"image": nv["image"], "config": nv["config"]}
 	fields := map[string]any{}
-	ch := map[string]any{
-		"image":     p.changesImage(name),
-		"documents": changedDocuments(nv["config"], desired["config"]),
-		p.flavor:    fields,
-	}
+	ch := map[string]any{"image": image, "documents": documents, p.flavor: fields}
 	node := maps.Clone(nv)
 	delete(node, "status")
-	pending := slices.Sorted(maps.Keys(p.d.Changes))
-	for len(pending) > 0 {
-		var next []string
-		var last error
-		for _, field := range pending {
-			v, err := p.c.Eval(orchestration.PlaceChanges, p.d.Changes[field], map[string]any{
-				"node": node, "running": running, "desired": desired, "change": ch, "flags": p.flags,
-			})
-			if err != nil {
-				next, last = append(next, field), fmt.Errorf("%s: changes.%s: %w", name, field, err)
-				continue
-			}
-			fields[field] = v
+	node["desired"] = desired
+	for _, field := range p.c.ChangeOrder {
+		v, err := p.c.Eval(orchestration.PlaceChanges, p.d.Changes[field], map[string]any{
+			"node": node, "running": running, "desired": desired, "change": ch, "flags": p.flags,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: changes.%s: %w", name, field, err)
 		}
-		// A field that reads one not evaluated yet waits for it; one that fails on its own ends
-		// the evaluation.
-		if len(next) == len(pending) {
-			return nil, last
-		}
-		pending = next
+		fields[field] = v
 	}
 	return ch, nil
 }

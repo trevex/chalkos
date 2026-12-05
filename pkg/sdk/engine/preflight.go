@@ -96,25 +96,39 @@ func (p *descriptorPolicy) rule(place orchestration.Place, what string, r orches
 	return fmt.Errorf("%s %s: %v", what, r.Name, msg)
 }
 
-// afterCluster is the cluster as the run leaves it: each node with its after, its desired config
-// and image and what changes for the run's nodes, what it runs for the others.
+// afterCluster is the cluster as the run leaves it: each node with its after, the image and
+// config it runs once the run ends and what changes for it. A run's node runs its desired image
+// once the run rebooted it into it, and its desired config once an upgrade booted it with it or a
+// delivery delivered it; a reboot or a rollback delivers none. The others run what they run, and
+// their changes are those of their running state as desired.
 func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 	cluster, err := p.clusterVars()
 	if err != nil {
 		return nil, err
 	}
+	reboots := p.e.req.Until == UntilReboot
+	delivers := p.e.req.Kind == KindDeliver || p.e.req.Kind == KindUpgrade && reboots
 	for _, v := range cluster["nodes"].([]any) {
 		n := v.(map[string]any)
 		name := n["name"].(string)
-		after := map[string]any{"image": n["image"], "config": n["config"], "change": p.noChange()}
+		after := map[string]any{"image": n["image"], "config": n["config"]}
+		var change map[string]any
 		if p.e.nodes[name] != nil {
-			change, err := p.change(name)
-			if err != nil {
-				return nil, err
-			}
 			desired := n["desired"].(map[string]any)
-			after = map[string]any{"image": desired["image"], "config": desired["config"], "change": change}
+			if reboots {
+				after["image"] = desired["image"]
+			}
+			if delivers {
+				after["config"] = desired["config"]
+			}
+			change, err = p.change(name)
+		} else {
+			change, err = p.unchanged(name)
 		}
+		if err != nil {
+			return nil, err
+		}
+		after["change"] = change
 		n["after"] = after
 	}
 	return cluster, nil
@@ -128,8 +142,8 @@ func (p *descriptorPolicy) noChange() map[string]any {
 
 // disruptions refuses a run that passes a disruptive gate whose condition holds, naming each
 // reason, unless it allows disruption, when it says each reason before the run. A node passes the
-// beforeReboot gates when the run reboots it with its hold, a delivery's first nodes the
-// beforeDelivery ones.
+// beforeReboot gates when the run reboots it with its hold, and every node a delivery gives its
+// config the beforeDelivery ones.
 func (e *Engine) disruptions(ctx context.Context) error {
 	var reasons, lines []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -140,7 +154,7 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		}
 		var ph Phase
 		switch {
-		case e.req.Kind == KindDeliver && n.first:
+		case e.req.Kind == KindDeliver:
 			ph = BeforeDelivery
 		case e.req.Kind != KindDeliver && e.req.Until == UntilReboot && !e.req.NoHold:
 			ph = BeforeReboot
@@ -160,11 +174,11 @@ func (e *Engine) disruptions(ctx context.Context) error {
 					continue
 				}
 			}
-			reason, err := p.disruption(s, name)
+			holds, reason, err := p.disruption(s, name)
 			if err != nil {
 				return err
 			}
-			if reason != "" {
+			if holds {
 				reasons = append(reasons, reason)
 				lines = append(lines, fmt.Sprintf("%s: %s gate %s: disruptive, allowed: %q", name, ph, s.Hook, reason))
 			}

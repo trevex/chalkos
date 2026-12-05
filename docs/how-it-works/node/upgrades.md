@@ -463,12 +463,18 @@ In a delivery, every node passes its `beforeDelivery` phase before it gets the c
 `delivered` gates after. A node on trial retries the `delivered` gates until the trial's deadline
 and is confirmed once they pass. A node of an entry with `maxParallel: 1` always gets its config
 on trial, as a coordinator of an ordered delivery does. A node that gets its config for good runs
-the gates until the phase's `timeout`, and a failure stops the run before the next wave.
+the gates until the phase's `timeout`, and a failure stops the run before the next wave. A node
+that runs the config already runs the `delivered` gates too, so a rerun after a failed gate checks
+the node before it goes on. The gates read the node again first, as it runs the config.
+`chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs.
 
 Each step of a phase calls `HookService.Run` on the target, on one node `on.anyOf` selects, or on
 every node `on.each` selects, `maxParallel` at a time. An `on.each` action starts no more nodes
 once one denied it. The node an `on.anyOf` step asks is pinned in the record, and a
 resume asks it again; the step moves to the next node only when the call does not reach the node.
+An action asks its pinned node also when the selector no longer matches it, as after the leader
+changed, since that node may have run it. Arguments that do not evaluate fail the step without
+asking another node.
 A hook's answer decides what the run does:
 
 | Answer | From a gate | From an action |
@@ -484,11 +490,14 @@ and the step's place there, as `upgrade/db-1/beforeReboot/actions[1]/drain`. cha
 hook's result by run and step, so a resume after a crash gets the result of a step that ran
 rather than running it again. A node released and then held again in the same run, as when a
 stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReboot/…`, which run
-anew. Two steps of one hook in a phase have a result and a pinned node each.
+anew. A release counts its hold in the record before its first action, so a hold after a release
+that failed part way also runs anew. Two steps of one hook in a phase have a result and a pinned
+node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` fails the node at
-a gate's timeout in this release. Each distinct answer goes into the trail once, as
+a gate's timeout in this release. The `ready` gates of a rebooted node are retried until the
+phase's `timeout`, else until `--timeout`. Each distinct answer goes into the trail once, as
 `db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind by 4 MiB"`.
 
 A node counts as held from its hold's first action on. When the hold fails after that action
@@ -503,9 +512,12 @@ rule's message:
 - each `--set` names a flag of the flavor's descriptor, of its type, and a flavor a node of the run
   carries;
 - each `consistency` rule holds over the cluster's desired documents;
-- each `constraints` rule holds over the cluster as the run leaves it: the run's nodes with their
-  desired config and image, the others as they run;
-- no disruptive gate the run passes holds its condition, unless the run has `--allow-disruption`.
+- each `constraints` rule holds over the cluster as the run leaves it: a run's node with its
+  desired image once the run reboots it into it, and its desired config once an upgrade boots it
+  with it or a delivery gives it; a reboot and a rollback give no config. The other nodes keep what
+  they run, and their `changes` are of their running state;
+- no disruptive gate the run passes holds its condition, unless the run has `--allow-disruption`;
+  a delivery checks the `beforeDelivery` gates of every node it gives the config.
   Then preflight prints each reason, and the gate passes without its hook, with the reason in the
   trail.
 

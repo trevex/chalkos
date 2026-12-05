@@ -269,8 +269,12 @@ func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, h
 			}
 			declared = declared || role.Coordinator
 		}
-		for _, p := range ds {
-			declared = declared || p.declaredCoordinator(name)
+		// A descriptor declares the roles of its flavor's nodes; a node not read may be of any.
+		o, seen := e.seenAs(name)
+		for fl, p := range ds {
+			if !seen || o.Info.GetFlavor() == fl {
+				declared = declared || p.declaredCoordinator(name)
+			}
 		}
 		if probed[name] || declared {
 			e.coordinators = append(e.coordinators, name)
@@ -465,7 +469,8 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 			}
 			n.flavor = info.GetFlavor()
 			o := Observation{Info: info}
-			if n.flavor != "" {
+			// A recovery follows no descriptor, and reads the core API alone.
+			if n.flavor != "" && !e.req.Recover {
 				if o.Bundle, _, err = e.contractOf(ctx, conn, false); err != nil {
 					return err
 				}
@@ -492,7 +497,7 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 				}
 			}
 			// A flavor with a descriptor orders a delivery by its order alone.
-			if o.Bundle != nil && o.Bundle.Descriptor != nil && !e.req.Recover {
+			if o.Bundle != nil && o.Bundle.Descriptor != nil {
 				return nil
 			}
 			return e.changes(ctx, conn, n)

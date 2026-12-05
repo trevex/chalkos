@@ -25,8 +25,10 @@ type descriptorPolicy struct {
 
 	mu sync.Mutex
 	// nodes are the nodes' variables, made from what the run read of them, until it reads them
-	// again.
+	// again; gen counts the reads that dropped them, so variables made from an older read are not
+	// kept.
 	nodes map[string]map[string]any
+	gen   uint64
 	// attempts count each step's calls in this run; said is the answer each step and node said
 	// last, so a retried gate says each answer once.
 	attempts map[string]uint32
@@ -80,6 +82,7 @@ func (p *descriptorPolicy) forget() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.nodes = nil
+	p.gen++
 }
 
 // coordinatorRole and memberRole are the names of the roles the engine treats as coordinator and

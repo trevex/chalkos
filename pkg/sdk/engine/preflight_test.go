@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -113,4 +114,55 @@ func (i factsImage) Facts() *anypb.Any {
 		panic(err)
 	}
 	return a
+}
+
+// A disruptive gate whose condition holds refuses the run also when its reason is empty.
+func TestDisruptiveGateWithoutReason(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "true", "reason": "''"}}]}}`)
+		c, e, _ := acmeLab(t, d, acmeNodes(2, "")...)
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil || !strings.HasSuffix(err.Error(), "; pass --allow-disruption to go ahead") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// A delivery checks the disruptive beforeDelivery gates of every node it gives its config before
+// it gives any.
+func TestDisruptiveDeliveryGateOfEveryNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "target.name == 'db-2'", "reason": "target.name + ' restarts the database'"}}]}}`)
+		c, e, _ := acmeLab(t, d, acmeNodes(2, "")...)
+		names := c.Cluster().NodeNames()
+		if _, err := e.Plan(t.Context(), Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); err == nil || err.Error() != "db-2 restarts the database; pass --allow-disruption to go ahead" {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// Constraints check the image and the config each node runs once the run ends: a run that stops
+// before the reboot leaves the image a node runs, and a reboot delivers no config.
+func TestConstraintsCheckWhatTheRunInstalls(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"constraints": [
+			{"name": "same-image", "rule": "cluster.nodes.all(n, n.after.image == cluster.nodes[0].after.image)", "message": "'the nodes would run different images'"},
+			{"name": "same-config", "rule": "cluster.nodes.all(n, n.after.config.documents == cluster.nodes[0].after.config.documents)", "message": "'the nodes would run different config'"}]`)
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		nodes[0].Desired = databaseDoc(5)
+		c, e, _ := acmeLab(t, d, nodes...)
+		if _, err := e.Plan(t.Context(), Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()}); err != nil {
+			t.Errorf("reboot: %v", err)
+		}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial = c, c.Dial
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.Images["db-1"] = factsImage{acmeImage(t, d), map[string]any{"version": "2"}}
+		req.Until = UntilStage
+		if _, err := e2.Plan(t.Context(), req); err != nil {
+			t.Errorf("upgrade until stage: %v", err)
+		}
+	})
 }

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -109,4 +110,69 @@ func TestRollbackFollowsItsImage(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A recovering run reads the core API alone: an image whose orchestration does not load stops
+// neither an upgrade nor a delivery.
+func TestRecoverReadsNoContract(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Orchestration, n.Hooks = []byte("{"), acmeHooks(t)
+		}
+		c, e, out := acmeLab(t, d, nodes...)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.Recover = true
+		if _, err := runAll(t, e, req); err != nil {
+			t.Fatalf("upgrade: %v\n%s", err, out)
+		}
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial = c, c.Dial
+		if _, err := runAll(t, e2, Request{Kind: KindDeliver, Nodes: []string{"db-2"}, Named: []string{"db-2"}, All: c.Cluster().NodeNames(), Recover: true}); err != nil {
+			t.Fatalf("delivery: %v\n%s", err, out)
+		}
+	})
+}
+
+// An upgrade to the first images of a flavor that carry a descriptor reads of the nodes what the
+// descriptor reads: their config, and their facts from the facts hook the images they run have.
+func TestUpgradeIntroducesADescriptor(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`]}},
+			"constraints": [{"name": "same-documents", "rule": "cluster.nodes.all(n, n.after.change.documents.size() == 0)", "message": "'the documents change'"}]`)
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		c := enginetest.New("lab", nil, acmeHooks(t), nodes...)
+		_, e, out := acmeLab(t, d)
+		e.Nodes, e.Dial = c, c.Dial
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := callsOf(c, "quorum"); len(got) != 1 || !strings.HasPrefix(got[0], "quorum on db-2 ") {
+			t.Errorf("quorum calls %q", got)
+		}
+	})
+}
+
+// Images of one flavor whose hook tables differ, and that carry no descriptor, orchestrate
+// nothing apart: an upgrade to them goes ahead.
+func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := enginetest.New("lab", nil, acmeHooks(t), acmeNodes(2, "")...)
+		_, e, out := acmeLab(t, nil)
+		e.Nodes, e.Dial = c, c.Dial
+		req := acmeUpgrade(c, enginetest.Image{ImageName: "acme-2", Root: root(2), Hooks: acmeHooks(t)})
+		req.Images["db-2"] = enginetest.Image{ImageName: "acme-3", Root: root(3), Hooks: enginetest.Table(t, "acmedb", readHook[none, acmeFacts]("facts"))}
+		if _, err := e.Plan(t.Context(), req); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+// databaseDoc is a Database document of the size.
+func databaseDoc(size int) string {
+	return fmt.Sprintf("apiVersion: acme.dev/v1\nkind: Database\nname: main\nspec:\n  size: %d\n", size)
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
@@ -289,7 +290,8 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 
 // deliverInstalled delivers the run's config to a node that answered that it runs the run's image
 // already, which takes no config with it, when the node runs another config than the run gives
-// it; the node must then report the run's.
+// it; the node must then report the run's. A node of a flavor with a descriptor passes its
+// beforeDelivery phase first and its delivered gates after, as a delivery's node does.
 func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	d := e.Delivery(n.name)
 	if d == nil {
@@ -306,6 +308,12 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return nil
 	}
 	e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
+	_, described := n.policy.(*descriptorPolicy)
+	if described {
+		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+			return err
+		}
+	}
 	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
 		return err
 	}
@@ -323,6 +331,9 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return fmt.Errorf("%s: runs config %s after the delivery of config %s", n.name, st.GetConfigVersion(), d.Version)
 	}
 	e.say("%s runs config %s", n.name, d.Version)
+	if described {
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+	}
 	return nil
 }
 
@@ -645,11 +656,17 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 	}
 	defer cancel()
 	// The release keeps what the reboot before it expects, which tells a resume that the node
-	// rebooted.
+	// rebooted. It counts the hold it ends in the record it saves before its first action, unless
+	// it resumes a release that did, so a later hold of the node in this run, as after a resume or
+	// after a release that failed part way, calls its hooks anew rather than getting the results
+	// of this one's.
 	e.mu.Lock()
 	var expect *Expect
 	if r := e.nodeRecord(n.name); r != nil {
 		expect = r.Expect
+		if r.State != Releasing {
+			r.Holds++
+		}
 	}
 	e.mu.Unlock()
 	if err := e.dispatch(done, n, Releasing, "release", expect); err != nil {
@@ -657,13 +674,13 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 	}
 	var stopped error
 	for _, h := range n.policy.Phase(AfterReboot).Actions {
+		if !h.Completion && (ctx.Err() != nil || completionOnly) {
+			continue
+		}
 		if ok, err := e.applies(done, n, AfterReboot, h); err != nil || !ok {
 			if err != nil {
 				return err
 			}
-			continue
-		}
-		if !h.Completion && (ctx.Err() != nil || completionOnly) {
 			continue
 		}
 		hctx := ctx
@@ -686,12 +703,6 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 		}
 	}
 	n.held = false
-	// A later hold of the node in this run, as after a resume, calls its hooks anew.
-	e.mu.Lock()
-	if r := e.nodeRecord(n.name); r != nil {
-		r.Holds++
-	}
-	e.mu.Unlock()
 	return stopped
 }
 
@@ -779,10 +790,16 @@ func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) 
 	return nil
 }
 
-// ready checks, through the node's ready gates, that it serves its flavor's cluster again.
+// ready checks, through the node's ready gates, that it serves its flavor's cluster again. A
+// descriptor's gates read the node as it runs after the reboot: it is read again first.
 func (e *Engine) ready(ctx context.Context, n *node) error {
 	if n.policy == nil {
 		return nil
+	}
+	if _, ok := n.policy.(*descriptorPolicy); ok && len(n.policy.Phase(Ready).Gates) > 0 {
+		if _, err := e.Observe(ctx, n.name, true); err != nil {
+			return err
+		}
 	}
 	for _, h := range n.policy.Phase(Ready).Gates {
 		if ok, err := e.applies(ctx, n, Ready, h); err != nil || !ok {
@@ -815,6 +832,13 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	var unhealthyBoot string
 	// state is the wait's state the run printed last, so it prints a line when it changes.
 	var state string
+	// readyFrom is when the ready gates were first asked, which a descriptor's Ready timeout
+	// counts from.
+	var readyFrom time.Time
+	var readyTimeout time.Duration
+	if _, ok := n.policy.(*descriptorPolicy); ok {
+		readyTimeout = n.policy.Phase(Ready).Timeout
+	}
 	look := func(ctx context.Context) error {
 		var st *nodev1.StatusResponse
 		// readyCheck is set once the boot is the one waited for and healthy: the ready gates then
@@ -850,7 +874,13 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 		}
 		var notReady error
 		if readyCheck {
+			if readyFrom.IsZero() {
+				readyFrom = time.Now()
+			}
 			notReady = e.ready(ctx, n)
+			if notReady != nil && readyTimeout > 0 && time.Since(readyFrom) >= readyTimeout {
+				return poll.Permanent{Err: fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, notReady)}
+			}
 		}
 		if readyCheck && notReady == nil {
 			// The gates passed for the boot the node runs now, which may be another one: the

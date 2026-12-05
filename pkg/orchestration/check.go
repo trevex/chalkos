@@ -214,12 +214,12 @@ func jsonType(v any) string {
 	return "map"
 }
 
-// changes refuses changes that read each other through change.<flavor>.<name>.
-func (c *checks) changes(d *Descriptor) {
+// changeReads are the changes each change reads through change.<flavor>.<name>; an expression
+// that does not parse reads none.
+func changeReads(d *Descriptor) (map[string][]string, error) {
 	parser, err := cel.NewEnv()
 	if err != nil {
-		c.add("changes", "%v", err)
-		return
+		return nil, err
 	}
 	reads := map[string][]string{}
 	for name, expr := range d.Changes {
@@ -241,6 +241,58 @@ func (c *checks) changes(d *Descriptor) {
 				}
 			}
 		}))
+	}
+	return reads, nil
+}
+
+// changeOrder are the descriptor's changes in the order they are evaluated: each after the
+// changes it reads, else by name. Changes that read each other, which the check refuses, come last.
+func changeOrder(d *Descriptor) ([]string, error) {
+	reads, err := changeReads(d)
+	if err != nil {
+		return nil, err
+	}
+	var order []string
+	state := map[string]int{} // 1 while visited, 2 once ordered
+	var visit func(name string) bool
+	visit = func(name string) bool {
+		switch state[name] {
+		case 1:
+			return false
+		case 2:
+			return true
+		}
+		state[name] = 1
+		for _, read := range slices.Sorted(slices.Values(reads[name])) {
+			if !visit(read) {
+				return false
+			}
+		}
+		state[name] = 2
+		order = append(order, name)
+		return true
+	}
+	var cyclic []string
+	for _, name := range slices.Sorted(maps.Keys(d.Changes)) {
+		if !visit(name) {
+			cyclic = append(cyclic, name)
+		}
+	}
+	for _, name := range cyclic {
+		if state[name] != 2 {
+			state[name] = 2
+			order = append(order, name)
+		}
+	}
+	return order, nil
+}
+
+// changes refuses changes that read each other through change.<flavor>.<name>.
+func (c *checks) changes(d *Descriptor) {
+	reads, err := changeReads(d)
+	if err != nil {
+		c.add("changes", "%v", err)
+		return
 	}
 	reach := func(from string) map[string]bool {
 		seen := map[string]bool{}

@@ -126,8 +126,9 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		if fl == "" {
 			return
 		}
+		// A bundle without a descriptor, a hook table alone, orchestrates nothing.
 		digest := ""
-		if b != nil {
+		if b != nil && b.Descriptor != nil {
 			digest = b.Digest
 			bundles[digest] = b
 		}
@@ -312,35 +313,58 @@ func (e *Engine) descriptors() map[string]*descriptorPolicy {
 }
 
 // observeAll observes every node of the cluster the run has not observed yet, with their roles, as
-// a descriptor's cluster reads them. A node of the run that cannot be observed fails the plan; any
-// other is left out of the cluster the descriptor sees.
+// a descriptor's cluster reads them, and again a node observed without the config and facts of the
+// descriptor the run follows for its flavor, as one whose image carries none yet. A node of the run
+// that cannot be observed fails the plan; any other is left out of the cluster the descriptor
+// sees.
 func (e *Engine) observeAll(ctx context.Context) error {
-	names := slices.Concat(e.req.All, e.req.Nodes)
-	slices.Sort(names)
-	for _, name := range slices.Compact(names) {
+	for _, name := range e.clusterNames() {
 		e.seenMu.Lock()
-		_, ok := e.seen[name]
+		o, ok := e.seen[name]
 		e.seenMu.Unlock()
-		if ok {
-			continue
-		}
-		if _, err := e.observed(ctx, name); err != nil && slices.Contains(e.req.Nodes, name) {
-			return err
+		switch {
+		case !ok:
+			_, err := e.observed(ctx, name)
+			if err != nil && slices.Contains(e.req.Nodes, name) {
+				return err
+			}
+		case o.Config == nil && e.inputsOf(o.Info.GetFlavor(), o.Bundle) != nil:
+			_, err := e.Observe(ctx, name, true)
+			if err != nil && slices.Contains(e.req.Nodes, name) {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// refresh observes the cluster's nodes again, as the facts of each wave's step are read once; a
-// node that cannot be read keeps what was read of it before.
+// clusterNames are the cluster's nodes and the run's, by name.
+func (e *Engine) clusterNames() []string {
+	names := slices.Concat(e.req.All, e.req.Nodes)
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// inputsOf is the bundle whose descriptor's config and facts a node of the flavor fl that runs the
+// bundle running is read for: the descriptor the run follows for the flavor, else the one the
+// node runs; nil for neither.
+func (e *Engine) inputsOf(fl string, running *orchestration.Bundle) *orchestration.Bundle {
+	if d, ok := e.policies[fl].(*descriptorPolicy); ok {
+		return d.c.Bundle
+	}
+	if running != nil && running.Descriptor != nil {
+		return running
+	}
+	return nil
+}
+
+// refresh observes the cluster's nodes again, as the facts of each wave's step are read once, also
+// those no read reached before; a node that cannot be read keeps what was read of it before.
 func (e *Engine) refresh(ctx context.Context) {
 	if len(e.descriptors()) == 0 {
 		return
 	}
-	e.seenMu.Lock()
-	names := slices.Sorted(maps.Keys(e.seen))
-	e.seenMu.Unlock()
-	for _, name := range names {
+	for _, name := range e.clusterNames() {
 		e.Observe(ctx, name, true)
 	}
 }

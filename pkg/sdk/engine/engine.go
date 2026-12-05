@@ -374,9 +374,10 @@ func (e *Engine) buildPolicies() {
 	}
 }
 
-// Observe reads what a node runs, its status, its image's orchestration bundle and, with roles,
-// its role in its flavor's cluster; for a flavor with a descriptor also its config and its facts
-// hook's answer.
+// Observe reads what a node runs and its status and, with roles, its image's orchestration bundle
+// and its role in its flavor's cluster; for a flavor with a descriptor, the one the run follows or
+// else the one the node runs, also its config and the answer of that descriptor's facts hook.
+// Without roles, as for a recovery, it reads the core API alone.
 func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observation, error) {
 	var o Observation
 	err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
@@ -390,22 +391,19 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		}
 		o.Info, o.Status = info, st
 		// A plain image carries no orchestration.
-		if info.GetFlavor() == "" {
+		if info.GetFlavor() == "" || !roles {
 			return nil
 		}
 		if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
 			return err
 		}
-		if !roles {
-			return nil
-		}
-		if o.Bundle != nil && o.Bundle.Descriptor != nil {
+		if b := e.inputsOf(info.GetFlavor(), o.Bundle); b != nil {
 			running, err := sdk.SlotConfig(ctx, conn, false)
 			if err != nil {
 				return err
 			}
 			o.Config = &running
-			if o.Facts, err = e.factsOf(ctx, conn, name, o.Bundle); err != nil {
+			if o.Facts, err = e.factsOf(ctx, conn, name, b); err != nil {
 				return err
 			}
 		}

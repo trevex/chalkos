@@ -180,6 +180,19 @@ func TestResumeRefusesChangedInputs(t *testing.T) {
 	}
 }
 
+// A resume refuses descriptor flags set otherwise than the run recorded, as an SDK caller that
+// gives none.
+func TestResumeRefusesOtherFlags(t *testing.T) {
+	old := &Record{ID: "lab-1", Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}
+	want := "the flags set are none now, and run lab-1 recorded acmedb.skipVacuum=true; rerun without --resume to plan afresh"
+	if err := sameInputs(old, &Record{}); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}); err != nil {
+		t.Errorf("the same flags: %v", err)
+	}
+}
+
 // A resume of a reboot that failed after the node rebooted, in the wait for its boot or in its
 // release, reboots it no second time and holds it no second time: it waits for its boot and
 // releases it.

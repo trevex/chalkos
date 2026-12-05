@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,13 +28,13 @@ import (
 func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate bool, s orchestration.Step, target string) error {
 	step := x.(exec).step
 	if s.Disruptive != nil {
-		reason, err := p.disruption(s, target)
+		holds, reason, err := p.disruption(s, target)
 		switch {
 		case err != nil:
 			return poll.Permanent{Err: err}
-		case reason != "" && !p.e.req.AllowDisruption:
+		case holds && !p.e.req.AllowDisruption:
 			return poll.Permanent{Err: fmt.Errorf("%s; pass --allow-disruption to go ahead", reason)}
-		case reason != "":
+		case holds:
 			p.say(step, "", fmt.Sprintf("%s: %s gate %s: disruptive, allowed: %q", target, ph, s.Hook, reason))
 			return nil
 		}
@@ -50,11 +51,18 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		if len(names) == 0 {
 			return fmt.Errorf("%s: no node of the cluster is one of %s's on.anyOf %q", target, s.Hook, s.On.AnyOf)
 		}
+		// An action asks the node it pinned again, although the selector no longer matches it:
+		// that node may have run it.
+		if pinned := p.e.pinned(step); !gate && pinned != "" && !slices.Contains(names, pinned) {
+			names = append([]string{pinned}, names...)
+		}
 		// A node that answered, whatever it answered, is the step's node; one not reached is
-		// passed over.
+		// passed over. A call that could not be made, as for arguments that do not evaluate,
+		// fails on every node.
 		_, err = p.e.viaNodes(ctx, step, names, func(err error) bool {
 			_, answer := errors.AsType[hookAnswer](err)
-			return !answer && !client.FromNode(err)
+			_, permanent := errors.AsType[poll.Permanent](err)
+			return !answer && !permanent && !client.FromNode(err)
 		}, func(name string, conn *client.Conn) error {
 			return call(ctx, name, conn)
 		})
@@ -69,22 +77,22 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 	return x.Call(ctx, target, func(conn *client.Conn) error { return call(ctx, target, conn) })
 }
 
-// disruption is the reason of the step's disruptive condition when it holds for target; "" when
-// it does not.
-func (p *descriptorPolicy) disruption(s orchestration.Step, target string) (string, error) {
+// disruption reports whether the step's disruptive condition holds for target, with its reason,
+// or one naming the gate when it evaluates empty.
+func (p *descriptorPolicy) disruption(s orchestration.Step, target string) (bool, string, error) {
 	vars, err := p.stepVars(target, target)
 	if err != nil {
-		return "", err
+		return false, "", err
 	}
 	holds, err := p.c.Bool(orchestration.PlaceStep, s.Disruptive.When, vars)
 	if err != nil || !holds {
-		return "", err
+		return false, "", err
 	}
 	v, err := p.c.Eval(orchestration.PlaceStep, s.Disruptive.Reason, vars)
 	if err != nil {
-		return "", err
+		return false, "", err
 	}
-	return fmt.Sprint(v), nil
+	return true, cmp.Or(fmt.Sprint(v), "the gate "+s.Hook+" disrupts the cluster"), nil
 }
 
 // matching are the cluster's nodes, by name, for which expr holds as a step's on with the node as
@@ -109,7 +117,8 @@ func (p *descriptorPolicy) matching(expr, target string) ([]string, error) {
 
 // each calls call on every node of names, at most parallel at once; with stopAtDenial, as for an
 // action, no batch starts after one that gave a permanent error. A permanent error wins over
-// another, which wins over a retry, which waits the longest delay asked for.
+// another, which wins over a retry, which waits the longest delay asked for; without
+// stopAtDenial, as for a gate, another error waits that delay too.
 func (p *descriptorPolicy) each(ctx context.Context, x Exec, names []string, parallel int, stopAtDenial bool, call func(ctx context.Context, node string, conn *client.Conn) error) error {
 	errs := make([]error, len(names))
 	for i, batch := 0, names; len(batch) > 0; i += parallel {
@@ -148,10 +157,13 @@ func (p *descriptorPolicy) each(ctx context.Context, x Exec, names []string, par
 			plain = err
 		}
 	}
-	if plain != nil {
+	switch {
+	// A gate that one node denies is asked again no sooner than another node asked for.
+	case plain != nil && later != nil && !stopAtDenial:
+		return poll.Later{After: later.After, Err: plain}
+	case plain != nil:
 		return plain
-	}
-	if later != nil {
+	case later != nil:
 		return *later
 	}
 	return nil

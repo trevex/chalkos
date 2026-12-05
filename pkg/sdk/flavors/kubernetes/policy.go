@@ -126,6 +126,8 @@ func quorumOnce(ctx context.Context, x engine.Exec, allowDowntime bool, name str
 		}
 		return poll.Permanent{Err: fmt.Errorf("the API server of %s restarts, and with %s the cluster's API may be unavailable meanwhile; pass --allow-downtime to accept that", name, others)}
 	case voters-1 < quorum:
+		// The run's trail keeps the reason the run went ahead.
+		x.Say("%s: etcd has %s, and without %s fewer than the %d its quorum needs; allowed", name, strs.Count(voters, "voter"), name, quorum)
 		return nil
 	case healthy < quorum:
 		return fmt.Errorf("without %s etcd has %s of %d, fewer than the %d its quorum needs", name, strs.Count(healthy, "healthy voter"), voters, quorum)

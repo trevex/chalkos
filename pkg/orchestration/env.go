@@ -334,8 +334,11 @@ type programKey struct {
 // Compiled are a bundle's expressions, compiled once.
 type Compiled struct {
 	Bundle *Bundle
-	envs   *envs
-	byKey  map[programKey]*Program
+	// ChangeOrder are the descriptor's changes in the order they are evaluated: each after the
+	// changes it reads.
+	ChangeOrder []string
+	envs        *envs
+	byKey       map[programKey]*Program
 }
 
 // Compile compiles every expression of the bundle's descriptor in its place. An expression that
@@ -350,6 +353,9 @@ func Compile(b *Bundle) (*Compiled, error) {
 		if _, err := c.program(x.place, x.expr); err != nil {
 			return nil, fmt.Errorf("chalkos.orchestration.%s: %w", x.path, err)
 		}
+	}
+	if c.ChangeOrder, err = changeOrder(b.Descriptor); err != nil {
+		return nil, err
 	}
 	return c, nil
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -511,5 +512,216 @@ func TestDeliveredGatesOfEveryNode(t *testing.T) {
 				t.Errorf("delivered gate calls %q, beforeDelivery %q", got, callsOf(c, "gate"))
 			}
 		})
+	})
+}
+
+// An action on anyOf asks the node it pinned again on a resume, although the selector no longer
+// matches it: that node ran it, so it is replayed there rather than run on another.
+func TestAnyOfActionKeepsItsNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.leader"}, "args": {"away": "target.name"}}]}}`)
+		nodes := acmeNodes(3, "")
+		c, e, _ := acmeLab(t, d, nodes...)
+		store := &MemoryStore{}
+		e.Store = store
+		ctx, crash := context.WithCancelCause(t.Context())
+		c.OnCall = func(hook, _ string) {
+			if hook == "leader-transfer" {
+				crash(ErrFenced)
+			}
+		}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		if _, err := runIn(ctx, e, req); err == nil {
+			t.Fatal("the crashed run passed")
+		}
+		rec := e.Record()
+		// db-3 leads now.
+		unlock := c.Lock()
+		c.OnCall = nil
+		nodes[1].Facts["leader"], nodes[2].Facts["leader"] = false, true
+		unlock()
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		req.Resume = rec
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := callsOf(c, "leader-transfer"); len(got) != 2 || !strings.HasPrefix(got[1], "leader-transfer on db-2 (replayed)") {
+			t.Errorf("leader-transfer calls %q, want db-2's replayed", got)
+		}
+	})
+}
+
+// A step on anyOf whose arguments do not evaluate for a node fails there, rather than going on to
+// the next node.
+func TestAnyOfStopsAtArgumentsThatFail(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"away": "node.name == 'db-2' ? string(1 / (size(node.name) - 4)) : 'x'"}}]}}`)
+		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
+		_, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err == nil || !strings.Contains(err.Error(), "leader-transfer's argument away") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if got := callsOf(c, "leader-transfer"); len(got) != 0 {
+			t.Errorf("leader-transfer calls %q", got)
+		}
+	})
+}
+
+// A gate on each that one node denies while another asks for a later look is asked again no
+// sooner than that.
+func TestEachGateWaitsTheDelayAskedFor(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"each": "node.name != target.name"}, "args": {"excluding": "target.name"}}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[1].Script = map[string][]string{"quorum": {"RETRY 10s", "OK"}}
+		nodes[2].Script = map[string][]string{"quorum": {"DENIED LAGGING behind", "OK"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		var at []time.Time
+		c.OnCall = func(hook, node string) {
+			if hook == "quorum" && node == "db-3" {
+				at = append(at, time.Now())
+			}
+		}
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if len(at) != 2 || at[1].Sub(at[0]) < 10*time.Second {
+			t.Errorf("db-3 was asked at %v, want a second time 10s after the first", at)
+		}
+	})
+}
+
+// A hold that failed part way gets its completion actions also when an ordinary afterReboot
+// action's when does not evaluate: the completion leaves the ordinary actions out unasked.
+func TestFailedHoldCompletesPastOrdinaryActions(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "leader-transfer", "on": "target", "when": "1 / (size(target.name) - 4) == 1", "args": {"away": "target.name"}},
+				{"hook": "uncordon", "on": "target", "completion": true}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"drain": {"DENIED NOT_NOW pods stay"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil || !strings.Contains(err.Error(), "drain on db-1 denied it") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if got := callsOf(c, "uncordon"); len(got) != 1 {
+			t.Errorf("uncordon calls %q, want one", got)
+		}
+	})
+}
+
+// A release counts the hold it ends before its first action, so a release that fails part way
+// leaves a record whose next hold of the node calls its hooks anew.
+func TestPartialReleaseCountsTheHold(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true},
+				{"hook": "leader-transfer", "on": "target", "completion": true, "args": {"away": "target.name"}}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"leader-transfer": {"FAILED broken"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		store := &MemoryStore{}
+		e.Store = store
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil || !strings.Contains(err.Error(), "leader-transfer on db-1") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		saved, _, err := store.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := saved.Plan[0].Nodes["db-1"].Holds; got != 1 || len(callsOf(c, "uncordon")) != 1 {
+			t.Errorf("db-1's holds %d, uncordon calls %q", got, callsOf(c, "uncordon"))
+		}
+	})
+}
+
+// A descriptor's ready gates are asked until the phase's timeout, not the run's.
+func TestReadyGatesEndAtTheirTimeout(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		start := time.Now()
+		_, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err == nil || !strings.Contains(err.Error(), "its ready gates did not pass within 1m0s") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if waited := time.Since(start); waited > 3*time.Minute {
+			t.Errorf("the ready gates were asked for %v", waited)
+		}
+	})
+}
+
+// Changes read each other in the order they depend on, has() included, and a node the run leaves
+// alone has them too, over its running state.
+func TestChangesOfEveryNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"changes": {"aReady": "has(change.acmedb.zReady) && change.acmedb.zReady == 'yes'", "zReady": "'yes'"},
+			"constraints": [{"name": "ready", "rule": "cluster.nodes.all(n, n.after.change.acmedb.aReady)", "message": "'a node is not ready'"}]`)
+		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+// The delivered gates read the node as it runs the config it was delivered.
+func TestDeliveredGatesReadTheNodeAgain(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target", "when": "node.config.version == 'v2'"}], "timeout": "1m"}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		_, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"db-1"}, Named: []string{"db-1"}, All: c.Cluster().NodeNames()})
+		if err == nil || !strings.Contains(err.Error(), "caught-up on db-1 denied it") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+	})
+}
+
+// A node that runs the config already, as after a run its delivered gates stopped, passes them
+// before the delivery goes on to the next node.
+func TestDeliveryRunsTheGatesOfANodeThatRunsTheConfig(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Version = "v2"
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		names := []string{"db-1", "db-2"}
+		_, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: c.Cluster().NodeNames()})
+		if err == nil || !strings.Contains(err.Error(), "caught-up on db-1 denied it") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if slices.Contains(c.Events(), "apply db-2") {
+			t.Errorf("db-2 got the config: %q", c.Events())
+		}
+	})
+}
+
+// A confirmation without a plan, as config confirm's, runs the delivered gates of the descriptor
+// the node runs, and rolls the config back when they fail.
+func TestConfirmWithoutAPlanRunsTheDeliveredGates(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"db-1"}, Named: []string{"db-1"}, All: c.Cluster().NodeNames(), Try: 5 * time.Minute, NoConfirm: true}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial = c, c.Dial
+		// config confirm raises the fence above the delivery's.
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 100})
+		err := e2.ConfirmTrial(ctx, "db-1", "v2", "v1", time.Now().Add(4*time.Minute), false)
+		if err == nil || !strings.Contains(err.Error(), "caught-up on db-1 denied it") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if got := c.Events(); slices.Contains(got, "confirm db-1") || !slices.Contains(got, "rollback-config db-1") {
+			t.Errorf("events %q", got)
+		}
 	})
 }
