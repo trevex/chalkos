@@ -21,6 +21,7 @@ func poolSchema(replace string) []byte {
       "properties": {
         "names": {"type": "array", "items": {"type": "string"}, ` + replace + `},
         "vrf": {"type": "string", "x-chalkos-ref": {"apiVersion": "router.chalkos.dev/v1alpha1", "kind": "VRF", "reserved": ["default"]}},
+        "api": {"type": "object", "properties": {"name": {"type": "string"}, "port": {"type": "string"}}, "x-chalkos-ref": {"apiVersion": "chalkos.dev/v1alpha1", "kind": "Endpoint", "port": true}},
         "object": {"type": "object", "x-chalkos-kubernetes-object": true},
         "table": {"type": "integer", "x-chalkos-rules": [{"rule": "self == oldSelf", "description": "d"}]},
         "name": {"type": "string"},
@@ -55,6 +56,7 @@ func TestAnnotationsAreDecodedOnTheirNodes(t *testing.T) {
 		"spec":            {Unique: []Unique{{Across: "kind", By: []KeyField{{Field: "table"}, {Field: "name", As: "lower"}}, Hint: "h"}}},
 		"spec.names":      {Unique: []Unique{{Across: "list", As: "ip"}}},
 		"spec.vrf":        {Ref: &Ref{APIVersion: "router.chalkos.dev/v1alpha1", Kind: "VRF", Reserved: []string{"default"}}},
+		"spec.api":        {Ref: &Ref{APIVersion: "chalkos.dev/v1alpha1", Kind: "Endpoint", Port: true}},
 		"spec.object":     {KubernetesObject: true},
 		"spec.table":      {Rules: []Rule{{Rule: "self == oldSelf", Description: "d", Takes: Refuse}}},
 		"spec.match":      {NetworkdSection: "Match"},

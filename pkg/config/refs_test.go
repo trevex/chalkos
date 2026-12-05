@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,7 +10,8 @@ import (
 )
 
 // refSchemas are two kinds of an extension: Lane, whose name default Zone's lane reserves, and
-// Zone, whose fields reference Lanes and a Secret's key in each place a schema can mark one.
+// Zone, whose fields reference Lanes and a Secret's key in each place a schema can mark one, and
+// an Endpoint.
 func refSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	const name = `"type": "string", "pattern": "^(?:[a-z0-9]([-a-z0-9.]*[a-z0-9])?)$"`
@@ -37,7 +39,10 @@ func refSchemas(t *testing.T) *schema.Schemas {
 		"token": {"default": null, "anyOf": [{"type": "object", "required": ["secretRef"], "additionalProperties": false,
 			"properties": {"secretRef": {"type": "object", "required": ["key", "name"], "additionalProperties": false,
 				"properties": {"key": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}}},
-			"x-chalkos-ref": {"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "key": true}}, {"type": "null"}]}
+			"x-chalkos-ref": {"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "key": true}}, {"type": "null"}]},
+		"api": {"default": null, "anyOf": [{"type": "object", "required": ["name"], "additionalProperties": false,
+			"properties": {"name": {"type": "string", "minLength": 1}, "port": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "null"}]}},
+			"x-chalkos-ref": {"apiVersion": "chalkos.dev/v1alpha1", "kind": "Endpoint", "port": true}}, {"type": "null"}]}
 	}}`
 	s, err := schema.LoadFiles(map[string][]byte{
 		"lane.example.org_v1_Lane.json": envelope("Lane", "lane.example.org", `{"type": "object"}`, `, "not": {"enum": ["default"]}`),
@@ -192,5 +197,53 @@ func TestCheckRefsReturnsTheRefsByDocument(t *testing.T) {
 	want := map[ID][]Ref{{APIVersion: "zone.example.org/v1", Kind: "Zone", Name: "z"}: {{Path: "spec.lanes[0]", Target: lane("a")}}}
 	if !reflect.DeepEqual(refs, want) {
 		t.Errorf("refs = %v, want %v", refs, want)
+	}
+}
+
+func endpoint(name string) ID { return ID{APIVersion: CoreAPI, Kind: "Endpoint", Name: name} }
+
+// endpointOf is an Endpoint document with the spec given in YAML flow style.
+func endpointOf(name, spec string) string {
+	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
+}
+
+// An endpointRef references its Endpoint, with the port it names, or none.
+func TestRefsOfAnEndpointRef(t *testing.T) {
+	for _, tc := range []struct {
+		api  string
+		want Ref
+	}{
+		{"{name: api, port: apiserver}", Ref{Path: "spec.api", Target: endpoint("api"), Port: "apiserver"}},
+		{"{name: api}", Ref{Path: "spec.api", Target: endpoint("api")}},
+		{"{name: api, port: null}", Ref{Path: "spec.api", Target: endpoint("api")}},
+	} {
+		d := parseOne(t, "apiVersion: zone.example.org/v1\nkind: Zone\nmetadata: {name: z}\nspec: {api: "+tc.api+"}\n")
+		if got := Refs(d, refSchemas(t)); !reflect.DeepEqual(got, []Ref{tc.want}) {
+			t.Errorf("Refs of %s = %v, want %v", tc.api, got, tc.want)
+		}
+	}
+}
+
+// checkRefs refuses an endpointRef whose Endpoint does not exist or lacks the port it names.
+func TestCheckRefsOfEndpointRefs(t *testing.T) {
+	ports := "{addresses: [192.168.1.10], ports: [{name: chalkd, port: 50000}]}"
+	for _, tc := range []struct {
+		name, docs, want string
+	}{
+		{"missing", zoneOf("z", "{api: {name: api, port: apiserver}}"), `Zone/z: spec.api: Endpoint "api" does not exist`},
+		{"no such port", zoneOf("z", "{api: {name: api, port: apiserver}}") + endpointOf("api", ports),
+			`Zone/z: spec.api: Endpoint "api" has no port "apiserver"; its ports are chalkd`},
+		{"no ports", zoneOf("z", "{api: {name: api, port: apiserver}}") + endpointOf("api", "{addresses: [192.168.1.10]}"),
+			`Zone/z: spec.api: Endpoint "api" has no port "apiserver"; it has no ports`},
+		{"the port", zoneOf("z", "{api: {name: api, port: chalkd}}") + endpointOf("api", ports), ""},
+		{"no port named", zoneOf("z", "{api: {name: api}}") + endpointOf("api", ports), ""},
+		{"a null port", zoneOf("z", "{api: {name: api, port: null}}") + endpointOf("api", ports), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := checkRefs(parseAll(t, tc.docs), refSchemas(t))
+			if got := fmt.Sprint(err); (tc.want == "" && err != nil) || (tc.want != "" && got != tc.want) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

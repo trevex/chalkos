@@ -21,7 +21,7 @@ func (id ID) String() string { return id.Kind + "/" + id.Name }
 func (d Document) ID() ID { return ID{APIVersion: d.APIVersion, Kind: d.Kind, Name: d.Name} }
 
 // Ref is a reference of a document to another: a field its kind's schema marks with
-// x-chalkos-ref, as the converter marks a chalkosLib.types.ref or secretRef field.
+// x-chalkos-ref, as the converter marks a chalkosLib.types.ref, secretRef or endpointRef field.
 type Ref struct {
 	// Path is the field's path below the document, such as spec.rules[2].to.vrf.
 	Path string
@@ -29,6 +29,8 @@ type Ref struct {
 	Target ID
 	// Key is the key of the Secret a key reference names; empty for a reference to a document.
 	Key string
+	// Port is the port of the Endpoint an endpointRef names; empty when it names none.
+	Port string
 }
 
 // Secret is the key reference r is, and whether it is one.
@@ -59,6 +61,16 @@ func Refs(d Document, schemas *schema.Schemas) []Ref {
 			}
 			return false
 		}
+		if m.Port {
+			// An endpointRef is {name, port}, port optional.
+			obj, _ := n.Value.(map[string]any)
+			if name, ok := obj["name"].(string); ok {
+				target.Name = name
+				port, _ := obj["port"].(string)
+				refs = append(refs, Ref{Path: n.Path, Target: target, Port: port})
+			}
+			return false
+		}
 		if name, ok := n.Value.(string); ok && !slices.Contains(m.Reserved, name) {
 			target.Name = name
 			refs = append(refs, Ref{Path: n.Path, Target: target})
@@ -69,7 +81,8 @@ func Refs(d Document, schemas *schema.Schemas) []Ref {
 }
 
 // checkRefs returns the references of each of docs by document ID, and refuses, all at once,
-// those that do not resolve or whose key cannot become a credential file of its own, which the
+// those that do not resolve, an endpointRef's port among them, or whose key cannot become a
+// credential file of its own, which the
 // node writes for each unit that reads it. The lines follow the order of docs and of each
 // document's references.
 func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
@@ -90,6 +103,12 @@ func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
 			at := d.ID().String() + ": " + r.Path + ": "
 			if !have[r.Target] {
 				lines = append(lines, fmt.Sprintf("%s%s %q does not exist", at, r.Target.Kind, r.Target.Name))
+				continue
+			}
+			if r.Port != "" {
+				if line := checkPort(docs, r); line != "" {
+					lines = append(lines, at+line)
+				}
 				continue
 			}
 			ref, ok := r.Secret()
@@ -117,4 +136,24 @@ func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
 		return nil, errors.New(strings.Join(lines, "\n"))
 	}
 	return out, nil
+}
+
+// checkPort returns why the Endpoint the reference r names lacks the port it names; "" when it has
+// it.
+func checkPort(docs Documents, r Ref) string {
+	e, err := docs.Endpoint(r.Target.Name)
+	if err != nil {
+		return err.Error()
+	}
+	if _, ok := e.Port(r.Port); ok {
+		return ""
+	}
+	names := make([]string, len(e.Ports))
+	for i, p := range e.Ports {
+		names[i] = p.Name
+	}
+	if len(names) == 0 {
+		return fmt.Sprintf("Endpoint %q has no port %q; it has no ports", r.Target.Name, r.Port)
+	}
+	return fmt.Sprintf("Endpoint %q has no port %q; its ports are %s", r.Target.Name, r.Port, strings.Join(names, ", "))
 }
