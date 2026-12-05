@@ -60,7 +60,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	if err := e.save(ctx); err != nil {
 		return ctx, taken, err
 	}
-	if err := e.replan(ctx, old); err != nil {
+	if err := e.planStages(ctx, old); err != nil {
 		return ctx, taken, e.fail(ctx, err)
 	}
 	if err := e.reconcile(ctx, old); err != nil {

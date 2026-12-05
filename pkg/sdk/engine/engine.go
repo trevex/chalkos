@@ -650,7 +650,7 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	if err := e.save(ctx); err != nil {
 		return ctx, taken, err
 	}
-	if err := e.planStages(ctx); err != nil {
+	if err := e.planStages(ctx, nil); err != nil {
 		return ctx, taken, e.fail(ctx, err)
 	}
 	return ctx, taken, nil

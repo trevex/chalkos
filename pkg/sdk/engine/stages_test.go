@@ -28,17 +28,20 @@ func stagesHooks(t *testing.T) []byte {
 	return enginetest.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
 		readHook[planArgs, planFacts]("plan", hook.Reasons("DOWNGRADE_UNSUPPORTED")),
+		writeHook[none]("uncordon"),
 	)
 }
 
 // stagesDescriptor is acmedb's descriptor with a plan hook, whose coordinators are the nodes
-// called cp…, one at a time first; holdNote tells images of it apart.
+// called cp…, one at a time first, and which uncordons a node once it booted; holdNote tells
+// images of it apart.
 func stagesDescriptor(t *testing.T, holdNote string) []byte {
 	t.Helper()
 	d := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"},
 		"plan": {"hook": "plan"}, "holdNote": "` + holdNote + `",
 		"roles": {"coordinator": "node.name.startsWith('cp')", "member": "true"},
-		"order": [{"select": "role.coordinator", "maxParallel": 1}]}`
+		"order": [{"select": "role.coordinator", "maxParallel": 1}],
+		"phases": {"afterReboot": {"actions": [{"hook": "uncordon", "on": "target"}]}}}`
 	b, err := orchestration.Load([]byte(d), stagesHooks(t))
 	if err != nil {
 		t.Fatal(err)
@@ -195,8 +198,8 @@ func TestStageRequiresFails(t *testing.T) {
 	})
 }
 
-// A stage whose done holds before it starts is skipped; its nodes that do not run what the run
-// gives them go through the rest stage. A stage whose nodes run what it gives is skipped too.
+// A stage whose done holds before it starts is skipped, and its nodes go through the rest stage. A
+// stage whose nodes run what it gives runs all the same, and leaves them as they are.
 func TestStagesSkipped(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -212,16 +215,16 @@ func TestStagesSkipped(t *testing.T) {
 		for _, st := range rec.Plan {
 			got = append(got, st.Stage+":"+st.Skipped+":"+string(st.State))
 		}
-		if want := []string{"coordinators:done:Succeeded", "workers:unchanged:Succeeded", "rest::Succeeded"}; !slices.Equal(got, want) {
+		if want := []string{"coordinators:done:Succeeded", "workers::Succeeded", "rest::Succeeded"}; !slices.Equal(got, want) {
 			t.Errorf("stages %q, want %q", got, want)
 		}
-		if rec.Plan[0].Nodes["cp1"] != nil || rec.Plan[2].Nodes["cp1"].State != Done {
+		if rec.Plan[0].Nodes["cp1"] != nil || len(rec.Plan[0].Waves) != 0 || rec.Plan[2].Nodes["cp1"].State != Done {
 			t.Errorf("cp1 is not in the rest stage: %+v", rec.Plan)
 		}
 		if got := reboots(c); !slices.Equal(got, []string{"cp1"}) {
 			t.Errorf("reboots %q", got)
 		}
-		for _, line := range []string{"stage 1  coordinators  skipped: done", "stage 2  workers  skipped: unchanged", "stage 3  rest  reboot  cp1"} {
+		for _, line := range []string{"stage 1  coordinators  skipped: done", "stage 2  workers  reboot  w1", "stage 3  rest  reboot  cp1"} {
 			if !out.has(line) {
 				t.Errorf("no line %q in\n%s", line, out)
 			}
@@ -314,8 +317,9 @@ func TestDeliveryStages(t *testing.T) {
 	})
 }
 
-// A resume asks the plan hook again and continues with the stages the run did not finish; a plan
-// whose stages no longer lead with the run's is refused.
+// A resume asks the plan hook again and continues with the stages the run did not finish, also a
+// stage whose nodes run the image already but one is still held; a plan whose stages no longer
+// lead with the run's is refused.
 func TestResumeReplans(t *testing.T) {
 	for _, tc := range []struct {
 		name, stages, err string
@@ -363,6 +367,11 @@ func TestResumeReplans(t *testing.T) {
 				if got := reboots(c); !slices.Equal(got, []string{"cp1", "w1"}) {
 					t.Errorf("reboots %q", got)
 				}
+				// cp1 runs the image, held: its stage, all of whose nodes run the image, runs
+				// all the same and releases it.
+				if got := callsOf(c, "uncordon"); len(got) != 2 || !strings.HasPrefix(got[0], "uncordon on cp1 ") {
+					t.Errorf("uncordon calls %q", got)
+				}
 			})
 		})
 	}
@@ -389,6 +398,46 @@ func TestPlanBelowAdmin(t *testing.T) {
 		plans := callsOf(c, "plan")
 		if len(plans) != 1 || !strings.Contains(plans[0], `"kind":"Database"`) || !strings.Contains(plans[0], `"spec":{"size":3}}],"version":""},"image":{}},"running":{"config":{"documents":[],"version":"v1"}`) {
 			t.Errorf("plan calls %q", plans)
+		}
+	})
+}
+
+// A resume whose plan changed is refused before the record changes: each node keeps where the
+// resumed run left it.
+func TestRefusedReplanKeepsTheNodes(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		c, e, out, req := stagesLab(t, d, coordinatorsStage+", "+workersStage, nodes...)
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev string) {
+			if ev == "reboot cp1" {
+				cancel()
+			}
+		}
+		first, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		c.OnEvent = nil
+		was := *resumedNode(first, "cp1")
+		unlock := c.Lock()
+		for _, n := range nodes {
+			setPlan(t, n, workersStage)
+		}
+		unlock()
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		req.Resume = first
+		if _, err := resumeIn(t.Context(), e2, req); err == nil || !strings.HasPrefix(err.Error(), "the plan changed since run ") {
+			t.Fatalf("err = %v", err)
+		}
+		rec, _, err := e.Store.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nr := resumedNode(rec, "cp1"); nr == nil || nr.State != was.State || nr.Step != was.Step || nr.Held != was.Held {
+			t.Errorf("cp1 after the refused resume %+v, was %+v", nr, was)
 		}
 	})
 }

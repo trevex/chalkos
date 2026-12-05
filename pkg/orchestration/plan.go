@@ -24,7 +24,8 @@ const (
 
 // Stage is a stage of a plan: the nodes Select holds for, in waves of Order (the descriptor's when
 // empty), get Config and Image once Requires holds; a stage whose Done holds before it starts is
-// skipped. Select, Requires and Done are CEL of PlaceStage; Versions are their stage.versions.
+// skipped. Select is CEL of PlaceStage, Requires and Done of PlaceStageRule; Versions are their
+// stage.versions.
 type Stage struct {
 	Name     string         `json:"name"`
 	Select   string         `json:"select"`
@@ -109,6 +110,6 @@ func DecodePlan(data []byte) (*Plan, error) {
 
 // Check compiles the expression of place, as Eval does on first use, and returns its error.
 func (c *Compiled) Check(place Place, expr string) error {
-	_, err := c.program(place, expr)
+	_, err := c.program(place, "", expr)
 	return err
 }

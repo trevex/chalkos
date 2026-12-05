@@ -291,6 +291,9 @@ Each expression sees the variables of its place:
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
 
+A stage's `requires` and `done` are about the whole cluster, so they see `cluster`, `stage` and
+`flags` alone; `node` and `role` are for its `select`.
+
 The arguments of a node health hook see `node.name` and `target.name` alone, both the booting
 node's name: chalkd evaluates them at boot, when the node knows nothing of its cluster.
 
@@ -628,8 +631,9 @@ names of arguments and outputs, the output types, and every expression's type, i
 
 A `plan` hook splits an upgrade or a delivery into stages. The engine calls it once per run, after
 the run took its fence, and again when `--resume` continues the run. For an upgrade it runs from
-the target image: on a coordinator that runs it, or else on a coordinator where the engine staged
-it first, with `staged: true`. A delivery's runs from the running image.
+the target image: on the first coordinator, by name, that runs it, or else on the first
+coordinator the run upgrades, where the engine staged it first, with `staged: true`. A delivery's
+runs from the running image of the first coordinator, by name.
 [Upgrades](../how-it-works/node/upgrades.md#stages-from-a-plan-hook) says which node it runs on.
 
 ```nix
@@ -674,7 +678,7 @@ hook answers `OK` with the stages as its facts:
 | `image` | `desired` for an upgrade's stage, `running` for a delivery's |
 | `config` | `desired`; a delivery's stage needs it |
 | `requires` | CEL that must hold when the stage starts, else the run fails |
-| `done` | CEL that, when it holds as the stage starts, skips the stage |
+| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage |
 | `versions` | values `requires` and `done` read as `stage.versions` |
 
 The engine checks the answer as it reads it. An unknown field, a stage without a name, `select` or
@@ -683,8 +687,9 @@ The engine checks the answer as it reads it. An unknown field, a stage without a
 changes it in a delivery, fails the run too: a stage gives what its run gives, an upgrade the
 desired image and a delivery the desired config.
 
-A `DENIED` refuses the run with the hook's reason and message before any node changes, as a
-downgrade the flavor doesn't support:
+A `DENIED` refuses the run with the hook's reason and message before any node changes, except
+that a node the engine staged the target image on for planning keeps it staged. A downgrade the
+flavor doesn't support is refused so:
 
 ```go
 func plan(ctx context.Context, c hook.Call, a planArgs) hook.Result[planFacts] {

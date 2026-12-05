@@ -24,8 +24,10 @@ import (
 // each stage takes the nodes of the flavor its select holds for and no earlier stage took, in
 // waves of its order; the nodes no stage takes go through the rest stage, as a run without a plan
 // takes them. A run that recovers its nodes, a rollback and a reboot plan nothing. It runs after
-// the run took its fence, which a call of a staged hook needs.
-func (e *Engine) planStages(ctx context.Context) error {
+// the run took its fence, which a call of a staged hook needs. A resume of old plans afresh: it
+// refuses a plan whose stages old's do not lead, before it saves anything, and each node of the
+// new plan stands where old left it.
+func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	if e.req.Recover || e.req.Kind != KindUpgrade && e.req.Kind != KindDeliver {
 		return nil
 	}
@@ -53,6 +55,12 @@ func (e *Engine) planStages(ctx context.Context) error {
 			stages, planners = append(stages, st), append(planners, p)
 		}
 	}
+	if old != nil {
+		was := planned(old.Plan)
+		if len(was) > len(stages) || !slices.EqualFunc(was, stages[:len(was)], sameStage) {
+			return fmt.Errorf("the plan changed since run %s: %s → %s; run the command again without --resume", old.ID, stageNames(was), stageNames(stages))
+		}
+	}
 	if planners == nil {
 		return nil
 	}
@@ -68,6 +76,9 @@ func (e *Engine) planStages(ctx context.Context) error {
 	e.mu.Lock()
 	e.rec.Plan = stages
 	e.rec.Plans++
+	if old != nil {
+		keepNodes(e.rec, old)
+	}
 	e.mu.Unlock()
 	e.planners = planners
 	return e.save(ctx)
@@ -82,23 +93,6 @@ func (e *Engine) runNodesOf(p *descriptorPolicy) []string {
 		}
 	}
 	return names
-}
-
-// replan plans a resume's stages afresh, as planStages does, and refuses a plan whose stages the
-// resumed run, old, did not start with: its plan's stages must lead the new one's. Each node of the
-// new plan stands where the resumed run left it.
-func (e *Engine) replan(ctx context.Context, old *Record) error {
-	if err := e.planStages(ctx); err != nil {
-		return err
-	}
-	was, is := planned(old.Plan), planned(e.rec.Plan)
-	if len(was) > len(is) || !slices.EqualFunc(was, is[:len(was)], sameStage) {
-		return fmt.Errorf("the plan changed since run %s: %s → %s; run the command again without --resume", old.ID, stageNames(was), stageNames(is))
-	}
-	e.mu.Lock()
-	keepNodes(e.rec, old)
-	e.mu.Unlock()
-	return e.save(ctx)
 }
 
 // planned are the stages of a plan hook's answer in plan: none for a run without one.
@@ -284,11 +278,14 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 	case e.req.Kind == KindDeliver && (s.Image != orchestration.ImageRunning || s.Config == nil):
 		return Stage{}, errors.New("a delivery gives the desired config on the image the nodes run, which the stage does not")
 	}
-	for _, x := range []struct{ what, expr string }{{"select", s.Select}, {"requires", s.Requires}, {"done", s.Done}} {
+	for _, x := range []struct {
+		what, expr string
+		place      orchestration.Place
+	}{{"select", s.Select, orchestration.PlaceStage}, {"requires", s.Requires, orchestration.PlaceStageRule}, {"done", s.Done, orchestration.PlaceStageRule}} {
 		if x.expr == "" {
 			continue
 		}
-		if err := p.c.Check(orchestration.PlaceStage, x.expr); err != nil {
+		if err := p.c.Check(x.place, x.expr); err != nil {
 			return Stage{}, fmt.Errorf("%s: %w", x.what, err)
 		}
 	}
@@ -333,8 +330,10 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 	if err != nil {
 		return Stage{}, err
 	}
-	for name, f := range first {
-		e.nodes[name].first = f
+	// A node the stage's order takes in none of its entries is no first node, whatever the
+	// descriptor's order made it.
+	for _, name := range picked {
+		e.nodes[name].first = first[name]
 	}
 	st := e.stageOf(s.Name, waves, picked)
 	st.Select, st.Requires, st.Done, st.Versions, st.Config, st.Image = s.Select, s.Requires, s.Done, s.Versions, s.Config, s.Image
@@ -389,9 +388,9 @@ func (e *Engine) restStage(names []string) Stage {
 }
 
 // beginStage starts the stage of the plan step runs, and reports whether it skipped it. A stage of
-// a plan is skipped when its done holds, and its nodes the stage does not leave as they run go to
-// the rest stage; or when every node of it runs what it gives. Otherwise its requires must hold. A
-// stage after the run's first wave reads the cluster afresh first.
+// a plan is skipped when its done holds, and its nodes go to the rest stage, whose steps leave a
+// node that needs nothing as it is. Otherwise its requires must hold. A stage after the run's first
+// wave reads the cluster afresh first.
 func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	st := &e.rec.Plan[e.at]
 	var p *descriptorPolicy
@@ -418,10 +417,6 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	for _, w := range st.Waves {
 		names = append(names, w...)
 	}
-	unchanged := !slices.ContainsFunc(names, func(name string) bool { return !e.unchanged(name) })
-	if p == nil && unchanged {
-		return skip("unchanged")
-	}
 	if p != nil {
 		cluster, err := p.clusterVars()
 		if err != nil {
@@ -429,7 +424,7 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 		}
 		vars := map[string]any{"cluster": cluster, "stage": stageVars(st.Stage, st.Versions), "flags": p.flags}
 		if st.Done != "" {
-			done, err := p.c.Bool(orchestration.PlaceStage, st.Done, vars)
+			done, err := p.c.Bool(orchestration.PlaceStageRule, st.Done, vars)
 			if err != nil {
 				return false, fmt.Errorf("stage %s: done: %w", st.Stage, err)
 			}
@@ -438,11 +433,8 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 				return skip("done")
 			}
 		}
-		if unchanged {
-			return skip("unchanged")
-		}
 		if st.Requires != "" {
-			holds, err := p.c.Bool(orchestration.PlaceStage, st.Requires, vars)
+			holds, err := p.c.Bool(orchestration.PlaceStageRule, st.Requires, vars)
 			if err != nil {
 				return false, fmt.Errorf("stage %s: requires: %w", st.Stage, err)
 			}
@@ -482,22 +474,16 @@ func (e *Engine) endStage(ctx context.Context) error {
 	return e.save(ctx)
 }
 
-// toRest moves the names that do not run what the run gives them from the stage step runs, which
-// done skips, to the rest stage, which it adds when the plan has none.
+// toRest moves the names from the stage step runs, which done skips, to the rest stage, which it
+// adds when the plan has none.
 func (e *Engine) toRest(names []string) {
-	var moved []string
-	for _, name := range names {
-		if !e.unchanged(name) {
-			moved = append(moved, name)
-		}
-	}
-	if len(moved) == 0 {
+	if len(names) == 0 {
 		return
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	last := len(e.rec.Plan) - 1
-	rest := moved
+	rest := names
 	if e.rec.Plan[last].Stage == orchestration.RestStage && last > e.at {
 		for _, w := range e.rec.Plan[last].Waves {
 			rest = append(rest, w...)
@@ -505,31 +491,11 @@ func (e *Engine) toRest(names []string) {
 		e.rec.Plan = e.rec.Plan[:last]
 		e.planners = e.planners[:last]
 	}
-	for _, name := range moved {
-		delete(e.rec.Plan[e.at].Nodes, name)
+	skipped := &e.rec.Plan[e.at]
+	for _, name := range names {
+		delete(skipped.Nodes, name)
 	}
+	skipped.Waves = [][]string{}
 	e.rec.Plan = append(e.rec.Plan, e.restStage(rest))
 	e.planners = append(e.planners, nil)
-}
-
-// unchanged reports whether the node runs what the run gives it, as the run last read it: an
-// upgrade's image, with its config unless the run withholds it; a delivery's config, unless its
-// front end refreshes the node.
-func (e *Engine) unchanged(name string) bool {
-	n := e.nodes[name]
-	st := n.status
-	if o, ok := e.seenAs(name); ok && o.Status != nil {
-		st = o.Status
-	}
-	switch e.req.Kind {
-	case KindUpgrade:
-		if !bytes.Equal(st.GetBoot().GetRunning().GetRootHash(), n.image.Header().GetRootHash()) {
-			return false
-		}
-		d := e.Delivery(name)
-		return d == nil || st.GetConfigVersion() == d.Version
-	case KindDeliver:
-		return n.version != "" && st.GetConfigVersion() == n.version && !n.refresh
-	}
-	return false
 }

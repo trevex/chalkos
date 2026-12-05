@@ -167,8 +167,8 @@ type ImageInput struct {
 
 // Stage is a stage of a run's plan: its waves of nodes and where each node stands. A run has one
 // stage named after its kind, or the stages a flavor's plan hook answered, and then the rest
-// stage for the nodes they left unchanged. A stage of a plan keeps what the hook answered of it;
-// one that has not started has no state, and a skipped one says why: "done" or "unchanged".
+// stage for the nodes they did not take. A stage of a plan keeps what the hook answered of it;
+// one that has not started has no state, and one skipped because its done held says "done".
 type Stage struct {
 	Stage    string                 `json:"stage"`
 	Delivery string                 `json:"delivery"`

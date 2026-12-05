@@ -609,8 +609,8 @@ takes its fence, the engine calls the hook once, on one node:
 | Run | Node | Image the hook runs from |
 |---|---|---|
 | upgrade | the first coordinator, by name, that runs the descriptor the run follows | its running image |
-| upgrade, when no coordinator runs it | the first coordinator the run upgrades, else the run's first node, once the engine staged the target image there | the staged image |
-| delivery | the first coordinator of the flavor, else its first node | its running image |
+| upgrade, when no coordinator runs it | the first coordinator, by name, that the run upgrades, else the run's first node, once the engine staged the target image there | the staged image |
+| delivery | the first coordinator of the flavor, by name, else its first node | its running image |
 
 The target image thus plans the way to itself. A cluster in the middle of an upgrade, whose nodes
 run different older images, plans with the target's descriptor all the same. The engine reads each
@@ -622,7 +622,9 @@ The hook gets every node of the flavor with its running and desired config and i
 facts hook's answer, and answers with stages, as [Orchestrate a
 flavor](../../build/orchestrate-a-flavor.md#plan-hooks) describes. Each stage takes the run's
 nodes that its `select` holds for and no earlier stage took, in waves of its `order`. A last stage,
-`rest`, takes the nodes no stage took, in the waves a run without a plan has.
+`rest`, takes the nodes no stage took, in the waves a run without a plan has. `chalkctl upgrade`
+lists the nodes it upgrades before the run takes its fence; the stages come after, and the engine
+says each one as it starts, so the order they give can differ from that list.
 
 ```text
 $ chalkctl upgrade
@@ -638,16 +640,16 @@ upgraded 5 nodes to acme-2
 A stage starts once the cluster settled after the wave before it. The engine reads the cluster
 again, then looks at the stage in this order:
 
-1. When its `done` holds, the stage is skipped, `skipped: done`. Its nodes that don't run what the
-   run gives them move to the rest stage.
-2. When every node of the stage runs what the run gives it, the stage is skipped, `skipped:
-   unchanged`.
-3. When its `requires` does not hold, the run fails before the stage's first node:
+1. When its `done` holds, the stage is skipped, `skipped: done`, and its nodes move to the rest
+   stage. A node there that runs what the run gives it, found healthy and released, needs nothing.
+2. When its `requires` does not hold, the run fails before the stage's first node:
    `stage workers requires cluster.nodes.all(n, !n.status.acmedb.leader), which does not hold`.
    The engine checks it once and doesn't retry it.
 
 An upgrade's stages give their nodes the desired image with the run's config, and a delivery's give
-the desired config on the running image, through the same steps as a run without a plan.
+the desired config on the running image, through the same steps as a run without a plan. A stage
+whose nodes all run what it gives runs all the same: a node still held, or whose boot was not
+found healthy yet, is waited for and released.
 
 A `DENIED` answer refuses the run before any node changes:
 
@@ -667,9 +669,10 @@ stage 1 coordinators (reboot): succeeded
 stage 2 workers (reboot): failed
 ```
 
-`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. A
-stage the run finished is skipped again once its `done` holds or its nodes run what it gives them.
-A plan that changed refuses the resume:
+`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. The
+stages the run finished run again, which leaves their nodes as they are, unless their `done`
+holds. A plan that changed refuses the resume before the record changes, so each node keeps where
+the run left it:
 
 ```text
 chalkctl: the plan changed since run lab-20261205-4: coordinators, workers → workers; run the command again without --resume
