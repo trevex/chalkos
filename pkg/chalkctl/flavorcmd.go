@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,10 +44,18 @@ type flavorCommands struct {
 	name     string
 	bundles  map[string]*orchestration.Bundle
 	clusters []string
+	// primary is the cluster --cluster names, when its images carry the flavor.
+	primary string
 }
 
-// bundle is the descriptor the commands are built from: that of the first cluster, by name.
-func (f *flavorCommands) bundle() *orchestration.Bundle { return f.bundles[f.clusters[0]] }
+// bundle is the descriptor the commands are built from: that of the cluster --cluster names,
+// else that of the first cluster, by name.
+func (f *flavorCommands) bundle() *orchestration.Bundle {
+	if b, ok := f.bundles[f.primary]; ok {
+		return b
+	}
+	return f.bundles[f.clusters[0]]
+}
 
 // addFlavorCommands adds a command per flavor of the fleet's images (its name and aliases) with
 // a subcommand per operation, also under run, and lists them in the root's help. Descriptors
@@ -64,10 +73,14 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		c, _, err := root.Find([]string{name})
 		return err == nil && c != root
 	}
-	unknown := scan.word != "" && (!known(scan.word) || scan.word == "run")
-	found := a.fleetFlavors(scan, unknown)
+	// Help and completion read the cache alone; a line that names a flavor or run reads images.
+	unknown := scan.word != "" && !strings.HasPrefix(scan.word, "__complete") && (!known(scan.word) || scan.word == "run")
+	found, problems := a.fleetFlavors(scan, unknown)
 	if a.fromNode != nil {
 		found = append(found, a.fromNode)
+	}
+	for _, f := range found {
+		f.primary = scan.cluster
 	}
 	claims := map[string][]string{}
 	for _, f := range found {
@@ -78,6 +91,10 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		}
 	}
 	var warnings []string
+	if unknown {
+		// Without these, the line's flavor would be an unknown command and no more.
+		warnings = append(warnings, problems...)
+	}
 	for _, n := range slices.Sorted(maps.Keys(claims)) {
 		if len(claims[n]) > 1 && !known(n) {
 			warnings = append(warnings, fmt.Sprintf("chalkctl: warning: the alias %s of flavors %s is ambiguous; use their names", n, strs.And(claims[n])))
@@ -86,13 +103,21 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 	if len(warnings) > 0 {
 		root.Annotations = map[string]string{warningsAnnotation: strings.Join(warnings, "\n")}
 	}
+	// A name of one of chalkctl's own commands is the flavor's under run alone.
 	var listed []string
 	for _, f := range found {
-		var names []string
+		var names, runNames []string
 		for _, n := range f.bundle().Descriptor.Commands.Names {
-			if len(claims[n]) == 1 && !known(n) && !slices.Contains(names, n) {
+			if len(claims[n]) != 1 || slices.Contains(runNames, n) {
+				continue
+			}
+			runNames = append(runNames, n)
+			if !known(n) {
 				names = append(names, n)
 			}
+		}
+		if len(runNames) > 0 {
+			run.AddCommand(a.flavorCommand(f, runNames))
 		}
 		if len(names) == 0 {
 			continue
@@ -101,7 +126,6 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		cmd := a.flavorCommand(f, names)
 		cmd.GroupID = flavorsGroup
 		root.AddCommand(cmd)
-		run.AddCommand(a.flavorCommand(f, names))
 	}
 	if len(listed) > 0 {
 		root.AddGroup(&cobra.Group{ID: flavorsGroup, Title: "Flavors (from the fleet's images):"})
@@ -153,12 +177,13 @@ func warnings(root *cobra.Command) []string {
 // scanned is what chalkctl reads of its command line before it builds its commands: --fleet,
 // whether --address is given, and the first two words that are no flags.
 type scanned struct {
-	fleet        string
-	address      bool
-	word, second string
+	fleet, cluster string
+	address        bool
+	word, second   string
 }
 
-// scanFlags reads --fleet and --address from args, wherever they are, past every other flag.
+// scanFlags reads --fleet, --cluster and --address from args, wherever they are, past every
+// other flag.
 func scanFlags(args []string) scanned {
 	var s scanned
 	var addresses []string
@@ -167,6 +192,7 @@ func scanFlags(args []string) scanned {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	fs.StringVar(&s.fleet, "fleet", "", "")
+	fs.StringVar(&s.cluster, "cluster", "", "")
 	fs.StringArrayVar(&addresses, "address", nil, "")
 	fs.BoolP("help", "h", false, "")
 	_ = fs.Parse(args)
@@ -181,20 +207,31 @@ func scanFlags(args []string) scanned {
 	return s
 }
 
-// fleetFlavors are the flavors of the fleet's images that name commands, by flavor name. With
-// registry, images in registries the cache does not know are read.
-func (a *app) fleetFlavors(scan scanned, registry bool) []*flavorCommands {
-	set, err := a.loadFleet(context.Background(), flavor.ClusterFlags{Fleet: scan.fleet})
-	if err != nil || set == nil {
-		// The command reports fleet documents it cannot read.
-		return nil
+// fleetFlavors are the flavors of the fleet's images that name commands, by flavor name, and the
+// warnings of the fleet documents and images it could not read. With registry, images in
+// registries are read: those a tag names first, those a digest pins when the cache lacks them.
+// SIGINT ends the reads.
+func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []string) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: scan.fleet})
+	if err != nil {
+		return nil, []string{"chalkctl: warning: the fleet documents: " + err.Error()}
+	}
+	if set == nil {
+		return nil, nil
 	}
 	cache := a.descriptorCache()
 	byName := map[string]*flavorCommands{}
+	var problems []string
 	for _, c := range set.Clusters {
 		for _, p := range c.Pools {
 			src := set.Fleet.Spec.Images[p.Spec.ImageName].Source
-			b := imageBundle(set, src, cache, registry)
+			b, err := imageBundle(set, src, cache, registry)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("chalkctl: warning: the image %s of cluster %s: %v", p.Spec.ImageName, c.Name(), err))
+				continue
+			}
 			if b == nil || b.Descriptor == nil || b.Descriptor.Commands == nil || len(b.Descriptor.Commands.Names) == 0 {
 				continue
 			}
@@ -215,46 +252,69 @@ func (a *app) fleetFlavors(scan scanned, registry bool) []*flavorCommands {
 		slices.Sort(f.clusters)
 		out = append(out, f)
 	}
-	return out
+	return out, problems
 }
 
-// imageBundle is the descriptor of the image src names: an image directory's files, which the
-// cache keeps, else, for a directory that is gone, the cache's; for an image in a registry the
-// cache's, else, with registry, that of its contract layer. Nil for an image without one, or one
-// chalkctl cannot read now.
-func imageBundle(set *fleet.Set, src fleet.ImageSource, cache descriptorCache, registry bool) *orchestration.Bundle {
+// noDescriptor is what the cache records of an image without a descriptor.
+const noDescriptor = "none"
+
+// imageBundle is the descriptor of the image src names, nil for an image without one: an image
+// directory's own files, which the cache keeps, or for a directory that is gone the cache's. An
+// image in a registry comes from the cache, which help and completion read alone; with registry,
+// one a tag names is read from the registry first, falling back to the cache, and one a digest
+// pins is read when the cache lacks it. An image a digest pins is never read again, also when it
+// has no descriptor. The error is a read that failed with no cache to fall back to.
+func imageBundle(set *fleet.Set, src fleet.ImageSource, cache descriptorCache, registry bool) (*orchestration.Bundle, error) {
+	key := imageKey(src)
+	cached := func() (*orchestration.Bundle, bool) {
+		digest, ok := cache.image(key)
+		if !ok {
+			return nil, false
+		}
+		if digest == noDescriptor {
+			return nil, true
+		}
+		return cache.get(digest)
+	}
+	pinned := strings.HasPrefix(key, "sha256-")
 	var orch, hooks []byte
 	switch {
 	case src.Directory != "" && dirExists(src.Directory):
-		var errO, errH error
-		orch, errO = readOptional(filepath.Join(src.Directory, orchestration.File))
-		hooks, errH = readOptional(filepath.Join(src.Directory, hook.TableFile))
-		if errO != nil || errH != nil {
-			return nil
+		var err error
+		if orch, err = readOptional(filepath.Join(src.Directory, orchestration.File)); err != nil {
+			return nil, err
 		}
+		if hooks, err = readOptional(filepath.Join(src.Directory, hook.TableFile)); err != nil {
+			return nil, err
+		}
+	case src.OCI == "" || !registry || pinned:
+		if b, ok := cached(); ok || src.OCI == "" || !registry {
+			return b, nil
+		}
+		fallthrough
 	default:
-		if digest, ok := cache.image(imageKey(src)); ok {
-			if b, ok := cache.get(digest); ok {
-				return b
-			}
-		}
-		if src.OCI == "" || !registry {
-			return nil
-		}
 		art, err := set.Artifact(src.OCI)
 		if err != nil {
-			return nil
+			if b, ok := cached(); ok {
+				return b, nil
+			}
+			return nil, err
 		}
 		orch, hooks = art.Contract.Orchestration, art.Contract.Hooks
 	}
 	b, err := orchestration.Load(orch, hooks)
-	if err != nil || b == nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	if cache.put(b.Digest, orch, hooks) == nil {
-		_ = cache.putImage(imageKey(src), b.Digest)
+	switch {
+	case b == nil:
+		if pinned {
+			_ = cache.putImage(key, noDescriptor)
+		}
+	case cache.put(b.Digest, orch, hooks) == nil:
+		_ = cache.putImage(key, b.Digest)
 	}
-	return b
+	return b, nil
 }
 
 func dirExists(dir string) bool {
@@ -289,7 +349,7 @@ func (a *app) flavorCommand(f *flavorCommands, names []string) *cobra.Command {
 	pf := cmd.PersistentFlags()
 	of.node.RegisterClient(pf)
 	of.node.RegisterRuns(pf)
-	pf.DurationVar(&of.timeout, "timeout", operationTimeout, "how long a step whose hook answers RETRY is asked again")
+	pf.DurationVar(&of.timeout, "timeout", operationTimeout, "how long the whole operation may run; a step whose hook answers RETRY is asked again until then")
 	pf.BoolVar(&of.overwrite, "overwrite", false, "replace the files of the operation's outputs")
 	for _, op := range ops {
 		cmd.AddCommand(a.operationCommand(f, op, &of))
@@ -302,24 +362,26 @@ func (a *app) flavorCommand(f *flavorCommands, names []string) *cobra.Command {
 func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags) *cobra.Command {
 	o := f.bundle().Descriptor.Operations[op]
 	issues := slices.ContainsFunc(o.Steps, func(s orchestration.OpStep) bool { return s.Engine == orchestration.EngineIssue })
-	creds := flavor.Reader
-	if issues {
-		creds = flavor.SecretsFile
-	}
+	creds := operationCredentials(f.bundle(), o, issues)
 	schemas, _ := orchestration.ArgSchemas(o)
 	values := map[string]any{}
 	outputs := map[string]*string{}
-	cmd := a.command(&cobra.Command{
+	var cmd *cobra.Command
+	cmd = a.command(&cobra.Command{
 		Use:         op,
 		Short:       o.Help,
 		Long:        paragraphs(o.Help, fill("The command needs "+needs(creds)+".")),
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: creds}.Annotations(),
 	}, func(a *app, ctx context.Context, _ []string) error {
-		// A flag not given holds the argument's default, else its type's zero value.
+		// A flag not given is no argument: the operation takes its default from the descriptor of
+		// the cluster it runs on.
 		args := map[string]any{}
 		for name, v := range values {
-			if d, ok := v.(*durationText); ok && *d != "" {
+			if !cmd.Flags().Changed(orchestration.FlagName(name)) {
+				continue
+			}
+			if d, ok := v.(*durationText); ok {
 				if _, err := time.ParseDuration(string(*d)); err != nil {
 					return cli.Usagef("--%s %q: %v", orchestration.FlagName(name), string(*d), err)
 				}
@@ -376,6 +438,26 @@ func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags)
 		}
 	}
 	return cmd
+}
+
+// operationCredentials are the credentials an operation needs: the secrets file when it issues,
+// else the highest role its hooks need, reader at least.
+func operationCredentials(b *orchestration.Bundle, o orchestration.Operation, issues bool) flavor.Credentials {
+	if issues {
+		return flavor.SecretsFile
+	}
+	creds := flavor.Reader
+	for _, s := range o.Steps {
+		e, _, ok := b.Hooks.Hook(s.Hook)
+		switch {
+		case !ok:
+		case e.Role == string(flavor.Admin):
+			creds = flavor.Admin
+		case e.Role == string(flavor.Operator) && creds == flavor.Reader:
+			creds = flavor.Operator
+		}
+	}
+	return creds
 }
 
 // durationText is a duration argument's flag value, checked by time.ParseDuration.

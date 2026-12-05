@@ -17,6 +17,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/fleet"
@@ -299,5 +300,134 @@ func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A flavor whose two clusters carry different descriptors takes its operation's flags from the
+// cluster --cluster names, and a flag not given is no argument: the chosen descriptor's default
+// applies.
+func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
+	ta := newTestApp(t)
+	path := twoFlavors(t, ta)
+	b := filepath.Join(ta.dir, "images", "b-metal")
+	desc := strings.Replace(chalktestDescriptor, `"flavor": "chalktest"`, `"flavor": "a"`, 1)
+	desc = strings.Replace(desc, `"names": ["chalktest", "ct"]`, `"names": ["a"]`, 1)
+	desc = strings.Replace(desc, `"default": "hello"}`, `"default": "bye"}, "loud": {"type": "boolean", "description": "shout"}`, 1)
+	writeFile(t, filepath.Join(b, orchestration.File), desc)
+	writeFile(t, filepath.Join(b, hook.TableFile), strings.Replace(hookTableOf(t), `"flavor":"chalktest"`, `"flavor":"a"`, 1))
+	t.Setenv(fleet.Env, path)
+	for cluster, want := range map[string]bool{"a": false, "b": true} {
+		ta.stdout.Reset()
+		if got := ta.execute(context.Background(), "a", "greet", "--help", "--cluster", cluster); got != 0 {
+			t.Fatalf("a greet --help --cluster %s exits with %d:\n%s", cluster, got, ta.stderr)
+		}
+		if got := strings.Contains(ta.stdout.String(), "--loud"); got != want {
+			t.Errorf("--cluster %s: greet takes --loud: %v, want %v\n%s", cluster, got, want, ta.stdout)
+		}
+	}
+	// Only flags given are arguments.
+	ta.app.args = []string{"a", "greet", "--cluster", "b"}
+	greet, _, err := newCommand(ta.app).Find([]string{"a", "greet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := greet.ParseFlags([]string{"--cluster", "b"}); err != nil || greet.Flags().Changed("text") {
+		t.Errorf("--text is changed without being given: %v", err)
+	}
+}
+
+// run lists a flavor by a name of one of chalkctl's own commands.
+func TestRunTakesACoreName(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["status"]`, 1))
+	ta.app.args = []string{"run", "status", "greet", "--fleet", ta.fleetFile}
+	greet, _, err := newCommand(ta.app).Find([]string{"run", "status", "greet"})
+	if err != nil || greet.Name() != "greet" {
+		t.Errorf("run status greet: %v, %v", greet, err)
+	}
+}
+
+// An operation's help names the highest role its hooks need.
+func TestOperationCredentials(t *testing.T) {
+	b, err := orchestration.Load([]byte(chalktestDescriptor), []byte(hookTableOf(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := b.Descriptor.Operations["greet"]
+	if got := operationCredentials(b, op, false); got != flavor.Reader {
+		t.Errorf("greet needs %s", got)
+	}
+	for role, want := range map[string]flavor.Credentials{"operator": flavor.Operator, "admin": flavor.Admin} {
+		e := b.Hooks.Hooks["echo"]
+		e.Role = role
+		b.Hooks.Hooks["echo"] = e
+		if got := operationCredentials(b, op, false); got != want {
+			t.Errorf("greet over an %s hook needs %s", role, got)
+		}
+	}
+	if got := operationCredentials(b, op, true); got != flavor.SecretsFile {
+		t.Errorf("an issuing operation needs %s", got)
+	}
+}
+
+// An image a tag names is read from the registry first when the line names a flavor, and from
+// the cache when the registry fails; help reads the cache alone. An image a digest pins without
+// a descriptor is recorded as such and not read again.
+func TestImageBundleOfRegistries(t *testing.T) {
+	ta := newTestApp(t)
+	ta.cacheHome = t.TempDir()
+	digest := withDescriptor(t, ta)
+	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
+	c, err := ta.loadAt(context.Background(), ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := ta.descriptorCache()
+	tag := fleet.ImageSource{OCI: ref}
+	// A stale entry for the tag: the registry's descriptor wins over it.
+	if err := cache.putImage(imageKey(tag), "sha256:0000"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := imageBundle(c.set, tag, cache, false); b != nil || err != nil {
+		t.Errorf("help read the registry: %v, %v", b, err)
+	}
+	if b, err := imageBundle(c.set, tag, cache, true); err != nil || b == nil || b.Digest != digest {
+		t.Fatalf("a tag's descriptor: %v, %v", b, err)
+	}
+	gone := fleet.ImageSource{OCI: "127.0.0.1:1/lab/test-metal:v1"}
+	if err := cache.putImage(imageKey(gone), digest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := imageBundle(c.set, gone, cache, true); err != nil || b == nil {
+		t.Errorf("a registry that fails does not fall back to the cache: %v, %v", b, err)
+	}
+	if b, err := imageBundle(c.set, fleet.ImageSource{OCI: "127.0.0.1:1/lab/other:v1"}, cache, true); b != nil || err == nil {
+		t.Errorf("a registry that fails without a cache: %v, %v", b, err)
+	}
+
+	// A pinned image without a descriptor.
+	plain := t.TempDir()
+	writeImageDir(t, plain, "plain-metal", "metal", testRootHash, false)
+	_, plainPinned := pushTestImage(t, plain)
+	src := fleet.ImageSource{OCI: plainPinned}
+	if b, err := imageBundle(c.set, src, cache, true); b != nil || err != nil {
+		t.Fatalf("an image without a descriptor: %v, %v", b, err)
+	}
+	if d, ok := cache.image(imageKey(src)); !ok || d != noDescriptor {
+		t.Errorf("the cache records %q for an image without a descriptor", d)
+	}
+}
+
+// When the line names a flavor, an image chalkctl cannot read is a warning.
+func TestUnreadableImageWarns(t *testing.T) {
+	ta := newTestApp(t)
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "127.0.0.1:1/lab/test-metal:v1"}}`, 1))
+	t.Setenv(fleet.Env, ta.fleetFile)
+	if got := ta.execute(context.Background(), "chalktest", "greet"); got != 2 {
+		t.Fatalf("chalktest greet exits with %d", got)
+	}
+	if want := "chalkctl: warning: the image test-metal of cluster lab: "; !strings.HasPrefix(ta.stderr.String(), want) {
+		t.Errorf("stderr %q, want it to start with %q", ta.stderr.String(), want)
 	}
 }
