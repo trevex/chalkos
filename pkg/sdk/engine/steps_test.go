@@ -164,46 +164,95 @@ func TestGatesRerunAfterAnAction(t *testing.T) {
 	})
 }
 
-// A step on anyOf pins the node it asked in the record, which a resumed run asks again first.
+// A step on anyOf pins the node it asked in the record, which a resumed run asks again first. A
+// run that ended without releasing the node, as one that crashed, holds it again under the same
+// steps, so the drain it ran is replayed rather than run again.
 func TestAnyOfPinsAcrossResume(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "actions": [{"hook": "drain", "on": "target"}]}}`)
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`)
 		nodes := acmeNodes(3, "")
 		nodes[1].Down = true
-		nodes[0].Script = map[string][]string{"drain": {"FAILED the disk is full"}}
 		c, e, _ := acmeLab(t, d, nodes...)
 		store := &MemoryStore{}
 		e.Store = store
-		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
-		rec, err := runAll(t, e, req)
-		if err == nil {
-			t.Fatal("the drain's failure did not fail the run")
+		// The run ends after the drain as a crash would: nothing more is sent, not even the release.
+		ctx, crash := context.WithCancelCause(t.Context())
+		c.OnCall = func(hook, _ string) {
+			if hook == "drain" {
+				crash(ErrFenced)
+			}
 		}
-		if i := slices.IndexFunc(rec.Choices, func(c Choice) bool { return c.Step == "upgrade/db-1/beforeReboot/gates[0]/quorum" }); i < 0 || rec.Choices[i].Node != "db-3" {
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		if _, err := runIn(ctx, e, req); err == nil {
+			t.Fatal("the crashed run passed")
+		}
+		rec := e.Record()
+		const step = "upgrade/db-1/beforeReboot/gates[0]/quorum"
+		if i := slices.IndexFunc(rec.Choices, func(c Choice) bool { return c.Step == step }); i < 0 || rec.Choices[i].Node != "db-3" {
 			t.Fatalf("choices %+v, want the quorum pinned to db-3", rec.Choices)
 		}
+		if got := callsOf(c, "uncordon"); len(got) != 0 {
+			t.Fatalf("the crashed run released db-1: %q", got)
+		}
 		unlock := c.Lock()
+		c.OnCall = nil
 		nodes[1].Down = false
-		nodes[0].Script = nil
 		unlock()
 		_, e2, out := acmeLab(t, d)
 		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
 		req.Resume = rec
-		planned, err := e2.Plan(t.Context(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, _, err := e2.Resume(t.Context(), planned)
-		if err == nil {
-			err = e2.Run(ctx)
-		}
-		if err != nil {
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		// The resumed run asks db-3 again, before and after the drain, although db-2 answers now.
 		quorum := callsOf(c, "quorum")
 		if len(quorum) != 3 || slices.ContainsFunc(quorum, func(call string) bool { return !strings.HasPrefix(call, "quorum on db-3 ") }) {
 			t.Errorf("quorum calls %q, want each on db-3", quorum)
+		}
+		if got := callsOf(c, "drain"); len(got) != 2 || !strings.Contains(got[1], "(replayed)") {
+			t.Errorf("drain calls %q, want the resume's replayed", got)
+		}
+	})
+}
+
+// A node held again in the same run, after a stop released it and a resume continued, runs its
+// hold's and its release's write hooks anew rather than getting the results of the hold before.
+func TestHeldAgainRunsItsHooksAgain(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`)
+		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
+		store := &MemoryStore{}
+		e.Store = store
+		ctx, stop := context.WithCancel(t.Context())
+		c.OnCall = func(hook, _ string) {
+			if hook == "drain" {
+				stop()
+			}
+		}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		if _, err := runIn(ctx, e, req); err == nil {
+			t.Fatal("the stopped run passed")
+		}
+		rec := e.Record()
+		if got := rec.Plan[0].Nodes["db-1"]; got.Holds != 1 || len(callsOf(c, "uncordon")) != 1 {
+			t.Fatalf("after the stop db-1 %+v, uncordon calls %q", got, callsOf(c, "uncordon"))
+		}
+		unlock := c.Lock()
+		c.OnCall = nil
+		unlock()
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		req.Resume = rec
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for _, hook := range []string{"drain", "uncordon"} {
+			got := callsOf(c, hook)
+			if len(got) != 2 || slices.ContainsFunc(got, func(call string) bool { return strings.Contains(call, "(replayed)") }) {
+				t.Errorf("%s calls %q, want two that ran", hook, got)
+			}
 		}
 	})
 }
@@ -359,6 +408,31 @@ func TestRolesFromFacts(t *testing.T) {
 			if got := rec.Plan[0].Nodes[name].Role; got != want {
 				t.Errorf("%s's role %q, want %q", name, got, want)
 			}
+		}
+	})
+}
+
+// A hold whose action failed part way gets its phase's completion actions; the error stays the
+// action's and the record says the node failed at its hold.
+func TestFailedHoldCompletes(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}, {"hook": "leader-transfer", "on": "target", "args": {"away": "target.name"}}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"drain": {"DENIED NOT_NOW pods stay"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		rec, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err == nil || !strings.Contains(err.Error(), "drain on db-1 denied it") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if got := callsOf(c, "uncordon"); len(got) != 1 {
+			t.Errorf("uncordon calls %q, want one", got)
+		}
+		if got := callsOf(c, "leader-transfer"); len(got) != 0 {
+			t.Errorf("an ordinary afterReboot action ran: %q", got)
+		}
+		if nr := rec.Plan[0].Nodes["db-1"]; nr.State != NodeFailed || nr.Step != "hold" || nr.Held {
+			t.Errorf("db-1 %+v", nr)
 		}
 	})
 }

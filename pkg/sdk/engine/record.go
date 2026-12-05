@@ -183,7 +183,9 @@ type NodeRecord struct {
 	Step string `json:"step,omitempty"`
 	// Held is set while the node's policy holds it: once its hold's actions passed, until its
 	// release.
-	Held       bool         `json:"held,omitempty"`
+	Held bool `json:"held,omitempty"`
+	// Holds counts the releases the run finished of the node, which name its next hold's steps.
+	Holds      int          `json:"holds,omitempty"`
 	Dispatched time.Time    `json:"dispatched,omitzero"`
 	Expect     *Expect      `json:"expect,omitempty"`
 	Trial      *TrialRecord `json:"trial,omitempty"`

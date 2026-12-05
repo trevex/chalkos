@@ -15,7 +15,9 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -1715,5 +1717,34 @@ func TestDeliveryRefreshesANodeThatRunsTheConfig(t *testing.T) {
 	}
 	if n := l.nodes["n2"]; n.called("ApplyConfig") != 1 || out.has("n2 runs config v2 already") {
 		t.Errorf("n2 got %v:\n%s", n.calls, &out)
+	}
+}
+
+// A node that answers that it runs the run's image already, without taking the config the run
+// gives it, is delivered that config before it is done.
+func TestAlreadyInstalledGetsItsConfig(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.nodes["w1"].installed = true
+	var out lines
+	e := l.engineOf(&out)
+	rec, err := e.Plan(context.Background(), l.upgradeRequest(UntilReboot, "w1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetDelivery("w1", &sdk.Delivery{Encoded: config.Encoded{Text: "v2", Version: "v2"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := e.Start(context.Background(), rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Run(ctx); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if n := l.nodes["w1"]; n.called("ApplyConfig") != 1 || n.config != "v2" {
+		t.Errorf("w1 got %v and runs config %s", n.calls, n.config)
+	}
+	if !out.has("w1: runs next already, with config v1, not the v2 the run gives it; delivering it") {
+		t.Errorf("lines:\n%s", &out)
 	}
 }

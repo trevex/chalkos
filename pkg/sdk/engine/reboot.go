@@ -158,6 +158,9 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 			return err
 		}
 		e.say("%s", ActivatedLine(n.name, image, resp))
+		if resp.AlreadyInstalled {
+			return e.deliverInstalled(ctx, n)
+		}
 		return nil
 	}
 	if e.stagedAlready(n, st) && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE {
@@ -268,6 +271,9 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 	switch {
 	case resp.AlreadyInstalled:
 		e.say("%s: runs %s already", n.name, img.Name())
+		if err := e.deliverInstalled(ctx, n); err != nil {
+			return err
+		}
 	case resp.AlreadyStaged && resp.Active:
 		e.say("%s: %s boots next already, as %s; its config is replaced", n.name, img.Name(), resp.Entry)
 	case resp.AlreadyStaged:
@@ -279,6 +285,45 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 		e.say("%s", note)
 	}
 	return e.mark(ctx, n, Staged, "ensure-staged")
+}
+
+// deliverInstalled delivers the run's config to a node that answered that it runs the run's image
+// already, which takes no config with it, when the node runs another config than the run gives
+// it; the node must then report the run's.
+func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
+	d := e.Delivery(n.name)
+	if d == nil {
+		return nil
+	}
+	image, _ := e.target(n)
+	var st *nodev1.StatusResponse
+	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+		return conn.Status(ctx, &nodev1.StatusRequest{})
+	})); err != nil {
+		return err
+	}
+	if st.GetConfigVersion() == d.Version {
+		return nil
+	}
+	e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
+	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
+		return err
+	}
+	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
+		_, err := conn.ApplyConfig(client.Unbounded(ctx), &nodev1.ApplyConfigRequest{Config: d.Text, FallbackSecret: n.secret})
+		if err != nil {
+			return err
+		}
+		st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+		return err
+	}); err != nil {
+		return err
+	}
+	if st.GetConfigVersion() != d.Version {
+		return fmt.Errorf("%s: runs config %s after the delivery of config %s", n.name, st.GetConfigVersion(), d.Version)
+	}
+	e.say("%s runs config %s", n.name, d.Version)
+	return nil
 }
 
 // pendingOutcome says what the upgrade did with the node's pending config p, as the node answers:
@@ -388,7 +433,11 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
 	if hold {
 		if err := e.hold(ctx, n, BeforeReboot); err != nil {
-			// A stop after some of the hold's actions released those that ran.
+			// A stop after some of the hold's actions released those that ran; a failure after one
+			// ran gets the phase's completion actions, as the action may have applied part way.
+			if n.held && !stopping(ctx) {
+				return e.completeAfter(ctx, n, err)
+			}
 			return e.releaseOnStop(ctx, n, err)
 		}
 		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
@@ -489,9 +538,9 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // actions, each once the run may still send something and retried while it asks to be, then, for
 // a phase that reruns them, the gates again when an action ran; nothing for a node without a
 // policy. Gates alone hold nothing: the record says Holding from before the first action. Before
-// a reboot, the caller records the node held once hold passed, and the node is held once one
-// action passed, so a stop before the others releases it; a node no action held is never
-// released.
+// a reboot the node counts as held from its first action on, which may apply part way before it
+// fails, so a stop or a failure after it releases the node; a node no action ran for is never
+// released. The caller records the node held once hold passed.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -520,11 +569,11 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		} else if err := e.allowed(ctx); err != nil {
 			return err
 		}
-		if err := e.runAction(ctx, n, p, h); err != nil {
-			return err
-		}
 		if p == BeforeReboot {
 			n.held = true
+		}
+		if err := e.runAction(ctx, n, p, h); err != nil {
+			return err
 		}
 	}
 	if spec.Rerun && dispatched {
@@ -581,6 +630,11 @@ func (e *Engine) runAction(ctx context.Context, n *node, p Phase, h Hook) error 
 // after a newer fence. An ordinary action a stop ended is followed by the completion actions all
 // the same, and its error returned once they released the node.
 func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
+	return e.releaseActions(ctx, n, false)
+}
+
+// releaseActions is releaseHooks, of the completion actions alone with completionOnly.
+func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly bool) error {
 	if n.policy == nil {
 		n.held = false
 		return nil
@@ -609,7 +663,7 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 			}
 			continue
 		}
-		if !h.Completion && ctx.Err() != nil {
+		if !h.Completion && (ctx.Err() != nil || completionOnly) {
 			continue
 		}
 		hctx := ctx
@@ -632,7 +686,34 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 		}
 	}
 	n.held = false
+	// A later hold of the node in this run, as after a resume, calls its hooks anew.
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil {
+		r.Holds++
+	}
+	e.mu.Unlock()
 	return stopped
+}
+
+// completeAfter runs the completion actions of a node whose hold failed with err after an action
+// ran, and records it at the step that failed again; a node they cannot release stays held.
+func (e *Engine) completeAfter(ctx context.Context, n *node, err error) error {
+	e.mu.Lock()
+	var state NodeState
+	var step string
+	if r := e.nodeRecord(n.name); r != nil {
+		state, step = r.State, r.Step
+	}
+	e.mu.Unlock()
+	if rerr := e.releaseActions(ctx, n, true); rerr != nil {
+		return n.stillHeld(fmt.Errorf("%w; releasing it failed: %w", err, rerr))
+	}
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil && step != "" {
+		r.State, r.Step = state, step
+	}
+	e.mu.Unlock()
+	return err
 }
 
 // releaseOnStop is err of a node the run held, which it releases first when err is the run's stop:

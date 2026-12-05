@@ -1988,7 +1988,8 @@ func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesFlavor(t *testing.T) {
 }
 
 // TestUpgradeStopsAtADrainTimeout stops the run when a drain times out while pods still stop,
-// naming them, instead of draining the node again through another control plane.
+// naming them, instead of draining the node again through another control plane. The drain may
+// have cordoned the node, so the run uncordons it.
 func TestUpgradeStopsAtADrainTimeout(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.stopping["w1"] = true
@@ -1996,7 +1997,7 @@ func TestUpgradeStopsAtADrainTimeout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "pods default/web still run: they did not stop") {
 		t.Fatalf("upgrade = %v", err)
 	}
-	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 drain"}) {
+	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 drain", "w1 uncordon"}) {
 		t.Errorf("events %q", got)
 	}
 }

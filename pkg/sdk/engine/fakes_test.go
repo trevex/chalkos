@@ -74,6 +74,9 @@ type fakeNode struct {
 	onChange func(procedure string)
 	// cert is the node certificate its status reports; a delivered one replaces it.
 	cert *nodev1.CertificateStatus
+	// installed makes Upgrade answer that the node runs the image already, which it then does,
+	// without taking the config it is sent, as a node that booted it meanwhile.
+	installed bool
 }
 
 func (f *fakeNode) count(procedure string) {
@@ -213,6 +216,10 @@ func (f *fakeNode) Upgrade(ctx context.Context, stream nodev1connect.NodeService
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.installed {
+		f.running = root
+		return &nodev1.UpgradeResponse{AlreadyInstalled: true}, nil
+	}
 	f.staged, f.active = root, false
 	return &nodev1.UpgradeResponse{Entry: ".staged-chalkos_2.efi"}, nil
 }
@@ -223,6 +230,9 @@ func (f *fakeNode) ActivateImage(ctx context.Context, req *nodev1.ActivateImageR
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if bytes.Equal(req.GetRootHash(), f.running) {
+		return &nodev1.ActivateImageResponse{AlreadyInstalled: true}, nil
+	}
 	if !bytes.Equal(req.GetRootHash(), f.staged) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	}

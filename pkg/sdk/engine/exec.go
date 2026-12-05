@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -19,9 +20,18 @@ type exec struct {
 	step   string
 }
 
-// execFor is the Exec of the node's hook h in phase p.
+// execFor is the Exec of the node's hook h in phase p. Its step names the hold the node is in
+// from its second on, as "upgrade/cp3/h2/beforeReboot/etcd-quorum": chalkd keeps a write hook's
+// result by run and step, so a node held again in the same run, as after a resume of a run that
+// released it, runs its hooks again rather than getting the results of the hold before.
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
-	return exec{e: e, flavor: n.flavor, step: string(e.req.Kind) + "/" + n.name + "/" + string(p) + "/" + cmp.Or(h.Step, h.Name)}
+	step := string(e.req.Kind) + "/" + n.name + "/"
+	e.mu.Lock()
+	if r := e.nodeRecord(n.name); r != nil && r.Holds > 0 {
+		step += fmt.Sprintf("h%d/", r.Holds+1)
+	}
+	e.mu.Unlock()
+	return exec{e: e, flavor: n.flavor, step: step + string(p) + "/" + cmp.Or(h.Step, h.Name)}
 }
 
 func (x exec) Say(format string, args ...any) { x.e.say(format, args...) }
