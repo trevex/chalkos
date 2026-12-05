@@ -216,8 +216,11 @@ const (
 // NodeRecord is where a node of a run stands, and what the run dispatched to it last.
 type NodeRecord struct {
 	// Role is "coordinator", "member" or empty.
-	Role  string    `json:"role,omitempty"`
-	State NodeState `json:"state"`
+	Role string `json:"role,omitempty"`
+	// Delivery is how the node's stage of a plan changes it, once the stage started: "reboot" into
+	// another image, or "live" for config alone.
+	Delivery string    `json:"delivery,omitempty"`
+	State    NodeState `json:"state"`
 	// Step is the ensure step the node is in, as "ensure-booted".
 	Step string `json:"step,omitempty"`
 	// Held is set while the node's policy holds it: once its hold's actions passed, until its

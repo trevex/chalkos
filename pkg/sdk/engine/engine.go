@@ -691,10 +691,16 @@ func (e *Engine) save(ctx context.Context) error {
 	return nil
 }
 
-// nodeRecord is the record of the node, in the stage of the plan that takes it; nil before Start.
+// nodeRecord is the record of the node in the stage the run is in, else in the stage of the plan
+// that took it last; nil before Start.
 func (e *Engine) nodeRecord(name string) *NodeRecord {
 	if e.rec == nil {
 		return nil
+	}
+	if e.at < len(e.rec.Plan) {
+		if nr := e.rec.Plan[e.at].Nodes[name]; nr != nil {
+			return nr
+		}
 	}
 	return resumedNode(e.rec, name)
 }
@@ -917,15 +923,21 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	e.mu.Unlock()
 	errs := make([]error, len(wave))
 	delivered := make([]bool, len(wave))
+	// A stage of a plan gives config alone in an upgrade too, and the config of its own.
+	configStage, planned := e.configStage(), e.at < len(e.planners)
 	var wg sync.WaitGroup
 	for i, name := range wave {
 		wg.Go(func() {
 			n := e.nodes[name]
 			var err error
-			switch e.req.Kind {
-			case KindDeliver:
+			switch {
+			case planned && (configStage || e.req.Kind == KindDeliver):
+				if err = e.stageVersion(ctx, n); err == nil {
+					delivered[i], err = e.deliverNode(ctx, n)
+				}
+			case e.req.Kind == KindDeliver:
 				delivered[i], err = e.deliverNode(ctx, n)
-			case KindReboot:
+			case e.req.Kind == KindReboot:
 				err = e.rebootNode(ctx, n)
 			default:
 				err = e.upgradeNode(ctx, n)

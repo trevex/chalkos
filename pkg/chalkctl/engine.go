@@ -12,7 +12,6 @@ import (
 
 	"github.com/spf13/pflag"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
@@ -244,17 +243,3 @@ func (r runFlags) apply(req *engine.Request, resumed *engine.Record) error {
 	req.AllowDisruption, req.Set, req.AllowDegraded, req.MaxPause = r.allowDisruption, set, r.allowDegraded, r.maxPause
 	return err
 }
-
-// noDelivery is the FrontEnd part of a run that delivers no config by itself.
-type noDelivery struct{}
-
-func (noDelivery) Version(context.Context, *client.Conn, string) (string, error) {
-	return "", fmt.Errorf("the run delivers no config")
-}
-
-func (noDelivery) Delivery(context.Context, *client.Conn, string, time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
-	return nil, engine.DeliveredConfig{}, fmt.Errorf("the run delivers no config")
-}
-
-func (noDelivery) Applied(string, *nodev1.ApplyConfigResponse)         {}
-func (noDelivery) Finish(_ context.Context, _ string, err error) error { return err }

@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
@@ -33,13 +37,19 @@ func stagesHooks(t *testing.T) []byte {
 	)
 }
 
-// stagesDescriptor is acmedb's descriptor with a plan hook, whose coordinators are the nodes
-// called cp…, one at a time first, and which uncordons a node once it booted; holdNote tells
-// images of it apart.
+// stagesDescriptor is stagesDescriptorWith of no more fields, with the holdNote.
 func stagesDescriptor(t *testing.T, holdNote string) []byte {
 	t.Helper()
+	return stagesDescriptorWith(t, `"holdNote": "`+holdNote+`"`)
+}
+
+// stagesDescriptorWith is acmedb's descriptor with a plan hook and the fields given, whose
+// coordinators are the nodes called cp…, one at a time first, and which uncordons a node once it
+// booted.
+func stagesDescriptorWith(t *testing.T, fields string) []byte {
+	t.Helper()
 	d := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"},
-		"plan": {"hook": "plan"}, "holdNote": "` + holdNote + `",
+		"plan": {"hook": "plan"}, ` + fields + `,
 		"roles": {"coordinator": "node.name.startsWith('cp')", "member": "true"},
 		"order": [{"select": "role.coordinator", "maxParallel": 1}],
 		"phases": {"afterReboot": {"actions": [{"hook": "uncordon", "on": "target"}]}}}`
@@ -274,15 +284,201 @@ func TestPlanDenied(t *testing.T) {
 	})
 }
 
-// A stage the engine cannot deliver as the run's kind fails the run with the stage's name.
-func TestStageOfAnotherKind(t *testing.T) {
+// A stage the engine cannot deliver fails the run with the stage's name: an image in a delivery,
+// patches with an image, and config alone in an upgrade that withholds config.
+func TestStagesRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, stage string
+		kind        Kind
+		withhold    bool
+		err         string
+	}{
+		{"image in a delivery", `{"name": "s", "select": "true", "image": "desired", "config": "desired"}`, KindDeliver, false,
+			"it changes the image, which a delivery does not; chalkctl upgrade installs images"},
+		{"patches with an image", `{"name": "s", "select": "true", "image": "desired", "config": {"patches": [{"kind": "Database", "name": "main", "patch": {}}]}}`, KindUpgrade, false,
+			"it gives merge patches with the desired image, which the engine does not deliver; give the image with the desired config"},
+		{"nothing", `{"name": "s", "select": "true", "image": "running"}`, KindUpgrade, false,
+			"it keeps the image the nodes run and gives no config, so it changes nothing"},
+		{"withheld config", `{"name": "s", "select": "true", "image": "running", "config": "desired"}`, KindUpgrade, true,
+			"it delivers config alone, which the run withholds: below the admin role a node takes no config"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := stagesDescriptor(t, "t")
+				c, e, _, req := stagesLab(t, d, tc.stage, stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+				if tc.kind == KindDeliver {
+					names := c.Cluster().NodeNames()
+					req = Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}
+				}
+				rec, err := e.Plan(t.Context(), req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.withhold {
+					e.Withhold("config withheld")
+				}
+				_, _, err = e.Start(t.Context(), rec)
+				if want := "the plan of acmedb: stage s: " + tc.err; err == nil || err.Error() != want {
+					t.Errorf("err = %v, want %s", err, want)
+				}
+			})
+		})
+	}
+}
+
+// stageFront is a front end whose config is v2, or for a node a stage gives patches, a version of
+// the patches; it keeps the versions it delivered, as "cp1=v2".
+type stageFront struct {
+	testFrontEnd
+	e         *Engine
+	mu        sync.Mutex
+	delivered []string
+}
+
+func (f *stageFront) Version(_ context.Context, _ *client.Conn, node string) (string, error) {
+	if patches := f.e.Patches(node); len(patches) > 0 {
+		data, _ := json.Marshal(patches)
+		return "patched " + string(data), nil
+	}
+	return "v2", nil
+}
+
+func (f *stageFront) Delivery(ctx context.Context, conn *client.Conn, node string, _ time.Duration) (*nodev1.ApplyConfigRequest, DeliveredConfig, error) {
+	version, _ := f.Version(ctx, conn, node)
+	f.mu.Lock()
+	f.delivered = append(f.delivered, node+"="+version)
+	f.mu.Unlock()
+	return &nodev1.ApplyConfigRequest{Config: version}, DeliveredConfig{Version: version, Running: "v1"}, nil
+}
+
+func (f *stageFront) versions() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.delivered)
+}
+
+// patchStage gives every node a patch of its Database's size, on the image it runs.
+const patchStage = `{"name": "config", "select": "true", "image": "running",
+	"config": {"patches": [{"kind": "Database", "name": "main", "patch": {"spec": {"size": 9}}}]}}`
+
+// An upgrade's plan gives config alone first, merge patches on the running documents, coordinators
+// on trial one at a time, and then the image; each node's delivery class is recorded.
+func TestUpgradeWithAConfigStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
-		_, e, _, req := stagesLab(t, d, `{"name": "config", "select": "true", "image": "running", "config": "desired"}`,
-			stagesNode(t, "cp1", 9, d))
+		c, e, out, req := stagesLab(t, d, patchStage+", "+coordinatorsStage+", "+workersStage,
+			stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+		front := &stageFront{e: e}
+		e.FrontEnd = front
+		rec, err := runAll(t, e, req)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		patched := `patched [{"kind":"Database","name":"main","patch":{"spec":{"size":9}}}]`
+		if got := front.versions(); !slices.Equal(got, []string{"cp1=" + patched, "w1=" + patched}) {
+			t.Errorf("deliveries %q", got)
+		}
+		var changes []string
+		for _, ev := range c.Events() {
+			if !strings.HasPrefix(ev, "hook ") {
+				changes = append(changes, ev)
+			}
+		}
+		want := []string{"apply cp1 on trial", "confirm cp1", "apply w1", "stage cp1", "activate cp1", "reboot cp1", "stage w1", "activate w1", "reboot w1"}
+		if !slices.Equal(changes, want) {
+			t.Errorf("changes %q, want %q", changes, want)
+		}
+		if rec.Plan[0].Delivery != DeliveryLive || rec.Plan[0].Nodes["cp1"].Delivery != DeliveryLive || rec.Plan[1].Nodes["cp1"].Delivery != DeliveryReboot {
+			t.Errorf("deliveries %s %s %s", rec.Plan[0].Delivery, rec.Plan[0].Nodes["cp1"].Delivery, rec.Plan[1].Nodes["cp1"].Delivery)
+		}
+		if !out.has("stage 1  config  live  cp1 → w1") {
+			t.Errorf("lines\n%s", out)
+		}
+	})
+}
+
+// The descriptor's constraints are checked before each stage against what it leaves: a patch that
+// breaks one refuses the stage before it delivers anything.
+func TestStageConstraints(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		for _, n := range nodes {
+			n.Config = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 3\n"
+		}
+		c, e, _, req := stagesLab(t, d, patchStage+", "+workersStage, nodes...)
+		e.FrontEnd = &stageFront{e: e}
 		_, err := runAll(t, e, req)
-		if err == nil || err.Error() != "the plan of acmedb: stage config: it keeps the image the nodes run, which an upgrade does not; chalkctl config apply delivers config alone" {
-			t.Errorf("err = %v", err)
+		if err == nil || err.Error() != "stage config: constraint small: the Database grows past 4" {
+			t.Fatalf("err = %v", err)
+		}
+		for _, ev := range c.Events() {
+			if !strings.HasPrefix(ev, "hook ") {
+				t.Errorf("the refused stage changed a node: %q", ev)
+			}
+		}
+	})
+}
+
+// A resume goes on with the first stage the run did not finish: the config stage it finished does
+// not deliver again.
+func TestResumeAfterAConfigStage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		c, e, out, req := stagesLab(t, d, patchStage+", "+coordinatorsStage+", "+workersStage,
+			stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+		e.FrontEnd = &stageFront{e: e}
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev string) {
+			if ev == "reboot cp1" {
+				cancel()
+			}
+		}
+		first, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		c.OnEvent = nil
+		_, e2, out2 := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		front := &stageFront{e: e2}
+		e2.FrontEnd = front
+		req.Resume = first
+		rec, err := resumeIn(t.Context(), e2, req)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out2)
+		}
+		if got := front.versions(); len(got) != 0 {
+			t.Errorf("the resume delivered %q", got)
+		}
+		if rec.State != Succeeded || rec.Plan[0].State != Succeeded {
+			t.Errorf("record %s, stage %s %s", rec.State, rec.Plan[0].Stage, rec.Plan[0].State)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"cp1", "w1"}) {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// A delivery's plan may give patches first, and the desired config after.
+func TestDeliveryWithPatches(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := patchStage + `, {"name": "final", "select": "true", "image": "running", "config": "desired"}`
+		c, e, out, _ := stagesLab(t, d, stages, stagesNode(t, "cp1", 9, d), stagesNode(t, "w1", 9, d))
+		front := &stageFront{e: e}
+		e.FrontEnd = front
+		names := c.Cluster().NodeNames()
+		rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		patched := `patched [{"kind":"Database","name":"main","patch":{"spec":{"size":9}}}]`
+		if got := front.versions(); !slices.Equal(got, []string{"cp1=" + patched, "w1=" + patched, "cp1=v2", "w1=v2"}) {
+			t.Errorf("deliveries %q", got)
+		}
+		if len(rec.Plan) != 2 {
+			t.Errorf("plan %+v", rec.Plan)
 		}
 	})
 }

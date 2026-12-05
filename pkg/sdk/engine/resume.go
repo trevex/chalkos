@@ -192,23 +192,20 @@ func (e *Engine) trialOpen(name string, st *nodev1.StatusResponse) error {
 	return TrialOpen(name, st)
 }
 
-// resumedNode is the record of the node in rec's plan, in the stage that takes it; nil without
-// one.
+// resumedNode is the record of the node in rec's plan, as planNodes picks it; nil without one.
 func resumedNode(rec *Record, name string) *NodeRecord {
-	for _, st := range rec.Plan {
-		if nr := st.Nodes[name]; nr != nil {
-			return nr
-		}
-	}
-	return nil
+	return planNodes(rec)[name]
 }
 
-// planNodes are the records of the nodes of rec's plan, by name, from the stages that take them.
+// planNodes are the records of the nodes of rec's plan, by name: of the last stage that started
+// and takes the node, else of the first that takes it.
 func planNodes(rec *Record) map[string]*NodeRecord {
 	out := map[string]*NodeRecord{}
 	for _, st := range rec.Plan {
 		for name, nr := range st.Nodes {
-			out[name] = nr
+			if out[name] == nil || st.State != "" {
+				out[name] = nr
+			}
 		}
 	}
 	return out
@@ -216,11 +213,21 @@ func planNodes(rec *Record) map[string]*NodeRecord {
 
 // keepNodes has each node of rec's plan stand where old, the resumed run, left it, with the role
 // rec gives it, until reconcile settles it, so a resume that fails before then leaves the next one
-// what it needs.
+// what it needs: in a stage of old's plan, as that stage left it, and the stage keeps its state;
+// else as planNodes picks it.
 func keepNodes(rec, old *Record) {
-	for _, st := range rec.Plan {
+	for i := range rec.Plan {
+		st := &rec.Plan[i]
+		same := i < len(old.Plan) && old.Plan[i].Stage == st.Stage
+		if same && old.Plan[i].State == Succeeded {
+			st.State, st.Skipped = Succeeded, old.Plan[i].Skipped
+		}
 		for name, nr := range st.Nodes {
-			if was := resumedNode(old, name); was != nil {
+			was := resumedNode(old, name)
+			if same {
+				was = old.Plan[i].Nodes[name]
+			}
+			if was != nil {
 				kept := *was
 				kept.Role = nr.Role
 				st.Nodes[name] = &kept
