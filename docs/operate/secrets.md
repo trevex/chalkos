@@ -237,33 +237,81 @@ encrypted filename patterns, `.age` takes precedence. URI fragments are for serv
 
 ## Rotate the cluster secrets file in place
 
-`chalkctl rotate` saves the CA or key material and the current phase in the cluster bundle.
-When a rotation pauses or is interrupted, `--resume` and `--finish` read that state from
-the same file. A dedicated file gives the rotation one place to lock and replace atomically
-and keeps service credentials outside that write. The `.prev` file holds the bundle from
-before the rotation. Keep `.prev` and `.lock` out of version control.
+`chalkctl rotate` takes a target and saves the new values and the phase reached in the secrets
+file. When a rotation pauses or is interrupted, `--resume` and `--finish` read that state from the
+same file. A dedicated file keeps service credentials outside these writes. The `.prev` file holds
+the bundle from before the rotation. Keep `.prev` and `.lock` out of version control.
+
+A target is one of these:
+
+| Target | What it rotates |
+|---|---|
+| `os-ca` | the OS CA, on the nodes of every cluster; it signs each cluster's node CA anew with its key |
+| `<cluster>/node-ca` | the node CA of one cluster |
+| `<cluster>/<material>` | a material the cluster's images declare, such as `lab/serviceAccountKey` |
+| `<cluster>/<group>` | the materials of a group together, such as `lab/cas`, the four Kubernetes CAs |
+
+On a fleet of one cluster, or with `--cluster`, the name alone names the target, as in
+`chalkctl rotate cas`. A material that belongs to a group rotates with its group. A leaf is issued
+per node and never rotated by name: rotate the material that issues it.
 
 ```sh
-chalkctl rotate kubernetes-ca --secrets=secrets.enc.json
+chalkctl rotate lab/cas --secrets=secrets.enc.json
+chalkctl rotate lab/node-ca --secrets=secrets.enc.json
 ```
 
 Follow the command's instructions at each pause. For SOPS, use version 3.11 or newer: chalkctl
-updates the file in place, using its existing SOPS keys and encryption settings.
-Native JSON and age bundles also support the existing `--out` workflow, which is required
-when using stdin for a rotation. With stdin, chalkctl locks no file and cannot detect a second
-rotation of the same cluster, so run one at a time. See the
-[Kubernetes CA rotation guide](../kubernetes/rotate-kubernetes-cas.md) and
+updates the file in place, using its existing SOPS keys and encryption settings. Native JSON and
+age bundles also support `--out`, which a rotation from standard input needs. See the
+[Kubernetes CA rotation guide](../kubernetes/rotate-kubernetes-cas.md) and the
 [OS CA rotation guide](access.md#rotate-the-os-ca).
 
-Each cluster's node CA rotates on its own. `chalkctl rotate lab/node-ca` rotates the node CA of the
-cluster `lab` and records the cluster in the file's `rotation.cluster`; on a fleet of one cluster,
-`chalkctl rotate node-ca` names it. Until the rotation ends, the cluster's `nodeCA` keeps the old
-node CA's certificate in `accepted`. `chalkctl rotate os-ca` signs every cluster's node CA anew
-with the new OS CA in its switch, keeping each node CA's key.
+### What the file records
 
-```sh
-chalkctl rotate lab/node-ca --secrets=secrets.enc.json
+A rotation of a cluster's target is recorded under the cluster, as `clusters.<cluster>.rotation`,
+with the materials it changes. The OS CA's rotation is the file's top-level `rotation`. Until the
+switch, each material that rotates holds its new value in `next`; nodes accept the new value besides
+the current one. The switch makes it current and keeps the old value in `accepted`, and the finish
+drops it. The node CA keeps its old certificate in `accepted` until the rotation ends.
+
+The new value is generated from the material's declaration as the cluster's images declare it now.
+A rotation therefore adopts a changed subject, lifetime or algorithm, which `chalkctl secrets sync`
+reports as `rotate to adopt`, and the material takes the new declaration's digest.
+
+### Rotations of several clusters
+
+Each cluster runs one rotation at a time, and rotations of different clusters run at once. A
+rotation holds its cluster's run lock, `runs/<cluster>.lock`, for its whole run, and locks the
+secrets file only for each write. Each write puts the rotation's part of the file, its cluster's
+entry, into the file as it is at that moment, so another cluster's rotation, or
+`chalkctl secrets sync --cluster` of another cluster, writes between its saves. If the cluster's
+part changed since the rotation read it, the save is refused, and `--resume` continues from the
+file as it is.
+
+`chalkctl rotate os-ca` takes the run lock of every cluster, in name order. It waits for a lock
+another command holds and says so:
+
+```text
+waiting for the run of lab (chalkctl rotate lab/serviceAccountKey (pid 41377))
 ```
+
+An OS CA rotation does not begin while a cluster's node CA rotates, nor the converse, since both
+change node CAs. Rotations of other targets run beside an OS CA rotation.
+
+### Rotations due
+
+With the secrets file, `chalkctl status` lists the rotations that run and those due. A rotation is
+due from the renewal window of the CA it replaces, two thirds into its lifetime:
+
+```text
+rotation running: lab/serviceAccountKey, phase refresh (applied)
+rotation due: lab/cas expires 2027-03-01 (renewal window since 2026-12-01);
+  run chalkctl rotate lab/cas
+```
+
+A `rotationPolicy` of `{auto: true}` on the `Fleet`, or on a `Cluster`, which narrows the Fleet's,
+lets the controller rotate the target by itself; `status` then says so. chalkctl never rotates by
+itself.
 
 ## Keep the services' secrets in Secret documents
 

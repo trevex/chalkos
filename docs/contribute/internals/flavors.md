@@ -202,8 +202,8 @@ chalkctl refuses to hand a node materials or certificates while the SDK flavor's
 refreshed. With `--ignore-revoked` it hands them out anyway and has the SDK flavor `Refresh` the
 revocations after, so no prune drops a node while what it got is valid.
 
-`pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the kinds of rotation a flavor
-runs. The driver leaves out of every rotation the nodes a flavor's `Revocation` lists as revoked,
+`pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the targets a flavor rotates
+itself; the driver rotates the materials no flavor claims generically. The driver leaves out of every rotation the nodes a flavor's `Revocation` lists as revoked,
 delivers the node CA to the nodes its `NodeCAHolders` names, and has it `Prune` the revoked nodes
 when a rotation ends. With `Request.IgnoreRevoked` the driver asks no flavor which nodes are
 revoked: every node passed takes part, and refreshing the revocations of the revoked ones it

@@ -251,13 +251,13 @@ The list has room for about 2,000 short names, because the API server compiles t
 policy only up to a length. Control planes drop no revoked node by themselves.
 [`chalkctl node prune-revoked`](../reference/cli/chalkctl_node_prune-revoked.md) drops each node
 whose certificates have all expired, a year and two days after the revocation by default. The
-finishes of `chalkctl rotate os-ca` and `chalkctl rotate kubernetes-ca` drop those too, and every
+finishes of `chalkctl rotate os-ca` and `chalkctl rotate cas` drop those too, and every
 node revoked before both rotations, as [Reuse a removed node's name](#reuse-a-removed-nodes-name)
 describes.
 Once the list is more than 80% full, `chalkctl status` adds a line under `revoked nodes:`:
 
 ```text
-  the list is 83% full; drop the expired revocations with chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, each to its finish, which drops the nodes revoked before both
+  the list is 83% full; drop the expired revocations with chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate cas, each to its finish, which drops the nodes revoked before both
 ```
 
 The status summary counts it as the problem `revoked nodes list 83% full`, and
@@ -274,7 +274,7 @@ A control plane cannot be cut off this way, because its disk holds the node CA's
 Kubernetes CA's keys. `chalkctl node revoke` refuses a node that is still an etcd member, and the
 control plane that `--via` names. Take the control plane out of etcd first, with
 `chalkctl etcd leave`, or with `chalkctl etcd remove-member` when its machine is gone. Revoke it,
-then rotate `os-ca` and `kubernetes-ca` with `chalkctl rotate`, as
+then rotate `os-ca` and `cas` with `chalkctl rotate`, as
 [Manage access and certificates](access.md#rotate-the-os-ca) and
 [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describe.
 `--allow-control-plane` revokes an etcd member all the same.
@@ -295,7 +295,7 @@ The finish of the second rotation drops the name from the revoked nodes:
 1. Remove the revoked node from the fleet documents, if it is still there.
 2. Rotate the OS CA with `chalkctl rotate os-ca`, to its finish, as
    [Rotate the OS CA](access.md#rotate-the-os-ca) describes.
-3. Rotate the Kubernetes CA with `chalkctl rotate kubernetes-ca`, to its finish, as
+3. Rotate the Kubernetes CA with `chalkctl rotate cas`, to its finish, as
    [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describes. Once
    every node confirmed the finish, a control plane drops the nodes revoked before both rotations,
    and chalkctl names them:
@@ -347,7 +347,7 @@ revocation. While one of them predates it, the old node's certificates would wor
 `chalkctl node unrevoke` refuses and names the rotations missing:
 
 ```text
-chalkctl: cp1: failed_precondition: w1 was revoked at 2026-10-23T22:42:25Z, but the OS CA (chalkctl rotate os-ca) and the Kubernetes CA (chalkctl rotate kubernetes-ca) may predate the revocation: the old node's certificates would work again until they expire; rotate them first, or pass --allow-old-ca to unrevoke w1 anyway
+chalkctl: cp1: failed_precondition: w1 was revoked at 2026-10-23T22:42:25Z, but the OS CA (chalkctl rotate os-ca) and the Kubernetes CA (chalkctl rotate cas) may predate the revocation: the old node's certificates would work again until they expire; rotate them first, or pass --allow-old-ca to unrevoke w1 anyway
 ```
 
 `--allow-old-ca` unrevokes the node without the rotations. Use it to let the old machine back in, for
@@ -355,7 +355,7 @@ example after revoking the wrong node. Its old certificates then work again unti
 
 ```console
 $ chalkctl node unrevoke w1 --allow-old-ca --secrets=secrets.age
-unrevoked node w1; its certificates from before 2026-10-23T22:42:25Z work again until they expire: the os-ca and kubernetes-ca were not rotated since
+unrevoked node w1; its certificates from before 2026-10-23T22:42:25Z work again until they expire: the os-ca and cas were not rotated since
 the old w1's kubelet does not register its Node again by itself: reboot it with chalkctl node reboot w1 --no-drain, or restart its kubelet; a node installed afresh as w1 registers as usual
 ```
 

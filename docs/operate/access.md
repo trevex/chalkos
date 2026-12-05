@@ -150,9 +150,9 @@ on the Kubernetes flavor:
 | --- | --- | --- |
 | `os-ca` | The OS CA and the node CA, and every node certificate | Every client file issued before, and the node certificates of nodes outside the rotation |
 | `node-ca` | The node CA, and every node certificate | Nothing |
-| `kubernetes-ca` (Kubernetes) | The Kubernetes, front-proxy, etcd and kubelet serving CAs, and every certificate they issued | Every kubeconfig issued before |
-| `service-account-key` (Kubernetes) | The key that signs service-account tokens | Tokens signed with the old key |
-| `encryption-key` (Kubernetes) | The key that encrypts Secrets in etcd | Nothing; old data is encrypted again |
+| `cas` (Kubernetes) | The Kubernetes, front-proxy, etcd and kubelet serving CAs, and every certificate they issued | Every kubeconfig issued before |
+| `serviceAccountKey` (Kubernetes) | The key that signs service-account tokens | Tokens signed with the old key |
+| `encryptionKey` (Kubernetes) | The key that encrypts Secrets in etcd | Nothing; old data is encrypted again |
 
 Rotate when a key may have leaked, when someone who held a client file should lose access, or well
 before a CA expires. The OS CA is valid for ten years, and status warns a year ahead.
@@ -168,10 +168,10 @@ it issued, so it cuts off everyone who holds an old one. Choose by what was lost
 | What was lost | What cuts it off |
 | --- | --- |
 | A worker that was removed, lost or stolen | `chalkctl node revoke` |
-| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, then `chalkctl rotate os-ca` and `chalkctl rotate kubernetes-ca` |
+| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, then `chalkctl rotate os-ca` and `chalkctl rotate cas` |
 | A node of a cluster without Kubernetes | `chalkctl rotate os-ca` |
 | A client file | `chalkctl rotate os-ca` |
-| A kubeconfig | `chalkctl rotate kubernetes-ca` |
+| A kubeconfig | `chalkctl rotate cas` |
 
 A control plane needs the rotations because its disk holds the node CA's and the Kubernetes CA's
 keys, with which it can issue itself new certificates. A cluster without Kubernetes keeps no list

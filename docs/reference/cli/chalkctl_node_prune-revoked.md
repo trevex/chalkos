@@ -14,7 +14,7 @@ all expired, and those revoked before both the OS CA and the Kubernetes CA that 
 trusts were made, as no CA it trusts vouches for their old certificates. Control planes drop no
 revoked node by themselves: run this command to drop the expired ones, as when chalkctl status or
 chalkctl node revoke warns that the list fills up. chalkctl rotate os-ca --finish and chalkctl
-rotate kubernetes-ca --finish prune the same way once every node applied the finish; run this
+rotate cas --finish prune the same way once every node applied the finish; run this
 command when that prune failed.
 
 With the secrets file, the command refuses while the file records a rotation of the OS CA or the

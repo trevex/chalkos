@@ -209,8 +209,9 @@ chalkctl rotate os-ca --finish
 ```
 
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
-example, continues with `--resume`. One rotation runs at a time, and one chalkctl command at a time
-changes the secrets file, holding `<file>.lock`. The file is updated in place and its previous
+example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock,
+and rotations of different clusters run at once: each locks the secrets file, `<file>.lock`, only
+while it writes its cluster's part. The file is updated in place and its previous
 version kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted
 again to the recipients recorded inside it.
 

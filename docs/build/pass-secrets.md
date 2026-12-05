@@ -299,10 +299,15 @@ error: chalkos.secrets.shares[0]: nope is declared neither as a material nor as 
 
 A material keeps its type for its life: declare a material of another type under a new name.
 When you change a material's generation parameters, such as its subject, the secrets file keeps
-the value it holds and `chalkctl secrets sync` reports the material as `rotate to adopt`. No
-command adopts the change yet. `chalkctl rotate` rotates only its fixed kinds, such as the
-Kubernetes CAs, and renews a CA with the parameters of the current one. Rotation by material
-comes in a later release.
+the value it holds and `chalkctl secrets sync` reports the material as `rotate to adopt`. A
+rotation of the material adopts them: `chalkctl rotate db-a/replicationCA` generates its new
+value from the declaration as it is now.
+
+A material no flavor rotates itself, as a third party's, rotates in the same four phases. In each
+phase chalkctl delivers every node that holds the material its materials, one node at a time, and
+the rotation pauses nowhere. Accept adds the new value to the `accepted` files, switch makes it
+current with the old one accepted, refresh delivers again and finish drops the old value. Give
+materials that rotate together a `group`, and rotate the group by its name.
 
 ## A granted unit reads its materials as credentials
 
@@ -364,8 +369,10 @@ image's build fails when a granted unit runs nothing: neither its unit file nor 
 chalkos.secrets.grantTo grants materials to acmedb.service, which runs nothing: neither its unit file nor a drop-in has ExecStart=
 ```
 
-A delivery of new materials rewrites the files but restarts no unit by itself; the unit reads the
-new files once it restarts.
+A unit reads its credentials when it starts. A delivery that changes the files of a granted unit
+therefore restarts it with `systemctl try-restart` once the delivery's effects ran, unless they
+restarted it already; a unit that is stopped stays stopped. A delivery that changes none of its
+files restarts nothing.
 
 ## Check that it worked
 
