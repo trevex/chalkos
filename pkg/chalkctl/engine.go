@@ -193,7 +193,7 @@ type runFlags struct {
 var runFlagNames = []string{"allow-disruption", "set", "allow-degraded", "max-pause"}
 
 func (r *runFlags) register(fs *pflag.FlagSet) {
-	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the reason goes into the run's record")
+	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the run prints each reason before it starts")
 	fs.StringArrayVar(&r.set, "set", nil, "FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated")
 	fs.StringVar(&r.allowDegraded, "allow-degraded", "", "REASON: start the run although its cluster's health is not OK; the reason goes into the run's record")
 	fs.DurationVar(&r.maxPause, "max-pause", engine.DefaultMaxPause, "how long the run may pause for its cluster's health before it stops, paused, for --resume to continue")
