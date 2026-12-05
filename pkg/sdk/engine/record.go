@@ -38,6 +38,9 @@ const (
 	FencedOut RunState = "Fenced"
 	// Succeeded is a run that took every node where it was asked to.
 	Succeeded RunState = "Succeeded"
+	// Paused is a run that waits for its cluster's health at a safe point, or that stopped there
+	// after its --max-pause; --resume continues it.
+	Paused RunState = "Paused"
 )
 
 // Record is a cluster's run record: the last run of the cluster, or, without one, only the fence
@@ -60,10 +63,26 @@ type Record struct {
 	Trail    TrailSummary `json:"trail,omitzero"`
 	Resumes  []Resumed    `json:"resumes,omitempty"`
 	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
-	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44".
+	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
+	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout".
 	Reason string `json:"reason,omitempty"`
 	// Open says what a stopped or failed run left open on its nodes, such as "w2: cordoned".
 	Open []string `json:"open,omitempty"`
+	// Health is what paused the run: its cluster's last unhealthy look, or the last answer of a
+	// gate whose timeout pauses.
+	Health *HealthObservation `json:"health,omitempty"`
+	// Degraded is the reason --allow-degraded gave to start the run on a cluster whose health was
+	// not OK.
+	Degraded string `json:"degraded,omitempty"`
+}
+
+// HealthObservation is an unhealthy look at a cluster's health: the answer's result and reason,
+// its message, and since when health has been so.
+type HealthObservation struct {
+	Result  string    `json:"result"`
+	Reason  string    `json:"reason,omitempty"`
+	Message string    `json:"message,omitempty"`
+	Since   time.Time `json:"since"`
 }
 
 // RecordFence is the token the last command of the cluster took, and the executor that took it.
@@ -117,6 +136,10 @@ type Inputs struct {
 	Set Options `json:"set,omitempty"`
 	// AllowDisruption lets gates pass that say the cluster loses availability.
 	AllowDisruption bool `json:"allowDisruption,omitempty"`
+	// AllowDegraded is the reason the run may start on a cluster whose health is not OK; MaxPause
+	// how long a pause may last before the run stops.
+	AllowDegraded string `json:"allowDegraded,omitempty"`
+	MaxPause      string `json:"maxPause,omitempty"`
 	// Images are the images an upgrade stages, by name.
 	Images map[string]ImageInput `json:"images,omitempty"`
 	// Documents are the versions of the config each node gets, by node.

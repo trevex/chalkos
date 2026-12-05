@@ -377,6 +377,50 @@ func TestStageAndActivate(t *testing.T) {
 	l.boots(d, 3)
 }
 
+// TestDeactivate undoes an activation: the UKI goes back under its staged name, the disk boots the
+// running image again, and a second activation names the entry as the first did. It refuses
+// without an image staged and for another image, answers that a staged image is inactive already,
+// and leaves the entry booting next when stopped before its rename.
+func TestDeactivate(t *testing.T) {
+	a, b, c := newImage(t, "a", 3), newImage(t, "b", 2), newImage(t, "c", 3)
+	l := newLab(t, a)
+	ctx := context.Background()
+	var refusal *RefusalError
+	if _, err := l.node.Deactivate(ctx, b.Root); !errors.As(err, &refusal) || !strings.Contains(err.Error(), "no image is staged in the inactive slot") {
+		t.Errorf("deactivate without a staged image = %v, want a refusal", err)
+	}
+	l.stage(b)
+	if inactive, err := l.node.Deactivate(ctx, b.Root); err != nil || !inactive {
+		t.Errorf("deactivate a staged image = %v, %v, want inactive already", inactive, err)
+	}
+	if res, err := l.node.Activate(ctx, b.Root); err != nil || res.Entry != "chalkos_2+2.efi" {
+		t.Fatalf("activate = %+v, %v", res, err)
+	}
+	if _, err := l.node.Deactivate(ctx, c.Root); !errors.As(err, &refusal) || !strings.Contains(err.Error(), fmt.Sprintf("the image %x boots next from chalkos_2+2.efi, not %x", b.Root, c.Root)) {
+		t.Errorf("deactivate another image = %v, want a refusal", err)
+	}
+	l.node.Change = func(string) error { return errCrash }
+	if _, err := l.node.Deactivate(ctx, b.Root); !errors.Is(err, errCrash) || l.file("chalkos_2+2.efi") == nil {
+		t.Errorf("a deactivation stopped before its rename = %v; the entry kept: %v", err, l.file("chalkos_2+2.efi") != nil)
+	}
+	l.node.Change = nil
+	if inactive, err := l.node.Deactivate(ctx, b.Root); err != nil || inactive {
+		t.Fatalf("deactivate = %v, %v", inactive, err)
+	}
+	if l.file(".staged-chalkos_2.efi") == nil || l.file("chalkos_2+2.efi") != nil {
+		t.Errorf("the UKI is not back under its staged name")
+	}
+	if e, name := l.boot(); name != "a" || e.File != "chalkos_1.efi" {
+		t.Errorf("the disk boots %s from %s, want a", name, e.File)
+	}
+	if res, err := l.node.Activate(ctx, b.Root); err != nil || res.Entry != "chalkos_2+2.efi" {
+		t.Errorf("activate again = %+v, %v", res, err)
+	}
+	if _, err := l.node.Deactivate(ctx, a.Root); !errors.As(err, &refusal) || !strings.Contains(err.Error(), "the node runs the image") {
+		t.Errorf("deactivate the running image = %v, want a refusal", err)
+	}
+}
+
 // TestStagedGenerationsNeverGoBack stages an image after one that failed and fell back, whose
 // entry the retirement removes, and stages another over it: the staged UKI's generation was
 // chosen above the failed entry's, so the image staged next takes one above that, and no entry

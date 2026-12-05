@@ -74,9 +74,11 @@ A shortened record of an upgrade that failed on its second worker:
 }
 ```
 
-A run's state is `Running`, `Stopped`, `Failed`, `Fenced` or `Succeeded`. `Running` also marks a
-run whose process ended without recording why, as after a crash. `Stopped` has a reason:
-`until` for a run that reached its `--until`, `requested` for one stopped with Ctrl-C. A node's
+A run's state is `Running`, `Paused`, `Stopped`, `Failed`, `Fenced` or `Succeeded`. `Running` also
+marks a run whose process ended without recording why, as after a crash. `Stopped` has a reason:
+`until` for a run that reached its `--until`, `requested` for one stopped with Ctrl-C. `Paused`
+has one too, `ClusterDegraded` or `GateTimeout`, and the health observation that paused it, as
+[What does a paused run do?](#what-does-a-paused-run-do) shows. A node's
 state and step say which of the
 [ensure steps](../how-it-works/node/upgrades.md#runs-and-ensure-steps) it reached. `open` lists
 what a failed or interrupted run left on its nodes: a node its flavor still holds, an image staged
@@ -179,8 +181,9 @@ chalkctl: w2 gets config 7a41… now, and run lab-20261203-43 recorded config e1
 ```
 
 `--resume` refuses the flags that change inputs: `--image`, `--until`, `--max-unavailable`,
-`--recover`, `--retry-failed`, `--rollback`, `--no-drain`, `--try`, `--no-confirm`, the flavors'
-option flags, `--materials`, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
+`--recover`, `--retry-failed`, `--rollback`, `--no-drain`, `--try`, `--no-confirm`,
+`--allow-disruption`, `--set`, `--allow-degraded`, `--max-pause`, the flavors' option flags,
+`--materials`, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
 
 The record keeps no value of `--materials`, `--ignore-unit`, `--ignore-readiness` and
 `--ignore-revoked`. It names those a delivery was given, and `--resume`
@@ -205,6 +208,49 @@ the run delivered a config trial to, or sent a reboot:
   rebooted again: `w2: rebooted before the run was resumed`.
 
 The ensure steps find a blessed boot, or a node that fell back, by themselves.
+
+## What does a paused run do?
+
+A run of a flavor whose descriptor names cluster health refuses to start while that health is
+not OK. `--allow-degraded=<reason>` starts it anyway, and the record keeps the reason as
+`degraded`:
+
+```text
+$ chalkctl upgrade
+chalkctl: lab: cluster health DENIED acmedb/LAGGING "db-3: 40 MiB behind"; the run starts on a healthy cluster, or with --allow-degraded=<why> to start anyway
+$ chalkctl upgrade --allow-degraded="db-3 is being replaced"
+```
+
+A cluster that degrades while the run runs pauses it at its next safe point: before the next
+wave, or before a node's hold. The record says `Paused` while the run waits, and the run resumes
+by itself once health has been OK for the descriptor's `settle`. A gate whose phase pauses on its
+timeout pauses the run the same way, before the node's hold, and the phase runs again after it.
+
+A pause that lasts `--max-pause`, 30 minutes unless set, stops the run at its safe point. The
+record keeps `Paused` and the last unhealthy look:
+
+```json
+"state": "Paused",
+"reason": "ClusterDegraded",
+"health": {"result": "DENIED", "reason": "acmedb/LAGGING",
+           "message": "db-3: 40 MiB behind", "since": "2026-12-04T10:12:40Z"}
+```
+
+chalkctl exits 1 with the command that continues it, and `runs describe` and `status` name the
+run paused:
+
+```console
+$ chalkctl runs describe --secrets=secrets.age
+run lab-20261204-43 (upgrade by chalkctl/alice@x1#3f9a, fence lab/43): paused
+started 2026-12-04T10:02:11Z, updated 2026-12-04T10:42:41Z
+command: chalkctl upgrade --secrets=secrets.age
+paused: ClusterDegraded since 2026-12-04T10:12:40Z: DENIED acmedb/LAGGING "db-3: 40 MiB behind"
+...
+```
+
+`--resume` continues a paused run with the `--allow-degraded` and `--max-pause` it recorded, and
+refuses both flags. A resume on a cluster that is still degraded starts, and pauses at its first
+safe point until health settles.
 
 ## What does Ctrl-C do to a run?
 
@@ -231,6 +277,15 @@ after any stop, and the run names what it left open:
 chalkctl: w2: ... context canceled
 chalkctl: stopped now; open on w2: staged c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)
 chalkctl: run lab-20261203-43 stopped at w2: ensure-staged; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster lab --secrets secrets.age shows its trail
+```
+
+A run paused for its cluster's health, or waiting for it to settle, is at a safe point already,
+so the first Ctrl-C stops it at once, as `Stopped`, and names that point:
+
+```text
+^C
+chalkctl: stopping at the next safe point (press Ctrl-C again to stop now)
+chalkctl: stopped lab-20261204-43 after db-1; resume with: chalkctl upgrade --resume --secrets secrets.age
 ```
 
 A third Ctrl-C ends chalkctl without waiting. Before the run starts, while chalkctl plans or asks

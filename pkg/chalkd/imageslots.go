@@ -26,6 +26,9 @@ type imageSlots interface {
 	// Activate makes the image staged in the inactive slot, by its root hash, boot next, as
 	// upgrade.Node.Activate does.
 	Activate(ctx context.Context, rootHash []byte) (upgrade.Result, error)
+	// Deactivate undoes Activate of the image staged in the inactive slot, by its root hash, as
+	// upgrade.Node.Deactivate does.
+	Deactivate(ctx context.Context, rootHash []byte) (alreadyInactive bool, err error)
 	// Reactivate makes the image the inactive slot holds, by its root hash, boot next again, as a
 	// rollback does; record is called once the rollback's checks passed, before the image is
 	// staged, as upgrade.Node.Rollback does.
@@ -98,6 +101,14 @@ func (d bootDisk) Activate(ctx context.Context, rootHash []byte) (upgrade.Result
 	}
 	n.CheckStaged = d.s.checkStagedSlot
 	return n.Activate(ctx, rootHash)
+}
+
+func (d bootDisk) Deactivate(ctx context.Context, rootHash []byte) (bool, error) {
+	n, err := d.s.upgradeNode()
+	if err != nil {
+		return false, err
+	}
+	return n.Deactivate(ctx, rootHash)
 }
 
 func (d bootDisk) Reactivate(ctx context.Context, rootHash []byte, record func() error) (upgrade.Result, error) {

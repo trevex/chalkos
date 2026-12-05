@@ -52,7 +52,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 			e.say("%s runs config %s, but gets a delivery all the same; delivering it for good", n.name, n.version)
 		}
 		if held {
-			if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+			if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {
 				return false, err
 			}
 		}
@@ -68,7 +68,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		return false, e.waitRunning(ctx, n, coordinator, described)
 	}
 	if held {
-		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+		if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {
 			return false, err
 		}
 	}
@@ -425,6 +425,9 @@ func (e *Engine) rollbackTrial(ctx context.Context, name, version, previous stri
 func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time) error {
 	if e.policies == nil {
 		e.buildPolicies()
+	}
+	if n := e.nodes[name]; n != nil {
+		e.expectFrom(n, Delivered)
 	}
 	said := false
 	var last error

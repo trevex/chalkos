@@ -131,6 +131,12 @@ service NodeService {
   // the UKI under its staged name, and the node keeps booting the running image. Available in
   // normal mode to operators.
   rpc ActivateImage(ActivateImageRequest) returns (ActivateImageResponse);
+  // DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
+  // next, its UKI back under its staged name, so the node boots the running image again. It
+  // answers already_inactive while the staged image does not boot next. It is refused with
+  // FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+  // Available in normal mode to operators.
+  rpc DeactivateImage(DeactivateImageRequest) returns (DeactivateImageResponse);
   // Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as
   // ip route get, that RunDiagnostic runs. Available in maintenance and normal mode to readers.
   // The console may call it.
@@ -884,6 +890,19 @@ message ActivateImageResponse {
   bool already_active = 2;
   // Whether the node runs the image already, so nothing changed.
   bool already_installed = 3;
+}
+
+// The request of DeactivateImage.
+message DeactivateImageRequest {
+  // The verity root hash of the staged image's store, which must be the one in the inactive slot.
+  // Required.
+  bytes root_hash = 1;
+}
+
+// The response of DeactivateImage.
+message DeactivateImageResponse {
+  // Whether the staged image did not boot next already, so nothing changed.
+  bool already_inactive = 1;
 }
 
 // The request of ConfirmConfig.

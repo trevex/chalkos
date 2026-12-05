@@ -234,6 +234,43 @@ func TestActivateImage(t *testing.T) {
 	}
 }
 
+// TestDeactivateImage undoes an activation through the boot disk's deactivation and answers
+// whether the image was inactive already. It refuses a request without an image, and passes a
+// refusal on as a failed precondition and any other failure as internal.
+func TestDeactivateImage(t *testing.T) {
+	s, _ := stagedServerOf(t, fixtureSchemas(t), "chalkos_2.efi", ".staged-chalkos_3.efi")
+	var asked [][]byte
+	inactive, refusal := false, error(nil)
+	fakeImageSlots(t, s).deactivate = func(_ context.Context, rootHash []byte) (bool, error) {
+		asked = append(asked, rootHash)
+		return inactive, refusal
+	}
+	deactivate := func(root []byte) (*nodev1.DeactivateImageResponse, error) {
+		return s.DeactivateImage(context.Background(), &nodev1.DeactivateImageRequest{RootHash: root})
+	}
+	if _, err := deactivate(nil); codeOf(err) != connect.CodeInvalidArgument || len(asked) != 0 {
+		t.Errorf("deactivate no image = %v, want invalid", err)
+	}
+	if resp, err := deactivate(stagedImage); err != nil || resp.AlreadyInactive {
+		t.Errorf("deactivate = %v, %v", resp, err)
+	}
+	inactive = true
+	if resp, err := deactivate(stagedImage); err != nil || !resp.AlreadyInactive {
+		t.Errorf("deactivate again = %v, %v", resp, err)
+	}
+	refusal = &upgrade.RefusalError{Err: errors.New("the image staged in the inactive slot is 33, not 34")}
+	if _, err := deactivate(stagedImage); codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "deactivate: the image staged") {
+		t.Errorf("a refused deactivation = %v", err)
+	}
+	refusal = errors.New("rename the UKI: input/output error")
+	if _, err := deactivate(stagedImage); codeOf(err) != connect.CodeInternal {
+		t.Errorf("a failed deactivation = %v, want it internal", err)
+	}
+	if len(asked) != 4 || !bytes.Equal(asked[0], stagedImage) {
+		t.Errorf("deactivated %x", asked)
+	}
+}
+
 // TestActivateImageRefusals activates on the boot disk and refuses what is staged before the config
 // slot: without an image staged, or with another one staged, the answer says so, and only the image
 // staged is refused for a config slot STATE does not keep. Each is a failed precondition, before

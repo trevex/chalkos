@@ -27,6 +27,10 @@ type (
 	nodeArgs struct {
 		Node string `json:"node"`
 	}
+	healthFacts struct {
+		Healthy bool     `json:"healthy"`
+		Down    []string `json:"down"`
+	}
 	none = hook.None
 )
 
@@ -45,6 +49,7 @@ func writeHook[A any](name string, opts ...hook.Option) hook.Handler {
 func acmeHooks(t *testing.T) []byte {
 	return enginetest.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
+		readHook[none, healthFacts]("health", hook.Reasons("LAGGING")),
 		readHook[excludingArgs, none]("quorum", hook.Reasons("LAGGING")),
 		readHook[none, none]("gate", hook.Reasons("LAGGING")),
 		readHook[none, none]("caught-up", hook.Reasons("LAGGING")),

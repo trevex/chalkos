@@ -50,7 +50,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	timeout := rec.Inputs.Timeout
 	rec.Inputs = old.Inputs
 	rec.Inputs.Timeout = timeout
-	rec.Choices, rec.Trail = old.Choices, old.Trail
+	rec.Choices, rec.Trail, rec.Degraded = old.Choices, old.Trail, old.Degraded
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
 	// Each node keeps where the run left it until reconcile settles it, so a resume that fails
 	// before then leaves the next one what it needs.

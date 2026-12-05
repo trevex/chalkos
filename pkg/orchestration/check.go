@@ -100,6 +100,10 @@ func (c *checks) hooks(d *Descriptor) {
 				c.step(at, s, c.read(at, s.Hook, "health hooks"))
 				if name == "health.cluster" {
 					c.where(at, s)
+					// A run's health has no target of its own.
+					if s.On.Target {
+						c.add(at+".on", "a cluster health hook runs on.anyOf or on.each")
+					}
 				}
 			}
 		}
