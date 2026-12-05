@@ -366,7 +366,9 @@ chalkos.orchestration.health.node = [
 A hook given alone is a step without arguments. The hooks run before fleet tools can reach the
 node, so they run on the booting node alone: the build refuses an `on` or a `when`. chalkd runs
 each as `HookService.Run` runs it for a caller, logging to the journal under the run
-`boot-<boot ID>` and the step `health/<node>/<hook>`.
+`boot-<boot ID>` and the step `health/<node>/<hook>`. The boot health that the node's status
+reports may show the hooks' answer of up to 10 seconds ago; the boot's health check and a
+config's trial always ask them again.
 
 A `DENIED` answer is the last line of the failed boot's record, which `chalkctl status` shows once
 the node fell back:

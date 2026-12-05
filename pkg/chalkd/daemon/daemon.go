@@ -513,7 +513,7 @@ func (d daemon) serve() error {
 		if err := h.UseNodeHooks(srv, bundle, srv.NodeName()); err != nil {
 			return err
 		}
-		srv.Healthy = h.CheckIgnoring
+		srv.Healthy, srv.StatusHealthy = h.CheckIgnoring, h.CheckRecent
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}

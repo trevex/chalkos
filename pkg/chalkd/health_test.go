@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -483,4 +484,37 @@ func TestNodeNameOf(t *testing.T) {
 	if name, err := NodeNameOf(cert); err != nil || name != "n1" {
 		t.Errorf("name %q, %v", name, err)
 	}
+}
+
+// Status's checks share one run of the node health hooks and reuse its answer for a while; the
+// boot's health check and a trial's confirmation always ask the hooks again.
+func TestHealthNodeHookRecent(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
+	testwait.Bubble(t, func(t *testing.T) {
+		looks := func() int { return len(r.programs()) }
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if err := h.CheckRecent(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if n := looks(); n != 1 {
+			t.Errorf("two status checks at once ran the hook %d times, want once", n)
+		}
+		time.Sleep(recentHooks - time.Second)
+		if err := h.CheckRecent(context.Background()); err != nil || looks() != 1 {
+			t.Errorf("a status check within %v: %v after %d looks, want the answer before", recentHooks, err, looks())
+		}
+		if err := h.CheckIgnoring(context.Background(), nil); err != nil || looks() != 2 {
+			t.Errorf("a trial's check: %v after %d looks, want a look of its own", err, looks())
+		}
+		time.Sleep(time.Second)
+		if err := h.CheckRecent(context.Background()); err != nil || looks() != 3 {
+			t.Errorf("a status check after %v: %v after %d looks, want a new look", recentHooks, err, looks())
+		}
+	})
 }

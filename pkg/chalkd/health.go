@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/structpb"
@@ -56,6 +57,53 @@ type Health struct {
 	FlavorName string
 	Hooks      []NodeHook
 	RunHook    func(ctx context.Context, h NodeHook) (*hookv1.RunResponse, error)
+	// recent is the last run of Hooks that CheckRecent reuses; nil without hooks.
+	recent *hookRun
+}
+
+// recentHooks is how long CheckRecent reuses the answer of a run of the node health hooks.
+const recentHooks = 10 * time.Second
+
+// hookRun shares one run of the node health hooks among the callers that ask at once, and keeps
+// its answer for recentHooks.
+type hookRun struct {
+	mu sync.Mutex
+	// done is closed when the run in flight ends; nil while none runs.
+	done chan struct{}
+	err  error
+	at   time.Time
+}
+
+// answer is the answer of a run of the hooks that ended less than recentHooks ago, of the run in
+// flight, or of a new run. A run its caller's context ended is not kept.
+func (r *hookRun) answer(ctx context.Context, run func(context.Context) error) error {
+	r.mu.Lock()
+	for r.done != nil {
+		done := r.done
+		r.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		r.mu.Lock()
+	}
+	if !r.at.IsZero() && time.Since(r.at) < recentHooks {
+		defer r.mu.Unlock()
+		return r.err
+	}
+	done := make(chan struct{})
+	r.done = done
+	r.mu.Unlock()
+	err := run(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ctx.Err() == nil {
+		r.err, r.at = err, time.Now()
+	}
+	r.done = nil
+	close(done)
+	return err
 }
 
 // NodeHook is a node health hook of the image's descriptor and its arguments for this node.
@@ -90,7 +138,7 @@ func (h *Health) UseNodeHooks(s *Server, b *orchestration.Bundle, node string) e
 		}
 		hooks = append(hooks, NodeHook{Name: st.Hook, Args: in})
 	}
-	h.FlavorName, h.Hooks = b.Descriptor.Flavor, hooks
+	h.FlavorName, h.Hooks, h.recent = b.Descriptor.Flavor, hooks, &hookRun{}
 	h.RunHook = func(ctx context.Context, hook NodeHook) (*hookv1.RunResponse, error) {
 		return s.RunNodeHealthHook(ctx, node, hook)
 	}
@@ -114,6 +162,20 @@ func DefaultHealth(f flavor.Health) *Health {
 
 // Check returns nil when the node is healthy, or what is not.
 func (h *Health) Check(ctx context.Context) error {
+	return h.check(ctx, h.nodeHooks)
+}
+
+// CheckRecent is Check for Status, which clients poll: the answer of the node health hooks may be
+// up to recentHooks old, and callers that ask at once share one run of them.
+func (h *Health) CheckRecent(ctx context.Context) error {
+	if h.recent == nil {
+		return h.Check(ctx)
+	}
+	return h.check(ctx, func(ctx context.Context) error { return h.recent.answer(ctx, h.nodeHooks) })
+}
+
+// check runs the checks, the node health hooks through hooks.
+func (h *Health) check(ctx context.Context, hooks func(context.Context) error) error {
 	if err := h.chalkdServes(ctx); err != nil {
 		return err
 	}
@@ -130,7 +192,7 @@ func (h *Health) Check(ctx context.Context) error {
 			return err
 		}
 	}
-	return h.nodeHooks(ctx)
+	return hooks(ctx)
 }
 
 // nodeHooks runs the flavor's node health hooks in their order. A hook that answers RETRY is

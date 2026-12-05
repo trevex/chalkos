@@ -97,11 +97,8 @@ func TestStatusReportsTheBootsHealth(t *testing.T) {
 	writeESP(t, s.Paths.ESP, s.Paths.EFIVars, s.Paths.Cmdline, "chalkos_2.efi", "chalkos_2.efi")
 	checks := 0
 	unhealthy := error(nil)
-	s.Healthy = func(_ context.Context, ignore []string) error {
+	s.StatusHealthy = func(context.Context) error {
 		checks++
-		if len(ignore) != 0 {
-			t.Errorf("the check ignores %q besides the image's units", ignore)
-		}
 		return unhealthy
 	}
 	status := func(check bool) *nodev1.BootStatus {
@@ -151,7 +148,7 @@ func TestStatusReportsWhetherTheBootSettled(t *testing.T) {
 			r.Rules = append([]tooltest.Rule{{Prefix: "systemctl show --property=SystemState,FinishTimestampMonotonic", Out: tc.show, Err: tc.err}}, r.Rules...)
 			s.HealthTimeout = 300 * time.Second
 			s.Monotonic = func() (time.Duration, error) { return tc.now, nil }
-			s.Healthy = func(context.Context, []string) error { return errors.New("the API server is not ready") }
+			s.StatusHealthy = func(context.Context) error { return errors.New("the API server is not ready") }
 			resp, err := s.Status(context.Background(), &nodev1.StatusRequest{CheckHealth: true})
 			if err != nil {
 				t.Fatal(err)
