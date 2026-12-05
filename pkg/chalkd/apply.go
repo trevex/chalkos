@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/trevex/chalkos/pkg/tool"
 )
 
 // applyRequest is an ApplyConfig request once its config is translated: the identity the node
@@ -348,6 +350,8 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 // activation.
 func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, err error) {
 	s, m := d.s, d.msg
+	// granted are the units whose granted materials the delivery changed.
+	var granted []string
 	activation := d.beginActivation()
 	defer func() { activation.finish(err) }()
 	if !d.keep {
@@ -385,7 +389,8 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
-		if err := s.Loader.GrantMaterials(); err != nil {
+		var err error
+		if granted, err = s.Loader.GrantMaterials(); err != nil {
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
@@ -416,6 +421,9 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	if err != nil {
 		return nil, err
 	}
+	if w := s.restartGranted(ctx, granted, restarted); w != "" {
+		warnings = append(warnings, w)
+	}
 	// A delivery without config, as a rotation's, renews nothing: forced renewals would restart
 	// services on top of the restarts the rotation waits for. Renewals come after the loops started
 	// again, which would end a renewal under way. The flavors plan their own renewals alike.
@@ -431,4 +439,26 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	resp := &nodev1.ApplyConfigResponse{RestartedUnits: restarted, Warnings: warnings}
 	resp.Changes = append(resp.Changes, storageChanges(d.machine.changes)...)
 	return resp, nil
+}
+
+// restartGranted restarts the units whose granted materials a delivery changed, but those its
+// effects restarted already: a unit reads its credentials when it starts. try-restart leaves a
+// unit that does not run as it is. A restart that fails is a warning: the materials are delivered.
+func (s *Server) restartGranted(ctx context.Context, granted, restarted []string) string {
+	var units []string
+	for _, unit := range granted {
+		if !slices.Contains(restarted, unit) {
+			units = append(units, unit)
+		}
+	}
+	if len(units) == 0 {
+		return ""
+	}
+	if _, err := tool.Run(ctx, s.Run, "systemctl", append([]string{"try-restart"}, units...)...); err != nil {
+		warning := fmt.Sprintf("restart the units whose granted materials changed, %s: %v", strings.Join(units, ", "), err)
+		log.Print(warning)
+		return warning
+	}
+	log.Printf("restarted %s, whose granted materials changed", strings.Join(units, ", "))
+	return ""
 }

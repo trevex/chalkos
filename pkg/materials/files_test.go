@@ -136,7 +136,7 @@ func TestGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants := map[string][]string{"acmedb.service": {"ca", "clusterToken"}, "other.service": {"missing"}}
-	if err := Grant(run, grants, dir); err != nil {
+	if _, err := Grant(run, grants, dir); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -218,5 +218,36 @@ func TestOpenReadsOneGeneration(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "none")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Open of no materials = %v, want ErrNotExist", err)
+	}
+}
+
+// Grant reports the granted units whose copies changed: none when nothing did, and not a unit no
+// longer granted.
+func TestGrantReportsChangedUnits(t *testing.T) {
+	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
+	ms := delivered()
+	if err := Write(dir, ms); err != nil {
+		t.Fatal(err)
+	}
+	grants := map[string][]string{"a.service": {"clusterToken"}, "b.service": {"ca"}}
+	if changed, err := Grant(run, grants, dir); err != nil || !slices.Equal(changed, []string{"a.service", "b.service"}) {
+		t.Fatalf("the first Grant = %v, %v", changed, err)
+	}
+	if changed, err := Grant(run, grants, dir); err != nil || len(changed) != 0 {
+		t.Errorf("a Grant of what the units hold = %v, %v", changed, err)
+	}
+	for _, m := range ms.Materials {
+		if m.Name == "clusterToken" {
+			m.Current = []byte("new token")
+		}
+	}
+	if err := Write(dir, ms); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := Grant(run, grants, dir); err != nil || !slices.Equal(changed, []string{"a.service"}) {
+		t.Errorf("a Grant after clusterToken changed = %v, %v; want a.service", changed, err)
+	}
+	if changed, err := Grant(run, map[string][]string{"b.service": {"ca"}}, dir); err != nil || len(changed) != 0 {
+		t.Errorf("a Grant that drops a.service = %v, %v; want none", changed, err)
 	}
 }

@@ -416,31 +416,33 @@ func Read(dir, name string) (Files, error) {
 // below dir to runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit
 // loads with LoadCredential=material:<that directory>. Every granted unit gets its directory,
 // empty while the node holds none of its materials, as systemd refuses to start a unit whose
-// credential path is missing; the directory of a unit no longer granted is removed.
-func Grant(runDir string, grants map[string][]string, dir string) error {
+// credential path is missing; the directory of a unit no longer granted is removed. It returns the
+// units whose copies changed, in name order: they read their credentials when they start, so the
+// caller restarts them.
+func Grant(runDir string, grants map[string][]string, dir string) (changed []string, err error) {
 	// Every unit gets its materials from one generation.
 	held, err := Open(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	root := filepath.Join(runDir, "materials")
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, e := range entries {
 		if _, ok := grants[e.Name()]; !ok {
 			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	for _, unit := range slices.Sorted(maps.Keys(grants)) {
 		if unit == "" || unit != filepath.Base(unit) || unit[0] == '.' {
-			return fmt.Errorf("the granted unit %q is no unit name", unit)
+			return nil, fmt.Errorf("the granted unit %q is no unit name", unit)
 		}
 		files := map[string][]byte{}
 		for _, name := range grants[unit] {
@@ -452,38 +454,48 @@ func Grant(runDir string, grants map[string][]string, dir string) error {
 				files[name+"."+file] = data
 			}
 		}
-		if err := syncFiles(filepath.Join(root, unit), files); err != nil {
-			return err
+		synced, err := syncFiles(filepath.Join(root, unit), files)
+		if err != nil {
+			return nil, err
+		}
+		if synced {
+			changed = append(changed, unit)
 		}
 	}
-	return nil
+	return changed, nil
 }
 
-// syncFiles makes dir hold files and nothing else.
-func syncFiles(dir string, files map[string][]byte) error {
+// syncFiles makes dir hold files and nothing else, and reports whether that changed what it held.
+func syncFiles(dir string, files map[string][]byte) (changed bool, err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
+		return false, err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, e := range entries {
 		if _, keep := files[e.Name()]; !keep {
 			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return err
+				return false, err
 			}
+			changed = true
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := atomicfile.Replace(filepath.Join(dir, name), files[name], 0o600); err != nil {
-			return err
+		path := filepath.Join(dir, name)
+		if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, files[name]) {
+			continue
 		}
+		if err := atomicfile.Replace(path, files[name], 0o600); err != nil {
+			return false, err
+		}
+		changed = true
 	}
-	return nil
+	return changed, nil
 }
 
 // Reader reads delivered materials as Read reads those a node holds.
