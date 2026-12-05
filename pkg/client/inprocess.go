@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -39,11 +40,25 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		pr.CloseWithError(req.Context().Err())
 		return nil, req.Context().Err()
 	}
+	// The request's end ends a read of the body that waits on the handler, until the body is
+	// closed.
+	stop := context.AfterFunc(req.Context(), func() { pw.CloseWithError(req.Context().Err()) })
 	resp := &http.Response{
-		Status: http.StatusText(w.status), StatusCode: w.status, Header: w.sent, Body: pr, Request: req,
+		Status: http.StatusText(w.status), StatusCode: w.status, Header: w.sent, Body: pipeBody{pr, stop}, Request: req,
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Trailer: w.trailer, ContentLength: -1,
 	}
 	return resp, nil
+}
+
+// pipeBody is a response's body, which stops closing the pipe at the request's end once closed.
+type pipeBody struct {
+	*io.PipeReader
+	stop func() bool
+}
+
+func (b pipeBody) Close() error {
+	b.stop()
+	return b.PipeReader.Close()
 }
 
 // pipeWriter is the handler's http.ResponseWriter: the header is copied once written, as a
@@ -82,8 +97,9 @@ func (w *pipeWriter) Write(p []byte) (int, error) {
 	return w.body.Write(p)
 }
 
-// Flush has nothing to do: every write reaches the reader through the pipe at once.
-func (w *pipeWriter) Flush() {}
+// Flush sends the header, as net/http's server does: every write reaches the reader through the
+// pipe at once.
+func (w *pipeWriter) Flush() { w.writeHeader(http.StatusOK) }
 
 // finish copies the trailers the handler set into the response's, before the body ends.
 func (w *pipeWriter) finish() {

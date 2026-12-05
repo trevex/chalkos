@@ -49,7 +49,19 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	n, unlock := s.n, s.n.c.Lock()
 	defer unlock()
 	c := n.c
-	_, schema, ok := c.table.Hook(req.Hook)
+	// The node runs the hooks of the image it runs.
+	table := c.table
+	if _, hooks := n.running(); hooks != nil {
+		t, err := hook.ParseTable(hooks)
+		if err != nil {
+			return nil, err
+		}
+		table = t
+	}
+	if table == nil {
+		return nil, reasonError(connect.CodeInvalidArgument, reason.HookArgs, "the image declares no hooks")
+	}
+	_, schema, ok := table.Hook(req.Hook)
 	if !ok {
 		return nil, reasonError(connect.CodeInvalidArgument, reason.HookArgs, fmt.Sprintf("no hook %s", req.Hook))
 	}
@@ -82,7 +94,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	c.calls = append(c.calls, fmt.Sprintf("%s (attempt %d): %s", call, req.Attempt, answer))
 	c.event("hook %s: %s", call, answer)
-	resp, err := parseAnswer(answer, c.table.Flavor)
+	resp, err := parseAnswer(answer, table.Flavor)
 	if err != nil {
 		return nil, err
 	}

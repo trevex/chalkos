@@ -134,11 +134,17 @@ func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Co
 	return flavor.Named(node, fn(client.InProcess(n.mux)))
 }
 
-// Dial connects to node anew, as an engine's Dial does.
+// Dial connects to node anew, as an engine's Dial does; a node that is Down is not reached.
 func (c *Cluster) Dial(_ context.Context, node string) (*client.Conn, error) {
 	n, ok := c.Nodes[node]
 	if !ok {
 		return nil, fmt.Errorf("no node %s", node)
+	}
+	c.mu.Lock()
+	down := n.Down
+	c.mu.Unlock()
+	if down {
+		return nil, connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")
 	}
 	return client.InProcess(n.mux), nil
 }
@@ -255,15 +261,20 @@ func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*
 		}
 		return &nodev1.ContractResponse{Orchestration: n.StagedOrchestration, Hooks: n.StagedHooks, DescriptorDigest: orchestration.Digest(n.StagedOrchestration, n.StagedHooks)}, nil
 	}
-	// An image of another flavor carries none of the cluster's orchestration.
-	var orch, hooks []byte
-	if n.c.table != nil && n.Flavor == n.c.table.Flavor {
-		orch, hooks = n.c.Orchestration, n.c.Hooks
-	}
-	if n.Orchestration != nil || n.Hooks != nil {
-		orch, hooks = n.Orchestration, n.Hooks
-	}
+	orch, hooks := n.running()
 	return &nodev1.ContractResponse{Orchestration: orch, Hooks: hooks, DescriptorDigest: orchestration.Digest(orch, hooks)}, nil
+}
+
+// running is the orchestration and the hook table of the image the node runs: its own, else the
+// cluster's; an image of another flavor carries none of the cluster's. The lock is held.
+func (n *Node) running() (orch, hooks []byte) {
+	if n.Orchestration != nil || n.Hooks != nil {
+		return n.Orchestration, n.Hooks
+	}
+	if n.c.table != nil && n.Flavor == n.c.table.Flavor {
+		return n.c.Orchestration, n.c.Hooks
+	}
+	return nil, nil
 }
 
 func (s nodeService) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
@@ -370,7 +381,10 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	}
 	n.boot++
 	if n.Active {
+		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
+		// chalkd, the node serves no bundle of the image that ran, which its inactive slot keeps.
 		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
+		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, nil, nil
 	}
 	n.c.event("reboot %s", n.Name)
 	return &nodev1.RebootResponse{}, nil

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -74,6 +76,42 @@ func TestFakes(t *testing.T) {
 		})
 		if !client.IsReason(err, reason.StaleFence) {
 			t.Errorf("a stale fence's reboot: %v, want STALE_FENCE", err)
+		}
+	})
+}
+
+// A node runs the bundle of the image it boots into, and the hooks of its own table; one that is
+// Down is not reached by Dial either.
+func TestFakeNodesOwnBundles(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		hooks := Table(t, "acmedb", ok("quorum"))
+		own := Table(t, "acmedb", ok("own"))
+		staged := []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb","holdNote":"fenced"}`)
+		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), hooks,
+			&Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true, StagedOrchestration: staged, StagedHooks: own},
+			&Node{Name: "db-2", Running: []byte{1}, Down: true})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		var contract *nodev1.ContractResponse
+		var resp *hookv1.RunResponse
+		err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+				return err
+			}
+			var err error
+			if contract, err = conn.Contract(ctx, &nodev1.ContractRequest{}); err != nil {
+				return err
+			}
+			resp, err = hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "own", Attempt: 1})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(contract.Orchestration) != string(staged) || string(contract.Hooks) != string(own) || resp.Result != hookv1.RunResponse_RESULT_OK {
+			t.Errorf("after the reboot it serves %s and answers %v", contract.Orchestration, resp.Result)
+		}
+		if _, err := c.Dial(ctx, "db-2"); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("Dial of a node that is down: %v", err)
 		}
 	})
 }

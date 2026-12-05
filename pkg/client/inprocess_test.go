@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -110,4 +111,54 @@ func TestInProcess(t *testing.T) {
 			t.Errorf("Status took %v of the bubble's time, want 10m", waited)
 		}
 	})
+}
+
+// streamingNode answers a server stream with its header flushed and then nothing until its
+// request ends.
+type streamingNode struct{}
+
+func (streamingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	<-r.Context().Done()
+}
+
+// flushingNode flushes before it writes, which sends its header as net/http does, and then waits
+// for its request to end.
+type flushingNode struct{}
+
+func (flushingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.(http.Flusher).Flush()
+	<-r.Context().Done()
+}
+
+// A read of a response whose handler stalls ends with the request; a handler's Flush sends its
+// header.
+func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
+	for name, h := range map[string]http.Handler{"written": streamingNode{}, "flushed": flushingNode{}} {
+		t.Run(name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://chalkd/", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := (handlerTransport{h}).RoundTrip(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				read := make(chan error, 1)
+				go func() {
+					_, err := io.ReadAll(resp.Body)
+					read <- err
+				}()
+				// The read waits on the handler, which waits for the request's end.
+				synctest.Wait()
+				cancel()
+				if err := <-read; !errors.Is(err, context.Canceled) {
+					t.Errorf("read: %v, want the request's end", err)
+				}
+			})
+		})
+	}
 }
