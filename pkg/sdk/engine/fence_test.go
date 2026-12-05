@@ -40,6 +40,8 @@ type fenceNode struct {
 	fenceErrCalls int
 	takeOver      *nodev1.Fence
 	fenceCalls    int
+	// trust is the trust generation Status reports; none when zero.
+	trust uint64
 }
 
 func (n *fenceNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
@@ -48,7 +50,11 @@ func (n *fenceNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.Stat
 	if n.statusErr != nil {
 		return nil, n.statusErr
 	}
-	return &nodev1.StatusResponse{Fence: n.fence, Errors: n.sectionErrs}, nil
+	resp := &nodev1.StatusResponse{Fence: n.fence, Errors: n.sectionErrs}
+	if n.trust != 0 {
+		resp.TrustState = &nodev1.TrustState{Cluster: "lab", Generation: n.trust}
+	}
+	return resp, nil
 }
 
 func (n *fenceNode) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
@@ -493,5 +499,47 @@ func TestTakeStopsForANewerFenceSeenOnConfirming(t *testing.T) {
 	}
 	if accepted, ok := Fenced(err); !ok || accepted != "lab/9" {
 		t.Errorf("Fenced = %q, %v", accepted, ok)
+	}
+}
+
+// TestTakeRefusesAStaleStore refuses a command whose secrets file holds an older trust generation
+// than a node, before it saves or raises anything, and takes the token with an equal or newer one.
+func TestTakeRefusesAStaleStore(t *testing.T) {
+	ctx := context.Background()
+	all := []string{"node1", "node2", "node3"}
+	n := serveFenceNodes(t, all)
+	n.nodes["node1"].trust, n.nodes["node2"].trust, n.nodes["node3"].trust = 8, 8, 7
+	store := &MemoryStore{}
+	_, _, err := Take(ctx, store, n, TakeRequest{Cluster: "lab", Read: all, Raise: all, TrustGeneration: 6, Secrets: "secrets.age"})
+	stale, ok := errors.AsType[*StaleStoreError](err)
+	if !ok {
+		t.Fatalf("Take = %v, want a *StaleStoreError", err)
+	}
+	want := "the secrets file is stale: trust generation 6 is older than 8, which node1 and node2 hold. A rotation or revocation finished with a newer copy of secrets.age; use that copy. Nothing was delivered"
+	if stale.Error() != want {
+		t.Errorf("error %q\nwant  %q", stale.Error(), want)
+	}
+	if rec, _, _ := store.Load(ctx); rec != nil {
+		t.Errorf("a refused take saved %+v", rec)
+	}
+	for _, name := range all {
+		if f := n.nodes[name].fence; f != nil {
+			t.Errorf("a refused take raised %s to %v", name, f)
+		}
+	}
+	for _, generation := range []uint64{8, 9} {
+		if _, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: all, TrustGeneration: generation, Secrets: "secrets.age"}); err != nil {
+			t.Errorf("trust generation %d: %v", generation, err)
+		}
+	}
+}
+
+// TestTakeWithoutAGeneration checks nothing without the store's trust generation, as with a client
+// file, which has no store.
+func TestTakeWithoutAGeneration(t *testing.T) {
+	n := serveFenceNodes(t, []string{"node1"})
+	n.nodes["node1"].trust = 8
+	if _, _, err := Take(context.Background(), &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: []string{"node1"}}); err != nil {
+		t.Error(err)
 	}
 }

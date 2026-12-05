@@ -97,6 +97,9 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 	case errors.Is(err, sdk.ErrInstalled):
 		// Warn of the installed node's release, as for any node that answers.
 		t.nodes.release.check(t.name, info.GetChalkosVersion())
+		if err := a.checkInstalledTrust(ctx, t); err != nil {
+			return err
+		}
 		return fmt.Errorf("%s at %s is installed already", t.name, t.addr)
 	case errors.Is(err, sdk.ErrOSCARefused):
 		return fmt.Errorf("reach %s at %s: the maintenance image trusts another OS CA than the secrets file, so it refuses chalkctl's certificate; build the image and the installer media again from the current secrets.pub.json", t.name, t.addr)
@@ -183,6 +186,26 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, recordedOf(t)))
 	}
 	return err
+}
+
+// checkInstalledTrust refuses a secrets file older than the trust generation the installed node t
+// holds, as a fenced command does: whoever reinstalls a node from it would deliver older lists
+// and CAs. A node that does not answer Status is left to the refusal of an installed node.
+func (a *app) checkInstalledTrust(ctx context.Context, t *target) error {
+	generation, file := t.creds.trustGeneration()
+	if generation == 0 {
+		return nil
+	}
+	conn, err := dialInstalled(t)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+	if err != nil {
+		return nil
+	}
+	return engine.CheckTrust(generation, file, map[string]uint64{t.name: st.GetTrustState().GetGeneration()})
 }
 
 // installOnto has the installer that conn reaches install img onto the node's system disk with

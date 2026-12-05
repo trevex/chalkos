@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // TakeRequest says how a command takes its token.
@@ -36,6 +37,12 @@ type TakeRequest struct {
 	Read, Raise []string
 	// Lease, when set, is the executor's lease, which Take checks before it raises the nodes.
 	Lease Lease
+	// TrustGeneration is the trust generation of the secrets file the command delivers from, and
+	// Secrets the file's name: Take refuses with a *StaleStoreError while a node of Read holds a
+	// newer one, as another copy of the file went on with a rotation or revocation. Zero, as with
+	// a client file, which has no store, checks nothing.
+	TrustGeneration uint64
+	Secrets         string
 }
 
 // Observed is a node's fence as Take read it.
@@ -77,8 +84,14 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	}
 	var t Taken
 	generation, cluster, holder := rec.Fence.Generation, "", "the run record"
-	var down map[string]bool
-	t.Read, down, t.Unread = readFences(ctx, nodes, req.Read)
+	var (
+		down  map[string]bool
+		trust map[string]uint64
+	)
+	t.Read, down, t.Unread, trust = readFences(ctx, nodes, req.Read)
+	if err := CheckTrust(req.TrustGeneration, req.Secrets, trust); err != nil {
+		return ctx, Taken{}, err
+	}
 	if req.Cluster != "" {
 		var other []Observed
 		for _, o := range t.Read {
@@ -125,6 +138,46 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 		return ctx, Taken{}, err
 	}
 	return ctx, t, nil
+}
+
+// CheckTrust refuses with a *StaleStoreError a store of the trust generation store, the secrets
+// file named file, that is older than a generation the nodes hold, by node. A store of generation
+// zero, as a client file has none, passes.
+func CheckTrust(store uint64, file string, held map[string]uint64) error {
+	if store == 0 {
+		return nil
+	}
+	e := &StaleStoreError{Store: store, File: file}
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		switch g := held[name]; {
+		case g > e.Highest:
+			e.Highest, e.Holders = g, []string{name}
+		case g == e.Highest:
+			e.Holders = append(e.Holders, name)
+		}
+	}
+	if e.Highest <= e.Store {
+		return nil
+	}
+	return e
+}
+
+// StaleStoreError is a command refused because nodes hold a newer trust generation than the
+// secrets file: another copy of the file went on with a rotation or revocation.
+type StaleStoreError struct {
+	Store, Highest uint64
+	// Holders are the nodes that hold Highest, in name order.
+	Holders []string
+	File    string
+}
+
+func (e *StaleStoreError) Error() string {
+	hold := "hold"
+	if len(e.Holders) == 1 {
+		hold = "holds"
+	}
+	return fmt.Sprintf("the secrets file is stale: trust generation %d is older than %d, which %s %s. A rotation or revocation finished with a newer copy of %s; use that copy. Nothing was delivered",
+		e.Store, e.Highest, strs.And(e.Holders), hold, cmp.Or(e.File, "the secrets file"))
 }
 
 // OtherClusterError is Take's refusal of nodes whose fence another cluster took: their addresses
@@ -194,7 +247,7 @@ func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, toke
 // without a fence is behind too, with a nil Fence: chalkd always holds the fence it accepted. A
 // node that does not answer is left out.
 func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token client.Fence) ([]Observed, error) {
-	read, down, unread := readFences(ctx, nodes, list)
+	read, down, unread, _ := readFences(ctx, nodes, list)
 	var behind []Observed
 	for _, name := range list {
 		if !down[name] && !slices.ContainsFunc(read, func(o Observed) bool { return o.Node == name }) {
@@ -244,9 +297,12 @@ const fenceCallTimeout = 10 * time.Second
 // readFences reads the fence of each node of names, side by side, in name order; nodes that do
 // not answer, or hold none, are left out. down are the nodes that did not answer or whose read
 // failed, and unread those of them that failed for another reason than not answering, with it,
-// such as a node whose Status names its fence section unreadable.
-func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []Observed, down map[string]bool, unread map[string]error) {
+// such as a node whose Status names its fence section unreadable. trust are the trust generations
+// the nodes that answered report, from the same Status, by node; nodes that report none are left
+// out.
+func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []Observed, down map[string]bool, unread map[string]error, trust map[string]uint64) {
 	found := make([]*nodev1.Fence, len(names))
+	generations := make([]uint64, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
@@ -263,14 +319,17 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 						return fmt.Errorf("reading the fence: %s", e.GetMessage())
 					}
 				}
-				found[i] = st.GetFence()
+				found[i], generations[i] = st.GetFence(), st.GetTrustState().GetGeneration()
 				return nil
 			})
 		})
 	}
 	wg.Wait()
-	down = map[string]bool{}
+	down, trust = map[string]bool{}, map[string]uint64{}
 	for i, name := range names {
+		if generations[i] != 0 {
+			trust[name] = generations[i]
+		}
 		if errs[i] != nil {
 			down[name] = true
 			if answered(errs[i]) {
@@ -285,7 +344,7 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 		}
 	}
 	slices.SortFunc(all, func(a, b Observed) int { return cmp.Compare(a.Node, b.Node) })
-	return all, down, unread
+	return all, down, unread, trust
 }
 
 // answered reports whether err is not a node that could not be reached or did not answer in

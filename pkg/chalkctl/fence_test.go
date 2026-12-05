@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/config/slot"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk"
@@ -464,5 +465,38 @@ func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 		if !ok || exit.Status != exitFenced || !strings.HasSuffix(exit.Err.Error(), "\n"+tc.want) {
 			t.Errorf("fencedOut(%T) = %v, want it to end with %q", tc.err, exit, tc.want)
 		}
+	}
+}
+
+// newerTrust has the node of s hold a trust generation two above the test secrets file's, as after
+// a rotation or revocation another copy of the file finished, and returns the file's and the node's.
+func newerTrust(t *testing.T, ta *testApp, s *chalkd.Server) (uint64, uint64) {
+	t.Helper()
+	b, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Generation = ta.secrets.TrustGeneration + 2
+	if err := s.Certificate.ReplaceTrust(b); err != nil {
+		t.Fatal(err)
+	}
+	return ta.secrets.TrustGeneration, b.Generation
+}
+
+// TestApplyRefusesAStaleSecretsFile delivers nothing from a secrets file older than the trust a
+// node holds.
+func TestApplyRefusesAStaleSecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s, r := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	file, node := newerTrust(t, ta, s)
+	r.calls = nil
+	err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr))
+	want := fmt.Sprintf("the secrets file is stale: trust generation %d is older than %d, which n1 holds. A rotation or revocation finished with a newer copy of secrets.json; use that copy. Nothing was delivered", file, node)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("config apply = %v, want %q", err, want)
+	}
+	if v, _ := slot.Version(slotOf(t, s)); v == ta.configVersion(t) {
+		t.Error("the stale secrets file's config was delivered")
 	}
 }

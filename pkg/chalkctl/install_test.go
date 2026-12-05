@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -95,6 +96,20 @@ func TestInstallRefusesARetiredName(t *testing.T) {
 	}
 	if called {
 		t.Error("installed a retired node")
+	}
+}
+
+// TestInstallInPlaceRefusesAStaleSecretsFile names a secrets file older than the trust of the
+// installed node it reaches stale, rather than only that the node is installed.
+func TestInstallInPlaceRefusesAStaleSecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	file, node := newerTrust(t, ta, s)
+	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, addr))
+	want := fmt.Sprintf("the secrets file is stale: trust generation %d is older than %d, which n1 holds", file, node)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
 	}
 }
 

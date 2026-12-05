@@ -41,6 +41,7 @@ func (p *printer) say(format string, args ...any) {
 // engine is an orchestration engine of the nodes s reaches, with chalkctl's flavors, timings and
 // output: progress through out, warnings on standard error.
 func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Engine {
+	generation, secrets := s.creds.trustGeneration()
 	return &engine.Engine{
 		Nodes: s, Flavors: a.sdk, Executor: a.executor, FrontEnd: front,
 		Say: out.say,
@@ -59,7 +60,7 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 			return conn, nil
 		},
 		Poll: a.poll(), Grace: a.unhealthyGrace, GateWait: rolloutQuorumWait, TrialEnd: trialEnd,
-		Renewer: s.renewer(),
+		Renewer: s.renewer(), TrustGeneration: generation, Secrets: secrets,
 	}
 }
 

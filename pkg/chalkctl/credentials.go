@@ -25,8 +25,10 @@ import (
 // credentials are what chalkctl authenticates to nodes with and verifies them by: an admin
 // certificate it issues itself from the secrets file, or a client file's certificate.
 type credentials struct {
-	// secrets is set when the credentials come from the secrets file.
-	secrets *clustersecrets.Secrets
+	// secrets is set when the credentials come from the secrets file, and secretsName then names
+	// the file, as a refusal of a stale one does; empty for one from standard input.
+	secrets     *clustersecrets.Secrets
+	secretsName string
 	// config is set, with the path it was read from, when they come from a client file.
 	config     *client.Config
 	configPath string
@@ -77,7 +79,23 @@ func (a *app) loadSecretCredentials(ctx context.Context, s flavor.SecretsFlags) 
 	if err != nil {
 		return nil, err
 	}
-	return secretCredentials(secrets)
+	c, err := secretCredentials(secrets)
+	if err != nil {
+		return nil, err
+	}
+	if path, _ := a.secretsPath(ctx, s); path != "-" {
+		c.secretsName = filepath.Base(path)
+	}
+	return c, nil
+}
+
+// trustGeneration is the trust generation of the secrets file and its name, which a command
+// refuses to deliver from while a node holds a newer generation; zero for a client file.
+func (c *credentials) trustGeneration() (uint64, string) {
+	if c == nil || c.secrets == nil {
+		return 0, ""
+	}
+	return c.secrets.TrustGeneration, c.secretsName
 }
 
 // expiresSoon is whether a client file's certificate is in the last third of its lifetime, when

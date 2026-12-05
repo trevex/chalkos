@@ -166,7 +166,9 @@ func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, hol
 // fenceWith is fence with the run store of the cluster s reaches opened already: it closes it when
 // it fails.
 func (a *app) fenceWith(ctx context.Context, store *engine.FileStore, s nodeSet, read, raise []string) (context.Context, *fencing, error) {
-	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: read, Raise: raise})
+	generation, secrets := s.creds.trustGeneration()
+	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: read, Raise: raise,
+		TrustGeneration: generation, Secrets: secrets})
 	if err != nil {
 		store.Close()
 		return ctx, nil, err
