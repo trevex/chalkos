@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/materials"
@@ -221,5 +222,18 @@ func TestStepWaitsForPendingUnits(t *testing.T) {
 	})
 	if n := c.Nodes["v1"]; len(n.Pending) != 0 {
 		t.Errorf("v1 reports %v pending, want them restarted by another delivery", n.Pending)
+	}
+}
+
+// A node that could not read its granted units' states confirms nothing: its materials section
+// carries an error in place of the pending units.
+func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
+	st := &nodev1.StatusResponse{Errors: []*nodev1.SectionError{{Section: "materials", Message: "read which granted units run with their files: systemctl did not answer"}}}
+	err := rotation.UnitsRestarted("v1", st)
+	if err == nil || !strings.Contains(err.Error(), "systemctl did not answer") {
+		t.Errorf("err = %v, want the materials section's error", err)
+	}
+	if err := rotation.UnitsRestarted("v1", &nodev1.StatusResponse{}); err != nil {
+		t.Errorf("a node without materials: %v", err)
 	}
 }
