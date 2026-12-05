@@ -324,6 +324,8 @@ type Program struct {
 	Place Place
 	Expr  string
 	prg   cel.Program
+	// reads are the configs whose documents the expression reads.
+	reads configReads
 }
 
 type programKey struct {
@@ -354,18 +356,20 @@ func Compile(b *Bundle) (*Compiled, error) {
 	}
 	c := &Compiled{Bundle: b, envs: e, byKey: map[programKey]*Program{}}
 	for _, x := range expressionsOf(b.Descriptor) {
-		if _, err := c.program(x.place, x.expr); err != nil {
+		p, err := c.program(x.place, x.expr)
+		if err != nil {
 			return nil, fmt.Errorf("chalkos.orchestration.%s: %w", x.path, err)
 		}
+		c.ReadsConfig = c.ReadsConfig || p.reads.running
+		c.ReadsDesiredConfig = c.ReadsDesiredConfig || p.reads.desired
+	}
+	// A bundle of a hook table alone has no descriptor to order the changes of.
+	if b.Descriptor == nil {
+		return c, nil
 	}
 	if c.ChangeOrder, err = changeOrder(b.Descriptor); err != nil {
 		return nil, err
 	}
-	reads, err := readsConfig(b.Descriptor)
-	if err != nil {
-		return nil, err
-	}
-	c.ReadsConfig, c.ReadsDesiredConfig = reads.running, reads.desired
 	return c, nil
 }
 
@@ -389,7 +393,7 @@ func (c *Compiled) program(place Place, expr string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{Place: place, Expr: expr, prg: prg}
+	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep())}
 	c.byKey[key] = p
 	return p, nil
 }

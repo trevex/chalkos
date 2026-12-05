@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -176,29 +177,55 @@ func TestCheckCostNamesNodes(t *testing.T) {
 }
 
 // A descriptor reads the documents of a node's running config when an expression reads them, a
-// change's documents, or a config or a node whole; of its desired config when one reads those.
+// change's documents, or gives or compares a value that carries a config whole, as a node, a
+// list of nodes or a change; of its desired config when one reads those.
 func TestReadsConfig(t *testing.T) {
 	for expr, want := range map[string]configReads{
-		"node.name == 'db-1'":                                        {},
-		"node.config.version == 'v2'":                                {},
-		"cluster.nodes.size() > 2 && cluster.nodes.all(n, n.role.x)": {},
-		"['a', 'b'].exists(k, k == node.name)":                       {},
-		"node.desired.config.documents.size() > 0":                   {desired: true},
-		"desired.config.documents.size() > 0":                        {desired: true},
-		"running.config.documents.size() > 0":                        {running: true},
-		"cluster.nodes.all(n, n.after.config.documents == [])":       {running: true},
-		"node['config']['documents'].size() > 0":                     {running: true},
-		"change.documents.size() == 0":                               {running: true},
-		"cluster.nodes.all(n, n.after.change.documents == [])":       {running: true},
-		"node.config == target.config":                               {running: true},
-		"cluster.nodes.map(n, n).size() > 0":                         {running: true, desired: true},
-		"node.status.acmedb.members.exists(m, m == target.name)":     {},
-		"node.desired.config.documents.exists(d, d == d)":            {desired: true},
-		"node == target":                                             {running: true, desired: true},
+		"node.name == 'db-1'":         {},
+		"node.config.version == 'v2'": {},
+		"cluster.nodes.size() > 2 && cluster.nodes.all(n, n.name != '')": {},
+		"cluster.nodes.filter(n, n.role.voter).size()":                   {},
+		"['a', 'b'].exists(k, k == node.name)":                           {},
+		"node.status.acmedb.member == true":                              {},
+		"change.image":                                                   {},
+		"node.desired.config.documents.size() > 0":                       {desired: true},
+		"node.desired.config.documents.exists(d, d.kind == 'X')":         {desired: true},
+		"node.config.documents.size() > 0":                               {running: true},
+		"change.documents.size() == 0":                                   {running: true},
+		"node.config == target.config":                                   {running: true},
+		"node.desired.config == target.desired.config":                   {desired: true},
+		"cluster.nodes":                                                  {running: true, desired: true},
+		"cluster.nodes.map(n, n)":                                        {running: true, desired: true},
+		"cluster.nodes.filter(n, n.role.voter)":                          {running: true, desired: true},
+		"cluster.nodes[0]":                                               {running: true, desired: true},
+		"change":                                                         {running: true, desired: true},
+		"node == target":                                                 {running: true, desired: true},
+		"target.config in cluster.nodes.map(n, n.config)":                {running: true},
 	} {
-		got, err := readsConfig(&Descriptor{Roles: map[string]string{"x": expr}})
-		if err != nil || got != want {
-			t.Errorf("%s: reads %+v, %v; want %+v", expr, got, err, want)
+		d := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"}, "roles": {"voter": "true"},
+			"phases": {"beforeReboot": {"gates": [{"hook": "caught-up", "on": "target", "args": {"x": ` + strconv.Quote(expr) + `}}]}}}`
+		b, err := Load([]byte(d), tableOf(t, acmeHandlers()))
+		if err != nil {
+			t.Fatal(err)
 		}
+		c, err := Compile(b)
+		if err != nil {
+			t.Errorf("%s: %v", expr, err)
+			continue
+		}
+		if got := (configReads{c.ReadsConfig, c.ReadsDesiredConfig}); got != want {
+			t.Errorf("%s: reads %+v, want %+v", expr, got, want)
+		}
+	}
+}
+
+// A bundle of a hook table alone compiles, with nothing to read.
+func TestCompileHooksAlone(t *testing.T) {
+	b, err := Load(nil, tableOf(t, acmeHandlers()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Compile(b); err != nil || c.ReadsConfig || len(c.ChangeOrder) != 0 {
+		t.Errorf("Compile: %+v, %v", c, err)
 	}
 }

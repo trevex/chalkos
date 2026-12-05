@@ -246,61 +246,71 @@ func changeReads(d *Descriptor) (map[string][]string, error) {
 	return reads, nil
 }
 
-// configReads says which of a node's configs a descriptor's expressions read the documents of: the
-// running one, which only the admin role may read, or the desired one.
+// configReads says which of a node's configs expressions read the documents of: the running one,
+// which only the admin role may read, or the desired one.
 type configReads struct{ running, desired bool }
 
-// readsConfig is which configs' documents the descriptor's expressions read: config.documents,
-// by name or by literal index, of a node's config or of its desired one, or a change's documents,
-// which compare the two. A config, or a node, as node, target, running or a comprehension's
-// variable over cluster.nodes, that an expression takes whole rather than a field of counts as
-// read, desired too; config.version comes from a node's status.
-func readsConfig(d *Descriptor) (configReads, error) {
-	parser, err := cel.NewEnv()
-	if err != nil {
-		return configReads{}, err
-	}
+// configReadsOf is which configs' documents the checked expression reads: config.documents, by
+// name or by literal index, of a node's running config or of its desired one, or a change's
+// documents, which compare the two. A value that carries a config whole, such as a node, a list
+// of nodes, a change or a config, counts as read where it leaves the expression: as its value, as
+// a hook's argument is, or compared with ==, != or in. config.version comes from a node's status.
+func configReadsOf(a *celast.AST) configReads {
 	var reads configReads
-	for _, x := range expressionsOf(d) {
-		a, iss := parser.Parse(x.expr)
-		if iss.Err() != nil {
-			continue // the expression's own check reports it
-		}
-		root := a.NativeRep().Expr()
-		// Pass one: the expressions whose fields are read, and the comprehensions' variables.
-		operands := map[int64]bool{}
-		vars := map[string]bool{"node": true, "target": true, "running": true}
-		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
-			if _, in, ok := fieldOf(e); ok {
-				operands[in.ID()] = true
-			}
-			if e.Kind() == celast.ComprehensionKind && named(e.AsComprehension().IterRange(), "nodes") {
-				vars[e.AsComprehension().IterVar()] = true
-			}
-		}))
-		// Pass two: the documents read, and what is taken whole.
-		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
-			whole := !operands[e.ID()]
-			field, in, ok := fieldOf(e)
-			switch {
-			case e.Kind() == celast.IdentKind && whole && vars[e.AsIdent()]:
-				reads = configReads{true, true}
-			case e.Kind() == celast.IdentKind && whole && e.AsIdent() == "desired":
-				reads.desired = true
-			case !ok:
-			case field == "documents" && named(in, "change"):
-				reads.running = true
-			case field == "documents" && named(in, "config"):
-				_, of, _ := fieldOf(in)
-				reads.add(desired(of))
-			case field == "config" && whole:
-				reads.add(desired(in))
-			case field == "desired" && whole:
-				reads.desired = true
-			}
-		}))
+	whole := func(e celast.Expr) {
+		r := carries(a.GetType(e.ID()), e)
+		reads.running, reads.desired = reads.running || r.running, reads.desired || r.desired
 	}
-	return reads, nil
+	whole(a.Expr())
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if e.Kind() == celast.CallKind {
+			switch e.AsCall().FunctionName() {
+			case operators.Equals, operators.NotEquals, operators.In:
+				for _, arg := range e.AsCall().Args() {
+					whole(arg)
+				}
+			}
+		}
+		field, in, ok := fieldOf(e)
+		switch {
+		case !ok || field != "documents":
+		case a.GetType(in.ID()).TypeName() == typeChange:
+			reads.running = true
+		case a.GetType(in.ID()).TypeName() == typeConfig:
+			_, of, _ := fieldOf(in)
+			reads.add(desired(of))
+		}
+	}))
+	return reads
+}
+
+// carries is which configs a value of type t, the value of e, carries whole: a config or a state
+// the desired one when e names it so, else the running one; a node, a cluster, an after or a
+// change both; a list or a map those of its values.
+func carries(t *types.Type, e celast.Expr) configReads {
+	switch t.Kind() {
+	case types.ListKind:
+		return carries(t.Parameters()[0], nil)
+	case types.MapKind:
+		return carries(t.Parameters()[1], nil)
+	case types.StructKind:
+	default:
+		return configReads{}
+	}
+	switch t.TypeName() {
+	case typeConfig, typeState:
+		var r configReads
+		if e != nil {
+			if _, of, ok := fieldOf(e); ok && t.TypeName() == typeConfig {
+				e = of
+			}
+		}
+		r.add(e != nil && desired(e))
+		return r
+	case typeNode, typeRunningNode, typeClusterNode, typeAfterNode, typeCluster, typeAfterClust, typeAfter, typeChange:
+		return configReads{true, true}
+	}
+	return configReads{}
 }
 
 // add counts a read of the desired config, or else the running one.
