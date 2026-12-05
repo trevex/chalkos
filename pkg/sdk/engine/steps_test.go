@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -276,7 +277,7 @@ func TestStepsOfOneHook(t *testing.T) {
 		if got := callsOf(c, "leader-transfer"); len(got) != 2 || slices.ContainsFunc(got, func(call string) bool { return strings.Contains(call, "(replayed)") }) {
 			t.Errorf("leader-transfer calls %q, want two that ran", got)
 		}
-		want := []Choice{{Step: "upgrade/db-1/beforeReboot/gates[0]/quorum", Node: "db-2"}, {Step: "upgrade/db-1/beforeReboot/gates[1]/quorum", Node: "db-3"}}
+		want := []Choice{{Step: "upgrade/db-1/beforeReboot/gates[0]/quorum", Node: "db-2", Sent: true}, {Step: "upgrade/db-1/beforeReboot/gates[1]/quorum", Node: "db-3", Sent: true}}
 		if !slices.Equal(rec.Choices, want) {
 			t.Errorf("choices %+v, want %+v", rec.Choices, want)
 		}
@@ -739,21 +740,22 @@ func TestConfirmWithoutAPlanRunsTheDeliveredGates(t *testing.T) {
 	})
 }
 
-// A run of a descriptor that reads no node's config reads none, so a client of the operator role,
-// which may not read it, reboots a node; one that reads it is refused.
+// A run of a descriptor that reads no node's config documents reads none, so a client of the
+// operator role, which may not read them, reboots a node: a config's version comes from the
+// node's status. One that reads the documents is refused.
 func TestOperatorRebootsWithoutConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`]}}`)
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`, {"hook": "gate", "on": "target", "when": "node.config.version == 'v1'"}]}}`)
 		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
 		c.Operator = true
 		req := Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()}
 		if _, err := runAll(t, e, req); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
-			t.Errorf("reboots %q", got)
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) || len(callsOf(c, "gate")) != 1 {
+			t.Errorf("reboots %q, gate calls %q", got, callsOf(c, "gate"))
 		}
-		reads := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target", "when": "node.config.version == 'v1'"}]}}`)
+		reads := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target", "when": "node.config.documents.size() == 0"}]}}`)
 		c2, e2, _ := acmeLab(t, reads, acmeNodes(3, "")...)
 		c2.Operator = true
 		if _, err := e2.Plan(t.Context(), Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c2.Cluster().NodeNames()}); err == nil || !strings.Contains(err.Error(), "GetConfig needs the admin role") {
@@ -824,25 +826,90 @@ func TestAlreadyRunningGetsItsConfigThroughItsGates(t *testing.T) {
 }
 
 // A write on anyOf whose answer was lost after the node took it is asked of that node again,
-// which replays it, never of another node.
+// which replays it, never of another node: also while the node is not reached for a while after,
+// and on a resume, as its record says the call may have reached it.
 func TestAnyOfWriteStaysOnItsNode(t *testing.T) {
+	for _, unreached := range []int{0, 2} {
+		t.Run(fmt.Sprintf("unreached %d", unreached), func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"away": "target.name"}}]}}`)
+				nodes := acmeNodes(3, "")
+				c, e, out := acmeLab(t, d, nodes...)
+				lost := false
+				c.OnCall = func(hook, node string) {
+					if hook == "leader-transfer" && !lost {
+						lost = true
+						c.Nodes[node].LoseAnswers, c.Nodes[node].Unreached = 1, unreached
+					}
+				}
+				rec, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				got := callsOf(c, "leader-transfer")
+				if len(got) != 2 || !strings.HasPrefix(got[0], "leader-transfer on db-2 ") || !strings.HasPrefix(got[1], "leader-transfer on db-2 (replayed)") {
+					t.Errorf("leader-transfer calls %q, want db-2's and its replay", got)
+				}
+				if i := slices.IndexFunc(rec.Choices, func(c Choice) bool { return strings.HasSuffix(c.Step, "/leader-transfer") }); i < 0 || !rec.Choices[i].Sent {
+					t.Errorf("choices %+v, want leader-transfer's sent", rec.Choices)
+				}
+			})
+		})
+	}
+}
+
+// A resumed write whose record says its call may have reached its pinned node is asked of that
+// node alone, although another node now matches.
+func TestAnyOfSentWriteStaysAcrossResume(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"away": "target.name"}}]}}`)
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.leader"}, "args": {"away": "target.name"}}]}}`)
 		nodes := acmeNodes(3, "")
-		c, e, out := acmeLab(t, d, nodes...)
-		lost := false
-		c.OnCall = func(hook, node string) {
-			if hook == "leader-transfer" && !lost {
-				lost = true
-				c.Nodes[node].LoseAnswers = 1
+		c, e, _ := acmeLab(t, d, nodes...)
+		store := &MemoryStore{}
+		e.Store = store
+		ctx, crash := context.WithCancelCause(t.Context())
+		c.OnCall = func(hook, _ string) {
+			if hook == "leader-transfer" {
+				crash(ErrFenced)
 			}
 		}
-		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		if _, err := runIn(ctx, e, req); err == nil {
+			t.Fatal("the crashed run passed")
+		}
+		rec := e.Record()
+		unlock := c.Lock()
+		c.OnCall = nil
+		nodes[1].Facts["leader"], nodes[2].Facts["leader"] = false, true
+		unlock()
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		req.Resume = rec
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		got := callsOf(c, "leader-transfer")
-		if len(got) != 2 || !strings.HasPrefix(got[0], "leader-transfer on db-2 ") || !strings.HasPrefix(got[1], "leader-transfer on db-2 (replayed)") {
-			t.Errorf("leader-transfer calls %q, want db-2's and its replay", got)
+		if got := callsOf(c, "leader-transfer"); len(got) != 2 || !strings.HasPrefix(got[1], "leader-transfer on db-2 (replayed)") {
+			t.Errorf("leader-transfer calls %q, want db-2's replayed", got)
+		}
+	})
+}
+
+// On a cluster known without its documents, a descriptor that reads the desired config reads the
+// running one, which the node's config is read for.
+func TestPartialClusterReadsDesiredConfig(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "caught-up", "on": "target", "when": "node.desired.config.documents.size() > 0"}]}}`)
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		c, e, out := acmeLab(t, d, nodes...)
+		c.Partial = true
+		if _, err := runAll(t, e, Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := callsOf(c, "caught-up"); len(got) != 1 {
+			t.Errorf("caught-up calls %q, want the gate asked", got)
 		}
 	})
 }

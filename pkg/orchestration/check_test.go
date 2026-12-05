@@ -175,24 +175,28 @@ func TestCheckCostNamesNodes(t *testing.T) {
 	}
 }
 
-// A descriptor reads the running config when an expression reads a node's config, but its
-// desired one, or change.documents.
+// A descriptor reads the documents of a node's running config when an expression reads them, a
+// change's documents, or a config or a node whole; of its desired config when one reads those.
 func TestReadsConfig(t *testing.T) {
-	for expr, want := range map[string]bool{
-		"node.name == 'db-1'":                                   false,
-		"node.desired.config.documents.size() > 0":              false,
-		"desired.config.documents.size() > 0":                   false,
-		"node.config.version == 'v2'":                           true,
-		"running.config.documents.size() > 0":                   true,
-		"cluster.nodes.all(n, n.after.config.documents == [])":  true,
-		"node['config'].version == 'v2'":                        true,
-		"change.documents.size() == 0":                          true,
-		"cluster.nodes.all(n, n.after.change.documents == [])":  true,
-		"has(node.status.acmedb.member) && role.voter == false": false,
+	for expr, want := range map[string]configReads{
+		"node.name == 'db-1'":                                        {},
+		"node.config.version == 'v2'":                                {},
+		"cluster.nodes.size() > 2 && cluster.nodes.all(n, n.role.x)": {},
+		"['a', 'b'].exists(k, k == node.name)":                       {},
+		"node.desired.config.documents.size() > 0":                   {desired: true},
+		"desired.config.documents.size() > 0":                        {desired: true},
+		"running.config.documents.size() > 0":                        {running: true},
+		"cluster.nodes.all(n, n.after.config.documents == [])":       {running: true},
+		"node['config']['documents'].size() > 0":                     {running: true},
+		"change.documents.size() == 0":                               {running: true},
+		"cluster.nodes.all(n, n.after.change.documents == [])":       {running: true},
+		"node.config == target.config":                               {running: true},
+		"cluster.nodes.map(n, n).size() > 0":                         {running: true, desired: true},
+		"node == target":                                             {running: true, desired: true},
 	} {
 		got, err := readsConfig(&Descriptor{Roles: map[string]string{"x": expr}})
 		if err != nil || got != want {
-			t.Errorf("%s: reads config %v, %v; want %v", expr, got, err, want)
+			t.Errorf("%s: reads %+v, %v; want %+v", expr, got, err, want)
 		}
 	}
 }

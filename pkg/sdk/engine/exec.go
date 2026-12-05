@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -61,7 +62,8 @@ func (x exec) Via(ctx context.Context, prefer string, next func(error) bool, fn 
 
 // viaNodes calls fn on the first of names that answers: the run's pinned choice for step first,
 // then the others in order, moving on past those whose error next accepts. It pins the node it
-// tries in the record before it calls it. It asks no other node once the run may send nothing
+// tries in the record before it calls it, and records the pin sent once a call may have reached
+// it. It asks no other node once the run may send nothing
 // more, cannot save its choice, or was refused for a newer fence.
 func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next func(error) bool, fn func(name string, conn *client.Conn) error) (string, error) {
 	names = slices.Clone(names)
@@ -84,7 +86,13 @@ func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next
 			return refused
 		}
 		tried = name
-		return e.call(ctx, name, fn)
+		err := e.call(ctx, name, fn)
+		if !client.NotSent(err) {
+			if serr := e.sent(ctx, step); serr != nil && ctx.Err() == nil {
+				return errors.Join(err, serr)
+			}
+		}
+		return err
 	}, names, func(err error) bool {
 		_, fenced := Fenced(err)
 		return refused == nil && !fenced && next(err)
@@ -130,21 +138,25 @@ func (x exec) Each(ctx context.Context, names []string, fn func(ctx context.Cont
 }
 
 // pinned is the node the run pinned for the hook step; "" without one.
-func (e *Engine) pinned(step string) string {
+func (e *Engine) pinned(step string) string { return e.choice(step).Node }
+
+// choice is the run's choice for the hook step; the zero Choice without one.
+func (e *Engine) choice(step string) Choice {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.rec == nil {
-		return ""
+		return Choice{}
 	}
 	for _, c := range e.rec.Choices {
 		if c.Step == step {
-			return c.Node
+			return c
 		}
 	}
-	return ""
+	return Choice{}
 }
 
-// pin records that the hook step tries node, before the call, and saves the record.
+// pin records that the hook step tries node, before the call, and saves the record; a choice of
+// another node than before was sent nothing yet.
 func (e *Engine) pin(ctx context.Context, step, node string) error {
 	e.mu.Lock()
 	if e.rec == nil {
@@ -152,11 +164,30 @@ func (e *Engine) pin(ctx context.Context, step, node string) error {
 		return nil
 	}
 	i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
-	if i < 0 {
+	switch {
+	case i < 0:
 		e.rec.Choices = append(e.rec.Choices, Choice{Step: step, Node: node})
-	} else {
-		e.rec.Choices[i].Node = node
+	case e.rec.Choices[i].Node != node:
+		e.rec.Choices[i] = Choice{Step: step, Node: node}
 	}
+	e.mu.Unlock()
+	return e.save(ctx)
+}
+
+// sent records that a call of the hook step may have reached its pinned node, and saves the
+// record when that is news.
+func (e *Engine) sent(ctx context.Context, step string) error {
+	e.mu.Lock()
+	if e.rec == nil {
+		e.mu.Unlock()
+		return nil
+	}
+	i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
+	if i < 0 || e.rec.Choices[i].Sent {
+		e.mu.Unlock()
+		return nil
+	}
+	e.rec.Choices[i].Sent = true
 	e.mu.Unlock()
 	return e.save(ctx)
 }

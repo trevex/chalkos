@@ -246,63 +246,104 @@ func changeReads(d *Descriptor) (map[string][]string, error) {
 	return reads, nil
 }
 
-// readsConfig reports whether an expression of the descriptor reads a node's running config: a
-// config field, by name or by index, but the desired one, or a change's documents, which compare
-// it with the desired config.
-func readsConfig(d *Descriptor) (bool, error) {
+// configReads says which of a node's configs a descriptor's expressions read the documents of: the
+// running one, which only the admin role may read, or the desired one.
+type configReads struct{ running, desired bool }
+
+// readsConfig is which configs' documents the descriptor's expressions read: config.documents,
+// by name or by literal index, of a node's config or of its desired one, or a change's documents,
+// which compare the two. A config, or a node, as node, target, running or a comprehension's
+// variable over anything but a list literal, that an expression takes whole rather than a field
+// of counts as read, desired too; config.version comes from a node's status.
+func readsConfig(d *Descriptor) (configReads, error) {
 	parser, err := cel.NewEnv()
 	if err != nil {
-		return false, err
+		return configReads{}, err
 	}
-	reads := false
+	var reads configReads
 	for _, x := range expressionsOf(d) {
 		a, iss := parser.Parse(x.expr)
 		if iss.Err() != nil {
 			continue // the expression's own check reports it
 		}
-		celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
-			var field string
-			var in celast.Expr
-			switch e.Kind() {
-			case celast.SelectKind:
-				field, in = e.AsSelect().FieldName(), e.AsSelect().Operand()
-			case celast.CallKind:
-				call := e.AsCall()
-				if call.FunctionName() != operators.Index || len(call.Args()) != 2 || call.Args()[1].Kind() != celast.LiteralKind {
-					return
-				}
-				key, ok := call.Args()[1].AsLiteral().Value().(string)
-				if !ok {
-					return
-				}
-				field, in = key, call.Args()[0]
-			default:
-				return
+		root := a.NativeRep().Expr()
+		// Pass one: the expressions whose fields are read, and the comprehensions' variables.
+		operands := map[int64]bool{}
+		vars := map[string]bool{"node": true, "target": true, "running": true}
+		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
+			if _, in, ok := fieldOf(e); ok {
+				operands[in.ID()] = true
 			}
+			if e.Kind() == celast.ComprehensionKind && e.AsComprehension().IterRange().Kind() != celast.ListKind {
+				vars[e.AsComprehension().IterVar()] = true
+			}
+		}))
+		// Pass two: the documents read, and what is taken whole.
+		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
+			whole := !operands[e.ID()]
+			field, in, ok := fieldOf(e)
 			switch {
-			case field == "config":
-				reads = reads || !desired(in)
+			case e.Kind() == celast.IdentKind && whole && vars[e.AsIdent()]:
+				reads = configReads{true, true}
+			case e.Kind() == celast.IdentKind && whole && e.AsIdent() == "desired":
+				reads.desired = true
+			case !ok:
 			case field == "documents" && named(in, "change"):
-				reads = true
+				reads.running = true
+			case field == "documents" && named(in, "config"):
+				_, of, _ := fieldOf(in)
+				reads.add(desired(of))
+			case field == "config" && whole:
+				reads.add(desired(in))
+			case field == "desired" && whole:
+				reads.desired = true
 			}
 		}))
 	}
 	return reads, nil
 }
 
+// add counts a read of the desired config, or else the running one.
+func (r *configReads) add(desired bool) {
+	if desired {
+		r.desired = true
+	} else {
+		r.running = true
+	}
+}
+
+// fieldOf is the field e reads and the expression it reads it of: a select, or an index with a
+// literal key.
+func fieldOf(e celast.Expr) (string, celast.Expr, bool) {
+	switch e.Kind() {
+	case celast.SelectKind:
+		return e.AsSelect().FieldName(), e.AsSelect().Operand(), true
+	case celast.CallKind:
+		call := e.AsCall()
+		if call.FunctionName() != operators.Index || len(call.Args()) != 2 || call.Args()[1].Kind() != celast.LiteralKind {
+			return "", nil, false
+		}
+		key, _ := call.Args()[1].AsLiteral().Value().(string)
+		return key, call.Args()[0], true
+	}
+	return "", nil, false
+}
+
 // desired reports whether e names a node's desired image and config: node.desired, or desired
 // in changes.
 func desired(e celast.Expr) bool { return named(e, "desired") }
 
-// named reports whether e is the variable or the field called name.
+// named reports whether e is the variable called name, or a field of that name, by select or by
+// literal index.
 func named(e celast.Expr, name string) bool {
-	switch e.Kind() {
-	case celast.SelectKind:
-		return e.AsSelect().FieldName() == name
-	case celast.IdentKind:
+	if e == nil {
+		return false
+	}
+	if e.Kind() == celast.IdentKind {
 		return e.AsIdent() == name
 	}
-	return false
+	field, _, ok := fieldOf(e)
+	return ok && field == name
 }
 
 // changeOrder are the descriptor's changes in the order they are evaluated: each after the

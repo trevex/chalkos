@@ -46,8 +46,9 @@ type Cluster struct {
 	// cluster's lock held; the answer reaches the caller after it returns.
 	OnCall func(hook, node string)
 	// Operator makes the nodes answer the run as to a client of the operator role, which may not
-	// read their config, as chalkd does.
-	Operator bool
+	// read their config, as chalkd does. Partial makes the cluster one known without its
+	// documents, as without fleet documents.
+	Operator, Partial bool
 
 	mu     sync.Mutex
 	events []string
@@ -82,8 +83,9 @@ type Node struct {
 	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
 	Unhealthy, Down bool
 	// LoseAnswers loses the answers of that many of its next calls after it took them, as a
-	// connection that broke before the answer came does.
-	LoseAnswers int
+	// connection that broke before the answer came does; Unreached makes that many of its next
+	// calls not reach it, as Down does.
+	LoseAnswers, Unreached int
 
 	c     *Cluster
 	boot  int
@@ -132,7 +134,10 @@ func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Co
 		return flavor.Named(node, fmt.Errorf("no node %s", node))
 	}
 	c.mu.Lock()
-	down := n.Down
+	down := n.Down || n.Unreached > 0
+	if n.Unreached > 0 {
+		n.Unreached--
+	}
 	c.mu.Unlock()
 	if down {
 		return flavor.Named(node, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")))
@@ -198,7 +203,7 @@ func (c *Cluster) event(format string, args ...any) {
 type cluster struct{ c *Cluster }
 
 func (c cluster) Name() string        { return c.c.Name }
-func (cluster) Partial() bool         { return false }
+func (c cluster) Partial() bool       { return c.c.Partial }
 func (c cluster) NodeNames() []string { return slices.Sorted(maps.Keys(c.c.Nodes)) }
 func (c cluster) Documents(node string) ([]config.Document, error) {
 	n, ok := c.c.Nodes[node]

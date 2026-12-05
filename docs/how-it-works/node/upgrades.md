@@ -476,8 +476,9 @@ once one denied it. The node an `on.anyOf` step asks is pinned in the record, an
 resume asks it again; the step moves to the next node only when the call does not reach the node.
 A write hook asks its pinned node also when the selector no longer matches it, as after the
 leader changed, and moves to another node only when its call never left chalkctl, as when the
-connection could not be made: once the call may have reached the node, it asks that node again,
-which replays the result it kept. Arguments that do not evaluate fail the step without asking
+connection could not be made. Once a call may have reached the node, the record says so, and the
+step asks that node alone, also after a resume and while the node is not reached, and the node
+replays the result it kept. Arguments that do not evaluate fail the step without asking
 another node.
 A hook's answer decides what the run does:
 
@@ -527,8 +528,11 @@ rule's message:
 
 The plan reads the descriptors of the nodes the run changes: a reboot or a delivery whose nodes
 run no descriptor follows their flavor's Go policy, if any, and does not look for a descriptor on
-the other nodes. A node's config is read only for a descriptor whose expressions read it, which
-takes the admin role; the operator role reboots nodes of a flavor whose descriptor reads none.
+the other nodes. A node's config documents are read only for a descriptor whose expressions read
+them, or take a node or a config whole, which takes the admin role; a config's version comes from
+the node's status. The operator role reboots nodes of a flavor whose descriptor reads no documents,
+unless the cluster is known without fleet documents and the descriptor reads the desired ones,
+which are then the running ones.
 Introducing a descriptor through an upgrade needs the running images to serve its facts hook,
 which the plan calls on the nodes before they run the new images.
 

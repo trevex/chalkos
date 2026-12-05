@@ -562,7 +562,7 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // a reboot the node counts as held from its first action on, which may apply part way before it
 // fails, so a stop or a failure after it releases the node; a node no action ran for is never
 // released. The caller records the node held once hold passed. A hold before a reboot counts in
-// the record when it starts, unless the record says the node is still held, by a hold that a
+// the record from its first save, unless the record says the node is still held, by a hold that a
 // resume continues: its steps are named by that count.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {

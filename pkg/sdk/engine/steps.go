@@ -48,14 +48,19 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		if err != nil {
 			return poll.Permanent{Err: err}
 		}
-		if len(names) == 0 {
-			return fmt.Errorf("%s: no node of the cluster is one of %s's on.anyOf %q", target, s.Hook, s.On.AnyOf)
-		}
 		// A write asks the node it pinned again, although the selector no longer matches it:
-		// that node may have run it.
+		// that node may have run it. Once a call may have reached it, the write is asked of it
+		// alone, also when a later call does not reach it.
 		write := p.writes(s.Hook)
-		if pinned := p.e.pinned(step); write && pinned != "" && !slices.Contains(names, pinned) {
-			names = append([]string{pinned}, names...)
+		pin := p.e.choice(step)
+		sent := write && pin.Sent
+		switch {
+		case sent:
+			names = []string{pin.Node}
+		case len(names) == 0:
+			return fmt.Errorf("%s: no node of the cluster is one of %s's on.anyOf %q", target, s.Hook, s.On.AnyOf)
+		case write && pin.Node != "" && !slices.Contains(names, pin.Node):
+			names = append([]string{pin.Node}, names...)
 		}
 		// A node that answered, whatever it answered, is the step's node. A read passes over a
 		// node it did not reach; a write only over one its call never left for, since the node
@@ -78,7 +83,7 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		// result it kept.
 		_, answer := errors.AsType[hookAnswer](err)
 		_, permanent := errors.AsType[poll.Permanent](err)
-		if write && err != nil && !answer && !permanent && !client.FromNode(err) && !client.NotSent(err) && ctx.Err() == nil {
+		if write && err != nil && !answer && !permanent && !client.FromNode(err) && (sent || p.e.choice(step).Sent) && ctx.Err() == nil {
 			return poll.Later{After: p.e.poll(), Err: err}
 		}
 		return err

@@ -208,10 +208,12 @@ type TrialRecord struct {
 	Deadline time.Time `json:"deadline"`
 }
 
-// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes.
+// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes. Sent is set
+// once a call to the node may have reached it: a write it may have run is asked of no other node.
 type Choice struct {
 	Step string `json:"step"`
 	Node string `json:"node"`
+	Sent bool   `json:"sent,omitempty"`
 }
 
 // TrailSummary is the last line of a run's trail and how many it has.
