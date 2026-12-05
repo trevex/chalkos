@@ -367,3 +367,28 @@ func TestResumeReplans(t *testing.T) {
 		})
 	}
 }
+
+// An upgrade below the admin role plans too: the plan hook gets the cluster's desired documents
+// and each node's running config version, and no node's config is read.
+func TestPlanBelowAdmin(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		c, e, out, req := stagesLab(t, d, coordinatorsStage+", "+workersStage, nodes...)
+		c.Operator = true
+		rec, err := runAll(t, e, req)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if rec.State != Succeeded || len(rec.Plan) != 2 {
+			t.Errorf("record %s, plan %+v", rec.State, rec.Plan)
+		}
+		plans := callsOf(c, "plan")
+		if len(plans) != 1 || !strings.Contains(plans[0], `"kind":"Database"`) || !strings.Contains(plans[0], `"spec":{"size":3}}],"version":""},"image":{}},"running":{"config":{"documents":[],"version":"v1"}`) {
+			t.Errorf("plan calls %q", plans)
+		}
+	})
+}

@@ -255,7 +255,9 @@ func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, boo
 }
 
 // planArgs are the plan hook's arguments: every node of the flavor the run read, with the config
-// and image facts it runs and is given, and its facts hook's answer.
+// and image facts it runs and is given, and its facts hook's answer. The desired documents are the
+// cluster's; the running ones are given only when the descriptor reads them, as reading them takes
+// the admin role, and otherwise the running config is its version alone.
 func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 	nodes := map[string]any{}
 	for _, name := range p.clusterNodes() {

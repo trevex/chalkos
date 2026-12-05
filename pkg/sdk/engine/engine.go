@@ -431,8 +431,8 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 			}
 			// Only the admin role reads a node's config: it is read only for a descriptor that
 			// reads its documents, or reads the desired ones of a cluster known without its
-			// documents, which are the running ones, or whose plan hook is given them.
-			if c.ReadsConfig || c.ReadsDesiredConfig && e.Nodes.Cluster().Partial() || b.Descriptor.Plan != nil {
+			// documents, which are the running ones.
+			if c.ReadsConfig || c.ReadsDesiredConfig && e.Nodes.Cluster().Partial() {
 				running, err := sdk.SlotConfig(ctx, conn, false)
 				if err != nil {
 					return err

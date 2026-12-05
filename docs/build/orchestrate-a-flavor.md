@@ -643,12 +643,16 @@ run gives it, and its facts hook's answer:
 ```json
 {"nodes": {
   "db-1": {
-    "running": {"config": {"version": "4f1c…", "documents": [{"apiVersion": "acme.dev/v1", "kind": "Database", "name": "main", "spec": {"version": "2.3.1"}}]}, "image": {}},
+    "running": {"config": {"version": "4f1c…", "documents": []}, "image": {}},
     "desired": {"config": {"version": "", "documents": [{"apiVersion": "acme.dev/v1", "kind": "Database", "name": "main", "spec": {"version": "2.4.0"}}]}, "image": {}},
     "status": {"member": true, "leader": true, "lagBytes": 0}
   }
 }}
 ```
+
+The desired documents come from the fleet documents chalkctl reads. The running config is its
+version alone, from the node's status, unless an expression of the descriptor reads the running
+documents: reading them takes the admin role, and the run then gives them to the hook too.
 
 A Go hook types the documents' `spec` as `any`, which `pkg/hook` accepts as any JSON value. The
 hook answers `OK` with the stages as its facts:
