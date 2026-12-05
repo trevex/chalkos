@@ -127,6 +127,45 @@ func TestInstallInPlace(t *testing.T) {
 	}
 }
 
+// TestInstallKeepsTheLists checks that the installer writes the header's signed lists and trust
+// generation into trust.json, and refuses a list no OS CA of the header signed.
+func TestInstallKeepsTheLists(t *testing.T) {
+	osCA, err := kubernetestest.OSCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := newTestServer(t, maintenance, vda)
+	var got install.Request
+	s.InPlace = func(_ context.Context, req install.Request, _ []byte) error {
+		got = req
+		return nil
+	}
+	s.RebootNode = func() error { return nil }
+	h := header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})
+	h.Trust = withLists(h.Trust, 7, revocationsOf(t, osCA, 13), retiredOf(t, osCA, 4, "w7"))
+	if err := sendInstall(t, s, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	want, err := TrustFileOf(h.Trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Trust, want) || !strings.Contains(string(got.Trust), `"generation": 7`) {
+		t.Errorf("trust.json = %s, want %s", got.Trust, want)
+	}
+
+	other, err := pki.NewOSCA(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ = newTestServer(t, maintenance, vda)
+	h.Trust.Retired = retiredOf(t, other, 4, "w7")
+	err = sendInstall(t, s, h, nil)
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "retired v4: the list's signature does not verify") {
+		t.Errorf("a list of another OS CA: %v, want invalid_argument", err)
+	}
+}
+
 // TestInstallTakesTheNodesNameFromTheHeadersCertificate translates the config, whose documents
 // name no node, for the node the node certificate in the header names, and refuses a header whose
 // certificate names no node before it translates the config.

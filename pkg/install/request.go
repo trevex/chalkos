@@ -22,8 +22,9 @@ type Request struct {
 	// serves once the node is installed; CA holds the OS CAs, which issue the client certificates
 	// it accepts and the node CAs. All are PEM.
 	NodeCertificate, NodeKey, CA []byte
-	// Trust is chalkd's trust.json: the node's cluster and the node CAs it accepts node peers of,
-	// which chalkd checked against CA and the node certificate.
+	// Trust is chalkd's trust.json: the node's cluster, the node CAs it accepts node peers of, the
+	// trust generation and the signed lists of the peers it refuses, which chalkd checked against
+	// CA and the node certificate.
 	Trust []byte
 	// FallbackSecret is enrolled as the second keyslot of every encrypted volume.
 	FallbackSecret string

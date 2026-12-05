@@ -16,6 +16,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -37,14 +38,17 @@ type NodeCertificate struct {
 
 // trust is what the node trusts: a bundle of OS CAs, the one that issues first, as a pool too; the
 // cluster the node belongs to; and the cluster's node CAs, the one that issues first, whose
-// certificates alone make a peer a node of the cluster. A node installed without a cluster trusts
-// no node CA.
+// certificates alone make a peer a node of the cluster; the highest trust generation the node has
+// seen, and the newest revocation list and retired names. A node installed without a cluster
+// trusts no node CA.
 type trust struct {
-	bundle  string
-	pool    *x509.CertPool
-	cluster string
-	nodeCA  string
-	nodeCAs []*x509.Certificate
+	bundle     string
+	pool       *x509.CertPool
+	cluster    string
+	nodeCA     string
+	nodeCAs    []*x509.Certificate
+	generation uint64
+	lists
 }
 
 func newTrust(bundle string) (*trust, error) {
@@ -55,8 +59,8 @@ func newTrust(bundle string) (*trust, error) {
 	return &trust{bundle: bundle, pool: pool}, nil
 }
 
-// trustOf checks a trust bundle: OS CAs that are roots, a cluster, and node CAs that the OS CAs
-// issued and that name the cluster.
+// trustOf checks a trust bundle: OS CAs that are roots, a cluster, node CAs that the OS CAs
+// issued and that name the cluster, and lists that one of the OS CAs signed.
 func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 	t, err := newTrust(pki.Bundle(string(b.GetOsCa())))
 	if err != nil {
@@ -79,12 +83,23 @@ func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 			return nil, fmt.Errorf("the node CA %s is not one of cluster %s", ca.Subject.CommonName, t.cluster)
 		}
 	}
+	osCAs, err := pki.ParseBundle(t.bundle)
+	if err != nil {
+		return nil, fmt.Errorf("the OS CA: %w", err)
+	}
+	if t.lists, err = listsOf(b, osCAs); err != nil {
+		return nil, err
+	}
+	t.generation = b.GetGeneration()
 	return t, nil
 }
 
 // proto is the trust as a TrustBundle.
 func (t *trust) proto() *nodev1.TrustBundle {
-	return &nodev1.TrustBundle{OsCa: []byte(t.bundle), Cluster: t.cluster, NodeCa: []byte(t.nodeCA)}
+	return &nodev1.TrustBundle{
+		OsCa: []byte(t.bundle), Cluster: t.cluster, NodeCa: []byte(t.nodeCA),
+		Generation: t.generation, Revocations: t.revocations, Retired: t.retired,
+	}
 }
 
 // issues reports whether one of the node CAs signed cert. Node CAs are told apart by their keys:
@@ -99,10 +114,28 @@ func (t *trust) issues(issuer *x509.Certificate) bool {
 	return false
 }
 
-// trustFile is the cluster and its node CAs as trust.json holds them.
+// trustFile is the cluster, its node CAs, the trust generation and the lists as trust.json holds
+// them. The lists are kept as signed, so a restart verifies them again.
 type trustFile struct {
-	Cluster string `json:"cluster"`
-	NodeCA  string `json:"nodeCA"`
+	Cluster     string                     `json:"cluster"`
+	NodeCA      string                     `json:"nodeCA"`
+	Generation  uint64                     `json:"generation,omitempty"`
+	Revocations *clustersecrets.SignedList `json:"revocations,omitempty"`
+	Retired     *clustersecrets.SignedList `json:"retired,omitempty"`
+}
+
+// bundle is the trust bundle of trust.json and the OS CAs of ca.crt.
+func (f trustFile) bundle(osCA []byte) *nodev1.TrustBundle {
+	fromFile := func(l *clustersecrets.SignedList) *nodev1.SignedList {
+		if l == nil {
+			return nil
+		}
+		return &nodev1.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
+	}
+	return &nodev1.TrustBundle{
+		OsCa: osCA, Cluster: f.Cluster, NodeCa: []byte(f.NodeCA),
+		Generation: f.Generation, Revocations: fromFile(f.Revocations), Retired: fromFile(f.Retired),
+	}
 }
 
 // OSCAPool returns the bundle of OS CAs as a pool after checking that it holds only self-signed
@@ -125,7 +158,16 @@ const (
 
 // TrustFileOf is trust.json's content for a trust bundle.
 func TrustFileOf(b *nodev1.TrustBundle) ([]byte, error) {
-	data, err := json.MarshalIndent(trustFile{Cluster: b.GetCluster(), NodeCA: string(b.GetNodeCa())}, "", "  ")
+	toFile := func(l *nodev1.SignedList) *clustersecrets.SignedList {
+		if l == nil {
+			return nil
+		}
+		return &clustersecrets.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
+	}
+	data, err := json.MarshalIndent(trustFile{
+		Cluster: b.GetCluster(), NodeCA: string(b.GetNodeCa()),
+		Generation: b.GetGeneration(), Revocations: toFile(b.GetRevocations()), Retired: toFile(b.GetRetired()),
+	}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +197,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 		if err := json.Unmarshal(data, &f); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", TrustFile, err)
 		}
-		if t, err = trustOf(&nodev1.TrustBundle{OsCa: osCA, Cluster: f.Cluster, NodeCa: []byte(f.NodeCA)}); err != nil {
+		if t, err = trustOf(f.bundle(osCA)); err != nil {
 			return nil, fmt.Errorf("the node's trust: %w", err)
 		}
 	}
@@ -227,8 +269,10 @@ func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 // ReplaceTrust makes the node trust the bundle from now on. It refuses a bundle that would lock
 // the node out or move it: one whose OS CAs do not verify its own certificate or any of keep,
 // such as the caller's client certificate; one that names another cluster than the node's; or one
-// none of whose node CAs issued the node's certificate. The node's cluster and node CAs and then
-// the OS CAs are written to STATE before they are used, so a restart keeps them.
+// none of whose node CAs issued the node's certificate; or one with a list no OS CA of it signed.
+// Of each list and of the trust generation the node keeps the newer of what it holds and what
+// came. The node's cluster, node CAs and lists and then the OS CAs are written to STATE before
+// they are used, so a restart keeps them.
 func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -236,13 +280,13 @@ func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Cert
 	if err != nil {
 		return refusedTrust{err}
 	}
-	old := n.trust.Load()
-	if t.bundle == old.bundle && t.cluster == old.cluster && t.nodeCA == old.nodeCA {
-		return nil
-	}
 	file, err := TrustFileOf(t.proto())
 	if err != nil {
 		return err
+	}
+	old := n.trust.Load()
+	if held, err := TrustFileOf(old.proto()); err == nil && t.bundle == old.bundle && bytes.Equal(file, held) {
+		return nil
 	}
 	// trust.json goes first: a node that stops between the two writes loads the new node CAs with
 	// the old OS CAs, which issued them in every phase of a rotation, as the OS CA's finish keeps
@@ -290,6 +334,11 @@ func (n *NodeCertificate) verifyTrust(b *nodev1.TrustBundle, keep ...*x509.Certi
 	if err != nil {
 		return nil, err
 	}
+	// The node keeps the newest of what it holds and what came: a bundle cut from an older
+	// secrets file takes back no revocation.
+	held := n.trust.Load()
+	t.lists = t.lists.newer(held.lists)
+	t.generation = max(t.generation, held.generation)
 	if cluster := n.Cluster(); cluster != "" && t.cluster != cluster {
 		return nil, fmt.Errorf("the node belongs to cluster %s; a node moves to another cluster by a reinstall", cluster)
 	}

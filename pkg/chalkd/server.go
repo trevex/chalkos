@@ -361,7 +361,8 @@ func onConsole(ctx context.Context) bool {
 // unverifiedKey holds why a client certificate no longer verifies.
 type unverifiedKey struct{}
 
-// refusedPeerKey holds why a node peer of another cluster is refused.
+// refusedPeerKey holds why a verified peer is refused: a node of another cluster, or one the
+// node's lists refuse.
 type refusedPeerKey struct{}
 
 // Handler serves the node API and every plugin's API. Roles come from the client
@@ -385,19 +386,16 @@ func (s *Server) Handler() http.Handler {
 				break
 			}
 			role, _ = pki.ClientRole(chains)
-			// A node peer is one of the node's own cluster: the OS CA signs every cluster's node CA.
-			if role == pki.RoleNode && s.Certificate != nil {
-				if err := s.Certificate.CheckNodePeer(chains[0]); err != nil {
-					issuer := ""
-					if len(chains[0]) > 1 {
-						issuer = chains[0][1].Subject.CommonName
-					}
-					log.Printf("rejected peer %s (issuer %s): %v", chains[0][0].Subject.CommonName, issuer, err)
-					w.Header().Set("Connection", "close")
-					ctx = context.WithValue(ctx, refusedPeerKey{}, err)
-					role = ""
-					break
+			if err := s.checkPeer(role, chains[0]); err != nil {
+				issuer := ""
+				if len(chains[0]) > 1 {
+					issuer = chains[0][1].Subject.CommonName
 				}
+				log.Printf("rejected peer %s (issuer %s): %v", chains[0][0].Subject.CommonName, issuer, err)
+				w.Header().Set("Connection", "close")
+				ctx = context.WithValue(ctx, refusedPeerKey{}, err)
+				role = ""
+				break
 			}
 			ctx = rpc.WithPeer(ctx, chains[0][0])
 		case s.AnyClient:
@@ -405,6 +403,21 @@ func (s *Server) Handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, roleKey{}, role)))
 	})
+}
+
+// checkPeer refuses a verified client the node's trust refuses besides: a node peer of another
+// cluster, as the OS CA signs every cluster's node CA, and any peer the revocation list or the
+// retired names refuse. A server without a node certificate, in maintenance mode, checks neither.
+func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
+	if s.Certificate == nil {
+		return nil
+	}
+	if role == pki.RoleNode {
+		if err := s.Certificate.CheckNodePeer(chain); err != nil {
+			return err
+		}
+	}
+	return s.Certificate.CheckRevoked(chain[0])
 }
 
 // ConsoleHandler serves the node API and every plugin's API to the console, on chalkd's
