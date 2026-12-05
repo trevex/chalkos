@@ -25,15 +25,16 @@ no flavor rotates itself is delivered to its holders in each phase, without a pa
 
 Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
 rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
-cluster's part into the file as it is then. os-ca takes every cluster's run lock first and waits,
-naming the holder, for a command that holds one; it does not begin while a node CA rotates.
+cluster's part into the file as it is then. os-ca takes every cluster's run lock first, in dependsOn
+order, and waits, naming the holder, for a command that holds one; it does not begin while a node CA
+rotates.
 
-Use a dedicated cluster secrets file. It records the phase reached and is updated in place,
-keeping the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys
-and support in-place updates only. For native JSON and age bundles, --out can name a new file
-and --recipient can change the age recipients; the file is then locked for the command's life.
-With --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it
-cannot tell when another rotation of the same cluster runs: run one at a time.
+Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
+the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys and support
+in-place updates only. For native JSON and age bundles, --out can name a new file, and the secrets
+file then stays locked for the command's life, and --recipient can change the age recipients. With
+--secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
+tell when another rotation of the same cluster runs: run one at a time.
 
 Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a flavor cannot
 say which nodes are revoked, as when no Kubernetes control plane answers, unless none was
