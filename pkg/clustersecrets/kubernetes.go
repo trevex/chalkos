@@ -39,7 +39,7 @@ var kubernetesMaterials = map[string]MaterialType{
 
 // KubernetesSecrets are the secrets of a Kubernetes cluster's control plane, as the Kubernetes
 // code reads them: a view over the cluster's materials, which KubernetesOf reads and
-// SetKubernetes writes back.
+// secretstest.SetKubernetes writes back.
 type KubernetesSecrets struct {
 	// CA issues the API server's certificate, the kubelets' client certificates and the clients'
 	// certificates.
@@ -180,46 +180,6 @@ func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
 		k.Accepted.EncryptionKeys = append(k.Accepted.EncryptionKeys, EncryptionKey{Name: a.Name, Key: key})
 	}
 	return k, nil
-}
-
-// SetKubernetes writes the view back into the cluster's materials, keeping each material's
-// declaration digest and next value: a view read during a rotation's accept phase accepts the next
-// values, which it writes back as accepted.
-func (s *Secrets) SetKubernetes(cluster string, k KubernetesSecrets) error {
-	if _, err := s.ClusterOf(cluster); err != nil {
-		return err
-	}
-	s.own()
-	c := s.Clusters[cluster]
-	if c.Materials == nil {
-		c.Materials = map[string]*Material{}
-	}
-	set := func(name string, current Value, accepted []Value) {
-		m := c.Materials[name]
-		if m == nil {
-			m = &Material{Type: kubernetesMaterials[name]}
-			c.Materials[name] = m
-		}
-		m.Current, m.Accepted = current, accepted
-	}
-	for _, slot := range k.caSlots() {
-		var accepted []Value
-		for _, a := range *slot.accepted {
-			accepted = append(accepted, Value{Certificate: a})
-		}
-		set(slot.field, Value{Certificate: slot.ca.Certificate, Key: slot.ca.Key}, accepted)
-	}
-	var accepted []Value
-	for _, a := range k.Accepted.ServiceAccountKeys {
-		accepted = append(accepted, Value{PublicKey: a})
-	}
-	set(materialServiceAccountKey, Value{Key: k.ServiceAccountKey}, accepted)
-	accepted = nil
-	for _, a := range k.Accepted.EncryptionKeys {
-		accepted = append(accepted, Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
-	}
-	set(materialEncryptionKey, Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
-	return nil
 }
 
 // kubernetesClusters are the clusters of the Kubernetes flavor that hold the Kubernetes materials,

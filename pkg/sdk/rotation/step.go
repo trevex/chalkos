@@ -233,9 +233,6 @@ type Driver struct {
 	// give the nodes' roles their materials are cut for and say which nodes are revoked and hold
 	// the node CA.
 	Flavors flavor.Set
-	// ClusterFlavors, when set, are the flavors of each cluster by name, for the OS CA's rotation
-	// over the nodes of several clusters; a cluster it lacks has Flavors.
-	ClusterFlavors map[string]flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
 	Client string
@@ -341,14 +338,6 @@ func (d *Driver) say(format string, args ...any) {
 	}
 }
 
-// flavorsOf are the flavors of the cluster.
-func (d *Driver) flavorsOf(cluster string) flavor.Set {
-	if f, ok := d.ClusterFlavors[cluster]; ok {
-		return f
-	}
-	return d.Flavors
-}
-
 func (d *Driver) timeout() time.Duration {
 	if d.Timeout > 0 {
 		return d.Timeout
@@ -385,8 +374,11 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case rot != nil && rot.Target != t.Name:
 		return progressOf(s), &clustersecrets.ErrRotationRuns{Target: clustersecrets.TargetOf(cluster, rot), Phase: rot.Phase}
 	}
-	rotator := rotatorOf(d.Flavors, t, req.Declarations)
+	rotator := rotatorOf(d.Flavors, t, req.Declarations, rot)
 	if rotator == nil {
+		if _, err := t.Materials(req.Declarations); err != nil {
+			return progressOf(s), err
+		}
 		return progressOf(s), fmt.Errorf("nothing rotates %s: none of the flavors passed claims it, and the images of cluster %s declare no material or group of the name", t, cluster)
 	}
 	if rk := rotationKeyOf(rot); rk != d.m.rotation {
@@ -599,11 +591,11 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, clus
 	r := d.newRun(s, cluster, nodes)
 	r.nodes = nodes
 	list := map[string]string{}
-	// The OS CA's rotation reads each cluster's revoked nodes from the flavors of that cluster.
+	// The OS CA's rotation reads the revoked nodes of each cluster on its own.
 	for _, c := range r.clusters() {
 		cr := r.of(c)
 		names := cr.Cluster().NodeNames()
-		for _, f := range d.flavorsOf(c) {
+		for _, f := range d.Flavors {
 			rv, ok := f.(flavor.Revocation)
 			if !ok {
 				continue

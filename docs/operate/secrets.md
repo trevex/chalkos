@@ -288,7 +288,8 @@ entry, into the file as it is at that moment, so another cluster's rotation, or
 part changed since the rotation read it, the save is refused, and `--resume` continues from the
 file as it is.
 
-`chalkctl rotate os-ca` takes the run lock of every cluster, in name order. It waits for a lock
+`chalkctl rotate os-ca` takes the run lock of every cluster, in the order the clusters' `dependsOn`
+gives them. It waits for a lock
 another command holds and says so:
 
 ```text
@@ -305,8 +306,7 @@ due from the renewal window of the CA it replaces, two thirds into its lifetime:
 
 ```text
 rotation running: lab/serviceAccountKey, phase refresh (applied)
-rotation due: lab/cas expires 2027-03-01 (renewal window since 2026-12-01);
-  run chalkctl rotate lab/cas
+rotation due: lab/cas expires 2027-03-01 (renewal window since 2026-12-01); run chalkctl rotate lab/cas
 ```
 
 A `rotationPolicy` of `{auto: true}` on the `Fleet`, or on a `Cluster`, which narrows the Fleet's,

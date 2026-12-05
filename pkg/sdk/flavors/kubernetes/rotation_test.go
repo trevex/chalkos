@@ -52,6 +52,14 @@ func TestRotates(t *testing.T) {
 			t.Errorf("Rotates(lab/%s) = %v", name, got)
 		}
 	}
+	// A cluster of another flavor that declares an encryptionKey rotates it generically.
+	other := &materials.Declarations{Flavor: "router", Materials: map[string]materials.Material{"encryptionKey": {Type: materials.NamedSymmetricKey, Bytes: 32, NameTemplate: "k-{time}"}}}
+	if (sdkkubernetes.Flavor{}).Rotates(clustersecrets.Target{Cluster: "edge", Name: "encryptionKey"}, other) {
+		t.Error("the Kubernetes flavor claims the encryptionKey of a cluster of another flavor")
+	}
+	if (sdkkubernetes.Flavor{}).Rotates(clustersecrets.Target{Cluster: "lab", Name: "cas"}, nil) {
+		t.Error("the Kubernetes flavor claims cas without declarations")
+	}
 }
 
 // A Step sends at most one control plane its share, and the next control plane only once the one

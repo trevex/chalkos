@@ -22,7 +22,6 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -72,16 +71,10 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	ta.pollInterval = 5 * time.Millisecond
 	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
 	// The images of the cluster's flavor, from which chalkctl reads what each node's materials are
-	// cut by: those of the nodes without Kubernetes declare none.
+	// cut by: every image of a cluster declares the same materials.
 	kubernetes := slices.ContainsFunc(nodes, func(n testNode) bool { return n.kind != "" })
 	for _, n := range nodes {
-		dir := filepath.Join(ta.dir, "images", n.image)
-		writeImageDir(t, dir, n.image, "metal", testRootHash, kubernetes)
-		if kubernetes && n.kind == "" {
-			if err := os.Remove(filepath.Join(dir, materials.File)); err != nil {
-				t.Fatal(err)
-			}
-		}
+		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, kubernetes)
 	}
 	var specs []kuberotationtest.Spec
 	for _, n := range nodes {
@@ -651,16 +644,21 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	}
 }
 
-// TestRotateRefusesKubernetesWithoutAControlPlane checks that a Kubernetes kind on a cluster
-// without a control-plane node is refused before the secrets file records it.
-func TestRotateRefusesKubernetesWithoutAControlPlane(t *testing.T) {
-	l := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
-	err := l.rotate("cas")
-	if err == nil || !strings.Contains(err.Error(), "no control-plane node") {
-		t.Fatalf("err = %v, want the rotation refused", err)
+// TestRotateUnknownTarget refuses a target the images of the cluster do not declare before the
+// secrets file records anything, naming what the cluster has.
+func TestRotateUnknownTarget(t *testing.T) {
+	l := newRotationLab(t)
+	err := l.rotate("nope")
+	if want := "cluster lab declares no material or group nope (it has: cas, encryptionKey, serviceAccountKey)"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
 	}
-	if l.phase() != "" {
-		t.Errorf("the secrets file records %q", l.phase())
+	// A cluster without a flavor declares none.
+	plain := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
+	if err := plain.rotate("cas"); err == nil || !strings.Contains(err.Error(), "the images of cluster lab declare no materials, so it has no cas to rotate") {
+		t.Errorf("rotate cas of a cluster without a flavor: %v", err)
+	}
+	if l.phase() != "" || plain.phase() != "" {
+		t.Errorf("the secrets files record %q and %q", l.phase(), plain.phase())
 	}
 }
 
@@ -829,5 +827,57 @@ func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
 	}
 	if l.phase() != "accept applied" {
 		t.Errorf("the secrets file records %q, want the accept applied", l.phase())
+	}
+}
+
+// rotate os-ca runs over the nodes of every cluster: each cluster's run takes a token of its own,
+// every delivery to a node carries the token of the node's cluster, and the rotation finishes
+// with each node trusting the new OS CA alone.
+func TestRotateOSCAOnSeveralClusters(t *testing.T) {
+	ta := newTestApp(t)
+	ta.pollInterval = 5 * time.Millisecond
+	if err := ta.secrets.AddCluster("edge", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := ta.secrets.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+	nodes := []testNode{{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"w1", kubernetes.KindWorker, "w-metal"}, {"n1", "", "plain-metal"}}
+	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
+	fleetDocs, err := os.ReadFile(ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	split := strings.Replace(string(fleetDocs), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1) +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n"
+	writeFile(t, ta.fleetFile, split)
+	for _, n := range nodes {
+		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, n.kind != "")
+	}
+	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
+		{Name: "cp1", Kind: kubernetes.KindControlPlane}, {Name: "w1", Kind: kubernetes.KindWorker}, {Name: "n1", Cluster: "edge"},
+	}), t: t, ta: ta}
+	l.RefreshedAt = refreshedAt
+	for _, args := range [][]string{{"os-ca"}, {"os-ca", "--resume"}, {"os-ca", "--finish"}} {
+		if err := l.rotate(args...); err != nil {
+			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
+		}
+	}
+	if !strings.Contains(ta.stdout.String(), "rotation os-ca is finished") || l.secrets().Rotating() {
+		t.Errorf("the rotation did not finish:\n%s", ta.stdout)
+	}
+	for name, cluster := range map[string]string{"cp1": "lab", "w1": "lab", "n1": "edge"} {
+		n := l.Cluster.Cluster.Nodes[name]
+		if f := n.DeliveredFence(); !strings.HasPrefix(f, cluster+"/") {
+			t.Errorf("%s's last delivery carried the fence %q, want one of %s", name, f, cluster)
+		}
+		n.Mu.Lock()
+		fps, _ := pki.Fingerprints(n.Cert.OSCA())
+		n.Mu.Unlock()
+		if len(fps) != 1 {
+			t.Errorf("%s trusts %d OS CAs after the finish", name, len(fps))
+		}
 	}
 }

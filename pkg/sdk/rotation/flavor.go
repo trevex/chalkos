@@ -51,12 +51,17 @@ func rotators(flavors flavor.Set) []Rotations {
 }
 
 // rotatorOf is what runs t with the flavors and the declarations of t's cluster; nil when
-// nothing does.
-func rotatorOf(flavors flavor.Set, t clustersecrets.Target, d *materials.Declarations) Rotations {
+// nothing does. A rotation the secrets record, rot, whose materials an image change since its
+// begin dropped or moved to another group, continues as the generic rotation of the materials
+// its record names.
+func rotatorOf(flavors flavor.Set, t clustersecrets.Target, d *materials.Declarations, rot *clustersecrets.Rotation) Rotations {
 	for _, r := range rotators(flavors) {
 		if r.Rotates(t, d) {
 			return r
 		}
+	}
+	if rot != nil && len(rot.Materials) > 0 {
+		return materialRotations{}
 	}
 	return nil
 }

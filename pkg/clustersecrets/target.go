@@ -72,7 +72,7 @@ func (t Target) Materials(d *materials.Declarations) ([]string, error) {
 	if t.IsOSCA() || t.IsNodeCA() {
 		return nil, nil
 	}
-	if d == nil {
+	if d == nil || len(d.Materials) == 0 {
 		return nil, fmt.Errorf("the images of cluster %s declare no materials, so it has no %s to rotate", t.Cluster, t.Name)
 	}
 	if m, ok := d.Materials[t.Name]; ok {

@@ -23,6 +23,19 @@ const (
 	KindWorker       = "worker"
 )
 
+// RotationTargetCAs is the group of the Kubernetes CAs, as the Kubernetes images declare it and
+// chalkctl rotate <cluster>/cas rotates them together.
+const RotationTargetCAs = "cas"
+
+// CAsTarget is the rotate argument of the Kubernetes CAs of the cluster: <cluster>/cas, or cas
+// alone while the cluster is not known.
+func CAsTarget(cluster string) string {
+	if cluster == "" {
+		return RotationTargetCAs
+	}
+	return cluster + "/" + RotationTargetCAs
+}
+
 // Cluster is the node's Kubernetes cluster. translate.Cluster builds it from the node's
 // config and the image's Kubernetes facts (image.json), and nodeconfig writes it to ClusterFile.
 type Cluster struct {

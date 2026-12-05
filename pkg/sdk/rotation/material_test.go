@@ -165,3 +165,18 @@ func TestOSCARotationOverEveryCluster(t *testing.T) {
 		}
 	}
 }
+
+// A rotation whose material the cluster's images stopped declaring since its begin continues as
+// the generic rotation of the materials its record names.
+func TestStepContinuesARotationOfADroppedMaterial(t *testing.T) {
+	_, store, d, nodes := newTokenCluster(t, "v1")
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
+	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
+		t.Fatal(err)
+	}
+	req.Begin, req.Declarations = false, &materials.Declarations{APIVersion: materials.APIVersion}
+	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+	if p.Finished.Target.Name != "clusterToken" || store.Secrets().Clusters["db-a"].Rotation != nil {
+		t.Errorf("finished %+v", p.Finished)
+	}
+}

@@ -280,16 +280,16 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 // carries, for the role the flavors of its cluster give it.
 func (r *Run) cut(n Node) (*nodev1.Materials, error) {
 	c := r.clusterOf(n)
-	return sdkmaterials.For(r.d.flavorsOf(c), r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
+	return sdkmaterials.For(r.d.Flavors, r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
-// NodeCAHolders are the nodes that take part that a flavor of their cluster names as holders of
-// the node CA, cluster by cluster in the flavors' order and each once.
+// NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA,
+// cluster by cluster in the flavors' order and each once.
 func (r *Run) NodeCAHolders() []string {
 	var names []string
 	for _, c := range r.clusters() {
 		cr := r.of(c)
-		for _, f := range r.d.flavorsOf(c) {
+		for _, f := range r.d.Flavors {
 			rv, ok := f.(flavor.Revocation)
 			if !ok {
 				continue

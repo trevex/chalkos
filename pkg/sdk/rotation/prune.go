@@ -21,7 +21,7 @@ func (r *Run) prune(ctx context.Context, t clustersecrets.Target, keep bool) (li
 	}
 	for _, c := range r.clusters() {
 		cr := r.of(c)
-		for _, f := range r.d.flavorsOf(c) {
+		for _, f := range r.d.Flavors {
 			rv, ok := f.(flavor.Revocation)
 			if !ok {
 				continue

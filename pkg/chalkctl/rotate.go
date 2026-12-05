@@ -14,6 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/poll"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -135,7 +136,17 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 				return err
 			}
 		}
-		r.parts = append(r.parts, &rotationPart{cluster: c, addresses: addresses})
+		p := &rotationPart{cluster: c, addresses: addresses}
+		// A rotation of materials generates them from the declarations of the cluster's images,
+		// as chalkctl reads them from the images the fleet documents name.
+		if !t.IsOSCA() && !t.IsNodeCA() {
+			cd, _, err := clusterDeclarations(set, fc, false)
+			if err != nil {
+				return err
+			}
+			p.declarations = cd.Declarations
+		}
+		r.parts = append(r.parts, p)
 	}
 	file, err := a.openSecretsPerWrite(ctx, sf, change)
 	if err != nil {
@@ -148,7 +159,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
 	}
 	// The secrets file permits the request before any node's fence is raised. It is checked again
-	// once the run locks are taken, each cluster's in name order: another command's run may have
+	// once the run locks are taken, each cluster's in dependsOn order: another command's run may have
 	// moved the rotation on meanwhile.
 	if _, err := r.request(f); err != nil {
 		return err
@@ -196,6 +207,8 @@ type rotationPart struct {
 	cluster *cluster
 	// addresses are the nodes' chalkd addresses that --address gives.
 	addresses map[string]string
+	// declarations are what the cluster's images declare, for a rotation of materials.
+	declarations *materials.Declarations
 	// fence is the token the cluster's run took, which the calls to its nodes carry while the OS
 	// CA's rotation runs over several clusters.
 	fence client.Fence
@@ -203,7 +216,8 @@ type rotationPart struct {
 
 // fence takes the run lock of each cluster of the rotation and a token newer than every fence its
 // nodes hold, and raises them to it. A cluster's rotation fails while another command holds the
-// lock; the OS CA's waits for each, naming the holder. It returns ctx carrying the token of a
+// lock; the OS CA's takes them in the clusters' dependsOn order and waits for each, naming the
+// holder. It returns ctx carrying the token of a
 // cluster's rotation, and what releases the locks.
 func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Context, func(), error) {
 	var held []*fencing
@@ -320,17 +334,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	if err != nil {
 		return err
 	}
-	// A rotation of materials generates them from the declarations of the cluster's images, as
-	// chalkctl reads them from the images the fleet documents name: those of its first node whose
-	// image declares any.
-	if !r.target.IsOSCA() && !r.target.IsNodeCA() {
-		for _, n := range nodes {
-			if n.Declarations != nil {
-				req.Declarations = n.Declarations
-				break
-			}
-		}
-	}
+	req.Declarations = r.parts[0].declarations
 	d := &sdkrotation.Driver{Flavors: r.parts[0].cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
 	err = r.steps(ctx, d, nodes, req)
 	// A run that ends while a phase waits, as on Ctrl-C, handed out what the phase delivered too;

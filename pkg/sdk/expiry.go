@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -70,14 +71,6 @@ func Expiries(s clustersecrets.Secrets, cluster string, d *materials.Declaration
 			return nil, err
 		}
 	}
-	slices.SortStableFunc(list[2:], func(a, b Expiry) int {
-		if a.Target.Name < b.Target.Name {
-			return -1
-		}
-		if a.Target.Name > b.Target.Name {
-			return 1
-		}
-		return 0
-	})
+	slices.SortStableFunc(list[2:], func(a, b Expiry) int { return cmp.Compare(a.Target.Name, b.Target.Name) })
 	return list, nil
 }

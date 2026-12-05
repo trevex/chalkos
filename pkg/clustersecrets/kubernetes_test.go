@@ -59,7 +59,7 @@ func TestKubernetesViewRoundTrip(t *testing.T) {
 		string(k.Accepted.EncryptionKeys[0].Key) != string(ok.EncryptionKey) {
 		t.Errorf("the view reads accepted %v", k.Accepted)
 	}
-	if err := s.SetKubernetes("lab", k); err != nil {
+	if err := s.setKubernetes("lab", k); err != nil {
 		t.Fatal(err)
 	}
 	after, err := json.Marshal(s.Clusters["lab"].Materials)
@@ -135,7 +135,7 @@ func TestValidateRejectsSharedCAs(t *testing.T) {
 	s := generate(t)
 	k := kube(t, s)
 	addDeclared(t, &s, "edge", "kubernetes", kubernetesDeclarations())
-	if err := s.SetKubernetes("edge", k); err != nil {
+	if err := s.setKubernetes("edge", k); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "clusters.edge.materials.ca") {

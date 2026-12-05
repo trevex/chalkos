@@ -110,7 +110,7 @@ func TestNodeUnrevoke(t *testing.T) {
 
 	ta.stdout.Reset()
 	err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w2", "--via", "n1"}, addr))
-	if err == nil || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate cas") || !strings.Contains(err.Error(), "--allow-old-ca") {
+	if err == nil || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate lab/cas") || !strings.Contains(err.Error(), "--allow-old-ca") {
 		t.Errorf("unrevoking w2: %v, want the node's refusal naming the rotations", err)
 	}
 	if list, _ := revoked.Load(ctx, cs); !list["w2"].Equal(future) {
@@ -119,7 +119,7 @@ func TestNodeUnrevoke(t *testing.T) {
 	if err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w2", "--via", "n1", "--allow-old-ca"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.stdout.String(); !strings.HasPrefix(got, "unrevoked node w2; ") || !strings.Contains(got, "work again until they expire: the os-ca and cas were not rotated since") {
+	if got := ta.stdout.String(); !strings.HasPrefix(got, "unrevoked node w2; ") || !strings.Contains(got, "work again until they expire: the os-ca and lab/cas were not rotated since") {
 		t.Errorf("forced: stdout = %q", got)
 	}
 	if list, _ := revoked.Load(ctx, cs); len(list) != 0 {

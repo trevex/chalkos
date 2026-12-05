@@ -812,7 +812,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 			edge, _ := s.KubernetesOf("edge")
 			pub, _ := pki.ServiceAccountPublicKey(kube(t, generate(t)).ServiceAccountKey)
 			edge.Accepted.ServiceAccountKeys = []string{pub}
-			if err := s.SetKubernetes("edge", edge); err != nil {
+			if err := s.setKubernetes("edge", edge); err != nil {
 				t.Fatal(err)
 			}
 			record(s, Rotation{Target: "serviceAccountKey", Materials: []string{"serviceAccountKey"}, Phase: PhaseFinish})

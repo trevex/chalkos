@@ -125,8 +125,10 @@ type Node struct {
 
 	Mu   sync.Mutex
 	Down bool
-	// fence is the token the node accepted last; nil before any. Mu guards it.
-	fence *nodev1.Fence
+	// fence is the token the node accepted last; nil before any. delivered is the token the last
+	// ApplyConfig carried, "" without one. Mu guards both.
+	fence     *nodev1.Fence
+	delivered string
 
 	// Flavor is another flavor's fake for this node, nil without one.
 	Flavor Flavor
@@ -159,6 +161,11 @@ func (n *Node) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoRes
 func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
+	}
+	if info, ok := connect.CallInfoForServerContext(ctx); ok {
+		n.Mu.Lock()
+		n.delivered = info.RequestHeader().Get(client.FenceHeader)
+		n.Mu.Unlock()
 	}
 	switch {
 	case req.Trust != nil:
@@ -229,6 +236,13 @@ func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.Fence
 	defer n.Mu.Unlock()
 	n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: info.RequestHeader().Get(client.ExecutorHeader)}
 	return &nodev1.FenceResponse{Fence: n.fence}, nil
+}
+
+// DeliveredFence is the fencing token the node's last ApplyConfig carried, "" without one.
+func (n *Node) DeliveredFence() string {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	return n.delivered
 }
 
 // ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.

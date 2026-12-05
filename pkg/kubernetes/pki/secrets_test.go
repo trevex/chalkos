@@ -355,7 +355,7 @@ func TestShareValidateFor(t *testing.T) {
 func withNodeCA(t *testing.T, k *clustersecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
 	s := secretstest.Kubernetes(t, "lab", now)
-	if err := s.SetKubernetes("lab", *k); err != nil {
+	if err := secretstest.SetKubernetes(&s, "lab", *k); err != nil {
 		t.Fatal(err)
 	}
 	return &s

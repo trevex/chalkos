@@ -54,7 +54,7 @@ func maxTokenExpiration(nodes []rotation.Node) (time.Duration, error) {
 // The targets the Kubernetes flavor rotates itself: its CAs' group, the service-account key and
 // the encryption key, as its images declare them.
 const (
-	TargetCAs               = "cas"
+	TargetCAs               = k8s.RotationTargetCAs
 	TargetServiceAccountKey = "serviceAccountKey"
 	TargetEncryptionKey     = "encryptionKey"
 )
@@ -67,10 +67,11 @@ var targetNames = map[string]string{
 }
 
 // Rotates claims the Kubernetes CAs' group, the service-account key and the encryption key of a
-// cluster; the driver rotates its other materials generically.
-func (Flavor) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
+// cluster whose images are of the Kubernetes flavor; the driver rotates other materials, and a
+// material of the same name another flavor declares, generically.
+func (f Flavor) Rotates(t clustersecrets.Target, d *materials.Declarations) bool {
 	_, ok := targetNames[t.Name]
-	return ok && t.Cluster != ""
+	return ok && t.Cluster != "" && d != nil && d.Flavor == f.Name()
 }
 
 // nodesOfKind are the names of the nodes of a Kubernetes kind, in the order given.

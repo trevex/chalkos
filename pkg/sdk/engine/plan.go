@@ -453,10 +453,10 @@ func (e *Engine) planReboot(ctx context.Context) error {
 	return e.findCoordinators(ctx, map[string]bool{name: n.coordinator()}, []*node{n})
 }
 
-// planDeliver reads, before anything is delivered, each node's flavor and, for several nodes, its
-// status and the version it gets. Only when a constraint reports a change does it read the nodes'
-// roles, have the constraints check the versions the cluster's nodes run, and find the
-// coordinators.
+// planDeliver reads, before anything is delivered, each node's flavor and, for several nodes, a
+// resume or a front end that refreshes, its status and the version it gets. Only when a constraint
+// reports a change does it read the nodes' roles, have the constraints check the versions the
+// cluster's nodes run, and find the coordinators.
 func (e *Engine) planDeliver(ctx context.Context) error {
 	names := e.req.Nodes
 	obs := map[string]Observation{}

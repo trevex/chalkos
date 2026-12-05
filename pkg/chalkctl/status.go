@@ -395,12 +395,11 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 		if !e.Due(now) {
 			continue
 		}
-		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s);", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
-		next := "\n  run chalkctl rotate " + e.Target.String()
+		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s); ", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
 		if auto {
-			next = " rotationPolicy\n  auto applies under the controller; run chalkctl rotate " + e.Target.String()
+			line += "rotationPolicy auto applies under the controller; "
 		}
-		lines = append(lines, line+next)
+		lines = append(lines, line+"run chalkctl rotate "+e.Target.String())
 	}
 	return lines
 }

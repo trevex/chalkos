@@ -239,7 +239,7 @@ func TestStepRefuses(t *testing.T) {
 		t.Errorf("err = %v, want ErrNoRotation", err)
 	}
 	_, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "nope"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true})
-	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || !strings.Contains(err.Error(), "nothing rotates lab/nope") || store.Secrets().Rotating() {
+	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || !strings.Contains(err.Error(), "cluster lab declares no material or group nope") || store.Secrets().Rotating() {
 		t.Errorf("err = %v, want a target nothing rotates refused and no rotation begun", err)
 	}
 	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {

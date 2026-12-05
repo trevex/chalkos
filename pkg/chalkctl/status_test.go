@@ -311,7 +311,7 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s);\n  run chalkctl rotate %s/node-ca",
+	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); run chalkctl rotate %s/node-ca",
 		c.name, nodeCA[1].NotAfter.UTC().Format(time.DateOnly), nodeCA[1].RenewAt.UTC().Format(time.DateOnly), c.name)
 	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: os-ca expires ") {
 		t.Errorf("lines %q, want the OS CA's first and %q", lines, want)
