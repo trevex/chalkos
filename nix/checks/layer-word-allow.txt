@@ -19,9 +19,8 @@
 ^nix/checks/release\.nix:
 
 # JSON keys of data already on nodes and in secrets files, which stay as they are.
-^pkg/clustersecrets/unrefreshed(_test)?\.go:.*json:"layer"
 ^pkg/identity/identity(_test)?\.go:.*json:"layers"
-^pkg/(identity/identity|clustersecrets/unrefreshed)\.go:.*JSON key stays layers?
+^pkg/identity/identity\.go:.*JSON key stays layers?
 "layers": ?[{]
 `layers(\.kubernetes)?`
 

@@ -126,7 +126,7 @@ func (f *fileStore) write(ctx context.Context, change func(fresh *clustersecrets
 
 // update saves a copy of the secrets that change changed: with per-write locking, change edits the
 // file as it is then, as it changes another part than the rotation's own. It records what was
-// done already, as the revocations a phase did not refresh, so ctx ending, as on Ctrl-C, does not
+// done already, as the pending revocations that ran again, so ctx ending, as on Ctrl-C, does not
 // end its wait for the file's lock.
 func (f *fileStore) update(ctx context.Context, t sdkrotation.Transition, change func(s *clustersecrets.Secrets) error) error {
 	if f.file.perWrite {
