@@ -42,6 +42,9 @@ type PolicyParams struct {
 	Timeout time.Duration
 	// GateWait is how long a phase's gates are retried, such as a wait for etcd's quorum.
 	GateWait time.Duration
+	// AllowDisruption lets gates pass that say the cluster loses availability, as
+	// --allow-disruption does.
+	AllowDisruption bool
 }
 
 // Orchestrated is a flavor whose nodes a run holds, checks and orders through a Policy. A node
@@ -63,24 +66,41 @@ type Policy interface {
 }
 
 // PhaseSpec is a phase's hooks: gates are retried until Timeout and must all pass, then actions
-// run once each. A Timeout of 0 is the run's PolicyParams.GateWait.
+// run, each retried while it asks to be with a poll.Later error. A Timeout of 0 is the run's
+// PolicyParams.GateWait. Rerun runs the gates again after an action ran; OnTimeout says what a
+// gate's timeout does: OnTimeoutFail, as when empty, or OnTimeoutPause.
 type PhaseSpec struct {
 	Gates, Actions []Hook
 	Timeout        time.Duration
+	Rerun          bool
+	OnTimeout      string
 }
+
+// What a gate's timeout does.
+const (
+	OnTimeoutFail  = "fail"
+	OnTimeoutPause = "pause"
+)
 
 // Hook is a gate or an action of a phase.
 type Hook struct {
 	// Name names it in the record's pinned choices and trail, as "etcd-quorum".
 	Name string
-	// When selects the nodes it runs for, by role; nil runs it for every node.
+	// Step names it in its step in place of Name, as a descriptor's step does with its place in
+	// the phase, "actions[1]/drain", so two steps of one hook have a result and a pin each.
+	Step string
+	// When selects the nodes it runs for, by role; nil runs it for every node. Go policies set it.
 	When func(flavor.Role) bool
+	// Applies, when set, decides in place of When for the target, as a descriptor's step's when
+	// does over the target's facts, config and change.
+	Applies func(ctx context.Context, x Exec, target string) (bool, error)
 	// Completion marks an action that releases a node, which runs also after a stop request or
 	// another node's failure, never after another executor took over.
 	Completion bool
-	// Run runs it for node. A gate's poll.Permanent error denies at once, any other error is
-	// retried until the phase's timeout.
-	Run func(ctx context.Context, x Exec, node string) error
+	// Run runs it for the target. A gate's poll.Permanent error denies at once, any other error is
+	// retried until the phase's timeout, a poll.Later one after its delay. An action's poll.Later
+	// error is retried the same way, until the run's timeout; any other ends the run.
+	Run func(ctx context.Context, x Exec, target string) error
 }
 
 // Constraint is a bound a flavor's cluster keeps across its nodes, such as Kubernetes's version

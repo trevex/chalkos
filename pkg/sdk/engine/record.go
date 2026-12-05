@@ -113,6 +113,10 @@ type Inputs struct {
 	NoHold         bool     `json:"noHold,omitempty"`
 	NoConfirm      bool     `json:"noConfirm,omitempty"`
 	Options        Options  `json:"options,omitempty"`
+	// Set are the values of descriptor flags the run was given, by flavor.
+	Set Options `json:"set,omitempty"`
+	// AllowDisruption lets gates pass that say the cluster loses availability.
+	AllowDisruption bool `json:"allowDisruption,omitempty"`
 	// Images are the images an upgrade stages, by name.
 	Images map[string]ImageInput `json:"images,omitempty"`
 	// Documents are the versions of the config each node gets, by node.

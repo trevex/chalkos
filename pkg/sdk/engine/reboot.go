@@ -476,11 +476,22 @@ func (e *Engine) releaseAfter(ctx context.Context, n *node, err error) error {
 // applies reports whether the hook runs for a node of the role.
 func (h Hook) applies(role flavor.Role) bool { return h.When == nil || h.When(role) }
 
+// applies reports whether the hook h of the phase p runs for the node: its Applies decides when
+// set, else its When over the node's role.
+func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, error) {
+	if h.Applies != nil {
+		return h.Applies(ctx, e.execFor(n, p, h), n.name)
+	}
+	return h.applies(n.role), nil
+}
+
 // hold runs the phase's gates for the node, each retried until the phase's timeout, then its
-// actions, each once the run may still send something; nothing for a node without a policy. Gates
-// alone hold nothing: the record says Holding from before the first action. Before a reboot, the
-// caller records the node held once hold passed, and the node is held once one action passed, so
-// a stop before the others releases it; a node no action held is never released.
+// actions, each once the run may still send something and retried while it asks to be, then, for
+// a phase that reruns them, the gates again when an action ran; nothing for a node without a
+// policy. Gates alone hold nothing: the record says Holding from before the first action. Before
+// a reboot, the caller records the node held once hold passed, and the node is held once one
+// action passed, so a stop before the others releases it; a node no action held is never
+// released.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -490,18 +501,15 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if p == BeforeDelivery {
 		step = "hold-delivery"
 	}
-	for _, h := range spec.Gates {
-		if !h.applies(n.role) {
-			continue
-		}
-		x := e.execFor(n, p, h)
-		if err := poll.Until(ctx, "", cmp.Or(spec.Timeout, e.gateWait()), e.poll(), func(ctx context.Context) error { return h.Run(ctx, x, n.name) }); err != nil {
-			return err
-		}
+	if err := e.gates(ctx, n, p, spec); err != nil {
+		return err
 	}
 	dispatched := false
 	for _, h := range spec.Actions {
-		if !h.applies(n.role) {
+		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		if !dispatched {
@@ -519,14 +527,53 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 			n.held = true
 		}
 	}
+	if spec.Rerun && dispatched {
+		return e.gates(ctx, n, p, spec)
+	}
 	return nil
 }
 
-// runAction runs the action h of the phase p for the node, for the run's timeout at most.
+// gates runs the phase's gates that apply to the node, each retried until the phase's timeout, a
+// poll.Later error after its delay. A gate's timeout under OnTimeoutPause says that it would pause
+// the run, which it fails for now.
+func (e *Engine) gates(ctx context.Context, n *node, p Phase, spec PhaseSpec) error {
+	for _, h := range spec.Gates {
+		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		x := e.execFor(n, p, h)
+		denied := false
+		err := poll.Until(ctx, "", cmp.Or(spec.Timeout, e.gateWait()), e.poll(), func(ctx context.Context) error {
+			err := h.Run(ctx, x, n.name)
+			_, denied = errors.AsType[poll.Permanent](err)
+			return err
+		})
+		if err != nil && !denied && ctx.Err() == nil && spec.OnTimeout == OnTimeoutPause {
+			return fmt.Errorf("%w; the phase pauses the run on a timeout, which comes with cluster health", err)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runAction runs the action h of the phase p for the node, for the run's timeout at most, again
+// after the delay of each poll.Later error.
 func (e *Engine) runAction(ctx context.Context, n *node, p Phase, h Hook) error {
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
-	return h.Run(ctx, e.execFor(n, p, h), n.name)
+	x := e.execFor(n, p, h)
+	return poll.UntilDone(ctx, "", e.poll(), func(ctx context.Context) error {
+		err := h.Run(ctx, x, n.name)
+		if _, later := errors.AsType[poll.Later](err); err == nil || later {
+			return err
+		}
+		return poll.Permanent{Err: err}
+	})
 }
 
 // releaseHooks runs the node's afterReboot actions, which release it, and records it released.
@@ -556,7 +603,10 @@ func (e *Engine) releaseHooks(ctx context.Context, n *node) error {
 	}
 	var stopped error
 	for _, h := range n.policy.Phase(AfterReboot).Actions {
-		if !h.applies(n.role) {
+		if ok, err := e.applies(done, n, AfterReboot, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		if !h.Completion && ctx.Err() != nil {
@@ -654,7 +704,10 @@ func (e *Engine) ready(ctx context.Context, n *node) error {
 		return nil
 	}
 	for _, h := range n.policy.Phase(Ready).Gates {
-		if h.When != nil && !h.When(n.role) {
+		if ok, err := e.applies(ctx, n, Ready, h); err != nil || !ok {
+			if err != nil {
+				return flavor.Named(n.name, err)
+			}
 			continue
 		}
 		if err := h.Run(ctx, e.execFor(n, Ready, h), n.name); err != nil {

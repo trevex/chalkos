@@ -20,9 +20,14 @@ import (
 // deliverNode delivers the config to the node and reports whether it did. A node that runs it
 // already, as the plan read and the run reads again, gets nothing, but in an ordered delivery a
 // coordinator is then checked as if delivered, so a rerun continues once it serves its cluster. An
-// ordered delivery's coordinator is held before each delivery and gets a new config on trial.
+// ordered delivery's coordinator is held before each delivery and gets a new config on trial. A
+// node of a flavor with a descriptor passes its beforeDelivery phase before each delivery, and its
+// delivered gates after one: retried until the trial's deadline when on trial, else until the
+// phase's timeout, whose failure stops the run before its next wave.
 func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	coordinator := e.goesFirst(n)
+	_, described := n.policy.(*descriptorPolicy)
+	held := coordinator || described
 	resume := false
 	if n.runs != "" {
 		var st *nodev1.StatusResponse
@@ -45,7 +50,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		} else {
 			e.say("%s runs config %s, but gets a delivery all the same; delivering it for good", n.name, n.version)
 		}
-		if coordinator {
+		if held {
 			if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 				return false, err
 			}
@@ -53,8 +58,11 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		if err := e.deliver(ctx, n, 0, true); err != nil {
 			return true, err
 		}
-		if coordinator {
+		switch {
+		case coordinator:
 			return true, e.waitDelivered(ctx, n.name, time.Now().Add(RolloutTrial))
+		case described:
+			return true, e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
 		}
 		return true, nil
 	}
@@ -65,7 +73,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		}
 		return false, nil
 	}
-	if coordinator {
+	if held {
 		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 			return false, err
 		}
@@ -74,7 +82,17 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	if (coordinator || e.req.Until == UntilDeliver) && try == 0 {
 		try = RolloutTrial
 	}
-	return true, e.deliver(ctx, n, try, e.req.NoConfirm || e.req.Until == UntilDeliver)
+	if err := e.deliver(ctx, n, try, e.req.NoConfirm || e.req.Until == UntilDeliver); err != nil || try > 0 || !described {
+		return true, err
+	}
+	// A trial's confirmation waits for the delivered gates; a delivery for good runs them now.
+	return true, e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+}
+
+// deliveredUntil is how long the delivered gates of a node without a trial are retried: their
+// phase's timeout, else the run's GateWait.
+func (e *Engine) deliveredUntil(n *node) time.Time {
+	return time.Now().Add(cmp.Or(n.policy.Phase(Delivered).Timeout, e.gateWait()))
 }
 
 // unfinished reports whether the activation a, of the node's running config, stopped part way
@@ -444,7 +462,13 @@ func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl 
 		n.role = planned.role
 		return n, nil
 	}
-	if !slices.ContainsFunc(n.policy.Phase(Delivered).Gates, func(h Hook) bool { return h.When != nil }) {
+	// A descriptor reads the role from what the run read of the node.
+	if d, ok := n.policy.(*descriptorPolicy); ok {
+		role, err := d.role(name)
+		n.role = role
+		return n, err
+	}
+	if !slices.ContainsFunc(n.policy.Phase(Delivered).Gates, func(h Hook) bool { return h.When != nil || h.Applies != nil }) {
 		return n, nil
 	}
 	role, _, err := e.readRole(ctx, conn, fl)
@@ -463,7 +487,10 @@ func (e *Engine) delivered(ctx context.Context, n *node, said *bool) error {
 		*said = true
 	}
 	for _, h := range n.policy.Phase(Delivered).Gates {
-		if !h.applies(n.role) {
+		if ok, err := e.applies(ctx, n, Delivered, h); err != nil || !ok {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		if err := h.Run(ctx, e.execFor(n, Delivered, h), n.name); err != nil {

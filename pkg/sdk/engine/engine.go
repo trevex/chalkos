@@ -18,6 +18,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -72,6 +74,13 @@ type Request struct {
 	// DefaultTimeout.
 	Timeout time.Duration
 	Options Options
+	// Set are the values of flags of flavors' orchestration descriptors, by flavor and then by
+	// flag, as --set gives them: {"acmedb": {"maxLag": "5"}}. Plan refuses one its flavor's
+	// descriptor does not declare.
+	Set Options
+	// AllowDisruption lets gates pass that say the cluster loses availability, as
+	// --allow-disruption does: their reason goes into the trail.
+	AllowDisruption bool
 	// Resume is the unfinished run a resume continues, which Engine.Resume starts in place of
 	// Start. Plan then reads the version of the config each node of a delivery gets, and leaves
 	// alone a trial the run left open, which Resume settles.
@@ -101,6 +110,8 @@ type Image interface {
 	Stream() (r io.Reader, done func(), err error)
 	// Facts are the image's flavor facts, which constraints check; nil without.
 	Facts() *anypb.Any
+	// Bundle is the image's orchestration descriptor and hook table; nil without either.
+	Bundle() (*orchestration.Bundle, error)
 	// Origin is where the front end read the image, for the record: an image directory, a raw
 	// image or a registry reference.
 	Origin() string
@@ -148,6 +159,14 @@ type Observation struct {
 	// flavor has a Policy, which holds it through its phases.
 	Role  flavor.Role
 	Roled bool
+	// Bundle is the running image's orchestration descriptor and hook table, nil without, and
+	// Image its flavor facts as JSON, nil without.
+	Bundle *orchestration.Bundle
+	Image  map[string]any
+	// Config is the config the node runs, read with roles for a flavor with a descriptor, and
+	// Facts what its descriptor's facts hook answered, nil without one.
+	Config *config.Redacted
+	Facts  map[string]any
 }
 
 // Engine runs a rollout: Plan, then Start, then Run, once.
@@ -185,6 +204,8 @@ type Engine struct {
 	coordinators []string
 	// ordered are the flavors whose constraints a delivery changes.
 	ordered map[string]bool
+	// descriptorWaves are the waves of the run's nodes of flavors with a descriptor.
+	descriptorWaves [][]string
 	// rollbackTo is the image a rollback boots.
 	rollbackTo *nodev1.BootImage
 	withheld   atomic.Bool
@@ -197,6 +218,13 @@ type Engine struct {
 	fenceOnce sync.Once
 	fenced    context.Context
 	fence     context.CancelCauseFunc
+
+	// seen is what the run read of the cluster's nodes, refreshed before each wave, which
+	// descriptors' variables are made of; bundles are the descriptors compiled, by digest. seenMu
+	// guards both.
+	seenMu  sync.Mutex
+	seen    map[string]Observation
+	bundles map[string]*orchestration.Compiled
 
 	mu      sync.Mutex
 	rec     *Record
@@ -297,6 +325,9 @@ type node struct {
 	// refresh is set for a node that runs the config but gets a delivery all the same, as a
 	// Refresher says.
 	refresh bool
+	// first is set for a node of a flavor with a descriptor that an order entry of maxParallel 1
+	// takes: a delivery holds it, puts its config on trial and confirms it before the next.
+	first bool
 }
 
 // coordinator reports whether the node acts for the others in its flavor's cluster.
@@ -339,11 +370,13 @@ func (e *Engine) buildPolicies() {
 	e.policies = map[string]Policy{}
 	for _, o := range flavor.Hooks[Orchestrated](e.Flavors) {
 		name := o.(flavor.Flavor).Name()
-		e.policies[name] = o.Policy(PolicyParams{Options: e.req.Options[name], Timeout: e.timeout(), GateWait: e.gateWait()})
+		e.policies[name] = o.Policy(PolicyParams{Options: e.req.Options[name], Timeout: e.timeout(), GateWait: e.gateWait(), AllowDisruption: e.req.AllowDisruption})
 	}
 }
 
-// Observe reads what a node runs, its status and, with roles, its role in its flavor's cluster.
+// Observe reads what a node runs, its status, its image's orchestration bundle and, with roles,
+// its role in its flavor's cluster; for a flavor with a descriptor also its config and its facts
+// hook's answer.
 func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observation, error) {
 	var o Observation
 	err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
@@ -355,14 +388,33 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		if err != nil {
 			return err
 		}
-		if roles {
-			if o.Role, o.Roled, err = e.readRole(ctx, conn, info.GetFlavor()); err != nil {
+		o.Info, o.Status = info, st
+		// A plain image carries no orchestration.
+		if info.GetFlavor() == "" {
+			return nil
+		}
+		if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
+			return err
+		}
+		if !roles {
+			return nil
+		}
+		if o.Bundle != nil && o.Bundle.Descriptor != nil {
+			running, err := sdk.SlotConfig(ctx, conn, false)
+			if err != nil {
+				return err
+			}
+			o.Config = &running
+			if o.Facts, err = e.factsOf(ctx, conn, name, o.Bundle); err != nil {
 				return err
 			}
 		}
-		o.Info, o.Status = info, st
-		return nil
+		o.Role, o.Roled, err = e.readRole(ctx, conn, info.GetFlavor())
+		return err
 	})
+	if err == nil && roles {
+		e.see(name, o)
+	}
 	return o, err
 }
 
@@ -418,12 +470,23 @@ func (e *Engine) RollbackTo() *nodev1.BootImage { return e.rollbackTo }
 // Coordinators are the cluster's nodes that act for the others.
 func (e *Engine) Coordinators() []string { return slices.Clone(e.coordinators) }
 
-// Ordered reports whether a delivery goes in its constraints' order.
-func (e *Engine) Ordered() bool { return len(e.ordered) > 0 }
+// Ordered reports whether a delivery goes in order: its constraints', or one a descriptor's order
+// makes, in which a node goes first.
+func (e *Engine) Ordered() bool {
+	if len(e.ordered) > 0 {
+		return true
+	}
+	for _, n := range e.nodes {
+		if n.first {
+			return true
+		}
+	}
+	return false
+}
 
-// split sorts the run's nodes into the coordinators and the others, each by name.
-func (e *Engine) split() (coordinators, others []string) {
-	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+// split sorts the nodes named, by name, into the coordinators and the others.
+func (e *Engine) split(names []string) (coordinators, others []string) {
+	for _, name := range slices.Sorted(slices.Values(names)) {
 		if e.goesFirst(e.nodes[name]) {
 			coordinators = append(coordinators, name)
 		} else {
@@ -434,8 +497,11 @@ func (e *Engine) split() (coordinators, others []string) {
 }
 
 // goesFirst reports whether the node goes first, one at a time: a coordinator, and in a delivery
-// one of a flavor the delivery orders.
+// one of a flavor the delivery orders, or one an order entry of maxParallel 1 takes.
 func (e *Engine) goesFirst(n *node) bool {
+	if _, ok := n.policy.(*descriptorPolicy); ok && e.req.Kind == KindDeliver {
+		return n.first
+	}
 	if e.req.Kind == KindDeliver {
 		return n.coordinator() && e.ordered[n.flavor]
 	}
@@ -443,25 +509,33 @@ func (e *Engine) goesFirst(n *node) bool {
 }
 
 // Order is the order the run takes its nodes in.
-func (e *Engine) Order() []string {
-	if e.req.Kind == KindDeliver && !e.Ordered() {
-		return slices.Clone(e.req.Nodes)
-	}
-	coordinators, others := e.split()
-	return append(coordinators, others...)
-}
+func (e *Engine) Order() []string { return slices.Concat(e.waves()...) }
 
-// waves are the run's waves: each coordinator alone, then the other nodes in batches of
-// MaxUnavailable; a delivery's nodes one at a time.
+// waves are the run's waves: those of the flavors with a descriptor first, as their order makes
+// them; then each other coordinator alone, then the other nodes in batches of MaxUnavailable; a
+// delivery's other nodes one at a time, in the order named unless the delivery is ordered.
 func (e *Engine) waves() [][]string {
-	var waves [][]string
+	waves := slices.Clone(e.descriptorWaves)
+	var rest []string
+	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+		if _, ok := e.nodes[name].policy.(*descriptorPolicy); !ok {
+			rest = append(rest, name)
+		}
+	}
 	if e.req.Kind == KindDeliver {
-		for _, name := range e.Order() {
+		order := rest
+		if len(e.ordered) == 0 {
+			order = slices.DeleteFunc(slices.Clone(e.req.Nodes), func(name string) bool { return !slices.Contains(rest, name) })
+		} else {
+			coordinators, others := e.split(rest)
+			order = append(coordinators, others...)
+		}
+		for _, name := range order {
 			waves = append(waves, []string{name})
 		}
 		return waves
 	}
-	coordinators, others := e.split()
+	coordinators, others := e.split(rest)
 	for _, name := range coordinators {
 		waves = append(waves, []string{name})
 	}
@@ -469,6 +543,35 @@ func (e *Engine) waves() [][]string {
 		waves = append(waves, batch)
 	}
 	return waves
+}
+
+// planWaves orders the run's nodes of each flavor with a descriptor, flavor by flavor, as its
+// order says.
+func (e *Engine) planWaves() error {
+	e.descriptorWaves = nil
+	ds := e.descriptors()
+	for _, fl := range slices.Sorted(maps.Keys(ds)) {
+		// The nodes' variables were made before the plan gave them their images.
+		ds[fl].forget()
+		var names []string
+		for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+			if e.nodes[name].policy == Policy(ds[fl]) {
+				names = append(names, name)
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		waves, first, err := ds[fl].waves(names)
+		if err != nil {
+			return err
+		}
+		for name, f := range first {
+			e.nodes[name].first = f
+		}
+		e.descriptorWaves = append(e.descriptorWaves, waves...)
+	}
+	return nil
 }
 
 // Start takes the run's fence over every node of the cluster, through Take, names the run and
@@ -717,6 +820,10 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	}
 	wave := waves[e.wave]
 	e.wave++
+	// The facts a descriptor reads are read once per wave; the plan read them for the first.
+	if e.wave > 1 {
+		e.refresh(ctx)
+	}
 	e.mu.Lock()
 	e.rec.Current = wave
 	e.mu.Unlock()

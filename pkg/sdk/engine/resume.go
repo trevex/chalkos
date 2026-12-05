@@ -113,7 +113,18 @@ func sameInputs(old, now *Record) error {
 	if w, n := old.Inputs.RollbackTo, now.Inputs.RollbackTo; w != "" && n != w {
 		return refuse("the nodes roll back to", short(n), short(w))
 	}
+	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
+		return refuse("disruption is", allowed(n), allowed(w))
+	}
 	return nil
+}
+
+// allowed says whether a run allows disruption, in sameInputs' words.
+func allowed(disruption bool) string {
+	if disruption {
+		return "allowed"
+	}
+	return "not allowed"
 }
 
 // untouched reports whether the run finished the node, or sent it nothing: a resume may leave it

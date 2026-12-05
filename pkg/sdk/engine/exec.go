@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -11,7 +12,7 @@ import (
 )
 
 // exec is the Exec of a node's hook or of a constraint: step names the hook in the record's pinned
-// choices, as "upgrade/cp3/beforeReboot/etcd-quorum".
+// choices and in its calls' result keys, as "upgrade/cp3/beforeReboot/etcd-quorum".
 type exec struct {
 	e      *Engine
 	flavor string
@@ -20,7 +21,7 @@ type exec struct {
 
 // execFor is the Exec of the node's hook h in phase p.
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
-	return exec{e: e, flavor: n.flavor, step: string(e.req.Kind) + "/" + n.name + "/" + string(p) + "/" + h.Name}
+	return exec{e: e, flavor: n.flavor, step: string(e.req.Kind) + "/" + n.name + "/" + string(p) + "/" + cmp.Or(h.Step, h.Name)}
 }
 
 func (x exec) Say(format string, args ...any) { x.e.say(format, args...) }
@@ -41,33 +42,42 @@ func (x exec) Via(ctx context.Context, prefer string, next func(error) bool, fn 
 	if i := slices.Index(names, prefer); i > 0 {
 		names = append([]string{prefer}, slices.Delete(names, i, i+1)...)
 	}
-	if pinned := x.e.pinned(x.step); pinned != "" {
+	if len(names) == 0 {
+		return "", ErrNoCoordinator
+	}
+	return x.e.viaNodes(ctx, x.step, names, next, func(_ string, conn *client.Conn) error { return fn(conn) })
+}
+
+// viaNodes calls fn on the first of names that answers: the run's pinned choice for step first,
+// then the others in order, moving on past those whose error next accepts. It pins the node it
+// tries in the record before it calls it. It asks no other node once the run may send nothing
+// more, cannot save its choice, or was refused for a newer fence.
+func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next func(error) bool, fn func(name string, conn *client.Conn) error) (string, error) {
+	names = slices.Clone(names)
+	if pinned := e.pinned(step); pinned != "" {
 		if i := slices.Index(names, pinned); i > 0 {
 			names = append([]string{pinned}, slices.Delete(names, i, i+1)...)
 		}
 	}
-	if len(names) == 0 {
-		return "", ErrNoCoordinator
-	}
-	// A run that may send nothing more, cannot pin its choice, or was refused for a newer fence
-	// asks no other coordinator.
 	var refused error
+	var tried string
 	return flavor.ViaFirst(ctx, func(ctx context.Context, name string, fn func(*client.Conn) error) error {
-		if refused = x.e.allowed(ctx); refused != nil {
+		if refused = e.allowed(ctx); refused != nil {
 			return refused
 		}
-		if refused = x.e.pin(ctx, x.step, name); refused != nil {
+		if refused = e.pin(ctx, step, name); refused != nil {
 			return refused
 		}
 		// The lease may have lapsed while the pin was saved.
-		if refused = x.e.allowed(ctx); refused != nil {
+		if refused = e.allowed(ctx); refused != nil {
 			return refused
 		}
-		return x.e.call(ctx, name, fn)
+		tried = name
+		return e.call(ctx, name, fn)
 	}, names, func(err error) bool {
 		_, fenced := Fenced(err)
 		return refused == nil && !fenced && next(err)
-	}, fn)
+	}, func(conn *client.Conn) error { return fn(tried, conn) })
 }
 
 func (x exec) Each(ctx context.Context, names []string, fn func(ctx context.Context, conn *client.Conn) (any, error)) []NodeResult {

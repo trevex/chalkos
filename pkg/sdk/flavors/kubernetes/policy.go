@@ -80,11 +80,12 @@ func viaControlPlanes(ctx context.Context, x engine.Exec, prefer string, next fu
 
 // quorum is the gate that etcd keeps its quorum while the control plane reboots or, with reboot
 // false, restarts its API server: its other voters must be healthy and enough. With one or two
-// voters they never are, which only allowDowntime accepts. The engine retries it for the phase's
-// timeout, as etcd may need a moment after the previous control plane came back.
+// voters they never are, which only allowDowntime or the run's AllowDisruption accepts. The
+// engine retries it for the phase's timeout, as etcd may need a moment after the previous control
+// plane came back.
 func (p policy) quorum(reboot bool) func(ctx context.Context, x engine.Exec, name string) error {
 	return func(ctx context.Context, x engine.Exec, name string) error {
-		return quorumOnce(ctx, x, p.option("allowDowntime"), name, reboot)
+		return quorumOnce(ctx, x, p.AllowDisruption || p.option("allowDowntime"), name, reboot)
 	}
 }
 

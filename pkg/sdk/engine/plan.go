@@ -34,7 +34,7 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 			req.Until = UntilConfirm
 		}
 	}
-	e.req, e.nodes, e.ordered, e.coordinators = req, map[string]*node{}, map[string]bool{}, nil
+	e.req, e.nodes, e.ordered, e.coordinators, e.descriptorWaves = req, map[string]*node{}, map[string]bool{}, nil, nil
 	// A resume withholds config where the run withheld it, whatever the credentials now allow.
 	if req.Resume != nil && req.Resume.Inputs.ConfigWithheld {
 		e.Withhold("config not delivered: run %s withheld it; each node gives the image its pending config, else carries its own over", req.Resume.ID)
@@ -54,6 +54,12 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 		err = e.planDeliver(ctx)
 	default:
 		err = fmt.Errorf("no run of the kind %q", req.Kind)
+	}
+	if err == nil {
+		err = e.planWaves()
+	}
+	if err == nil {
+		err = e.preflight(ctx)
 	}
 	if err != nil {
 		return nil, err
@@ -114,7 +120,7 @@ func (e *Engine) record() *Record {
 	in := Inputs{
 		Command: r.Command, Nodes: r.Named, Image: r.Image, Until: r.Until, MaxUnavailable: r.MaxUnavailable,
 		Recover: r.Recover, RetryFailed: r.RetryFailed, NoHold: r.NoHold, NoConfirm: r.NoConfirm,
-		Options: r.Options, ConfigWithheld: e.Withheld(), Flags: r.Flags,
+		Options: r.Options, ConfigWithheld: e.Withheld(), Flags: r.Flags, AllowDisruption: r.AllowDisruption, Set: r.Set,
 	}
 	if r.Timeout > 0 {
 		in.Timeout = r.Timeout.String()
@@ -144,7 +150,7 @@ func (e *Engine) record() *Record {
 	for name, n := range e.nodes {
 		nr := &NodeRecord{State: Pending}
 		switch {
-		case e.goesFirst(n):
+		case e.goesFirst(n) || n.coordinator():
 			nr.Role = "coordinator"
 		case n.member():
 			nr.Role = "member"
@@ -157,29 +163,51 @@ func (e *Engine) record() *Record {
 // observed is what the front end read of name, or else what Observe reads now.
 func (e *Engine) observed(ctx context.Context, name string) (Observation, error) {
 	if o, ok := e.req.Observed[name]; ok {
+		if !e.req.Recover {
+			e.see(name, o)
+		}
 		return o, nil
 	}
 	return e.Observe(ctx, name, !e.req.Recover)
 }
 
-// newNode is the run's node of the observation.
-func (e *Engine) newNode(name string, o Observation) *node {
+// newNode is the run's node of the observation, with its role as its flavor's descriptor names it,
+// else as its flavor's Go roles read it.
+func (e *Engine) newNode(name string, o Observation) (*node, error) {
 	n := &node{name: name, flavor: o.Info.GetFlavor(), status: o.Status}
+	if p, ok := e.policies[n.flavor].(*descriptorPolicy); ok {
+		role, err := p.role(name)
+		if err != nil {
+			return nil, err
+		}
+		n.policy, n.role = p, role
+		return n, nil
+	}
 	if o.Roled {
 		n.policy, n.role = e.policies[n.flavor], o.Role
 	}
-	return n
+	return n, nil
 }
 
 // planUpgrade plans the upgrade of the nodes the front end chose, each to its image.
 func (e *Engine) planUpgrade(ctx context.Context) error {
-	probed := map[string]bool{}
+	obs := map[string]Observation{}
 	for _, name := range e.req.Nodes {
 		o, err := e.observed(ctx, name)
 		if err != nil {
 			return err
 		}
-		n := e.newNode(name, o)
+		obs[name] = o
+	}
+	if err := e.follow(ctx, obs); err != nil {
+		return err
+	}
+	probed := map[string]bool{}
+	for _, name := range e.req.Nodes {
+		n, err := e.newNode(name, obs[name])
+		if err != nil {
+			return err
+		}
 		n.image = e.req.Images[name]
 		e.nodes[name] = n
 		probed[name] = n.coordinator()
@@ -208,7 +236,19 @@ func (e *Engine) coordinate(ctx context.Context, probed map[string]bool) error {
 // probed. With no coordinator, a held member that its flavor holds through one stops the run.
 func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, held []*node) error {
 	c := e.Nodes.Cluster()
+	ds := e.descriptors()
 	for _, name := range e.req.All {
+		if _, ok := probed[name]; !ok {
+			if o, seen := e.seenAs(name); seen {
+				if p := ds[o.Info.GetFlavor()]; p != nil {
+					role, err := p.role(name)
+					if err != nil {
+						return err
+					}
+					probed[name] = role.Coordinator
+				}
+			}
+		}
 		if _, ok := probed[name]; !ok {
 			o := e.req.Observed[name]
 			if !o.Roled && c.Partial() {
@@ -229,6 +269,9 @@ func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, h
 			}
 			declared = declared || role.Coordinator
 		}
+		for _, p := range ds {
+			declared = declared || p.declaredCoordinator(name)
+		}
 		if probed[name] || declared {
 			e.coordinators = append(e.coordinators, name)
 		}
@@ -236,7 +279,9 @@ func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, h
 	if len(e.coordinators) == 0 {
 		for _, n := range held {
 			if n.member() {
-				return n.policy.NoCoordinator(n.name)
+				if err := n.policy.NoCoordinator(n.name); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -264,7 +309,7 @@ func (e *Engine) planRollback(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	probed := map[string]bool{}
+	obs := map[string]Observation{}
 	boots := map[string]*nodev1.BootStatus{}
 	votes := map[string][]string{}
 	images := map[string]*nodev1.BootImage{}
@@ -280,8 +325,7 @@ func (e *Engine) planRollback(ctx context.Context) error {
 		if err := TrialOpen(name, o.Status); err != nil {
 			return err
 		}
-		n := e.newNode(name, o)
-		e.nodes[name], probed[name], boots[name] = n, n.coordinator(), b
+		obs[name], boots[name] = o, b
 		if v := rollbackVote(b); v != nil {
 			key := hex.EncodeToString(v.GetRootHash())
 			votes[key] = append(votes[key], name)
@@ -301,6 +345,17 @@ func (e *Engine) planRollback(ctx context.Context) error {
 		}
 	}
 	e.rollbackTo = target
+	if err := e.follow(ctx, obs); err != nil {
+		return err
+	}
+	probed := map[string]bool{}
+	for _, name := range candidates {
+		n, err := e.newNode(name, obs[name])
+		if err != nil {
+			return err
+		}
+		e.nodes[name], probed[name] = n, n.coordinator()
+	}
 	return e.coordinate(ctx, probed)
 }
 
@@ -380,7 +435,13 @@ func (e *Engine) planReboot(ctx context.Context) error {
 	if boot := o.Status.GetBoot(); boot.GetError() != "" {
 		return fmt.Errorf("%s: its boot is unknown: %s", name, boot.GetError())
 	}
-	n := e.newNode(name, o)
+	if err := e.follow(ctx, map[string]Observation{name: o}); err != nil {
+		return err
+	}
+	n, err := e.newNode(name, o)
+	if err != nil {
+		return err
+	}
 	e.nodes[name] = n
 	if e.req.NoHold {
 		return nil
@@ -394,6 +455,7 @@ func (e *Engine) planReboot(ctx context.Context) error {
 // coordinators.
 func (e *Engine) planDeliver(ctx context.Context) error {
 	names := e.req.Nodes
+	obs := map[string]Observation{}
 	for _, name := range names {
 		n := &node{name: name}
 		if err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
@@ -402,6 +464,13 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 				return err
 			}
 			n.flavor = info.GetFlavor()
+			o := Observation{Info: info}
+			if n.flavor != "" {
+				if o.Bundle, _, err = e.contractOf(ctx, conn, false); err != nil {
+					return err
+				}
+			}
+			obs[name] = o
 			// Several nodes are checked before the first gets anything; one node is checked by its
 			// delivery, unless a resume reads what it runs again.
 			if len(names) > 1 || e.req.Resume != nil {
@@ -422,11 +491,31 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 					}
 				}
 			}
+			// A flavor with a descriptor orders a delivery by its order alone.
+			if o.Bundle != nil && o.Bundle.Descriptor != nil && !e.req.Recover {
+				return nil
+			}
 			return e.changes(ctx, conn, n)
 		}); err != nil {
 			return err
 		}
 		e.nodes[name] = n
+	}
+	if err := e.follow(ctx, obs); err != nil {
+		return err
+	}
+	for _, name := range names {
+		n := e.nodes[name]
+		if p, ok := e.policies[n.flavor].(*descriptorPolicy); ok {
+			role, err := p.role(name)
+			if err != nil {
+				return err
+			}
+			n.policy, n.role = p, role
+		}
+	}
+	if err := e.planWaves(); err != nil {
+		return err
 	}
 	if !e.Ordered() {
 		return nil
@@ -442,6 +531,10 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 	probed := map[string]bool{}
 	for _, name := range names {
 		n := e.nodes[name]
+		if n.policy != nil {
+			probed[name] = n.coordinator()
+			continue
+		}
 		if err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
 			role, roled, err := e.readRole(ctx, conn, n.flavor)
 			if roled {
