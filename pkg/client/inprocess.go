@@ -26,11 +26,12 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	w := &pipeWriter{header: http.Header{}, body: pw, ready: make(chan struct{})}
 	go func() {
 		// A handler that writes nothing answers 200 with an empty body, as net/http's server does.
-		// The trailers are complete before the client reads the body's end.
+		// The trailers are complete before the client reads the body's end, which is the request's
+		// end when that came first: a handler that returns for it ends the body as its stop does.
 		defer func() {
 			w.writeHeader(http.StatusOK)
 			w.finish()
-			pw.Close()
+			pw.CloseWithError(req.Context().Err())
 		}()
 		t.h.ServeHTTP(w, req)
 	}()

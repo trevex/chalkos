@@ -97,9 +97,9 @@ func (c *Conn) dial(ctx context.Context, network, addr string) (net.Conn, error)
 	conn, err := c.netDial(ctx, network, addr)
 	if err != nil {
 		if c.source != "" {
-			return nil, fmt.Errorf("reach %s (from %s): %w", addr, c.source, err)
+			err = fmt.Errorf("reach %s (from %s): %w", addr, c.source, err)
 		}
-		return nil, err
+		return nil, Unsent(err)
 	}
 	t := &trackedConn{Conn: conn, owner: c}
 	c.mu.Lock()
@@ -241,6 +241,27 @@ func unavailable(ctx context.Context, err error) error {
 		return err
 	}
 	return connect.NewError(connect.CodeUnavailable, err.Error()).WithCause(err)
+}
+
+// unsent is the error of a call that never left this client.
+type unsent struct{ error }
+
+func (u unsent) Unwrap() error { return u.error }
+
+// Unsent marks err as the error of a call that never left this client, as when its connection
+// could not be made: the node cannot have run it.
+func Unsent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return unsent{err}
+}
+
+// NotSent reports whether err is the error of a call that never left this client, as Unsent
+// marks it.
+func NotSent(err error) bool {
+	_, ok := errors.AsType[unsent](err)
+	return ok
 }
 
 // FromNode reports whether err is an error the node answered a call with, rather than a failure to
