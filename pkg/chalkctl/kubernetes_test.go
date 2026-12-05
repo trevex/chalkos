@@ -219,6 +219,27 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 		t.Errorf("--materials delivered no fresh kubelet certificate: %v", err)
 	}
 }
+
+// The kubeconfig's server is the cluster's endpoint: the Endpoint's host when it has one, its
+// first address otherwise.
+func TestKubeconfigServerFromEndpoint(t *testing.T) {
+	for _, tc := range []struct{ host, want string }{
+		{"", "https://10.0.0.10:6443"},
+		{"host: k8s.example.com, ", "https://k8s.example.com:6443"},
+	} {
+		ta := newTestApp(t)
+		flavorCluster(t, ta.fleetFile, "kubernetes")
+		writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), testClusterDoc+"---\n"+strings.Replace(testEndpointYAML, "spec: {", "spec: {"+tc.host, 1))
+		out := filepath.Join(ta.dir, "kubeconfig")
+		if err := ta.run(context.Background(), []string{"kubeconfig", "--fleet", ta.fleetFile, "--out", out, "--ttl", "1h"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readKubeconfig(t, out).Clusters[0].Cluster.Server; got != tc.want {
+			t.Errorf("server = %s, want %s", got, tc.want)
+		}
+	}
+}
+
 func TestKubeconfig(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")

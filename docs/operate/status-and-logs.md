@@ -379,6 +379,30 @@ node's summary line; `chalkctl status <node>` names them. Each node has 15 secon
 that does not answer shows as `unreachable`, the line after the table says why, and the others print
 all the same.
 
+## Check the endpoints
+
+`chalkctl status --endpoints` reads no node's status. It checks the cluster's `Endpoint`
+documents, such as the one a Kubernetes cluster's API server is reached through: for every port of
+every address, a TCP connection, then a TLS handshake, each within 5 seconds. Every check runs at
+the same time:
+
+```console
+$ chalkctl status --cluster lab --endpoints
+CLUSTER  ENDPOINT  ADDRESS       PORT             TCP      TLS
+lab      api       192.168.1.10  apiserver 6443   ok       ok
+lab      api       192.168.1.10  chalkd 50000     refused  -
+chalkctl: 1 of 2 endpoint checks failed
+```
+
+TCP is `ok`, `refused`, `timeout` or the connection's error. TLS is `ok`, `failed:` and the
+handshake's error, or `-` without a connection. The handshake verifies no certificate: the check
+tests reachability alone. A server that asks for a client certificate, as chalkd
+and the API server do, counts as `ok`. The check dials the addresses and never the `Endpoint`'s
+`host`, so it works without DNS; the handshake names the `host` as its server name, for a listener
+that picks its certificate by it. It reads the `Endpoint` documents of the cluster's first node,
+because every node of a cluster holds the same ones. The command exits 1 when any check fails,
+and `-o json` prints the checks as a list under `endpoints`.
+
 ## Gate a pipeline on chalkctl status
 
 `-o json` prints the same for programs. The output is stable: `chalkctl status -o json` prints

@@ -18,6 +18,8 @@ The files:
   reads the secrets file the Fleet names, so its commands need no `--secrets`.
 - `cluster/cluster.yaml` holds the Kubernetes cluster every node shares, with its VIP, and the
   network flannel takes its VXLAN from.
+- `cluster/endpoints.yaml` holds the Endpoint `api`: the address of the API server, which is the
+  VIP, and its ports.
 - `nodes/cp1.yaml` to `nodes/cp3.yaml` hold each node's disk, MAC address and static address.
 
 ```sh
@@ -35,7 +37,7 @@ nix build .#installer -o installer
 chalkctl secrets sync
 ```
 
-Replace the addresses of `chalkos.yaml`, `cluster/cluster.yaml` and `nodes/` with free ones of
+Replace the addresses of `chalkos.yaml`, `cluster/endpoints.yaml` and `nodes/` with free ones of
 your network. Boot each machine from the installer, put each node's disk and MAC address into its
 file, and check the files with `chalkctl validate`. Install each node with `chalkctl install`, with
 `--address` set to the installer's address and the `--fingerprint` its console shows. Then

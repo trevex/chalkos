@@ -14,7 +14,7 @@ and chalklab read. An image whose modules declare kinds of their own under
 Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,
 `-` and `.`, and a `spec`, whose fields the tables list. A field within another is listed by its
 whole path, where `<name>` stands for each key of a map and `[]` for each item of a list:
-`spec.vip.addresses` is the field `addresses` of the object `spec.vip`. An object has a row of
+`spec.vip.mode` is the field `mode` of the object `spec.vip`. An object has a row of
 its own only when it has a description, may be null or must be set; an object a document leaves
 out takes the defaults of its fields. A default that reads "required" means the field must be
 set, and `—` means it has no default. A field the tables do not list is refused, except within a
@@ -22,7 +22,23 @@ Kubernetes object or an object whose type reads "object, any fields".
 
 ## chalkos.dev { #chalkos-dev }
 
-The kinds of `chalkos.dev` set the node's host name and hold the secrets that other documents name.
+The kinds of `chalkos.dev` set the node's host name and hold the secrets and the endpoints that other documents name.
+
+### Endpoint { #endpoint }
+
+A named address with ports in front of some of a cluster's nodes, through which clients and the cluster's own nodes reach it. Every node of a cluster holds the same Endpoint documents; fields reference one with endpointRef.
+
+`apiVersion: chalkos.dev/v1alpha1`
+
+A node's config may hold several, each with a name of its own. It has a [change rule](builtins.md#rules-endpoint).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `spec.addresses` | list of IP address | required | The endpoint's addresses, at most one per family for a Kubernetes API server's. |
+| `spec.host` | string or null | `null` | DNS name of the endpoint, in lower case. URLs, kubeconfigs and the API server certificate name it; health checks and the VIP keep using the addresses. |
+| `spec.ports` | list of object | `[]` | The endpoint's ports by name. Each item is unique within the list by `name`. |
+| `spec.ports[].name` | string | required | Name of the port, which an endpointRef names. |
+| `spec.ports[].port` | integer from 1 to 65535 | required | TCP port number, from 1 to 65535. |
 
 ### Host { #host }
 
@@ -110,7 +126,8 @@ A node's config holds at most one. It has 6 [change rules](builtins.md#rules-clu
 | `spec.dnsIPs.ipv4` | IP address or null | `null` | Service address of the cluster DNS in the family's service range; null is its 10th address. Pods use the primary family's. |
 | `spec.dnsIPs.ipv6` | IP address or null | `null` | Service address of the cluster DNS in the family's service range; null is its 10th address. Pods use the primary family's. |
 | `spec.domain` | string | `"cluster.local"` | DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials. |
-| `spec.endpoint` | string | required | URL of the cluster's Kubernetes API server, which every node of the cluster names alike. |
+| `spec.endpoint` | object | required | Where the cluster's Kubernetes API server is reached, by reference to an Endpoint and its port; every node of the cluster names it alike. |
+| `spec.endpoint.endpointRef` | endpoint reference | required | The Endpoint of the cluster's Kubernetes API server and its port. |
 | `spec.extraArgs.etcd` | map of string | `{}` | Extra flags of etcd, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. |
 | `spec.extraArgs.kube-apiserver` | map of string | `{}` | Extra flags of the API server, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. Every flag chalkos sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalkos's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`. |
 | `spec.extraArgs.kube-controller-manager` | map of string | `{}` | Extra flags of the controller-manager, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused. |
@@ -134,7 +151,7 @@ A node's config holds at most one. It has 6 [change rules](builtins.md#rules-clu
 | `spec.serviceAccount.maxTokenExpirationSeconds` | integer from 3600 to 4294967296 | `3600` | Longest lifetime in seconds of a service-account token the API server issues, from 3600 to 2^32, the API server's bounds. A pod or client that asks for a longer token gets one of this lifetime, and no token is extended past it. The finish of a rotation of the service-account key waits this long after the switch, so every token the old key signed has expired by then. |
 | `spec.serviceCIDRs.ipv4` | address range | `"10.96.0.0/12"` | Address range of the family's services, at most 2^20 addresses. |
 | `spec.serviceCIDRs.ipv6` | address range | `"fd00:10:96::/112"` | Address range of the family's services, at most 2^20 addresses. |
-| `spec.vip.addresses` | list of IP address | `[]` | Virtual addresses of the API server, at most one per family; empty means no virtual IP. |
+| `spec.vip.endpointRef` | endpoint reference or null | `null` | The Endpoint whose addresses are the API server's virtual addresses, at most one per family; null means no virtual IP. |
 | `spec.vip.mode` | one of `l2`, `routed` | `"l2"` | Way the node holding the VIP makes its addresses reachable: `l2` adds them to an interface and announces them to the neighbours with gratuitous ARP and unsolicited neighbour advertisements; `routed` adds them to an interface as host addresses, /32 or /128, and announces nothing, so a routing daemon on the node announces them. In `routed`, every control plane names its `vip.interface`. |
 
 ### ClusterRegistry { #clusterregistry }

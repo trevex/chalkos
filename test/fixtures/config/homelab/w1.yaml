@@ -25,7 +25,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: "https://10.0.0.11:6443"
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   images:
     apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
     controllerManager: registry.k8s.io/kube-controller-manager:v1.37.3@sha256:93a91189c9d78dff3143362a1e475a3edd04e8f01b91e621f23fdac3dea7cf8d
@@ -35,3 +35,12 @@ spec:
     coredns: registry.k8s.io/coredns/coredns:v1.14.6@sha256:900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
     pause: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
     flannel: ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [10.0.0.11]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}

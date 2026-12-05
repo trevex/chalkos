@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -113,7 +114,18 @@ func (p *Plugin) IssueNodeCertificate(ctx context.Context, request []byte) (stri
 		}
 		return signRequest(nodeCA, names, request, time.Now())
 	}
-	return RenewThrough(ctx, p.node.NodeCertificate(), net.JoinHostPort(c.EndpointHost(), client.Port), request)
+	return RenewThrough(ctx, p.node.NodeCertificate(), renewalAddress(c), request)
+}
+
+// renewalAddress is where a worker renews its node certificate: chalkd at the first address of
+// the cluster's endpoint, never its host name, so renewal does not depend on DNS, on the
+// endpoint's chalkd port, or chalkd's own when the endpoint declares none.
+func renewalAddress(c k8s.Cluster) string {
+	port := client.Port
+	if c.EndpointChalkdPort != 0 {
+		port = strconv.Itoa(int(c.EndpointChalkdPort))
+	}
+	return net.JoinHostPort(c.EndpointAddresses[0].Unmap().String(), port)
 }
 
 // RenewThrough asks the chalkd at addr, which must present a node certificate from a node CA of

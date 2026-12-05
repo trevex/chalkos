@@ -4,8 +4,8 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  # cp1 on the lab network: the API server of the only control plane.
-  endpoint: https://192.168.123.11:6443
+  # The API server at the Endpoint api of endpoints.yaml.
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   # The images of the cluster's components, which containerd pulls as written. The tags of the API
   # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the nodes'
   # image, the newest Kubernetes release chalkos pins; the image's checker holds them to

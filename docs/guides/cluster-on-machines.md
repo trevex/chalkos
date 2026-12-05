@@ -110,6 +110,7 @@ wrote: "/home/alice/cluster/.gitignore"
 wrote: "/home/alice/cluster/README.md"
 wrote: "/home/alice/cluster/chalkos.yaml"
 wrote: "/home/alice/cluster/cluster/cluster.yaml"
+wrote: "/home/alice/cluster/cluster/endpoints.yaml"
 wrote: "/home/alice/cluster/cluster"
 wrote: "/home/alice/cluster/flake.nix"
 wrote: "/home/alice/cluster/nodes/cp1.yaml"
@@ -132,6 +133,7 @@ Run every later command in `cluster`. The files explain themselves in comments:
 | `flake.nix` | Your own image `node-metal` with the Kubernetes flavor, the installer, and the development shell. |
 | `chalkos.yaml` | The fleet documents: the three nodes, the address chalkctl reaches each at, their image and files. |
 | `cluster/cluster.yaml` | The Kubernetes cluster all three nodes share, with its VIP and its pinned images, and the network flannel takes its VXLAN from. |
+| `cluster/endpoints.yaml` | The Endpoint of the API server: the VIP's address and the ports of the API server and chalkd. |
 | `nodes/cp1.yaml` to `nodes/cp3.yaml` | Each node's disk, MAC address and static address. |
 
 ### Get the tools
@@ -217,8 +219,8 @@ grep -rlF 192.168.1. --exclude-dir=.git . | xargs sed -i 's/192\.168\.1\./192.16
 Check the result in three places, and change what differs on your network:
 
 - `chalkos.yaml` names the address chalkctl reaches each node at.
-- `cluster/cluster.yaml` names the VIP in `vip.addresses` and in the `endpoint`, and the nodes'
-  network in the Flannel document's `vxlanSourceSubnets`.
+- `cluster/endpoints.yaml` gives the VIP's address in `addresses`, and `cluster/cluster.yaml`
+  names the nodes' network in the Flannel document's `vxlanSourceSubnets`.
 - Each node's `Network` document in `nodes/` gives its static address, the prefix length, the
   gateway and the DNS server. The address must be the one `chalkos.yaml` names for the node.
 

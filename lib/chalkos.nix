@@ -108,6 +108,7 @@ in
     inherit (kindTypes)
       ref
       secretRef
+      endpointRef
       address
       prefix
       portRange

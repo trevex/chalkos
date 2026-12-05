@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -27,8 +28,16 @@ const (
 type Cluster struct {
 	// Kind is the node's kind: KindControlPlane or KindWorker.
 	Kind string `json:"kind"`
-	// Endpoint is the API server's URL, such as https://10.0.0.10:6443.
+	// Endpoint is the API server's URL, such as https://10.0.0.10:6443: the host of the Endpoint
+	// the Cluster document references, else its first address. Kubeconfigs name it.
 	Endpoint string `json:"endpoint"`
+	// EndpointAddresses are the addresses of that Endpoint, the first one first. Every dial of
+	// the API server's endpoint that must not depend on DNS, such as certificate renewal, uses
+	// them, and the API server's certificate holds them.
+	EndpointAddresses []netip.Addr `json:"endpointAddresses"`
+	// EndpointChalkdPort is the port of that Endpoint named chalkd, through which workers renew
+	// their node certificates, such as a balancer's forwarded port; 0 when it declares none.
+	EndpointChalkdPort uint16 `json:"endpointChalkdPort,omitempty"`
 	// Version is the release of the image's kubelet, such as 1.37.1.
 	Version string `json:"version"`
 	// APIServerVersion is the Kubernetes version of the API server images.apiServer names, from
@@ -173,6 +182,14 @@ func (c Cluster) Validate() error {
 	if _, err := parseEndpoint(c.Endpoint); err != nil {
 		return err
 	}
+	if len(c.EndpointAddresses) == 0 {
+		return errors.New("the endpoint has no addresses")
+	}
+	for _, ip := range c.EndpointAddresses {
+		if !ip.IsValid() || ip.Zone() != "" {
+			return fmt.Errorf("the endpoint's address %q is not an address", ip)
+		}
+	}
 	if err := c.validateExtraArgs(); err != nil {
 		return err
 	}
@@ -247,7 +264,7 @@ func (c Cluster) validateFlannel(families []nodeip.Family) error {
 }
 
 // validateVIP checks the virtual addresses: at most one of each of the cluster's families, a
-// known mode, and the endpoint's address among them when the endpoint names one.
+// known mode, and the endpoint's first address among them.
 func (c Cluster) validateVIP(families []nodeip.Family) error {
 	for _, ip := range c.VIP.Addresses {
 		if !ip.IsValid() {
@@ -267,8 +284,8 @@ func (c Cluster) validateVIP(families []nodeip.Family) error {
 	if err := onePerFamily("vip", vips, families); err != nil {
 		return err
 	}
-	if ip, err := netip.ParseAddr(c.EndpointHost()); err == nil && !slices.Contains(vips, ip.Unmap()) {
-		return fmt.Errorf("vip: the endpoint %s is none of the virtual addresses", c.Endpoint)
+	if ip := c.EndpointAddresses[0].Unmap(); !slices.Contains(vips, ip) {
+		return fmt.Errorf("vip: the endpoint %s is none of the virtual addresses", ip)
 	}
 	return nil
 }
@@ -326,8 +343,8 @@ func parseEndpoint(endpoint string) (*url.URL, error) {
 	return u, nil
 }
 
-// EndpointHost returns the host of the endpoint, a name or an address. It is empty for an
-// endpoint Validate refuses.
+// EndpointHost returns the host of the endpoint's URL, its DNS name or its first address. It is
+// empty for an endpoint Validate refuses.
 func (c Cluster) EndpointHost() string {
 	u, err := parseEndpoint(c.Endpoint)
 	if err != nil {
@@ -340,4 +357,37 @@ func (c Cluster) EndpointHost() string {
 // the kubernetes service gets: the API server creates it in that family alone.
 func (c Cluster) APIServerServiceIP() netip.Addr {
 	return c.ServiceCIDRs.Of(c.Primary()).Masked().Addr().Next()
+}
+
+// EndpointAddressList returns the endpoint's addresses, IPv4-mapped ones in their IPv4 form.
+func (c Cluster) EndpointAddressList() []netip.Addr {
+	out := make([]netip.Addr, len(c.EndpointAddresses))
+	for i, ip := range c.EndpointAddresses {
+		out[i] = ip.Unmap()
+	}
+	return out
+}
+
+// EndpointName returns the endpoint's DNS name, empty when its URL names an address.
+func (c Cluster) EndpointName() string {
+	host := c.EndpointHost()
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	return host
+}
+
+// EndpointDialURL is the endpoint's URL with its first address in place of its host: where
+// chalkd dials the API server at the endpoint, so the join needs no DNS. The API server's
+// certificate holds every address of the endpoint. It is the URL itself without addresses.
+func (c Cluster) EndpointDialURL() string {
+	u, err := parseEndpoint(c.Endpoint)
+	if err != nil || len(c.EndpointAddresses) == 0 {
+		return c.Endpoint
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	return "https://" + net.JoinHostPort(c.EndpointAddresses[0].Unmap().String(), port)
 }

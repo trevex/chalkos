@@ -192,6 +192,7 @@ func WriteNode(t *testing.T, p knode.Paths, kind string, withMaterials bool) {
 	t.Helper()
 	write(t, p.Cluster, kubetest.JSON(t, kubetest.Cluster(kind, kubetest.IPv4Only, func(c *k8s.Cluster) {
 		c.Endpoint = "https://192.168.100.11:6443"
+		c.EndpointAddresses = []netip.Addr{netip.MustParseAddr("192.168.100.11")}
 		c.ExtraArgs = map[string]map[string]string{}
 	})))
 	write(t, p.NodeFile, `{"hostname": "n1", "layers": {"kubernetes": {"nodeName": "n1", "nodeIPs": ["192.168.100.11"]}}}`)

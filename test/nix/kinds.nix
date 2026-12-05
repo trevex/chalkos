@@ -800,6 +800,11 @@ in
           refusal = "a secretRef names a key of a Secret, which is no value to compare";
         }
         {
+          type = types.nullOr kindTypes.endpointRef;
+          unique = true;
+          refusal = "an endpointRef names an Endpoint, which is no value to compare";
+        }
+        {
           type = types.ints.u32;
           unique.as = "lower";
           refusal = "a normaliser reads strings, and x is none";
@@ -1599,6 +1604,7 @@ in
       "BGPSpeaker"
       "Cluster"
       "ClusterRegistry"
+      "Endpoint"
       "Flannel"
       "Host"
       "Link"
@@ -1884,9 +1890,85 @@ in
       "spec.serviceCIDRs.ipv6"
     ];
   };
+  # An endpointRef field is the object {name, port}, which names the core Endpoint kind.
+  testEndpointRefSchema = {
+    expr = propOf chalkosLib.types.endpointRef;
+    expected = {
+      type = "object";
+      additionalProperties = false;
+      required = [ "name" ];
+      properties = {
+        name = {
+          type = "string";
+          minLength = 1;
+        };
+        port.anyOf = [
+          {
+            type = "string";
+            minLength = 1;
+          }
+          { type = "null"; }
+        ];
+      };
+      "x-chalkos-ref" = {
+        apiVersion = "chalkos.dev/v1alpha1";
+        kind = "Endpoint";
+        port = true;
+      };
+    };
+  };
+  # Every node of a cluster holds the same Endpoint documents.
+  testEndpointFieldsAreFixedAcrossTheCluster = {
+    expr = map (f: (builtinSchema "Endpoint").properties.spec.properties.${f}."x-chalkos-fixed") [
+      "host"
+      "addresses"
+      "ports"
+    ];
+    expected = [
+      "cluster"
+      "cluster"
+      "cluster"
+    ];
+  };
+  # An Endpoint's ports run from 1 to 65535: no port 0.
+  testEndpointPortRange = {
+    expr = {
+      inherit ((builtinSchema "Endpoint").properties.spec.properties.ports.items.properties.port)
+        minimum
+        maximum
+        ;
+    };
+    expected = {
+      minimum = 1;
+      maximum = 65535;
+    };
+  };
+  # host is an optional lower-case DNS name. Dotted digits match the pattern; the kind's rule
+  # refuses them, which pkg/rules tests.
+  testEndpointHost =
+    let
+      host = kubernetesImage.chalkos.kinds.Endpoint.spec.host.type.check;
+    in
+    {
+      expr = map host [
+        "api.lab.example.com"
+        null
+        "API.lab.example.com"
+        "api_lab"
+        "192.168.1.10"
+      ];
+      expected = [
+        true
+        true
+        false
+        false
+        true
+      ];
+    };
   testBuiltinSchemasMatchFixtures = {
     expr = map builtinSchema [
       "Host"
+      "Endpoint"
       "Flannel"
       "Cluster"
       "Addon"
@@ -1900,6 +1982,7 @@ in
     ];
     expected = map builtinFixture [
       "chalkos.dev_v1alpha1_Host.json"
+      "chalkos.dev_v1alpha1_Endpoint.json"
       "kubernetes.chalkos.dev_v1alpha1_Flannel.json"
       "kubernetes.chalkos.dev_v1alpha1_Cluster.json"
       "kubernetes.chalkos.dev_v1alpha1_Addon.json"

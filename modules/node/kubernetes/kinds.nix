@@ -238,7 +238,7 @@ in
             rules = [
               {
                 description = "A control plane of a cluster with a routed VIP names the interface it adds the VIP to.";
-                rule = ''self != null || cel.bind(nodes, ${delivered "Node"}, nodes.all(n, nodes[n].spec.type == "worker")) || cel.bind(clusters, ${delivered "Cluster"}, clusters.all(n, clusters[n].spec.vip.mode != "routed" || size(clusters[n].spec.vip.addresses) == 0))'';
+                rule = ''self != null || cel.bind(nodes, ${delivered "Node"}, nodes.all(n, nodes[n].spec.type == "worker")) || cel.bind(clusters, ${delivered "Cluster"}, clusters.all(n, clusters[n].spec.vip.mode != "routed" || clusters[n].spec.vip.endpointRef == null))'';
                 message = "the Cluster's VIP is routed, so a control plane needs vip.interface: the interface it adds the VIP to, such as a dummy interface its routing daemon announces";
               }
             ];
@@ -267,8 +267,13 @@ in
         ];
         spec = {
           endpoint = chalkosLib.mkOption {
-            type = types.strMatching "https://.+";
-            description = "URL of the cluster's Kubernetes API server, which every node of the cluster names alike.";
+            type = types.submodule {
+              options.endpointRef = mkOption {
+                type = chalkosLib.types.endpointRef;
+                description = "The Endpoint of the cluster's Kubernetes API server and its port.";
+              };
+            };
+            description = "Where the cluster's Kubernetes API server is reached, by reference to an Endpoint and its port; every node of the cluster names it alike.";
             fixed = "cluster";
           };
           domain = chalkosLib.mkOption {
@@ -356,10 +361,10 @@ in
             };
           };
           vip = {
-            addresses = mkOption {
-              type = types.listOf address;
-              default = [ ];
-              description = "Virtual addresses of the API server, at most one per family; empty means no virtual IP.";
+            endpointRef = mkOption {
+              type = types.nullOr chalkosLib.types.endpointRef;
+              default = null;
+              description = "The Endpoint whose addresses are the API server's virtual addresses, at most one per family; null means no virtual IP.";
             };
             mode = mkOption {
               type = types.enum [

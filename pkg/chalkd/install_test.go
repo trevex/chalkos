@@ -330,7 +330,12 @@ spec: {type: worker, nodeIP: {addresses: [192.168.100.21]}}
 apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
-spec: {endpoint: "https://192.168.100.11:6443", images: ` + kubernetestest.Images + `}
+spec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: ` + kubernetestest.Images + `}
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec: {addresses: [192.168.100.11], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
 `
 
 func TestInstallInPlaceWithConfig(t *testing.T) {

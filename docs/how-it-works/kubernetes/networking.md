@@ -67,8 +67,8 @@ flowchart TD
 ```
 
 The node never picks an address in the pod or service ranges or on an interface of the pod network
-or kube-proxy (`flannel*`, `cni*`, `veth*`, `kube-*`). It takes the endpoint's address or a VIP only
-when nothing else of the family matches, because those move between control planes. With flannel
+or kube-proxy (`flannel*`, `cni*`, `veth*`, `kube-*`). It takes an address of the cluster's
+`Endpoint` or a VIP only when nothing else of the family matches, because those move between control planes. With flannel
 and two families, the node's IPv4 and IPv6 addresses must be on one interface.
 
 ```yaml
@@ -76,7 +76,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.0.10:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   nodeIP:
     validSubnets: [10.0.0.0/24, "!10.0.0.200/29"]
   --8<-- "examples/homelab/cluster/cluster.yaml:images"
@@ -154,7 +154,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.0.10:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   ipFamilies: [ipv6, ipv4]
   --8<-- "examples/homelab/cluster/cluster.yaml:images"
 ```
@@ -172,17 +172,27 @@ explains. A worker whose Node lacks a pod range of one of the cluster's families
 
 A VIP is an address of the API server that no single machine owns. One healthy control plane holds
 it at a time, so the cluster endpoint stays reachable while a control plane reboots or fails.
-`vip.addresses` of the `Cluster` document takes at most one address per family. The document's
-`endpoint` is then one of them, or a name that resolves to them. The document goes into the files
+`vip.endpointRef` of the `Cluster` document names the `Endpoint` whose addresses are the VIPs, at
+most one per family. The first address of the `Endpoint` that `endpoint` references must be one of
+them; that `Endpoint` may have a `host`, which the VIP never reads. The documents go into the files
 every node gets:
 
 ```yaml
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [10.0.0.10]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}
+---
 apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.0.10:6443
-  vip: {addresses: [10.0.0.10]}
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}}
   --8<-- "examples/homelab/cluster/cluster.yaml:images"
 ```
 
@@ -199,7 +209,7 @@ holding the node's address of that family. The interface is the node's own, so i
 node's `Node` document, and only on a control plane: chalkctl and chalkd refuse `vip.interface` on
 a worker, which never holds the VIP.
 
-In the `routed` mode, set with `vip: {addresses: [...], mode: routed}`, the holder adds the VIPs the
+In the `routed` mode, set with `vip: {endpointRef: {name: api}, mode: routed}`, the holder adds the VIPs the
 same way but sends no gratuitous ARP and no neighbour advertisements. A routing daemon on the node,
 the Kubernetes flavor's BGP speaker or one an extension adds to an image, announces the addresses
 of the interface instead, and withdraws them when the holder removes them. Every control plane

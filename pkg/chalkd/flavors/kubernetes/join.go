@@ -287,7 +287,8 @@ func (k *side) joinOnce(ctx context.Context) error {
 // etcdEndpoints lists the client URLs of the etcd members other than the node's own, from the
 // mirror pods of etcd's static pods the API server at the endpoint has.
 func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error) {
-	cfg, err := newCredential(share, time.Now).restConfig(c.Endpoint)
+	// The endpoint's address, not its host: a joining node needs no DNS.
+	cfg, err := newCredential(share, time.Now).restConfig(c.EndpointDialURL())
 	if err != nil {
 		return nil, err
 	}
@@ -319,11 +320,17 @@ func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (boo
 	if port == "" {
 		port = "443"
 	}
+	// The endpoint's first address, so the check needs no DNS; the certificate is verified for
+	// the endpoint's host, which it holds beside the addresses.
+	host := u.Hostname()
+	if len(c.EndpointAddresses) > 0 {
+		host = c.EndpointAddresses[0].Unmap().String()
+	}
 	d := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 5 * time.Second},
 		Config:    &tls.Config{RootCAs: roots, ServerName: u.Hostname(), MinVersion: tls.VersionTLS12},
 	}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return false, foreignCAError{endpoint: c.Endpoint, err: err}
 	}

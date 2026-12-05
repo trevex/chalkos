@@ -36,9 +36,15 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 	if err := kdoc.DecodeSpec(&k); err != nil {
 		return kubernetes.Cluster{}, err
 	}
+	endpoint, err := k.endpoint(docs)
+	if err != nil {
+		return kubernetes.Cluster{}, fmt.Errorf("%s: %w", kdoc, err)
+	}
 	c := kubernetes.Cluster{
 		Kind:                           node.Type,
-		Endpoint:                       k.Endpoint,
+		Endpoint:                       endpoint.url,
+		EndpointAddresses:              endpoint.addresses,
+		EndpointChalkdPort:             endpoint.chalkdPort,
 		Version:                        img.Version,
 		Images:                         k.Images.images(),
 		Domain:                         k.Domain,
@@ -65,6 +71,7 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 		return kubernetes.Cluster{}, fmt.Errorf("%s: vip.interface: only control planes hold the VIP; leave it null on a worker", nodeDoc)
 	}
 	k.setFamilies(&c)
+	c.VIP.Addresses = endpoint.vips
 	// On a flannel image the cluster runs flannel, with its defaults unless a Flannel document
 	// gives its settings, and the Cluster document names its image.
 	if img.CNI == kubernetes.CNIFlannel {
@@ -92,8 +99,8 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 	return c, nil
 }
 
-// setFamilies sets the cluster's families, the ranges and DNS addresses of these families and the
-// VIPs from the spec. A cluster file holds the per-family values of the families in use alone, so
+// setFamilies sets the cluster's families and the ranges and DNS addresses of these families from
+// the spec. A cluster file holds the per-family values of the families in use alone, so
 // the values of the other families stay unset; Cluster.Validate checks those in use.
 func (k clusterSpec) setFamilies(c *kubernetes.Cluster) {
 	c.IPFamilies = k.IPFamilies
@@ -108,7 +115,43 @@ func (k clusterSpec) setFamilies(c *kubernetes.Cluster) {
 			c.NodeCIDRMaskSizes.IPv6 = k.NodeCIDRMaskSizes.IPv6
 		}
 	}
-	c.VIP.Addresses = k.VIP.Addresses
+}
+
+// resolvedEndpoint is what the Endpoints a Cluster references give: the API server's URL, the
+// addresses of its Endpoint and the VIP's addresses, none without a VIP.
+type resolvedEndpoint struct {
+	// chalkdPort is the port the Endpoint declares as chalkd; 0 when it declares none.
+	chalkdPort uint16
+	url        string
+	addresses  []netip.Addr
+	vips       []netip.Addr
+}
+
+// endpoint resolves the Cluster's endpoint and VIP references against the Endpoint documents
+// among docs.
+func (k clusterSpec) endpoint(docs config.Documents) (resolvedEndpoint, error) {
+	ref := k.Endpoint.EndpointRef
+	e, err := docs.Endpoint(ref.Name)
+	if err != nil {
+		return resolvedEndpoint{}, fmt.Errorf("spec.endpoint: %w", err)
+	}
+	if ref.Port == "" {
+		return resolvedEndpoint{}, fmt.Errorf("spec.endpoint names no port of Endpoint %s; name the API server's port", ref.Name)
+	}
+	url, err := e.URL(ref)
+	if err != nil {
+		return resolvedEndpoint{}, fmt.Errorf("spec.endpoint: %w", err)
+	}
+	r := resolvedEndpoint{url: url, addresses: e.Addresses}
+	r.chalkdPort, _ = e.Port("chalkd")
+	if v := k.VIP.EndpointRef; v != nil {
+		vip, err := docs.Endpoint(v.Name)
+		if err != nil {
+			return resolvedEndpoint{}, fmt.Errorf("spec.vip: %w", err)
+		}
+		r.vips = vip.Addresses
+	}
+	return r, nil
 }
 
 // dnsIP is the DNS address given, or the 10th address of the service range, which kubeadm gives

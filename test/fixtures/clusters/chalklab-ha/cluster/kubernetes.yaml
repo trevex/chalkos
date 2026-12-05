@@ -7,7 +7,7 @@ spec:
   dnsIPs:
     ipv6: fd00:10:96::a
   domain: cluster.local
-  endpoint: https://[fd00:100::10]:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   extraArgs:
     etcd: {}
     kube-apiserver: {}
@@ -37,8 +37,7 @@ spec:
   serviceCIDRs:
     ipv6: fd00:10:96::/112
   vip:
-    addresses:
-      - fd00:100::10
+    endpointRef: {name: api}
     mode: l2
 ---
 apiVersion: kubernetes.chalkos.dev/v1alpha1
@@ -79,3 +78,12 @@ spec:
   endpoints:
     - http://10.0.2.100:5000
   registry: registry.k8s.io
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: ["fd00:100::10"]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}

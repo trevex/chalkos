@@ -8,7 +8,7 @@ spec:
     ipv4: 10.96.0.10
     ipv6: fd00:10:96::a
   domain: cluster.local
-  endpoint: https://192.168.100.11:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   extraArgs:
     etcd: {}
     kube-apiserver: {}
@@ -41,7 +41,7 @@ spec:
     ipv4: 10.96.0.0/12
     ipv6: fd00:10:96::/112
   vip:
-    addresses: []
+    endpointRef: null
     mode: l2
 ---
 # w1's addresses are on a dummy interface, whose MTU flannel would take: the cluster network's
@@ -56,3 +56,12 @@ spec:
     - fd00:100::/64
     - 192.168.200.0/24
     - fd00:200::/64
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [192.168.100.11]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}

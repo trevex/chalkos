@@ -3,6 +3,7 @@ package translate
 import (
 	"net/netip"
 
+	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
 )
@@ -35,7 +36,10 @@ type nodeSpec struct {
 // checked the families, addresses and ranges, so they decode into their types; a value no schema
 // checked fails the decode.
 type clusterSpec struct {
-	Endpoint                       string                            `json:"endpoint"`
+	// Endpoint and VIP.EndpointRef reference core Endpoint documents, which resolve names.
+	Endpoint struct {
+		EndpointRef config.EndpointRef `json:"endpointRef"`
+	} `json:"endpoint"`
 	Domain                         string                            `json:"domain"`
 	AllowSchedulingOnControlPlanes bool                              `json:"allowSchedulingOnControlPlanes"`
 	IPFamilies                     []nodeip.Family                   `json:"ipFamilies"`
@@ -45,8 +49,8 @@ type clusterSpec struct {
 	NodeCIDRMaskSizes              kubernetes.ByFamily[int]          `json:"nodeCIDRMaskSizes"`
 	NodeIP                         kubernetes.NodeIP                 `json:"nodeIP"`
 	VIP                            struct {
-		Addresses []netip.Addr `json:"addresses"`
-		Mode      string       `json:"mode"`
+		EndpointRef *config.EndpointRef `json:"endpointRef"`
+		Mode        string              `json:"mode"`
 	} `json:"vip"`
 	ServiceAccount kubernetes.ServiceAccount    `json:"serviceAccount"`
 	ExtraArgs      map[string]map[string]string `json:"extraArgs"`

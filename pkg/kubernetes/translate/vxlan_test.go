@@ -13,9 +13,9 @@ import (
 // alone, and the subnets a node picks from.
 func TestOpenVXLAN(t *testing.T) {
 	const (
-		flannelCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://10.0.0.10:6443\", images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
-		dualCluster    = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://10.0.0.10:6443\", ipFamilies: [ipv4, ipv6], images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
-		subnetsCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://10.0.0.10:6443\", nodeIP: {validSubnets: [10.1.0.0/16, \"!10.1.9.0/24\"]}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		flannelCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		dualCluster    = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, ipFamilies: [ipv4, ipv6], images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		subnetsCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, nodeIP: {validSubnets: [10.1.0.0/16, \"!10.1.9.0/24\"]}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
 		closed         = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {vxlanSourceSubnets: [10.0.0.0/24]}\n"
 		emptyFlannel   = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {mtu: 1400}\n"
 	)

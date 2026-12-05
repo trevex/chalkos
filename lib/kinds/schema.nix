@@ -93,6 +93,33 @@ let
     };
   };
 
+  # An endpointRef: the name of an Endpoint and, optionally, one of its ports. Endpoint is a core
+  # kind of every image, so its apiVersion is known here.
+  endpointRefSchema = {
+    type = "object";
+    properties = {
+      name = {
+        type = "string";
+        minLength = 1;
+      };
+      # Optional, and null as the option's default writes it.
+      port.anyOf = [
+        {
+          type = "string";
+          minLength = 1;
+        }
+        { type = "null"; }
+      ];
+    };
+    required = [ "name" ];
+    additionalProperties = false;
+    "x-chalkos-ref" = {
+      apiVersion = api.apiVersions.core;
+      kind = "Endpoint";
+      port = true;
+    };
+  };
+
   # ctx is { kind; state; inItem; inNullable; inOptional; }: the kind's name and state, whether
   # the type is that of a list's items or a map's values, where no field may be fixed, whether it
   # is below a nullable group, which a config may set to null, and whether it is below an option
@@ -105,6 +132,8 @@ let
     in
     if n == types.secretRef.name then
       secretRefSchema
+    else if n == types.endpointRef.name then
+      endpointRefSchema
     else if n == types.refName then
       {
         type = "string";
@@ -323,6 +352,7 @@ let
     in
     if s ? anyOf && lib.length others == 1 then lib.head others else s;
   isSecretRef = s: (s."x-chalkos-ref".key or false) == true;
+  isEndpointRef = s: (s."x-chalkos-ref".port or false) == true;
   isObject = s: (s.type or null) == "object" && s ? properties;
   # A value a key compares: neither a list nor an object, and no secretRef.
   isScalar =
@@ -415,6 +445,8 @@ let
           fail "${lib.head extra} is none of across, by, as and hint"
         else if isSecretRef t || isSecretRef item then
           fail "a secretRef names a key of a Secret, which is no value to compare"
+        else if isEndpointRef t || isEndpointRef item then
+          fail "an endpointRef names an Endpoint, which is no value to compare"
         else if (t.type or null) == "object" && !isObject t then
           fail "${of} is a map, whose keys are unique already"
         else if isList && (item.type or null) == "array" then

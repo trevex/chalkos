@@ -183,7 +183,7 @@ func TestRotateEncryptionKey(t *testing.T) {
 func TestRotateServiceAccountKeyWaitsTheTokenLifetime(t *testing.T) {
 	l := newRotationLab(t)
 	writeFile(t, filepath.Join(l.ta.dir, "cluster.yaml"),
-		strings.TrimSuffix(testClusterYAML, "\n")+"\n  serviceAccount: {maxTokenExpirationSeconds: 7200}\n")
+		testClusterDoc+"  serviceAccount: {maxTokenExpirationSeconds: 7200}\n---\n"+testEndpointYAML)
 	var (
 		mu     sync.Mutex
 		shared []time.Time

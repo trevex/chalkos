@@ -78,13 +78,23 @@ func (a *app) loadAt(ctx context.Context, path string) (*cluster, error) {
 }
 
 // testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the
-// endpoint https://10.0.0.10:6443, which the nodes share.
-const testClusterYAML = `apiVersion: kubernetes.chalkos.dev/v1alpha1
+// endpoint https://10.0.0.10:6443, and the Endpoint it references, which the nodes share.
+const testClusterYAML = testClusterDoc + "---\n" + testEndpointYAML
+
+// testClusterDoc is the Cluster document of testClusterYAML alone.
+const testClusterDoc = `apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.0.10:6443
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   images: ` + kubernetestest.Images + "\n"
+
+// testEndpointYAML is the Endpoint api at 10.0.0.10 with the ports apiserver and chalkd.
+const testEndpointYAML = `apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec: {addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
+`
 
 // testFlannelYAML is a Flannel document that takes VXLAN from n1's network alone.
 const testFlannelYAML = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {vxlanSourceSubnets: [10.0.0.0/24]}\n"
@@ -287,13 +297,13 @@ func TestValidateTheCluster(t *testing.T) {
 	path := writeFleet(t, dir)
 	// cluster.yaml holds nothing; n1 and n2 each get a Cluster document of another endpoint.
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), "")
-	cluster := "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: \"https://%s:6443\", images: " + kubernetestest.Images + "}\n"
-	writeFile(t, filepath.Join(dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "10.0.0.10")}, "---\n"))
-	writeFile(t, filepath.Join(dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "10.0.0.20")}, "---\n"))
+	cluster := "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, domain: %s, images: " + kubernetestest.Images + "}\n---\n" + testEndpointYAML
+	writeFile(t, filepath.Join(dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "a.local")}, "---\n"))
+	writeFile(t, filepath.Join(dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "b.local")}, "---\n"))
 	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
 	ta := newTestApp(t)
 	for _, args := range [][]string{{"validate", "n1"}, {"config", "apply", "n1"}} {
-		if err := ta.run(context.Background(), append(args, "--fleet", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.10:6443" on n1, "https://10.0.0.20:6443" on n2`) {
+		if err := ta.run(context.Background(), append(args, "--fleet", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.domain is "a.local" on n1, "b.local" on n2`) {
 			t.Errorf("%s of nodes of different Cluster specs = %v", args[0], err)
 		}
 	}

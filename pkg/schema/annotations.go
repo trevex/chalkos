@@ -68,12 +68,14 @@ type Annotations struct {
 }
 
 // Ref is a field's x-chalkos-ref: the apiVersion and kind of the documents it names, the names it
-// reserves, which name no document, and whether it names a key of a Secret, as a secretRef does.
+// reserves, which name no document, whether it names a key of a Secret, as a secretRef does, and
+// whether it names an Endpoint and one of its ports, as an endpointRef does.
 type Ref struct {
 	APIVersion string   `json:"apiVersion"`
 	Kind       string   `json:"kind"`
 	Reserved   []string `json:"reserved"`
 	Key        bool     `json:"key"`
+	Port       bool     `json:"port"`
 }
 
 // Unique is one x-chalkos-unique declaration: values that must not repeat within one list

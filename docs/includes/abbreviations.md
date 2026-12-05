@@ -7,13 +7,13 @@
 *[firewall policies]: A FirewallPolicy document: what a router's firewall does with new connections from one firewall zone to another, or to the router itself, as rules in order and a default.
 *[image directories]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[node certificates]: The certificate chalkd serves and authenticates with.
-*[Cluster endpoint]: The URL of the cluster's API server, which kubelets, kubeconfigs and joining control planes use.
+*[Cluster endpoint]: Where kubelets, kubeconfigs and joining control planes reach the cluster's API server: the Endpoint document that spec.endpoint of the Cluster document references.
 *[Cluster registry]: A container registry on a Kubernetes cluster's control planes, which containerd on every node asks first for the images of the hosts it mirrors.
 *[Config documents]: One object of a node's config, written in YAML like a Kubernetes object.
 *[Fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
 *[Maintenance mode]: The mode chalkd runs in on a node that is not installed.
 *[Node certificate]: The certificate chalkd serves and authenticates with.
-*[cluster endpoint]: The URL of the cluster's API server, which kubelets, kubeconfigs and joining control planes use.
+*[cluster endpoint]: Where kubelets, kubeconfigs and joining control planes reach the cluster's API server: the Endpoint document that spec.endpoint of the Cluster document references.
 *[cluster registry]: A container registry on a Kubernetes cluster's control planes, which containerd on every node asks first for the images of the hosts it mirrors.
 *[config documents]: One object of a node's config, written in YAML like a Kubernetes object.
 *[fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
