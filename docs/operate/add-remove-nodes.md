@@ -212,7 +212,7 @@ chalkctl: warning: cluster cluster (kubernetes): a time cutoff can't block kubel
 ```
 
 The command needs the secrets file, and writes the new list into it. It takes the run lock of every
-cluster of the fleet documents, so it fails while another command of any cluster runs. It then
+cluster of the fleet documents, so it waits while another command of any cluster runs. It then
 pushes the new lists to every node that answers. A node that does not answer gets them with the
 next delivery that reaches it, and the command names it:
 

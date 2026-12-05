@@ -875,12 +875,13 @@ certificate issued later is valid again, so a node reinstalled under its name wo
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
 own software refuses it too, as a Kubernetes cluster's API server refuses its Node.
 
-The command takes every cluster's run lock and the secrets file's, refuses a secrets file older than
-the trust the nodes hold, writes the lists, raises the trust generation and pushes the new lists to
-every node that answers. A node that does not answer gets them with its next delivery. The cluster's
-flavor part runs on the cluster whose fleet documents list the name; when it fails, the secrets file
-records it as pending, and the cluster's next command, rotate and node prune-revoked run it again
-first. A name no fleet document lists, as an old client certificate's, is revoked all the same.`
+The command takes every cluster's run lock, waiting while another command holds one, refuses a
+secrets file older than the trust the nodes hold, writes the lists, raises the trust generation and
+pushes the new lists to every node that answers. A node that does not answer gets them with its
+next delivery. The cluster's flavor part runs on the cluster whose fleet documents list the name;
+when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
+node prune-revoked run it again first. A name no fleet document lists, as an old client
+certificate's, is revoked all the same.`
 
 const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is replaced and the node reinstalled.
   chalkctl node revoke cp2 --reason "disk replaced; reinstalling"
