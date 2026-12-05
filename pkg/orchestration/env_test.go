@@ -46,6 +46,7 @@ func TestEnvPlaces(t *testing.T) {
 		PlaceConsistency: {"cluster.nodes.all(n, n.config.documents.size() > 0)", "change"},
 		PlaceStage:       {"stage.name != '' && node.name != ''", "role"},
 		PlaceStatus:      {"role.voter || node.name == ''", "cluster"},
+		PlaceNodeHealth:  {"node.name == target.name", "node.status"},
 	} {
 		env, err := Env(b, place)
 		if err != nil {

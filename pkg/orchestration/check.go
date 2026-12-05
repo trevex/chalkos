@@ -98,6 +98,9 @@ func (c *checks) hooks(d *Descriptor) {
 			for i, s := range steps {
 				at := fmt.Sprintf("%s[%d]", name, i)
 				c.step(at, s, c.read(at, s.Hook, "health hooks"))
+				if name == "health.node" {
+					c.nodeHealth(at, s)
+				}
 				if name == "health.cluster" {
 					c.where(at, s)
 					// A run's health has no target of its own.
@@ -145,6 +148,19 @@ func (c *checks) phases(d *Descriptor) {
 			if s.Disruptive != nil {
 				c.add(a+".disruptive", "only gates are disruptive")
 			}
+		}
+	}
+}
+
+// nodeHealth refuses what a node health hook at path cannot have: chalkd calls it on the booting
+// node, before the node knows its cluster, with its arguments alone.
+func (c *checks) nodeHealth(path string, s Step) {
+	for field, given := range map[string]bool{
+		"on": !s.On.IsZero(), "when": s.When != "", "completion": s.Completion, "disruptive": s.Disruptive != nil,
+		"done": len(s.Done) > 0, "maxParallel": s.MaxParallel != 0,
+	} {
+		if given {
+			c.add(path+"."+field, "node health hooks run on the booting node; they take no %s", field)
 		}
 	}
 }

@@ -34,6 +34,7 @@ const (
 	PlaceConsistency              // consistency: cluster, flags
 	PlaceStage                    // a plan stage's select, requires, done: node, cluster, stage, flags
 	PlaceStatus                   // status.columns: node, role
+	PlaceNodeHealth               // a node health hook's args: node and target, the booting node's name alone
 )
 
 // The cost of evaluating one expression is bounded at evalCostLimit, a hundredfold of what the
@@ -57,6 +58,7 @@ const (
 	typeFacts       = "chalkos.orchestration.Facts"
 	typeFlags       = "chalkos.orchestration.Flags"
 	typeStage       = "chalkos.orchestration.Stage"
+	typeBootingNode = "chalkos.orchestration.BootingNode"
 )
 
 // envs are the environments of a bundle's places, which share their types.
@@ -80,6 +82,7 @@ var placeVars = map[Place][]string{
 	PlaceConsistency: {"cluster", "flags"},
 	PlaceStage:       {"node", "cluster", "stage", "flags"},
 	PlaceStatus:      {"node", "role"},
+	PlaceNodeHealth:  {"node:booting", "target:booting"},
 }
 
 // Env is the environment the expressions of place are checked and evaluated in, typed from the
@@ -147,19 +150,23 @@ func newEnvs(b *Bundle) (*envs, error) {
 	if err != nil {
 		return nil, err
 	}
+	// chalkd knows no more of the node it boots when it runs the node health hooks.
+	booting := obj(typeBootingNode, map[string]*types.Type{"name": types.StringType})
 	e.vars = map[string]*types.Type{
-		"node":          node,
-		"node:running":  running,
-		"target":        node,
-		"running":       state,
-		"desired":       state,
-		"role":          role,
-		"change":        change,
-		"cluster":       cluster,
-		"cluster:after": afterCluster,
-		"facts":         factsType,
-		"flags":         obj(typeFlags, flagFields),
-		"stage":         obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
+		"node":           node,
+		"node:booting":   booting,
+		"target:booting": booting,
+		"node:running":   running,
+		"target":         node,
+		"running":        state,
+		"desired":        state,
+		"role":           role,
+		"change":         change,
+		"cluster":        cluster,
+		"cluster:after":  afterCluster,
+		"facts":          factsType,
+		"flags":          obj(typeFlags, flagFields),
+		"stage":          obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
 	}
 	return e, nil
 }
@@ -551,7 +558,12 @@ func expressionsOf(d *Descriptor) []expression {
 		add(fmt.Sprintf("order[%d].when", i), w.When, PlaceOrder, types.BoolType)
 	}
 	if h := d.Health; h != nil {
-		steps("health.node", h.Node)
+		// A node health hook takes its arguments alone, which the check refuses otherwise.
+		for i, s := range h.Node {
+			for _, name := range slices.Sorted(maps.Keys(s.Args)) {
+				xs = append(xs, expression{path: fmt.Sprintf("health.node[%d].args.%s", i, name), expr: s.Args[name], place: PlaceNodeHealth, hook: s.Hook, arg: name})
+			}
+		}
 		steps("health.cluster", h.Cluster)
 		add("health.expect", h.Expect, PlaceHealth, types.BoolType)
 	}

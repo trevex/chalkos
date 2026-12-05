@@ -57,3 +57,12 @@ func Digest(orchestration, hooks []byte) string {
 	h.Write(hooks)
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
+
+// NodeHealth are the descriptor's node health hooks, which chalkd runs in a boot's health check;
+// none for a nil bundle.
+func (b *Bundle) NodeHealth() []Step {
+	if b == nil || b.Descriptor == nil || b.Descriptor.Health == nil {
+		return nil
+	}
+	return b.Descriptor.Health.Node
+}
