@@ -113,7 +113,35 @@ func sameInputs(old, now *Record) error {
 	if w, n := old.Inputs.RollbackTo, now.Inputs.RollbackTo; w != "" && n != w {
 		return refuse("the nodes roll back to", short(n), short(w))
 	}
+	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
+		return refuse("disruption is", allowed(n), allowed(w))
+	}
+	if w, n := setFlags(old.Inputs.Set), setFlags(now.Inputs.Set); w != n {
+		return refuse("the flags set are", n, w)
+	}
 	return nil
+}
+
+// setFlags says the --set values, in sameInputs' words.
+func setFlags(set Options) string {
+	var parts []string
+	for _, fl := range slices.Sorted(maps.Keys(set)) {
+		for _, name := range slices.Sorted(maps.Keys(set[fl])) {
+			parts = append(parts, fl+"."+name+"="+set[fl][name])
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// allowed says whether a run allows disruption, in sameInputs' words.
+func allowed(disruption bool) string {
+	if disruption {
+		return "allowed"
+	}
+	return "not allowed"
 }
 
 // untouched reports whether the run finished the node, or sent it nothing: a resume may leave it

@@ -51,6 +51,10 @@ func TestDescribe(t *testing.T) {
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP("10.255.255.1"), Port: 50000}, Err: os.ErrDeadlineExceeded}
 	}
 	_, err = unreachable.Status(context.Background(), &nodev1.StatusRequest{})
+	// A call whose connection could not be made never left.
+	if !NotSent(err) {
+		t.Errorf("the dial's error %v is not unsent", err)
+	}
 	describe("dial timeout", err, connect.CodeOf(err))
 	describe("wrapped", fmt.Errorf("upgrade: %w", err), connect.CodeOf(err))
 
@@ -61,6 +65,9 @@ func TestDescribe(t *testing.T) {
 	}
 	defer c.Close()
 	_, err = c.Reboot(context.Background(), &nodev1.RebootRequest{})
+	if NotSent(err) {
+		t.Errorf("the node's answer %v counts as unsent", err)
+	}
 	describe("permission", err, connect.CodePermissionDenied)
 	_, err = c.Status(context.Background(), &nodev1.StatusRequest{})
 	describe("unimplemented", err, connect.CodeUnimplemented)

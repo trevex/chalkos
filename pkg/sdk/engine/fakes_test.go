@@ -24,6 +24,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -73,6 +74,9 @@ type fakeNode struct {
 	onChange func(procedure string)
 	// cert is the node certificate its status reports; a delivered one replaces it.
 	cert *nodev1.CertificateStatus
+	// installed makes Upgrade answer that the node runs the image already, which it then does,
+	// without taking the config it is sent, as a node that booted it meanwhile.
+	installed bool
 }
 
 func (f *fakeNode) count(procedure string) {
@@ -114,7 +118,7 @@ func (f *fakeNode) changed() []string {
 	var all []string
 	for p := range f.calls {
 		switch p {
-		case "Info", "Status", "GetConfig", "Fence":
+		case "Info", "Status", "GetConfig", "Contract", "Fence":
 		default:
 			all = append(all, p)
 		}
@@ -171,6 +175,12 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	return st, nil
 }
 
+// Contract answers for an image that carries no orchestration.
+func (f *fakeNode) Contract(context.Context, *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
+	f.count("Contract")
+	return &nodev1.ContractResponse{}, nil
+}
+
 func (f *fakeNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
 	f.count("GetConfig")
 	return nil, connect.NewError(connect.CodeNotFound, "no config")
@@ -206,6 +216,10 @@ func (f *fakeNode) Upgrade(ctx context.Context, stream nodev1connect.NodeService
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.installed {
+		f.running = root
+		return &nodev1.UpgradeResponse{AlreadyInstalled: true}, nil
+	}
 	f.staged, f.active = root, false
 	return &nodev1.UpgradeResponse{Entry: ".staged-chalkos_2.efi"}, nil
 }
@@ -216,6 +230,9 @@ func (f *fakeNode) ActivateImage(ctx context.Context, req *nodev1.ActivateImageR
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if bytes.Equal(req.GetRootHash(), f.running) {
+		return &nodev1.ActivateImageResponse{AlreadyInstalled: true}, nil
+	}
 	if !bytes.Equal(req.GetRootHash(), f.staged) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	}
@@ -563,10 +580,11 @@ func (i testImage) Header() *nodev1.ImageHeader { return &nodev1.ImageHeader{Roo
 func (i testImage) Source() *nodev1.ImageSource {
 	return &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: "registry.lan/test@sha256:ab"}}}
 }
-func (testImage) Size() uint64                       { return 0 }
-func (testImage) Stream() (io.Reader, func(), error) { return nil, nil, errors.New("pulled") }
-func (testImage) Facts() *anypb.Any                  { return nil }
-func (testImage) Origin() string                     { return "registry.lan/test@sha256:ab" }
+func (testImage) Size() uint64                           { return 0 }
+func (testImage) Stream() (io.Reader, func(), error)     { return nil, nil, errors.New("pulled") }
+func (testImage) Facts() *anypb.Any                      { return nil }
+func (testImage) Origin() string                         { return "registry.lan/test@sha256:ab" }
+func (testImage) Bundle() (*orchestration.Bundle, error) { return nil, nil }
 
 // engineOf is an engine of the lab's nodes, with its lines in out.
 func (l *lab) engineOf(out *lines) *Engine {

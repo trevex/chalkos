@@ -1072,6 +1072,17 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	if !strings.Contains(single.ta.stdout.String(), "upgraded 1 node to "+shortOf(t, img)) {
 		t.Errorf("output:\n%s", single.ta.stdout)
 	}
+	// --allow-disruption lets the reboot go ahead as --allow-downtime does.
+	single = newUpgradeLab(t, 1)
+	if err := single.upgrade(img, "--allow-disruption"); err != nil {
+		t.Fatal(err)
+	}
+	if v := single.images()["cp1"]; v != "0.2.0" {
+		t.Errorf("with --allow-disruption cp1 runs %s", v)
+	}
+	if n := strings.Count(single.ta.stdout.String(), `cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd has 1 voter, and without cp1 fewer than the 1 its quorum needs: it and the API server are down while cp1 reboots"`); n != 1 {
+		t.Errorf("the reason was said %d times:\n%s", n, single.ta.stdout)
+	}
 
 	// Two control planes lose their quorum while either reboots.
 	two := newUpgradeLab(t, 2)
@@ -1083,6 +1094,26 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	}
 	if v := two.images(); v["cp1"] != "0.2.0" || v["cp2"] != "0.2.0" {
 		t.Errorf("the control planes run %v", v)
+	}
+}
+
+// TestRunFlagsRefused refuses a --set value that is no FLAVOR.FLAG=VALUE, and --set for a
+// reboot without its flavor's hold, before it reaches a node.
+func TestRunFlagsRefused(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	img := testUpgradeImage(t, "cp-metal", "0.2.0")
+	if err := l.upgrade(img, "--set", "nope"); !errors.Is(err, cli.ErrUsage) || !strings.HasSuffix(err.Error(), "--set nope: give FLAVOR.FLAG=VALUE") {
+		t.Errorf("upgrade --set nope = %v", err)
+	}
+	if events := l.takeEvents(); len(events) != 0 {
+		t.Errorf("the refused upgrade asked %q", events)
+	}
+	// A reboot without its flavor's hold follows no orchestration.
+	if err := l.run("node", "reboot", "cp1", "--insecure", "--set", "acmedb.skipVacuum=true"); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "--set and --allow-disruption go with a reboot its flavor holds") {
+		t.Errorf("node reboot --insecure --set = %v", err)
+	}
+	if events := l.takeEvents(); len(events) != 0 {
+		t.Errorf("the refused reboot asked %q", events)
 	}
 }
 
@@ -1988,7 +2019,8 @@ func TestUpgradeAsksOnlyControlPlanesWithTheKubernetesFlavor(t *testing.T) {
 }
 
 // TestUpgradeStopsAtADrainTimeout stops the run when a drain times out while pods still stop,
-// naming them, instead of draining the node again through another control plane.
+// naming them, instead of draining the node again through another control plane. The drain may
+// have cordoned the node, so the run uncordons it.
 func TestUpgradeStopsAtADrainTimeout(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.stopping["w1"] = true
@@ -1996,7 +2028,7 @@ func TestUpgradeStopsAtADrainTimeout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "pods default/web still run: they did not stop") {
 		t.Fatalf("upgrade = %v", err)
 	}
-	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 drain"}) {
+	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 drain", "w1 uncordon"}) {
 		t.Errorf("events %q", got)
 	}
 }

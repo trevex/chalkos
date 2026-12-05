@@ -334,8 +334,15 @@ type programKey struct {
 // Compiled are a bundle's expressions, compiled once.
 type Compiled struct {
 	Bundle *Bundle
-	envs   *envs
-	byKey  map[programKey]*Program
+	// ChangeOrder are the descriptor's changes in the order they are evaluated: each after the
+	// changes it reads.
+	ChangeOrder []string
+	// ReadsConfig is set when an expression reads the documents of a node's running config, which
+	// only the admin role may read of a node, and ReadsDesiredConfig when one reads those of its
+	// desired config, which a cluster known without its documents takes from the running one.
+	ReadsConfig, ReadsDesiredConfig bool
+	envs                            *envs
+	byKey                           map[programKey]*Program
 }
 
 // Compile compiles every expression of the bundle's descriptor in its place. An expression that
@@ -351,6 +358,14 @@ func Compile(b *Bundle) (*Compiled, error) {
 			return nil, fmt.Errorf("chalkos.orchestration.%s: %w", x.path, err)
 		}
 	}
+	if c.ChangeOrder, err = changeOrder(b.Descriptor); err != nil {
+		return nil, err
+	}
+	reads, err := readsConfig(b.Descriptor)
+	if err != nil {
+		return nil, err
+	}
+	c.ReadsConfig, c.ReadsDesiredConfig = reads.running, reads.desired
 	return c, nil
 }
 

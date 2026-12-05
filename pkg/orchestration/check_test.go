@@ -174,3 +174,31 @@ func TestCheckCostNamesNodes(t *testing.T) {
 		t.Errorf("5 nodes: %q", got)
 	}
 }
+
+// A descriptor reads the documents of a node's running config when an expression reads them, a
+// change's documents, or a config or a node whole; of its desired config when one reads those.
+func TestReadsConfig(t *testing.T) {
+	for expr, want := range map[string]configReads{
+		"node.name == 'db-1'":                                        {},
+		"node.config.version == 'v2'":                                {},
+		"cluster.nodes.size() > 2 && cluster.nodes.all(n, n.role.x)": {},
+		"['a', 'b'].exists(k, k == node.name)":                       {},
+		"node.desired.config.documents.size() > 0":                   {desired: true},
+		"desired.config.documents.size() > 0":                        {desired: true},
+		"running.config.documents.size() > 0":                        {running: true},
+		"cluster.nodes.all(n, n.after.config.documents == [])":       {running: true},
+		"node['config']['documents'].size() > 0":                     {running: true},
+		"change.documents.size() == 0":                               {running: true},
+		"cluster.nodes.all(n, n.after.change.documents == [])":       {running: true},
+		"node.config == target.config":                               {running: true},
+		"cluster.nodes.map(n, n).size() > 0":                         {running: true, desired: true},
+		"node.status.acmedb.members.exists(m, m == target.name)":     {},
+		"node.desired.config.documents.exists(d, d == d)":            {desired: true},
+		"node == target":                                             {running: true, desired: true},
+	} {
+		got, err := readsConfig(&Descriptor{Roles: map[string]string{"x": expr}})
+		if err != nil || got != want {
+			t.Errorf("%s: reads %+v, %v; want %+v", expr, got, err, want)
+		}
+	}
+}

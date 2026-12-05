@@ -243,6 +243,20 @@ the image into an image directory, which the fleet documents' `source.directory`
     [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md) covers the drain, the quorum, the
     flags and Kubernetes releases.
 
+A flavor whose images carry an orchestration descriptor may refuse a run that takes its cluster's
+availability away, such as a database that loses its quorum while one of its two voters reboots.
+The refusal names each reason:
+
+```console
+$ chalkctl upgrade --secrets=secrets.age
+chalkctl: acmedb loses its quorum while db-1 reboots; pass --allow-disruption to go ahead
+```
+
+`--allow-disruption` goes ahead: chalkctl prints each reason before the run and records it in the
+run's trail. A descriptor may also declare flags, which `--set <flavor>.<flag>=<value>` sets for
+the run, such as `--set acmedb.skipVacuum=true`. chalkctl refuses a flag the flavor's descriptor
+does not declare and names the ones it does. `--resume` takes both from the run's record.
+
 An upgrade that stopped continues when you run the same command again. chalkctl skips the nodes that
 run the new image, and does not send an image again to a node that holds it with the fleet
 documents' config. [Running the command again

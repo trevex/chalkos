@@ -14,6 +14,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/image"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -147,6 +148,14 @@ func (img *diskImage) Facts() *anypb.Any {
 		return nil
 	}
 	return img.contract.Facts
+}
+
+// Bundle is the image's orchestration descriptor and hook table, from its contract; nil without.
+func (img *diskImage) Bundle() (*orchestration.Bundle, error) {
+	if img.contract == nil {
+		return nil, nil
+	}
+	return orchestration.Load(img.contract.Orchestration, img.contract.Hooks)
 }
 
 // Origin is the image directory or raw image the image was read from, or the reference of an

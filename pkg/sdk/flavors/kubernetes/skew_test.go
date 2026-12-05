@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -87,7 +88,7 @@ func (x skewExec) Each(_ context.Context, names []string, _ func(context.Context
 
 // skewOf is the constraint with the options.
 func skewOf(options map[string]string) skew {
-	return skew{policy{engine.PolicyParams{Options: options}}}
+	return skew{policy{engine.PolicyParams{Options: options}, &sync.Map{}}}
 }
 
 // runs is a node of a test cluster: its Kubernetes kind ("" for a node without a Node document),

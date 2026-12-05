@@ -9,6 +9,7 @@ import (
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/cost"
+	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -214,12 +215,12 @@ func jsonType(v any) string {
 	return "map"
 }
 
-// changes refuses changes that read each other through change.<flavor>.<name>.
-func (c *checks) changes(d *Descriptor) {
+// changeReads are the changes each change reads through change.<flavor>.<name>; an expression
+// that does not parse reads none.
+func changeReads(d *Descriptor) (map[string][]string, error) {
 	parser, err := cel.NewEnv()
 	if err != nil {
-		c.add("changes", "%v", err)
-		return
+		return nil, err
 	}
 	reads := map[string][]string{}
 	for name, expr := range d.Changes {
@@ -241,6 +242,158 @@ func (c *checks) changes(d *Descriptor) {
 				}
 			}
 		}))
+	}
+	return reads, nil
+}
+
+// configReads says which of a node's configs a descriptor's expressions read the documents of: the
+// running one, which only the admin role may read, or the desired one.
+type configReads struct{ running, desired bool }
+
+// readsConfig is which configs' documents the descriptor's expressions read: config.documents,
+// by name or by literal index, of a node's config or of its desired one, or a change's documents,
+// which compare the two. A config, or a node, as node, target, running or a comprehension's
+// variable over cluster.nodes, that an expression takes whole rather than a field of counts as
+// read, desired too; config.version comes from a node's status.
+func readsConfig(d *Descriptor) (configReads, error) {
+	parser, err := cel.NewEnv()
+	if err != nil {
+		return configReads{}, err
+	}
+	var reads configReads
+	for _, x := range expressionsOf(d) {
+		a, iss := parser.Parse(x.expr)
+		if iss.Err() != nil {
+			continue // the expression's own check reports it
+		}
+		root := a.NativeRep().Expr()
+		// Pass one: the expressions whose fields are read, and the comprehensions' variables.
+		operands := map[int64]bool{}
+		vars := map[string]bool{"node": true, "target": true, "running": true}
+		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
+			if _, in, ok := fieldOf(e); ok {
+				operands[in.ID()] = true
+			}
+			if e.Kind() == celast.ComprehensionKind && named(e.AsComprehension().IterRange(), "nodes") {
+				vars[e.AsComprehension().IterVar()] = true
+			}
+		}))
+		// Pass two: the documents read, and what is taken whole.
+		celast.PreOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
+			whole := !operands[e.ID()]
+			field, in, ok := fieldOf(e)
+			switch {
+			case e.Kind() == celast.IdentKind && whole && vars[e.AsIdent()]:
+				reads = configReads{true, true}
+			case e.Kind() == celast.IdentKind && whole && e.AsIdent() == "desired":
+				reads.desired = true
+			case !ok:
+			case field == "documents" && named(in, "change"):
+				reads.running = true
+			case field == "documents" && named(in, "config"):
+				_, of, _ := fieldOf(in)
+				reads.add(desired(of))
+			case field == "config" && whole:
+				reads.add(desired(in))
+			case field == "desired" && whole:
+				reads.desired = true
+			}
+		}))
+	}
+	return reads, nil
+}
+
+// add counts a read of the desired config, or else the running one.
+func (r *configReads) add(desired bool) {
+	if desired {
+		r.desired = true
+	} else {
+		r.running = true
+	}
+}
+
+// fieldOf is the field e reads and the expression it reads it of: a select, or an index with a
+// literal key.
+func fieldOf(e celast.Expr) (string, celast.Expr, bool) {
+	switch e.Kind() {
+	case celast.SelectKind:
+		return e.AsSelect().FieldName(), e.AsSelect().Operand(), true
+	case celast.CallKind:
+		call := e.AsCall()
+		if call.FunctionName() != operators.Index || len(call.Args()) != 2 || call.Args()[1].Kind() != celast.LiteralKind {
+			return "", nil, false
+		}
+		key, _ := call.Args()[1].AsLiteral().Value().(string)
+		return key, call.Args()[0], true
+	}
+	return "", nil, false
+}
+
+// desired reports whether e names a node's desired image and config: node.desired, or desired
+// in changes.
+func desired(e celast.Expr) bool { return named(e, "desired") }
+
+// named reports whether e is the variable called name, or a field of that name, by select or by
+// literal index.
+func named(e celast.Expr, name string) bool {
+	if e == nil {
+		return false
+	}
+	if e.Kind() == celast.IdentKind {
+		return e.AsIdent() == name
+	}
+	field, _, ok := fieldOf(e)
+	return ok && field == name
+}
+
+// changeOrder are the descriptor's changes in the order they are evaluated: each after the
+// changes it reads, else by name. Changes that read each other, which the check refuses, come last.
+func changeOrder(d *Descriptor) ([]string, error) {
+	reads, err := changeReads(d)
+	if err != nil {
+		return nil, err
+	}
+	var order []string
+	state := map[string]int{} // 1 while visited, 2 once ordered
+	var visit func(name string) bool
+	visit = func(name string) bool {
+		switch state[name] {
+		case 1:
+			return false
+		case 2:
+			return true
+		}
+		state[name] = 1
+		for _, read := range slices.Sorted(slices.Values(reads[name])) {
+			if !visit(read) {
+				return false
+			}
+		}
+		state[name] = 2
+		order = append(order, name)
+		return true
+	}
+	var cyclic []string
+	for _, name := range slices.Sorted(maps.Keys(d.Changes)) {
+		if !visit(name) {
+			cyclic = append(cyclic, name)
+		}
+	}
+	for _, name := range cyclic {
+		if state[name] != 2 {
+			state[name] = 2
+			order = append(order, name)
+		}
+	}
+	return order, nil
+}
+
+// changes refuses changes that read each other through change.<flavor>.<name>.
+func (c *checks) changes(d *Descriptor) {
+	reads, err := changeReads(d)
+	if err != nil {
+		c.add("changes", "%v", err)
+		return
 	}
 	reach := func(from string) map[string]bool {
 		seen := map[string]bool{}
