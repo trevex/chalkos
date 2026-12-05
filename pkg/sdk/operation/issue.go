@@ -98,7 +98,9 @@ func digest(value string) string {
 }
 
 // materialVars are the public parts of the cluster's managed materials, materials.<name>: an
-// x509-ca's cert and a signing key's publicKey, both PEM.
+// x509-ca's cert and trust, and a signing key's publicKey, all PEM. trust holds the certificates
+// the cluster's nodes trust for the CA: during a rotation the new one besides the current, so a
+// file rendered then trusts servers through the switch.
 func materialVars(s clustersecrets.Secrets, cluster string) map[string]any {
 	out := map[string]any{}
 	c, err := s.ClusterOf(cluster)
@@ -109,10 +111,17 @@ func materialVars(s clustersecrets.Secrets, cluster string) map[string]any {
 		if m == nil {
 			continue
 		}
-		v := map[string]any{"cert": "", "publicKey": ""}
+		v := map[string]any{"cert": "", "trust": "", "publicKey": ""}
 		switch m.Type {
 		case materials.X509CA:
 			v["cert"] = m.Current.Certificate
+			trust := m.Current.Certificate
+			if e, err := c.Effective(name); err == nil {
+				for _, a := range e.Accepted {
+					trust += a.Certificate
+				}
+			}
+			v["trust"] = trust
 		case materials.SigningKey:
 			v["publicKey"] = publicKey(m.Current.Key)
 		default:

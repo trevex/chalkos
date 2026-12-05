@@ -83,6 +83,10 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	}
 	x.vars["config"], x.vars["endpoints"] = x.documentVars()
 	for _, s := range op.Steps {
+		// A step that has not begun when the operation's time is up does nothing.
+		if err := ctx.Err(); err != nil {
+			return x.res, fmt.Errorf("%s: %w", s.Key(), err)
+		}
 		var v stepValue
 		var err error
 		switch s.Engine {
@@ -98,6 +102,9 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 		}
 		x.steps[s.Key()] = v.vars()
 		if s.Output != nil {
+			if err := ctx.Err(); err != nil {
+				return x.res, fmt.Errorf("%s: %w", s.Key(), err)
+			}
 			if err := x.output(*s.Output, v); err != nil {
 				return x.res, err
 			}
@@ -229,6 +236,13 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 	}
 	defer conn.Close()
 	what := fmt.Sprintf("%s on %s", s.Hook, node)
+	// A credential's message is its value, which the trail never holds.
+	message := func(m string) string {
+		if s.Output != nil && s.Output.Type == orchestration.OutputCredential {
+			return "(credential, redacted)"
+		}
+		return m
+	}
 	for attempt := uint32(1); ; attempt++ {
 		a, err := hookcall.Call(ctx, conn, hookcall.Request{
 			Hook: s.Hook, Cluster: x.Cluster, Run: x.id, Step: x.Name + "/" + s.Key(), Target: node, Args: args, Attempt: attempt,
@@ -236,7 +250,7 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 		retry, ok := errors.AsType[*hookcall.Retry](err)
 		switch {
 		case err == nil:
-			x.trail("%s", line(s.Key(), what, "OK  "+a.Message))
+			x.trail("%s", line(s.Key(), what, "OK  "+message(a.Message)))
 			return a, nil
 		case !ok:
 			if answered(err) {
@@ -244,7 +258,7 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 			}
 			return nil, err
 		}
-		x.trail("%s", line(s.Key(), what, fmt.Sprintf("RETRY in %s  %s", retry.After, retry.Message)))
+		x.trail("%s", line(s.Key(), what, fmt.Sprintf("RETRY in %s  %s", retry.After, message(retry.Message))))
 		wait := retry.After
 		if wait <= 0 {
 			wait = time.Second

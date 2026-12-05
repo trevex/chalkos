@@ -313,3 +313,65 @@ func TestRetryUntilTimeout(t *testing.T) {
 		}
 	})
 }
+
+// An operation whose time is up runs no further step and writes no output.
+func TestCancelledOperationDoesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Run(ctx, Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: secrets(t), Documents: documents(),
+		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Out: &bytes.Buffer{},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the output was written: %v", err)
+	}
+}
+
+// A hook step whose output is a credential keeps its message, the credential, out of the trail.
+func TestCredentialHookMessageRedacted(t *testing.T) {
+	b, err := orchestration.Load([]byte(strings.Replace(descriptor, `"output": {"name": "members", "type": "table"}`,
+		`"output": {"name": "members", "type": "credential", "file": {"default": "members"}}`, 1)), hooks(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "token")
+	var log bytes.Buffer
+	cp0 := &node{answer: ok(map[string]any{}, "s3cret")}
+	res, err := Run(context.Background(), Request{
+		Bundle: b, Name: "members", Cluster: "lab", Documents: documents(),
+		Dial: dialer(map[string]*node{"cp0": cp0}), Outputs: map[string]string{"members": path}, Out: &bytes.Buffer{}, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(res.Trail, "\n"), "s3cret") || strings.Contains(log.String(), "s3cret") {
+		t.Errorf("the credential reached the trail: %q", res.Trail)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "s3cret\n" {
+		t.Errorf("the credential's file: %q, %v", data, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the credential's mode: %v, %v", fi.Mode(), err)
+	}
+}
+
+// materials.<name>.trust holds the certificates nodes accept for a CA besides its current one.
+func TestMaterialTrust(t *testing.T) {
+	s := secrets(t)
+	ca := s.Clusters["lab"].Materials["ca"]
+	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate {
+		t.Errorf("trust without a rotation: %q", v["trust"])
+	}
+	other, err := clustersecrets.GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "other"}, Lifetime: "87600h"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca.Accepted = []clustersecrets.Value{{Certificate: other.Certificate}}
+	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
+		t.Errorf("trust with an accepted CA: %q", v["trust"])
+	}
+}

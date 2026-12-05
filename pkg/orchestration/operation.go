@@ -510,7 +510,7 @@ const (
 // operationVars are the variables of the operations' places, but args, which each operation
 // types from its schema.
 func (e *envs) operationVars(obj func(string, map[string]*types.Type) *types.Type) {
-	material := obj(typeMaterial, map[string]*types.Type{"cert": types.StringType, "publicKey": types.StringType})
+	material := obj(typeMaterial, map[string]*types.Type{"cert": types.StringType, "trust": types.StringType, "publicKey": types.StringType})
 	e.vars["steps"] = types.NewMapType(types.StringType, types.DynType)
 	e.vars["materials"] = types.NewMapType(types.StringType, material)
 	e.vars["config:operation"] = obj(typeOpConfig, map[string]*types.Type{"documents": types.DynType})

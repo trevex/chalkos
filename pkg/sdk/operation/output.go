@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -55,12 +56,17 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 		return err
 	}
 	mode := fs.FileMode(m)
-	if _, err := os.Lstat(path); err == nil && !x.Overwrite {
-		return fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// Without --overwrite the file is created anew, which fails for one that exists, also one
+	// another run created meanwhile.
+	write := atomicfile.WriteNew
+	if x.Overwrite {
+		write = atomicfile.WriteFile
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(path, []byte(text), mode); err != nil {
+	if err := write(path, []byte(text), mode); errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
+	} else if err != nil {
 		return err
 	}
 	x.trail("wrote %s (mode %04o)", path, mode)
