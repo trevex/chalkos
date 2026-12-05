@@ -16,11 +16,12 @@ The examples use the database flavor `acmedb` again, whose nodes run one leader 
 
 !!! note "What this release does with a descriptor"
 
-    This release checks a descriptor when the image builds and ships it in the image's contract:
-    `/etc/chalkos/orchestration.json`, the image directory and the OCI contract layer, which
-    `NodeService.Contract` serves. The engine of `chalkctl upgrade` and `chalkctl config apply`
-    runs descriptors from the next release on. Until then the elements below are declared and
-    checked, and `chalkctl node hook` runs each hook by hand.
+    This release checks a descriptor when the image builds, ships it in the image's contract, and
+    runs it in `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl config apply`: facts,
+    changes, roles, order, phases, constraints, consistency, flags and disruption gates. Cluster
+    health, node health hooks, `expectDegraded`, the plan hook and status columns are declared and
+    checked; the engine runs them from a later release on. `chalkctl node hook` runs each hook by
+    hand.
 
 ## Declare the hooks and the descriptor
 
@@ -154,6 +155,25 @@ it, and `beforeDelivery` and `delivered` around a delivery without a reboot. A g
 hook; an action may call a read or a write hook. `done` lists reasons a `DENIED` answer counts as
 `OK` with, and `completion = true` marks an `afterReboot` action that runs also after a run stopped
 or failed.
+
+## What a run does with each element
+
+[Runs from a descriptor](../how-it-works/node/upgrades.md#runs-from-a-descriptor) describes the
+run as a whole. Element by element:
+
+| Element | What the engine does with it |
+| --- | --- |
+| `facts` | calls the hook on every node of the cluster when the run plans and before each wave |
+| `changes` | evaluates the fields per node, in the order they read each other |
+| `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the fleet documents' declared roles counts too |
+| `order` | makes the waves, entry by entry; an entry of `maxParallel: 1` puts a delivery's nodes on trial one at a time |
+| `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good |
+| `phases.<phase>` | runs the gates, then the actions, then the gates again once an action ran; `DENIED` retries a gate until `timeout` and fails an action |
+| `done` | counts a `DENIED` with one of its reasons as `OK` |
+| `completion` | runs the action also after a stop, or after a hold that failed once its first action started |
+| `disruptive` | refuses the run in preflight while the condition holds, unless `--allow-disruption`, which lets the gate pass without its hook |
+| `constraints`, `consistency` | checked in preflight; a false rule refuses the run with its message |
+| `flags` | typed from `--set <flavor>.<flag>=<value>`, refused when the descriptor has no such flag |
 
 ## The descriptor
 
