@@ -184,3 +184,47 @@ func TestTrailOfAStoreThatHangs(t *testing.T) {
 		}
 	})
 }
+
+// OpenFileStoreWait waits for the run lock another store holds, naming the holder once, and opens
+// once it is closed; it gives up when its context ends first.
+func TestOpenFileStoreWait(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "runs")
+	first, err := OpenFileStore(dir, "lab", "chalkctl rotate lab/serviceAccountKey (pid 7)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan string, 1)
+	closed := make(chan struct{})
+	opened := make(chan error, 1)
+	go func() {
+		s, err := OpenFileStoreWait(context.Background(), dir, "lab", "chalkctl rotate os-ca (pid 8)", func(holder string) { waited <- holder })
+		select {
+		case <-closed:
+		default:
+			err = errors.New("opened while the first store held the lock")
+		}
+		if s != nil {
+			s.Close()
+		}
+		opened <- err
+	}()
+	if holder := <-waited; holder != "chalkctl rotate lab/serviceAccountKey (pid 7)" {
+		t.Errorf("waiting for %q", holder)
+	}
+	close(closed)
+	first.Close()
+	if err := <-opened; err != nil {
+		t.Fatal(err)
+	}
+
+	held, err := OpenFileStore(dir, "lab", "chalkctl upgrade (pid 9)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err = OpenFileStoreWait(ctx, dir, "lab", "chalkctl rotate os-ca (pid 10)", func(string) { cancel() })
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("OpenFileStoreWait after its context ended = %v", err)
+	}
+}

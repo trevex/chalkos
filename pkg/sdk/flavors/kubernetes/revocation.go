@@ -201,8 +201,8 @@ func (Flavor) NodeCAHolders(c sdkflavor.Cluster) []string {
 // revocation refreshed after it, so it was revoked after the new CA was made and stays listed;
 // the rotation driver asks no flavor to prune while the secrets record one of its revocations as
 // not refreshed.
-func (Flavor) Prune(ctx context.Context, nodes sdkflavor.Nodes, kind clustersecrets.RotationKind) (string, error) {
-	if kind != clustersecrets.RotateOSCA && kind != clustersecrets.RotateKubernetesCA {
+func (Flavor) Prune(ctx context.Context, nodes sdkflavor.Nodes, target clustersecrets.Target) (string, error) {
+	if !target.IsOSCA() && target.Name != TargetCAs {
 		return "", nil
 	}
 	controlPlanes, err := controlPlanesIn(nodes)

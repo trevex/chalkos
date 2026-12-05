@@ -24,7 +24,7 @@ func TestUnrevokedLine(t *testing.T) {
 	}{
 		{at, nil, "unrevoked node w1; the certificates it held before 2026-10-23T12:00:00Z are no longer trusted"},
 		{at, []string{"os-ca"}, "unrevoked node w1; its certificates from before 2026-10-23T12:00:00Z work again until they expire: the os-ca was not rotated since\n" + reregister("w1")},
-		{time.Time{}, []string{"os-ca", "kubernetes-ca"}, "unrevoked node w1; its certificates from before its revocation, at an unknown time, work again until they expire: the os-ca and kubernetes-ca were not rotated since\n" + reregister("w1")},
+		{time.Time{}, []string{"os-ca", "cas"}, "unrevoked node w1; its certificates from before its revocation, at an unknown time, work again until they expire: the os-ca and cas were not rotated since\n" + reregister("w1")},
 	} {
 		if got := unrevokedLine("w1", tc.at, tc.stale); got != tc.want {
 			t.Errorf("unrevokedLine(%v, %v) = %q, want %q", tc.at, tc.stale, got, tc.want)

@@ -195,27 +195,25 @@ func rotationTransitions(t *testing.T) []trustTransition {
 			}
 		}
 	}
-	applied := func() error { return s.RecordApplied(now) }
 	var out []trustTransition
-	for _, kind := range []clustersecrets.RotationKind{clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA} {
-		cluster := "lab"
-		if kind == clustersecrets.RotateOSCA {
-			cluster = ""
-		}
+	for _, kind := range []clustersecrets.Target{{Name: clustersecrets.TargetOSCA}, {Cluster: "lab", Name: clustersecrets.TargetNodeCA}} {
+		cluster := kind.Cluster
+		applied := func() error { return s.RecordApplied(cluster, now) }
+		phase := func(f func(string) error) func() error { return func() error { return f(cluster) } }
 		node, before := issue(), bundle("")
-		step(func() error { return s.BeginRotation(kind, cluster, now) })
+		step(func() error { return s.BeginRotation(kind, nil, now) })
 		accept := bundle("")
-		out = append(out, trustTransition{string(kind) + " accept", before, accept, node})
-		step(applied, s.SwitchRotation, applied, s.RefreshRotation)
+		out = append(out, trustTransition{kind.Name + " accept", before, accept, node})
+		step(applied, phase(s.SwitchRotation), applied, phase(s.RefreshRotation))
 		node = issue()
-		step(applied, s.FinishRotation)
+		step(applied, phase(s.FinishRotation))
 		// The node CA's finish has the nodes accept the issuing node CA alone.
 		ca, err := s.NodeCAOf("lab")
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, trustTransition{string(kind) + " finish", accept, bundle(ca.Certificate), node})
-		step(applied, s.EndRotation)
+		out = append(out, trustTransition{kind.Name + " finish", accept, bundle(ca.Certificate), node})
+		step(applied, phase(s.EndRotation))
 	}
 	return out
 }

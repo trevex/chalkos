@@ -42,6 +42,20 @@ func Open(path string) (*File, []byte, error) {
 	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
 }
 
+// OpenWait is Open, but waits while another command holds the file's lock.
+func OpenWait(path string) (*File, []byte, error) {
+	lock, err := lockFileWait(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		lock.Close()
+		return nil, nil, fmt.Errorf("read the secrets file: %w", err)
+	}
+	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
+}
+
 // Close releases the file's lock.
 func (f *File) Close() error {
 	if f.lock == nil {

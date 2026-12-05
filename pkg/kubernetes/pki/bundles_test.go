@@ -14,17 +14,20 @@ import (
 
 // rotating returns secrets in the accept phase of a rotation of kind, and, switched, the same
 // rotation after its switch.
-func rotating(t *testing.T, kind clustersecrets.RotationKind) (accepting, switched *clustersecrets.Secrets) {
+func rotating(t *testing.T, kind clustersecrets.Target) (accepting, switched *clustersecrets.Secrets) {
 	t.Helper()
 	s := secretstest.Kubernetes(t, "lab", now)
-	if err := s.BeginRotation(kind, clusterOf(kind), now); err != nil {
+	if err := s.BeginRotation(kind, secretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
-	after := s
-	r := *s.Rotation
-	r.Applied = true
-	after.Rotation = &r
-	if err := after.SwitchRotation(); err != nil {
+	after, err := s.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := after.RecordApplied(kind.Cluster, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := after.SwitchRotation(kind.Cluster); err != nil {
 		t.Fatal(err)
 	}
 	return &s, &after
@@ -43,7 +46,7 @@ func fingerprints(t *testing.T, bundle string) []string {
 // worker shares the Kubernetes and kubelet serving CAs alone, that both read back, and that their
 // bundles put the issuing value first.
 func TestSharesCarryWhatIsAccepted(t *testing.T) {
-	accepting, switched := rotating(t, clustersecrets.RotateKubernetesCA)
+	accepting, switched := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
 		k := kubeOf(t, s)
 		cp, err := secretsFor(t, s, kubernetes.KindControlPlane, "cp1", now)
@@ -78,7 +81,7 @@ func TestSharesCarryWhatIsAccepted(t *testing.T) {
 		}
 	}
 
-	for kind := range map[clustersecrets.RotationKind]bool{clustersecrets.RotateServiceAccountKey: true, clustersecrets.RotateEncryptionKey: true} {
+	for kind := range map[clustersecrets.Target]bool{clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}: true, clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}: true} {
 		s, _ := rotating(t, kind)
 		cp, err := secretsFor(t, s, kubernetes.KindControlPlane, "cp1", now)
 		if err != nil {
@@ -103,7 +106,7 @@ func TestSharesCarryWhatIsAccepted(t *testing.T) {
 
 // TestShareRefusesWhatItMustNotAccept checks the shares a node refuses.
 func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
-	accepting, _ := rotating(t, clustersecrets.RotateKubernetesCA)
+	accepting, _ := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	other := secrets(t)
 	for name, edit := range map[string]func(cp, w *Secrets){
 		"a worker accepting an etcd CA": func(_, w *Secrets) { w.Accepted.EtcdCA = []string{other.EtcdCA.Certificate} },
@@ -144,7 +147,7 @@ func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
 // key accepted, the issuing one first, while their certificates come from the issuing CAs and
 // the controller-manager signs with the issuing CAs alone.
 func TestControlPlaneFilesHoldBundles(t *testing.T) {
-	accepting, switched := rotating(t, clustersecrets.RotateKubernetesCA)
+	accepting, switched := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
 		k := kubeOf(t, s)
 		cp, _ := secretsFor(t, s, kubernetes.KindControlPlane, "cp1", now)
@@ -184,7 +187,7 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 		}
 	}
 
-	_, switchedKey := rotating(t, clustersecrets.RotateServiceAccountKey)
+	_, switchedKey := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"})
 	cp, _ := secretsFor(t, switchedKey, kubernetes.KindControlPlane, "cp1", now)
 	files, err := ControlPlane(cp, testCluster(), testNode, now)
 	if err != nil {
@@ -195,7 +198,7 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 		t.Error("the API server does not accept both service-account keys, or signs with another")
 	}
 
-	acceptingEnc, switchedEnc := rotating(t, clustersecrets.RotateEncryptionKey)
+	acceptingEnc, switchedEnc := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"})
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": acceptingEnc, "switched": switchedEnc} {
 		cp, _ := secretsFor(t, s, kubernetes.KindControlPlane, "cp1", now)
 		files, err := ControlPlane(cp, testCluster(), testNode, now)

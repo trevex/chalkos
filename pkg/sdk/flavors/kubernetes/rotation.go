@@ -16,6 +16,7 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -50,9 +51,26 @@ func maxTokenExpiration(nodes []rotation.Node) (time.Duration, error) {
 	return longest, nil
 }
 
-// Kinds are the rotations of the Kubernetes CAs, the service-account key and the encryption key.
-func (Flavor) Kinds() []clustersecrets.RotationKind {
-	return []clustersecrets.RotationKind{clustersecrets.RotateKubernetesCA, clustersecrets.RotateServiceAccountKey, clustersecrets.RotateEncryptionKey}
+// The targets the Kubernetes flavor rotates itself: its CAs' group, the service-account key and
+// the encryption key, as its images declare them.
+const (
+	TargetCAs               = "cas"
+	TargetServiceAccountKey = "serviceAccountKey"
+	TargetEncryptionKey     = "encryptionKey"
+)
+
+// targetNames name what each target rotates, in prose.
+var targetNames = map[string]string{
+	TargetCAs:               "Kubernetes CAs",
+	TargetServiceAccountKey: "service-account key",
+	TargetEncryptionKey:     "encryption key",
+}
+
+// Rotates claims the Kubernetes CAs' group, the service-account key and the encryption key of a
+// cluster; the driver rotates its other materials generically.
+func (Flavor) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
+	_, ok := targetNames[t.Name]
+	return ok && t.Cluster != ""
 }
 
 // nodesOfKind are the names of the nodes of a Kubernetes kind, in the order given.
@@ -78,7 +96,7 @@ func statusVia(ctx context.Context, r *rotation.Run) StatusFunc {
 // Kubernetes rotations runs.
 func (Flavor) CheckStart(_ context.Context, r *rotation.Run) error {
 	if len(controlPlanes(r)) == 0 {
-		return fmt.Errorf("the cluster has no control-plane node, through which the rotation of the %s runs", r.Rotation().Kind.Name())
+		return fmt.Errorf("the cluster has no control-plane node, through which the rotation of the %s runs", targetNames[r.Rotation().Target])
 	}
 	return nil
 }
@@ -86,14 +104,14 @@ func (Flavor) CheckStart(_ context.Context, r *rotation.Run) error {
 // PausesAfter stops every rotation after its refresh, and the Kubernetes CAs' after their accept
 // phase too, so kubeconfigs and workloads trust the new CAs before they issue the servers'
 // certificates.
-func (Flavor) PausesAfter(kind clustersecrets.RotationKind, phase clustersecrets.Phase) bool {
-	return phase == clustersecrets.PhaseRefresh || phase == clustersecrets.PhaseAccept && kind == clustersecrets.RotateKubernetesCA
+func (Flavor) PausesAfter(t clustersecrets.Target, phase clustersecrets.Phase) bool {
+	return phase == clustersecrets.PhaseRefresh || phase == clustersecrets.PhaseAccept && t.Name == TargetCAs
 }
 
 // Finished advises issuing kubeconfigs again after the Kubernetes CAs' rotation: what a kubeconfig
 // trusts is in its file, which the finish cannot reach.
-func (Flavor) Finished(kind clustersecrets.RotationKind) (string, string) {
-	if kind == clustersecrets.RotateKubernetesCA {
+func (Flavor) Finished(t clustersecrets.Target) (string, string) {
+	if t.Name == TargetCAs {
 		return "every node trusts the new value alone", "Kubeconfigs issued during the rotation still trust the old Kubernetes CA besides the new one when they verify the API server, so whoever holds the old CA's key could pose as the API server to them; issue them again."
 	}
 	return "every node trusts the new value alone", ""
@@ -111,7 +129,7 @@ func (Flavor) Converge(ctx context.Context, r *rotation.Run) ([]rotation.NodeWai
 	if waits, err := controlPlanesInTurn(ctx, r); err != nil || len(waits) > 0 {
 		return waits, err
 	}
-	if rot.Kind != clustersecrets.RotateKubernetesCA || rot.Phase == clustersecrets.PhaseSwitch {
+	if rot.Target != TargetCAs || rot.Phase == clustersecrets.PhaseSwitch {
 		return nil, nil
 	}
 	if waits, err := workersTrust(ctx, r); err != nil || len(waits) > 0 || rot.Phase == clustersecrets.PhaseAccept {
@@ -126,10 +144,10 @@ func (Flavor) Converge(ctx context.Context, r *rotation.Run) ([]rotation.NodeWai
 // at the encryption key's refresh.
 func (Flavor) Complete(ctx context.Context, r *rotation.Run) error {
 	switch rot := r.Rotation(); {
-	case rot.Kind == clustersecrets.RotateKubernetesCA && rot.Phase == clustersecrets.PhaseAccept,
-		rot.Kind == clustersecrets.RotateServiceAccountKey && rot.Phase == clustersecrets.PhaseRefresh:
+	case rot.Target == TargetCAs && rot.Phase == clustersecrets.PhaseAccept,
+		rot.Target == TargetServiceAccountKey && rot.Phase == clustersecrets.PhaseRefresh:
 		return restartAddons(ctx, r)
-	case rot.Kind == clustersecrets.RotateEncryptionKey && rot.Phase == clustersecrets.PhaseRefresh:
+	case rot.Target == TargetEncryptionKey && rot.Phase == clustersecrets.PhaseRefresh:
 		return rewriteEncrypted(ctx, r)
 	}
 	return nil
@@ -144,8 +162,8 @@ type expectation struct {
 }
 
 // expectations are the trust entries a node of the Kubernetes kind confirms a phase of the
-// rotation of kind by, as the cluster's materials in the secrets have them now.
-func expectations(s clustersecrets.Secrets, cluster string, kind clustersecrets.RotationKind, nodeKind string) ([]expectation, error) {
+// rotation of the target kind by, as the cluster's materials in the secrets have them now.
+func expectations(s clustersecrets.Secrets, cluster string, kind string, nodeKind string) ([]expectation, error) {
 	k, err := s.KubernetesOf(cluster)
 	if err != nil {
 		return nil, err
@@ -153,7 +171,7 @@ func expectations(s clustersecrets.Secrets, cluster string, kind clustersecrets.
 	controlPlane := nodeKind == k8s.KindControlPlane
 	var list []expectation
 	switch kind {
-	case clustersecrets.RotateKubernetesCA:
+	case TargetCAs:
 		cas := []struct{ name, bundle, issuing string }{{kpki.NameKubernetesCA, k.CABundle(), k.CA.Certificate}}
 		if controlPlane {
 			cas = append(cas,
@@ -174,7 +192,7 @@ func expectations(s clustersecrets.Secrets, cluster string, kind clustersecrets.
 			}
 			list = append(list, e)
 		}
-	case clustersecrets.RotateServiceAccountKey:
+	case TargetServiceAccountKey:
 		pubs, err := k.ServiceAccountPublicKeys()
 		if err != nil {
 			return nil, err
@@ -189,7 +207,7 @@ func expectations(s clustersecrets.Secrets, cluster string, kind clustersecrets.
 		}
 		e.issuing = e.values[0]
 		list = append(list, e)
-	case clustersecrets.RotateEncryptionKey:
+	case TargetEncryptionKey:
 		e := expectation{name: kpki.NameEncryptionKeys}
 		for _, key := range k.EncryptionKeys() {
 			e.values = append(e.values, key.Fingerprint())
@@ -233,7 +251,7 @@ func restartAddons(ctx context.Context, r *rotation.Run) error {
 // rotation's switch time to when it confirms it.
 func controlPlanesInTurn(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, error) {
 	rot := r.Rotation()
-	want, err := expectations(r.Secrets(), r.Cluster().Name(), rot.Kind, k8s.KindControlPlane)
+	want, err := expectations(r.Secrets(), r.Cluster().Name(), rot.Target, k8s.KindControlPlane)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +340,7 @@ func quorum(ctx context.Context, r *rotation.Run, name string) *rotation.NodeWai
 
 // workersTrust delivers the workers their shares until their kubelets trust the CAs.
 func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, error) {
-	want, err := expectations(r.Secrets(), r.Cluster().Name(), clustersecrets.RotateKubernetesCA, k8s.KindWorker)
+	want, err := expectations(r.Secrets(), r.Cluster().Name(), TargetCAs, k8s.KindWorker)
 	if err != nil {
 		return nil, err
 	}
@@ -462,15 +480,15 @@ func rewrite(ctx context.Context, r *rotation.Run) (old string, left uint64, err
 // is rewritten again first, at most once per the Driver's Timeout, and the guard holds back its
 // removal only while objects stay under it after that.
 func (Flavor) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rotation.Guard, error) {
-	kind := r.Rotation().Kind
-	if kind != clustersecrets.RotateServiceAccountKey && kind != clustersecrets.RotateEncryptionKey {
+	kind := r.Rotation().Target
+	if kind != TargetServiceAccountKey && kind != TargetEncryptionKey {
 		return nil, nil
 	}
 	if g, err := usingTheNewKey(ctx, r); g != nil || err != nil {
 		return g, err
 	}
 	switch kind {
-	case clustersecrets.RotateServiceAccountKey:
+	case TargetServiceAccountKey:
 		if now {
 			return nil, nil
 		}
@@ -481,7 +499,7 @@ func (Flavor) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rota
 		if time.Now().Before(at) {
 			return &rotation.Guard{Overridable: true, Until: at, Reason: fmt.Sprintf("tokens signed with the old service-account key are valid until %s, the cluster's longest token lifetime and a minute for clock skew after every control plane applied the switch; finishing earlier refuses the tokens not renewed yet", at.UTC().Format(time.RFC3339))}, nil
 		}
-	case clustersecrets.RotateEncryptionKey:
+	case TargetEncryptionKey:
 		old, err := oldEncryptionKey(r)
 		if err != nil {
 			return nil, err
@@ -506,7 +524,7 @@ func (Flavor) FinishGuard(ctx context.Context, r *rotation.Run, now bool) (*rota
 // control plane does not confirm the switch's expectation, the new key first in the files its
 // static pods run on; nil once every one does.
 func usingTheNewKey(ctx context.Context, r *rotation.Run) (*rotation.Guard, error) {
-	kind := r.Rotation().Kind
+	kind := r.Rotation().Target
 	want, err := expectations(r.Secrets(), r.Cluster().Name(), kind, k8s.KindControlPlane)
 	if err != nil {
 		return nil, err
@@ -518,7 +536,7 @@ func usingTheNewKey(ctx context.Context, r *rotation.Run) (*rotation.Guard, erro
 			err = check(ctx, name, st)
 		}
 		if err != nil {
-			return &rotation.Guard{Reason: fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, kind.Name(), err)}, nil
+			return &rotation.Guard{Reason: fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, targetNames[kind], err)}, nil
 		}
 	}
 	return nil, nil
@@ -532,7 +550,7 @@ const finishRewrite = "the finish's rewrite of the encrypted objects"
 // kubernetes.io/service-account-token that hold tokens of the old key: nothing signs them again,
 // and they are refused after the finish. The other pauses find nothing on the nodes.
 func (Flavor) Paused(ctx context.Context, r *rotation.Run) ([]string, error) {
-	if r.Rotation().Kind != clustersecrets.RotateServiceAccountKey {
+	if r.Rotation().Target != TargetServiceAccountKey {
 		return nil, nil
 	}
 	var secrets []string

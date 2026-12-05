@@ -84,6 +84,50 @@ func OpenFileStore(dir, cluster, holder string) (*FileStore, error) {
 	return s, nil
 }
 
+// OpenFileStoreWait opens cluster's run store as OpenFileStore does, but waits for a lock another
+// command holds instead of failing: waiting is called once, with what the lock file says of its
+// holder, when it has to wait. It returns ctx's error once ctx ends first.
+func OpenFileStoreWait(ctx context.Context, dir, cluster, holder string, waiting func(holder string)) (*FileStore, error) {
+	s, err := OpenFileStore(dir, cluster, holder)
+	locked, ok := errors.AsType[*LockedError](err)
+	if !ok {
+		return s, err
+	}
+	if waiting != nil {
+		waiting(locked.Holder)
+	}
+	type opened struct {
+		lock *os.File
+		err  error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		lock, err := atomicfile.Lock(filepath.Join(dir, cluster+".lock"), 0o600, true)
+		done <- opened{lock, err}
+	}()
+	var o opened
+	select {
+	case o = <-done:
+	case <-ctx.Done():
+		// The lock the goroutine takes once the holder leaves is released at once.
+		go func() {
+			if o := <-done; o.err == nil {
+				o.lock.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+	if o.err != nil {
+		return nil, fmt.Errorf("the run lock: %w", o.err)
+	}
+	s = &FileStore{dir: dir, cluster: cluster, lock: o.lock}
+	if err := s.SetHolder(holder); err != nil {
+		o.lock.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
 // SetHolder replaces what the lock file says of its holder, as once the run's ID is known. It
 // writes over the old text and then cuts what is left of it, so a command that finds the lock
 // held never reads the file empty.

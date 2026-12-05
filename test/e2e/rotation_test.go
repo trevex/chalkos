@@ -120,10 +120,10 @@ func rotations(t *testing.T, ctx context.Context, nodes map[string]*node, p peer
 	})
 
 	timed("the Kubernetes CAs' rotation", func() {
-		rotate("kubernetes-ca")
+		rotate("cas")
 		// A kubeconfig issued at the pause holds both CAs and a certificate of the new one.
 		atPause, _ := kubeconfig("kubeconfig-at-pause")
-		rotate("kubernetes-ca", "--resume")
+		rotate("cas", "--resume")
 		newKubeconfig, cs = kubeconfig("kubeconfig-after-rotation")
 		// The old kubeconfig cannot verify the API server any more; its certificate still
 		// authenticates until the finish.
@@ -133,7 +133,7 @@ func rotations(t *testing.T, ctx context.Context, nodes map[string]*node, p peer
 		if err := authenticates(ctx, oldKubeconfig); err != nil {
 			t.Errorf("the certificate of the old kubeconfig before the finish: %v", err)
 		}
-		rotate("kubernetes-ca", "--finish")
+		rotate("cas", "--finish")
 		since := time.Now()
 		if err := authenticates(ctx, oldKubeconfig); !apierrors.IsUnauthorized(err) {
 			t.Errorf("the certificate of the old kubeconfig after the finish: %s, want unauthorized", describe(err))
@@ -145,15 +145,15 @@ func rotations(t *testing.T, ctx context.Context, nodes map[string]*node, p peer
 	})
 
 	timed("the service-account key's rotation", func() {
-		rotate("service-account-key")
+		rotate("serviceAccountKey")
 		// The test does not wait the hour in which kubelets renew the tokens of other pods.
-		rotate("service-account-key", "--finish", "--now")
+		rotate("serviceAccountKey", "--finish", "--now")
 		works(cs, "the service-account key's rotation", time.Now())
 	})
 
 	timed("the encryption key's rotation", func() {
-		rotate("encryption-key")
-		rotate("encryption-key", "--finish")
+		rotate("encryptionKey")
+		rotate("encryptionKey", "--finish")
 		works(cs, "the encryption key's rotation", time.Now())
 	})
 	logMemory(t, ctx, cs)

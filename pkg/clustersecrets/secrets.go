@@ -52,7 +52,8 @@ type Secrets struct {
 	// inside it, where nobody without its key can change them, so a command that changes the
 	// file encrypts it to them again.
 	Recipients []string `json:"recipients,omitempty"`
-	// Rotation records the rotation that runs, if one does.
+	// Rotation records the rotation of the OS CA that runs, if one does; each cluster records its
+	// own.
 	Rotation *Rotation `json:"rotation,omitempty"`
 	// Clusters hold each cluster's secrets by the cluster's name.
 	Clusters map[string]*Cluster `json:"clusters,omitempty"`

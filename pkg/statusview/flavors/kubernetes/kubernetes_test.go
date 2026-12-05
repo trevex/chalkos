@@ -58,7 +58,7 @@ func TestRevokedFill(t *testing.T) {
 		t.Errorf("no %q in\n%s", want, b.String())
 	}
 	if !strings.HasPrefix(MakeRevokedRoom, "drop the expired revocations with chalkctl node prune-revoked") ||
-		!strings.Contains(MakeRevokedRoom, "chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, each to its finish") {
+		!strings.Contains(MakeRevokedRoom, "chalkctl rotate os-ca and chalkctl rotate cas, each to its finish") {
 		t.Errorf("MakeRevokedRoom = %q", MakeRevokedRoom)
 	}
 	if p := Problems(k); !slices.Equal(p, []string{"revoked nodes list 80% full"}) {

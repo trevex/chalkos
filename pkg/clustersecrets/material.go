@@ -1,12 +1,16 @@
 package clustersecrets
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,22 +23,28 @@ import (
 // MaterialType is a material's type in the secrets file, as an image declares it.
 type MaterialType = materials.Type
 
-// Material is a managed material of a cluster: its type, its current value, the values still
-// accepted besides it while it rotates, the digest of the declaration it was generated from, and
+// Material is a managed material of a cluster: its type, its current value, its next value and
+// the values still accepted besides the current one while it rotates, the digest of the declaration it was generated from, and
 // whether no image of the cluster declares it any more. A material written without its
 // declaration's digest, as a hand-made file's, is never reported for changed generation
 // parameters.
 type Material struct {
-	Type        MaterialType `json:"type"`
-	Current     Value        `json:"current"`
-	Accepted    []Value      `json:"accepted,omitempty"`
-	Declaration string       `json:"declaration,omitempty"`
-	Orphaned    bool         `json:"orphaned,omitempty"`
+	Type    MaterialType `json:"type"`
+	Current Value        `json:"current"`
+	// Next is the value a rotation in its accept phase replaces Current with at its switch.
+	Next        *Value  `json:"next,omitempty"`
+	Accepted    []Value `json:"accepted,omitempty"`
+	Declaration string  `json:"declaration,omitempty"`
+	Orphaned    bool    `json:"orphaned,omitempty"`
 }
 
 // clone is a copy of the material that shares no value with it.
 func (m Material) clone() Material {
 	m.Current = m.Current.clone()
+	if m.Next != nil {
+		next := m.Next.clone()
+		m.Next = &next
+	}
 	accepted := make([]Value, 0, len(m.Accepted))
 	for _, a := range m.Accepted {
 		accepted = append(accepted, a.clone())
@@ -54,8 +64,11 @@ func (v Value) clone() Value {
 // String names the material's type and what it holds and never prints a key or a value.
 func (m Material) String() string {
 	orphaned := ""
+	if m.Next != nil {
+		orphaned = ", next: " + m.Next.String()
+	}
 	if m.Orphaned {
-		orphaned = ", orphaned"
+		orphaned += ", orphaned"
 	}
 	return fmt.Sprintf("clustersecrets.Material{type: %s, current: %v, accepted: %d%s}", m.Type, m.Current, len(m.Accepted), orphaned)
 }
@@ -159,4 +172,32 @@ func newSigningKey(algorithm string) (string, error) {
 		return "", err
 	}
 	return pki.EncodeKey(key)
+}
+
+// publicOf is the part of a value of the type that is accepted besides another: an x509-ca's
+// certificate, a signing-key's public key, a named key and a random value whole.
+func publicOf(t MaterialType, v Value) (Value, error) {
+	switch t {
+	case materials.X509CA:
+		return Value{Certificate: v.Certificate}, nil
+	case materials.SigningKey:
+		key, err := parsePrivateKey(v.Key)
+		if err != nil {
+			return Value{}, err
+		}
+		signer, ok := key.(crypto.Signer)
+		if !ok {
+			return Value{}, errors.New("the key cannot sign")
+		}
+		der, err := x509.MarshalPKIXPublicKey(signer.Public())
+		if err != nil {
+			return Value{}, err
+		}
+		return Value{PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}, nil
+	case materials.NamedSymmetricKey:
+		return Value{Name: v.Name, Key: v.Key}, nil
+	case materials.Random:
+		return Value{Value: slices.Clone(v.Value)}, nil
+	}
+	return Value{}, fmt.Errorf("unknown material type %q", t)
 }

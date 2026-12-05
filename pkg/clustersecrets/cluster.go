@@ -23,6 +23,9 @@ type Cluster struct {
 	NodeCA Material `json:"nodeCA"`
 	// Materials are the managed materials the cluster's images declare, by name.
 	Materials map[string]*Material `json:"materials,omitempty"`
+	// Rotation records the rotation of the cluster's node CA or of materials that runs, if one
+	// does.
+	Rotation *Rotation `json:"rotation,omitempty"`
 	// PendingRevocations are the revocations a command run with --ignore-revoked did not
 	// refresh, in node order. They outlast a rotation, as commands outside one refresh too.
 	PendingRevocations []Unrefreshed `json:"pendingRevocations,omitempty"`
@@ -51,6 +54,7 @@ func (s *Secrets) own() {
 		copied := *c
 		copied.NodeCA = c.NodeCA.clone()
 		copied.PendingRevocations = slices.Clone(c.PendingRevocations)
+		copied.Rotation = c.Rotation.clone()
 		if c.Materials != nil {
 			copied.Materials = make(map[string]*Material, len(c.Materials))
 			for m, material := range c.Materials {
@@ -77,21 +81,18 @@ func (s *Secrets) AddCluster(name, flavor string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if r := s.Rotation; r != nil && r.Kind == RotateOSCA && r.New != nil && r.New.OSCA != nil {
-		resigned, err := pki.ResignNodeCA(*r.New.OSCA, nodeCA, now)
+	material := nodeCAMaterial(nodeCA)
+	if r := s.Rotation; r != nil && r.OSCA != nil {
+		resigned, err := pki.ResignNodeCA(*r.OSCA, nodeCA, now)
 		if err != nil {
 			return err
 		}
-		r.New.NodeCAs = maps.Clone(r.New.NodeCAs)
-		if r.New.NodeCAs == nil {
-			r.New.NodeCAs = map[string]*pki.CertKey{}
-		}
-		r.New.NodeCAs[name] = &resigned
+		material.Next = &Value{Certificate: resigned.Certificate, Key: resigned.Key}
 	}
 	if s.Clusters == nil {
 		s.Clusters = map[string]*Cluster{}
 	}
-	s.Clusters[name] = &Cluster{Flavor: flavor, NodeCA: nodeCAMaterial(nodeCA)}
+	s.Clusters[name] = &Cluster{Flavor: flavor, NodeCA: material}
 	return nil
 }
 
@@ -116,11 +117,15 @@ func (s Secrets) NodeCABundle(cluster string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	nodeCA, err := c.Effective(materials.NodeCA)
+	if err != nil {
+		return "", err
+	}
 	var accepted []string
-	for _, a := range c.NodeCA.Accepted {
+	for _, a := range nodeCA.Accepted {
 		accepted = append(accepted, a.Certificate)
 	}
-	return trustBundle(c.NodeCA.Current.CertKey(), accepted), nil
+	return trustBundle(nodeCA.Current.CertKey(), accepted), nil
 }
 
 // SetNodeCA gives the cluster the node CA, accepting no other.
@@ -240,6 +245,11 @@ func validateMaterial(m *Material) error {
 	}
 	if err := check(m.Current, true); err != nil {
 		return err
+	}
+	if m.Next != nil {
+		if err := check(*m.Next, true); err != nil {
+			return fmt.Errorf("next: %w", err)
+		}
 	}
 	for i, a := range m.Accepted {
 		if err := check(a, false); err != nil {

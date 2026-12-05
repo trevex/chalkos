@@ -184,7 +184,7 @@ func revocationRefusal(name string, err error) error {
 func controlPlaneRevocation(name string) string {
 	return fmt.Sprintf("revoking a control plane does not cut it off, because it holds the CA keys: take it out of etcd with "+
 		"chalkctl etcd leave %s, or chalkctl etcd remove-member %s if it is gone, then rotate its CAs with chalkctl rotate os-ca "+
-		"and chalkctl rotate kubernetes-ca; pass --allow-control-plane to revoke it anyway", name, name)
+		"and chalkctl rotate cas; pass --allow-control-plane to revoke it anyway", name, name)
 }
 
 // keepsRevokedNodes refuses a cluster whose fleet documents name no control plane, which keeps no
@@ -342,12 +342,16 @@ func noCARotation(h flavor.Host, ctx context.Context, f flavor.NodeFlags) error 
 	if err != nil {
 		return err
 	}
-	rot := s.Rotation
-	if rot == nil || rot.Kind != clustersecrets.RotateOSCA && rot.Kind != clustersecrets.RotateKubernetesCA {
-		return nil
+	for _, cluster := range append([]string{""}, s.ClusterNames()...) {
+		rot := s.RotationOf(cluster)
+		if rot == nil || rot.Target != clustersecrets.TargetOSCA && rot.Target != sdkkubernetes.TargetCAs {
+			continue
+		}
+		target := clustersecrets.TargetOf(cluster, rot)
+		return fmt.Errorf("the secrets file records rotation %s in its %s phase, and a node that has not applied its finish may still trust the old CA; "+
+			"chalkctl rotate %s --finish prunes the revoked nodes once every node applied it", target, rot.Phase, target)
 	}
-	return fmt.Errorf("the secrets file records the rotation of the %s in its %s phase, and a node that has not applied its finish may still trust the old CA; "+
-		"chalkctl rotate %s --finish prunes the revoked nodes once every node applied it", rot.Kind.Name(), rot.Phase, rot.Kind)
+	return nil
 }
 
 // revokeFlags are node revoke's flags: --allow-control-plane is the override of viaFlags.

@@ -8,7 +8,6 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
@@ -18,7 +17,7 @@ import (
 // not confirmed although its status reports the new values.
 func TestRunsOn(t *testing.T) {
 	s := secretstest.Kubernetes(t, "lab", time.Now())
-	want, err := expectations(s, "lab", clustersecrets.RotateEncryptionKey, k8s.KindControlPlane)
+	want, err := expectations(s, "lab", TargetEncryptionKey, k8s.KindControlPlane)
 	if err != nil {
 		t.Fatal(err)
 	}

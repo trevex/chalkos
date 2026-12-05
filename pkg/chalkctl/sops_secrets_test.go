@@ -10,6 +10,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 )
 
 func TestSOPSRotationPreservesCiphertextBackup(t *testing.T) {
@@ -45,7 +46,7 @@ esac
 	}
 	defer f.Close()
 	secrets := f.secrets
-	if err := secrets.BeginRotation(clustersecrets.RotateKubernetesCA, clusterOf(clustersecrets.RotateKubernetesCA), time.Now()); err != nil {
+	if err := secrets.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SOPS_TEST_FAIL", "1")

@@ -29,6 +29,7 @@ import (
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/install"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
@@ -109,7 +110,7 @@ func TestNodeUnrevoke(t *testing.T) {
 
 	ta.stdout.Reset()
 	err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w2", "--via", "n1"}, addr))
-	if err == nil || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate kubernetes-ca") || !strings.Contains(err.Error(), "--allow-old-ca") {
+	if err == nil || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate cas") || !strings.Contains(err.Error(), "--allow-old-ca") {
 		t.Errorf("unrevoking w2: %v, want the node's refusal naming the rotations", err)
 	}
 	if list, _ := revoked.Load(ctx, cs); !list["w2"].Equal(future) {
@@ -118,7 +119,7 @@ func TestNodeUnrevoke(t *testing.T) {
 	if err := ta.run(ctx, ta.args([]string{"node", "unrevoke", "w2", "--via", "n1", "--allow-old-ca"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.stdout.String(); !strings.HasPrefix(got, "unrevoked node w2; ") || !strings.Contains(got, "work again until they expire: the os-ca and kubernetes-ca were not rotated since") {
+	if got := ta.stdout.String(); !strings.HasPrefix(got, "unrevoked node w2; ") || !strings.Contains(got, "work again until they expire: the os-ca and cas were not rotated since") {
 		t.Errorf("forced: stdout = %q", got)
 	}
 	if list, _ := revoked.Load(ctx, cs); len(list) != 0 {
@@ -460,10 +461,10 @@ func TestNodePruneRevokedRefusesDuringACARotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, refused := range map[clustersecrets.RotationKind]bool{
-		clustersecrets.RotateOSCA:          true,
-		clustersecrets.RotateKubernetesCA:  true,
-		clustersecrets.RotateEncryptionKey: false,
+	for kind, refused := range map[clustersecrets.Target]bool{
+		clustersecrets.Target{Name: clustersecrets.TargetOSCA}:       true,
+		clustersecrets.Target{Cluster: "lab", Name: "cas"}:           true,
+		clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}: false,
 	} {
 		// A prune the rotation does not refuse drops w1, so each kind starts with it listed.
 		if _, err := revoked.Revoke(ctx, cs, "w1", time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC), pki.LeafValidity); err != nil {
@@ -473,7 +474,7 @@ func TestNodePruneRevokedRefusesDuringACARotation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.BeginRotation(kind, clusterOf(kind), time.Now()); err != nil {
+		if err := s.BeginRotation(kind, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		rotating, err := s.Encode()
@@ -484,12 +485,12 @@ func TestNodePruneRevokedRefusesDuringACARotation(t *testing.T) {
 		err = ta.run(ctx, ta.args([]string{"node", "prune-revoked", "--via", "n1"}, addr))
 		if !refused {
 			if err != nil {
-				t.Errorf("during a rotation of the %s: %v", kind.Name(), err)
+				t.Errorf("during a rotation of the %s: %v", kind, err)
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), "records the rotation of the "+kind.Name()) || !strings.Contains(err.Error(), "chalkctl rotate "+string(kind)+" --finish") {
-			t.Errorf("during a rotation of the %s: %v, want a refusal", kind.Name(), err)
+		if err == nil || !strings.Contains(err.Error(), "records rotation "+kind.String()) || !strings.Contains(err.Error(), "chalkctl rotate "+kind.String()+" --finish") {
+			t.Errorf("during a rotation of the %s: %v, want a refusal", kind, err)
 		}
 		if list, _ := revoked.Load(ctx, cs); len(list) != 1 {
 			t.Errorf("the refusal pruned: %v", list)

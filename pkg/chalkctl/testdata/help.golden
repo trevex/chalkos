@@ -41,7 +41,7 @@ Operate:
   logs         Show a node's journal
   node         Manage one node: access, image, reboot and diagnostics
   recovery-key Print a node's recovery key
-  rotate       Rotate os-ca, node-ca, kubernetes-ca, service-account-key or encryption-key
+  rotate       Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster
   runs         Show the record of a cluster's last run
   status       Show an installed node's status, or a line for each node of the cluster
   storage      Manage a node's volumes

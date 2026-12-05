@@ -16,7 +16,7 @@ import (
 // pruningFlavor records its prunes; err, when set, fails them.
 type pruningFlavor struct {
 	name   string
-	pruned *[]clustersecrets.RotationKind
+	pruned *[]clustersecrets.Target
 	// ended is set when the store recorded no rotation at the prune.
 	ended *bool
 	store *rotationtest.Store
@@ -32,9 +32,9 @@ func (pruningFlavor) Refresh(context.Context, flavor.Nodes, []flavor.Revoked) ([
 }
 func (pruningFlavor) Admit(context.Context, flavor.Nodes, string, string, bool) error { return nil }
 func (pruningFlavor) NodeCAHolders(flavor.Cluster) []string                           { return nil }
-func (f pruningFlavor) Prune(_ context.Context, _ flavor.Nodes, kind clustersecrets.RotationKind) (string, error) {
+func (f pruningFlavor) Prune(_ context.Context, _ flavor.Nodes, kind clustersecrets.Target) (string, error) {
 	*f.pruned = append(*f.pruned, kind)
-	*f.ended = f.store.Secrets().Rotation == nil
+	*f.ended = !f.store.Secrets().Rotating()
 	if f.err != nil {
 		return "", f.err
 	}
@@ -87,11 +87,11 @@ func recordUnrefreshed(t *testing.T, store *rotationtest.Store, cluster string, 
 // what they dropped.
 func TestStepPrunesWhenARotationEnds(t *testing.T) {
 	c, store, d := newLab(t, "a")
-	var pruned []clustersecrets.RotationKind
+	var pruned []clustersecrets.Target
 	var ended bool
 	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
-	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA})
-	if len(pruned) != 1 || pruned[0] != clustersecrets.RotateOSCA || !ended {
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}})
+	if len(pruned) != 1 || !pruned[0].IsOSCA() || !ended {
 		t.Errorf("pruned %v, after the end %v; want one prune of the OS CA's rotation once it ended", pruned, ended)
 	}
 	if len(p.Finished.Pruned) != 1 || p.Finished.Pruned[0] != "dropped 1 node from the revoked nodes" {
@@ -103,11 +103,11 @@ func TestStepPrunesWhenARotationEnds(t *testing.T) {
 // once, and no later Step again.
 func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
 	c, store, d := newLab(t, "a")
-	var pruned []clustersecrets.RotationKind
+	var pruned []clustersecrets.Target
 	var ended bool
 	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store}}
 	nodes := c.RotationNodes("a")
-	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA}
+	req := rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}}
 	stepTo(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseFinish && p.Rotation.Applied
 	})
@@ -134,17 +134,17 @@ func TestStepPrunesOnceAfterAConflictingEnd(t *testing.T) {
 // A prune that fails is reported apart from the warnings: the rotation ended all the same.
 func TestStepReportsAFailedPrune(t *testing.T) {
 	c, store, d := newLab(t, "a")
-	var pruned []clustersecrets.RotationKind
+	var pruned []clustersecrets.Target
 	var ended bool
 	d.Flavors = flavor.Set{pruningFlavor{name: "pruning", pruned: &pruned, ended: &ended, store: store, err: errors.New("the API server does not answer")}}
-	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA})
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}})
 	if f := p.Finished.PruneFailed; len(f) != 1 || f[0] != "the revoked nodes were not pruned: the API server does not answer" || len(p.Warnings) != 0 {
 		t.Errorf("PruneFailed %q, warnings %q", f, p.Warnings)
 	}
 	if len(p.Finished.Pruned) != 0 {
 		t.Errorf("Finished.Pruned = %q, want none", p.Finished.Pruned)
 	}
-	if store.Secrets().Rotation != nil {
+	if store.Secrets().Rotating() {
 		t.Error("the rotation did not end")
 	}
 }
@@ -153,23 +153,23 @@ func TestStepReportsAFailedPrune(t *testing.T) {
 // refreshed is not asked to prune, though it does not check that itself, while another is.
 func TestStepKeepsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a")
-	var pruned []clustersecrets.RotationKind
+	var pruned []clustersecrets.Target
 	var ended bool
 	d.Flavors = flavor.Set{pruningFlavor{name: "forgetful", pruned: &pruned, ended: &ended, store: store}}
-	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, KeepRevoked: true})
+	p := runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, KeepRevoked: true})
 	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the revoked nodes were not pruned: their revocations were not refreshed") {
 		t.Errorf("KeepRevoked: pruned %v, warnings %q", pruned, p.Warnings)
 	}
 
 	recordUnrefreshed(t, store, "lab", clustersecrets.Unrefreshed{Node: "w1", Listed: true})
-	p = runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA})
+	p = runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}})
 	if len(pruned) != 0 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "the forgetful flavor was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
 		t.Errorf("a recorded flavor: pruned %v, warnings %q", pruned, p.Warnings)
 	}
 
 	recordUnrefreshed(t, store, "lab")
 	recordUnrefreshed(t, store, "edge", clustersecrets.Unrefreshed{Node: "e1"})
-	runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA})
+	runToEnd(t, d, store, c.RotationNodes("a"), rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}})
 	if len(pruned) != 1 {
 		t.Error("the flavor was not asked to prune though the secrets record none of the cluster's revocations")
 	}

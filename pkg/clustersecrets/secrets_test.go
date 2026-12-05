@@ -560,7 +560,7 @@ func TestReadPublic(t *testing.T) {
 // or keys leaves the original as it is.
 func TestCloneSharesNothing(t *testing.T) {
 	s := generate(t)
-	if err := s.BeginRotation(RotateOSCA, "", time.Now()); err != nil {
+	if err := s.BeginRotation(Target{Name: TargetOSCA}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.Clone()

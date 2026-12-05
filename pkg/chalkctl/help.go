@@ -553,44 +553,52 @@ const nodeRebootExample = `  # Drain w1, reboot it into the image it boots next 
   # Reboot w1 without draining it first.
   chalkctl node reboot w1 --no-drain`
 
-const rotateLong = `Rotates a CA or key of the cluster from the secrets file, in phases every node confirms in its
-status before the next one starts: accept, switch, refresh and, with --finish, finish. A rotation
-that stopped, at an unreachable node for example, or paused for the operator continues with
---resume. See
+const rotateLong = `Rotates the OS CA, a cluster's node CA, or a material or group of materials of a cluster from the
+secrets file, in phases every node confirms in its status before the next one starts: accept,
+switch, refresh and, with --finish, finish. A rotation that stopped, at an unreachable node for
+example, or paused for the operator continues with --resume. See
 https://trevex.github.io/chalkos/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
-Each cluster has a node CA of its own: <cluster>/node-ca rotates that cluster's, and node-ca alone
-the node CA of the fleet's only cluster or of the one --cluster names. A flavor's kind takes the
-cluster the same way. os-ca rotates the OS CA every cluster shares and signs each cluster's node
-CA anew with its key.
+The target is os-ca, the OS CA every cluster trusts, which runs over the nodes of every cluster
+and signs each cluster's node CA anew with its key; <cluster>/node-ca, the node CA of one
+cluster; or <cluster>/<name>, a material or a group of materials the cluster's images declare,
+such as lab/cas, the four Kubernetes CAs, or lab/serviceAccountKey. On a fleet of one cluster, or
+with --cluster, the name alone does. A material is generated anew from its declaration as the
+images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
+no flavor rotates itself is delivered to its holders in each phase, without a pause.
+
+Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
+rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
+cluster's part into the file as it is then. os-ca takes every cluster's run lock first and waits,
+naming the holder, for a command that holds one; it does not begin while a node CA rotates.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place,
 keeping the version from before the rotation as <file>.prev. SOPS files use their existing keys
 and support in-place updates only. For native JSON and age bundles, --out can name a new file
-and --recipient can change the age recipients. One chalkctl command at a time changes the
-secrets file, holding <file>.lock. With --secrets - and --out, rotate reads the secrets from
-standard input and locks no file, so it cannot tell when another rotation of the same cluster
-runs: run one at a time.
+and --recipient can change the age recipients; the file is then locked for the command's life.
+With --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it
+cannot tell when another rotation of the same cluster runs: run one at a time.
 
 Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a flavor cannot
 say which nodes are revoked, as when no Kubernetes control plane answers, unless none was
-bootstrapped yet. --ignore-revoked rotates every node of the cluster, revoked or not; after each
-phase it refreshes the revocations of those read as revoked before it, so they stay revoked until
-what they got expires. A phase whose refresh fails is applied, but rotate fails and names what to
-run, and the secrets file records the revocations not refreshed. Every run refreshes the recorded
-ones first. Without --ignore-revoked, it skips and names a node whose revocation is still
-recorded, though the revoked nodes may have dropped it, and while one is recorded the finish
-prunes nothing. Remove revoked nodes from the fleet documents first. --finish refuses while a kind asks
+bootstrapped yet. --ignore-revoked rotates every node, revoked or not; after each phase it
+refreshes the revocations of those read as revoked before it, so they stay revoked until what
+they got expires. A phase whose refresh fails is applied, but rotate fails and names what to run,
+and the secrets file records the revocations not refreshed. Every run refreshes the recorded ones
+first. Without --ignore-revoked, it skips and names a node whose revocation is still recorded,
+though the revoked nodes may have dropped it, and while one is recorded the finish prunes
+nothing. Remove revoked nodes from the fleet documents first. --finish refuses while a target asks
 to wait, as the service-account key does until the cluster's token lifetime has passed since its
 switch; --finish --now finishes all the same. Once every node confirmed the finish of a rotation
-of the OS CA or the Kubernetes CA, a Kubernetes control plane drops from the revoked nodes those
+of the OS CA or the Kubernetes CAs, a Kubernetes control plane drops from the revoked nodes those
 whose certificates expired and those revoked before both CAs; rotate warns if it cannot.`
 
-const rotateExample = `  # Rotate the Kubernetes CA. It pauses after the accept phase, so kubeconfigs and workloads can
-  # trust the new CA before it issues certificates. It pauses again after the refresh.
-  chalkctl rotate kubernetes-ca --secrets secrets.age
-  chalkctl rotate kubernetes-ca --secrets secrets.age --resume
-  chalkctl rotate kubernetes-ca --secrets secrets.age --finish
+const rotateExample = `  # Rotate the Kubernetes CAs of the cluster lab. It pauses after the accept phase, so kubeconfigs
+  # and workloads can trust the new CAs before they issue certificates. It pauses again after the
+  # refresh.
+  chalkctl rotate lab/cas --secrets secrets.age
+  chalkctl rotate lab/cas --secrets secrets.age --resume
+  chalkctl rotate lab/cas --secrets secrets.age --finish
 
   # Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
   # one, gets a certificate of it, and then trusts it alone.

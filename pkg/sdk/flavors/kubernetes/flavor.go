@@ -21,7 +21,6 @@ var (
 	_ sdkflavor.Flavor     = Flavor{}
 	_ sdkflavor.ImageFacts = Flavor{}
 	_ sdkflavor.Documents  = Flavor{}
-	_ sdkflavor.CAs        = Flavor{}
 
 	_ rotation.Rotations = Flavor{}
 )

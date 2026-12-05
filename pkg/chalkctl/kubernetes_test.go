@@ -403,7 +403,7 @@ func TestBootstrapNeedsControlPlane(t *testing.T) {
 func TestKubeconfigTrustsBothCAs(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, "kubernetes")
-	ta.beginRotation(t, clustersecrets.RotateKubernetesCA)
+	ta.beginRotation(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	issue := func() (ca []byte, client *x509.Certificate) {
 		t.Helper()
 		out := filepath.Join(t.TempDir(), "kubeconfig")
@@ -418,7 +418,7 @@ func TestKubeconfigTrustsBothCAs(t *testing.T) {
 		return kc.Clusters[0].Cluster.CA, cert
 	}
 	old, _ := pki.ParseCertificate([]byte(kubeOf(t, ta.secrets).CA.Certificate))
-	next, _ := pki.ParseCertificate([]byte(ta.secrets.Rotation.New.CA.Certificate))
+	next, _ := pki.ParseCertificate([]byte(ta.secrets.Clusters["lab"].Materials["ca"].Next.Certificate))
 
 	ca, cert := issue()
 	if string(ca) != kubeOf(t, ta.secrets).CABundle() || strings.Count(string(ca), "BEGIN") != 2 {
@@ -428,7 +428,7 @@ func TestKubeconfigTrustsBothCAs(t *testing.T) {
 	if cert.CheckSignatureFrom(old) != nil {
 		t.Error("before the accept phase is applied, the client certificate is not of the issuing CA")
 	}
-	ta.secrets.Rotation.Applied = true
+	ta.secrets.Clusters["lab"].Rotation.Applied = true
 	data, _ := ta.secrets.Encode()
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
 	if _, cert := issue(); cert.CheckSignatureFrom(next) != nil {

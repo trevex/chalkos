@@ -235,10 +235,10 @@ func TestUnrevokeNode(t *testing.T) {
 		// CAs are backdated an hour, which does not make them older than the revocation.
 		"CAs made right after the revocation":   {revokedAt: now.Add(-30 * time.Minute)},
 		"an OS CA from before":                  {revokedAt: now.Add(-48 * time.Hour), oldOSCA: true, stale: []string{"os-ca"}},
-		"a Kubernetes CA from before":           {revokedAt: now.Add(-48 * time.Hour), oldKubernetesCA: true, stale: []string{"kubernetes-ca"}},
-		"an accepted Kubernetes CA from before": {revokedAt: now.Add(-48 * time.Hour), acceptedKubernetesCA: true, stale: []string{"kubernetes-ca"}},
-		"both from before":                      {revokedAt: now.Add(-48 * time.Hour), oldOSCA: true, oldKubernetesCA: true, stale: []string{"os-ca", "kubernetes-ca"}},
-		"CAs made before the revocation":        {revokedAt: now.Add(2 * time.Hour), stale: []string{"os-ca", "kubernetes-ca"}},
+		"a Kubernetes CA from before":           {revokedAt: now.Add(-48 * time.Hour), oldKubernetesCA: true, stale: []string{"cas"}},
+		"an accepted Kubernetes CA from before": {revokedAt: now.Add(-48 * time.Hour), acceptedKubernetesCA: true, stale: []string{"cas"}},
+		"both from before":                      {revokedAt: now.Add(-48 * time.Hour), oldOSCA: true, oldKubernetesCA: true, stale: []string{"os-ca", "cas"}},
+		"CAs made before the revocation":        {revokedAt: now.Add(2 * time.Hour), stale: []string{"os-ca", "cas"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newRevokeLab(t)
@@ -261,7 +261,7 @@ func TestUnrevokeNode(t *testing.T) {
 				if rpc.CodeOf(err) != connect.CodeFailedPrecondition {
 					t.Fatalf("unrevoke: %v, want FailedPrecondition", err)
 				}
-				for _, ca := range []string{"os-ca", "kubernetes-ca"} {
+				for _, ca := range []string{"os-ca", "cas"} {
 					if named := strings.Contains(err.Error(), "chalkctl rotate "+ca); named != slices.Contains(tc.stale, ca) {
 						t.Errorf("the refusal %q names %s: %v", err, ca, named)
 					}
@@ -300,14 +300,14 @@ func TestUnrevokeNodeRevokedAtAnUnknownTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := l.unrevoke("w1", false)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate kubernetes-ca") {
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate cas") {
 		t.Fatalf("unrevoke: %v, want a refusal naming both CAs", err)
 	}
 	got, err := l.unrevoke("w1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RevokedAt != nil || !slices.Equal(got.StaleCas, []string{"os-ca", "kubernetes-ca"}) {
+	if got.RevokedAt != nil || !slices.Equal(got.StaleCas, []string{"os-ca", "cas"}) {
 		t.Errorf("revoked at %v, stale CAs %q; want no time and both CAs", got.RevokedAt, got.StaleCas)
 	}
 }
@@ -470,7 +470,7 @@ func TestRevokeNodeRefusesPastThePolicysLimit(t *testing.T) {
 	long := "w1." + strings.Repeat(strings.Repeat("x", 59)+".", 4) + "end"
 	_, err := l.revoke(long)
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !client.IsReason(err, k8s.ReasonRevokedListFull) ||
-		!strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate kubernetes-ca") ||
+		!strings.Contains(err.Error(), "chalkctl rotate os-ca") || !strings.Contains(err.Error(), "chalkctl rotate cas") ||
 		strings.Index(err.Error(), "chalkctl node prune-revoked") >= strings.Index(err.Error(), "chalkctl rotate os-ca") {
 		t.Errorf("revoking %s: %v, want REVOKED_LIST_FULL naming the prune, then the rotations", long, err)
 	}

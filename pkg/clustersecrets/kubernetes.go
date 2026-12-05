@@ -73,22 +73,21 @@ func (k KubernetesSecrets) GoString() string {
 	return k.String()
 }
 
-// caSlot is one Kubernetes CA: the material that holds it, and where the CA, the certificates
-// accepted besides it and its replacement during a rotation are kept.
+// caSlot is one Kubernetes CA: the material that holds it, and where the CA and the certificates
+// accepted besides it are kept.
 type caSlot struct {
 	field    string
 	ca       *pki.CertKey
 	accepted *[]string
-	new      func(*NewValues) **pki.CertKey
 }
 
 // caSlots lists the Kubernetes CAs in the order the Kubernetes code names them.
 func (k *KubernetesSecrets) caSlots() []caSlot {
 	return []caSlot{
-		{materialCA, &k.CA, &k.Accepted.CA, func(n *NewValues) **pki.CertKey { return &n.CA }},
-		{materialFrontProxyCA, &k.FrontProxyCA, &k.Accepted.FrontProxyCA, func(n *NewValues) **pki.CertKey { return &n.FrontProxyCA }},
-		{materialEtcdCA, &k.EtcdCA, &k.Accepted.EtcdCA, func(n *NewValues) **pki.CertKey { return &n.EtcdCA }},
-		{materialKubeletServingCA, &k.KubeletServingCA, &k.Accepted.KubeletServingCA, func(n *NewValues) **pki.CertKey { return &n.KubeletServingCA }},
+		{materialCA, &k.CA, &k.Accepted.CA},
+		{materialFrontProxyCA, &k.FrontProxyCA, &k.Accepted.FrontProxyCA},
+		{materialEtcdCA, &k.EtcdCA, &k.Accepted.EtcdCA},
+		{materialKubeletServingCA, &k.KubeletServingCA, &k.Accepted.KubeletServingCA},
 	}
 }
 
@@ -135,15 +134,16 @@ func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
 	if err != nil {
 		return KubernetesSecrets{}, err
 	}
+	// Each material is read as the nodes receive it: a rotation's next value is accepted in its
+	// accept phase.
 	get := func(name string) (*Material, error) {
-		m, ok := c.Materials[name]
-		if !ok || m == nil {
+		if m, ok := c.Materials[name]; !ok || m == nil {
 			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", cluster, cluster)
-		}
-		if m.Type != kubernetesMaterials[name] {
+		} else if m.Type != kubernetesMaterials[name] {
 			return nil, fmt.Errorf("clusters.%s.materials.%s is %s; Kubernetes reads it as %s", cluster, name, m.Type, kubernetesMaterials[name])
 		}
-		return m, nil
+		m, err := c.Effective(name)
+		return &m, err
 	}
 	var k KubernetesSecrets
 	for _, slot := range k.caSlots() {
@@ -183,7 +183,8 @@ func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
 }
 
 // SetKubernetes writes the view back into the cluster's materials, keeping each material's
-// declaration digest.
+// declaration digest and next value: a view read during a rotation's accept phase accepts the next
+// values, which it writes back as accepted.
 func (s *Secrets) SetKubernetes(cluster string, k KubernetesSecrets) error {
 	if _, err := s.ClusterOf(cluster); err != nil {
 		return err
@@ -254,4 +255,20 @@ func (s Secrets) validateKubernetes() error {
 		}
 	}
 	return nil
+}
+
+// KubeconfigCA is the Kubernetes CA of the cluster kubeconfigs' client certificates are issued
+// from: the new one once every node accepts it, so a kubeconfig issued during the rotation keeps
+// working after its finish, else the issuing one.
+func (s Secrets) KubeconfigCA(cluster string) (pki.CertKey, error) {
+	k, err := s.KubernetesOf(cluster)
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	if r := s.acceptedEverywhere(cluster); r.covers(materialCA) {
+		if next := s.Clusters[cluster].Materials[materialCA].Next; next != nil {
+			return next.CertKey(), nil
+		}
+	}
+	return k.CA, nil
 }

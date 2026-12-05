@@ -16,6 +16,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 )
 
 // only returns the identities given, as the age keys a reader of the secrets file holds.
@@ -55,7 +56,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.RotateOSCA, "", time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {
@@ -63,7 +64,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	}
 	after, _ := os.ReadFile(path)
 	read, err := clustersecrets.Read(after, only(id))
-	if err != nil || read.Rotation == nil {
+	if err != nil || !read.Rotating() {
 		t.Fatalf("the changed file does not decrypt to the change: %v", err)
 	}
 	if prev, _ := os.ReadFile(path + ".prev"); !bytes.Equal(prev, before) {
@@ -204,11 +205,13 @@ func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	public, _ := encodePublic(ta.secrets)
 	writeFile(t, publicPath, string(public))
 	rotated := ta.secrets
-	if err := rotated.BeginRotation(clustersecrets.RotateOSCA, clusterOf(clustersecrets.RotateOSCA), time.Now()); err != nil {
+	if err := rotated.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	rotated.Rotation.Applied = true
-	if err := rotated.SwitchRotation(); err != nil {
+	if err := rotated.RecordApplied("", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := rotated.SwitchRotation(""); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := rotated.Encode()
@@ -455,7 +458,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.RotateEncryptionKey, clusterOf(clustersecrets.RotateEncryptionKey), time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {
@@ -467,7 +470,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 		}
 	}
 	data, _ := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
-	if read, err := clustersecrets.Read(data, only()); err != nil || read.Rotation == nil {
+	if read, err := clustersecrets.Read(data, only()); err != nil || !read.Rotating() {
 		t.Errorf("the file was not replaced: %v", err)
 	}
 }

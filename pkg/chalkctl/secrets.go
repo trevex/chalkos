@@ -484,6 +484,10 @@ type secretsFile struct {
 	outNew, publicNew bool
 	// file holds the secrets file's lock until Close; nil for standard input.
 	file *clustersecrets.File
+	// perWrite is set for a rotation's file changed in place: it is locked for each write alone,
+	// and flags are the flags it was read with, which each write reads it again with.
+	perWrite bool
+	flags    flavor.SecretsFlags
 	// duringRotation is set once a write replaced a file that recorded a rotation, which left the
 	// file's previous version the one from before the rotation.
 	duringRotation bool
@@ -505,6 +509,24 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 // encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
 // beside the secrets file could change.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
+	return a.openSecretsFile(ctx, s, change, false)
+}
+
+// openSecretsPerWrite is openSecrets for a rotation: a file changed in place is read under its
+// lock, which a write of another command delays it for, and is not held after, so rotations of
+// other clusters write between its saves; each save locks it again. A file written elsewhere, as
+// with --out or from standard input, stays locked for the command's life as openSecrets locks it.
+func (a *app) openSecretsPerWrite(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
+	f, err := a.openSecretsFile(ctx, s, change, true)
+	if err != nil || f.file == nil || !f.inPlace() {
+		return f, err
+	}
+	f.file.Close()
+	f.file, f.perWrite, f.flags = nil, true, s
+	return f, nil
+}
+
+func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change changeFlags, wait bool) (*secretsFile, error) {
 	path, err := a.secretsPath(ctx, s)
 	if err != nil {
 		return nil, err
@@ -530,7 +552,11 @@ func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change cha
 	path = source.path
 	// The file is locked also with --out: a second command would read a rotation's state while
 	// the first one moves it on, and drive the nodes from it.
-	file, data, err := clustersecrets.Open(path)
+	open := clustersecrets.Open
+	if wait && change.out == "" {
+		open = clustersecrets.OpenWait
+	}
+	file, data, err := open(path)
 	if errors.Is(err, clustersecrets.ErrLocked) {
 		return nil, fmt.Errorf("another chalkctl command is changing %s; wait for it to end, then run this one again", path)
 	}
@@ -695,36 +721,17 @@ func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
 // writeSecretsFile writes the secrets, and their public half, where openSecrets decided. An
 // encrypted file records its recipients inside and names them.
 func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) error {
-	if f.format != clustersecrets.FormatJSON {
-		secrets.Recipients = f.recipients
-	}
 	// Every write moves the store version on, so materials cut from the file say which version
 	// they came from.
 	secrets.StoreVersion = f.secrets.StoreVersion + 1
-	if err := secrets.Validate(); err != nil {
-		return err
-	}
-	var data, plain []byte
-	var err error
-	if f.sops != nil {
-		plain, err = secrets.Encode()
-		if err == nil {
-			data, err = f.sops.encode(plain)
-		}
-	} else {
-		var recipients []age.Recipient
-		recipients, err = a.ageRecipients(f.recipients)
-		if err == nil {
-			data, err = secrets.EncodeAs(f.format, recipients...)
-		}
-	}
+	data, plain, err := a.encodeSecretsFile(f, secrets)
 	if err != nil {
 		return err
 	}
 	// While the file records a rotation, its previous version stays the one from before the
 	// rotation: each phase writes the file, and the version to go back to is the one the rotation
 	// started from.
-	rotating := f.secrets.Rotation != nil
+	rotating := f.secrets.Rotating()
 	switch {
 	case f.inPlace() && rotating:
 		err = f.file.Overwrite(data)
@@ -749,14 +756,74 @@ func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) e
 		a.sayRecipients(f.out, f.recipients)
 	}
 	f.secrets = secrets
+	return a.writePublic(f)
+}
+
+// writePublic writes the public half of the secrets f holds where openSecrets decided; nowhere
+// without --public-out for a file written elsewhere.
+func (a *app) writePublic(f *secretsFile) error {
 	if f.publicOut == "" {
 		return nil
 	}
-	public, err := encodePublic(secrets)
+	public, err := encodePublic(f.secrets)
 	if err != nil {
 		return err
 	}
 	return a.warnUnsynced(a.writeOrReplace(f.publicOut, public, 0o644, &f.publicNew))
+}
+
+// encodeSecretsFile validates and encodes the secrets as f is written: an encrypted file to the
+// recipients it records inside, a SOPS file patched with its own keys. plain is the plaintext.
+func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) (data, plain []byte, err error) {
+	if f.format != clustersecrets.FormatJSON {
+		secrets.Recipients = f.recipients
+	}
+	if err := secrets.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if f.sops != nil {
+		plain, err = secrets.Encode()
+		if err == nil {
+			data, err = f.sops.encode(plain)
+		}
+		return data, plain, err
+	}
+	recipients, err := a.ageRecipients(f.recipients)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err = secrets.EncodeAs(f.format, recipients...)
+	return data, nil, err
+}
+
+// secretsCodec decodes and encodes a secrets file a rotation writes once per save, with the
+// identities and recipients of the command's file f.
+type secretsCodec struct {
+	ctx context.Context
+	a   *app
+	sf  flavor.SecretsFlags
+	f   *secretsFile
+}
+
+func (c secretsCodec) Decode(data []byte) (clustersecrets.Secrets, error) {
+	if c.f.sops == nil {
+		return c.a.decodeSecrets(c.ctx, c.sf, c.f.path, data)
+	}
+	fresh, err := readSOPSSecretsFile(c.ctx, c.a.stderr, c.f.path, data, changeFlags{})
+	if err != nil {
+		return clustersecrets.Secrets{}, err
+	}
+	// The ciphertext read is the one the next write patches.
+	c.f.sops = fresh.sops
+	return fresh.secrets, nil
+}
+
+func (c secretsCodec) Encode(s clustersecrets.Secrets) ([]byte, error) {
+	data, plain, err := c.a.encodeSecretsFile(c.f, s)
+	if err == nil && c.f.sops != nil {
+		c.f.sops.ciphertext, c.f.sops.plaintext = data, plain
+	}
+	return data, err
 }
 
 // writeOrReplace creates a file while *create is set, and clears it, or replaces the file in

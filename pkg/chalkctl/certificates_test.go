@@ -121,7 +121,7 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	// The phases write the file, and .prev stays the version from before the rotation.
 	if prev, err := os.ReadFile(out + ".prev"); err != nil {
 		t.Error(err)
-	} else if s, err := clustersecrets.Read(prev, nil); err != nil || s.Rotation != nil || secretstest.NodeCA(t, s) != secretstest.NodeCA(t, ta.secrets) {
+	} else if s, err := clustersecrets.Read(prev, nil); err != nil || s.Rotating() || secretstest.NodeCA(t, s) != secretstest.NodeCA(t, ta.secrets) {
 		t.Errorf("secrets.json.prev is not the secrets file from before the rotation: %v", err)
 	}
 	data, err := os.ReadFile(out)
@@ -132,8 +132,8 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets) || rotated.Rotation != nil {
-		t.Errorf("the node CA is the old one %v, the rotation still recorded %v", secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets), rotated.Rotation)
+	if secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets) || rotated.Rotating() {
+		t.Errorf("the node CA is the old one %v, the rotation still recorded %v", secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets), anyRotation(rotated))
 	}
 	if rotated.OSCA != ta.secrets.OSCA || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) || kubeOf(t, rotated).CA != kubeOf(t, ta.secrets).CA {
 		t.Error("the rotation changed more than the node CA")

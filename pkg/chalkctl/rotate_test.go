@@ -53,7 +53,7 @@ func (l *rotationLab) failing(node string) bool {
 		return false
 	}
 	s, err := clustersecrets.Read(data, nil)
-	return err == nil && s.Rotation != nil && s.Rotation.Phase == phase && !s.Rotation.Applied
+	return err == nil && anyRotation(s) != nil && anyRotation(s).Phase == phase && !anyRotation(s).Applied
 }
 
 func newRotationLab(t *testing.T) *rotationLab {
@@ -116,7 +116,7 @@ func (l *rotationLab) secrets() clustersecrets.Secrets {
 
 // phase is the phase the secrets file records, "" without a rotation.
 func (l *rotationLab) phase() string {
-	r := l.secrets().Rotation
+	r := anyRotation(l.secrets())
 	if r == nil {
 		return ""
 	}
@@ -315,7 +315,7 @@ func (l *rotationLab) authenticatesWith(config, node string) error {
 // control plane.
 func TestRotateControlPlanesWaitForEachOther(t *testing.T) {
 	// Every kind reaches the same wait; TestRotateControlPlanesInTurn runs each kind.
-	kind := clustersecrets.RotateEncryptionKey
+	kind := clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}
 	for _, hold := range []string{"learner", "unhealthy", "stale"} {
 		t.Run(hold, func(t *testing.T) {
 			l := newRotationLab(t)
@@ -325,7 +325,7 @@ func TestRotateControlPlanesWaitForEachOther(t *testing.T) {
 					once.Do(func() { l.HoldFor(hold, "cp1", 5) })
 				}
 			}
-			if err := l.rotate(string(kind)); err != nil {
+			if err := l.rotate(kind.String()); err != nil {
 				t.Fatal(err)
 			}
 			events := l.TakeEvents()
@@ -346,7 +346,7 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 			l.HoldFor("stale", "cp2", 1<<30)
 		}
 	}
-	err := l.rotate("encryption-key", "--timeout", "200ms")
+	err := l.rotate("encryptionKey", "--timeout", "200ms")
 	if err == nil || !strings.Contains(err.Error(), "cp2") || !strings.Contains(err.Error(), "waiting for") || !strings.Contains(err.Error(), "stale") {
 		t.Errorf("err = %v, want the phase stopped naming cp2 and its stale control plane", err)
 	}
@@ -359,17 +359,17 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 // and checks that the phase stays unapplied and that --resume completes the rotation once the
 // node answers again.
 func TestRotateResumesEveryPhase(t *testing.T) {
-	for _, kind := range builtin().rotationKinds() {
+	for _, kind := range []clustersecrets.Target{{Name: "os-ca"}, {Cluster: "lab", Name: "node-ca"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "serviceAccountKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
 		for _, phase := range []clustersecrets.Phase{clustersecrets.PhaseAccept, clustersecrets.PhaseSwitch, clustersecrets.PhaseRefresh, clustersecrets.PhaseFinish} {
 			// The node CA's accept and finish reach no node, so no node can stop them.
-			if kind == clustersecrets.RotateNodeCA && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
+			if kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}) && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
 				continue
 			}
-			t.Run(string(kind)+"/"+string(phase), func(t *testing.T) {
+			t.Run(kind.String()+"/"+string(phase), func(t *testing.T) {
 				l := newRotationLab(t)
 				failing := []string{"cp2"}
 				// The refresh of these kinds runs through whichever control plane answers.
-				if phase == clustersecrets.PhaseRefresh && (kind == clustersecrets.RotateServiceAccountKey || kind == clustersecrets.RotateEncryptionKey) {
+				if phase == clustersecrets.PhaseRefresh && (kind == (clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}) || kind == (clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"})) {
 					failing = []string{"cp1", "cp2"}
 				}
 				l.Mu.Lock()
@@ -377,8 +377,8 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				l.Mu.Unlock()
 				// next runs what continues the rotation from where the secrets file is.
 				next := func() error {
-					args := []string{string(kind), "--timeout", "1s"}
-					switch r := l.secrets().Rotation; {
+					args := []string{kind.String(), "--timeout", "1s"}
+					switch r := l.secrets().RotationOf(kind.Cluster); {
 					case r == nil:
 					case r.Phase == clustersecrets.PhaseRefresh && r.Applied:
 						args = append(args, "--finish", "--now")
@@ -399,7 +399,7 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				if phase == clustersecrets.PhaseFinish {
 					continues = "--finish"
 				}
-				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+clustersecrets.RotationArgument(kind, clusterOf(kind))+" "+continues) {
+				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+kind.String()+" "+continues) {
 					t.Fatalf("err = %v, want the %s phase stopped naming %s", err, phase, continues)
 				}
 				if l.phase() != string(phase) {
@@ -418,14 +418,14 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				}
 				s := l.secrets()
 				for name, n := range l.Nodes {
-					if fps, _ := pki.Fingerprints(n.Cert.OSCA()); kind == clustersecrets.RotateOSCA && len(fps) != 1 {
+					if fps, _ := pki.Fingerprints(n.Cert.OSCA()); kind == (clustersecrets.Target{Name: clustersecrets.TargetOSCA}) && len(fps) != 1 {
 						t.Errorf("%s trusts %d OS CAs after the rotation", name, len(fps))
 					}
 					if n.Share != nil && n.Share.Accepted != nil {
 						t.Errorf("%s still accepts %v", name, n.Share.Accepted)
 					}
 				}
-				if s.Rotation != nil || s.Accepted.OSCA != nil {
+				if s.Rotating() || s.Accepted.OSCA != nil {
 					t.Errorf("the secrets file still records the rotation: %v", s)
 				}
 			})
@@ -447,56 +447,60 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 		base := []string{"--fleet", l.ta.fleetFile, "--secrets", path}
-		for _, args := range [][]string{{"rotate", "kubernetes-ca", "--resume"}, {"rotate", "os-ca", "--finish"}, {"rotate", "node-ca"}} {
+		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "os-ca", "--finish"}, {"rotate", "node-ca"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
 	}
-	if err := l.rotate("kubernetes-ca"); err != nil {
+	if err := l.rotate("cas"); err != nil {
 		t.Fatal(err)
 	}
 	if len(refused) == 0 {
 		t.Fatal("no share was delivered")
 	}
-	for _, err := range refused {
-		if err == nil || !strings.Contains(err.Error(), "another chalkctl command is changing "+path) {
-			t.Errorf("err = %v, want a refusal naming the command changing %s", err, path)
+	// The rotation holds lab's run lock, not the secrets file's: a command of the same cluster
+	// is refused by the run lock or the record, and the OS CA's rotation reads the file.
+	for i, want := range []string{"another command holds", "records no rotation of os-ca", "rotation lab/cas is in its accept phase"} {
+		if err := refused[i]; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %q", err, want)
 		}
 	}
 	if info, err := os.Stat(path + ".lock"); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("%s.lock: %v, want mode 0600", path, err)
 	}
 	l.OnShare = nil
-	if err := l.rotate("kubernetes-ca", "--resume"); err != nil {
+	if err := l.rotate("cas", "--resume"); err != nil {
 		t.Errorf("the lock outlived the rotation that held it: %v", err)
 	}
 }
 
-// TestSecretsChangedMeanwhileNotOverwritten checks that a secrets file changed by something else
-// while a rotation runs is not replaced, and keeps what it was changed to.
+// TestSecretsChangedMeanwhileNotOverwritten checks that a rotation writes its part of the secrets
+// file into the file as it is when it saves: a change something else made meanwhile, between two
+// of its saves, stays.
 func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	l := newRotationLab(t)
 	path := filepath.Join(l.ta.dir, "secrets.json")
-	var changed []byte
+	changed := false
 	l.OnShare = func(string) {
-		if changed != nil {
+		if changed {
 			return
 		}
-		data, err := os.ReadFile(path)
+		changed = true
+		s := l.secrets()
+		s.Recipients = []string{"age1meanwhile"}
+		data, err := s.Encode()
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		changed = append(data, '\n')
-		if err := os.WriteFile(path, changed, 0o600); err != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Error(err)
 		}
 	}
-	err := l.rotate("kubernetes-ca")
-	if err == nil || !strings.Contains(err.Error(), path+" changed since chalkctl read it") {
-		t.Errorf("err = %v, want a refusal saying %s changed", err, path)
+	if err := l.rotate("cas"); err != nil {
+		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); !bytes.Equal(data, changed) {
-		t.Errorf("%s was overwritten after it changed", path)
+	if s := l.secrets(); !changed || !slices.Equal(s.Recipients, []string{"age1meanwhile"}) || s.RotationOf("lab") == nil {
+		t.Errorf("after the rotation's saves the file records recipients %q and rotation %v", s.Recipients, s.RotationOf("lab"))
 	}
 }
 
@@ -647,22 +651,11 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	}
 }
 
-// TestRotateRefusesAKindNoFlavorRotates checks that a kind no flavor of chalkctl rotates is refused
-// before anything is read or sent.
-func TestRotateRefusesAKindNoFlavorRotates(t *testing.T) {
-	ta := newTestApp(t)
-	ta.setFlavors(nil)
-	err := ta.run(context.Background(), []string{"rotate", "kubernetes-ca"})
-	if err == nil || !strings.Contains(err.Error(), "no flavor of chalkctl rotates") {
-		t.Fatalf("err = %v, want the kind refused", err)
-	}
-}
-
 // TestRotateRefusesKubernetesWithoutAControlPlane checks that a Kubernetes kind on a cluster
 // without a control-plane node is refused before the secrets file records it.
 func TestRotateRefusesKubernetesWithoutAControlPlane(t *testing.T) {
 	l := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
-	err := l.rotate("kubernetes-ca")
+	err := l.rotate("cas")
 	if err == nil || !strings.Contains(err.Error(), "no control-plane node") {
 		t.Fatalf("err = %v, want the rotation refused", err)
 	}
@@ -704,7 +697,7 @@ func TestRotateNodeCA(t *testing.T) {
 		}
 	}
 	out := l.ta.stdout.String()
-	for _, want := range []string{"trusts the 1 OS CA and the 2 node CAs of the secrets", "cp1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA", "the rotation of the node CA is finished", "accepts node peers of it alone"} {
+	for _, want := range []string{"trusts the 1 OS CA and the 2 node CAs of the secrets", "cp1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA", "rotation lab/node-ca is finished", "accepts node peers of it alone"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -742,8 +735,7 @@ func TestRotationOrdersAllNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rotation{cluster: c}
-	if got, want := r.allNodes(), []string{"cp1", "a0", "w1"}; !slices.Equal(got, want) {
+	if got, want := nodesInOrder(c), []string{"cp1", "a0", "w1"}; !slices.Equal(got, want) {
 		t.Errorf("allNodes = %v, want %v", got, want)
 	}
 }
@@ -771,8 +763,8 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 // A phase that did not start continues with the command that repeats the Step: a finish whose
 // read of the revoked nodes failed with --finish, which --resume would stop short of.
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
-	pe := &sdkrotation.PhaseError{Rotation: clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
-	req := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
+	pe := &sdkrotation.PhaseError{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Rotation: clustersecrets.Rotation{Target: clustersecrets.TargetOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
+	req := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
 	if err := (&rotation{a: builtin()}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
@@ -781,17 +773,18 @@ func TestStepErrorRepeatsTheRequest(t *testing.T) {
 // A phase that stopped continues with the command that repeats the run: a finish that stopped at
 // a node, or as it started, with --finish; another run with --resume.
 func TestStoppedRepeatsTheRequest(t *testing.T) {
-	rot := clustersecrets.Rotation{Kind: clustersecrets.RotateOSCA, Phase: clustersecrets.PhaseFinish}
-	finish := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedFinish}
-	if err := stopped(rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+	osCA := clustersecrets.Target{Name: clustersecrets.TargetOSCA}
+	rot := clustersecrets.Rotation{Target: clustersecrets.TargetOSCA, Phase: clustersecrets.PhaseFinish}
+	finish := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
+	if err := stopped(osCA, rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
-	pe := &sdkrotation.PhaseError{Rotation: rot, Started: true, Err: errors.New("no answer")}
+	pe := &sdkrotation.PhaseError{Target: osCA, Rotation: rot, Started: true, Err: errors.New("no answer")}
 	if err := (&rotation{a: builtin()}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
-	resume := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateOSCA, Proceed: sdkrotation.ProceedSwitch}
-	if err := stopped(rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --resume") || strings.Contains(err.Error(), "--finish") {
+	resume := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedSwitch}
+	if err := stopped(osCA, rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --resume") || strings.Contains(err.Error(), "--finish") {
 		t.Errorf("err = %v, want it to continue with --resume", err)
 	}
 }
@@ -799,12 +792,12 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 // A run with --finish --now that stops continues with --finish --now, so the retry passes the
 // guard the operator chose to pass; --finish alone continues with --finish.
 func TestAgainKeepsNow(t *testing.T) {
-	req := sdkrotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Proceed: sdkrotation.ProceedFinish, Now: true}
-	if got := again(req); got != "chalkctl rotate service-account-key --finish --now" {
+	req := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}, Proceed: sdkrotation.ProceedFinish, Now: true}
+	if got := again(req); got != "chalkctl rotate lab/serviceAccountKey --finish --now" {
 		t.Errorf("again = %q", got)
 	}
 	req.Now = false
-	if got := again(req); got != "chalkctl rotate service-account-key --finish" {
+	if got := again(req); got != "chalkctl rotate lab/serviceAccountKey --finish" {
 		t.Errorf("again = %q", got)
 	}
 }

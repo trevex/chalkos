@@ -371,14 +371,6 @@ func kubeOf(t *testing.T, s *clustersecrets.Secrets) clustersecrets.KubernetesSe
 	return k
 }
 
-// clusterOf is the cluster a rotation of kind names: lab for all but the OS CA's.
-func clusterOf(kind clustersecrets.RotationKind) string {
-	if kind == clustersecrets.RotateOSCA {
-		return ""
-	}
-	return "lab"
-}
-
 func TestShareNodeCA(t *testing.T) {
 	k := secrets(t)
 	nodeCA := pkitest.NodeCA(t, now)

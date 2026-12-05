@@ -176,7 +176,7 @@ func policyRoom(ctx context.Context, cs kubernetes.Interface, name string) (revo
 		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, k8s.ReasonRevokedListFull,
 			"revoking %s would make the admission policy's map of the %d revoked nodes %d characters long, "+
 				"past the %d chalkos allows below the API server's limit on an expression; make room: drop the expired revocations with "+
-				"chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, "+
+				"chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate cas, "+
 				"each to its finish, which drops the nodes revoked before both",
 			name, len(list), n, revoked.MaxLiteralLength)
 	}
@@ -331,10 +331,10 @@ func (p *Plugin) trustedCAs(share kpki.Secrets) (osCAs, kubernetesCAs []*x509.Ce
 func staleAt(osCAs, kubernetesCAs []*x509.Certificate, at time.Time) []string {
 	var stale []string
 	if madeBefore(osCAs, at) {
-		stale = append(stale, string(clustersecrets.RotateOSCA))
+		stale = append(stale, clustersecrets.TargetOSCA)
 	}
 	if madeBefore(kubernetesCAs, at) {
-		stale = append(stale, string(clustersecrets.RotateKubernetesCA))
+		stale = append(stale, "cas")
 	}
 	return stale
 }
@@ -364,7 +364,7 @@ func madeBefore(cas []*x509.Certificate, at time.Time) bool {
 
 // staleWarning says what unrevoking a node revoked at means while the stale CAs are trusted.
 func staleWarning(name string, at time.Time, stale []string) string {
-	described := map[string]string{string(clustersecrets.RotateOSCA): "the OS CA", string(clustersecrets.RotateKubernetesCA): "the Kubernetes CA"}
+	described := map[string]string{clustersecrets.TargetOSCA: "the OS CA", "cas": "the Kubernetes CA"}
 	var cas []string
 	for _, ca := range stale {
 		cas = append(cas, fmt.Sprintf("%s (chalkctl rotate %s)", described[ca], ca))

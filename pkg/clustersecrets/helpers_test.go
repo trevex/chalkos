@@ -13,7 +13,7 @@ var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 // kubernetesDeclarations are the Kubernetes flavor's materials as its images declare them.
 func kubernetesDeclarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
-		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "ca"}
+		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
 	}
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,

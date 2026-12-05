@@ -58,10 +58,27 @@ func FenceOf(ctx context.Context) (Fence, bool) {
 	return f, ok
 }
 
-// fenced sets the headers of the fence a call's context carries.
-func fenced(next connect.ClientFunc) connect.ClientFunc {
+// SetFence has every call of the connection whose context carries no fence carry f, as for a
+// caller that runs functions on connections to nodes of several clusters, each with a token of
+// its own cluster.
+func (c *Conn) SetFence(f Fence) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fence = &f
+}
+
+// fenced sets the headers of the fence a call's context carries, else of the Conn's.
+func (c *Conn) fenced(next connect.ClientFunc) connect.ClientFunc {
 	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
-		if f, ok := FenceOf(ctx); ok {
+		f, ok := FenceOf(ctx)
+		if !ok {
+			c.mu.Lock()
+			if c.fence != nil {
+				f, ok = *c.fence, true
+			}
+			c.mu.Unlock()
+		}
+		if ok {
 			if info, ok := connect.CallInfoForClientContext(ctx); ok {
 				info.RequestHeader().Set(FenceHeader, f.String())
 				if f.Executor != "" {
