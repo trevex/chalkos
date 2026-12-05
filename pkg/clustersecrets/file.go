@@ -42,9 +42,9 @@ func Open(path string) (*File, []byte, error) {
 	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
 }
 
-// OpenWait is Open, but waits while another command holds the file's lock.
-func OpenWait(path string) (*File, []byte, error) {
-	lock, err := lockFileWait(path)
+// OpenWait is Open, but waits while another command holds the file's lock, as w says.
+func OpenWait(w Wait, path string) (*File, []byte, error) {
+	lock, err := lockFileWait(w, path)
 	if err != nil {
 		return nil, nil, err
 	}

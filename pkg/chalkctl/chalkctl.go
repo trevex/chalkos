@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"filippo.io/age"
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
@@ -58,6 +59,9 @@ type app struct {
 	// fleets are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	fleets map[string]*fleet.Set
+	// identityParses are the age identities the command that runs parsed, by the files named, so
+	// it parses them, and asks for a passphrase, once; nil parses them at each call.
+	identityParses *identityCache
 	// declaredWarned are the warnings of the declared-materials preflight the command that runs
 	// gave, so each is given once.
 	declaredWarned *warnedOnce
@@ -171,6 +175,7 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		}
 		commandApp.warnedFiles, commandApp.declaredWarned = &warnedOnce{}, &warnedOnce{}
 		commandApp.fleets = map[string]*fleet.Set{}
+		commandApp.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
 		if err := commandApp.fleetSecrets(ctx, c); err != nil {
 			return err
 		}

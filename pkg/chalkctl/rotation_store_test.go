@@ -3,9 +3,12 @@ package chalkctl
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"filippo.io/age"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
@@ -88,5 +91,120 @@ func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 		t.Fatal(err)
 	} else if v2 == v1 {
 		t.Error("the version did not move on although the held secrets changed")
+	}
+}
+
+// openPerWrite opens the secrets file at path for a rotation of lab, with the identity parses of a
+// command.
+func openPerWrite(t *testing.T, ta *testApp, path string) *fileStore {
+	t.Helper()
+	ta.app.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
+	ctx := context.Background()
+	file, err := ta.openSecretsPerWrite(ctx, flavor.SecretsFlags{Path: path}, changeFlags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { file.Close() })
+	if !file.perWrite {
+		t.Fatal("the file is not written per write")
+	}
+	return &fileStore{a: ta.app, ctx: ctx, file: file, cluster: "lab", resume: "chalkctl rotate lab/node-ca --resume"}
+}
+
+// step loads the store, changes what it loaded and saves it.
+func step(t *testing.T, store *fileStore, change func(s *clustersecrets.Secrets) error) {
+	t.Helper()
+	s, version, err := store.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := change(&s); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(context.Background(), s, version, sdkrotation.TransitionNone); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A rotation's saves leave what another writer wrote between them: another cluster it added, and
+// the secrets.pub.json of the file as written last.
+func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
+	ta := newTestApp(t)
+	path := filepath.Join(ta.dir, "secrets.json")
+	store := openPerWrite(t, ta, path)
+	step(t, store, func(s *clustersecrets.Secrets) error {
+		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now())
+	})
+	if err := clustersecrets.Update(clustersecrets.Wait{}, path, clustersecrets.JSONCodec{}, func(s *clustersecrets.Secrets) error {
+		s.StoreVersion++
+		return s.AddCluster("edge", "", time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied("lab", time.Now()) })
+	got := ta.readSecrets(t)
+	if got.Clusters["edge"] == nil || got.RotationOf("lab") == nil || !got.RotationOf("lab").Applied {
+		t.Fatalf("the file holds clusters %v and lab's rotation %v", got.ClusterNames(), got.RotationOf("lab"))
+	}
+	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.pub.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := clustersecrets.ReadPublic(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := public.Clusters["edge"]; !ok {
+		t.Error("secrets.pub.json lacks the cluster the other writer added")
+	}
+}
+
+// A rotation's Steps of an encrypted file parse the identities once and decrypt only what another
+// writer wrote; a save keeps the recipients that writer encrypted the file to.
+func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
+	ta := newTestApp(t)
+	id, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateX25519Identity()
+	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	path := filepath.Join(ta.dir, "secrets.age")
+	encrypt := func(s clustersecrets.Secrets, ids ...*age.X25519Identity) {
+		t.Helper()
+		var recipients []age.Recipient
+		s.Recipients = nil
+		for _, i := range ids {
+			recipients = append(recipients, i.Recipient())
+			s.Recipients = append(s.Recipients, i.Recipient().String())
+		}
+		data, err := s.Encrypt(recipients...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, string(data))
+	}
+	encrypt(ta.secrets, id)
+	store := openPerWrite(t, ta, path)
+	step(t, store, func(s *clustersecrets.Secrets) error {
+		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now())
+	})
+	for range 3 {
+		step(t, store, func(s *clustersecrets.Secrets) error { return nil })
+	}
+	if store.file.decrypts != 1 || ta.app.identityParses.parses != 1 {
+		t.Errorf("%d decrypts and %d identity parses over four Steps, want one each", store.file.decrypts, ta.app.identityParses.parses)
+	}
+	// Another writer encrypts the file to another recipient too.
+	data, _ := os.ReadFile(path)
+	s, err := clustersecrets.Read(data, func() ([]age.Identity, error) { return []age.Identity{id}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypt(s, id, other)
+	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied("lab", time.Now()) })
+	if store.file.decrypts != 2 || ta.app.identityParses.parses != 1 {
+		t.Errorf("after another writer: %d decrypts and %d identity parses, want 2 and 1", store.file.decrypts, ta.app.identityParses.parses)
+	}
+	data, _ = os.ReadFile(path)
+	if _, err := clustersecrets.Read(data, func() ([]age.Identity, error) { return []age.Identity{other}, nil }); err != nil {
+		t.Errorf("the rotation's save dropped the recipient another writer added: %v", err)
 	}
 }

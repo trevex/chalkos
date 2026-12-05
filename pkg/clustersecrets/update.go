@@ -1,6 +1,7 @@
 package clustersecrets
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -119,16 +120,38 @@ func (JSONCodec) Encode(s Secrets) ([]byte, error)    { return s.Encode() }
 
 // Rotating reports whether the file records a rotation, of the OS CA or of any cluster.
 func (s Secrets) Rotating() bool {
-	return s.Rotation != nil || slices.ContainsFunc(slices.Collect(maps.Values(s.Clusters)), func(c *Cluster) bool { return c != nil && c.Rotation != nil })
+	if s.Rotation != nil {
+		return true
+	}
+	for _, c := range s.Clusters {
+		if c != nil && c.Rotation != nil {
+			return true
+		}
+	}
+	return false
 }
 
-// Update locks path, waiting for another writer, decodes it, lets change edit it, encodes and
-// replaces it, and unlocks: a writer holds the lock for one write, so commands of other clusters
-// write between its saves. The file's previous version is kept as Replace keeps it, unless the
-// file records a rotation: it then stays the one from before the rotation, as Overwrite leaves
-// it. A change that returns an error leaves the file as it is.
-func Update(path string, codec Codec, change func(*Secrets) error) error {
-	lock, err := lockFileWait(path)
+// Wait is how a command waits for the secrets file's lock while another command holds it:
+// Waiting, when set, is called once when it has to wait, and the wait ends with Ctx.
+type Wait struct {
+	Ctx     context.Context
+	Waiting func()
+}
+
+// Written is a Codec that acts once the file is written, while the lock is held, as on the files
+// that go with the secrets file, such as its public half.
+type Written interface {
+	Written(s Secrets) error
+}
+
+// Update locks path, waiting for another writer as w says, decodes it, lets change edit it,
+// encodes and replaces it, and unlocks: a writer holds the lock for one write, so commands of
+// other clusters write between its saves. A codec that is Written acts on what was written before
+// the lock is released. The file's previous version is kept as Replace keeps it, unless the file
+// records a rotation: it then stays the one from before the rotation, as Overwrite leaves it. A
+// change that returns an error leaves the file as it is.
+func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error {
+	lock, err := lockFileWait(w, path)
 	if err != nil {
 		return err
 	}
@@ -149,16 +172,27 @@ func Update(path string, codec Codec, change func(*Secrets) error) error {
 	if err != nil {
 		return err
 	}
+	write := Replace
 	if rotating {
-		return Overwrite(path, out, 0o600)
+		write = Overwrite
 	}
-	return Replace(path, out, 0o600)
+	err = write(path, out, 0o600)
+	if _, unsynced := errors.AsType[*UnsyncedError](err); err != nil && !unsynced {
+		return err
+	}
+	// A file written whose directory was not synced is written all the same.
+	if after, ok := codec.(Written); ok {
+		if werr := after.Written(s); werr != nil {
+			return werr
+		}
+	}
+	return err
 }
 
 // ReadLocked reads and decodes the file at path under its lock, waiting for a writer that holds
-// it, so it never reads a write half done by another process's Update.
-func ReadLocked(path string, codec Codec) (Secrets, error) {
-	lock, err := lockFileWait(path)
+// it as w says, so it never reads a write half done by another process's Update.
+func ReadLocked(w Wait, path string, codec Codec) (Secrets, error) {
+	lock, err := lockFileWait(w, path)
 	if err != nil {
 		return Secrets{}, err
 	}
@@ -170,15 +204,46 @@ func ReadLocked(path string, codec Codec) (Secrets, error) {
 	return codec.Decode(data)
 }
 
-// lockFileWait takes the lock of lockFile, waiting while another command holds it.
-func lockFileWait(path string) (*os.File, error) {
+// lockFileWait takes the lock of lockFile, waiting while another command holds it: it calls
+// w.Waiting once when it has to, and gives up with w.Ctx's error once that ends first.
+func lockFileWait(w Wait, path string) (*os.File, error) {
+	lock, err := lockFile(path)
+	if !errors.Is(err, ErrLocked) {
+		return lock, err
+	}
+	if w.Waiting != nil {
+		w.Waiting()
+	}
 	name := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		name = real
 	}
-	lock, err := atomicfile.Lock(name+".lock", 0o600, true)
-	if err != nil {
-		return nil, fmt.Errorf("lock the secrets file: %w", err)
+	type locked struct {
+		f   *os.File
+		err error
 	}
-	return lock, nil
+	done := make(chan locked, 1)
+	go func() {
+		f, err := atomicfile.Lock(name+".lock", 0o600, true)
+		done <- locked{f, err}
+	}()
+	ctx := w.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case l := <-done:
+		if l.err != nil {
+			return nil, fmt.Errorf("lock the secrets file: %w", l.err)
+		}
+		return l.f, nil
+	case <-ctx.Done():
+		// The lock the goroutine takes once the holder leaves is released at once.
+		go func() {
+			if l := <-done; l.err == nil {
+				l.f.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
 }

@@ -1,6 +1,7 @@
 package clustersecrets
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -125,14 +126,12 @@ func TestUpdateLocksPerWrite(t *testing.T) {
 	second := blockingCodec{read: make(chan Secrets, 1), release: make(chan struct{})}
 	done := make(chan error, 2)
 	bump := func(s *Secrets) error { s.StoreVersion++; return nil }
-	go func() { done <- Update(path, first, bump) }()
+	go func() { done <- Update(Wait{}, path, first, bump) }()
 	<-first.read
-	go func() { done <- Update(path, second, bump) }()
-	select {
-	case <-second.read:
-		t.Fatal("the second writer read the file while the first held its lock")
-	default:
-	}
+	waiting := make(chan struct{})
+	go func() { done <- Update(Wait{Waiting: func() { close(waiting) }}, path, second, bump) }()
+	// The second writer finds the lock held and says so before it reads anything.
+	<-waiting
 	close(first.release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -144,11 +143,30 @@ func TestUpdateLocksPerWrite(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	got, err := ReadLocked(path, JSONCodec{})
+	got, err := ReadLocked(Wait{}, path, JSONCodec{})
 	if err != nil || got.StoreVersion != 11 {
 		t.Errorf("after both writes: %v, %v", got.StoreVersion, err)
 	}
 	if _, err := os.Stat(PreviousOf(path)); err != nil {
 		t.Errorf("the previous version: %v", err)
+	}
+}
+
+// A writer that waits for the lock gives up once its context ends.
+func TestUpdateWaitEndsWithItsContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.json")
+	data, _ := twoClusters(t).Encode()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	err = Update(Wait{Ctx: ctx, Waiting: cancel}, path, JSONCodec{}, func(*Secrets) error { return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Update after its context ended = %v", err)
 	}
 }

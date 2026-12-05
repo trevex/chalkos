@@ -95,7 +95,7 @@ func TestTwoClusterRotationsInterleaveTheirSaves(t *testing.T) {
 			}
 		}
 	}
-	after, err := clustersecrets.ReadLocked(path, clustersecrets.JSONCodec{})
+	after, err := clustersecrets.ReadLocked(clustersecrets.Wait{}, path, clustersecrets.JSONCodec{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,7 @@ type fileStore struct {
 	// writes counts the saves since the file was opened, without per-write locking.
 	writes int
 	// read is the store version of the copy the rotation last loaded.
-	read uint64
+	readVersion uint64
 }
 
 var _ sdkrotation.Store = (*fileStore)(nil)
@@ -49,11 +49,11 @@ func (f *fileStore) Load(context.Context) (clustersecrets.Secrets, string, error
 		s, err := f.file.secrets.Clone()
 		return s, strconv.Itoa(f.writes), err
 	}
-	s, err := clustersecrets.ReadLocked(f.file.path, f.codec())
+	s, err := clustersecrets.ReadLocked(f.a.secretsWait(f.ctx, f.file.path), f.file.path, f.codec())
 	if err != nil {
 		return clustersecrets.Secrets{}, "", err
 	}
-	f.file.secrets, f.read = s, s.StoreVersion
+	f.file.secrets, f.readVersion = s, s.StoreVersion
 	c, err := s.Clone()
 	return c, clustersecrets.Part(s, f.cluster), err
 }
@@ -78,7 +78,7 @@ func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version st
 		return err
 	}
 	return f.write(func(fresh *clustersecrets.Secrets) error {
-		merged, err := clustersecrets.Merge(*fresh, s, f.cluster, version, f.read)
+		merged, err := clustersecrets.Merge(*fresh, s, f.cluster, version, f.readVersion)
 		if pe, ok := errors.AsType[*clustersecrets.PartChangedError](err); ok {
 			part := "the OS CA"
 			if pe.Cluster != "" {
@@ -96,11 +96,11 @@ func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version st
 }
 
 // write locks the file, has change edit the secrets it holds then, and writes them with the store
-// version moved on and the public half.
+// version moved on, and their public half while the lock is held.
 func (f *fileStore) write(change func(fresh *clustersecrets.Secrets) error) error {
 	var written clustersecrets.Secrets
 	rotating := false
-	err := clustersecrets.Update(f.file.path, f.codec(), func(fresh *clustersecrets.Secrets) error {
+	err := clustersecrets.Update(f.a.secretsWait(f.ctx, f.file.path), f.file.path, f.codec(), func(fresh *clustersecrets.Secrets) error {
 		rotating = fresh.Rotating()
 		version := fresh.StoreVersion
 		if err := change(fresh); err != nil {
@@ -110,14 +110,15 @@ func (f *fileStore) write(change func(fresh *clustersecrets.Secrets) error) erro
 		written = *fresh
 		return nil
 	})
-	if err := f.a.warnUnsynced(err); err != nil {
+	// The codec's Written holds what was written once the main file is.
+	if written.Version == 0 || f.file.secrets.StoreVersion != written.StoreVersion {
 		return err
 	}
-	f.file.secrets, f.read, f.file.duringRotation = written, written.StoreVersion, rotating
+	f.readVersion, f.file.duringRotation = written.StoreVersion, rotating
 	if f.file.format != clustersecrets.FormatJSON {
 		f.a.sayRecipients(f.file.out, f.file.recipients)
 	}
-	return f.a.writePublic(f.file)
+	return f.a.warnUnsynced(err)
 }
 
 // update saves a copy of the secrets that change changed: with per-write locking, change edits the

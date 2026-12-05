@@ -110,7 +110,7 @@ var _ rotation.Store = (*FileStore)(nil)
 
 // Load reads the file under its lock; the version is the digest of the run's part.
 func (f *FileStore) Load(context.Context) (clustersecrets.Secrets, string, error) {
-	s, err := clustersecrets.ReadLocked(f.Path, clustersecrets.JSONCodec{})
+	s, err := clustersecrets.ReadLocked(clustersecrets.Wait{}, f.Path, clustersecrets.JSONCodec{})
 	if err != nil {
 		return clustersecrets.Secrets{}, "", err
 	}
@@ -133,7 +133,7 @@ func (f *FileStore) Save(ctx context.Context, s clustersecrets.Secrets, version 
 	f.mu.Lock()
 	read := f.read
 	f.mu.Unlock()
-	err := clustersecrets.Update(f.Path, clustersecrets.JSONCodec{}, func(fresh *clustersecrets.Secrets) error {
+	err := clustersecrets.Update(clustersecrets.Wait{Ctx: ctx}, f.Path, clustersecrets.JSONCodec{}, func(fresh *clustersecrets.Secrets) error {
 		merged, err := clustersecrets.Merge(*fresh, s, f.Cluster, version, read)
 		if err != nil {
 			return errors.Join(err, rotation.ErrConflict)
