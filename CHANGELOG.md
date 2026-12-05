@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.15.0](https://github.com/trevex/chalkos/compare/v0.14.2...v0.15.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* the Endpoint kind ([#222](https://github.com/trevex/chalkos/issues/222))
+* one node CA per cluster ([#221](https://github.com/trevex/chalkos/issues/221))
+* generic material delivery ([#220](https://github.com/trevex/chalkos/issues/220))
+* secrets version 4 and declared materials ([#219](https://github.com/trevex/chalkos/issues/219))
+* fleet documents ([#216](https://github.com/trevex/chalkos/issues/216))
+* error reasons with domains ([#205](https://github.com/trevex/chalkos/issues/205))
+* open the flavor registries ([#204](https://github.com/trevex/chalkos/issues/204))
+* one flavor contract in pkg/sdk/flavor ([#203](https://github.com/trevex/chalkos/issues/203))
+* rename layer to flavor ([#202](https://github.com/trevex/chalkos/issues/202))
+
+### Features
+
+* **chalkctl:** fence every mutating command ([#209](https://github.com/trevex/chalkos/issues/209)) ([b7a2c7c](https://github.com/trevex/chalkos/commit/b7a2c7cf311cee122c9d0176187e610fc0ca08f1))
+* **chalkctl:** run records, --resume and runs describe ([#213](https://github.com/trevex/chalkos/issues/213)) ([9c9a342](https://github.com/trevex/chalkos/commit/9c9a34279533e5131adcfed6ea6be31bae772189))
+* **chalkd:** fencing tokens ([#208](https://github.com/trevex/chalkos/issues/208)) ([3e249ee](https://github.com/trevex/chalkos/commit/3e249eed1a177e18d53eea705b1fda9480c94844))
+* **chalkd:** HookService ([#215](https://github.com/trevex/chalkos/issues/215)) ([5298ae6](https://github.com/trevex/chalkos/commit/5298ae6d79d5780a5dde5b5f29e10d1119534ce1))
+* error reasons with domains ([#205](https://github.com/trevex/chalkos/issues/205)) ([371fe68](https://github.com/trevex/chalkos/commit/371fe68b1bc2e5dc520437377d3dca62d555567a))
+* fleet documents ([#216](https://github.com/trevex/chalkos/issues/216)) ([07b1139](https://github.com/trevex/chalkos/commit/07b11398596875b05b863bf40ab3ffa69bc33da0))
+* generic material delivery ([#220](https://github.com/trevex/chalkos/issues/220)) ([779bf8d](https://github.com/trevex/chalkos/commit/779bf8d196d86c03baf8c2195d48c409f95f8293))
+* **hook:** hook protocol and the Go SDK ([#214](https://github.com/trevex/chalkos/issues/214)) ([c171f0f](https://github.com/trevex/chalkos/commit/c171f0f49896581bb3274d5dce95d66671889ed7))
+* **nix:** chalkos.hooks and chalkos.orchestration ([#218](https://github.com/trevex/chalkos/issues/218)) ([733cf3a](https://github.com/trevex/chalkos/commit/733cf3acd5c2f189e7b7f43bdeff8f4ceaa47ce9))
+* **nix:** public cel, exampleTests and rootNoCaps ([#206](https://github.com/trevex/chalkos/issues/206)) ([124b0ca](https://github.com/trevex/chalkos/commit/124b0cabaafe9e11b865eb6dc8f1b96281a71543))
+* one node CA per cluster ([#221](https://github.com/trevex/chalkos/issues/221)) ([0c0f021](https://github.com/trevex/chalkos/commit/0c0f02174e2cf15b5a512b458a769e23233cf4d8))
+* open the flavor registries ([#204](https://github.com/trevex/chalkos/issues/204)) ([aa21683](https://github.com/trevex/chalkos/commit/aa21683b03a5d84b98fb666849ce387a8d5295e3))
+* **sdk:** orchestration engine ([#210](https://github.com/trevex/chalkos/issues/210)) ([9aab084](https://github.com/trevex/chalkos/commit/9aab084b6cb419453d4bc8a58b6567ba02b4def4))
+* secrets version 4 and declared materials ([#219](https://github.com/trevex/chalkos/issues/219)) ([2e7568f](https://github.com/trevex/chalkos/commit/2e7568f17eb7986d8a198c1739e51fa953f04997))
+* the Endpoint kind ([#222](https://github.com/trevex/chalkos/issues/222)) ([be66665](https://github.com/trevex/chalkos/commit/be666653135a51eb41ce68f043f3dc8cdee47e19))
+
+
+### Code Refactoring
+
+* one flavor contract in pkg/sdk/flavor ([#203](https://github.com/trevex/chalkos/issues/203)) ([d2023c8](https://github.com/trevex/chalkos/commit/d2023c84cbbf26f7fd7128e78c52fb768dccf897))
+* rename layer to flavor ([#202](https://github.com/trevex/chalkos/issues/202)) ([a432f25](https://github.com/trevex/chalkos/commit/a432f251d7b65c86d91ccb128f9bde462221876a))
+
 ## [0.14.2](https://github.com/trevex/chalkos/compare/v0.14.1...v0.14.2) (2026-12-02)
 
 
