@@ -92,7 +92,9 @@ func (e *Engine) viaNodes(ctx context.Context, step string, write bool, names []
 		// A write's call that never left takes back the sent its pin said, unless an earlier call
 		// may have reached the node.
 		if write && client.NotSent(err) && !(before.Node == name && before.Sent) {
+			// A pin that cannot be taken back stops the step here: another node must not run it.
 			if serr := e.pin(ctx, step, name, false); serr != nil && ctx.Err() == nil {
+				refused = serr
 				return errors.Join(err, serr)
 			}
 		}

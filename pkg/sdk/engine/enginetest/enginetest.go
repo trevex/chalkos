@@ -272,10 +272,7 @@ func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoRes
 func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
-	if n.trial != nil && !time.Now().Before(n.trial.Deadline.AsTime()) {
-		n.Version, n.trial = n.trial.PreviousVersion, nil
-		n.c.event("rollback-config %s at the trial's deadline", n.Name)
-	}
+	n.expire()
 	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.boot), Blessed: true}
 	if n.Previous != nil {
 		b.Previous = &nodev1.BootImage{RootHash: n.Previous}
@@ -310,6 +307,14 @@ func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*
 
 // running is the orchestration and the hook table of the image the node runs: its own, else the
 // cluster's; an image of another flavor carries none of the cluster's. The lock is held.
+// expire rolls back a trial past its deadline, as chalkd does at the deadline. The lock is held.
+func (n *Node) expire() {
+	if n.trial != nil && !time.Now().Before(n.trial.Deadline.AsTime()) {
+		n.Version, n.trial = n.trial.PreviousVersion, nil
+		n.c.event("rollback-config %s at the trial's deadline", n.Name)
+	}
+}
+
 func (n *Node) running() (orch, hooks []byte) {
 	if n.Orchestration != nil || n.Hooks != nil {
 		return n.Orchestration, n.Hooks
@@ -460,14 +465,17 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	if n.Active {
 		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
 		// chalkd, the node serves no bundle of the image that ran, which its inactive slot keeps.
+		// The image it ran waits in the inactive slot, with its bundle.
+		orch, hooks := n.running()
 		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
-		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, nil, nil
+		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
 	}
 	n.c.event("reboot %s", n.Name)
 	return &nodev1.RebootResponse{}, nil
 }
 
-// ApplyConfig takes the request's config as its documents and version; a trial is recorded.
+// ApplyConfig takes the request's config as its version, as a test's front end sends a version
+// alone; its documents stay. A trial is recorded.
 func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
@@ -490,6 +498,7 @@ func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfi
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
 	}
+	n.expire()
 	if n.trial == nil || req.GetVersion() != n.trial.Version {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
 	}

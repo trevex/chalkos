@@ -116,8 +116,8 @@ func sameInputs(old, now *Record) error {
 	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
 		return refuse("disruption is", allowed(n), allowed(w))
 	}
-	if w, n := setFlags(old.Inputs.Set), setFlags(now.Inputs.Set); w != n {
-		return refuse("the flags set are", n, w)
+	if !maps.EqualFunc(old.Inputs.Set, now.Inputs.Set, maps.Equal) {
+		return refuse("the flags set are", setFlags(now.Inputs.Set), setFlags(old.Inputs.Set))
 	}
 	return nil
 }

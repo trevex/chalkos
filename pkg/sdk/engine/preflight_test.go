@@ -98,6 +98,20 @@ func TestDisruptiveGate(t *testing.T) {
 	})
 }
 
+// A resume checks no disruptive gate of a node the resumed run finished, which it holds no more.
+func TestDisruptiveGateOfAFinishedNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"},
+			"disruptive": {"when": "target.name == 'db-1'", "reason": "'db-1 is special'"}}]}}`)
+		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1", "db-2")
+		req.Resume = &Record{ID: "lab-1", Plan: []Stage{{Nodes: map[string]*NodeRecord{"db-1": {State: Done}, "db-2": {State: Pending}}}}}
+		if _, err := e.Plan(t.Context(), req); err != nil {
+			t.Errorf("the resume was refused for the finished db-1: %v", err)
+		}
+	})
+}
+
 // factsImage is an image with flavor facts of its own.
 type factsImage struct {
 	Image
@@ -163,6 +177,30 @@ func TestConstraintsCheckWhatTheRunInstalls(t *testing.T) {
 		req.Until = UntilStage
 		if _, err := e2.Plan(t.Context(), req); err != nil {
 			t.Errorf("upgrade until stage: %v", err)
+		}
+	})
+}
+
+// A resumed upgrade that withheld config is checked with the config the nodes run, which it does
+// not replace.
+func TestConstraintsOfAWithheldUpgrade(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"constraints": [{"name": "same-config", "rule": "cluster.nodes.all(n, n.after.config.documents == cluster.nodes[0].after.config.documents)", "message": "'the nodes would run different config'"}]`)
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		nodes[0].Desired = databaseDoc(5)
+		c, e, _ := acmeLab(t, d, nodes...)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		if _, err := e.Plan(t.Context(), req); err == nil {
+			t.Error("an upgrade that delivers db-1 other config passed its constraint")
+		}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial = c, c.Dial
+		req.Resume = &Record{ID: "lab-1", Inputs: Inputs{ConfigWithheld: true}, Plan: []Stage{{Nodes: map[string]*NodeRecord{"db-1": {State: Pending}}}}}
+		if _, err := e2.Plan(t.Context(), req); err != nil {
+			t.Errorf("the resume of an upgrade that withholds config: %v", err)
 		}
 	})
 }

@@ -156,6 +156,12 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		if !ok {
 			continue
 		}
+		// A node the resumed run finished passes no gate again.
+		if old := e.req.Resume; old != nil {
+			if nr := resumedNode(old, name); nr != nil && nr.State == Done {
+				continue
+			}
+		}
 		var ph Phase
 		switch {
 		// A node that runs the config already gets none, unless a refresh gives it all the same.

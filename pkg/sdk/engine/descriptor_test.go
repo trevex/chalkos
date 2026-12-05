@@ -176,3 +176,26 @@ func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
 func databaseDoc(size int) string {
 	return fmt.Sprintf("apiVersion: acme.dev/v1\nkind: Database\nname: main\nspec:\n  size: %d\n", size)
 }
+
+// node.desired.image of a node an upgrade gives an image without facts has none, not the facts of
+// the image the node runs.
+func TestDesiredImageWithoutFacts(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Fatal(err)
+		}
+		p := e.descriptors()["acmedb"]
+		o, _ := e.seenAs("db-1")
+		o.Image = map[string]any{"edition": "old"}
+		e.see("db-1", o)
+		desired := p.nodeVars("db-1")["desired"].(map[string]any)["image"].(map[string]any)
+		if len(desired) != 0 {
+			t.Errorf("desired image %v, want no facts", desired)
+		}
+		if running := p.nodeVars("db-2")["desired"].(map[string]any)["image"]; running == nil {
+			t.Error("db-2, which the run leaves alone, has no desired image")
+		}
+	})
+}

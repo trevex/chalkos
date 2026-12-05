@@ -50,9 +50,14 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	n, unlock := s.n, s.n.c.Lock()
 	defer unlock()
 	c := n.c
-	// The node runs the hooks of the image it runs.
-	table := c.table
-	if _, hooks := n.running(); hooks != nil {
+	// The node runs the hooks of the image it runs, or with staged of the one it keeps staged; an
+	// image of another flavor than the cluster's has none.
+	_, hooks := n.running()
+	if req.Staged {
+		hooks = n.StagedHooks
+	}
+	var table *hook.Table
+	if hooks != nil {
 		t, err := hook.ParseTable(hooks)
 		if err != nil {
 			return nil, err
