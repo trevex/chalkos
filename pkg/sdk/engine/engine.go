@@ -201,7 +201,10 @@ type Engine struct {
 
 	req      Request
 	policies map[string]Policy
-	nodes    map[string]*node
+	// flagsOf is the run whose descriptor flags a confirmation without a plan follows, as
+	// ConfirmFlags gives them.
+	flagsOf string
+	nodes   map[string]*node
 	// coordinators are the cluster's nodes that act for the others.
 	coordinators []string
 	// ordered are the flavors whose constraints a delivery changes.

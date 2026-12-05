@@ -433,15 +433,16 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 		// no longer than its deadline.
 		ctx, cancel := context.WithDeadline(ctx, until)
 		defer cancel()
-		var n *node
+		var fl string
 		err := e.call(ctx, name, func(conn *client.Conn) error {
 			info, err := conn.Info(ctx, &nodev1.InfoRequest{})
-			if err != nil {
-				return err
-			}
-			n, err = e.deliveredNode(ctx, conn, name, info.GetFlavor())
+			fl = info.GetFlavor()
 			return err
 		})
+		var n *node
+		if err == nil {
+			n, err = e.deliveredNode(ctx, name, fl)
+		}
 		if err == nil {
 			err = e.delivered(ctx, n, &said)
 		}
@@ -459,8 +460,8 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 
 // deliveredNode is the node called name, of the flavor fl, as its delivered gates see it: with
 // the role the plan read, or, when it read none and a gate runs only for some roles, the role its
-// flavor reads on conn, or a descriptor names over the node read again.
-func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl string) (*node, error) {
+// flavor reads of it, or a descriptor names over the node read again.
+func (e *Engine) deliveredNode(ctx context.Context, name, fl string) (*node, error) {
 	// A confirmation without a plan follows the descriptor the node runs.
 	if e.policies[fl] == nil && e.req.Kind == "" && fl != "" {
 		if err := e.followRunning(ctx, name, fl); err != nil {
@@ -491,8 +492,11 @@ func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl 
 	if !slices.ContainsFunc(n.policy.Phase(Delivered).Gates, func(h Hook) bool { return h.When != nil || h.Applies != nil }) {
 		return n, nil
 	}
-	role, _, err := e.readRole(ctx, conn, fl)
-	n.role = role
+	err := e.call(ctx, name, func(conn *client.Conn) error {
+		var err error
+		n.role, _, err = e.readRole(ctx, conn, fl)
+		return err
+	})
 	return n, err
 }
 
@@ -508,9 +512,32 @@ func (e *Engine) followRunning(ctx context.Context, name, fl string) error {
 	if err != nil {
 		return err
 	}
+	if len(c.Bundle.Descriptor.Flags) > 0 && e.flagsOf == "" {
+		e.say("%s: no run record names its trial; the %s descriptor's flags take their defaults", name, fl)
+	}
 	e.policies[fl] = newDescriptorPolicy(e, fl, c)
 	e.req.All = e.Nodes.Cluster().NodeNames()
 	return e.observeAll(ctx)
+}
+
+// ConfirmFlags has a confirmation without a plan evaluate the gates of the descriptor the node
+// runs with set, the descriptor flags that the run called run set when it delivered the trial, as
+// TrialFlags reads them from its record. Without it, the flags take their defaults.
+func (e *Engine) ConfirmFlags(run string, set Options) {
+	e.flagsOf, e.req.Set = run, set
+}
+
+// TrialFlags are the descriptor flags the run of rec set when it delivered the node called name
+// the config of the trial tr; false when rec is no record of the run that left that trial.
+func TrialFlags(rec *Record, name string, tr *nodev1.ConfigTrial) (Options, bool) {
+	if rec == nil {
+		return nil, false
+	}
+	nr := resumedNode(rec, name)
+	if nr == nil || runTrial(nr) != tr.GetVersion() || nr.Trial != nil && nr.Trial.Previous != tr.GetPreviousVersion() {
+		return nil, false
+	}
+	return rec.Inputs.Set, true
 }
 
 // delivered runs the delivered gates of the node's policy that apply to its role; none without

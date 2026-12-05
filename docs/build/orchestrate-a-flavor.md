@@ -356,6 +356,10 @@ run. A delivery counts every node it names as getting the config, also with `con
 deliver`, which stops after the first node that gets it, so there `after.config` does not promise
 what the later nodes run.
 
+Reading a node's running config documents takes the admin role: a status column, a change or any
+other expression that reads them, or passes a node whole, makes every run of the descriptor need
+it, a reboot included. A config's version does not, as it comes from the node's status.
+
 A consistency rule is a CEL rule over every node's desired documents of a cluster, as that every
 node holds the same `Database` spec:
 

@@ -863,9 +863,10 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	var unhealthyBoot string
 	// state is the wait's state the run printed last, so it prints a line when it changes.
 	var state string
-	// readyFrom is when the ready gates were first asked, which a descriptor's Ready timeout
-	// counts from.
+	// readyFrom is when the ready gates were first asked of the boot readyBoot, which a
+	// descriptor's Ready timeout counts from.
 	var readyFrom time.Time
+	var readyBoot string
 	var readyTimeout time.Duration
 	if _, ok := n.policy.(*descriptorPolicy); ok {
 		readyTimeout = n.policy.Phase(Ready).Timeout
@@ -905,8 +906,9 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 		}
 		var notReady error
 		if readyCheck {
-			if readyFrom.IsZero() {
-				readyFrom = time.Now()
+			// Each boot waited for gets the whole timeout.
+			if readyFrom.IsZero() || st.GetBoot().GetBootId() != readyBoot {
+				readyFrom, readyBoot = time.Now(), st.GetBoot().GetBootId()
 			}
 			// The phase's timeout bounds each look of the gates, and a pass that comes after it
 			// counts for nothing.

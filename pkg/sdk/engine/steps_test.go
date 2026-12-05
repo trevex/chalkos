@@ -1117,3 +1117,52 @@ func TestPinNotSavedIsNotTaken(t *testing.T) {
 		}
 	})
 }
+
+// A confirmation without a plan evaluates the delivered gates with the flags the run that
+// delivered the trial set, as its record keeps them; without that record, with their defaults,
+// which it says.
+func TestConfirmTakesTheDeliveringRunsFlags(t *testing.T) {
+	for _, recorded := range []bool{true, false} {
+		t.Run(fmt.Sprintf("recorded %v", recorded), func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := acmeDescriptor(t, `"flags": {"checkLag": {"type": "bool", "default": false, "help": "lag"}},
+					"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target", "when": "flags.checkLag"}]}}`)
+				nodes := acmeNodes(3, "")
+				nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+				c, e, out := acmeLab(t, d, nodes...)
+				rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"db-1"}, Named: []string{"db-1"}, All: c.Cluster().NodeNames(),
+					Try: 5 * time.Minute, NoConfirm: true, Set: Options{"acmedb": {"checkLag": "true"}}})
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				var st *nodev1.StatusResponse
+				if err := c.Call(t.Context(), "db-1", func(conn *client.Conn) (err error) {
+					st, err = conn.Status(t.Context(), &nodev1.StatusRequest{})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				_, e2, out := acmeLab(t, d)
+				e2.Nodes, e2.Dial = c, c.Dial
+				if recorded {
+					set, ok := TrialFlags(rec, "db-1", st.Trial)
+					if !ok {
+						t.Fatalf("the record %+v names no trial of db-1", rec.Plan[0].Nodes["db-1"])
+					}
+					e2.ConfirmFlags(rec.ID, set)
+				}
+				ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 100})
+				err = e2.ConfirmTrial(ctx, "db-1", "v2", "v1", time.Now().Add(4*time.Minute), false)
+				if recorded {
+					if err == nil || !strings.Contains(err.Error(), "caught-up on db-1 denied it") {
+						t.Errorf("err = %v\n%s", err, out)
+					}
+					return
+				}
+				if err != nil || !out.has("db-1: no run record names its trial; the acmedb descriptor's flags take their defaults") {
+					t.Errorf("err = %v\n%s", err, out)
+				}
+			})
+		})
+	}
+}

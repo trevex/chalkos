@@ -159,8 +159,13 @@ func (e *Engine) disruptions(ctx context.Context) error {
 			continue
 		case e.req.Kind == KindDeliver:
 			ph = BeforeDelivery
-		// An upgrade's node that runs the image already gets its config live.
+		// An upgrade's node that runs the image already gets its config live, unless it runs that
+		// config: an upgrade's front end chooses its config after the plan, so preflight checks a
+		// node whose config is not known yet.
 		case e.req.Kind == KindUpgrade && p.delivers(name) && !p.changesImage(name):
+			if d := e.Delivery(name); d != nil && n.status.GetConfigVersion() == d.Version {
+				continue
+			}
 			ph = BeforeDelivery
 		case e.req.Kind != KindDeliver && e.req.Until == UntilReboot && !e.req.NoHold:
 			ph = BeforeReboot
