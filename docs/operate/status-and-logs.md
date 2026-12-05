@@ -61,7 +61,7 @@ trust:
   kubelet serving CA    <fingerprint> (issues)
   service-account keys  <fingerprint> (issues)
   encryption keys       <fingerprint> (issues)
-materials of cluster cluster, store version <n>
+materials: cluster cluster, store version <n>
 time: synchronised to <server>, offset <offset> s
 ```
 
@@ -345,11 +345,12 @@ phases.
 
 ## Read the materials line
 
-`materials of cluster <cluster>, store version <n>` names the cluster and the version of the
+`materials: cluster <cluster>, store version <n>` names the cluster and the version of the
 secrets file the node's materials were cut from. `; pending units <unit>, ...` follows when a unit
-granted materials failed, or still runs with the files from before its last delivery. The next
-delivery of materials restarts the pending units, failed ones too; read the journal of one that
-stays pending.
+granted materials failed, or still runs with the files from before its last delivery.
+`chalkctl config apply <node>` then delivers the node's materials again, also when it holds them,
+which restarts the pending units, failed ones too. A trial or `--ignore-readiness` delivers config
+alone and leaves them pending. Read the journal of a unit that stays pending.
 
 ## Read the time line
 
