@@ -311,6 +311,9 @@ func runsOn(want []expectation, status StatusFunc) func(ctx context.Context, nam
 		if err := applied(st, want); err != nil {
 			return err
 		}
+		if err := rotation.UnitsRestarted(name, st); err != nil {
+			return err
+		}
 		k, err := status(ctx, name)
 		if err != nil {
 			return err
@@ -378,7 +381,12 @@ func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, er
 		What:    "to trust the Kubernetes CAs",
 		Done:    "%s trusts the Kubernetes CAs",
 		Deliver: r.DeliverMaterials,
-		Check:   func(_ context.Context, _ string, st *nodev1.StatusResponse) error { return applied(st, want) },
+		Check: func(_ context.Context, name string, st *nodev1.StatusResponse) error {
+			if err := applied(st, want); err != nil {
+				return err
+			}
+			return rotation.UnitsRestarted(name, st)
+		},
 	}), nil
 }
 
@@ -403,8 +411,11 @@ func refreshKubernetesCA(ctx context.Context, r *rotation.Run, refresh bool) ([]
 	if waits := r.Converge(ctx, workers(r), rotation.Convergence{
 		What:    "to use a kubelet client certificate of the new CA",
 		Deliver: r.DeliverMaterials,
-		Check: func(_ context.Context, _ string, st *nodev1.StatusResponse) error {
-			return rotation.IssuedBy(st, kpki.NameKubeletClient, ca)
+		Check: func(_ context.Context, name string, st *nodev1.StatusResponse) error {
+			if err := rotation.IssuedBy(st, kpki.NameKubeletClient, ca); err != nil {
+				return err
+			}
+			return rotation.UnitsRestarted(name, st)
 		},
 	}); len(waits) > 0 {
 		return waits, nil

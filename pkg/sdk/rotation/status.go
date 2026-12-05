@@ -3,6 +3,7 @@ package rotation
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -32,6 +33,18 @@ func sameFingerprints(a, b []string) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(a, b)
+}
+
+// UnitsRestarted checks that the node's status lists no pending units: units granted materials
+// that failed, or did not start again since their files last changed, and so may still use the
+// values before. A delivery of materials restarts those that run. Check it after a delivery of
+// materials: a node that holds them confirms nothing while a unit runs with the old ones.
+func UnitsRestarted(name string, st *nodev1.StatusResponse) error {
+	units := st.GetMaterials().GetPendingUnits()
+	if len(units) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s failed or did not restart with the delivered materials; check with chalkctl logs %s --unit=%s or systemctl status %s", strings.Join(units, ", "), name, units[0], strings.Join(units, " "))
 }
 
 // CertificateOf returns the status of the node's certificate of the name.

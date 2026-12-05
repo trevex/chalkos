@@ -60,7 +60,7 @@ func (materialRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, erro
 			if !sdkmaterials.Current(st.GetMaterials(), cut) {
 				return errors.New("holds other materials than the secrets give it")
 			}
-			return nil
+			return UnitsRestarted(name, st)
 		},
 	}
 	return r.ConvergeInTurn(ctx, holders, c, func(context.Context, string) *NodeWait { return nil }), nil

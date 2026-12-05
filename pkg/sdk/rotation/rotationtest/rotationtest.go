@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -122,6 +123,10 @@ type Node struct {
 	// Materials are the materials the node was delivered last, which its status reports by
 	// digest; Mu guards them.
 	Materials *nodev1.Materials
+	// Pending are the units the node reports as granted materials they do not run with. A
+	// delivery of materials restarts them, which leaves those of Stuck pending, as units that fail
+	// to start. Mu guards both.
+	Pending, Stuck []string
 
 	Mu   sync.Mutex
 	Down bool
@@ -186,7 +191,7 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 		}
 	case req.Materials != nil:
 		n.Mu.Lock()
-		n.Materials = req.Materials
+		n.Materials, n.Pending = req.Materials, slices.Clone(n.Stuck)
 		n.Mu.Unlock()
 		if n.Flavor != nil {
 			if err := n.Flavor.ApplyFlavor(req.Materials); err != nil {
@@ -213,6 +218,7 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 		for _, m := range ms.Materials {
 			st.Materials.Materials = append(st.Materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
 		}
+		st.Materials.PendingUnits = slices.Clone(n.Pending)
 	}
 	n.Mu.Unlock()
 	if n.Flavor != nil {
