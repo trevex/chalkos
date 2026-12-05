@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"os"
 	"path/filepath"
@@ -879,5 +880,81 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 		if len(fps) != 1 {
 			t.Errorf("%s trusts %d OS CAs after the finish", name, len(fps))
 		}
+	}
+}
+
+// rotate lab2/cas, on a fleet of two Kubernetes clusters, changes the four Kubernetes CAs of lab2
+// alone and delivers to lab2's nodes alone: lab's nodes serve no fake, so a call to one fails.
+func TestRotateCASOfOneOfTwoKubernetesClusters(t *testing.T) {
+	ta := newTestApp(t)
+	ta.pollInterval = 5 * time.Millisecond
+	secretstest.AddKubernetes(t, &ta.secrets, "lab2", time.Now())
+	data, err := ta.secrets.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+	nodes := []testNode{{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"w1", kubernetes.KindWorker, "w-metal"}}
+	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
+	docs, err := os.ReadFile(ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab2 := strings.ReplaceAll(string(docs), "clusterRef: {name: lab}", "clusterRef: {name: lab2}")
+	lab2 = strings.Replace(lab2, "kind: Cluster\nmetadata: {name: lab}", "kind: Cluster\nmetadata: {name: lab2}", 1)
+	cpa, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "cp1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "nodes", "cpa.yaml"), strings.Replace(string(cpa), "10.0.0.11/24", "10.0.0.21/24", 1))
+	lab2 += "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: kubernetes, files: [cluster.yaml]}\n" +
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: pool-lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: cp-metal\n  nodes:\n    cpa: {address: 10.0.0.21, files: [nodes/cpa.yaml]}\n"
+	writeFile(t, ta.fleetFile, lab2)
+	for _, n := range nodes {
+		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, true)
+	}
+	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
+		{Name: "cp1", Kind: kubernetes.KindControlPlane, Cluster: "lab2"}, {Name: "w1", Kind: kubernetes.KindWorker, Cluster: "lab2"},
+	}), t: t, ta: ta}
+	l.RefreshedAt = refreshedAt
+	before := ta.secrets
+	for _, args := range [][]string{{"lab2/cas"}, {"lab2/cas", "--resume"}, {"lab2/cas", "--finish"}} {
+		if err := l.rotate(args...); err != nil {
+			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
+		}
+	}
+	after := l.secrets()
+	if after.Rotating() {
+		t.Fatalf("the secrets file still records a rotation: %v", anyRotation(after))
+	}
+	for _, m := range []string{"ca", "etcdCA", "frontProxyCA", "kubeletServingCA"} {
+		if after.Clusters["lab2"].Materials[m].Current.Certificate == before.Clusters["lab2"].Materials[m].Current.Certificate {
+			t.Errorf("lab2's %s did not rotate", m)
+		}
+		if after.Clusters["lab"].Materials[m].Current.Certificate != before.Clusters["lab"].Materials[m].Current.Certificate {
+			t.Errorf("rotating lab2/cas changed lab's %s", m)
+		}
+	}
+	if !strings.Contains(ta.stdout.String(), "rotation lab2/cas is finished") || strings.Contains(ta.stdout.String(), "cpa") {
+		t.Errorf("output:\n%s", ta.stdout)
+	}
+}
+
+// rotate's completion lists the targets of the fleet documents: os-ca, then each cluster's node
+// CA and the groups and materials of its images.
+func TestRotateTargetCompletion(t *testing.T) {
+	l := newRotationLab(t)
+	out, err := l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"os-ca", "lab/node-ca", "lab/cas", "lab/encryptionKey", "lab/serviceAccountKey"}; !slices.Equal(out, want) {
+		t.Errorf("targets %q, want %q", out, want)
+	}
+	if err := l.ta.run(context.Background(), []string{"__complete", "rotate", "--fleet", l.ta.fleetFile, ""}); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.ta.stdout.String(); !strings.Contains(got, "lab/cas\n") || !strings.Contains(got, "os-ca\n") {
+		t.Errorf("rotate's completion printed:\n%s", got)
 	}
 }

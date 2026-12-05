@@ -30,8 +30,8 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// Spec is a node of a Cluster: its name and its Kubernetes kind, "" without Kubernetes, and the
-// cluster of a node without Kubernetes of another cluster than the Kubernetes one.
+// Spec is a node of a Cluster: its name, its Kubernetes kind, "" without Kubernetes, and its
+// cluster in the secrets, empty for the Kubernetes one New picks.
 type Spec struct{ Name, Kind, Cluster string }
 
 // Cluster is fake nodes that trust and serve what a rotation delivers them and report it in
@@ -349,12 +349,18 @@ func issuerFingerprint(t *testing.T, certificate, bundle string) string {
 
 // New serves the nodes with certificates of the secrets' node CA, trusting their OS CA, and
 // Kubernetes shares of them on nodes of a kind, from the materials of the secrets' Kubernetes
-// cluster: their only cluster, or lab. etcd holds 3 objects under the first encryption key.
+// cluster: the cluster of the nodes of a kind, else the secrets' only cluster, or lab. etcd holds 3
+// objects under the first encryption key.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
 	names := s.ClusterNames()
 	if len(names) != 1 {
 		names = []string{"lab"}
+	}
+	for _, spec := range nodes {
+		if spec.Kind != "" && spec.Cluster != "" {
+			names = []string{spec.Cluster}
+		}
 	}
 	k, err := s.KubernetesOf(names[0])
 	if err != nil {

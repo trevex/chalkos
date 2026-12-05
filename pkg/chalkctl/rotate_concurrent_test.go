@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,4 +170,32 @@ func TestOSCARotationWaitsForAClusterRotation(t *testing.T) {
 	if r := s.RotationOf("lab"); r == nil || r.Target != "serviceAccountKey" || r.Phase != clustersecrets.PhaseRefresh {
 		t.Errorf("lab's rotation is %v, want serviceAccountKey paused after its refresh", r)
 	}
+}
+
+// An OS CA rotation that holds the secrets file's lock for its life, as with --out, takes the run
+// locks without waiting: the rotation of the cluster that holds one waits for the secrets file's
+// lock at its next save, so waiting for it would hold both. It fails naming the holder, and the
+// secrets file is free again for that rotation's save.
+func TestOSCARotationWithOutDoesNotWaitForARunLock(t *testing.T) {
+	l := newRotationLab(t)
+	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/serviceAccountKey (pid 7)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	out := filepath.Join(l.ta.dir, "rotated.json")
+	err = l.rotate("os-ca", "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json"))
+	var locked *engine.LockedError
+	if !errors.As(err, &locked) || locked.Holder != "chalkctl rotate lab/serviceAccountKey (pid 7)" {
+		t.Fatalf("rotate os-ca --out while lab's run lock is held = %v, want the run lock's refusal", err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("the refused rotation wrote its secrets file")
+	}
+	// The secrets file's lock went with the refused command.
+	f, _, err := clustersecrets.Open(filepath.Join(l.ta.dir, "secrets.json"))
+	if err != nil {
+		t.Fatalf("the secrets file is still locked: %v", err)
+	}
+	f.Close()
 }

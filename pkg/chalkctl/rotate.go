@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 )
@@ -217,7 +218,7 @@ type rotationPart struct {
 // fence takes the run lock of each cluster of the rotation and a token newer than every fence its
 // nodes hold, and raises them to it. A cluster's rotation fails while another command holds the
 // lock; the OS CA's takes them in the clusters' dependsOn order and waits for each, naming the
-// holder. It returns ctx carrying the token of a
+// holder, unless it holds the secrets file's lock for its life. It returns ctx carrying the token of a
 // cluster's rotation, and what releases the locks.
 func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Context, func(), error) {
 	var held []*fencing
@@ -240,10 +241,18 @@ func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Conte
 			}
 			return fctx, func() { fz.Close() }, nil
 		}
+		// A rotation that holds the secrets file's lock for its life, as with --out, cannot wait
+		// for a run lock: the rotation of the cluster that holds it waits for the secrets file's
+		// lock at its next save. It fails as a cluster's rotation does.
 		name := runsName(p.cluster)
-		store, err := r.a.openRunsWait(ctx, f, name, runsHolder(what), func(holder string) {
-			fmt.Fprintf(r.a.stdout, "waiting for the run of %s (%s)\n", name, holder)
-		})
+		var store *engine.FileStore
+		if r.store.file.perWrite {
+			store, err = r.a.openRunsWait(ctx, f, name, runsHolder(what), func(holder string) {
+				fmt.Fprintf(r.a.stdout, "waiting for the run of %s (%s)\n", name, holder)
+			})
+		} else {
+			store, err = r.a.openRuns(f, name, runsHolder(what))
+		}
 		if err != nil {
 			release()
 			return ctx, nil, err
