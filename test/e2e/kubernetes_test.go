@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"go.yaml.in/yaml/v4"
 	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +27,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/lab"
 )
 
@@ -219,8 +221,6 @@ func TestKubernetesCluster(t *testing.T) {
 		return
 	}
 
-	// Revoking w1 deletes its Node, and with it the pod the rotations' checks need: it comes after
-	// them.
 	// The rotated secrets outlive the rotations phase: the later phases' chalkctl calls read them.
 	secrets := copySecrets(t, dir)
 	t.Setenv("CHALKLAB_SECRETS", secrets)
@@ -228,11 +228,8 @@ func TestKubernetesCluster(t *testing.T) {
 	if !t.Run("rotations", func(t *testing.T) { rotated = rotations(t, ctx, nodes, p, dir, secrets, apiPort) }) {
 		return
 	}
-	if !t.Run("revocation", func(t *testing.T) { revocation(t, ctx, nodes, rotated) }) {
-		return
-	}
 
-	t.Run("restart", func(t *testing.T) {
+	if !t.Run("restart", func(t *testing.T) {
 		// The host shuts the worker down through its guest agent, and its VM exits.
 		w1 := nodes["w1"]
 		shutdownCtx, cancelShutdown := context.WithTimeout(ctx, time.Minute)
@@ -263,40 +260,84 @@ func TestKubernetesCluster(t *testing.T) {
 		if !lab.Running(w1.vm.Config) || !lab.Running(nodes["cp1"].vm.Config) {
 			t.Error("the VMs of cp1 and w1 do not both run after chalklab start")
 		}
+	}) {
+		return
+	}
+
+	// Retiring w1 ends its part in the cluster, so the revocation comes last. It waits for w1 to
+	// boot again after the restart, so that the revocation's push reaches both nodes.
+	t.Run("revocation", func(t *testing.T) {
+		waitFor(t, 10*time.Minute, "w1's chalkd after the restart", func() error { return installedNodeAnswers(nodes["w1"], "w1") })
+		revocation(t, ctx, nodes, dir, rotated)
 	})
 }
 
-// revocation revokes w1 through cp1, after which cp1 lists it as revoked, refuses to renew its
-// node certificate and the API server denies its kubelet's writes; the test impersonates the
-// kubelet as the kubeconfig's admin. Unrevoking w1 is refused, as the OS CA and the Kubernetes
-// CA predate the revocation, until --allow-old-ca. A kubelet registers its Node once, when it
-// starts: w1 reboots to register again, and turns Ready.
-func revocation(t *testing.T, ctx context.Context, nodes map[string]*node, kubeconfig string) {
+// revocation revokes w1 for the fleet and then retires its name. Before the revocation cp1 takes
+// a node certificate of w1 as a node peer of lab's; once the revocation's push reached it, cp1
+// refuses that certificate, issued before the cutoff, and logs the refusal. The copy of the
+// secrets file from before the revocation is refused as stale. Once w1 is retired, the API server
+// denies its kubelet's writes, which the test makes as the kubeconfig's admin impersonating the
+// kubelet, and chalkctl refuses to install a node of the name. The revocations run against the
+// lab's fleet documents, which name cp1 and w1 alone, at their forwarded ports.
+func revocation(t *testing.T, ctx context.Context, nodes map[string]*node, dir, kubeconfig string) {
 	t.Helper()
-	w1, cp1 := nodes["w1"], nodes["cp1"]
-	cs, cfg := clientsetOf(t, kubeconfig)
-	start := time.Now()
-	if out, err := chalkctl(t, cp1, "base", "node", "revoke", "w1", "--via", "cp1"); err != nil || !strings.Contains(out, "deleted its Node object") {
-		t.Fatalf("revoke w1: %v", err)
-	}
-	if out, err := chalkctl(t, cp1, "base", "status", "cp1"); err != nil || !strings.Contains(out, "revoked nodes:\n  w1  since ") {
-		t.Errorf("status of cp1 does not list w1 as revoked: %v", err)
-	}
-	// The test image renews after each ApplyConfig.
-	if _, err := chalkctl(t, w1, "base", "config", "apply", "w1"); err != nil {
+	cp1 := nodes["cp1"]
+	state, err := lab.StateDir(labName)
+	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Minute, "w1's renewal refused as revoked", func() error {
-		out, err := chalkctl(t, w1, "base", "status", "w1")
+	secrets := os.Getenv("CHALKLAB_SECRETS")
+	fleetCtl := func(secrets string, args ...string) (string, error) {
+		t.Helper()
+		args = append(args, "--fleet", filepath.Join(state, "chalkos.yaml"), "--secrets", secrets)
+		return runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
+	}
+	before := copySecrets(t, filepath.Join(dir, "before-revocation"))
+
+	// A node peer may call a node-role hook and no reader's procedure: Status is denied, after
+	// cp1 authenticated w1's certificate.
+	w1Cert := nodeCertificate(t, "lab", "w1")
+	status := func() error {
+		c, err := dialInstalled(cp1, "cp1", w1Cert)
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(out, "renewal failing: ") || !strings.Contains(out, "node w1 is revoked since ") {
-			return errors.New("w1 shows no refused renewal")
-		}
-		return nil
-	})
+		defer c.Close()
+		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		_, err = c.Status(sctx, &nodev1.StatusRequest{})
+		return err
+	}
+	if err := status(); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("Status as w1's node certificate before the revocation: %v, want permission denied", err)
+	}
 
+	out, err := fleetCtl(secrets, "node", "revoke", "w1", "--reason", "e2e")
+	if err != nil {
+		t.Fatalf("node revoke w1: %v", err)
+	}
+	for _, want := range []string{"revocations v2: certificates of w1 issued before ", "pushed to 2 of 2 nodes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("node revoke w1 does not say %q", want)
+		}
+	}
+	err = status()
+	if connect.CodeOf(err) != connect.CodeUnauthenticated || !strings.Contains(err.Error(), "before the cutoff") {
+		t.Errorf("Status as w1's node certificate after the revocation: %v, want unauthenticated, issued before the cutoff", err)
+	}
+	if out, err := chalkctl(t, cp1, "base", "logs", "cp1", "--unit", "chalkd.service"); err != nil || !strings.Contains(out, "rejected peer w1 ") {
+		t.Errorf("cp1's journal does not log w1's refusal: %v", err)
+	}
+
+	out, err = fleetCtl(before, "config", "apply", "--cluster", "lab")
+	if err == nil || !strings.Contains(out, "the secrets file is stale: trust generation") {
+		t.Errorf("config apply with the secrets file from before the revocation: %v, want refused as stale", err)
+	}
+
+	if out, err := fleetCtl(secrets, "node", "revoke", "w1", "--retire"); err != nil || !strings.Contains(out, "retired: w1 (cluster lab)") {
+		t.Fatalf("node revoke w1 --retire: %v", err)
+	}
+	_, cfg := clientsetOf(t, kubeconfig)
 	kubelet := rest.CopyConfig(cfg)
 	kubelet.Impersonate = rest.ImpersonationConfig{UserName: "system:node:w1", Groups: []string{"system:nodes", "system:authenticated"}}
 	kcs, err := kubernetes.NewForConfig(kubelet)
@@ -304,41 +345,18 @@ func revocation(t *testing.T, ctx context.Context, nodes map[string]*node, kubec
 		t.Fatal(err)
 	}
 	// The API server picks up the policy's change asynchronously, within seconds; a dry run
-	// passes admission without registering the Node.
+	// passes admission without writing the Node.
 	waitFor(t, time.Minute, "the API server to deny w1's writes", func() error {
 		_, err := kcs.CoreV1().Nodes().Create(ctx, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}}, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
-		if !apierrors.IsForbidden(err) {
+		if !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "node w1 is retired") {
 			return fmt.Errorf("registering w1's Node: %s", describe(err))
 		}
 		return nil
 	})
-	_, err = kcs.CoreV1().Nodes().Create(ctx, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}}, metav1.CreateOptions{})
-	t.Logf("w1's kubelet registering its Node: %s", describe(err))
-	if !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "node w1 is revoked since ") {
-		t.Errorf("w1's kubelet registering its Node: %s, want denied as revoked", describe(err))
+	// The name is refused before chalkctl dials the node.
+	if out, err := fleetCtl(secrets, "install", "w1", "--insecure"); err == nil || !strings.Contains(out, "w1 is retired") {
+		t.Errorf("install w1 after it was retired: %v, want refused as retired", err)
 	}
-
-	out, err := chalkctl(t, cp1, "base", "node", "unrevoke", "w1", "--via", "cp1")
-	if err == nil || !strings.Contains(out, "chalkctl rotate os-ca") || !regexp.MustCompile(`chalkctl rotate [^ /]+/cas\)`).MatchString(out) {
-		t.Errorf("unrevoking w1 without --allow-old-ca: %v, want refused naming os-ca and cas", err)
-	}
-	if _, err := chalkctl(t, cp1, "base", "node", "unrevoke", "w1", "--via", "cp1", "--allow-old-ca"); err != nil {
-		t.Fatalf("unrevoke w1 --allow-old-ca: %v", err)
-	}
-	if _, err := cs.CoreV1().Nodes().Get(ctx, "w1", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
-		t.Errorf("w1's Node after the unrevoke, before w1 rebooted: %s, want not found", describe(err))
-	}
-	w1.vm.Console.Skip()
-	if _, err := chalkctl(t, w1, "base", "node", "reboot", "w1", "--no-drain"); err != nil {
-		t.Fatal(err)
-	}
-	rebootCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	if _, err := w1.vm.Console.WaitFor(rebootCtx, probeDoneRE); err != nil {
-		t.Fatalf("w1 did not boot again: %v", err)
-	}
-	waitFor(t, 10*time.Minute, "w1 Ready after the unrevoke", func() error { return nodesReady(ctx, cs, "w1") })
-	t.Logf("w1 was revoked and Ready again after %v", time.Since(start).Round(time.Second))
 }
 
 // privatePull runs on w1 a pod of privateImage without imagePullSecrets, which only the node's
