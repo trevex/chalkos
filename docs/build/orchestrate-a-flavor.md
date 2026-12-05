@@ -282,7 +282,7 @@ Each expression sees the variables of its place:
 | `running`, `desired` | the running and desired image and config | `changes` |
 | `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf` |
 | `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded` |
-| `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the image changes; the changed documents | `order`, phases, `constraints` |
+| `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the run boots the node into another image, false for `--until stage` and `--until activate`; the changed documents | `order`, phases, `constraints` |
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |

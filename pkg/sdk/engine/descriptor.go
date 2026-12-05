@@ -397,6 +397,26 @@ func (e *Engine) see(name string, o Observation) {
 	}
 }
 
+// unread are the nodes of the cluster the run could not read, by name.
+func (e *Engine) unread() []string {
+	e.seenMu.Lock()
+	defer e.seenMu.Unlock()
+	var names []string
+	for _, name := range e.clusterNames() {
+		if _, ok := e.seen[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// readUnread reads the nodes of the cluster the run could not read once more.
+func (e *Engine) readUnread(ctx context.Context) {
+	for _, name := range e.unread() {
+		e.Observe(ctx, name, true)
+	}
+}
+
 // unsee forgets what was read of the node, which the descriptors' cluster then leaves out.
 func (e *Engine) unsee(name string) {
 	e.seenMu.Lock()

@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // runStep runs the step s of phase ph, a gate or an action, for target: on the target, on one
@@ -88,11 +89,23 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		}
 		return err
 	case s.On.Each != "":
+		// A gate passes for no node of the cluster the run could not read: such a node is read
+		// again on each attempt, and the gate retried until it was.
+		if gate {
+			p.e.readUnread(ctx)
+		}
 		names, err := p.matching(s.On.Each, target)
 		if err != nil {
 			return poll.Permanent{Err: err}
 		}
-		return p.each(ctx, x, names, max(s.MaxParallel, 1), !gate, call)
+		err = p.each(ctx, x, names, max(s.MaxParallel, 1), !gate, call)
+		if _, permanent := errors.AsType[poll.Permanent](err); permanent || !gate {
+			return err
+		}
+		if unread := p.e.unread(); len(unread) > 0 {
+			return errors.Join(err, fmt.Errorf("%s: %s does not pass on a node the run could not read: %s", target, s.Hook, strs.And(unread)))
+		}
+		return err
 	}
 	return x.Call(ctx, target, func(conn *client.Conn) error { return call(ctx, target, conn) })
 }

@@ -457,7 +457,8 @@ reads them again before each wave, so a step sees the cluster as it is.
 The descriptor's `order` makes the waves. Each entry takes the nodes that no entry before it took
 and whose `select` holds, `maxParallel` at a time, or `--max-unavailable` at a time without it. An
 entry whose `when` holds for none of its nodes is skipped, and its nodes fall to the last waves,
-which take every node no entry took.
+which take every node no entry took. A delivery of a flavor whose `order` has no entries goes one
+node at a time, in the order the nodes are named, as a delivery to nodes without a descriptor does.
 
 In a delivery, every node passes its `beforeDelivery` phase before it gets the config and its
 `delivered` gates after. A node on trial retries the `delivered` gates until the trial's deadline
@@ -474,7 +475,8 @@ gives its nodes the config one at a time, so it leaves one trial open.
 
 Each step of a phase calls `HookService.Run` on the target, on one node `on.anyOf` selects, or on
 every node `on.each` selects, `maxParallel` at a time. An `on.each` action starts no more nodes
-once one denied it. The node an `on.anyOf` step asks is pinned in the record, and a
+once one denied it. An `on.each` gate does not pass while a node of the cluster could not be read:
+the run reads the node again on each attempt, and at the phase's `timeout` its `onTimeout` decides. The node an `on.anyOf` step asks is pinned in the record, and a
 resume asks it again; the step moves to the next node only when the call does not reach the node.
 A write hook asks its pinned node also when the selector no longer matches it, as after the
 leader changed, and moves to another node only when its call never left chalkctl, as when the

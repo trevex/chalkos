@@ -594,6 +594,16 @@ func (e *Engine) planWaves() error {
 		if len(names) == 0 {
 			continue
 		}
+		// A delivery of a flavor whose order has no entries goes as one of a flavor without a
+		// descriptor: one node at a time, in the order the nodes were named.
+		if e.req.Kind == KindDeliver && len(ds[fl].d.Order) == 0 {
+			for _, name := range e.req.Nodes {
+				if slices.Contains(names, name) {
+					e.descriptorWaves = append(e.descriptorWaves, []string{name})
+				}
+			}
+			continue
+		}
 		waves, first, err := ds[fl].waves(names)
 		if err != nil {
 			return err
