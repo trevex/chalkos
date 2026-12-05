@@ -1094,8 +1094,8 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	}
 }
 
-// TestRunFlagsRefused refuses a --set value that is no FLAVOR.FLAG=VALUE before it reaches a
-// node.
+// TestRunFlagsRefused refuses a --set value that is no FLAVOR.FLAG=VALUE, and --set for a
+// reboot without its flavor's hold, before it reaches a node.
 func TestRunFlagsRefused(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -1104,6 +1104,13 @@ func TestRunFlagsRefused(t *testing.T) {
 	}
 	if events := l.takeEvents(); len(events) != 0 {
 		t.Errorf("the refused upgrade asked %q", events)
+	}
+	// A reboot without its flavor's hold follows no orchestration.
+	if err := l.run("node", "reboot", "cp1", "--insecure", "--set", "acmedb.skipVacuum=true"); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "--set and --allow-disruption go with a reboot its flavor holds") {
+		t.Errorf("node reboot --insecure --set = %v", err)
+	}
+	if events := l.takeEvents(); len(events) != 0 {
+		t.Errorf("the refused reboot asked %q", events)
 	}
 }
 

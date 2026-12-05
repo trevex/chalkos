@@ -191,7 +191,12 @@ var runFlagNames = []string{"allow-disruption", "set"}
 
 func (r *runFlags) register(fs *pflag.FlagSet) {
 	fs.BoolVar(&r.allowDisruption, "allow-disruption", false, "go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the reason goes into the run's record")
-	fs.StringArrayVar(&r.set, "set", nil, "FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration, such as --set kubernetes.deleteEmptyDir=true; may be repeated")
+	fs.StringArrayVar(&r.set, "set", nil, "FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated")
+}
+
+// given reports whether a flag of runFlags was given, as changed tells.
+func (r runFlags) given(changed func(string) bool) bool {
+	return slices.ContainsFunc(runFlagNames, changed)
 }
 
 // values are the --set values by flavor and flag; one that is no FLAVOR.FLAG=VALUE is refused.

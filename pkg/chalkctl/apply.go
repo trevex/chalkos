@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -127,6 +128,10 @@ var errNoConfirmSeveral = cli.Usagef("--no-confirm leaves one node's trial open;
 func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string) error {
 	if _, err := f.run.values(); err != nil {
 		return err
+	}
+	// These deliver without a run, which alone follows a flavor's orchestration.
+	if (f.staged || f.diff || f.dryRun) && f.run.given(f.changed) {
+		return cli.Usagef("--set and --allow-disruption go with a run, not with --staged, --diff or --dry-run")
 	}
 	// A node named twice gets the config once, as upgrade upgrades it once.
 	var names []string
@@ -319,7 +324,9 @@ type applyFront struct {
 	a *app
 	f applyConfigFlags
 	s nodeSet
+	// mu serialises the deliveries a wave of several nodes prepares and finishes side by side;
 	// prepared are the deliveries prepared, by node.
+	mu       sync.Mutex
 	prepared map[string]*prepared
 }
 
@@ -372,6 +379,8 @@ func (fr *applyFront) Delivery(ctx context.Context, conn *client.Conn, name stri
 	}
 	f := fr.f
 	f.try = try
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
 	p, err := fr.a.prepareDelivery(ctx, f, t, conn)
 	if err != nil {
 		return nil, engine.DeliveredConfig{}, err
@@ -389,6 +398,8 @@ func (fr *applyFront) Applied(name string, resp *nodev1.ApplyConfigResponse) {
 // Finish refreshes the revocations of a delivery that handed out payloads with
 // --ignore-revoked, which may reach the node although the delivery failed.
 func (fr *applyFront) Finish(ctx context.Context, name string, err error) error {
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
 	p := fr.prepared[name]
 	if p == nil || !p.refresh {
 		return err

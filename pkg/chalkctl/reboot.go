@@ -65,8 +65,11 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		return err
 	}
 	if f.pin.set() {
-		if f.resume {
+		switch {
+		case f.resume:
 			return cli.Usagef("--resume continues the reboot of an installed node; --fingerprint and --insecure go without it")
+		case f.run.given(f.changed):
+			return cli.Usagef("--set and --allow-disruption go with a reboot its flavor holds; --fingerprint and --insecure reboot the node without more")
 		}
 		t, err := s.target(name)
 		if err != nil {
