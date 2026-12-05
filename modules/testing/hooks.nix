@@ -1,8 +1,9 @@
 # The fixture hook program in the test images, as a flavor of its own, so TestUpgrade can call a
-# hook of a program-only flavor through chalkd. Every test image carries it: a fleet cluster's
-# images carry one flavor.
+# hook of a program-only flavor through chalkd and one of its operations through chalkctl. Every
+# test image carries it: a fleet cluster's images carry one flavor.
 {
   chalkosLib,
+  config,
   lib,
   pkgs,
   ...
@@ -31,6 +32,30 @@ in
       inherit program;
       role = "reader";
       sandbox = chalkosLib.sandbox.noExec;
+    };
+  };
+  # chalkctl chalktest greet, or ct greet: echo on one node of the cluster, its message the output.
+  chalkos.orchestration = {
+    commands.names = [
+      "chalktest"
+      "ct"
+    ];
+    operations.greet = chalkosLib.operation {
+      help = "Echo a greeting on a node of the cluster";
+      args.text = lib.mkOption {
+        type = lib.types.str;
+        default = "hello";
+        description = "The greeting.";
+      };
+      steps = [
+        (config.chalkos.hooks.echo.on (chalkosLib.on.anyOf (chalkosLib.cel "true")) {
+          args.message = chalkosLib.cel "args.text";
+          output = {
+            name = "greeting";
+            type = "text";
+          };
+        })
+      ];
     };
   };
 }

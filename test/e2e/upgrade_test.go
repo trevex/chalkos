@@ -126,6 +126,15 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
 	}
 	t.Logf("a hook unit under chalkd's floor alone:\n%s", out)
+	// The image's descriptor names the chalktest flavor's commands: its operation greet calls
+	// echo through chalkctl, which finds the flavor in the descriptor of the fleet's image.
+	out, err = chalkctl(t, nil, "", "chalktest", "greet", "--text", "e2e", "--fleet", pullFleet, "--address", "chalklab="+n.addr)
+	if err != nil || !strings.Contains(out, `echoed "e2e"`) || !strings.Contains(out, "echo on chalklab") {
+		t.Fatalf("chalktest greet: %v\n%s", err, out)
+	}
+	if out, err := chalkctl(t, nil, "", "ct", "--help", "--fleet", pullFleet); err != nil || !strings.Contains(out, "chalktest, ct") || !strings.Contains(out, "greet") {
+		t.Errorf("ct --help: %v\n%s", err, out)
+	}
 	if out, err := chalkctl(t, n, "", "status", "chalklab", "--fleet", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the fleet documents')\n") {
 		t.Errorf("status after the upgrade: %v", err)
 	}

@@ -527,16 +527,19 @@ in
           and (has("kubernetes") | not)
         ' $dir/metadata.json
         # The test image carries the fixture hook program as the chalktest flavor: its directory
-        # holds the checked hook table, and no orchestration descriptor, as it declares none.
+        # holds the checked hook table, and the descriptor of the flavor's commands, whose
+        # operation greet calls echo.
         jq -e '.flavor == "chalktest" and (.hooks | keys) == ["echo", "peek", "refuse", "settle", "token"]' \
           $dir/hooks.json >/dev/null || {
           echo "error: the test image's hooks.json is not the chalktest fixture's" >&2
           exit 1
         }
-        if [ -e "$dir/orchestration.json" ]; then
-          echo "error: the test image's directory holds orchestration.json, which it declares none of" >&2
+        jq -e '.flavor == "chalktest" and .commands.names == ["chalktest", "ct"]
+          and .operations.greet.steps[0].hook == "echo"
+          and .operations.greet.steps[0].args.message == "args.text"' $dir/orchestration.json >/dev/null || {
+          echo "error: the test image's orchestration.json does not give the chalktest flavor's greet" >&2
           exit 1
-        fi
+        }
         # metadata.json names the OS CA the image carries, the test secrets'.
         jq -e --slurpfile pub ${chalkPkgs.test-secrets}/secrets.pub.json \
           '.osCA == $pub[0].osCA.certificate' $dir/metadata.json
