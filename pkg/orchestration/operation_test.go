@@ -184,6 +184,15 @@ func TestCheckOperations(t *testing.T) {
 		"on reads the node": {func(d *Descriptor) {
 			d.Operations["members"].Steps[0].On = On{Each: "node.name != '' && node.config.documents.size() >= 0"}
 		}, acmeDeclarations, nil},
+		"reserved output without a file": {func(d *Descriptor) {
+			d.Operations["members"].Steps[0].Output.Name = "timeout"
+		}, acmeDeclarations, []string{"chalkos.orchestration.operations.members.steps[0].output.name: chalkctl gives every operation --timeout; name the output otherwise"}},
+		"issue output not a credential": {func(d *Descriptor) {
+			d.Operations["credential"].Steps[0].Output = &Output{Name: "cert", Type: OutputText}
+		}, acmeDeclarations, []string{cred + `[0].output.type: "text"; it is credential, as the step gives the leaf it issues`}},
+		"render of an issued leaf not a credential": {func(d *Descriptor) {
+			d.Operations["credential"].Steps[1].Output.Type = OutputText
+		}, acmeDeclarations, []string{cred + `[1].output.type: "text"; it is credential, as the step gives the leaf of step credential`}},
 		"template": {func(d *Descriptor) {
 			d.Operations["credential"].Steps[1].Render.Template = "{{.ca"
 		}, acmeDeclarations, []string{cred + "[1].render.template: template: render:1: unclosed action"}},
@@ -255,5 +264,21 @@ func TestOperationEnv(t *testing.T) {
 	}
 	if _, err := Env(&Bundle{Descriptor: d, Hooks: table}, PlaceOperation); err == nil {
 		t.Error("Env gives an operation's place without its operation")
+	}
+}
+
+// A credential's file is 0600 unless its mode says otherwise; another output's 0644.
+func TestOutputFileMode(t *testing.T) {
+	for _, tc := range []struct {
+		o    Output
+		want uint32
+	}{
+		{Output{Type: OutputCredential, File: &OutputFile{Default: "k"}}, 0o600},
+		{Output{Type: OutputText, File: &OutputFile{Default: "k"}}, 0o644},
+		{Output{Type: OutputCredential, File: &OutputFile{Default: "k", Mode: "0640"}}, 0o640},
+	} {
+		if got, err := tc.o.FileMode(); err != nil || got != tc.want {
+			t.Errorf("%+v: %o, %v; want %o", tc.o, got, err, tc.want)
+		}
 	}
 }

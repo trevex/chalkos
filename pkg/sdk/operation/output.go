@@ -50,14 +50,11 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 		_, err := fmt.Fprint(x.Out, text)
 		return err
 	}
-	mode := fs.FileMode(0o644)
-	if o.File != nil {
-		m, err := o.File.FileMode()
-		if err != nil {
-			return err
-		}
-		mode = fs.FileMode(m)
+	m, err := o.FileMode()
+	if err != nil {
+		return err
 	}
+	mode := fs.FileMode(m)
 	if _, err := os.Lstat(path); err == nil && !x.Overwrite {
 		return fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {

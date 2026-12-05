@@ -110,14 +110,23 @@ type OutputFile struct {
 	Mode    string `json:"mode"`
 }
 
-// FileMode is the mode the output's file is written with: Mode in octal, 0644 when empty.
-func (f OutputFile) FileMode() (uint32, error) {
-	if f.Mode == "" {
+// FileMode is the mode the output's file is written with: its file's Mode in octal, else 0600
+// for a credential and 0644 for another output.
+func (o Output) FileMode() (uint32, error) {
+	mode := ""
+	if o.File != nil {
+		mode = o.File.Mode
+	}
+	switch {
+	case mode != "":
+	case o.Type == OutputCredential:
+		return 0o600, nil
+	default:
 		return 0o644, nil
 	}
-	m, err := strconv.ParseUint(f.Mode, 8, 32)
+	m, err := strconv.ParseUint(mode, 8, 32)
 	if err != nil || m > 0o777 {
-		return 0, fmt.Errorf("mode %q is no file mode in octal, such as 0600", f.Mode)
+		return 0, fmt.Errorf("mode %q is no file mode in octal, such as 0600", mode)
 	}
 	return uint32(m), nil
 }
@@ -204,6 +213,7 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 	}
 	seen := map[string]bool{}
 	outputs := map[string]bool{}
+	var issued []string
 	for i, s := range op.Steps {
 		sat := fmt.Sprintf("%s.steps[%d]", at, i)
 		if key := s.Key(); key != "" && seen[key] {
@@ -214,8 +224,51 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 		c.opStep(sat, s, d)
 		if o := s.Output; o != nil {
 			c.output(sat+".output", *o, args, outputs)
+			if from := credentialFrom(s, issued); from != "" && o.Type != OutputCredential {
+				c.add(sat+".output.type", "%q; it is credential, as the step gives %s", o.Type, from)
+			}
+		}
+		if s.Engine == EngineIssue {
+			issued = append(issued, s.Key())
 		}
 	}
+}
+
+// credentialFrom says what makes the step's value a credential: a leaf it issues, or one of the
+// issue steps issued that its render values read; empty for neither.
+func credentialFrom(s OpStep, issued []string) string {
+	switch {
+	case s.Engine == EngineIssue:
+		return "the leaf it issues"
+	case s.Engine == EngineRender && s.Render != nil:
+		for _, name := range slices.Sorted(maps.Keys(s.Render.Values)) {
+			for _, read := range stepsRead(s.Render.Values[name]) {
+				if slices.Contains(issued, read) {
+					return "the leaf of step " + read
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// stepsRead are the steps an expression reads as steps.<name>; none of one that does not parse.
+func stepsRead(expr string) []string {
+	parser, err := cel.NewEnv()
+	if err != nil {
+		return nil
+	}
+	a, iss := parser.Parse(expr)
+	if iss.Err() != nil {
+		return nil
+	}
+	var reads []string
+	celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if field, in, ok := fieldOf(e); ok && in.Kind() == celast.IdentKind && in.AsIdent() == "steps" {
+			reads = append(reads, field)
+		}
+	}))
+	return reads
 }
 
 func (c *checks) opStep(at string, s OpStep, d *materials.Declarations) {
@@ -291,7 +344,7 @@ func (c *checks) output(at string, o Output, args []string, seen map[string]bool
 		c.add(at+".name", "another output is called %s", o.Name)
 	case slices.ContainsFunc(args, func(a string) bool { return FlagName(a) == flag }):
 		c.add(at+".name", "%s names an argument too; the output's --%s would be both", o.Name, flag)
-	case o.File != nil && slices.Contains(ReservedFlags, flag):
+	case slices.Contains(ReservedFlags, flag):
 		c.add(at+".name", "chalkctl gives every operation --%s; name the output otherwise", flag)
 	}
 	seen[o.Name] = true
@@ -307,7 +360,7 @@ func (c *checks) output(at string, o Output, args []string, seen map[string]bool
 		if o.File.Default == "" {
 			c.add(at+".file.default", "an output's file has a default path")
 		}
-		if _, err := o.File.FileMode(); err != nil {
+		if _, err := o.FileMode(); err != nil {
 			c.add(at+".file.mode", "%v", err)
 		}
 	}
