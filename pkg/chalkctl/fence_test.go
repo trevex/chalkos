@@ -186,13 +186,18 @@ func TestFenceNamesNodesItCouldNotRead(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	// The first Status is the fence's read; the command reads the node's status later too.
-	var once sync.Once
+	// The plan reads the node's status first, for the refresh of its materials; the second Status
+	// is the fence's read, and the command reads the node's status later too.
+	var mu sync.Mutex
+	statuses := 0
 	ta.setWrap(func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			refuse := false
 			if strings.HasSuffix(r.URL.Path, "NodeService/Status") {
-				once.Do(func() { refuse = true })
+				mu.Lock()
+				statuses++
+				refuse = statuses == 2
+				mu.Unlock()
 			}
 			if refuse {
 				w.Header().Set("Content-Type", "application/json")

@@ -477,8 +477,9 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 			}
 			obs[name] = o
 			// Several nodes are checked before the first gets anything; one node is checked by its
-			// delivery, unless a resume reads what it runs again.
-			if len(names) > 1 || e.req.Resume != nil {
+			// delivery, unless a resume or a refresh reads what it runs.
+			_, refresher := e.FrontEnd.(Refresher)
+			if len(names) > 1 || e.req.Resume != nil || refresher {
 				st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 				if err != nil {
 					return err
@@ -494,6 +495,11 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 					if n.refresh, err = r.Refresh(ctx, conn, name); err != nil {
 						return err
 					}
+				}
+				// One node without a refresh is checked by its delivery all the same, which it gets
+				// also when it runs the config.
+				if len(names) == 1 && e.req.Resume == nil && !n.refresh {
+					n.version, n.runs, n.status = "", "", nil
 				}
 			}
 			// A flavor with a descriptor orders a delivery by its order alone.
