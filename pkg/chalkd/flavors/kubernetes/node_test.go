@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"cmp"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,6 +38,7 @@ type fakeCertificate struct{ osCA string }
 
 func (c *fakeCertificate) Current() *pki.NodeCredential { return nil }
 func (c *fakeCertificate) OSCA() string                 { return c.osCA }
+func (c *fakeCertificate) NodeCAs() []*x509.Certificate { return nil }
 func (c *fakeCertificate) GetClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 	return nil, errors.New("the test node presents no certificate")
 }

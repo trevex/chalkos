@@ -74,7 +74,7 @@ func header(t *testing.T, target any) *nodev1.InstallHeader {
 		Config:          installConfig,
 		NodeCertificate: nodeChain(t, "n1"),
 		NodeKey:         []byte("key"),
-		CaCertificate:   []byte("ca"),
+		Trust:           kubernetestest.Trust(t),
 		FallbackSecret:  "recovery",
 	}
 	switch t := target.(type) {
@@ -112,7 +112,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != "ca" || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
+	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != string(kubernetestest.Trust(t).OsCa) || !strings.Contains(string(got.Trust), `"cluster": "lab"`) || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
 		got.Section.Disks[storage.SystemDisk].Ref.Selector.Serial != "chalk-target" {
 		t.Errorf("install request = %+v", got)
 	}

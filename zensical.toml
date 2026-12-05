@@ -211,6 +211,7 @@ nav = [
         { "node" = [
           { "Overview" = "reference/cli/chalkctl_node.md" },
           { "activate" = "reference/cli/chalkctl_node_activate.md" },
+          { "certificate" = "reference/cli/chalkctl_node_certificate.md" },
           { "diag" = "reference/cli/chalkctl_node_diag.md" },
           { "hook" = "reference/cli/chalkctl_node_hook.md" },
           { "prune-revoked" = "reference/cli/chalkctl_node_prune-revoked.md" },

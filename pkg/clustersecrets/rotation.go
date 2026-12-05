@@ -115,8 +115,8 @@ func (k EncryptionKey) Fingerprint() string {
 // keys until the switch makes them the ones that issue.
 type Rotation struct {
 	Kind RotationKind `json:"kind"`
-	// Cluster is the cluster whose materials a flavor's rotation changes; empty for the OS CA and
-	// the node CA.
+	// Cluster is the cluster whose node CA or materials the rotation changes; empty for the OS CA,
+	// which every cluster shares.
 	Cluster string `json:"cluster,omitempty"`
 	Phase   Phase  `json:"phase"`
 	// Applied is set once every node confirmed the phase.
@@ -150,7 +150,11 @@ func (r Rotation) GoString() string { return r.String() }
 
 // NewValues are the new values of a rotation in its accept phase.
 type NewValues struct {
-	OSCA              *pki.CertKey `json:"osCA,omitempty"`
+	OSCA *pki.CertKey `json:"osCA,omitempty"`
+	// NodeCAs are the clusters' node CAs signed by the new OS CA, by cluster, with the keys they
+	// hold: certificates they issued stay valid under the new OS CA.
+	NodeCAs map[string]*pki.CertKey `json:"nodeCAs,omitempty"`
+	// NodeCA is the new node CA of the rotation's cluster.
 	NodeCA            *pki.CertKey `json:"nodeCA,omitempty"`
 	CA                *pki.CertKey `json:"ca,omitempty"`
 	FrontProxyCA      *pki.CertKey `json:"frontProxyCA,omitempty"`
@@ -165,12 +169,12 @@ func (n NewValues) String() string { return "clustersecrets.NewValues{redacted}"
 // GoString redacts like String.
 func (n NewValues) GoString() string { return n.String() }
 
-// onlyOf reports whether the new values hold nothing but values of kind. The OS CA's hold its
-// new node CA too; a new node CA without an OS CA is the node CA's.
+// onlyOf reports whether the new values hold nothing but values of kind. The OS CA's hold the
+// node CAs it signs anew too.
 func (n NewValues) onlyOf(kind RotationKind) bool {
 	of := map[RotationKind]bool{
-		RotateOSCA:              n.OSCA != nil,
-		RotateNodeCA:            n.NodeCA != nil && n.OSCA == nil,
+		RotateOSCA:              n.OSCA != nil || n.NodeCAs != nil,
+		RotateNodeCA:            n.NodeCA != nil,
 		RotateKubernetesCA:      n.CA != nil || n.FrontProxyCA != nil || n.EtcdCA != nil || n.KubeletServingCA != nil,
 		RotateServiceAccountKey: n.ServiceAccountKey != "",
 	}
@@ -300,12 +304,10 @@ func validKeyName(name string) error {
 }
 
 // cas lists every CA of the secrets file, also those accepted and new, for RequireDistinctCAs:
-// the OS CA, the node CA every cluster holds, and each cluster's x509-ca materials.
+// the OS CA, each cluster's node CA and x509-ca materials. The node CAs a new OS CA signs anew
+// keep their keys and are left out.
 func (s Secrets) cas() []pki.NamedCA {
 	cas := []pki.NamedCA{{Name: "osCA", CA: s.OSCA}}
-	if nodeCA := s.NodeCA(); nodeCA != (pki.CertKey{}) {
-		cas = append(cas, pki.NamedCA{Name: "nodeCA", CA: nodeCA})
-	}
 	add := func(name string, certs []string) {
 		for i, c := range certs {
 			cas = append(cas, pki.NamedCA{Name: fmt.Sprintf("%s[%d]", name, i), CA: pki.CertKey{Certificate: c}})
@@ -314,6 +316,12 @@ func (s Secrets) cas() []pki.NamedCA {
 	add("accepted.osCA", s.Accepted.OSCA)
 	for _, cluster := range s.ClusterNames() {
 		c := s.Clusters[cluster]
+		cas = append(cas, pki.NamedCA{Name: "clusters." + cluster + ".nodeCA", CA: c.NodeCA.Current.CertKey()})
+		var acceptedNodeCAs []string
+		for _, a := range c.NodeCA.Accepted {
+			acceptedNodeCAs = append(acceptedNodeCAs, a.Certificate)
+		}
+		add("clusters."+cluster+".nodeCA.accepted", acceptedNodeCAs)
 		for _, name := range slices.Sorted(maps.Keys(c.Materials)) {
 			m := c.Materials[name]
 			if m == nil || m.Type != materials.X509CA {
@@ -327,9 +335,6 @@ func (s Secrets) cas() []pki.NamedCA {
 			}
 			add(path+".accepted", accepted)
 		}
-	}
-	if r := s.Rotation; r != nil && r.New != nil && r.New.NodeCA != nil {
-		cas = append(cas, pki.NamedCA{Name: "rotation.new.nodeCA", CA: *r.New.NodeCA})
 	}
 	return cas
 }
@@ -351,11 +356,16 @@ func (s Secrets) validateRotation() error {
 	if !slices.Contains(phases, r.Phase) {
 		return fmt.Errorf("rotation: unknown phase %q", r.Phase)
 	}
-	if r.Kind.flavors() {
+	switch {
+	case r.Kind.flavors():
 		if _, err := s.KubernetesOf(r.Cluster); err != nil {
 			return fmt.Errorf("rotation: %w", err)
 		}
-	} else if r.Cluster != "" {
+	case r.Kind == RotateNodeCA:
+		if _, err := s.ClusterOf(r.Cluster); err != nil {
+			return fmt.Errorf("rotation: %w", err)
+		}
+	case r.Cluster != "":
 		return fmt.Errorf("rotation: the %s rotates for every cluster, but the rotation names the cluster %s", r.Kind.Name(), r.Cluster)
 	}
 	if other := s.acceptingOtherThan(r.Kind, r.Cluster); other != "" {
@@ -377,7 +387,9 @@ func (s Secrets) validateRotation() error {
 		return errors.New("rotation: a late switch outside the refresh phase")
 	}
 	accepted := s.acceptedOf(r.Kind)
-	if r.Phase == PhaseFinish {
+	// A node CA's finish still accepts the old node CA, so chalkctl reaches a node that missed the
+	// refresh and gives it a certificate of the new one before the node trusts that one alone.
+	if r.Phase == PhaseFinish && r.Kind != RotateNodeCA {
 		if accepted > 0 {
 			return errors.New("rotation: the finish accepts old values")
 		}
@@ -396,14 +408,14 @@ func (s Secrets) validateRotation() error {
 	n := r.New
 	switch r.Kind {
 	case RotateOSCA:
-		if n.OSCA == nil || n.NodeCA == nil {
-			return errors.New("rotation: the new OS CA and node CA are missing")
+		if n.OSCA == nil {
+			return errors.New("rotation: the new OS CA is missing")
 		}
 		if err := pki.ValidateCA(*n.OSCA); err != nil {
 			return fmt.Errorf("rotation.new.osCA: %w", err)
 		}
-		if err := pki.ValidateNodeCA(*n.NodeCA, n.OSCA.Certificate); err != nil {
-			return fmt.Errorf("rotation.new.nodeCA: %w", err)
+		if err := s.validateResigned(n); err != nil {
+			return err
 		}
 		return requireAccepted("rotation.new.osCA", n.OSCA.Certificate, s.Accepted.OSCA)
 	case RotateNodeCA:
@@ -413,6 +425,14 @@ func (s Secrets) validateRotation() error {
 		if err := pki.ValidateNodeCA(*n.NodeCA, s.OSCA.Certificate); err != nil {
 			return fmt.Errorf("rotation.new.nodeCA: %w", err)
 		}
+		if err := nodeCANames(n.NodeCA.Certificate, r.Cluster); err != nil {
+			return fmt.Errorf("rotation.new.nodeCA: %w", err)
+		}
+		var accepted []string
+		for _, a := range s.Clusters[r.Cluster].NodeCA.Accepted {
+			accepted = append(accepted, a.Certificate)
+		}
+		return requireAccepted("rotation.new.nodeCA", n.NodeCA.Certificate, accepted)
 	case RotateKubernetesCA:
 		k, err := s.KubernetesOf(r.Cluster)
 		if err != nil {
@@ -444,6 +464,31 @@ func (s Secrets) validateRotation() error {
 	return nil
 }
 
+// validateResigned checks the node CAs a new OS CA signs anew: one for every cluster, each the
+// cluster's node CA with its subject and key under the new OS CA.
+func (s Secrets) validateResigned(n *NewValues) error {
+	if len(n.NodeCAs) != len(s.Clusters) {
+		return fmt.Errorf("rotation.new.nodeCAs holds %d node CAs for %d clusters", len(n.NodeCAs), len(s.Clusters))
+	}
+	for _, name := range s.ClusterNames() {
+		path := "rotation.new.nodeCAs." + name
+		resigned := n.NodeCAs[name]
+		if resigned == nil {
+			return fmt.Errorf("%s is missing", path)
+		}
+		if err := pki.ValidateNodeCA(*resigned, n.OSCA.Certificate); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if resigned.Key != s.Clusters[name].NodeCA.Current.Key {
+			return fmt.Errorf("%s: the key is not the cluster's node CA's", path)
+		}
+		if err := nodeCANames(resigned.Certificate, name); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return nil
+}
+
 // requireAccepted checks that a new value is among the accepted ones while it is accepted.
 func requireAccepted(name, value string, accepted []string) error {
 	if !slices.ContainsFunc(accepted, func(a string) bool { return strings.TrimSpace(a) == strings.TrimSpace(value) }) {
@@ -455,12 +500,6 @@ func requireAccepted(name, value string, accepted []string) error {
 // flavors reports whether the kind rotates a flavor's materials of one cluster.
 func (k RotationKind) flavors() bool {
 	return k == RotateKubernetesCA || k == RotateServiceAccountKey || k == RotateEncryptionKey
-}
-
-// Core reports whether the kind rotates core material, the OS CA or the node CA, which a rotation
-// names no cluster for.
-func (k RotationKind) Core() bool {
-	return k == RotateOSCA || k == RotateNodeCA
 }
 
 // rotationOf is the kind of rotation that rotates a Kubernetes material, "" for another.
@@ -490,6 +529,12 @@ func (s Secrets) acceptedOf(kind RotationKind) int {
 func (s Secrets) acceptedCounts(kind RotationKind) []int {
 	if kind == RotateOSCA {
 		return []int{len(s.Accepted.OSCA)}
+	}
+	if kind == RotateNodeCA && s.Rotation != nil {
+		if c, ok := s.Clusters[s.Rotation.Cluster]; ok && c != nil {
+			return []int{len(c.NodeCA.Accepted)}
+		}
+		return nil
 	}
 	if !kind.flavors() || s.Rotation == nil {
 		return nil
@@ -521,6 +566,9 @@ func (s Secrets) acceptingOtherThan(kind RotationKind, cluster string) string {
 	}
 	for _, name := range s.ClusterNames() {
 		c := s.Clusters[name]
+		if len(c.NodeCA.Accepted) > 0 && (kind != RotateNodeCA || name != cluster) {
+			return RotateNodeCA.Name() + " of cluster " + name
+		}
 		for _, m := range slices.Sorted(maps.Keys(c.Materials)) {
 			if c.Materials[m] == nil || len(c.Materials[m].Accepted) == 0 {
 				continue
@@ -545,18 +593,30 @@ func (s Secrets) acceptingOtherThan(kind RotationKind, cluster string) string {
 type ErrRotationRuns struct {
 	Kind  RotationKind
 	Phase Phase
+	// Cluster is the cluster whose node CA or materials rotate; empty for the OS CA.
+	Cluster string
 }
 
 func (e *ErrRotationRuns) Error() string {
-	return fmt.Sprintf("a rotation of the %s runs, in its %s phase; continue it with chalkctl rotate %s --resume or --finish", e.Kind.Name(), e.Phase, e.Kind)
+	return fmt.Sprintf("a rotation of the %s runs, in its %s phase; continue it with chalkctl rotate %s --resume or --finish", e.Kind.Name(), e.Phase, RotationArgument(e.Kind, e.Cluster))
+}
+
+// RotationArgument is how chalkctl rotate names a rotation: <cluster>/node-ca for a cluster's
+// node CA, the kind alone for the others, whose cluster --cluster names.
+func RotationArgument(kind RotationKind, cluster string) string {
+	if kind == RotateNodeCA && cluster != "" {
+		return cluster + "/" + string(kind)
+	}
+	return string(kind)
 }
 
 // BeginRotation starts rotating kind: it creates the new value and accepts it besides the one
 // that issues, in the accept phase. A flavor's kind rotates the materials of the cluster, which
-// is a Kubernetes cluster; the OS CA and the node CA rotate for every cluster and name none.
+// is a Kubernetes cluster, and the node CA's the cluster's node CA; the OS CA rotates for every
+// cluster and names none.
 func (s *Secrets) BeginRotation(kind RotationKind, cluster string, now time.Time) error {
 	if r := s.Rotation; r != nil {
-		return &ErrRotationRuns{r.Kind, r.Phase}
+		return &ErrRotationRuns{Kind: r.Kind, Phase: r.Phase, Cluster: r.Cluster}
 	}
 	if !slices.Contains(RotationKinds, kind) {
 		return fmt.Errorf("unknown rotation %q", kind)
@@ -577,9 +637,17 @@ func (s *Secrets) BeginRotation(kind RotationKind, cluster string, now time.Time
 		if k, err = s.KubernetesOf(cluster); err != nil {
 			return err
 		}
+	} else if kind == RotateNodeCA {
+		if cluster == "" {
+			return errors.New("node-ca rotates the node CA of one cluster; name the cluster")
+		}
+		if _, err := s.ClusterOf(cluster); err != nil {
+			return err
+		}
 	} else if cluster != "" {
 		return fmt.Errorf("%s rotates the %s of every cluster; name no cluster", kind, kind.Name())
 	}
+	s.own()
 	n := &NewValues{}
 	switch kind {
 	case RotateOSCA:
@@ -587,18 +655,26 @@ func (s *Secrets) BeginRotation(kind RotationKind, cluster string, now time.Time
 		if err != nil {
 			return err
 		}
-		nodeCA, err := pki.NewNodeCA(root, now)
-		if err != nil {
-			return err
+		n.OSCA = &root
+		for _, name := range s.ClusterNames() {
+			resigned, err := pki.ResignNodeCA(root, s.Clusters[name].NodeCA.Current.CertKey(), now)
+			if err != nil {
+				return fmt.Errorf("cluster %s: %w", name, err)
+			}
+			if n.NodeCAs == nil {
+				n.NodeCAs = map[string]*pki.CertKey{}
+			}
+			n.NodeCAs[name] = &resigned
 		}
-		n.OSCA, n.NodeCA = &root, &nodeCA
 		s.Accepted.OSCA = append(s.Accepted.OSCA, root.Certificate)
 	case RotateNodeCA:
-		nodeCA, err := pki.NewNodeCA(s.OSCA, now)
+		nodeCA, err := pki.NewNodeCA(s.OSCA, cluster, now)
 		if err != nil {
 			return err
 		}
 		n.NodeCA = &nodeCA
+		c := s.Clusters[cluster]
+		c.NodeCA.Accepted = append(c.NodeCA.Accepted, Value{Certificate: nodeCA.Certificate})
 	case RotateKubernetesCA:
 		for _, slot := range k.caSlots() {
 			created, err := renewCA(*slot.ca, now)
@@ -751,9 +827,15 @@ func (s *Secrets) SwitchRotation() error {
 	case RotateOSCA:
 		s.Accepted.OSCA = []string{s.OSCA.Certificate}
 		s.OSCA = *r.New.OSCA
-		s.SetNodeCA(*r.New.NodeCA)
+		for name, resigned := range r.New.NodeCAs {
+			s.SetNodeCA(name, *resigned)
+		}
 	case RotateNodeCA:
-		s.SetNodeCA(*r.New.NodeCA)
+		s.own()
+		c := s.Clusters[r.Cluster]
+		old := c.NodeCA.Current.Certificate
+		c.NodeCA = nodeCAMaterial(*r.New.NodeCA)
+		c.NodeCA.Accepted = []Value{{Certificate: old}}
 	case RotateKubernetesCA:
 		for _, slot := range k.caSlots() {
 			*slot.accepted = []string{slot.ca.Certificate}
@@ -828,10 +910,14 @@ func (s *Secrets) FinishRotation() error {
 	return s.Validate()
 }
 
-// EndRotation forgets a rotation whose finish every node applied.
+// EndRotation forgets a rotation whose finish every node applied, and a node CA's old node CA.
 func (s *Secrets) EndRotation() error {
 	if err := s.requirePhase(PhaseFinish); err != nil {
 		return err
+	}
+	if s.Rotation.Kind == RotateNodeCA {
+		s.own()
+		s.Clusters[s.Rotation.Cluster].NodeCA.Accepted = nil
 	}
 	s.Rotation = nil
 	return s.Validate()

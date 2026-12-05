@@ -63,12 +63,12 @@ func controlPlane(t *testing.T, options func(o *kubernetesplugin.Options, s knod
 	t.Cleanup(k.Stop)
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
-	node := sdktest.Serve(t, s, secrets.OSCA, secrets.NodeCA(), "n1", wrap)
+	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "n1", wrap)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, _, err := sdk.DialInstalled(context.Background(), node.Addr, secrets, "n1", cert)
+	conn, _, err := sdk.DialInstalled(context.Background(), node.Addr, secrets, "lab", "n1", cert)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,6 +43,13 @@ func adminOf(t *testing.T, osCA pki.CertKey) (*tls.Certificate, *x509.Certificat
 	return &pair, leaf
 }
 
+// withOSCAs is the node's trust bundle with the OS CAs of the PEM bundle in place of its own.
+func withOSCAs(s *Server, bundle string) *nodev1.TrustBundle {
+	t := s.Certificate.Trust()
+	t.OsCa = []byte(bundle)
+	return t
+}
+
 // asCaller is the context of a call whose client certificate is cert.
 func asCaller(cert *x509.Certificate) context.Context {
 	return rpc.WithPeer(context.Background(), cert)
@@ -86,12 +93,12 @@ func TestApplyConfigReplacesTheOSCAs(t *testing.T) {
 		caller *x509.Certificate
 		req    *nodev1.ApplyConfigRequest
 	}{
-		"the new OS CA alone, which the node's certificate does not chain to": {admin, &nodev1.ApplyConfigRequest{Trust: []byte(next.Certificate)}},
-		"OS CAs without the caller's":                                         {nextAdmin, &nodev1.ApplyConfigRequest{Trust: []byte(osCA.Certificate)}},
-		"a key":                                                               {admin, &nodev1.ApplyConfigRequest{Trust: []byte(both + next.Key)}},
-		"a leaf":                                                              {admin, &nodev1.ApplyConfigRequest{Trust: []byte(both + leaf.Certificate)}},
-		"a node CA as a root":                                                 {admin, &nodev1.ApplyConfigRequest{Trust: []byte(both + kubernetestest.NodeCA(t).Certificate)}},
-		"OS CAs with a node certificate":                                      {admin, &nodev1.ApplyConfigRequest{Trust: []byte(both), NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key)}},
+		"the new OS CA alone, which the node's certificate does not chain to": {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, next.Certificate)}},
+		"OS CAs without the caller's":                                         {nextAdmin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}},
+		"a key":                                                               {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+next.Key)}},
+		"a leaf":                                                              {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+leaf.Certificate)}},
+		"a node CA as a root":                                                 {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+kubernetestest.NodeCA(t).Certificate)}},
+		"OS CAs with a node certificate":                                      {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both), NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key)}},
 	} {
 		_, err := s.ApplyConfig(asCaller(tc.caller), tc.req)
 		if codeOf(err) != connect.CodeInvalidArgument {
@@ -104,7 +111,7 @@ func TestApplyConfigReplacesTheOSCAs(t *testing.T) {
 		t.Fatal("a refused request changed the OS CAs")
 	}
 
-	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(both)}); err != nil {
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both)}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", CAFile)); string(got) != both || s.Certificate.OSCA() != both {
@@ -157,14 +164,15 @@ func TestTrustKeepsTheControlPlanesNodeCA(t *testing.T) {
 	withNodeCertificate(t, s)
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
-	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
+	// The node's node CA, signed anew by the next OS CA, as the switch of its rotation leaves it.
+	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
 	k := secretstest.KubernetesSecrets(t, time.Now())
 	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
 	_, admin := adminOf(t, osCA)
-	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "node CA") {
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "node CA") {
 		t.Errorf("OS CAs without the node CA's: %v, want a refusal naming the node CA", err)
 	}
-	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(pki.Bundle(osCA.Certificate, next.Certificate))}); err != nil {
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate))}); err != nil {
 		t.Errorf("OS CAs with the node CA's: %v", err)
 	}
 }
@@ -177,13 +185,14 @@ func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	withNodeCertificate(t, s)
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
-	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
+	// The node's node CA, signed anew by the next OS CA, as the switch of its rotation leaves it.
+	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
 	k := secretstest.KubernetesSecrets(t, time.Now())
 	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
 	_, admin := adminOf(t, osCA)
 	refuse := func() {
 		t.Helper()
-		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument {
+		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("OS CAs without the node CA's: %v, want a refusal", err)
 		}
 	}
@@ -207,7 +216,7 @@ func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 	earlier := `{"documents":[],"facts":{}}`
 	write(t, s.Paths.EffectsBaseline, earlier)
 	ctx := context.Background()
-	d, err := s.planDelivery(ctx, applyRequest{msg: &nodev1.ApplyConfigRequest{Trust: []byte(s.Certificate.OSCA())}})
+	d, err := s.planDelivery(ctx, applyRequest{msg: &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +225,7 @@ func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.osCA = other.Certificate
+	d.msg.Trust = withOSCAs(s, other.Certificate)
 	if _, _, err := d.commit(ctx); codeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("OS CAs that do not verify the node: %v, want a refusal", err)
 	}
@@ -226,7 +235,7 @@ func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 }
 
 // trustOf returns the node's status's trust entries by name.
-func trustOf(t *testing.T, s *Server) map[string]*nodev1.TrustStatus {
+func trustByName(t *testing.T, s *Server) map[string]*nodev1.TrustStatus {
 	t.Helper()
 	trust := map[string]*nodev1.TrustStatus{}
 	for _, tr := range status(t, s).Trust {
@@ -251,7 +260,7 @@ func TestStatusReportsKubernetesTrust(t *testing.T) {
 	if err := kubernetesState(s).Prepare(time.Now(), kubernetestest.NodeIP("192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
-	trust := trustOf(t, s)
+	trust := trustByName(t, s)
 	ca, _ := pki.ParseCertificate([]byte(k.CA.Certificate))
 	for name, want := range map[string][]string{
 		"Kubernetes CA":      {pki.Fingerprint(ca.Raw)},
@@ -278,7 +287,7 @@ func TestStatusReportsKubernetesTrust(t *testing.T) {
 	w, _ := kubernetesServer(t, k8s.KindWorker, true)
 	workerShare, _ := kubernetesState(w).ReadSecrets()
 	want, _ := pki.Fingerprints(workerShare.CABundle())
-	if tr := trustOf(t, w)["Kubernetes CA"]; tr == nil || !slices.Equal(tr.Fingerprints, want) || tr.Issuing != "" {
+	if tr := trustByName(t, w)["Kubernetes CA"]; tr == nil || !slices.Equal(tr.Fingerprints, want) || tr.Issuing != "" {
 		t.Errorf("worker: Kubernetes CA %v, want %v and nothing issuing", tr, want)
 	}
 }
@@ -293,7 +302,8 @@ func TestCallsVerifyAgainstTheCurrentOSCAs(t *testing.T) {
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
-	nextNodeCA, _ := pki.NewNodeCA(next, time.Now())
+	// The new root signs the node CA anew, with its key, as the rotation of the OS CA does.
+	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
 	oldClient, oldAdmin := adminOf(t, osCA)
 	nextClient, nextAdmin := adminOf(t, next)
 	both := pki.Bundle(osCA.Certificate, next.Certificate)
@@ -336,14 +346,16 @@ func TestCallsVerifyAgainstTheCurrentOSCAs(t *testing.T) {
 	}
 
 	// The node moves to the new root alone, as the finish of a rotation does.
-	if err := s.Certificate.ReplaceTrust(both, oldAdmin); err != nil {
+	if err := s.Certificate.ReplaceTrust(withOSCAs(s, both), oldAdmin); err != nil {
 		t.Fatal(err)
 	}
 	renewed, _ := pki.IssueNode(nextNodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err := s.Certificate.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Certificate.ReplaceTrust(next.Certificate, nextAdmin); err != nil {
+	final := withOSCAs(s, next.Certificate)
+	final.NodeCa = []byte(nextNodeCA.Certificate)
+	if err := s.Certificate.ReplaceTrust(final, nextAdmin); err != nil {
 		t.Fatal(err)
 	}
 	opened := conns.Load()
@@ -351,7 +363,7 @@ func TestCallsVerifyAgainstTheCurrentOSCAs(t *testing.T) {
 	if err := info(forInfo); connect.CodeOf(err) != connect.CodeUnauthenticated {
 		t.Errorf("Info on a connection of the old root: %v, want unauthenticated", err)
 	}
-	_, err = forApply.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: []byte(both)})
+	_, err = forApply.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both)})
 	if connect.CodeOf(err) != connect.CodeUnauthenticated {
 		t.Errorf("ApplyConfig on a connection of the old root: %v, want unauthenticated", err)
 	}
@@ -392,7 +404,7 @@ func TestTrustNotRecordedIsAnInternalError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-	_, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: []byte(pki.Bundle(osCA.Certificate, next.Certificate))})
+	_, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate))})
 	if codeOf(err) != connect.CodeInternal {
 		t.Errorf("%v, want internal", err)
 	}
@@ -417,7 +429,7 @@ func TestApplyConfigRefusesBeforeItTrusts(t *testing.T) {
 	_, admin := adminOf(t, osCA)
 	before := s.Certificate.OSCA()
 	destructive := strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1)
-	req := &nodev1.ApplyConfigRequest{Config: destructive, Trust: []byte(pki.Bundle(osCA.Certificate, next.Certificate))}
+	req := &nodev1.ApplyConfigRequest{Config: destructive, Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate))}
 	if _, err := s.ApplyConfig(asCaller(admin), req); err == nil || !strings.Contains(err.Error(), "VAR: size 1G instead of filling its disk; only a reinstall of n1 carries it out") {
 		t.Fatalf("err = %v, want the destructive change refused", err)
 	}
@@ -453,7 +465,7 @@ func TestApplyConfigRefusesTheFallbackSecretBeforeItTrusts(t *testing.T) {
 			}
 			_, admin := adminOf(t, osCA)
 			before := s.Certificate.OSCA()
-			req := &nodev1.ApplyConfigRequest{FallbackSecret: c.secret, Trust: []byte(pki.Bundle(osCA.Certificate, next.Certificate))}
+			req := &nodev1.ApplyConfigRequest{FallbackSecret: c.secret, Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate))}
 			if _, err := deliver(asCaller(admin), s, identityWith(section("", "ext4")), req); codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}

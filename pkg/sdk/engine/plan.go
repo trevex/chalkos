@@ -415,7 +415,7 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 				if n.version, err = e.FrontEnd.Version(ctx, conn, name); err != nil {
 					return err
 				}
-				n.runs = st.ConfigVersion
+				n.runs, n.status = st.ConfigVersion, st
 				if r, ok := e.FrontEnd.(Refresher); ok && n.runs == n.version {
 					if n.refresh, err = r.Refresh(ctx, conn, name); err != nil {
 						return err

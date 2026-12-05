@@ -240,7 +240,7 @@ func TestPlanInstallRefusesMaterials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignCA, err := pki.NewNodeCA(other, time.Now())
+	foreignCA, err := pki.NewNodeCA(other, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestPlanChecksTheKeptNodeCAOnlyWithoutMaterials(t *testing.T) {
 	}
 
 	k := secretstest.KubernetesSecrets(t, time.Now())
-	nodeCA, err := pki.NewNodeCA(other, time.Now())
+	nodeCA, err := pki.NewNodeCA(other, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

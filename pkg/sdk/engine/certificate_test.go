@@ -1,0 +1,161 @@
+package engine
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/pki"
+)
+
+// testRenewer issues node certificates from a node CA and counts them.
+type testRenewer struct {
+	t      *testing.T
+	nodeCA pki.CertKey
+	issued []string
+}
+
+func newTestRenewer(t *testing.T) *testRenewer {
+	t.Helper()
+	osCA, err := pki.NewOSCA(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCA, err := pki.NewNodeCA(osCA, "lab", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testRenewer{t: t, nodeCA: nodeCA}
+}
+
+func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+	r.issued = append(r.issued, node)
+	cert, err := pki.IssueNode(r.nodeCA, pki.NodeNames{CommonName: node}, time.Now())
+	return []byte(cert.Certificate), []byte(cert.Key), err
+}
+
+// withCertificate gives the node a node certificate of the lifetime, which began the time ago.
+func withCertificate(n *fakeNode, ago, lifetime time.Duration) {
+	start := time.Now().Add(-ago)
+	n.cert = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old", NotBefore: timestamppb.New(start), NotAfter: timestamppb.New(start.Add(lifetime))}
+}
+
+// deliverWith runs a delivery of config v2 to every node with the renewer, which may be nil.
+func (l *lab) deliverWith(out *lines, r Renewer) (*Record, error) {
+	e := l.engineOf(out)
+	e.Renewer = r
+	rec, err := e.Plan(context.Background(), Request{Kind: KindDeliver, All: l.names(), Nodes: l.names()})
+	if err != nil {
+		return nil, err
+	}
+	ctx, _, err := e.Start(context.Background(), rec)
+	if err != nil {
+		return rec, err
+	}
+	return rec, e.Run(ctx)
+}
+
+func TestRunRenewsADueCertificate(t *testing.T) {
+	l := newLab(t, "w1", "w2")
+	// w1's certificate is three quarters through its year; w2's a quarter.
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	withCertificate(l.nodes["w2"], 3*30*24*time.Hour, pki.LeafValidity)
+	r := newTestRenewer(t)
+	var out lines
+	rec, err := l.deliverWith(&out, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.issued, []string{"w1"}) {
+		t.Errorf("issued %v, want w1's alone", r.issued)
+	}
+	if fp := l.nodes["w1"].cert.Fingerprint; fp == "old" {
+		t.Error("w1 kept its old certificate")
+	}
+	if l.nodes["w2"].cert.Fingerprint != "old" {
+		t.Error("w2's certificate, not due, was replaced")
+	}
+	for _, name := range []string{"w1", "w2"} {
+		if l.nodes[name].config != "v2" {
+			t.Errorf("%s runs %q, want the delivery after its certificate", name, l.nodes[name].config)
+		}
+	}
+	if !strings.Contains(out.String(), "w1: renewed its node certificate, due since ") {
+		t.Errorf("lines:\n%s", &out)
+	}
+	if rec.Plan[0].Nodes["w1"].State != Done {
+		t.Errorf("w1 is %s", rec.Plan[0].Nodes["w1"].State)
+	}
+}
+
+func TestRunWithoutARenewer(t *testing.T) {
+	l := newLab(t, "w1")
+	withCertificate(l.nodes["w1"], 11*30*24*time.Hour, pki.LeafValidity)
+	var out lines
+	if _, err := l.deliverWith(&out, nil); err != nil {
+		t.Fatal(err)
+	}
+	if l.nodes["w1"].cert.Fingerprint != "old" {
+		t.Error("a run without a renewer replaced a due certificate")
+	}
+}
+
+// A resume reads the node's status anew: a certificate the resumed run delivered is not due, so
+// it is not issued again.
+func TestResumeAfterEnsureCertificate(t *testing.T) {
+	l := newLab(t, "w1")
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	r := newTestRenewer(t)
+	var out lines
+	if _, err := l.deliverWith(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.deliverWith(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.issued, []string{"w1"}) {
+		t.Errorf("issued %v, want w1's once", r.issued)
+	}
+}
+
+// A node that runs no config, whose certificate is due, still gets its config delivered: chalkd
+// refuses a certificate alone there, so the renewal follows the delivery.
+func TestRunDeliversConfigBeforeTheRenewal(t *testing.T) {
+	l := newLab(t, "w1")
+	l.nodes["w1"].config = ""
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	r := newTestRenewer(t)
+	var out lines
+	if _, err := l.deliverWith(&out, r); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if l.nodes["w1"].config != "v2" {
+		t.Errorf("w1 runs %q, want the delivered config", l.nodes["w1"].config)
+	}
+	if l.nodes["w1"].cert.Fingerprint == "old" {
+		t.Error("w1's certificate was not renewed after its delivery")
+	}
+}
+
+// A reboot of a node that runs no config, whose certificate is due, goes through: the renewal
+// chalkd refuses there is left to a later run.
+func TestRebootWithARefusedRenewal(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.nodes["w1"].config = ""
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	var out lines
+	e := l.engineOf(&out)
+	e.Renewer = newTestRenewer(t)
+	if _, err := l.run(context.Background(), e, &MemoryStore{}, Request{Kind: KindReboot, Nodes: []string{"w1"}, All: l.names(), Until: UntilReboot, Timeout: 5 * time.Second}); err != nil {
+		t.Fatalf("the reboot failed: %v\n%s", err, &out)
+	}
+	if l.nodes["w1"].cert.Fingerprint != "old" || !strings.Contains(out.String(), "w1: node certificate not renewed") {
+		t.Errorf("w1's renewal: fingerprint %s, lines:\n%s", l.nodes["w1"].cert.Fingerprint, &out)
+	}
+}

@@ -8,7 +8,7 @@ sign, outside the test VMs.
   `chalkctl secrets sync` write it for the fleet documents of `test/fixtures/clusters`. It holds
   the OS CA and the recovery secret, and a part for each of the fixtures' clusters: `test` (the
   test images' flavor `chalktest`), `routers` (router flavor), and `lab`, `bgp` and `ha`
-  (Kubernetes flavor). Every cluster holds the same node CA. Each Kubernetes cluster has its own
+  (Kubernetes flavor). Each cluster has its own node CA, named after it. Each Kubernetes cluster has its own
   Kubernetes, front-proxy, etcd and kubelet serving CAs, service-account key and encryption key,
   under the names the Kubernetes images declare. `nix/testing/secrets.nix` builds the package
   `test-secrets` from it, with its public half `secrets.pub.json`.

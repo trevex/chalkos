@@ -194,7 +194,7 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 // a node certificate for n1, which names the node to chalkd too.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
-	node := sdktest.Serve(t, s, ta.secrets.OSCA, ta.secrets.NodeCA(), "n1", ta.recordingWrap())
+	node := sdktest.Serve(t, s, ta.secrets.OSCA, secretstest.NodeCA(t, ta.secrets), "n1", ta.recordingWrap())
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	if ta.served == nil {
@@ -457,10 +457,9 @@ func kubeOf(t testing.TB, s clustersecrets.Secrets) clustersecrets.KubernetesSec
 	return k
 }
 
-// clusterOf is the cluster a rotation of kind names: the test cluster lab for a flavor's kind,
-// none for the OS CA's and the node CA's.
+// clusterOf is the cluster a rotation of kind names: the test cluster lab, none for the OS CA's.
 func clusterOf(kind clustersecrets.RotationKind) string {
-	if kind.Core() {
+	if kind == clustersecrets.RotateOSCA {
 		return ""
 	}
 	return "lab"

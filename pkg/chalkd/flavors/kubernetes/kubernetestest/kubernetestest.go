@@ -55,18 +55,33 @@ const Images = `{apiServer: "registry.k8s.io/kube-apiserver:v1.37.1@sha256:e190f
 	`pause: "registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4", ` +
 	`flannel: "ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204"}`
 
-// NodeCA returns a new node CA of the OS CA.
+// nodeCA is the node CA of cluster lab that every test node trusts.
+var nodeCA = sync.OnceValues(func() (pki.CertKey, error) {
+	osCA, err := OSCA()
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	return pki.NewNodeCA(osCA, "lab", time.Now())
+})
+
+// NodeCA returns the node CA of cluster lab, which the OS CA issued and every test node trusts.
 func NodeCA(t *testing.T) pki.CertKey {
+	t.Helper()
+	ca, err := nodeCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
+}
+
+// Trust is the trust bundle of a test node of cluster lab: the OS CA and NodeCA.
+func Trust(t *testing.T) *nodev1.TrustBundle {
 	t.Helper()
 	osCA, err := OSCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return nodeCA
+	return &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(NodeCA(t).Certificate)}
 }
 
 // Materials are a new cluster's materials for the node of the kind and name, with a node CA of the

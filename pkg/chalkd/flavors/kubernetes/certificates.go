@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/pem"
@@ -135,7 +136,7 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 		warning time.Duration
 		hint    string
 	}{
-		{client.NameNodeCA, share.NodeCA, pki.NodeCAWarning, "; run chalkctl rotate node-ca"},
+		{client.NameNodeCA, share.NodeCA, pki.NodeCAWarning, ""},
 		{kpki.NameKubernetesCA, &share.CA, pki.CAWarning, ""},
 		{kpki.NameFrontProxyCA, share.FrontProxyCA, pki.CAWarning, ""},
 		{kpki.NameEtcdCA, share.EtcdCA, pki.CAWarning, ""},
@@ -147,8 +148,13 @@ func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 		}
 		if cert, err := pki.ParseCertificate([]byte(ca.ca.Certificate)); err == nil {
 			problem := flavor.CAProblem(cert, now, ca.warning)
+			hint := ca.hint
+			if ca.name == client.NameNodeCA {
+				// The node CA names its cluster, whose node CA is rotated.
+				hint = "; run chalkctl rotate " + cmp.Or(pki.NodeCACluster(cert), "<cluster>") + "/node-ca"
+			}
 			if problem != "" {
-				problem = ca.name + " " + problem + ca.hint
+				problem = ca.name + " " + problem + hint
 			}
 			add(ca.name, cert, problem)
 		}

@@ -166,7 +166,7 @@ func (d *delivery) beginActivation() *activation {
 		Target: d.stored.Version, State: activationRunning,
 	}
 	checkpoint := d.resumeEffects && boot != "" && len(d.machine.changes) == 0 &&
-		d.msg.FallbackSecret == "" && d.msg.Materials == nil && len(d.msg.Trust) == 0 &&
+		d.msg.FallbackSecret == "" && d.msg.Materials == nil && d.msg.Trust == nil &&
 		len(d.msg.NodeCertificate) == 0 && len(d.msg.NodeKey) == 0
 	if prior.Slot == r.Slot {
 		r.Completed, r.CompletedBoot = prior.Completed, prior.CompletedBoot

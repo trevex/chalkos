@@ -20,15 +20,21 @@ ca() {
     -addext "keyUsage=critical,keyCertSign,cRLSign" -out "$work/$1.crt"
 }
 
-# The OS CA issues the node CA, which issues node certificates for TLS servers and clients only.
+# The OS CA issues each cluster's node CA, which issues the certificates of the cluster's nodes for
+# TLS servers and clients only. Its subject names the cluster and the month, as chalkctl's do.
 ca ca "chalkos OS CA" 1
-key node-ca.key
-openssl req -new -key "$work/node-ca.key" -subj "/CN=chalkos node CA" -out "$work/node-ca.csr"
 printf '%s\n' "basicConstraints=critical,CA:TRUE,pathlen:0" "keyUsage=critical,keyCertSign,cRLSign" \
   "extendedKeyUsage=serverAuth,clientAuth" "subjectKeyIdentifier=hash" "authorityKeyIdentifier=keyid" \
   >"$work/node-ca.ext"
-openssl x509 -req -in "$work/node-ca.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial 2 \
-  -sha256 "${validity[@]}" -extfile "$work/node-ca.ext" -out "$work/node-ca.crt"
+serial=2
+# node_ca <cluster>
+node_ca() {
+  key "$1-node-ca.key"
+  openssl req -new -key "$work/$1-node-ca.key" -subj "/CN=chalkos node CA $1 2026-01" -out "$work/$1-node-ca.csr"
+  openssl x509 -req -in "$work/$1-node-ca.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial "$serial" \
+    -sha256 "${validity[@]}" -extfile "$work/node-ca.ext" -out "$work/$1-node-ca.crt"
+  serial=$((serial + 1))
+}
 
 # The common names of the Kubernetes CAs, as the Kubernetes images declare them.
 declare -A cn=([ca]=kubernetes [front-proxy]=front-proxy-ca [etcd]=etcd-ca [kubelet-serving]=kubelet-serving-ca)
@@ -43,14 +49,18 @@ kubernetes() {
 # The Kubernetes clusters of the fixtures' fleet documents.
 k8s=(lab bgp ha)
 for c in "${k8s[@]}"; do kubernetes "$c"; done
+clusters=(test routers "${k8s[@]}")
+for c in "${clusters[@]}"; do node_ca "$c"; done
 
 # Version 4: core material top-level, and a part for each cluster of the fixtures' fleet documents
 # (test, of the test images' flavor chalktest; routers, of the router flavor; lab, bgp and ha, of
-# the Kubernetes flavor), each with the node CA, which every cluster holds alike, and a Kubernetes
-# cluster's materials.
+# the Kubernetes flavor), each with its node CA, and a Kubernetes cluster's materials.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
-  --rawfile nodeCACert "$work/node-ca.crt" --rawfile nodeCAKey "$work/node-ca.key" \
+  --argjson nodeCAs "$(for c in "${clusters[@]}"; do
+    jq -n --arg c "$c" --rawfile cert "$work/$c-node-ca.crt" --rawfile key "$work/$c-node-ca.key" \
+      '{($c): {type: "x509-ca", current: {certificate: $cert, key: $key}}}'
+  done | jq -s add)" \
   --arg recovery "$(openssl rand -base64 32)" \
   --argjson k8s "$(for c in "${k8s[@]}"; do
     jq -n --arg c "$c" \
@@ -71,7 +81,7 @@ jq -n \
     osCA: {certificate: $caCert, key: $caKey}, recoverySecret: $recovery,
     clusters: ({test: {flavor: "chalktest"}, routers: {flavor: "router"}}
       + ($k8s | map_values({flavor: "kubernetes", materials: .})))
-      | map_values(. + {nodeCA: {type: "x509-ca", current: {certificate: $nodeCACert, key: $nodeCAKey}}})}' \
+      | with_entries(.value += {nodeCA: $nodeCAs[.key]})}' \
   >secrets.json
 
 # The Secure Boot keys, RSA 2048 as firmware takes them.

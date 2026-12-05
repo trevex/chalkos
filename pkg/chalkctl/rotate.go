@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ type rotateFlags struct {
 func (a *app) rotateCommand() *cobra.Command {
 	f := rotateFlags{node: nodeFlags{needs: "rotate"}}
 	cmd := a.command(&cobra.Command{
-		Use:         "rotate <kind>",
+		Use:         "rotate [<cluster>/]<kind>",
 		Short:       "Rotate " + kindList(a.rotationKinds(), " or "),
 		Long:        rotateLong,
 		Example:     rotateExample,
@@ -52,7 +53,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	return cmd
 }
 
-func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
+func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) (err error) {
 	sf, change := f.node.Secrets, f.change
 	switch {
 	case f.resume && f.finish:
@@ -62,27 +63,48 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	case f.timeout <= 0:
 		return cli.Usagef("--timeout must be positive")
 	}
-	kind, kinds := clustersecrets.RotationKind(pos[0]), a.rotationKinds()
+	// <cluster>/<kind> names the cluster as --cluster does.
+	prefix, name, prefixed := strings.Cut(pos[0], "/")
+	if !prefixed {
+		prefix, name = "", pos[0]
+	}
+	kind, kinds := clustersecrets.RotationKind(name), a.rotationKinds()
 	if !slices.Contains(clustersecrets.RotationKinds, kind) {
 		return cli.Usagef("unknown kind %q; rotate one of %s", kind, kindList(kinds, ", "))
 	}
 	if !slices.Contains(kinds, kind) {
 		return cli.Usagef("no flavor of chalkctl rotates the %s", kind.Name())
 	}
+	switch {
+	case prefixed && kind == clustersecrets.RotateOSCA:
+		return cli.Usagef("os-ca rotates the OS CA every cluster shares; name no cluster")
+	case prefixed && prefix == "":
+		return cli.Usagef("%q names no cluster before the slash", pos[0])
+	case prefixed && f.node.Cluster != "" && f.node.Cluster != prefix:
+		return cli.Usagef("%s names the cluster %s, but --cluster names %s", pos[0], prefix, f.node.Cluster)
+	case prefixed:
+		f.node.Cluster = prefix
+	}
 	var changes string
 	switch kind {
-	case clustersecrets.RotateOSCA, clustersecrets.RotateNodeCA:
-		// Every node of the fleet trusts the OS CA and the node CA, whichever cluster it is of.
+	case clustersecrets.RotateOSCA:
+		// Every node of the fleet trusts the OS CA, whichever cluster it is of.
 		changes = "every node of the fleet"
 	case clustersecrets.RotateKubernetesCA:
 		changes = "the Kubernetes CA of the secrets file, which every cluster of the fleet shares"
 	}
-	if changes != "" {
-		set, err := a.loadFleet(ctx, f.node.ClusterFlags)
-		if err != nil {
-			return err
-		}
-		if set != nil && len(set.Clusters) > 1 {
+	set, err := a.loadFleet(ctx, f.node.ClusterFlags)
+	if err != nil {
+		return err
+	}
+	several := set != nil && len(set.Clusters) > 1
+	if changes != "" || kind == clustersecrets.RotateNodeCA {
+		switch {
+		case !several:
+		case kind == clustersecrets.RotateNodeCA && f.node.Cluster == "":
+			// Each cluster has a node CA of its own.
+			return cli.Usagef("the fleet has the clusters %s; name the node CA to rotate as <cluster>/node-ca", strs.And(set.ClusterNames()))
+		case changes != "":
 			return fmt.Errorf("rotate %s changes %s, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters %s", kind, changes, strs.And(set.ClusterNames()))
 		}
 	}
@@ -107,6 +129,17 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	defer file.Close()
 	r := &rotation{a: a, cluster: c, store: &fileStore{a: a, file: file}, addresses: addresses, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
+	r.kind, r.arg = kind, clustersecrets.RotationArgument(kind, secretsCluster(c, file.secrets))
+	// On a fleet of several clusters, the commands rotate names for a cluster's rotation name the
+	// cluster, which the bare kind would leave to a --cluster the operator has to add.
+	if several && kind != clustersecrets.RotateOSCA {
+		r.arg = c.name + "/" + string(kind)
+	}
+	defer func() {
+		if err != nil {
+			err = qualified{err, r.qualify(err.Error())}
+		}
+	}()
 	if f.ignoreRevoked {
 		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents "+
 			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
@@ -140,7 +173,11 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 type rotation struct {
 	a       *app
 	cluster *cluster
-	store   *fileStore
+	// kind is what rotates; arg names the rotation as chalkctl rotate takes it: <cluster>/<kind>
+	// for a node CA's and, on a fleet of several clusters, every kind but the OS CA's.
+	kind  clustersecrets.RotationKind
+	arg   string
+	store *fileStore
 	// addresses are the nodes' chalkd addresses that --address gives.
 	addresses map[string]string
 	// timeout bounds each wait for a node; poll is the time between two steps that wait.
@@ -156,12 +193,31 @@ type rotation struct {
 // Say prints a line of the rotation's progress, naming chalkctl node renew where no node holds the
 // node CA.
 func (r *rotation) Say(format string, args ...any) {
-	line := fmt.Sprintf(format, args...)
+	line := r.qualify(fmt.Sprintf(format, args...))
 	if strings.TrimSpace(line) == sdkrotation.NoNodeCAHolders {
 		line = "  no node renews node certificates itself; chalkctl node renew issues them from the new node CA"
 	}
 	fmt.Fprintln(r.a.stdout, line)
 }
+
+// qualify has the chalkctl rotate commands of text, which the driver and the flavors word with the
+// bare kind, name the rotation as arg does.
+func (r *rotation) qualify(text string) string {
+	if r.arg == "" || r.arg == string(r.kind) {
+		return text
+	}
+	re := regexp.MustCompile(`chalkctl rotate ` + regexp.QuoteMeta(string(r.kind)) + `\b`)
+	return re.ReplaceAllLiteralString(text, "chalkctl rotate "+r.arg)
+}
+
+// qualified is an error whose message names the rotation as rotation.qualify does.
+type qualified struct {
+	err error
+	msg string
+}
+
+func (q qualified) Error() string { return q.msg }
+func (q qualified) Unwrap() error { return q.err }
 
 // rotationKinds are the kinds chalkctl rotate runs, in the order it names them.
 func (a *app) rotationKinds() []clustersecrets.RotationKind {
@@ -186,7 +242,7 @@ func (r *rotation) running(kind clustersecrets.RotationKind) error {
 	file := r.store.file
 	switch rot := file.secrets.Rotation; {
 	case rot == nil:
-		return fmt.Errorf("%s records no rotation; start one with chalkctl rotate %s", file.path, kind)
+		return fmt.Errorf("%s records no rotation; start one with chalkctl rotate %s", file.path, r.arg)
 	case rot.Kind != kind:
 		return fmt.Errorf("%s records a rotation of the %s, not of the %s", file.path, rot.Kind.Name(), kind.Name())
 	}
@@ -205,7 +261,7 @@ func (r *rotation) request(kind clustersecrets.RotationKind, f rotateFlags) (sdk
 			return req, err
 		}
 		if rot.Phase != clustersecrets.PhaseFinish && (rot.Phase != clustersecrets.PhaseRefresh || !rot.Applied) {
-			return req, fmt.Errorf("the rotation of the %s is in its %s phase; finish it once its refresh phase is applied, after chalkctl rotate %s --resume", kind.Name(), rot.Phase, kind)
+			return req, fmt.Errorf("the rotation of the %s is in its %s phase; finish it once its refresh phase is applied, after chalkctl rotate %s --resume", kind.Name(), rot.Phase, r.arg)
 		}
 		req.Proceed, req.Now = sdkrotation.ProceedFinish, f.now
 	case f.resume:
@@ -219,7 +275,7 @@ func (r *rotation) request(kind clustersecrets.RotationKind, f rotateFlags) (sdk
 		}
 	default:
 		if rot != nil {
-			return req, &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase}
+			return req, &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase, Cluster: rot.Cluster}
 		}
 		req.Begin, req.Proceed = true, sdkrotation.ProceedAccept
 	}
@@ -331,9 +387,9 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 			return lines
 		}
 	}
-	next := fmt.Sprintf("Continue with chalkctl rotate %s --resume.", g.Kind)
+	next := fmt.Sprintf("Continue with chalkctl rotate %s --resume.", r.arg)
 	if g.Next == sdkrotation.ProceedFinish {
-		next = fmt.Sprintf("Remove the old value with chalkctl rotate %s --finish.", g.Kind)
+		next = fmt.Sprintf("Remove the old value with chalkctl rotate %s --finish.", r.arg)
 	}
 	return append(slices.Clone(g.Notes), next)
 }
@@ -349,7 +405,7 @@ func (r *rotation) guardError(g sdkrotation.Guard) error {
 	if g.Overridable {
 		return fmt.Errorf("%s; finish then, or pass --now to finish now", g.Reason)
 	}
-	return fmt.Errorf("%s; once that is fixed, finish with chalkctl rotate %s --finish", g.Reason, g.Kind)
+	return fmt.Errorf("%s; once that is fixed, finish with chalkctl rotate %s --finish", g.Reason, r.arg)
 }
 
 // stepError is a failed Step's error with chalkctl's advice: a phase that stopped continues with
@@ -382,13 +438,14 @@ func (r *rotation) advised(err error, again string) error {
 // again is the command that repeats a Step of req: --finish where it finishes, with --now where
 // req goes past an overridable guard, else --resume.
 func again(req sdkrotation.Request) string {
+	arg := clustersecrets.RotationArgument(req.Kind, req.Cluster)
 	switch {
 	case req.Proceed == sdkrotation.ProceedFinish && req.Now:
-		return fmt.Sprintf("chalkctl rotate %s --finish --now", req.Kind)
+		return fmt.Sprintf("chalkctl rotate %s --finish --now", arg)
 	case req.Proceed == sdkrotation.ProceedFinish:
-		return fmt.Sprintf("chalkctl rotate %s --finish", req.Kind)
+		return fmt.Sprintf("chalkctl rotate %s --finish", arg)
 	}
-	return fmt.Sprintf("chalkctl rotate %s --resume", req.Kind)
+	return fmt.Sprintf("chalkctl rotate %s --resume", arg)
 }
 
 // stopped is the error of a phase that stopped at err; again is the command that continues it,

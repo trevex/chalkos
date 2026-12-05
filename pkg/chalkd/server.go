@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -354,6 +355,9 @@ func onConsole(ctx context.Context) bool {
 // unverifiedKey holds why a client certificate no longer verifies.
 type unverifiedKey struct{}
 
+// refusedPeerKey holds why a node peer of another cluster is refused.
+type refusedPeerKey struct{}
+
 // Handler serves the node API and every plugin's API. Roles come from the client
 // certificate's chains, verified for every request against the OS CAs the node trusts then: see
 // pki.ClientRole. The chains TLS verified when the connection was made would keep a client of a
@@ -375,6 +379,20 @@ func (s *Server) Handler() http.Handler {
 				break
 			}
 			role, _ = pki.ClientRole(chains)
+			// A node peer is one of the node's own cluster: the OS CA signs every cluster's node CA.
+			if role == pki.RoleNode && s.Certificate != nil {
+				if err := s.Certificate.CheckNodePeer(chains[0]); err != nil {
+					issuer := ""
+					if len(chains[0]) > 1 {
+						issuer = chains[0][1].Subject.CommonName
+					}
+					log.Printf("rejected peer %s (issuer %s): %v", chains[0][0].Subject.CommonName, issuer, err)
+					w.Header().Set("Connection", "close")
+					ctx = context.WithValue(ctx, refusedPeerKey{}, err)
+					role = ""
+					break
+				}
+			}
 			ctx = rpc.WithPeer(ctx, chains[0][0])
 		case s.AnyClient:
 			role = pki.RoleAdmin
@@ -464,6 +482,9 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	}
 	if err, ok := ctx.Value(unverifiedKey{}).(error); ok {
 		return connect.Errorf(connect.CodeUnauthenticated, "the client certificate does not verify against the OS CAs the node trusts: %v", err).WithCause(err)
+	}
+	if err, ok := ctx.Value(refusedPeerKey{}).(error); ok {
+		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
 	role, _ := ctx.Value(roleKey{}).(pki.Role)
 	if !role.Allows(r.Role) {

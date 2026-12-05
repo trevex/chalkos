@@ -2,6 +2,7 @@ package clustersecrets
 
 import (
 	"encoding/json"
+	"github.com/trevex/chalkos/pkg/pki"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestSyncAddsClustersAndMaterials(t *testing.T) {
 		t.Errorf("descriptions %q and %q", changes[1].Description, changes[2].Description)
 	}
 	c := s.Clusters["db-a"]
-	if c.Flavor != "acmedb" || c.NodeCA.Current.CertKey() != s.NodeCA() {
+	if c.Flavor != "acmedb" || pki.ValidateNodeCA(c.NodeCA.Current.CertKey(), s.OSCA.Certificate) != nil {
 		t.Errorf("db-a is of %q with another node CA", c.Flavor)
 	}
 	token := c.Materials["clusterToken"]

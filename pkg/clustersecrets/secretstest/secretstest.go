@@ -87,7 +87,7 @@ func KubernetesSecrets(t testing.TB, now time.Time) *clustersecrets.KubernetesSe
 func KubernetesMaterials(t testing.TB, k clustersecrets.KubernetesSecrets, nodeCA pki.CertKey, kind, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
 	s := clustersecrets.Secrets{Clusters: map[string]*clustersecrets.Cluster{"lab": {Flavor: "kubernetes"}}}
-	s.SetNodeCA(nodeCA)
+	s.SetNodeCA("lab", nodeCA)
 	if err := s.SetKubernetes("lab", k); err != nil {
 		t.Fatal(err)
 	}
@@ -100,4 +100,18 @@ func KubernetesMaterials(t testing.TB, k clustersecrets.KubernetesSecrets, nodeC
 		t.Fatal(err)
 	}
 	return ms
+}
+
+// NodeCA is the node CA of the secrets' cluster: the one cluster they hold, or lab.
+func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
+	t.Helper()
+	cluster := "lab"
+	if names := s.ClusterNames(); len(names) == 1 {
+		cluster = names[0]
+	}
+	ca, err := s.NodeCAOf(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
 }

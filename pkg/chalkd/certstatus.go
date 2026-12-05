@@ -26,6 +26,16 @@ func (s *Server) trust() []*nodev1.TrustStatus {
 	if fps, err := pki.Fingerprints(s.osCAs()); err == nil {
 		list = append(list, &nodev1.TrustStatus{Name: client.NameOSCA, Fingerprints: fps})
 	}
+	if s.Certificate != nil {
+		if nodeCAs := s.Certificate.NodeCAs(); len(nodeCAs) > 0 {
+			// The first node CA of the trust bundle is the one that issues.
+			st := &nodev1.TrustStatus{Name: client.NameNodeCA, Issuing: pki.Fingerprint(nodeCAs[0].Raw)}
+			for _, ca := range nodeCAs {
+				st.Fingerprints = append(st.Fingerprints, pki.Fingerprint(ca.Raw))
+			}
+			list = append(list, st)
+		}
+	}
 	return list
 }
 

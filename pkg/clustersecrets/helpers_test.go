@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/pki"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
@@ -78,4 +79,14 @@ func editKube(t testing.TB, s *Secrets, edit func(k *KubernetesSecrets)) {
 	if err := s.SetKubernetes("lab", k); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// labNodeCA is the node CA of the cluster lab.
+func labNodeCA(t testing.TB, s Secrets) pki.CertKey {
+	t.Helper()
+	ca, err := s.NodeCAOf("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
 }

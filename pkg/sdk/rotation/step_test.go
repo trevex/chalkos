@@ -222,7 +222,7 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := p.WaitingFor.Nodes
-	if len(w) != 1 || w[0].Node != "b" || w[0].Err == nil || w[0].What != "b to trust the OS CAs" {
+	if len(w) != 1 || w[0].Node != "b" || w[0].Err == nil || w[0].What != "b to trust the OS CAs and node CAs" {
 		t.Fatalf("waiting for %+v, want b", w)
 	}
 	if p.RequeueAfter != rotation.NodeRequeue || p.Rotation.Applied || !slices.Equal(store.Transitions(), []rotation.Transition{rotation.TransitionBegin}) {
@@ -473,8 +473,8 @@ func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	}
 }
 
-// beginOutOfBand ends the rotation the store records and begins one of kind directly through the
-// store, as another client would, its accept phase applied with applied.
+// beginOutOfBand ends or drops the rotation the store records and begins one of kind directly
+// through the store, as another client would, its accept phase applied with applied.
 func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.RotationKind, applied bool) {
 	t.Helper()
 	s, version, err := store.Load(t.Context())
@@ -482,7 +482,13 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Rota
 		t.Fatal(err)
 	}
 	now := time.Now()
-	for err == nil && (s.Rotation.Phase != clustersecrets.PhaseFinish || !s.Rotation.Applied) {
+	// A node CA's rotation in its accept phase is dropped rather than ended: the nodes serve
+	// certificates of the old node CA, which ending it would stop accepting.
+	if r := s.Rotation; r.Kind == clustersecrets.RotateNodeCA && r.Phase == clustersecrets.PhaseAccept {
+		s.Clusters[r.Cluster].NodeCA.Accepted = nil
+		s.Rotation = nil
+	}
+	for err == nil && s.Rotation != nil && (s.Rotation.Phase != clustersecrets.PhaseFinish || !s.Rotation.Applied) {
 		switch {
 		case !s.Rotation.Applied:
 			err = s.RecordApplied(now)
@@ -494,13 +500,13 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Rota
 			err = s.FinishRotation()
 		}
 	}
-	if err == nil {
+	if err == nil && s.Rotation != nil {
 		err = s.EndRotation()
 	}
 	if err == nil {
-		cluster := ""
-		if !kind.Core() {
-			cluster = "lab"
+		cluster := "lab"
+		if kind == clustersecrets.RotateOSCA {
+			cluster = ""
 		}
 		err = s.BeginRotation(kind, cluster, now)
 	}

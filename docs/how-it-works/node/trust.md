@@ -54,6 +54,7 @@ The table lists each stage, what checks it and what happens when the check fails
 | Kernel modules | IPE, on every load | The store's root hash and the initrd, in a policy signed with the db key | The kernel refuses the module and logs an audit record. |
 | STATE, VAR and encrypted volumes | The TPM, in the initrd | PCR 7 at install | The console asks for the fallback, the recovery key or a password. With fallback `none`, a volume can only be recreated empty, and a node whose STATE or VAR does not unlock has to be reinstalled. |
 | A client of the node API | chalkd, on every request | The OS CAs the node trusts at that moment | The handshake or the call fails. |
+| A node peer of the node API | chalkd, on every request | The node CAs of the node's cluster | The call fails as unauthenticated, and chalkd logs the peer and its issuer. |
 
 [dm-verity ties every block of the store to the UKI](image.md#dm-verity-ties-every-block-of-the-store-to-the-uki),
 [The UKI is checked against db and dbx before anything runs it](image.md#the-uki-is-checked-against-db-and-dbx-before-anything-runs-it)
@@ -87,6 +88,30 @@ the choice, and
 [A changed PCR 7 sends the unlock to the console](storage.md#a-changed-pcr-7-sends-the-unlock-to-the-console)
 lists what changes the register.
 
+## The trust bundle names the node's cluster
+
+What a node trusts arrives as one trust bundle: the OS CAs, the cluster the node belongs to and
+that cluster's node CAs, the one that issues first and, while it rotates, the one accepted besides
+it. `chalkctl install` delivers it with the node's certificate, and a rotation delivers a new one.
+chalkd keeps the OS CAs in `/state/chalkd/ca.crt`, which containerd and the cluster registry read,
+and the cluster with its node CAs in `/state/chalkd/trust.json`:
+
+```json
+{
+  "cluster": "lab",
+  "nodeCA": "-----BEGIN CERTIFICATE-----\n..."
+}
+```
+
+chalkd refuses a bundle that names another cluster than the node's, since a node moves to another
+cluster by a reinstall, and one none of whose node CAs issued the node's own certificate. It
+refuses materials of another cluster and a node CA among them that the bundle does not hold, and a
+node certificate from a node CA of another cluster. A peer with the role `node` passes only with a
+certificate from one of the bundle's node CAs, so a node of one cluster cannot act as a node of
+another whose node CA the same OS CA signed.
+[A node accepts node peers of its own cluster alone](certificates.md#a-node-accepts-node-peers-of-its-own-cluster-alone)
+shows the refusal.
+
 ## The signing keys never reach a node
 
 The keys that sign images and the OS CA's key never reach a node. A node holds its own key and,
@@ -96,7 +121,7 @@ on a control plane, the keys of the CAs that issue node certificates and Kuberne
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
 | OS CA key and the Kubernetes CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
-| Node CA key and, with the Kubernetes flavor, the Kubernetes CA keys | STATE of each control plane | The LUKS encryption of STATE. |
+| The cluster's node CA key and, with the Kubernetes flavor, the Kubernetes CA keys | STATE of each control plane | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |
 | Disk keys of STATE, VAR and encrypted volumes | The LUKS2 header, sealed by the TPM | The TPM and PCR 7. |

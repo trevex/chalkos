@@ -24,7 +24,7 @@ func (f casFlavor) CAs(clustersecrets.Secrets, string) ([]flavor.Expiry, error) 
 func TestExpiries(t *testing.T) {
 	s := secretstest.Kubernetes(t, "lab", time.Now())
 	osCA, _ := pki.ParseCertificate([]byte(s.OSCA.Certificate))
-	nodeCA, _ := pki.ParseCertificate([]byte(s.NodeCA().Certificate))
+	nodeCA, _ := pki.ParseCertificate([]byte(secretstest.NodeCA(t, s).Certificate))
 	fca := flavor.Expiry{Name: "flavor CA", Kind: "flavor-ca"}
 	got, err := Expiries(flavor.Set{casFlavor{fca}}, s, "lab")
 	if err != nil {

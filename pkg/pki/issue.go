@@ -115,10 +115,16 @@ func RenewAt(cert *x509.Certificate) time.Time {
 	return cert.NotBefore.Add(cert.NotAfter.Sub(cert.NotBefore) * 2 / 3)
 }
 
-// IssuedAt is when a CA chalkos made was made: its NotBefore is backdated by the clock skew.
-func IssuedAt(ca *x509.Certificate) time.Time {
-	return ca.NotBefore.Add(clockSkew)
+// IssuedAt is when a certificate was issued: every chalkos issuer backdates NotBefore by exactly
+// clockSkew for clocks that lag, so the sum is the signing time. Revocation compares it. Under a CA
+// younger than the signer's clock reading, NotBefore is the CA's (see issueFor), and so is IssuedAt:
+// later than the signer's reading, never later than the signing.
+func IssuedAt(cert *x509.Certificate) time.Time {
+	return cert.NotBefore.Add(clockSkew)
 }
+
+// ClockSkew is how far every chalkos issuer backdates NotBefore.
+const ClockSkew = clockSkew
 
 // Leaf describes a certificate IssueLeaf issues.
 type Leaf struct {

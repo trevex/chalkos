@@ -46,6 +46,12 @@ func trusted(t *testing.T, s Secrets, kind RotationKind) []string {
 	switch kind {
 	case RotateOSCA:
 		certs(s.OSCABundle())
+	case RotateNodeCA:
+		bundle, err := s.NodeCABundle("lab")
+		if err != nil {
+			t.Fatal(err)
+		}
+		certs(bundle)
 	case RotateKubernetesCA:
 		certs(k.CABundle(), k.FrontProxyCABundle(), k.EtcdCABundle(), k.KubeletServingCABundle())
 	case RotateServiceAccountKey:
@@ -73,10 +79,6 @@ func trusted(t *testing.T, s Secrets, kind RotationKind) []string {
 // the old one, and nothing else in the file changes.
 func TestRotationPhases(t *testing.T) {
 	for _, kind := range RotationKinds {
-		// Nodes trust the node CA through the OS CA alone: TestNodeCARotation runs its phases.
-		if kind == RotateNodeCA {
-			continue
-		}
 		t.Run(string(kind), func(t *testing.T) {
 			s := generate(t)
 			before := trusted(t, s, kind)
@@ -168,6 +170,11 @@ func TestRotationPhases(t *testing.T) {
 			}
 			s = roundTrip(t, s)
 			finished := trusted(t, s, kind)
+			// A node CA's finish still accepts the old one, so a node that missed the refresh is
+			// reached; the end drops it.
+			if kind == RotateNodeCA {
+				finished = finished[:1]
+			}
 			if !slices.Equal(finished, firstOfEach(switched, kind)) {
 				t.Errorf("trusted after the finish: %v, want only the new values %v", finished, firstOfEach(switched, kind))
 			}
@@ -183,6 +190,10 @@ func TestRotationPhases(t *testing.T) {
 				t.Errorf("after the rotation: %v, trusted %v", s.Rotation, trusted(t, s, kind))
 			}
 			for k, want := range others {
+				// The OS CA's rotation signs the node CA anew, with its key.
+				if kind == RotateOSCA && k == RotateNodeCA {
+					continue
+				}
 				if got := trusted(t, s, k); !slices.Equal(got, want) {
 					t.Errorf("rotating the %s changed the %s: %v, want %v", kind, k, got, want)
 				}
@@ -194,7 +205,7 @@ func TestRotationPhases(t *testing.T) {
 // clusterOf is the cluster a rotation of kind names: lab for the Kubernetes kinds, none for the
 // others.
 func clusterOf(kind RotationKind) string {
-	if kind.flavors() {
+	if kind.flavors() || kind == RotateNodeCA {
 		return "lab"
 	}
 	return ""
@@ -272,21 +283,30 @@ func TestKubernetesCARotationKeepsTheSubjects(t *testing.T) {
 	}
 }
 
-// TestNodeCARotation runs the node CA's phases: the new node CA waits in the rotation until the
-// switch makes it the one that issues, nothing is accepted besides, and nothing else changes.
-func TestNodeCARotation(t *testing.T) {
+// TestRotateNodeCAOfOneCluster runs the node CA's phases on lab: the new node CA is accepted
+// besides the old one until the switch makes it the one that issues, and edge's stays.
+func TestRotateNodeCAOfOneCluster(t *testing.T) {
 	s := generate(t)
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
 	before, err := s.Clone()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(RotateNodeCA, "", now); err != nil {
+	if err := s.BeginRotation(RotateNodeCA, "", now); err == nil {
+		t.Error("a node CA's rotation began without its cluster")
+	}
+	if err := s.BeginRotation(RotateNodeCA, "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	s = roundTrip(t, s)
 	n := s.Rotation.New
-	if n == nil || n.NodeCA == nil || n.OSCA != nil || s.NodeCA() != before.NodeCA() || len(s.Accepted.OSCA) != 0 {
-		t.Fatalf("after the start: new %v, node CA changed %v", n, s.NodeCA() != before.NodeCA())
+	if n == nil || n.NodeCA == nil || n.OSCA != nil || labNodeCA(t, s) != labNodeCA(t, before) || len(s.Accepted.OSCA) != 0 {
+		t.Fatalf("after the start: new %v, node CA changed %v", n, labNodeCA(t, s) != labNodeCA(t, before))
+	}
+	if s.Rotation.Cluster != "lab" {
+		t.Errorf("the rotation's cluster is %q", s.Rotation.Cluster)
 	}
 	if err := pki.ValidateNodeCA(*n.NodeCA, s.OSCA.Certificate); err != nil {
 		t.Errorf("the new node CA: %v", err)
@@ -295,15 +315,17 @@ func TestNodeCARotation(t *testing.T) {
 	if err := s.SwitchRotation(); err == nil {
 		t.Fatal("switched before every node applied the accept phase")
 	}
-	if err := s.RecordApplied(now); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SwitchRotation(); err != nil {
-		t.Fatal(err)
+	for _, step := range []func() error{func() error { return s.RecordApplied(now) }, s.SwitchRotation} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s = roundTrip(t, s)
-	if s.NodeCA() != next || s.Rotation.New != nil {
-		t.Fatalf("after the switch: node CA is the new one %v, new values %v", s.NodeCA() == next, s.Rotation.New)
+	if labNodeCA(t, s) != next || s.Rotation.New != nil {
+		t.Fatalf("after the switch: node CA is the new one %v, new values %v", labNodeCA(t, s) == next, s.Rotation.New)
+	}
+	if acc := s.Clusters["lab"].NodeCA.Accepted; len(acc) != 1 || acc[0].Certificate != labNodeCA(t, before).Certificate {
+		t.Errorf("after the switch lab accepts %v, want the old node CA", acc)
 	}
 	for _, step := range []func() error{
 		func() error { return s.RecordApplied(now) }, s.RefreshRotation,
@@ -315,8 +337,11 @@ func TestNodeCARotation(t *testing.T) {
 		}
 	}
 	s = roundTrip(t, s)
-	if s.Rotation != nil || s.OSCA != before.OSCA || kube(t, s).CA != kube(t, before).CA || s.NodeCA() != next {
+	if s.Rotation != nil || s.OSCA != before.OSCA || kube(t, s).CA != kube(t, before).CA || labNodeCA(t, s) != next || len(s.Clusters["lab"].NodeCA.Accepted) != 0 {
 		t.Errorf("after the rotation: %v", s.Rotation)
+	}
+	if s.Clusters["edge"].NodeCA.Current.CertKey() != before.Clusters["edge"].NodeCA.Current.CertKey() {
+		t.Error("rotating lab's node CA changed edge's")
 	}
 }
 
@@ -337,15 +362,36 @@ func sameSet(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// TestOSCARotationIssuesFromTheNewRoot checks that the switch makes the new OS CA and its node CA
-// the ones that issue, and that the node CA chains to the new root.
-func TestOSCARotationIssuesFromTheNewRoot(t *testing.T) {
+// TestRotateOSCAResignsEveryNodeCA checks that the new OS CA signs every cluster's node CA anew
+// with its key: the switch makes the new OS CA and the re-signed node CAs the ones that issue, and
+// node certificates issued before stay valid under the new root.
+func TestRotateOSCAResignsEveryNodeCA(t *testing.T) {
 	s := generate(t)
+	if err := s.AddCluster("edge", "router", now); err != nil {
+		t.Fatal(err)
+	}
 	oldRoot := s.OSCA.Certificate
+	before, err := s.Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := pki.IssueNode(labNodeCA(t, s), pki.NodeNames{CommonName: "w1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.BeginRotation(RotateOSCA, "", now); err != nil {
 		t.Fatal(err)
 	}
+	s = roundTrip(t, s)
 	newRoot := s.Rotation.New.OSCA.Certificate
+	if len(s.Rotation.New.NodeCAs) != 2 {
+		t.Fatalf("the accept phase holds node CAs of %d clusters, want 2", len(s.Rotation.New.NodeCAs))
+	}
+	for c, resigned := range s.Rotation.New.NodeCAs {
+		if resigned.Key != before.Clusters[c].NodeCA.Current.Key {
+			t.Errorf("%s's re-signed node CA has another key", c)
+		}
+	}
 	s.Rotation.Applied = true
 	if err := s.SwitchRotation(); err != nil {
 		t.Fatal(err)
@@ -353,16 +399,38 @@ func TestOSCARotationIssuesFromTheNewRoot(t *testing.T) {
 	if s.OSCA.Certificate != newRoot || !slices.Equal(s.Accepted.OSCA, []string{oldRoot}) {
 		t.Error("the switch did not make the new OS CA the issuing one")
 	}
-	if err := pki.ValidateNodeCA(s.NodeCA(), newRoot); err != nil {
-		t.Errorf("the node CA after the switch: %v", err)
+	for _, c := range []string{"lab", "edge"} {
+		ca := s.Clusters[c].NodeCA.Current.CertKey()
+		if err := pki.ValidateNodeCA(ca, newRoot); err != nil {
+			t.Errorf("%s's node CA after the switch: %v", c, err)
+		}
+		if ca.Key != before.Clusters[c].NodeCA.Current.Key {
+			t.Errorf("%s's node CA changed its key", c)
+		}
 	}
-	node, err := pki.IssueNode(s.NodeCA(), pki.NodeNames{CommonName: "w1"}, now)
+	node, err := pki.IssueNode(labNodeCA(t, s), pki.NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Nodes trust both roots until the finish.
 	if _, err := pki.VerifyNode(node.Certificate, node.Key, s.OSCABundle(), now); err != nil {
 		t.Error(err)
+	}
+	// A certificate the node CA issued before verifies through the re-signed node CA.
+	chain := strings.SplitAfter(issued.Certificate, "-----END CERTIFICATE-----\n")[0] + labNodeCA(t, s).Certificate
+	if _, err := pki.VerifyNode(chain, issued.Key, newRoot, now); err != nil {
+		t.Errorf("an earlier node certificate under the new root: %v", err)
+	}
+	for _, step := range []func() error{
+		func() error { return s.RecordApplied(now) }, s.RefreshRotation,
+		func() error { return s.RecordApplied(now) }, s.FinishRotation,
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.Accepted.OSCA) != 0 {
+		t.Error("the finish keeps the old OS CA")
 	}
 }
 
@@ -428,7 +496,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherSA, _ := pki.ServiceAccountPublicKey(ok.ServiceAccountKey)
-	otherNodeCA := other.NodeCA()
+	otherNodeCA := labNodeCA(t, other)
 	allCAs := func(k *KubernetesSecrets) {
 		k.Accepted.CA, k.Accepted.FrontProxyCA, k.Accepted.EtcdCA = []string{ok.CA.Certificate}, []string{ok.FrontProxyCA.Certificate}, []string{ok.EtcdCA.Certificate}
 		k.Accepted.KubeletServingCA = []string{ok.KubeletServingCA.Certificate}
@@ -500,7 +568,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		},
 		"new values after the switch": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseSwitch, Switched: now, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseSwitch, Switched: now, New: &NewValues{OSCA: &other.OSCA, NodeCAs: map[string]*pki.CertKey{"lab": &otherNodeCA}}}
 		},
 		"an accept phase without new values": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
@@ -509,24 +577,24 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		"a new OS CA that is not accepted": func(s *Secrets, _ *KubernetesSecrets) {
 			third := generate(t)
 			s.Accepted.OSCA = []string{third.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCAs: map[string]*pki.CertKey{"lab": &otherNodeCA}}}
 		},
 		"new values of another kind": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate}
-			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA, ServiceAccountKey: ok.ServiceAccountKey}}
+			s.Rotation = &Rotation{Kind: RotateOSCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCAs: map[string]*pki.CertKey{"lab": &otherNodeCA}, ServiceAccountKey: ok.ServiceAccountKey}}
 		},
 		"a new OS CA in a rotation of the Kubernetes CAs": func(s *Secrets, k *KubernetesSecrets) {
 			allCAs(k)
 			s.Rotation = &Rotation{Kind: RotateKubernetesCA, Cluster: "lab", Phase: PhaseAccept, New: &NewValues{CA: &ok.CA, FrontProxyCA: &ok.FrontProxyCA, EtcdCA: &ok.EtcdCA, KubeletServingCA: &ok.KubeletServingCA, OSCA: &other.OSCA}}
 		},
 		"a node CA's rotation without the new node CA": func(s *Secrets, _ *KubernetesSecrets) {
-			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{}}
+			s.Rotation = &Rotation{Kind: RotateNodeCA, Cluster: "lab", Phase: PhaseAccept, New: &NewValues{}}
 		},
 		"a node CA's rotation with a new OS CA": func(s *Secrets, _ *KubernetesSecrets) {
-			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
+			s.Rotation = &Rotation{Kind: RotateNodeCA, Cluster: "lab", Phase: PhaseAccept, New: &NewValues{OSCA: &other.OSCA, NodeCA: &otherNodeCA}}
 		},
 		"a node CA's rotation with a node CA of another OS CA": func(s *Secrets, _ *KubernetesSecrets) {
-			s.Rotation = &Rotation{Kind: RotateNodeCA, Phase: PhaseAccept, New: &NewValues{NodeCA: &otherNodeCA}}
+			s.Rotation = &Rotation{Kind: RotateNodeCA, Cluster: "lab", Phase: PhaseAccept, New: &NewValues{NodeCA: &otherNodeCA}}
 		},
 		"two accepted OS CAs": func(s *Secrets, _ *KubernetesSecrets) {
 			s.Accepted.OSCA = []string{other.OSCA.Certificate, generate(t).OSCA.Certificate}

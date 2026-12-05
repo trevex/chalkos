@@ -433,7 +433,7 @@ func TestRenewOnApplyConfig(t *testing.T) {
 			done := make(chan struct{})
 			go func() { s.Renewal.Run(ctx); close(done) }()
 			// OS CAs alone, as a rotation delivers them, renew nothing.
-			if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: []byte(s.Certificate.OSCA())}); err != nil {
+			if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()

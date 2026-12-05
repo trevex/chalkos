@@ -46,7 +46,7 @@ func TestConfigRoundTrip(t *testing.T) {
 func TestConfigValidate(t *testing.T) {
 	now := time.Now()
 	osCA, _ := pki.NewOSCA(now)
-	nodeCA, _ := pki.NewNodeCA(osCA, now)
+	nodeCA, _ := pki.NewNodeCA(osCA, "lab", now)
 	other, _ := pki.NewOSCA(now)
 	valid, err := NewConfig("alice", pki.RoleOperator, osCA, osCA.Certificate, time.Hour, now)
 	if err != nil {

@@ -380,13 +380,14 @@ func TestNodeCAFinishDeliversTheNodeCAToALateHolder(t *testing.T) {
 	})
 	c.TakeEvents()
 	stepUntil(t, d, store, c.RotationNodes("cp1", "cp2", "w1"), req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if events := c.TakeEvents(); !slices.Equal(events, []string{"cp2 share", "cp2 node certificate"}) {
-		t.Errorf("events %v, want cp2's share and node certificate alone", events)
+	// Then the finish has every node trust the new node CA alone.
+	if events := c.TakeEvents(); len(events) < 2 || !slices.Equal(events[:2], []string{"cp2 share", "cp2 node certificate"}) || slices.ContainsFunc(events[2:], func(e string) bool { return !strings.HasSuffix(e, " trust") }) {
+		t.Errorf("events %v, want cp2's share and node certificate, then trust alone", events)
 	}
 	if !slices.Contains(said, "  cp2 does not renew node certificates with the new node CA yet; sending it the node CA") {
 		t.Errorf("said %q, want cp2's node CA named", said)
 	}
-	want := rotationtest.Fingerprint(t, store.Secrets().NodeCA().Certificate)
+	want := rotationtest.Fingerprint(t, secretstest.NodeCA(t, store.Secrets()).Certificate)
 	if got := rotationtest.Fingerprint(t, c.Nodes["cp2"].Share.NodeCA.Certificate); got != want {
 		t.Errorf("cp2 holds node CA %s, want the new one %s", got, want)
 	}

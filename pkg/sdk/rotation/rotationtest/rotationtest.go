@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
@@ -152,10 +153,10 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 		return nil, err
 	}
 	switch {
-	case len(req.Trust) > 0:
+	case req.Trust != nil:
 		n.c.Record(n.Name + " trust")
 		n.Mu.Lock()
-		err := n.Cert.ReplaceTrust(string(req.Trust))
+		err := n.Cert.ReplaceTrust(req.Trust)
 		n.Mu.Unlock()
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -184,7 +185,8 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	}
 	n.Mu.Lock()
 	osCAs, _ := pki.Fingerprints(n.Cert.OSCA())
-	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}}, Fence: n.fence}
+	nodeCAs, _ := pki.Fingerprints(string(n.Cert.Trust().NodeCa))
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}, {Name: "node CA", Fingerprints: nodeCAs}}, Fence: n.fence}
 	chain := n.Cert.Current().TLS.Certificate
 	nodeCA, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
@@ -227,20 +229,38 @@ func Fingerprint(t *testing.T, certificate string) string {
 	return pki.Fingerprint(cert.Raw)
 }
 
-// New serves the nodes with certificates of the secrets' node CA, trusting their OS CA, and
-// registers each one's Flavor, when its Spec gives it one.
+// New serves the nodes with certificates of the node CA of the secrets' cluster, lab when they
+// hold several, trusting their OS CA and that cluster, and registers each one's Flavor, when its
+// Spec gives it one.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
 	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
+	cluster := "lab"
+	if names := s.ClusterNames(); len(names) == 1 {
+		cluster = names[0]
+	}
+	nodeCA, err := s.NodeCAOf(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust, err := sdk.TrustBundleOf(s, cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustFile, err := chalkd.TrustFileOf(trust)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, spec := range nodes {
 		n := &Node{c: c, Name: spec.Name, Flavor: spec.Flavor}
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(s.NodeCA(), pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
+		cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
 		writeFile(t, filepath.Join(dir, chalkd.CAFile), s.OSCA.Certificate)
+		writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(trustFile))
 		if n.Cert, err = chalkd.LoadNodeCertificate(dir); err != nil {
 			t.Fatal(err)
 		}

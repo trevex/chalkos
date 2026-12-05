@@ -6,7 +6,7 @@ description: "Rotate os-ca, node-ca, kubernetes-ca, service-account-key or encry
 # chalkctl rotate
 
 ```sh
-chalkctl rotate <kind> [flags]
+chalkctl rotate [<cluster>/]<kind> [flags]
 ```
 
 Rotates a CA or key of the cluster from the secrets file, in phases every node confirms in its
@@ -14,6 +14,11 @@ status before the next one starts: accept, switch, refresh and, with --finish, f
 that stopped, at an unreachable node for example, or paused for the operator continues with
 --resume. See
 [A rotation replaces a CA in four phases](../../how-it-works/node/certificates.md#a-rotation-replaces-a-ca-in-four-phases).
+
+Each cluster has a node CA of its own: &lt;cluster>/node-ca rotates that cluster's, and node-ca alone
+the node CA of the fleet's only cluster or of the one --cluster names. A flavor's kind takes the
+cluster the same way. os-ca rotates the OS CA every cluster shares and signs each cluster's node
+CA anew with its key.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place,
 keeping the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys
@@ -67,8 +72,9 @@ chalkctl rotate kubernetes-ca --secrets secrets.age
 chalkctl rotate kubernetes-ca --secrets secrets.age --resume
 chalkctl rotate kubernetes-ca --secrets secrets.age --finish
 
-# Rotate the node CA. It runs in one go: every node gets a certificate of the new one.
-chalkctl rotate node-ca --secrets secrets.age
+# Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
+# one, gets a certificate of it, and then trusts it alone.
+chalkctl rotate lab/node-ca --secrets secrets.age
 ```
 
 ## See also

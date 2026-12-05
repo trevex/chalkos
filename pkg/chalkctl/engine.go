@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,8 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
@@ -55,7 +58,52 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 			return conn, nil
 		},
 		Poll: a.poll(), Grace: a.unhealthyGrace, GateWait: rolloutQuorumWait, TrialEnd: trialEnd,
+		Renewer: s.renewer(),
 	}
+}
+
+// renewer issues node certificates from the node CA of the cluster s reaches, for a run to renew
+// those in their renewal window. It is nil with a client file, which holds no node CA, without
+// fleet documents, which give the names a certificate is for, and for a cluster whose flavor holds
+// the node CA to renew its nodes' certificates itself, as Kubernetes shares it with its control
+// planes: an image of the cluster that shares nodeCA with its key, or one chalkctl cannot read.
+func (s nodeSet) renewer() engine.Renewer {
+	if s.creds == nil || s.creds.secrets == nil || s.cluster.Partial() {
+		return nil
+	}
+	for _, name := range s.cluster.NodeNames() {
+		ct, err := s.cluster.imageContractOf(name)
+		if err != nil {
+			return nil
+		}
+		d, err := ct.Declarations()
+		if err != nil {
+			return nil
+		}
+		if d != nil && slices.ContainsFunc(d.Shares, func(sh materials.Share) bool { return slices.Contains(sh.Key, materials.NodeCA) }) {
+			return nil
+		}
+	}
+	return nodeRenewer{s}
+}
+
+// nodeRenewer issues node certificates from the node CA of its cluster.
+type nodeRenewer struct{ s nodeSet }
+
+func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+	names, err := r.s.cluster.certNames(node)
+	if err != nil {
+		return nil, nil, err
+	}
+	nodeCA, err := r.s.creds.secrets.NodeCAOf(r.s.cluster.name)
+	if err != nil {
+		return nil, nil, err
+	}
+	cert, err := pki.IssueNode(nodeCA, names, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	return []byte(cert.Certificate), []byte(cert.Key), nil
 }
 
 // openRun takes the run lock of the cluster s reaches for a run of the command what, as

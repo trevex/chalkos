@@ -15,7 +15,10 @@ import (
 
 // CertificateStatus describes a certificate with its fingerprint and, when known, its issuer's.
 func CertificateStatus(name string, cert, issuer *x509.Certificate, problem string) *nodev1.CertificateStatus {
-	st := &nodev1.CertificateStatus{Name: name, NotAfter: timestamppb.New(cert.NotAfter), Problem: problem, Fingerprint: pki.Fingerprint(cert.Raw)}
+	st := &nodev1.CertificateStatus{
+		Name: name, NotAfter: timestamppb.New(cert.NotAfter), Problem: problem, Fingerprint: pki.Fingerprint(cert.Raw),
+		NotBefore: timestamppb.New(cert.NotBefore), IssuedAt: timestamppb.New(pki.IssuedAt(cert)),
+	}
 	if issuer != nil {
 		st.Issuer = pki.Fingerprint(issuer.Raw)
 	}

@@ -5,12 +5,14 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// The node CA's rotation runs in one go: nothing reaches a node at its accept and finish, every
-// node serves a certificate of the new node CA, and no node's trust changes.
+// The node CA's rotation runs in one go: every node trusts the new node CA besides the old one at
+// its accept, serves a certificate of it after the refresh, and trusts it alone after the finish;
+// the OS CAs stay.
 func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	before := store.Secrets()
@@ -27,17 +29,17 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
-	if s.NodeCA() == before.NodeCA() || s.OSCA != before.OSCA {
+	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.OSCA != before.OSCA {
 		t.Fatal("the node CA did not change, or the OS CA did")
 	}
-	fp := rotationtest.Fingerprint(t, s.NodeCA().Certificate)
+	fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	for name, n := range c.Nodes {
-		if !n.ServesNodeCA(fp) || osCAs(n) != 1 {
+		if !n.ServesNodeCA(fp) || osCAs(n) != 1 || len(n.Cert.NodeCAs()) != 1 {
 			t.Errorf("%s: serves the new node CA %v, trusts %d OS CAs", name, n.ServesNodeCA(fp), osCAs(n))
 		}
 	}
 	for _, want := range []string{
-		"  every node trusts the OS CA the new node CA chains to; nothing to deliver",
+		"  a trusts the 1 OS CA and the 2 node CAs of the secrets",
 		"  no node renews node certificates itself; nothing to deliver",
 		"  a serves a certificate of the new node CA",
 		"  b serves a certificate of the new node CA",
@@ -92,10 +94,11 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 	})
 	c.TakeEvents()
 	stepUntil(t, d, store, c.RotationNodes("a", "b", "c"), req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if events := c.TakeEvents(); !slices.Equal(events, []string{"c node certificate"}) {
-		t.Errorf("events %v, want c's certificate alone", events)
+	// c gets its certificate before the finish has every node trust the new node CA alone.
+	if events := c.TakeEvents(); len(events) == 0 || events[0] != "c node certificate" || slices.Contains(events[1:], "a node certificate") || slices.Contains(events[1:], "b node certificate") {
+		t.Errorf("events %v, want c's certificate first and no other", events)
 	}
-	if fp := rotationtest.Fingerprint(t, store.Secrets().NodeCA().Certificate); !c.Nodes["c"].ServesNodeCA(fp) {
+	if fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, store.Secrets()).Certificate); !c.Nodes["c"].ServesNodeCA(fp) {
 		t.Error("c does not serve a certificate of the new node CA")
 	}
 	if !slices.Contains(said, "  c does not serve a certificate of the new node CA yet; sending it one") {

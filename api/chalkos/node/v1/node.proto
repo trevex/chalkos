@@ -423,9 +423,9 @@ message InstallHeader {
   bytes node_certificate = 1;
   // PEM key of node_certificate.
   bytes node_key = 2;
-  // PEM certificates of the OS CAs the node trusts, the one that issues client certificates and
-  // the node CA first, then those still trusted while it rotates.
-  bytes ca_certificate = 3;
+  // What the node trusts: the OS CAs, its cluster and the cluster's node CA. The OS CAs verify
+  // node_certificate, and the node CA issues it.
+  TrustBundle trust = 3;
   // Recovery key or password enrolled as the second keyslot of every encrypted volume; empty
   // when the node's fallback is none.
   string fallback_secret = 4;
@@ -575,6 +575,17 @@ message ImageChunk {
 message InstallResponse {}
 
 // The managed materials a node of a cluster receives, as its image's shares declare them.
+// What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
+// peer only with a certificate from that node CA.
+message TrustBundle {
+  // PEM, the OS CA that issues first, then those accepted.
+  bytes os_ca = 1;
+  // The cluster the node belongs to.
+  string cluster = 2;
+  // PEM, the cluster's node CA first, then those accepted while it rotates.
+  bytes node_ca = 3;
+}
+
 message Materials {
   // The cluster the materials are of.
   string cluster = 1;
@@ -633,10 +644,11 @@ message ApplyConfigRequest {
   bytes node_certificate = 2;
   // PEM key of node_certificate; empty keeps the node's.
   bytes node_key = 3;
-  // The OS CAs the node trusts from now on (PEM), as InstallHeader.ca_certificate holds them;
-  // empty keeps the node's. They must verify the node's certificate, the caller's and a control
-  // plane's node CA. Not together with a node certificate.
-  bytes trust = 4;
+  // A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its
+  // OS CAs must verify the node's certificate, the caller's and a control plane's node CA; it names
+  // the node's cluster, and a node CA of it issues the node's certificate. The delivery refuses
+  // one together with a node certificate.
+  TrustBundle trust = 4;
   // The node's config, as InstallHeader.config holds it, checked against the running image's
   // schemas. It replaces the node's config as a whole. Empty keeps the node's config and
   // storage, for a request that delivers only materials, a node certificate or OS CAs.
@@ -1110,6 +1122,11 @@ message CertificateStatus {
   // The SHA-256 fingerprint of the certificate that issued it, in lower-case hex; empty when the
   // node does not hold that one.
   string issuer = 5;
+  // When the certificate starts to be valid; unset when unknown.
+  google.protobuf.Timestamp not_before = 6;
+  // When the certificate was issued, NotBefore plus the hour every chalkos issuer backdates it by;
+  // unset when unknown.
+  google.protobuf.Timestamp issued_at = 7;
 }
 
 // How the node keeps its clock, as chrony reports it.

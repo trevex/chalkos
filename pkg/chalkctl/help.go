@@ -120,8 +120,11 @@ const nodeDiagExample = `  # List w1's diagnostics.
   # Whether w1 reaches a registry's port.
   chalkctl node diag w1 tcp-connect address=2001:db8::5000 port=443`
 
-const nodeRenewLong = `Issues the node a new node certificate and key from the node CA and delivers them, also once the
-node's own certificate expired. Such a node is verified by the OS CA as of its certificate's
+const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node CA and delivers them, also
+once the node's own certificate expired. Without a node, it renews every node of the cluster, the
+one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
+thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
+unless the cluster's flavor holds the node CA and renews them itself, as Kubernetes does. Such a node is verified by the OS CA as of its certificate's
 start, so chalkctl trusts the node's old key: someone holding a leaked, expired key of the node
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
@@ -136,7 +139,18 @@ When the refresh fails, the command fails, naming what to run, and the secrets f
 revocation as not refreshed: chalkctl prunes no revoked node while it does, and rotate, node
 prune-revoked and the next command run with --ignore-revoked refresh it first.`
 
-const nodeRenewExample = `  chalkctl node renew w1`
+const nodeRenewExample = `  chalkctl node renew w1
+
+  # Renew the nodes of the cluster lab whose certificates are due.
+  chalkctl node renew --cluster lab`
+
+const nodeCertificateLong = `Shows the node certificate a node presents: its subject and issuer, the node CA of its
+cluster; when it starts, which every chalkos issuer backdates by an hour for clocks that lag; when
+it was issued, an hour after its start; when it expires; and when it is due for renewal, two
+thirds into its lifetime. An expired certificate is shown too.`
+
+const nodeCertificateExample = `  chalkctl node certificate cp2
+  chalkctl node certificate cp2 -o json`
 
 const configLong = `Delivers a node's config from the fleet documents and acts on its trial or pending config. config
 apply delivers the config, and chalkctl apply is its short form. config confirm confirms a config
@@ -535,6 +549,11 @@ that stopped, at an unreachable node for example, or paused for the operator con
 --resume. See
 https://trevex.github.io/chalkos/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
+Each cluster has a node CA of its own: <cluster>/node-ca rotates that cluster's, and node-ca alone
+the node CA of the fleet's only cluster or of the one --cluster names. A flavor's kind takes the
+cluster the same way. os-ca rotates the OS CA every cluster shares and signs each cluster's node
+CA anew with its key.
+
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place,
 keeping the version from before the rotation as <file>.prev. SOPS files use their existing keys
 and support in-place updates only. For native JSON and age bundles, --out can name a new file
@@ -563,8 +582,9 @@ const rotateExample = `  # Rotate the Kubernetes CA. It pauses after the accept 
   chalkctl rotate kubernetes-ca --secrets secrets.age --resume
   chalkctl rotate kubernetes-ca --secrets secrets.age --finish
 
-  # Rotate the node CA. It runs in one go: every node gets a certificate of the new one.
-  chalkctl rotate node-ca --secrets secrets.age`
+  # Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
+  # one, gets a certificate of it, and then trusts it alone.
+  chalkctl rotate lab/node-ca --secrets secrets.age`
 
 const runsLong = `Shows the record of a cluster's last run. Every upgrade, node reboot and config apply records its
 run in runs/<cluster>.json beside the secrets file, with its trail in runs/<cluster>.trail.jsonl:

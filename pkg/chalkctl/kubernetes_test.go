@@ -90,7 +90,7 @@ func installedMaterials(t *testing.T, writers []func(stateDir string) error) (_ 
 // holdMaterials gives the node n1 of the kind the materials the secrets cut for it.
 func holdMaterials(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, kind string) {
 	t.Helper()
-	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, kubeOf(t, secrets), secrets.NodeCA(), kind, "n1", time.Now()))
+	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, kubeOf(t, secrets), secretstest.NodeCA(t, secrets), kind, "n1", time.Now()))
 }
 
 // declareMaterials has the image the node runs declare the Kubernetes materials.
@@ -491,7 +491,7 @@ func TestApplyConfigRefusesStaleMaterials(t *testing.T) {
 	if want := "n1 does not hold its current materials; deliver them first with chalkctl config apply n1 --materials"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("config apply --try = %v, want %q", err, want)
 	}
-	newer := secretstest.KubernetesMaterials(t, kubeOf(t, ta.secrets), ta.secrets.NodeCA(), k8s.KindWorker, "n1", time.Now())
+	newer := secretstest.KubernetesMaterials(t, kubeOf(t, ta.secrets), secretstest.NodeCA(t, ta.secrets), k8s.KindWorker, "n1", time.Now())
 	newer.StoreVersion = ta.secrets.StoreVersion + 5
 	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, newer)
 	err = ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--materials"}, addr))

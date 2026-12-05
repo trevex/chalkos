@@ -49,7 +49,7 @@ func TestShareByKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.NodeCA == nil || *cp.NodeCA != secrets.NodeCA() {
+	if cp.NodeCA == nil || *cp.NodeCA != secretstest.NodeCA(t, *secrets) {
 		t.Error("the control-plane share lacks the node CA")
 	}
 	if cp.CA != k.CA || *cp.EtcdCA != k.EtcdCA || *cp.FrontProxyCA != k.FrontProxyCA || *cp.KubeletServingCA != k.KubeletServingCA || cp.ServiceAccountKey != k.ServiceAccountKey ||
@@ -371,9 +371,9 @@ func kubeOf(t *testing.T, s *clustersecrets.Secrets) clustersecrets.KubernetesSe
 	return k
 }
 
-// clusterOf is the cluster a rotation of kind names: lab for the Kubernetes kinds.
+// clusterOf is the cluster a rotation of kind names: lab for all but the OS CA's.
 func clusterOf(kind clustersecrets.RotationKind) string {
-	if kind.Core() {
+	if kind == clustersecrets.RotateOSCA {
 		return ""
 	}
 	return "lab"
