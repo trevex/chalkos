@@ -762,3 +762,77 @@ func TestDoneStageKeepsAHeldNode(t *testing.T) {
 		}
 	})
 }
+
+// A resume looks again at a stage its run skipped because its done held: the nodes that stage
+// moved to the rest stage are upgraded after the resume too.
+func TestResumeAfterADoneStage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "done": "true"}, ` + workersStage
+		c, e, out, req := stagesLab(t, d, stages, stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev string) {
+			if ev == "reboot w1" {
+				cancel()
+			}
+		}
+		first, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		c.OnEvent = nil
+		_, e2, out2 := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		req.Resume = first
+		rec, err := resumeIn(t.Context(), e2, req)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out2)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"w1", "cp1"}) {
+			t.Errorf("reboots %q, state %s", got, rec.State)
+		}
+	})
+}
+
+// A node in several stages goes first in each as that stage's order makes it: cp1 gets the
+// patches on trial, and the desired config, which a stage without its order of one gives, for
+// good.
+func TestFirstNodesByStage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := patchStage + `, {"name": "final", "select": "true", "image": "running", "config": "desired", "order": [{"select": "true"}]}`
+		c, e, out, _ := stagesLab(t, d, stages, stagesNode(t, "cp1", 9, d), stagesNode(t, "w1", 9, d))
+		e.FrontEnd = &stageFront{e: e}
+		names := c.Cluster().NodeNames()
+		if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		var applied []string
+		for _, ev := range c.Events() {
+			if strings.HasPrefix(ev, "apply ") {
+				applied = append(applied, ev)
+			}
+		}
+		if want := []string{"apply cp1 on trial", "apply w1", "apply cp1", "apply w1"}; !slices.Equal(applied, want) {
+			t.Errorf("deliveries %q, want %q", applied, want)
+		}
+	})
+}
+
+// A stage's constraints see the config the run gives: an upgrade that withholds config leaves each
+// node its running documents, which a constraint on the desired ones does not refuse.
+func TestStageConstraintsOfWithheldConfig(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		for _, n := range nodes {
+			n.Config = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 3\n"
+			n.Desired = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 9\n"
+		}
+		_, e, out, req := stagesLab(t, d, coordinatorsStage+", "+workersStage, nodes...)
+		e.Withhold("config withheld")
+		if _, err := runAll(t, e, req); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+}

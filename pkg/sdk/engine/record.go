@@ -185,6 +185,9 @@ type Stage struct {
 	Image  string                     `json:"image,omitempty"`
 	// Order is the stage's own order, which made its waves; the descriptor's when empty.
 	Order []orchestration.Wave `json:"order,omitempty"`
+	// first are the nodes the stage's order takes one at a time, which a delivery holds and puts
+	// on trial; nil for a stage not of a plan.
+	first map[string]bool
 }
 
 // The deliveries of a stage.

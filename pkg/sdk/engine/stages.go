@@ -38,6 +38,10 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 		stages   []Stage
 		planners []*descriptorPolicy
 	)
+	e.firsts = map[string]bool{}
+	for name, n := range e.nodes {
+		e.firsts[name] = n.first
+	}
 	finished := map[string]bool{}
 	for _, fl := range slices.Sorted(maps.Keys(ds)) {
 		p := ds[fl]
@@ -375,13 +379,14 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 	if err != nil {
 		return Stage{}, err
 	}
-	// A node the stage's order takes in none of its entries is no first node, whatever the
-	// descriptor's order made it.
-	for _, name := range picked {
-		e.nodes[name].first = first[name]
+	// A node the stage's order takes in none of its entries is no first node in the stage,
+	// whatever the descriptor's order made it; beginStage makes it so.
+	if first == nil {
+		first = map[string]bool{}
 	}
 	st := e.stageOf(s.Name, s.Image, waves, picked)
 	st.Select, st.Requires, st.Done, st.Versions, st.Config, st.Image, st.Order = s.Select, s.Requires, s.Done, s.Versions, s.Config, s.Image, s.Order
+	st.first = first
 	return st, nil
 }
 
@@ -506,6 +511,14 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	st.State = Running
 	for name, nr := range st.Nodes {
 		nr.Delivery = e.nodeDelivery(st, name)
+		// The nodes go first as the stage's order makes them, a stage of the run's kind's as the
+		// plan's waves made them.
+		if n := e.nodes[name]; n != nil {
+			n.first = e.firsts[name]
+			if st.first != nil {
+				n.first = st.first[name]
+			}
+		}
 	}
 	e.mu.Unlock()
 	e.say("stage %d  %s  %s  %s", number, st.Stage, st.Delivery, wavesLine(st.Waves))
@@ -648,7 +661,7 @@ func (p *descriptorPolicy) stageConstraints(st *Stage) error {
 			switch {
 			case st.Config != nil && !st.Config.Desired:
 				after["config"] = patchedVars(n["config"].(map[string]any), st.Config.Patches)
-			case st.Config != nil || st.Image == orchestration.ImageDesired && p.delivers(name):
+			case st.Image == orchestration.ImageRunning && st.Config != nil, st.Image == orchestration.ImageDesired && p.delivers(name):
 				after["config"] = desired["config"]
 			}
 			change, err = p.changeOver(name, p.nodeVars(name), after, image, changedDocuments(n["config"], after["config"]))

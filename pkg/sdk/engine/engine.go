@@ -245,6 +245,9 @@ type Engine struct {
 	// hooks answered the record's stages, by stage; nil for a stage of the run's kind or the rest.
 	at, wave, ran int
 	planners      []*descriptorPolicy
+	// firsts are the run's nodes that go first, as its plan's waves made them, which a stage not
+	// of a plan keeps.
+	firsts map[string]bool
 
 	// healths are the cluster healths of the run's flavors, which the run watches; degradedStart
 	// is the AllowDegraded reason a run started with on a cluster whose health was not OK.

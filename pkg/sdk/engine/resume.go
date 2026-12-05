@@ -219,8 +219,10 @@ func keepNodes(rec, old *Record) {
 	for i := range rec.Plan {
 		st := &rec.Plan[i]
 		same := i < len(old.Plan) && old.Plan[i].Stage == st.Stage
-		if same && old.Plan[i].State == Succeeded {
-			st.State, st.Skipped = Succeeded, old.Plan[i].Skipped
+		// A stage that ran keeps its state; one its done skipped is looked at again, so the nodes
+		// it moved to the rest stage go there again.
+		if same && old.Plan[i].State == Succeeded && old.Plan[i].Skipped == "" {
+			st.State = Succeeded
 		}
 		for name, nr := range st.Nodes {
 			was := resumedNode(old, name)
