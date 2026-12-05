@@ -97,10 +97,12 @@ type Node struct {
 	// DeactivateFails makes DeactivateImage fail.
 	DeactivateFails bool
 
-	c     *Cluster
-	boot  int
-	fence *nodev1.Fence
-	trial *nodev1.ConfigTrial
+	c    *Cluster
+	boot int
+	// deactivated is set while the staged image waits under its staged name after DeactivateImage.
+	deactivated bool
+	fence       *nodev1.Fence
+	trial       *nodev1.ConfigTrial
 	// answered counts each hook's answers, which pick the script's next one.
 	answered map[string]int
 	// results are its write hooks' final results, by run and step.
@@ -408,7 +410,7 @@ func (s nodeService) ActivateImage(ctx context.Context, req *nodev1.ActivateImag
 	case !bytes.Equal(req.GetRootHash(), n.Staged):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	}
-	n.Active = true
+	n.Active, n.deactivated = true, false
 	n.c.event("activate %s", n.Name)
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
 }
@@ -428,7 +430,7 @@ func (s nodeService) DeactivateImage(ctx context.Context, req *nodev1.Deactivate
 	case !n.Active:
 		return &nodev1.DeactivateImageResponse{AlreadyInactive: true}, nil
 	}
-	n.Active = false
+	n.Active, n.deactivated = false, true
 	n.c.event("deactivate %s", n.Name)
 	return &nodev1.DeactivateImageResponse{}, nil
 }
@@ -438,6 +440,10 @@ func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImag
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
+	}
+	// As chalkd, a rollback is refused while a deactivated image waits under its staged name.
+	if n.deactivated {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is staged in the inactive slot", n.Staged))
 	}
 	n.Staged, n.Active = req.RootHash, true
 	return &nodev1.RollbackImageResponse{Entry: "chalkos_1+3.efi"}, nil

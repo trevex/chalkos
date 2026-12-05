@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/esp"
@@ -154,20 +156,7 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 		return nil
 	}
 	if !rollback {
-		if err := e.dispatch(ctx, n, Activating, "ensure-activated", &Expect{RootHash: hex.EncodeToString(target)}); err != nil {
-			return err
-		}
-		var resp *nodev1.ActivateImageResponse
-		if err := e.call(ctx, n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
-			return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
-		})); err != nil {
-			return err
-		}
-		e.say("%s", ActivatedLine(n.name, image, resp))
-		if resp.AlreadyInstalled {
-			return e.deliverInstalled(ctx, n)
-		}
-		return nil
+		return e.activateStaged(ctx, n, image, target)
 	}
 	if e.stagedAlready(n, st) && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE {
 		// A rollback stages its image without tries while the boot the node runs was not found
@@ -176,7 +165,32 @@ func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusRespons
 		e.say("%s: %s is staged already", n.name, image)
 		return nil
 	}
-	return e.reactivate(ctx, n)
+	err := e.reactivate(ctx, n)
+	// A stop that undid the rollback's activation left its image under its staged name, which a
+	// rollback refuses and an activation makes boot next.
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED && bytes.Equal(boot.GetStaged().GetRootHash(), target) {
+		return e.activateStaged(ctx, n, image, target)
+	}
+	return err
+}
+
+// activateStaged makes the image staged on the node, called image, of the root hash target, boot
+// next, and delivers the run's config to a node that answers it runs the image already.
+func (e *Engine) activateStaged(ctx context.Context, n *node, image string, target []byte) error {
+	if err := e.dispatch(ctx, n, Activating, "ensure-activated", &Expect{RootHash: hex.EncodeToString(target)}); err != nil {
+		return err
+	}
+	var resp *nodev1.ActivateImageResponse
+	if err := e.call(ctx, n.name, flavor.Fetch(&resp, func(conn *client.Conn) (*nodev1.ActivateImageResponse, error) {
+		return conn.ActivateImage(client.Unbounded(ctx), &nodev1.ActivateImageRequest{RootHash: target})
+	})); err != nil {
+		return err
+	}
+	e.say("%s", ActivatedLine(n.name, image, resp))
+	if resp.AlreadyInstalled {
+		return e.deliverInstalled(ctx, n)
+	}
+	return nil
 }
 
 // ActivatedLine says what an activation of the image on the node did, as resp answers.
@@ -336,7 +350,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return nil
 	}
 	if described {
-		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
+		if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {
 			return err
 		}
 	}
@@ -511,9 +525,9 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 			return e.unhold(ctx, n, err)
 		}
 	}
-	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
-		// Nothing was sent: a stop releases the node, once the image it activated no longer boots
-		// next, as the node would boot it at a reboot nothing holds it for.
+	// A reboot that was not sent, for a stop, releases the node, once the image the run activated
+	// no longer boots next, as the node would boot it at a reboot nothing holds it for.
+	unsent := func(err error) error {
 		if activate != nil && n.held && stopping(ctx) {
 			if uerr := e.deactivate(ctx, n, st, t); uerr != nil {
 				return n.stillHeld(fmt.Errorf("%w; %s: %s boots next and the run could not undo that: %w", err, n.name, t.image, uerr))
@@ -521,10 +535,16 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 		}
 		return e.releaseOnStop(ctx, n, err)
 	}
+	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
+		return unsent(err)
+	}
 	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
 		_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
 		return err
 	}); err != nil {
+		if client.NotSent(err) && stopping(ctx) {
+			return unsent(err)
+		}
 		return n.stillHeld(err)
 	}
 	e.say("%s: rebooting into %s", n.name, t.image)

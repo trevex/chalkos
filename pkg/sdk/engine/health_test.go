@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
@@ -150,5 +151,44 @@ func TestHealthAwaitSettled(t *testing.T) {
 		}
 		cancel()
 		<-done
+	})
+}
+
+// An on.each health hook keeps the facts of the nodes that answered before one failed.
+func TestHealthKeepsFactsBeforeAFailure(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, _, h, _ := healthLab(t, `"health": {"cluster": [{"hook": "health", "on": {"each": "role.voter"}}]}`)
+		unlock := c.Lock()
+		setHealthy(nodes, false, "db-1")
+		nodes[1].Script = map[string][]string{"health": {"FAILED boom"}}
+		unlock()
+		ok, obs, facts := h.look(t.Context())
+		if ok || obs.Result != "FAILED" || facts["healthy"] != false || len(facts["down"].([]any)) != 1 {
+			t.Errorf("look = %v, %+v, %v", ok, obs, facts)
+		}
+	})
+}
+
+// A window covers no look that started before it opened, and no look after its limit, also when
+// no newer look came yet.
+func TestHealthWindowBounds(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		_, _, _, h, _ := healthLab(t, "")
+		before := time.Now()
+		time.Sleep(time.Second)
+		h.open("db-1", "beforeReboot", &orchestration.ExpectDegraded{When: "true", For: orchestration.Duration(time.Minute)})
+		obs := HealthObservation{Result: "DENIED", Reason: "acmedb/LAGGING"}
+		h.note(before, false, obs, map[string]any{})
+		if _, degraded := h.degraded(); !degraded {
+			t.Error("a look from before the window was excused")
+		}
+		h.note(time.Now(), false, obs, map[string]any{})
+		if _, degraded := h.degraded(); degraded {
+			t.Error("a look within the window was not excused")
+		}
+		time.Sleep(2 * time.Minute)
+		if _, degraded := h.degraded(); !degraded {
+			t.Error("the look stays excused after the window's limit")
+		}
 	})
 }

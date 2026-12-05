@@ -191,7 +191,7 @@ func (p *descriptorPolicy) each(ctx context.Context, x Exec, names []string, par
 
 // call calls the step's hook once on node, about target, and judges its answer.
 func (p *descriptorPolicy) call(ctx context.Context, conn *client.Conn, ph Phase, gate bool, s orchestration.Step, step, node, target string) error {
-	resp, err := p.run(ctx, conn, s, step, node, target)
+	resp, err := p.run(client.Unbounded(ctx), conn, s, step, node, target)
 	if err != nil {
 		if _, args := errors.AsType[argsError](err); args {
 			return poll.Permanent{Err: err}
@@ -243,7 +243,8 @@ func (p *descriptorPolicy) writes(hookName string) bool {
 }
 
 // run calls the hook of the step s once on node, about target, with its arguments evaluated for
-// the node, as the step's next attempt. An argument that cannot be evaluated is an argsError.
+// the node, as the step's next attempt, bounded as ctx is: a step's call is unbounded, a health
+// look's has the client's timeout. An argument that cannot be evaluated is an argsError.
 func (p *descriptorPolicy) run(ctx context.Context, conn *client.Conn, s orchestration.Step, step, node, target string) (*hookv1.RunResponse, error) {
 	in, err := p.args(s, node, target)
 	if err != nil {
@@ -253,7 +254,7 @@ func (p *descriptorPolicy) run(ctx context.Context, conn *client.Conn, s orchest
 	p.attempts[step]++
 	attempt := p.attempts[step]
 	p.mu.Unlock()
-	return hookv1connect.NewHookServiceClient(conn.RPC()).Run(client.Unbounded(ctx), &hookv1.RunRequest{
+	return hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{
 		Hook: s.Hook, Cluster: p.e.Nodes.Cluster().Name(), Run: p.e.runID(), Step: step, Target: target, Args: in, Attempt: attempt,
 	})
 }

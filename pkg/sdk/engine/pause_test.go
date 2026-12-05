@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -321,6 +323,68 @@ func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (st
 	return v, err
 }
 
+// unsentReboot is a cluster whose node's next call after its reboot was dispatched is stopped
+// before it leaves the client, as a stop that comes then.
+type unsentReboot struct {
+	c *enginetest.Cluster
+	MemoryStore
+	node   string
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	armed  bool
+}
+
+func (u *unsentReboot) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	if len(rec.Plan) > 0 {
+		if nr := rec.Plan[0].Nodes[u.node]; nr != nil && nr.Step == "ensure-rebooted" {
+			u.mu.Lock()
+			u.armed = true
+			u.mu.Unlock()
+		}
+	}
+	return u.MemoryStore.Save(ctx, rec, version)
+}
+
+func (u *unsentReboot) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	u.mu.Lock()
+	armed := u.armed && node == u.node
+	u.armed = u.armed && !armed
+	u.mu.Unlock()
+	if armed {
+		u.cancel()
+		return flavor.Named(node, client.Unsent(ctx.Err()))
+	}
+	return u.c.Call(ctx, node, fn)
+}
+
+func (u *unsentReboot) Cluster() flavor.Cluster { return u.c.Cluster() }
+
+func (u *unsentReboot) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return flavor.ViaFirst(ctx, u.Call, names, next, fn)
+}
+
+// A stop that keeps the reboot from leaving the client undoes the activation, as one before the
+// reboot's dispatch does.
+func TestStopBeforeTheRebootIsSent(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, drainAndUncordon)
+		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		u := &unsentReboot{c: c, node: "db-1", cancel: cancel}
+		e.Nodes, e.Store = u, u
+		if _, err := runIn(ctx, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil {
+			t.Fatalf("the stopped run passed\n%s", out)
+		}
+		events := c.Events()
+		deactivated := slices.Index(events, "deactivate db-1")
+		uncordon := slices.IndexFunc(events, func(e string) bool { return strings.HasPrefix(e, "hook uncordon on db-1") })
+		if deactivated < 0 || uncordon < deactivated || len(reboots(c)) != 0 {
+			t.Errorf("events %q, want the activation undone before the uncordon, and no reboot", events)
+		}
+	})
+}
+
 // A stop after the image's activation and before the reboot undoes the activation before the
 // node's release, so no reboot the run does not hold boots the image; the image stays staged.
 func TestStopAfterActivationDeactivates(t *testing.T) {
@@ -528,6 +592,61 @@ func TestUntilDeliverDoesNotPause(t *testing.T) {
 		}
 		if out.index("run: paused") >= 0 || !slices.Contains(c.Events(), "apply db-1 on trial") || slices.Contains(c.Events(), "apply db-2 on trial") {
 			t.Errorf("events %q; lines:\n%s", c.Events(), out)
+		}
+	})
+}
+
+// While the run settles after a wave, health hooks follow the roles as they change: a leader that
+// moved during the wave is asked, not the node that led before.
+func TestSettleFollowsChangedRoles(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"health": {"cluster": [{"hook": "health", "on": {"anyOf": "role.leader"}}], "settle": "1m", "interval": "10s"}, `+drainAndUncordon)
+		nodes := acmeNodes(3, "db-2")
+		setHealthy(nodes, true)
+		c, e, out := acmeLab(t, d, nodes...)
+		c.OnCall = func(hook, node string) {
+			if hook == "drain" && node == "db-1" {
+				nodes[0].Facts["leader"], nodes[1].Facts["leader"] = true, false
+				nodes[1].Script = map[string][]string{"health": {"RETRY 1s not the leader"}}
+			}
+		}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.MaxPause = 5 * time.Minute
+		if rec, err := runAll(t, e, req); err != nil || rec.State != Succeeded {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+}
+
+// A rollback a stop interrupted after its activation leaves the image staged, which its resume
+// activates again rather than rolling back once more, which the node refuses then.
+func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, drainAndUncordon)
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Previous = root(2)
+		}
+		c, e, out := acmeLab(t, d, nodes...)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		store := &stopAtStore{node: "db-1", step: "ensure-rebooted", cancel: cancel}
+		e.Store = store
+		req := Request{Kind: KindRollback, Nodes: []string{"db-1"}, Named: []string{"db-1"}, All: c.Cluster().NodeNames()}
+		rec, err := runIn(ctx, e, req)
+		if err == nil || !slices.Contains(c.Events(), "deactivate db-1") {
+			t.Fatalf("err = %v, events %q\n%s", err, c.Events(), out)
+		}
+		store.node = ""
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		if rec, err = resumeIn(t.Context(), e2, req); err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v\n%s", err, out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) || !slices.Contains(c.Events(), "activate db-1") {
+			t.Errorf("events %q", c.Events())
 		}
 	})
 }

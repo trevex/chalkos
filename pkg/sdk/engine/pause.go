@@ -135,15 +135,35 @@ func (e *Engine) expectFrom(n *node, ph Phase) {
 	}
 }
 
-// settle waits until a look after the safe point finds each cluster health OK continuously for
-// its settle, as before the run's first wave and after each: a degradation no window covers
-// pauses the run there.
+// settle waits until looks after the safe point find each cluster health OK continuously for its
+// settle, as before the run's first wave and after each: a degradation no window covers pauses
+// the run there. Each settle counts from the safe point, or from when its health turned OK. A
+// health that degrades while another settles is waited for again.
 func (e *Engine) settle(ctx context.Context, where string) error {
-	for _, h := range e.healths {
-		start := time.Now()
-		wait, cancel := e.stoppable(ctx)
+	start := time.Now()
+	wait, cancel := e.stoppable(ctx)
+	defer cancel()
+	for {
+		for _, h := range e.healths {
+			if err := e.settleOne(ctx, wait, h, start, where); err != nil {
+				return err
+			}
+		}
+		if !e.anyDegraded() {
+			return nil
+		}
+	}
+}
+
+// settleOne waits for h to settle since start, pausing the run at where for its degradations;
+// wait is ctx that a stop request ends.
+func (e *Engine) settleOne(ctx, wait context.Context, h *health, start time.Time, where string) error {
+	for {
 		degraded, err := h.await(wait, start, true)
-		cancel()
+		// A stop asked for meanwhile wins over a settle that came with it.
+		if err == nil && e.stopAsked() {
+			err = errStopRequested
+		}
 		if errors.Is(err, errStopRequested) {
 			e.pauseMu.Lock()
 			defer e.pauseMu.Unlock()
@@ -152,16 +172,26 @@ func (e *Engine) settle(ctx context.Context, where string) error {
 		if err != nil {
 			return err
 		}
-		if degraded {
-			obs, _ := h.degraded()
-			if err := e.pause(ctx, PausedDegraded, obs, where, e.maxPause()); err != nil {
-				return err
-			}
-			continue
+		if !degraded {
+			e.say("cluster: settle %s: OK", shortDuration(h.settle))
+			return nil
 		}
-		e.say("cluster: settle %s: OK", shortDuration(h.settle))
+		// A pause that finds the cluster healthy again pauses not, and the settle goes on.
+		obs, _ := h.degraded()
+		if err := e.pause(ctx, PausedDegraded, obs, where, e.maxPause()); err != nil {
+			return err
+		}
 	}
-	return nil
+}
+
+// stopAsked reports whether the run's Stopper asked it to stop.
+func (e *Engine) stopAsked() bool {
+	select {
+	case <-e.stopRequested:
+		return e.stopRequested != nil
+	default:
+		return false
+	}
 }
 
 // safePoint pauses the run at a safe point, as before a node's hold, while a cluster health is
@@ -212,19 +242,29 @@ func (e *Engine) pause(ctx context.Context, why string, obs HealthObservation, w
 	wait, cancel := context.WithTimeoutCause(stoppable, limit, errMaxPause)
 	defer cancel()
 	start := time.Now()
-	for _, h := range e.healths {
-		if err := h.awaitSettled(wait, start); err != nil {
-			if errors.Is(err, errStopRequested) {
-				return e.stopAt(where)
+	// Each health must have settled together: one that degraded while another settled is waited
+	// for again. A wait that ended, for its limit or a stop, resumes nothing.
+	for settled := false; !settled; {
+		for _, h := range e.healths {
+			err := h.awaitSettled(wait, start)
+			if err == nil {
+				err = context.Cause(wait)
 			}
-			if errors.Is(err, errMaxPause) {
+			switch {
+			case errors.Is(err, errStopRequested):
+				return e.stopAt(where)
+			case errors.Is(err, errMaxPause):
 				if last, ok := h.degraded(); ok {
 					obs = last
 				}
 				return e.pauseEnds(where, obs)
+			case err != nil:
+				return err
 			}
-			return err
 		}
+		settled = !e.anyDegraded()
+	}
+	for _, h := range e.healths {
 		e.say("cluster: settle %s: OK", shortDuration(h.settle))
 	}
 	if err := e.paused(ctx, Running, "", nil); err != nil {
@@ -289,10 +329,14 @@ func gateAnswer(err error) HealthObservation {
 	return HealthObservation{Result: "FAILED", Message: err.Error()}
 }
 
-// holdAt holds the node for the phase at its safe point: it pauses first while the cluster is
-// degraded, and a gate's timeout in a phase that pauses on one pauses there and runs the phase
-// again once health settled, until the pauses lasted MaxPause.
+// holdAt holds the node for the phase at its safe point, unless it is held already: it pauses
+// first while the cluster is degraded, and a gate's timeout in a phase that pauses on one pauses
+// there and runs the phase again once health settled, until the pauses lasted MaxPause.
 func (e *Engine) holdAt(ctx context.Context, n *node, p Phase) error {
+	// A node held already, as one whose image a reboot's hold activated, is at no safe point.
+	if n.held {
+		return e.hold(ctx, n, p)
+	}
 	where := fmt.Sprintf("before %s's hold", n.name)
 	var since time.Time
 	for {

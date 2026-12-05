@@ -74,6 +74,8 @@ type health struct {
 	since      time.Time
 	last       HealthObservation
 	unexpected bool
+	// excusedUntil is the end of the window that covered the last unhealthy look.
+	excusedUntil time.Time
 	// said is the health the trail said last, as "OK".
 	said    string
 	windows []*window
@@ -169,14 +171,15 @@ func (h *health) ask(ctx context.Context, i int, s orchestration.Step, facts map
 			}
 		}
 	}
-	if err != nil {
-		return failed(err)
-	}
+	// The facts of the answers before a failure stay, so an expected degradation can match them.
 	for _, resp := range answers {
 		if resp.Result != hookv1.RunResponse_RESULT_OK {
 			return observed(resp), false
 		}
 		merge(facts, resp.Facts.AsMap())
+	}
+	if err != nil {
+		return failed(err)
 	}
 	return HealthObservation{}, true
 }
@@ -252,6 +255,13 @@ func (h *health) nodes(ctx context.Context) (HealthObservation, bool) {
 		})
 	}
 	wg.Wait()
+	// A node a wave took meanwhile may be rebooting already.
+	current = h.e.current()
+	for i, name := range names {
+		if slices.Contains(current, name) {
+			found[i] = ""
+		}
+	}
 	bad := slices.DeleteFunc(found, func(s string) bool { return s == "" })
 	if limit := h.p.d.Health.Tolerate.MaxUnhealthyNodes; len(bad) > limit {
 		return HealthObservation{Result: "DENIED", Reason: reasonNodesUnhealthy, Message: fmt.Sprintf("%s; %d tolerated", strings.Join(bad, ", "), limit)}, false
@@ -286,15 +296,17 @@ func (e *Engine) current() []string {
 // note keeps the verdict of a look that started at, and says what changed: health that turned OK
 // or another unhealthy answer, or the use of the window that covers it.
 func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[string]any) {
-	expected, line := false, ""
+	var excused time.Time
+	line := ""
 	if !ok {
-		expected, line = h.expected(obs, facts, at)
+		excused, line = h.expected(obs, facts, at)
 	}
+	expected := !excused.IsZero()
 	h.mu.Lock()
 	if !h.looked || ok != h.ok {
 		h.since = at
 	}
-	h.looked, h.lookedAt, h.ok, h.unexpected = true, at, ok, !ok && !expected
+	h.looked, h.lookedAt, h.ok, h.unexpected, h.excusedUntil = true, at, ok, !ok && !expected, excused
 	state := "OK"
 	if !ok {
 		obs.Since = h.since
@@ -316,16 +328,17 @@ func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[st
 	}
 }
 
-// expected reports whether an open window covers the unhealthy look: one within its limit whose
-// when holds over the look's facts with its node as target. line says the window's use when its
-// message changed.
-func (h *health) expected(obs HealthObservation, facts map[string]any, now time.Time) (bool, string) {
+// expected is the end of the open window that covers the unhealthy look of now, zero when none
+// does: one within its limit, from its start on, whose when holds over the look's facts with its
+// node as target. line says the window's use when its message changed.
+func (h *health) expected(obs HealthObservation, facts map[string]any, now time.Time) (time.Time, string) {
 	h.mu.Lock()
 	windows := slices.Clone(h.windows)
 	h.mu.Unlock()
 	for _, w := range windows {
+		// A look that started before the window opened saw the cluster before the phase.
 		elapsed := now.Sub(w.start)
-		if elapsed > w.limit {
+		if elapsed < 0 || elapsed > w.limit {
 			continue
 		}
 		vars, err := h.expectVars(facts, h.p.nodeVars(w.node))
@@ -339,12 +352,13 @@ func (h *health) expected(obs HealthObservation, facts map[string]any, now time.
 		same := w.said == obs.Message
 		w.said = obs.Message
 		h.mu.Unlock()
+		end := w.start.Add(w.limit)
 		if same {
-			return true, ""
+			return end, ""
 		}
-		return true, fmt.Sprintf("%s: expected degradation: %s, %s of %s", w.node, obs.Message, shortDuration(elapsed.Round(time.Second)), shortDuration(w.limit))
+		return end, fmt.Sprintf("%s: expected degradation: %s, %s of %s", w.node, obs.Message, shortDuration(elapsed.Round(time.Second)), shortDuration(w.limit))
 	}
-	return false, ""
+	return time.Time{}, ""
 }
 
 // open opens the window of the node's phase, unless it is open already.
@@ -364,10 +378,14 @@ func (h *health) close(nodes []string) {
 	h.windows = slices.DeleteFunc(h.windows, func(w *window) bool { return slices.Contains(nodes, w.node) })
 }
 
-// run looks every interval until ctx ends.
+// run looks every interval until ctx ends. Between waves, as while the run settles or pauses
+// there, it reads the cluster's nodes again first, so the hooks' on sees the roles as they are.
 func (h *health) run(ctx context.Context) {
 	for {
 		at := time.Now()
+		if len(h.e.current()) == 0 {
+			h.e.refresh(ctx)
+		}
 		ok, obs, facts := h.look(ctx)
 		if ctx.Err() != nil {
 			return
@@ -388,10 +406,14 @@ func (h *health) run(ctx context.Context) {
 // finds a degradation no window covers, which it reports.
 func (h *health) await(ctx context.Context, after time.Time, pausing bool) (degraded bool, err error) {
 	for {
+		// A wait that ended accepts no look that came with its end.
+		if ctx.Err() != nil {
+			return false, context.Cause(ctx)
+		}
 		h.mu.Lock()
 		fresh := h.looked && h.lookedAt.After(after)
 		settled := fresh && h.ok && time.Since(later(h.since, after)) >= h.settle
-		degraded := fresh && !h.ok && h.unexpected
+		degraded := fresh && h.degradedLocked()
 		changed := h.changed
 		h.mu.Unlock()
 		switch {
@@ -423,11 +445,17 @@ func (h *health) awaitSettled(ctx context.Context, after time.Time) error {
 	return err
 }
 
-// degraded is the last unhealthy observation no window covers; false while health is OK.
+// degraded is the last unhealthy observation no window covers, or no longer covers as the window
+// ended since; false while health is OK.
 func (h *health) degraded() (HealthObservation, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.last, h.looked && !h.ok && h.unexpected
+	return h.last, h.degradedLocked()
+}
+
+// degradedLocked is degraded's verdict; h.mu is held.
+func (h *health) degradedLocked() bool {
+	return h.looked && !h.ok && (h.unexpected || time.Now().After(h.excusedUntil))
 }
 
 // shortDuration is d as the trail says it, without zero units at its end: "15m", "2m14s".
