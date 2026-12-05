@@ -1,19 +1,23 @@
 package chalkd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/tool/systemctl"
 )
 
 // materialsDir is where a node mounting STATE at stateDir keeps its materials.
@@ -87,8 +91,10 @@ func planMaterials(m *nodev1.Materials, declared []byte, held string) (func(stat
 	}, nil
 }
 
-// materialsStatus is what Status reports of the materials the node holds; nil for none.
-func (s *Server) materialsStatus() (*nodev1.MaterialsStatus, error) {
+// materialsStatus is what Status reports of the materials the node holds; nil for none. A node
+// that cannot tell which granted units are pending reports none, with the error: the materials it
+// holds may not be in use.
+func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, error) {
 	index, err := materials.ReadIndex(materialsDir(s.Paths.StateDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -100,5 +106,57 @@ func (s *Server) materialsStatus() (*nodev1.MaterialsStatus, error) {
 	for _, name := range slices.Sorted(maps.Keys(index.Materials)) {
 		st.Materials = append(st.Materials, &nodev1.MaterialDigest{Name: name, Digest: index.Materials[name].Digest})
 	}
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	if st.PendingUnits, err = s.pendingUnits(ctx); err != nil {
+		return nil, fmt.Errorf("read which granted units run with their files: %w", err)
+	}
 	return st, nil
+}
+
+// pendingUnits are the units granted materials that do not run with the files granted to them
+// now, in name order: a unit that failed, and one that runs, or is starting or stopping, but began
+// to start before its files last changed, when materials.GrantDir's directory was last modified.
+// A unit reads its credentials once it began to start, so InactiveExitTimestamp is the last time
+// it can have read them before. An inactive unit is not pending: try-restart leaves it as it is,
+// and it reads its files when it starts.
+func (s *Server) pendingUnits(ctx context.Context) ([]string, error) {
+	units, err := s.Loader.GrantedUnits()
+	if err != nil {
+		return nil, err
+	}
+	changed := map[string]time.Time{}
+	var granted []string
+	for _, unit := range units {
+		fi, err := os.Stat(materials.GrantDir(s.Loader.RunDir, unit))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// Granted nothing yet.
+			continue
+		case err != nil:
+			return nil, err
+		}
+		// systemd keeps its times to the microsecond.
+		changed[unit], granted = fi.ModTime().Truncate(time.Microsecond), append(granted, unit)
+	}
+	if len(granted) == 0 {
+		return nil, nil
+	}
+	starts, err := systemctl.Started(ctx, s.Run, granted)
+	if err != nil {
+		return nil, err
+	}
+	var pending []string
+	for _, u := range starts {
+		switch u.ActiveState {
+		case "inactive":
+		case "failed":
+			pending = append(pending, u.Unit)
+		default:
+			if !u.Since.After(changed[u.Unit]) {
+				pending = append(pending, u.Unit)
+			}
+		}
+	}
+	return pending, nil
 }

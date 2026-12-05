@@ -419,13 +419,16 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	}
 	restarted, warnings, err := s.consume(ctx, d.fx, d.staged, activation, !d.keep, m.FallbackSecret, m.IgnoreReadiness)
 	if err != nil {
-		// The units' files are written: a retry finds them current and restarts nothing, so they
-		// are restarted now, whatever stopped the effects.
-		s.restartGranted(ctx, granted, nil)
+		// The units' files are written: they are restarted now, whatever stopped the effects.
+		if d.materials != nil {
+			s.restartGranted(ctx, granted, nil)
+		}
 		return nil, err
 	}
-	if w := s.restartGranted(ctx, granted, restarted); w != "" {
-		warnings = append(warnings, w)
+	if d.materials != nil {
+		if w := s.restartGranted(ctx, granted, restarted); w != "" {
+			warnings = append(warnings, w)
+		}
 	}
 	// A delivery without config, as a rotation's, renews nothing: forced renewals would restart
 	// services on top of the restarts the rotation waits for. Renewals come after the loops started
@@ -444,12 +447,19 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	return resp, nil
 }
 
-// restartGranted restarts the units whose granted materials a delivery changed, but those its
-// effects restarted already: a unit reads its credentials when it starts. try-restart leaves a
-// unit that does not run as it is. A restart that fails is a warning: the materials are delivered.
-func (s *Server) restartGranted(ctx context.Context, granted, restarted []string) string {
+// restartGranted restarts, after a delivery of materials, the units whose granted files it
+// changed and the pending ones, which an earlier delivery's restart left on the files before and
+// its retry finds current; but not those its effects restarted already: a unit reads its
+// credentials when it starts. try-restart leaves a unit that does not run as it is. A restart that
+// fails is a warning: the materials are delivered, and Status reports the unit as pending.
+func (s *Server) restartGranted(ctx context.Context, changed, restarted []string) string {
+	pending, err := s.pendingUnits(ctx)
+	if err != nil {
+		log.Printf("read which granted units run with their files: %v; restarting those whose files changed", err)
+	}
+	candidates := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(changed), pending...))))
 	var units []string
-	for _, unit := range granted {
+	for _, unit := range candidates {
 		if !slices.Contains(restarted, unit) {
 			units = append(units, unit)
 		}
@@ -458,10 +468,10 @@ func (s *Server) restartGranted(ctx context.Context, granted, restarted []string
 		return ""
 	}
 	if _, err := tool.Run(ctx, s.Run, "systemctl", append([]string{"try-restart"}, units...)...); err != nil {
-		warning := fmt.Sprintf("restart the units whose granted materials changed, %s: %v", strings.Join(units, ", "), err)
+		warning := fmt.Sprintf("restart the units that do not run with their granted materials, %s: %v", strings.Join(units, ", "), err)
 		log.Print(warning)
 		return warning
 	}
-	log.Printf("restarted %s, whose granted materials changed", strings.Join(units, ", "))
+	log.Printf("try-restarted %s, which did not run with their granted materials", strings.Join(units, ", "))
 	return ""
 }

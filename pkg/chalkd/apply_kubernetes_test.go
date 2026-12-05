@@ -1265,3 +1265,115 @@ func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
 		t.Errorf("ran %v, want demo.service try-restarted", r.Calls)
 	}
 }
+
+// grantedDemo is a worker node whose image grants demo.service the kubelet client certificate, and
+// which holds materials delivered with config; the files granted to demo.service last changed at
+// changed.
+func grantedDemo(t *testing.T, changed time.Time) (*Server, *tooltest.Runner, *nodev1.Materials) {
+	t.Helper()
+	s, r := clusterServer(t, k8s.KindWorker)
+	d := secretstest.KubernetesDeclarations()
+	d.GrantTo = map[string][]string{"demo.service": {"kubeletClient"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Loader.Contract.Secrets = declared
+	ms := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(materials.GrantDir(s.Loader.RunDir, "demo.service"), changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	r.Calls = nil
+	return s, r, ms
+}
+
+// showDemo is the rule that has systemctl show demo.service in state, started at since.
+func showDemo(state string, since time.Time) tooltest.Rule {
+	at := ""
+	if !since.IsZero() {
+		at = since.UTC().Format("Mon 2006-01-02 15:04:05.000000 UTC")
+	}
+	return tooltest.Rule{
+		Prefix: "systemctl show --timestamp=us+utc --property=Names,ActiveState,InactiveExitTimestamp demo.service",
+		Out:    "Names=demo.service\nActiveState=" + state + "\nInactiveExitTimestamp=" + at + "\n",
+	}
+}
+
+// Status reports a granted unit as pending while it runs but started before its files last
+// changed, or failed; not once it started since, nor while it is inactive. Status only reads.
+func TestStatusReportsPendingUnits(t *testing.T) {
+	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name  string
+		state string
+		since time.Time
+		want  []string
+	}{
+		{"started before", "active", changed.Add(-time.Second), []string{"demo.service"}},
+		{"starting since before", "activating", changed.Add(-time.Second), []string{"demo.service"}},
+		{"started since", "active", changed.Add(time.Microsecond), nil},
+		{"failed", "failed", changed.Add(time.Second), []string{"demo.service"}},
+		{"inactive", "inactive", time.Time{}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, r, _ := grantedDemo(t, changed)
+			r.Rules = append([]tooltest.Rule{showDemo(c.state, c.since)}, r.Rules...)
+			st, err := s.Status(context.Background(), &nodev1.StatusRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := st.GetMaterials().GetPendingUnits(); !slices.Equal(got, c.want) || len(st.GetMaterials().GetMaterials()) == 0 {
+				t.Errorf("materials %v, want pending units %v", st.GetMaterials(), c.want)
+			}
+			for _, call := range r.Calls {
+				if strings.HasPrefix(call, "systemd-run") || strings.Contains(call, "start") && !strings.HasPrefix(call, "systemctl show") {
+					t.Errorf("Status ran %q", call)
+				}
+			}
+		})
+	}
+}
+
+// A node that cannot tell which granted units are pending reports no materials, so no reader
+// takes the materials it holds for materials in use.
+func TestStatusWithoutUnitStatesReportsNoMaterials(t *testing.T) {
+	s, r, _ := grantedDemo(t, time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC))
+	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl show --timestamp", Err: errors.New("exit status 1")}}, r.Rules...)
+	st, err := s.Status(context.Background(), &nodev1.StatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Materials != nil || !slices.ContainsFunc(st.Errors, func(e *nodev1.SectionError) bool { return e.Section == "materials" }) {
+		t.Errorf("materials %v, errors %v; want none and the section's error", st.Materials, st.Errors)
+	}
+}
+
+// A delivery whose granted files are current restarts the granted units that started before the
+// files last changed, as after a restart that failed; it restarts none that started since.
+func TestDeliveryRestartsPendingUnits(t *testing.T) {
+	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	restarted := func(r *tooltest.Runner) bool {
+		return slices.ContainsFunc(r.Calls, func(c string) bool {
+			return strings.HasPrefix(c, "systemctl try-restart") && strings.Contains(c, "demo.service")
+		})
+	}
+	s, r, ms := grantedDemo(t, changed)
+	r.Rules = append([]tooltest.Rule{showDemo("active", changed.Add(-time.Second))}, r.Rules...)
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if !restarted(r) {
+		t.Errorf("the retry ran %v, want demo.service try-restarted", r.Calls)
+	}
+	s, r, ms = grantedDemo(t, changed)
+	r.Rules = append([]tooltest.Rule{showDemo("active", changed.Add(time.Second))}, r.Rules...)
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if restarted(r) {
+		t.Errorf("the retry ran %v, want no restart of demo.service", r.Calls)
+	}
+}

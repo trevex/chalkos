@@ -2322,7 +2322,11 @@ type MaterialsStatus struct {
 	// The store version of the secrets file they were cut from.
 	StoreVersion uint64 `protobuf:"varint,2,opt,name=store_version,json=storeVersion,proto3" json:"store_version,omitempty"`
 	// The digest of each material, in name order.
-	Materials     []*MaterialDigest `protobuf:"bytes,3,rep,name=materials,proto3" json:"materials,omitempty"`
+	Materials []*MaterialDigest `protobuf:"bytes,3,rep,name=materials,proto3" json:"materials,omitempty"`
+	// The units granted materials that do not run with the files granted to them now, in name
+	// order: those that started before their files last changed, and those that failed. An
+	// inactive unit is not listed. A delivery of materials restarts the listed units that run.
+	PendingUnits  []string `protobuf:"bytes,4,rep,name=pending_units,json=pendingUnits,proto3" json:"pending_units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2374,6 +2378,13 @@ func (x *MaterialsStatus) GetStoreVersion() uint64 {
 func (x *MaterialsStatus) GetMaterials() []*MaterialDigest {
 	if x != nil {
 		return x.Materials
+	}
+	return nil
+}
+
+func (x *MaterialsStatus) GetPendingUnits() []string {
+	if x != nil {
+		return x.PendingUnits
 	}
 	return nil
 }
@@ -7170,11 +7181,12 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\acurrent\x18\x03 \x01(\fR\acurrent\x12\x1a\n" +
 	"\baccepted\x18\x04 \x03(\fR\baccepted\x12\x12\n" +
 	"\x04leaf\x18\x05 \x01(\fR\x04leaf\x12!\n" +
-	"\fcurrent_name\x18\x06 \x01(\tR\vcurrentName\"\x8f\x01\n" +
+	"\fcurrent_name\x18\x06 \x01(\tR\vcurrentName\"\xb4\x01\n" +
 	"\x0fMaterialsStatus\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12#\n" +
 	"\rstore_version\x18\x02 \x01(\x04R\fstoreVersion\x12=\n" +
-	"\tmaterials\x18\x03 \x03(\v2\x1f.chalkos.node.v1.MaterialDigestR\tmaterials\"<\n" +
+	"\tmaterials\x18\x03 \x03(\v2\x1f.chalkos.node.v1.MaterialDigestR\tmaterials\x12#\n" +
+	"\rpending_units\x18\x04 \x03(\tR\fpendingUnits\"<\n" +
 	"\x0eMaterialDigest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xde\x03\n" +

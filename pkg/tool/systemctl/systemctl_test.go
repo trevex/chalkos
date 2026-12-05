@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 )
@@ -101,5 +102,37 @@ func TestIsActive(t *testing.T) {
 	}
 	if c, _ := r.Cmd("systemctl is-active a.service"); !c.Quiet {
 		t.Error("is-active's standard error reached the console")
+	}
+}
+
+// Started reads each unit's state and when it last began to start, to the microsecond in UTC; a
+// unit never started has no time.
+func TestStarted(t *testing.T) {
+	r := &tooltest.Runner{Rules: []tooltest.Rule{{
+		Prefix: "systemctl show --timestamp=us+utc --property=Names,ActiveState,InactiveExitTimestamp a.service b.service",
+		Out:    "Names=a.service alias.service\nActiveState=active\nInactiveExitTimestamp=Sat 2026-12-05 10:00:01.250000 UTC\n\nNames=b.service\nActiveState=inactive\nInactiveExitTimestamp=\n",
+	}}}
+	got, err := Started(context.Background(), r, []string{"a.service", "b.service"})
+	want := []UnitStart{
+		{Unit: "a.service", ActiveState: "active", Since: time.Date(2026, 12, 5, 10, 0, 1, 250000000, time.UTC)},
+		{Unit: "b.service", ActiveState: "inactive"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Started = %v, %v, want %v", got, err, want)
+	}
+}
+
+// Started refuses an answer that does not show the units asked for, in their order, or whose
+// time it cannot read.
+func TestStartedRefusesOtherAnswers(t *testing.T) {
+	for name, out := range map[string]string{
+		"missing":    "Names=a.service\nActiveState=active\nInactiveExitTimestamp=\n",
+		"other unit": "Names=a.service\nActiveState=active\nInactiveExitTimestamp=\n\nNames=c.service\nActiveState=active\nInactiveExitTimestamp=\n",
+		"bad time":   "Names=a.service\nActiveState=active\nInactiveExitTimestamp=yesterday\n\nNames=b.service\nActiveState=active\nInactiveExitTimestamp=\n",
+	} {
+		r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl show", Out: out}}}
+		if got, err := Started(context.Background(), r, []string{"a.service", "b.service"}); err == nil {
+			t.Errorf("%s: Started = %v, want an error", name, got)
+		}
 	}
 }
