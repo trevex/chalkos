@@ -57,15 +57,16 @@ func (x exec) Via(ctx context.Context, prefer string, next func(error) bool, fn 
 	if len(names) == 0 {
 		return "", ErrNoCoordinator
 	}
-	return x.e.viaNodes(ctx, x.step, names, next, func(_ string, conn *client.Conn) error { return fn(conn) })
+	return x.e.viaNodes(ctx, x.step, false, names, next, func(_ string, conn *client.Conn) error { return fn(conn) })
 }
 
 // viaNodes calls fn on the first of names that answers: the run's pinned choice for step first,
 // then the others in order, moving on past those whose error next accepts. It pins the node it
-// tries in the record before it calls it, and records the pin sent once a call may have reached
-// it. It asks no other node once the run may send nothing
-// more, cannot save its choice, or was refused for a newer fence.
-func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next func(error) bool, fn func(name string, conn *client.Conn) error) (string, error) {
+// tries in the record before it calls it; for a write, as sent, which a call that never left
+// takes back, so a crash during the call leaves a record that says it may have reached the node.
+// It asks no other node once the run may send nothing more, cannot save its choice, or was
+// refused for a newer fence.
+func (e *Engine) viaNodes(ctx context.Context, step string, write bool, names []string, next func(error) bool, fn func(name string, conn *client.Conn) error) (string, error) {
 	names = slices.Clone(names)
 	if pinned := e.pinned(step); pinned != "" {
 		if i := slices.Index(names, pinned); i > 0 {
@@ -78,7 +79,8 @@ func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next
 		if refused = e.allowed(ctx); refused != nil {
 			return refused
 		}
-		if refused = e.pin(ctx, step, name); refused != nil {
+		before := e.choice(step)
+		if refused = e.pin(ctx, step, name, write); refused != nil {
 			return refused
 		}
 		// The lease may have lapsed while the pin was saved.
@@ -87,8 +89,10 @@ func (e *Engine) viaNodes(ctx context.Context, step string, names []string, next
 		}
 		tried = name
 		err := e.call(ctx, name, fn)
-		if !client.NotSent(err) {
-			if serr := e.sent(ctx, step); serr != nil && ctx.Err() == nil {
+		// A write's call that never left takes back the sent its pin said, unless an earlier call
+		// may have reached the node.
+		if write && client.NotSent(err) && !(before.Node == name && before.Sent) {
+			if serr := e.pin(ctx, step, name, false); serr != nil && ctx.Err() == nil {
 				return errors.Join(err, serr)
 			}
 		}
@@ -155,39 +159,25 @@ func (e *Engine) choice(step string) Choice {
 	return Choice{}
 }
 
-// pin records that the hook step tries node, before the call, and saves the record; a choice of
-// another node than before was sent nothing yet.
-func (e *Engine) pin(ctx context.Context, step, node string) error {
+// pin records that the hook step tries node, before the call, with whether a call may have
+// reached it, and saves the record; another node than before was sent nothing yet.
+func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 	e.mu.Lock()
 	if e.rec == nil {
 		e.mu.Unlock()
 		return nil
 	}
+	c := Choice{Step: step, Node: node, Sent: sent}
 	i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
 	switch {
 	case i < 0:
-		e.rec.Choices = append(e.rec.Choices, Choice{Step: step, Node: node})
-	case e.rec.Choices[i].Node != node:
-		e.rec.Choices[i] = Choice{Step: step, Node: node}
-	}
-	e.mu.Unlock()
-	return e.save(ctx)
-}
-
-// sent records that a call of the hook step may have reached its pinned node, and saves the
-// record when that is news.
-func (e *Engine) sent(ctx context.Context, step string) error {
-	e.mu.Lock()
-	if e.rec == nil {
+		e.rec.Choices = append(e.rec.Choices, c)
+	case e.rec.Choices[i] == c:
 		e.mu.Unlock()
 		return nil
+	default:
+		e.rec.Choices[i] = c
 	}
-	i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
-	if i < 0 || e.rec.Choices[i].Sent {
-		e.mu.Unlock()
-		return nil
-	}
-	e.rec.Choices[i].Sent = true
 	e.mu.Unlock()
 	return e.save(ctx)
 }

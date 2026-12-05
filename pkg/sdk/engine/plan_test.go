@@ -203,7 +203,7 @@ func TestViaPinsItsChoice(t *testing.T) {
 	if err != nil || via != "cp1" || !slices.Equal(asked, []string{"cp2", "cp1"}) {
 		t.Errorf("via %q, %v, asked %q", via, err, asked)
 	}
-	want := []Choice{{Step: "upgrade/w1/beforeReboot/drain", Node: "cp1", Sent: true}}
+	want := []Choice{{Step: "upgrade/w1/beforeReboot/drain", Node: "cp1"}}
 	if !slices.Equal(rec.Choices, want) {
 		t.Errorf("choices %+v, want %+v", rec.Choices, want)
 	}

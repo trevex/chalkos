@@ -253,8 +253,8 @@ type configReads struct{ running, desired bool }
 // readsConfig is which configs' documents the descriptor's expressions read: config.documents,
 // by name or by literal index, of a node's config or of its desired one, or a change's documents,
 // which compare the two. A config, or a node, as node, target, running or a comprehension's
-// variable over anything but a list literal, that an expression takes whole rather than a field
-// of counts as read, desired too; config.version comes from a node's status.
+// variable over cluster.nodes, that an expression takes whole rather than a field of counts as
+// read, desired too; config.version comes from a node's status.
 func readsConfig(d *Descriptor) (configReads, error) {
 	parser, err := cel.NewEnv()
 	if err != nil {
@@ -274,7 +274,7 @@ func readsConfig(d *Descriptor) (configReads, error) {
 			if _, in, ok := fieldOf(e); ok {
 				operands[in.ID()] = true
 			}
-			if e.Kind() == celast.ComprehensionKind && e.AsComprehension().IterRange().Kind() != celast.ListKind {
+			if e.Kind() == celast.ComprehensionKind && named(e.AsComprehension().IterRange(), "nodes") {
 				vars[e.AsComprehension().IterVar()] = true
 			}
 		}))

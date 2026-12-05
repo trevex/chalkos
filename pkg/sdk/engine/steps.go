@@ -66,7 +66,7 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		// node it did not reach; a write only over one its call never left for, since the node
 		// may have run one whose answer was lost. A call that could not be made, as for arguments
 		// that do not evaluate, fails on every node.
-		_, err = p.e.viaNodes(ctx, step, names, func(err error) bool {
+		_, err = p.e.viaNodes(ctx, step, write, names, func(err error) bool {
 			_, answer := errors.AsType[hookAnswer](err)
 			_, permanent := errors.AsType[poll.Permanent](err)
 			if answer || permanent {

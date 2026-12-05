@@ -277,7 +277,7 @@ func TestStepsOfOneHook(t *testing.T) {
 		if got := callsOf(c, "leader-transfer"); len(got) != 2 || slices.ContainsFunc(got, func(call string) bool { return strings.Contains(call, "(replayed)") }) {
 			t.Errorf("leader-transfer calls %q, want two that ran", got)
 		}
-		want := []Choice{{Step: "upgrade/db-1/beforeReboot/gates[0]/quorum", Node: "db-2", Sent: true}, {Step: "upgrade/db-1/beforeReboot/gates[1]/quorum", Node: "db-3", Sent: true}}
+		want := []Choice{{Step: "upgrade/db-1/beforeReboot/gates[0]/quorum", Node: "db-2"}, {Step: "upgrade/db-1/beforeReboot/gates[1]/quorum", Node: "db-3"}}
 		if !slices.Equal(rec.Choices, want) {
 			t.Errorf("choices %+v, want %+v", rec.Choices, want)
 		}
@@ -878,6 +878,10 @@ func TestAnyOfSentWriteStaysAcrossResume(t *testing.T) {
 			t.Fatal("the crashed run passed")
 		}
 		rec := e.Record()
+		// The record said the write sent before its call, which the crash cut short.
+		if i := slices.IndexFunc(rec.Choices, func(c Choice) bool { return strings.HasSuffix(c.Step, "/leader-transfer") }); i < 0 || !rec.Choices[i].Sent {
+			t.Fatalf("choices %+v, want leader-transfer's sent", rec.Choices)
+		}
 		unlock := c.Lock()
 		c.OnCall = nil
 		nodes[1].Facts["leader"], nodes[2].Facts["leader"] = false, true

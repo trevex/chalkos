@@ -209,7 +209,8 @@ type TrialRecord struct {
 }
 
 // Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes. Sent is set
-// once a call to the node may have reached it: a write it may have run is asked of no other node.
+// for a write from before its call until the call is known never to have left: a write the node
+// may have run is asked of no other node.
 type Choice struct {
 	Step string `json:"step"`
 	Node string `json:"node"`

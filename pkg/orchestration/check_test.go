@@ -192,6 +192,8 @@ func TestReadsConfig(t *testing.T) {
 		"cluster.nodes.all(n, n.after.change.documents == [])":       {running: true},
 		"node.config == target.config":                               {running: true},
 		"cluster.nodes.map(n, n).size() > 0":                         {running: true, desired: true},
+		"node.status.acmedb.members.exists(m, m == target.name)":     {},
+		"node.desired.config.documents.exists(d, d == d)":            {desired: true},
 		"node == target":                                             {running: true, desired: true},
 	} {
 		got, err := readsConfig(&Descriptor{Roles: map[string]string{"x": expr}})
