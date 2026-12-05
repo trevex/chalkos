@@ -45,6 +45,9 @@ type Cluster struct {
 	// OnCall, when set, hears each hook a node answered, after the answer is made and with the
 	// cluster's lock held; the answer reaches the caller after it returns.
 	OnCall func(hook, node string)
+	// Operator makes the nodes answer the run as to a client of the operator role, which may not
+	// read their config, as chalkd does.
+	Operator bool
 
 	mu     sync.Mutex
 	events []string
@@ -78,6 +81,9 @@ type Node struct {
 	Script map[string][]string
 	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
 	Unhealthy, Down bool
+	// LoseAnswers loses the answers of that many of its next calls after it took them, as a
+	// connection that broke before the answer came does.
+	LoseAnswers int
 
 	c     *Cluster
 	boot  int
@@ -129,9 +135,19 @@ func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Co
 	down := n.Down
 	c.mu.Unlock()
 	if down {
-		return flavor.Named(node, connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused"))
+		return flavor.Named(node, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")))
 	}
-	return flavor.Named(node, fn(client.InProcess(n.mux)))
+	err := fn(client.InProcess(n.mux))
+	c.mu.Lock()
+	lost := n.LoseAnswers > 0
+	if lost {
+		n.LoseAnswers--
+	}
+	c.mu.Unlock()
+	if lost {
+		err = connect.NewError(connect.CodeUnavailable, "read "+node+": connection reset by peer")
+	}
+	return flavor.Named(node, err)
 }
 
 // Dial connects to node anew, as an engine's Dial does; a node that is Down is not reached.
@@ -144,7 +160,7 @@ func (c *Cluster) Dial(_ context.Context, node string) (*client.Conn, error) {
 	down := n.Down
 	c.mu.Unlock()
 	if down {
-		return nil, connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")
+		return nil, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused"))
 	}
 	return client.InProcess(n.mux), nil
 }
@@ -280,6 +296,9 @@ func (n *Node) running() (orch, hooks []byte) {
 func (s nodeService) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
+	if n.c.Operator {
+		return nil, connect.NewError(connect.CodePermissionDenied, "GetConfig needs the admin role")
+	}
 	if n.Config == "" {
 		return nil, connect.NewError(connect.CodeNotFound, "no config")
 	}

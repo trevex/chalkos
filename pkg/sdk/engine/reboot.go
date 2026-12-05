@@ -53,9 +53,10 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 		}
 		return err
 	case runs && e.req.Until != UntilReboot:
-		// Until stage and until activate leave the node as it runs, found healthy or not.
+		// Until stage and until activate leave the node as it runs, found healthy or not, with the
+		// run's config.
 		e.say("%s: runs %s", n.name, image)
-		return nil
+		return e.deliverInstalled(ctx, n)
 	case runs && boot.GetBlessed():
 		// An earlier run may have stopped while the node did not serve its cluster; it is released
 		// only once it does.
@@ -84,7 +85,11 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 			return bootOf(image, target, st), func() error { return e.activate(ctx, n, st, sent) }
 		})
 	}
-	return e.release(ctx, n, bootTarget{image: image, root: target}, !e.req.Recover)
+	// A node that runs the image gets the run's config once it serves its cluster again.
+	if err := e.release(ctx, n, bootTarget{image: image, root: target}, !e.req.Recover); err != nil {
+		return err
+	}
+	return e.deliverInstalled(ctx, n)
 }
 
 // rebootNode reboots the node into the image it boots next, as it reports once held: the one an
@@ -291,7 +296,9 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 // deliverInstalled delivers the run's config to a node that answered that it runs the run's image
 // already, which takes no config with it, when the node runs another config than the run gives
 // it; the node must then report the run's. A node of a flavor with a descriptor passes its
-// beforeDelivery phase first and its delivered gates after, as a delivery's node does.
+// beforeDelivery phase first and its delivered gates after, as a delivery's node does; one that
+// runs the config already passes the delivered gates, so a resume after they failed checks it
+// again.
 func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	d := e.Delivery(n.name)
 	if d == nil {
@@ -304,11 +311,14 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	})); err != nil {
 		return err
 	}
+	_, described := n.policy.(*descriptorPolicy)
 	if st.GetConfigVersion() == d.Version {
+		if described {
+			return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		}
 		return nil
 	}
 	e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
-	_, described := n.policy.(*descriptorPolicy)
 	if described {
 		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 			return err
@@ -551,7 +561,9 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // policy. Gates alone hold nothing: the record says Holding from before the first action. Before
 // a reboot the node counts as held from its first action on, which may apply part way before it
 // fails, so a stop or a failure after it releases the node; a node no action ran for is never
-// released. The caller records the node held once hold passed.
+// released. The caller records the node held once hold passed. A hold before a reboot counts in
+// the record when it starts, unless the record says the node is still held, by a hold that a
+// resume continues: its steps are named by that count.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -560,6 +572,13 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	step := "hold"
 	if p == BeforeDelivery {
 		step = "hold-delivery"
+	}
+	if p == BeforeReboot {
+		e.mu.Lock()
+		if r := e.nodeRecord(n.name); r != nil && !r.Held {
+			r.Holds++
+		}
+		e.mu.Unlock()
 	}
 	if err := e.gates(ctx, n, p, spec); err != nil {
 		return err
@@ -572,16 +591,17 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 			}
 			continue
 		}
+		// The record says the node held from before its first action, which a resume continues.
 		if !dispatched {
+			held := n.held
+			n.held = n.held || p == BeforeReboot
 			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
+				n.held = held
 				return err
 			}
 			dispatched = true
 		} else if err := e.allowed(ctx); err != nil {
 			return err
-		}
-		if p == BeforeReboot {
-			n.held = true
 		}
 		if err := e.runAction(ctx, n, p, h); err != nil {
 			return err
@@ -656,17 +676,11 @@ func (e *Engine) releaseActions(ctx context.Context, n *node, completionOnly boo
 	}
 	defer cancel()
 	// The release keeps what the reboot before it expects, which tells a resume that the node
-	// rebooted. It counts the hold it ends in the record it saves before its first action, unless
-	// it resumes a release that did, so a later hold of the node in this run, as after a resume or
-	// after a release that failed part way, calls its hooks anew rather than getting the results
-	// of this one's.
+	// rebooted.
 	e.mu.Lock()
 	var expect *Expect
 	if r := e.nodeRecord(n.name); r != nil {
 		expect = r.Expect
-		if r.State != Releasing {
-			r.Holds++
-		}
 	}
 	e.mu.Unlock()
 	if err := e.dispatch(done, n, Releasing, "release", expect); err != nil {

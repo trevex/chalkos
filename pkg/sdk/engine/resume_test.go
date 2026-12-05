@@ -125,11 +125,12 @@ func TestResumeKeepsPinnedChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The run released w1 once, so the resume's release is of its second hold.
+	// The run held w1 once, and the resume releases it without holding it again: its release is
+	// of that hold.
 	if got := rec.Plan[0].Nodes["w1"].Holds; got != 1 {
-		t.Fatalf("w1 recorded %d releases, want 1", got)
+		t.Fatalf("w1 recorded %d holds, want 1", got)
 	}
-	rec.Choices = []Choice{{Step: "upgrade/w1/h2/afterReboot/uncordon", Node: "cp2"}}
+	rec.Choices = []Choice{{Step: "upgrade/w1/afterReboot/uncordon", Node: "cp2"}}
 	rec.State = Stopped
 	l.mu.Lock()
 	l.events = nil

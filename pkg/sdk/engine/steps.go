@@ -51,21 +51,36 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		if len(names) == 0 {
 			return fmt.Errorf("%s: no node of the cluster is one of %s's on.anyOf %q", target, s.Hook, s.On.AnyOf)
 		}
-		// An action asks the node it pinned again, although the selector no longer matches it:
+		// A write asks the node it pinned again, although the selector no longer matches it:
 		// that node may have run it.
-		if pinned := p.e.pinned(step); !gate && pinned != "" && !slices.Contains(names, pinned) {
+		write := p.writes(s.Hook)
+		if pinned := p.e.pinned(step); write && pinned != "" && !slices.Contains(names, pinned) {
 			names = append([]string{pinned}, names...)
 		}
-		// A node that answered, whatever it answered, is the step's node; one not reached is
-		// passed over. A call that could not be made, as for arguments that do not evaluate,
-		// fails on every node.
+		// A node that answered, whatever it answered, is the step's node. A read passes over a
+		// node it did not reach; a write only over one its call never left for, since the node
+		// may have run one whose answer was lost. A call that could not be made, as for arguments
+		// that do not evaluate, fails on every node.
 		_, err = p.e.viaNodes(ctx, step, names, func(err error) bool {
 			_, answer := errors.AsType[hookAnswer](err)
 			_, permanent := errors.AsType[poll.Permanent](err)
-			return !answer && !permanent && !client.FromNode(err)
+			if answer || permanent {
+				return false
+			}
+			if write {
+				return client.NotSent(err)
+			}
+			return !client.FromNode(err)
 		}, func(name string, conn *client.Conn) error {
 			return call(ctx, name, conn)
 		})
+		// A write whose call may have reached its node asks that node again, which replays the
+		// result it kept.
+		_, answer := errors.AsType[hookAnswer](err)
+		_, permanent := errors.AsType[poll.Permanent](err)
+		if write && err != nil && !answer && !permanent && !client.FromNode(err) && !client.NotSent(err) && ctx.Err() == nil {
+			return poll.Later{After: p.e.poll(), Err: err}
+		}
 		return err
 	case s.On.Each != "":
 		names, err := p.matching(s.On.Each, target)
@@ -228,6 +243,15 @@ func (p *descriptorPolicy) call(ctx context.Context, conn *client.Conn, ph Phase
 		return hookAnswer{poll.Permanent{Err: err}}
 	}
 	return poll.Permanent{Err: fmt.Errorf("%s on %s answered %s", s.Hook, node, resp.Result)}
+}
+
+// writes reports whether the hook of the flavor's hook table writes.
+func (p *descriptorPolicy) writes(hookName string) bool {
+	if p.c.Bundle.Hooks == nil {
+		return false
+	}
+	_, schema, ok := p.c.Bundle.Hooks.Hook(hookName)
+	return ok && schema.GetEffect() == hookv1.HookSchema_EFFECT_WRITE
 }
 
 // hookAnswer is a hook's answer that does not let the run go on, as opposed to a call that did

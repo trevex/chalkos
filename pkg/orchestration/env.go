@@ -337,6 +337,9 @@ type Compiled struct {
 	// ChangeOrder are the descriptor's changes in the order they are evaluated: each after the
 	// changes it reads.
 	ChangeOrder []string
+	// ReadsConfig is set when an expression reads a node's running config, which only the admin
+	// role may read of a node.
+	ReadsConfig bool
 	envs        *envs
 	byKey       map[programKey]*Program
 }
@@ -355,6 +358,9 @@ func Compile(b *Bundle) (*Compiled, error) {
 		}
 	}
 	if c.ChangeOrder, err = changeOrder(b.Descriptor); err != nil {
+		return nil, err
+	}
+	if c.ReadsConfig, err = readsConfig(b.Descriptor); err != nil {
 		return nil, err
 	}
 	return c, nil

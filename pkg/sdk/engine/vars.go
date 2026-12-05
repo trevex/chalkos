@@ -126,20 +126,19 @@ func (p *descriptorPolicy) changesImage(name string) bool {
 func (p *descriptorPolicy) change(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
 	desired := nv["desired"].(map[string]any)
-	return p.changeOver(name, desired, p.changesImage(name), changedDocuments(nv["config"], desired["config"]))
+	return p.changeOver(name, nv, desired, p.changesImage(name), changedDocuments(nv["config"], desired["config"]))
 }
 
 // unchanged is the change of a node the run leaves as it is: no image, no documents, and the
 // descriptor's changes with the node's running config and image as desired.
 func (p *descriptorPolicy) unchanged(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
-	return p.changeOver(name, map[string]any{"image": nv["image"], "config": nv["config"]}, false, []any{})
+	return p.changeOver(name, nv, map[string]any{"image": nv["image"], "config": nv["config"]}, false, []any{})
 }
 
-// changeOver is the change of the node towards desired, its image and config, with image and
-// documents as change.image and change.documents.
-func (p *descriptorPolicy) changeOver(name string, desired map[string]any, image bool, documents []any) (map[string]any, error) {
-	nv := p.nodeVars(name)
+// changeOver is the change of the node called name, of the variables nv, towards desired, its
+// image and config, with image and documents as change.image and change.documents.
+func (p *descriptorPolicy) changeOver(name string, nv, desired map[string]any, image bool, documents []any) (map[string]any, error) {
 	running := map[string]any{"image": nv["image"], "config": nv["config"]}
 	fields := map[string]any{}
 	ch := map[string]any{"image": image, "documents": documents, p.flavor: fields}

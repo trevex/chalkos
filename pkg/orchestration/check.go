@@ -9,6 +9,7 @@ import (
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/cost"
+	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -243,6 +244,65 @@ func changeReads(d *Descriptor) (map[string][]string, error) {
 		}))
 	}
 	return reads, nil
+}
+
+// readsConfig reports whether an expression of the descriptor reads a node's running config: a
+// config field, by name or by index, but the desired one, or a change's documents, which compare
+// it with the desired config.
+func readsConfig(d *Descriptor) (bool, error) {
+	parser, err := cel.NewEnv()
+	if err != nil {
+		return false, err
+	}
+	reads := false
+	for _, x := range expressionsOf(d) {
+		a, iss := parser.Parse(x.expr)
+		if iss.Err() != nil {
+			continue // the expression's own check reports it
+		}
+		celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+			var field string
+			var in celast.Expr
+			switch e.Kind() {
+			case celast.SelectKind:
+				field, in = e.AsSelect().FieldName(), e.AsSelect().Operand()
+			case celast.CallKind:
+				call := e.AsCall()
+				if call.FunctionName() != operators.Index || len(call.Args()) != 2 || call.Args()[1].Kind() != celast.LiteralKind {
+					return
+				}
+				key, ok := call.Args()[1].AsLiteral().Value().(string)
+				if !ok {
+					return
+				}
+				field, in = key, call.Args()[0]
+			default:
+				return
+			}
+			switch {
+			case field == "config":
+				reads = reads || !desired(in)
+			case field == "documents" && named(in, "change"):
+				reads = true
+			}
+		}))
+	}
+	return reads, nil
+}
+
+// desired reports whether e names a node's desired image and config: node.desired, or desired
+// in changes.
+func desired(e celast.Expr) bool { return named(e, "desired") }
+
+// named reports whether e is the variable or the field called name.
+func named(e celast.Expr, name string) bool {
+	switch e.Kind() {
+	case celast.SelectKind:
+		return e.AsSelect().FieldName() == name
+	case celast.IdentKind:
+		return e.AsIdent() == name
+	}
+	return false
 }
 
 // changeOrder are the descriptor's changes in the order they are evaluated: each after the

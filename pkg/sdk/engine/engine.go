@@ -163,10 +163,12 @@ type Observation struct {
 	// Image its flavor facts as JSON, nil without.
 	Bundle *orchestration.Bundle
 	Image  map[string]any
-	// Config is the config the node runs, read with roles for a flavor with a descriptor, and
-	// Facts what its descriptor's facts hook answered, nil without one.
+	// Config is the config the node runs, read with roles for a flavor with a descriptor that
+	// reads it, and Facts what its descriptor's facts hook answered, nil without one; inputs is
+	// the digest of the bundle whose descriptor they were read for.
 	Config *config.Redacted
 	Facts  map[string]any
+	inputs string
 }
 
 // Engine runs a rollout: Plan, then Start, then Run, once.
@@ -398,14 +400,23 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 			return err
 		}
 		if b := e.inputsOf(info.GetFlavor(), o.Bundle); b != nil {
-			running, err := sdk.SlotConfig(ctx, conn, false)
+			c, err := e.compiled(b)
 			if err != nil {
 				return err
 			}
-			o.Config = &running
+			// Only the admin role reads a node's config: it is read only for a descriptor that
+			// reads it.
+			if c.ReadsConfig {
+				running, err := sdk.SlotConfig(ctx, conn, false)
+				if err != nil {
+					return err
+				}
+				o.Config = &running
+			}
 			if o.Facts, err = e.factsOf(ctx, conn, name, b); err != nil {
 				return err
 			}
+			o.inputs = b.Digest
 		}
 		o.Role, o.Roled, err = e.readRole(ctx, conn, info.GetFlavor())
 		return err

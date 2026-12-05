@@ -143,7 +143,7 @@ func (p *descriptorPolicy) noChange() map[string]any {
 // disruptions refuses a run that passes a disruptive gate whose condition holds, naming each
 // reason, unless it allows disruption, when it says each reason before the run. A node passes the
 // beforeReboot gates when the run reboots it with its hold, and every node a delivery gives its
-// config the beforeDelivery ones.
+// config the beforeDelivery ones; a node that runs the config already gets none.
 func (e *Engine) disruptions(ctx context.Context) error {
 	var reasons, lines []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -154,6 +154,9 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		}
 		var ph Phase
 		switch {
+		// A node that runs the config already gets none, unless a refresh gives it all the same.
+		case e.req.Kind == KindDeliver && n.runs != "" && n.runs == n.version && !n.refresh:
+			continue
 		case e.req.Kind == KindDeliver:
 			ph = BeforeDelivery
 		case e.req.Kind != KindDeliver && e.req.Until == UntilReboot && !e.req.NoHold:

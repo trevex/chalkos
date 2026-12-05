@@ -174,3 +174,25 @@ func TestCheckCostNamesNodes(t *testing.T) {
 		t.Errorf("5 nodes: %q", got)
 	}
 }
+
+// A descriptor reads the running config when an expression reads a node's config, but its
+// desired one, or change.documents.
+func TestReadsConfig(t *testing.T) {
+	for expr, want := range map[string]bool{
+		"node.name == 'db-1'":                                   false,
+		"node.desired.config.documents.size() > 0":              false,
+		"desired.config.documents.size() > 0":                   false,
+		"node.config.version == 'v2'":                           true,
+		"running.config.documents.size() > 0":                   true,
+		"cluster.nodes.all(n, n.after.config.documents == [])":  true,
+		"node['config'].version == 'v2'":                        true,
+		"change.documents.size() == 0":                          true,
+		"cluster.nodes.all(n, n.after.change.documents == [])":  true,
+		"has(node.status.acmedb.member) && role.voter == false": false,
+	} {
+		got, err := readsConfig(&Descriptor{Roles: map[string]string{"x": expr}})
+		if err != nil || got != want {
+			t.Errorf("%s: reads config %v, %v; want %v", expr, got, err, want)
+		}
+	}
+}

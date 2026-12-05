@@ -334,8 +334,8 @@ as `flags.skipVacuum`.
 ## Constraints and consistency
 
 A constraint is a CEL rule over `cluster.nodes[i].after`, the image and config each node runs once
-the run ends, and its `change`, with a message that says why a run is refused. A node the run
-leaves alone has its `changes` too, of its running state:
+the run ends, and its `change`, with a message that says why a run is refused. Nodes outside the
+run get `changes` computed from their running state:
 
 ```nix
 chalkos.orchestration.constraints = [

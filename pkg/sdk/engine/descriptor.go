@@ -313,7 +313,7 @@ func (e *Engine) descriptors() map[string]*descriptorPolicy {
 }
 
 // observeAll observes every node of the cluster the run has not observed yet, with their roles, as
-// a descriptor's cluster reads them, and again a node observed without the config and facts of the
+// a descriptor's cluster reads them, and again a node observed without the inputs of the
 // descriptor the run follows for its flavor, as one whose image carries none yet. A node of the run
 // that cannot be observed fails the plan; any other is left out of the cluster the descriptor
 // sees.
@@ -328,7 +328,7 @@ func (e *Engine) observeAll(ctx context.Context) error {
 			if err != nil && slices.Contains(e.req.Nodes, name) {
 				return err
 			}
-		case o.Config == nil && e.inputsOf(o.Info.GetFlavor(), o.Bundle) != nil:
+		case readFor(e.inputsOf(o.Info.GetFlavor(), o.Bundle), o):
 			_, err := e.Observe(ctx, name, true)
 			if err != nil && slices.Contains(e.req.Nodes, name) {
 				return err
@@ -343,6 +343,12 @@ func (e *Engine) clusterNames() []string {
 	names := slices.Concat(e.req.All, e.req.Nodes)
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// readFor reports whether the node o observed must be read again for the inputs of b's descriptor:
+// b is set, and o was read for another bundle's, or none.
+func readFor(b *orchestration.Bundle, o Observation) bool {
+	return b != nil && o.inputs != b.Digest
 }
 
 // inputsOf is the bundle whose descriptor's config and facts a node of the flavor fl that runs the

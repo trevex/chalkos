@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -26,9 +27,14 @@ var _ engine.Orchestrated = Flavor{}
 // the API server: control planes first, each held for etcd's quorum and on trial until its
 // components run the new images. Its options are allowDowntime, allowDowngrade and
 // deleteEmptydirData, "true" or "false".
-func (Flavor) Policy(p engine.PolicyParams) engine.Policy { return policy{p} }
+func (Flavor) Policy(p engine.PolicyParams) engine.Policy { return policy{p, &sync.Map{}} }
 
-type policy struct{ engine.PolicyParams }
+type policy struct {
+	engine.PolicyParams
+	// allowed are the disruptions the run said it accepts, by node and phase, so each is said
+	// once.
+	allowed *sync.Map
+}
 
 func (policy) Flavor() string { return imageflavor.Kubernetes }
 
@@ -85,26 +91,39 @@ func viaControlPlanes(ctx context.Context, x engine.Exec, prefer string, next fu
 // plane came back.
 func (p policy) quorum(reboot bool) func(ctx context.Context, x engine.Exec, name string) error {
 	return func(ctx context.Context, x engine.Exec, name string) error {
-		return quorumOnce(ctx, x, p.AllowDisruption || p.option("allowDowntime"), name, reboot)
+		reason, err := quorumOnce(ctx, x, p.AllowDisruption || p.option("allowDowntime"), name, reboot)
+		phase := engine.BeforeDelivery
+		if reboot {
+			phase = engine.BeforeReboot
+		}
+		// The run's trail keeps the reason it went ahead, in the words of a descriptor's gate.
+		if reason == "" {
+			return err
+		}
+		if _, said := p.allowed.LoadOrStore(name+"/"+string(phase), true); !said {
+			x.Say("%s: %s gate etcd-quorum: disruptive, allowed: %q", name, phase, reason)
+		}
+		return err
 	}
 }
 
-// quorumOnce checks the quorum once. A reboot keeps every voter, so the quorum counts them all,
-// the rebooting one included; etcd.CheckQuorum counts a removal's quorum over the voters left.
-// With 4 voters a reboot needs 3 healthy others, a removal 2.
-func quorumOnce(ctx context.Context, x engine.Exec, allowDowntime bool, name string, reboot bool) error {
+// quorumOnce checks the quorum once, and returns why the node takes the cluster's API down when
+// allowDowntime lets it pass all the same. A reboot keeps every voter, so the quorum counts them
+// all, the rebooting one included; etcd.CheckQuorum counts a removal's quorum over the voters
+// left. With 4 voters a reboot needs 3 healthy others, a removal 2.
+func quorumOnce(ctx context.Context, x engine.Exec, allowDowntime bool, name string, reboot bool) (string, error) {
 	var resp *kubernetesv1.EtcdMembersResponse
 	err := viaControlPlanes(ctx, x, name, TryNextControlPlane, sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
 		return Client(conn).EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
 	}))
 	if err != nil {
-		return fmt.Errorf("etcd's members: %w", err)
+		return "", fmt.Errorf("etcd's members: %w", err)
 	}
 	voters, healthy, own := 0, 0, false
 	for _, m := range resp.Members {
 		switch {
 		case m.Learner:
-			return fmt.Errorf("etcd member %s is a learner yet; upgrade once it joined", m.Name)
+			return "", fmt.Errorf("etcd member %s is a learner yet; upgrade once it joined", m.Name)
 		case m.Name == name:
 			own = true
 		case m.Unhealthy == "":
@@ -116,23 +135,24 @@ func quorumOnce(ctx context.Context, x engine.Exec, allowDowntime bool, name str
 	switch {
 	case !own:
 		// A control plane that is no etcd member takes nothing of etcd down.
-		return nil
-	case voters-1 < quorum && !allowDowntime && reboot:
-		return poll.Permanent{Err: fmt.Errorf("etcd has %s, and without %s fewer than the %d its quorum needs: it and the API server are down while %s reboots; pass --allow-downtime to accept that", strs.Count(voters, "voter"), name, quorum, name)}
-	case voters-1 < quorum && !allowDowntime:
-		others := "no other control plane"
-		if voters > 1 {
-			others = strs.Count(voters-1, "other control plane")
-		}
-		return poll.Permanent{Err: fmt.Errorf("the API server of %s restarts, and with %s the cluster's API may be unavailable meanwhile; pass --allow-downtime to accept that", name, others)}
+		return "", nil
 	case voters-1 < quorum:
-		// The run's trail keeps the reason the run went ahead.
-		x.Say("%s: etcd has %s, and without %s fewer than the %d its quorum needs; allowed", name, strs.Count(voters, "voter"), name, quorum)
-		return nil
+		reason := fmt.Sprintf("etcd has %s, and without %s fewer than the %d its quorum needs: it and the API server are down while %s reboots", strs.Count(voters, "voter"), name, quorum, name)
+		if !reboot {
+			others := "no other control plane"
+			if voters > 1 {
+				others = strs.Count(voters-1, "other control plane")
+			}
+			reason = fmt.Sprintf("the API server of %s restarts, and with %s the cluster's API may be unavailable meanwhile", name, others)
+		}
+		if allowDowntime {
+			return reason, nil
+		}
+		return "", poll.Permanent{Err: fmt.Errorf("%s; pass --allow-downtime to accept that", reason)}
 	case healthy < quorum:
-		return fmt.Errorf("without %s etcd has %s of %d, fewer than the %d its quorum needs", name, strs.Count(healthy, "healthy voter"), voters, quorum)
+		return "", fmt.Errorf("without %s etcd has %s of %d, fewer than the %d its quorum needs", name, strs.Count(healthy, "healthy voter"), voters, quorum)
 	}
-	return nil
+	return "", nil
 }
 
 // drainElsewhere reports whether a drain that failed so may be run on another control plane: not

@@ -465,16 +465,20 @@ and is confirmed once they pass. A node of an entry with `maxParallel: 1` always
 on trial, as a coordinator of an ordered delivery does. A node that gets its config for good runs
 the gates until the phase's `timeout`, and a failure stops the run before the next wave. A node
 that runs the config already runs the `delivered` gates too, so a rerun after a failed gate checks
-the node before it goes on. The gates read the node again first, as it runs the config.
-`chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs.
+the node before it goes on. The gates read the node's current config and facts before each
+attempt. `chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs. An
+upgrade's node that runs the target image already, with other config, gets the run's config the
+same way, through its `beforeDelivery` phase and `delivered` gates, without a reboot.
 
 Each step of a phase calls `HookService.Run` on the target, on one node `on.anyOf` selects, or on
 every node `on.each` selects, `maxParallel` at a time. An `on.each` action starts no more nodes
 once one denied it. The node an `on.anyOf` step asks is pinned in the record, and a
 resume asks it again; the step moves to the next node only when the call does not reach the node.
-An action asks its pinned node also when the selector no longer matches it, as after the leader
-changed, since that node may have run it. Arguments that do not evaluate fail the step without
-asking another node.
+A write hook asks its pinned node also when the selector no longer matches it, as after the
+leader changed, and moves to another node only when its call never left chalkctl, as when the
+connection could not be made: once the call may have reached the node, it asks that node again,
+which replays the result it kept. Arguments that do not evaluate fail the step without asking
+another node.
 A hook's answer decides what the run does:
 
 | Answer | From a gate | From an action |
@@ -490,9 +494,9 @@ and the step's place there, as `upgrade/db-1/beforeReboot/actions[1]/drain`. cha
 hook's result by run and step, so a resume after a crash gets the result of a step that ran
 rather than running it again. A node released and then held again in the same run, as when a
 stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReboot/…`, which run
-anew. A release counts its hold in the record before its first action, so a hold after a release
-that failed part way also runs anew. Two steps of one hook in a phase have a result and a pinned
-node each.
+anew. The record counts a hold when it starts, unless the node is still held by a hold the resume
+continues; a resumed hold or release keeps its steps and gets the results of those that ran. Two
+steps of one hook in a phase have a result and a pinned node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` fails the node at
@@ -520,6 +524,13 @@ rule's message:
   a delivery checks the `beforeDelivery` gates of every node it gives the config.
   Then preflight prints each reason, and the gate passes without its hook, with the reason in the
   trail.
+
+The plan reads the descriptors of the nodes the run changes: a reboot or a delivery whose nodes
+run no descriptor follows their flavor's Go policy, if any, and does not look for a descriptor on
+the other nodes. A node's config is read only for a descriptor whose expressions read it, which
+takes the admin role; the operator role reboots nodes of a flavor whose descriptor reads none.
+Introducing a descriptor through an upgrade needs the running images to serve its facts hook,
+which the plan calls on the nodes before they run the new images.
 
 `--recover` skips preflight, the facts hook, roles and every step, as it skips a Go policy's.
 

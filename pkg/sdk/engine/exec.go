@@ -21,21 +21,15 @@ type exec struct {
 }
 
 // execFor is the Exec of the node's hook h in phase p. Its step names the hold the node is in
-// from its second on, as "upgrade/cp3/h2/beforeReboot/etcd-quorum": chalkd keeps a write hook's
-// result by run and step, so a node held again in the same run, as after a resume of a run that
-// released it, runs its hooks again rather than getting the results of the hold before. A
-// release counts the hold it ends before its actions, which name that hold.
+// from its second on, as "upgrade/cp3/h2/beforeReboot/etcd-quorum", for the hold's phases and its
+// release alike: chalkd keeps a write hook's result by run and step, so a node held again in the
+// same run, as after a resume of a run that released it, runs its hooks again rather than getting
+// the results of the hold before, while a resume of an open hold or of its release gets them.
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 	step := string(e.req.Kind) + "/" + n.name + "/"
 	e.mu.Lock()
-	if r := e.nodeRecord(n.name); r != nil {
-		holds := r.Holds
-		if p == AfterReboot && holds > 0 {
-			holds--
-		}
-		if holds > 0 {
-			step += fmt.Sprintf("h%d/", holds+1)
-		}
+	if r := e.nodeRecord(n.name); r != nil && r.Holds > 1 {
+		step += fmt.Sprintf("h%d/", r.Holds)
 	}
 	e.mu.Unlock()
 	return exec{e: e, flavor: n.flavor, step: step + string(p) + "/" + cmp.Or(h.Step, h.Name)}
