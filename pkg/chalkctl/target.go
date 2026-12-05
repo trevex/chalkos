@@ -277,7 +277,8 @@ func (s nodeSet) Call(_ context.Context, name string, fn func(conn *client.Conn)
 func callNode(t *target, fn func(conn *client.Conn) error) error {
 	conn, err := dialInstalled(t)
 	if err != nil {
-		return flavor.Named(t.name, err)
+		// fn never ran: nothing reached the node.
+		return flavor.Named(t.name, client.Unsent(err))
 	}
 	defer conn.Close()
 	return flavor.Named(t.name, client.Describe(fn(conn), t.hints()))

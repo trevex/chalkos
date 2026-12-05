@@ -324,8 +324,8 @@ type applyFront struct {
 	a *app
 	f applyConfigFlags
 	s nodeSet
-	// mu serialises the deliveries a wave of several nodes prepares and finishes side by side;
-	// prepared are the deliveries prepared, by node.
+	// mu guards prepared, the deliveries prepared, by node, which a wave of several nodes
+	// prepares side by side, and the refreshes of revocations their ends write.
 	mu       sync.Mutex
 	prepared map[string]*prepared
 }
@@ -379,13 +379,13 @@ func (fr *applyFront) Delivery(ctx context.Context, conn *client.Conn, name stri
 	}
 	f := fr.f
 	f.try = try
-	fr.mu.Lock()
-	defer fr.mu.Unlock()
 	p, err := fr.a.prepareDelivery(ctx, f, t, conn)
 	if err != nil {
 		return nil, engine.DeliveredConfig{}, err
 	}
+	fr.mu.Lock()
 	fr.prepared[name] = p
+	fr.mu.Unlock()
 	return p.req, engine.DeliveredConfig{Version: p.d.Version, Running: p.st.ConfigVersion}, nil
 }
 

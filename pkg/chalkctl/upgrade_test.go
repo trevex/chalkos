@@ -1080,6 +1080,9 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	if v := single.images()["cp1"]; v != "0.2.0" {
 		t.Errorf("with --allow-disruption cp1 runs %s", v)
 	}
+	if n := strings.Count(single.ta.stdout.String(), `cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd has 1 voter, and without cp1 fewer than the 1 its quorum needs: it and the API server are down while cp1 reboots"`); n != 1 {
+		t.Errorf("the reason was said %d times:\n%s", n, single.ta.stdout)
+	}
 
 	// Two control planes lose their quorum while either reboots.
 	two := newUpgradeLab(t, 2)
