@@ -1,0 +1,303 @@
+package chalkctl
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+)
+
+// flavorNode is an installed n1 whose image carries the chalktest flavor's hooks, with
+// HookService.Run and Logs answered by a hookNode; addr reaches it.
+func flavorNode(t *testing.T, ta *testApp) (*hookNode, string, *chalkd.Server) {
+	t.Helper()
+	s, _ := installedNode(t, ta, nil)
+	sdktest.WriteContract(t, s, hook.TableFile, hookTableOf(t))
+	addr := ta.startNode(t, s)
+	n := &hookNode{ran: make(chan struct{}, 8)}
+	server := connect.NewServer()
+	nodev1connect.RegisterNodeServiceHandler(server, n)
+	hookv1connect.RegisterHookServiceHandler(server, n)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	ta.setWrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == hookv1connect.HookServiceRunProcedure {
+				mux.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	return n, addr, s
+}
+
+// TestFlavorCommandByName runs greet by the flavor's name, its alias and through run: echo is
+// called on n1 with the greeting, and its message is the output.
+func TestFlavorCommandByName(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	n, addr, _ := flavorNode(t, ta)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for i, line := range [][]string{{"chalktest", "greet", "--text", "hi"}, {"ct", "greet", "--text", "hi"}, {"run", "chalktest", "greet", "--text", "hi"}} {
+		ta.stdout.Reset()
+		if err := ta.run(ctx, ta.args(line, addr)); err != nil {
+			t.Fatalf("chalkctl %v: %v\n%s", line, err, ta.stderr)
+		}
+		if got := ta.stdout.String(); got != `echoed "hi"`+"\n" {
+			t.Errorf("chalkctl %v prints %q", line, got)
+		}
+		r := n.runs[i]
+		if r.Hook != "echo" || r.Args.AsMap()["message"] != "hi" || r.Step != "greet/echo" || !strings.HasPrefix(r.Run, "op-") || r.Target != "n1" {
+			t.Errorf("chalkctl %v calls %v", line, r)
+		}
+	}
+	if !strings.Contains(ta.stderr.String(), "echo on n1") {
+		t.Errorf("the trail is not on stderr:\n%s", ta.stderr)
+	}
+	if got := len(ta.remotes("Status")); got != 0 {
+		t.Errorf("a read hook's operation read the fence %d times", got)
+	}
+}
+
+// greet's flags are its arguments: --text, with the schema's description and default.
+func TestFlavorCommandFlagsFromArgs(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 0 {
+		t.Fatalf("greet --help exits with %d:\n%s", got, ta.stderr)
+	}
+	out := ta.stdout.String()
+	for _, want := range []string{"Echo a greeting on a node", "--text string", `the greeting (default "hello")`, "--greeting string", "--cluster string", "--timeout duration", "The command needs a reader client file or the secrets file."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("greet --help lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A core command wins over a flavor's command of its name.
+func TestCoreCommandWins(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	dir := filepath.Join(ta.dir, "images", "test-metal")
+	writeFile(t, filepath.Join(dir, orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["status", "ct"]`, 1))
+	ta.app.args = []string{"status", "--fleet", ta.fleetFile}
+	root := newCommand(ta.app)
+	status, _, err := root.Find([]string{"status"})
+	if err != nil || status.Short != "Show an installed node's status, or a line for each node of the cluster" {
+		t.Errorf("status is %q, %v", status.Short, err)
+	}
+	ct, _, err := root.Find([]string{"ct", "greet"})
+	if err != nil || ct.Name() != "greet" || ct.Parent().Name() != "ct" {
+		t.Errorf("ct greet: %v, %v", ct, err)
+	}
+}
+
+// descriptorImage writes an image directory of a flavor whose descriptor names the commands
+// given, and the fixture's hooks as that flavor's.
+func descriptorImage(t *testing.T, dir, flavorName string, names ...string) {
+	t.Helper()
+	writeImageDir(t, dir, filepath.Base(dir), "metal", testRootHash, false)
+	desc := strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["`+strings.Join(names, `", "`)+`"]`, 1)
+	writeFile(t, filepath.Join(dir, orchestration.File), strings.Replace(desc, `"flavor": "chalktest"`, `"flavor": "`+flavorName+`"`, 1))
+	writeFile(t, filepath.Join(dir, hook.TableFile), strings.Replace(hookTableOf(t), `"flavor":"chalktest"`, `"flavor":"`+flavorName+`"`, 1))
+}
+
+// twoFlavors writes a fleet of the clusters a and b, whose images carry the flavors a and b,
+// both of which name the alias x.
+func twoFlavors(t *testing.T, ta *testApp) string {
+	t.Helper()
+	descriptorImage(t, filepath.Join(ta.dir, "images", "a-metal"), "a", "a", "x")
+	descriptorImage(t, filepath.Join(ta.dir, "images", "b-metal"), "b", "b", "x")
+	path := filepath.Join(ta.dir, "two.yaml")
+	writeFile(t, path, `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: two}
+spec:
+  images:
+    a-metal: {source: {directory: images/a-metal}}
+    b-metal: {source: {directory: images/b-metal}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: a}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: b}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: a}
+spec: {clusterRef: {name: a}, imageName: a-metal, nodes: {a1: {address: 10.0.0.21}}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: b}
+spec: {clusterRef: {name: b}, imageName: b-metal, nodes: {b1: {address: 10.0.0.22}}}
+`)
+	return path
+}
+
+func TestAliasClaimedTwiceIsDropped(t *testing.T) {
+	ta := newTestApp(t)
+	path := twoFlavors(t, ta)
+	// The root takes no --fleet: an unknown command finds the fleet by $CHALKOSFLEET.
+	t.Setenv(fleet.Env, path)
+	if got := ta.execute(context.Background(), "x", "greet"); got != 2 {
+		t.Fatalf("chalkctl x exits with %d", got)
+	}
+	errOut := ta.stderr.String()
+	if !strings.HasPrefix(errOut, "chalkctl: warning: the alias x of flavors a and b is ambiguous; use their names\n") ||
+		!strings.Contains(errOut, `unknown command "x" for "chalkctl" (flavors of the fleet: a, b)`) {
+		t.Errorf("stderr:\n%s", errOut)
+	}
+	ta.stderr.Reset()
+	if got := ta.execute(context.Background(), "a", "greet", "--help"); got != 0 {
+		t.Errorf("chalkctl a greet --help exits with %d:\n%s", got, ta.stderr)
+	}
+}
+
+func TestUnknownCommandNamesTheFlavors(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	t.Setenv(fleet.Env, ta.fleetFile)
+	if got := ta.execute(context.Background(), "nope"); got != 2 {
+		t.Fatalf("chalkctl nope exits with %d", got)
+	}
+	if want := `chalkctl: usage: unknown command "nope" for "chalkctl" (flavors of the fleet: chalktest)`; !strings.HasPrefix(ta.stderr.String(), want) {
+		t.Errorf("stderr %q, want it to start with %q", ta.stderr.String(), want)
+	}
+}
+
+// The help lists the fleet's flavors, from the cache once their image directory is gone.
+func TestHelpListsFlavorsOffline(t *testing.T) {
+	ta := newTestApp(t)
+	ta.cacheHome = t.TempDir()
+	withDescriptor(t, ta)
+	t.Setenv(fleet.Env, ta.fleetFile)
+	want := "Flavors (from the fleet's images):\n  chalktest    greet (also ct)\n"
+	for _, gone := range []bool{false, true} {
+		if gone {
+			if err := os.RemoveAll(filepath.Join(ta.dir, "images")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ta.stdout.Reset()
+		if got := ta.execute(context.Background(), "--help"); got != 0 {
+			t.Fatalf("--help exits with %d:\n%s", got, ta.stderr)
+		}
+		if !strings.Contains(ta.stdout.String(), want) {
+			t.Errorf("--help, the image gone: %v:\n%s", gone, ta.stdout)
+		}
+	}
+}
+
+// Without fleet documents, the descriptor of the node --address names gives the command.
+func TestFlavorCommandFromAddress(t *testing.T) {
+	ta := newTestApp(t)
+	t.Setenv(fleet.Env, "")
+	n, addr, s := flavorNode(t, ta)
+	sdktest.WriteContract(t, s, orchestration.File, chalktestDescriptor)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	secrets := filepath.Join(ta.dir, "secrets.json")
+	if err := ta.run(ctx, []string{"chalktest", "greet", "--text", "hi", "--address", "n1=" + addr, "--secrets", secrets}); err != nil {
+		t.Fatalf("chalktest greet: %v\n%s", err, ta.stderr)
+	}
+	if got := ta.stdout.String(); got != `echoed "hi"`+"\n" || len(n.runs) != 1 {
+		t.Errorf("stdout %q after %d calls", got, len(n.runs))
+	}
+}
+
+// An operation that calls a write hook raises the cluster's fence before its first call.
+func TestOperationWriteHookTakesAFence(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	dir := filepath.Join(ta.dir, "images", "test-metal")
+	writeFile(t, filepath.Join(dir, orchestration.File), strings.Replace(chalktestDescriptor, `"operations": {`,
+		`"operations": {"settle": {"help": "Settle", "steps": [{"hook": "settle", "on": {"each": "true"}}]}, `, 1))
+	n, addr, _ := flavorNode(t, ta)
+	var fence string
+	ta.setWrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == hookv1connect.HookServiceRunProcedure {
+				fence = r.Header.Get(client.FenceHeader)
+				server := connect.NewServer()
+				hookv1connect.RegisterHookServiceHandler(server, n)
+				mux := http.NewServeMux()
+				connecthttp.Mount(mux, server)
+				mux.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := ta.run(ctx, ta.args([]string{"chalktest", "settle"}, addr)); err != nil {
+		t.Fatalf("chalktest settle: %v\n%s", err, ta.stderr)
+	}
+	if got := len(ta.remotes("Status")); got == 0 || fence == "" {
+		t.Errorf("settle read the fence %d times and called the hook with the token %q", got, fence)
+	}
+}
+
+// Every root command of chalkctl's own, flavors' compiled commands aside, is one of the names
+// no flavor command may take, and each of those is one; an operation's command takes no flag
+// besides orchestration.ReservedFlags and those of its arguments and outputs.
+func TestCoreCommandsKnownToTheChecker(t *testing.T) {
+	root := newCommand(builtin())
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	var names []string
+	for _, c := range root.Commands() {
+		if c.GroupID == "" || c.GroupID == setUpGroup || c.GroupID == operateGroup {
+			names = append(names, c.Name())
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, orchestration.CoreCommands) {
+		t.Errorf("chalkctl's commands are %q, orchestration.CoreCommands %q", names, orchestration.CoreCommands)
+	}
+
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	ta.app.args = []string{"chalktest", "greet", "--fleet", ta.fleetFile}
+	greet, _, err := newCommand(ta.app).Find([]string{"chalktest", "greet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := []string{"text", "greeting"}
+	greet.InitDefaultHelpFlag()
+	for _, c := range []*cobra.Command{greet, greet.Parent()} {
+		for _, fs := range []*pflag.FlagSet{c.LocalNonPersistentFlags(), c.PersistentFlags()} {
+			fs.VisitAll(func(f *pflag.Flag) {
+				if !slices.Contains(orchestration.ReservedFlags, f.Name) && !slices.Contains(own, f.Name) {
+					t.Errorf("%s takes --%s, which orchestration.ReservedFlags lacks", c.CommandPath(), f.Name)
+				}
+			})
+		}
+	}
+}

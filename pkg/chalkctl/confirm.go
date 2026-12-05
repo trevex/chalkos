@@ -28,7 +28,7 @@ func declare(root, clientNew *cobra.Command) {
 		for _, c := range cmd.Commands() {
 			walk(c)
 		}
-		if cmd == root {
+		if cmd == root || isGroup(cmd) && !cmd.HasSubCommands() {
 			return
 		}
 		if cmd.HasSubCommands() {
@@ -65,6 +65,15 @@ func declare(root, clientNew *cobra.Command) {
 // commandName is the command's path below chalkctl, such as node reboot.
 func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
+}
+
+// groupAnnotation marks a group whose subcommands chalkctl adds from the command line, such as
+// run's flavors, which may have none.
+const groupAnnotation = "chalkctl.group"
+
+// isGroup reports whether cmd is a group, with subcommands or marked so.
+func isGroup(cmd *cobra.Command) bool {
+	return cmd.HasSubCommands() || cmd.Annotations[groupAnnotation] != ""
 }
 
 // needs completes "The command needs" with the credentials.

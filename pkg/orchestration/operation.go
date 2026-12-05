@@ -131,7 +131,7 @@ var CoreCommands = []string{"apply", "client", "completion", "config", "disks", 
 // ReservedFlags are the flags chalkctl gives every operation's command besides one per output,
 // which no argument or output may be named. chalkctl's tests keep the list in step with them.
 var ReservedFlags = []string{"address", "cluster", "config", "fleet", "help", "identity",
-	"insecure", "overwrite", "resume", "secrets", "timeout"}
+	"overwrite", "runs-dir", "secrets", "timeout"}
 
 // word is a command's or an operation's name.
 var word = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)

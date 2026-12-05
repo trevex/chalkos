@@ -76,6 +76,7 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 		"chalklab console cp1 -f=false",
 		"chalkctl etcd members --help",
 		"chalkctl upgrade --max-unavailable N",
+		"chalkctl run acmedb rebalance --max-moves 10",
 		"chalkctl recovery-key w1",
 		"chalkctl recovery-key w2 --fleet $(pwd)",
 		"chalkctl status cp1 --config client.json",

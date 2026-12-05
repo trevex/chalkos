@@ -11,6 +11,7 @@ chalkctl logs cp1 -f --unit chalkd.service > log.txt 2>&1
 chalklab console cp1 -f=false
 chalkctl etcd members --help
 chalkctl upgrade --max-unavailable N # placeholders are not checked
+chalkctl run acmedb rebalance --max-moves 10 # a flavor's operations are not checked
 echo "$(chalkctl recovery-key w1)"
 echo "key: $(chalkctl recovery-key w2 --fleet "$(pwd)")"
 nix run .#chalkctl -- status cp1 --config client.json

@@ -606,6 +606,16 @@ const rotateExample = `  # Rotate the Kubernetes CAs of the cluster lab. It paus
   # one, gets a certificate of it, and then trusts it alone.
   chalkctl rotate lab/node-ca --secrets secrets.age`
 
+const runLong = `Runs an operation of a flavor: a command its images' descriptor names, as chalkctl <flavor>
+<operation> does, in a form that never takes a flavor for one of chalkctl's own commands. The
+flavors are those of the fleet documents' images, else that of the node --address NODE=ADDR names.
+chalkctl keeps each descriptor it reads under $XDG_CACHE_HOME/chalkos/descriptors, so the help
+names the flavors of images in a registry without reading it. Each operation's help says what it
+does, its flags and the credentials it needs.`
+
+const runExample = `  # Run the operation rebalance of the acmedb flavor, which chalkctl acmedb rebalance runs too.
+  chalkctl run acmedb rebalance --max-moves 10`
+
 const runsLong = `Shows the record of a cluster's last run. Every upgrade, node reboot and config apply records its
 run in runs/<cluster>.json beside the secrets file, with its trail in runs/<cluster>.trail.jsonl:
 its inputs, its waves of nodes, where each node stands and the fencing token it took. --runs-dir or

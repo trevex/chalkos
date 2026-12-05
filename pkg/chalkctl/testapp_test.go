@@ -392,6 +392,7 @@ func (f *fakeRunner) changes() []string {
 // run runs chalkctl's command tree with args, with the test's streams, and returns the error of
 // the command that ran.
 func (a *app) run(ctx context.Context, args []string) error {
+	a.args = args
 	root := newCommand(a)
 	root.SetArgs(args)
 	root.SetIn(a.stdin)
@@ -413,6 +414,7 @@ func (ta *testApp) withSecrets(args []string) []string {
 	if _, err := os.Stat(path); err != nil {
 		return args
 	}
+	ta.app.args = args
 	cmd, _, err := newCommand(ta.app).Find(args)
 	if err != nil || cmd.Flags().Lookup("secrets") == nil {
 		return args

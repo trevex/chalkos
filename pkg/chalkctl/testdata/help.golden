@@ -42,6 +42,7 @@ Operate:
   node         Manage one node: access, image, reboot and diagnostics
   recovery-key Print a node's recovery key
   rotate       Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster
+  run          Run an operation of a flavor of the fleet's images
   runs         Show the record of a cluster's last run
   status       Show an installed node's status, or a line for each node of the cluster
   storage      Manage a node's volumes

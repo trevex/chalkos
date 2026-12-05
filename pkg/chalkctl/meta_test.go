@@ -31,7 +31,7 @@ func commands(t *testing.T) map[string]*cobra.Command {
 	all := map[string]*cobra.Command{}
 	var walk func(cmd *cobra.Command)
 	walk = func(cmd *cobra.Command) {
-		if !cmd.HasSubCommands() && cmd.HasParent() {
+		if !isGroup(cmd) && cmd.HasParent() {
 			all[commandName(cmd)] = cmd
 		}
 		for _, c := range cmd.Commands() {
