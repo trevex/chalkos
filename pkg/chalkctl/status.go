@@ -18,7 +18,10 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -235,6 +238,8 @@ type clusterRead struct {
 	reads        []*statusRead
 	errs         []error
 	run          string
+	// rotations are the lines of the rotations due and running, read from the secrets file.
+	rotations []string
 }
 
 // clusterStatus reads the status of every node of each cluster at once and prints one table with
@@ -300,6 +305,16 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 		}
 		fmt.Fprintf(a.stdout, "%s; resume with %s\n", c.run, resume)
 	}
+	// The OS CA's lines, the same for every cluster, are printed once.
+	said := map[string]bool{}
+	for _, c := range clusters {
+		for _, line := range c.rotations {
+			if !said[line] {
+				said[line] = true
+				fmt.Fprintln(a.stdout, line)
+			}
+		}
+	}
 	for _, c := range clusters {
 		for i, err := range c.errs {
 			if err != nil {
@@ -344,7 +359,50 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fle
 	if rec, _, err := a.readRecord(f.node.NodeFlags, runsName(s.cluster)); err == nil && rec != nil && unfinished(rec) {
 		c.run = fmt.Sprintf("run %s (%s, fence %s): %s", rec.ID, rec.Executor, rec.Fence, standing(rec))
 	}
+	if secrets := s.creds.secrets; secrets != nil {
+		c.rotations = rotationLines(*secrets, s.cluster, time.Now())
+	}
 	return c, s.cluster.set, nil
+}
+
+// rotationLines are the lines status prints of the cluster's rotations from the secrets file: each
+// running, then each due, the OS CA's first. A rotation is due from its renewal window on, two
+// thirds into the lifetime of the CA it replaces; the cluster's rotationPolicy says whether the
+// controller rotates it by itself. A client file cannot see the secrets and prints none.
+func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string {
+	var lines []string
+	for _, cluster := range []string{"", c.name} {
+		if r := s.RotationOf(cluster); r != nil {
+			applied := ""
+			if r.Applied {
+				applied = " (applied)"
+			}
+			lines = append(lines, fmt.Sprintf("rotation running: %s, phase %s%s", clustersecrets.TargetOf(cluster, r), r.Phase, applied))
+		}
+	}
+	var d *materials.Declarations
+	if !c.Partial() {
+		if cd, _, err := clusterDeclarations(c.set, c.fc, true); err == nil {
+			d = cd.Declarations
+		}
+	}
+	expiries, err := sdk.Expiries(s, c.name, d)
+	if err != nil {
+		return lines
+	}
+	auto := !c.Partial() && c.fc.RotationPolicy().Auto
+	for _, e := range expiries {
+		if !e.Due(now) {
+			continue
+		}
+		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s);", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
+		next := "\n  run chalkctl rotate " + e.Target.String()
+		if auto {
+			next = " rotationPolicy\n  auto applies under the controller; run chalkctl rotate " + e.Target.String()
+		}
+		lines = append(lines, line+next)
+	}
+	return lines
 }
 
 // fenceOf is the FENCE column of a node whose status is st: the token it holds, - without one.

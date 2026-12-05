@@ -188,6 +188,17 @@ type Pool struct {
 // Name is the cluster's name, which its nodes' fences and its run files carry.
 func (c *Cluster) Name() string { return c.name }
 
+// RotationPolicy is the cluster's rotation policy: its own, else the Fleet's, else none.
+func (c *Cluster) RotationPolicy() RotationPolicy {
+	if p := c.Spec.RotationPolicy; p != nil {
+		return *p
+	}
+	if c.set != nil && c.set.Fleet != nil && c.set.Fleet.Spec.RotationPolicy != nil {
+		return *c.set.Fleet.Spec.RotationPolicy
+	}
+	return RotationPolicy{}
+}
+
 // Partial is false: fleet documents give every node's documents.
 func (c *Cluster) Partial() bool { return false }
 
