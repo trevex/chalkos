@@ -83,8 +83,8 @@ type Node struct {
 	// node of another flavor than the cluster's hooks carries none of them.
 	Orchestration, Hooks []byte
 	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY 2s",
-	// "DENIED REASON message" or "FAILED message", which fails the call with HOOK_FAILED; the last
-	// one repeats. A hook without a script answers OK.
+	// "DENIED REASON message", "FAILED message", which fails the call with HOOK_FAILED, or "HANG",
+	// which never answers; the last one repeats. A hook without a script answers OK.
 	Script map[string][]string
 	// Unhealthy makes its boots unhealthy; Down makes it unreachable.
 	Unhealthy, Down bool

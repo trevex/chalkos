@@ -161,3 +161,25 @@ func TestFakeTrialsBundlesAndFlavors(t *testing.T) {
 		}
 	})
 }
+
+// A staged call runs the hooks of the image the node keeps staged, which a call of the running
+// image's does not.
+func TestFakeStagedHooks(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb", ok("quorum")),
+			&Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, StagedHooks: Table(t, "acmedb", ok("new-hook"))})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		run := func(staged bool) error {
+			return c.Call(ctx, "db-1", func(conn *client.Conn) error {
+				_, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "new-hook", Attempt: 1, Staged: staged})
+				return err
+			})
+		}
+		if err := run(true); err != nil {
+			t.Errorf("the staged image's hook: %v", err)
+		}
+		if err := run(false); !client.IsReason(err, reason.HookArgs) {
+			t.Errorf("the staged image's hook on the running image: %v", err)
+		}
+	})
+}

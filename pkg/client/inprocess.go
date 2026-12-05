@@ -10,9 +10,9 @@ import (
 
 // InProcess is a client of the node API, and of every service h serves, that calls h in this
 // process: requests and responses pass through pipes, so a test in a synctest bubble waits on no
-// socket. It carries fences as a network client does.
+// socket. It carries fences, and bounds unary calls by CallTimeout, as a network client does.
 func InProcess(h http.Handler) *Conn {
-	c := &Conn{}
+	c := &Conn{callTimeout: CallTimeout}
 	c.connect(&http.Client{Transport: handlerTransport{h}}, "http://chalkd")
 	return c
 }

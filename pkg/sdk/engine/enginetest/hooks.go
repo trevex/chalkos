@@ -48,7 +48,7 @@ type hookService struct{ n *Node }
 
 func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	n, unlock := s.n, s.n.c.Lock()
-	defer unlock()
+	defer func() { unlock() }()
 	c := n.c
 	// The node runs the hooks of the image it runs, or with staged of the one it keeps staged; an
 	// image of another flavor than the cluster's has none.
@@ -100,6 +100,13 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	c.calls = append(c.calls, fmt.Sprintf("%s (attempt %d): %s", call, req.Attempt, answer))
 	c.event("hook %s: %s", call, answer)
+	if answer == "HANG" {
+		// The node never answers: the call ends with the caller's.
+		unlock()
+		<-ctx.Done()
+		unlock = c.Lock()
+		return nil, connect.NewError(connect.CodeCanceled, ctx.Err().Error())
+	}
 	resp, err := parseAnswer(answer, table.Flavor)
 	if err != nil {
 		return nil, err
