@@ -77,7 +77,10 @@ func (c *Conn) Close() {
 	conns := c.conns
 	c.conns, c.closed = nil, true
 	c.mu.Unlock()
-	c.transport.CloseIdleConnections()
+	// A client of a handler in this process has no transport of its own.
+	if c.transport != nil {
+		c.transport.CloseIdleConnections()
+	}
 	for conn := range conns {
 		conn.Close()
 	}
