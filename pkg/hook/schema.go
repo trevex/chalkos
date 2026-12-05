@@ -61,6 +61,11 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 		return nil, fmt.Errorf("%s: %s marshals as text through its pointer alone, which encoding/json does not use for a value", at, t)
 	}
 	switch t.Kind() {
+	case reflect.Interface:
+		// An empty interface, as any, holds any JSON value; a schema says nothing of it.
+		if t.NumMethod() == 0 {
+			return map[string]any{}, nil
+		}
 	case reflect.String:
 		return map[string]any{"type": "string"}, nil
 	case reflect.Bool:
