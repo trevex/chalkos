@@ -1072,6 +1072,14 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	if !strings.Contains(single.ta.stdout.String(), "upgraded 1 node to "+shortOf(t, img)) {
 		t.Errorf("output:\n%s", single.ta.stdout)
 	}
+	// --allow-disruption lets the reboot go ahead as --allow-downtime does.
+	single = newUpgradeLab(t, 1)
+	if err := single.upgrade(img, "--allow-disruption"); err != nil {
+		t.Fatal(err)
+	}
+	if v := single.images()["cp1"]; v != "0.2.0" {
+		t.Errorf("with --allow-disruption cp1 runs %s", v)
+	}
 
 	// Two control planes lose their quorum while either reboots.
 	two := newUpgradeLab(t, 2)
@@ -1083,6 +1091,19 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 	}
 	if v := two.images(); v["cp1"] != "0.2.0" || v["cp2"] != "0.2.0" {
 		t.Errorf("the control planes run %v", v)
+	}
+}
+
+// TestRunFlagsRefused refuses a --set value that is no FLAVOR.FLAG=VALUE before it reaches a
+// node.
+func TestRunFlagsRefused(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	img := testUpgradeImage(t, "cp-metal", "0.2.0")
+	if err := l.upgrade(img, "--set", "nope"); !errors.Is(err, cli.ErrUsage) || !strings.HasSuffix(err.Error(), "--set nope: give FLAVOR.FLAG=VALUE") {
+		t.Errorf("upgrade --set nope = %v", err)
+	}
+	if events := l.takeEvents(); len(events) != 0 {
+		t.Errorf("the refused upgrade asked %q", events)
 	}
 }
 

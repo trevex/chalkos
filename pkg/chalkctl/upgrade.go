@@ -109,6 +109,7 @@ type upgradeFlags struct {
 	pools          []string
 	diff, rollback bool
 	options        optionFlags
+	run            runFlags
 	timeout        time.Duration
 	// resume continues the cluster's unfinished run; changed reports whether a flag was given.
 	resume  bool
@@ -134,6 +135,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.StringArrayVar(&f.pools, "pool", nil, "POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated")
 	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
+	f.run.register(fs)
 	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
 	fs.BoolVar(&f.recovery, "recover", false, "recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot")
 	fs.BoolVar(&f.retryFailed, "retry-failed", false, "install an image again, once, on nodes that fell back from it")
@@ -141,12 +143,15 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for each node to come back healthy and for its drain")
 	registerPasswordFile(fs, &f.passwordFile)
 	fs.BoolVar(&f.diff, "diff", false, "print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role")
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until and --max-unavailable; --timeout may change")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until, --max-unavailable, --allow-disruption and --set; --timeout may change")
 	f.changed = fs.Changed
 	return cmd
 }
 
 func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error {
+	if _, err := f.run.values(); err != nil {
+		return err
+	}
 	if f.resume && len(named) > 0 {
 		return cli.Usagef("--resume takes no node: it continues the nodes the run recorded")
 	}
@@ -233,7 +238,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	)
 	options := f.options.get()
 	if f.resume {
-		refused := append([]string{"image", "pool", "max-unavailable", "until", "recover", "retry-failed", "rollback", "diff"}, f.options.names...)
+		refused := slices.Concat([]string{"image", "pool", "max-unavailable", "until", "recover", "retry-failed", "rollback", "diff"}, runFlagNames, f.options.names)
 		if store, resumed, err = a.resumable(s, f.node.NodeFlags, "upgrade", []engine.Kind{engine.KindUpgrade, engine.KindRollback}, f.changed, refused...); err != nil {
 			return err
 		}
@@ -294,6 +299,9 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		Kind: engine.KindUpgrade, Until: engine.Until(f.until), MaxUnavailable: f.maxUnavailable,
 		Recover: f.recovery, RetryFailed: f.retryFailed, Timeout: f.timeout, Options: options,
 		All: s.names(), Named: named, Image: f.image, Command: commandLine(), Resume: resumed,
+	}
+	if err := f.run.apply(&req, resumed); err != nil {
+		return err
 	}
 	if f.rollback {
 		req.Kind, req.Nodes = engine.KindRollback, named
