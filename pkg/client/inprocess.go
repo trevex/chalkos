@@ -22,6 +22,11 @@ func InProcess(h http.Handler) *Conn {
 type handlerTransport struct{ h http.Handler }
 
 func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The handler's request ends with the client's, or once the client closed the response's
+	// body, as a server's does when its client goes away.
+	hctx, hcancel := context.WithCancel(req.Context())
+	orig := req
+	req = req.WithContext(hctx)
 	pr, pw := io.Pipe()
 	w := &pipeWriter{header: http.Header{}, body: pw, ready: make(chan struct{})}
 	go func() {
@@ -37,28 +42,32 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}()
 	select {
 	case <-w.ready:
-	case <-req.Context().Done():
-		pr.CloseWithError(req.Context().Err())
-		return nil, req.Context().Err()
+	case <-orig.Context().Done():
+		hcancel()
+		pr.CloseWithError(orig.Context().Err())
+		return nil, orig.Context().Err()
 	}
 	// The request's end ends a read of the body that waits on the handler, until the body is
 	// closed.
 	stop := context.AfterFunc(req.Context(), func() { pw.CloseWithError(req.Context().Err()) })
 	resp := &http.Response{
-		Status: http.StatusText(w.status), StatusCode: w.status, Header: w.sent, Body: pipeBody{pr, stop}, Request: req,
+		Status: http.StatusText(w.status), StatusCode: w.status, Header: w.sent, Body: pipeBody{pr, stop, hcancel}, Request: orig,
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Trailer: w.trailer, ContentLength: -1,
 	}
 	return resp, nil
 }
 
-// pipeBody is a response's body, which stops closing the pipe at the request's end once closed.
+// pipeBody is a response's body, which stops closing the pipe at the request's end once closed,
+// and ends the handler's request.
 type pipeBody struct {
 	*io.PipeReader
-	stop func() bool
+	stop   func() bool
+	cancel context.CancelFunc
 }
 
 func (b pipeBody) Close() error {
 	b.stop()
+	b.cancel()
 	return b.PipeReader.Close()
 }
 

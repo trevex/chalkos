@@ -162,3 +162,25 @@ func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
 		})
 	}
 }
+
+// Closing a response's body ends the handler's request, as a server's when its client goes away,
+// so an abandoned stream's handler returns.
+func TestInProcessBodyCloseEndsTheHandler(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		done := make(chan struct{})
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer close(done)
+			streamingNode{}.ServeHTTP(w, r)
+		})
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://chalkd/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := (handlerTransport{h}).RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		<-done
+	})
+}
