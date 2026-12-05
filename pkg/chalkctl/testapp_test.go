@@ -345,6 +345,15 @@ type fakeRunner struct {
 	calls       []string
 	failedUnits string
 	fail        string
+	// unitStates is what systemctl show prints of the units granted materials.
+	unitStates string
+}
+
+// setUnitStates has systemctl show print states of the units granted materials from now on.
+func (f *fakeRunner) setUnitStates(states string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.unitStates = states
 }
 
 // setFail has the commands with the argument given fail from now on; "" has none fail.
@@ -364,6 +373,8 @@ func (f *fakeRunner) Exec(_ context.Context, c tool.Cmd) ([]byte, error) {
 		return nil, errors.New(cmd + " failed")
 	case strings.HasPrefix(cmd, "systemctl list-units --state=failed"):
 		return []byte(f.failedUnits), nil
+	case strings.HasPrefix(cmd, "systemctl show --timestamp=us+utc"):
+		return []byte(f.unitStates), nil
 	}
 	return nil, nil
 }

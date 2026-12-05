@@ -220,6 +220,49 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 	}
 }
 
+// config apply delivers the materials a node holds again while it reports granted units pending,
+// which restarts them; it delivers nothing once none is.
+func TestApplyConfigDeliversMaterialsToPendingUnits(t *testing.T) {
+	ta := newTestApp(t)
+	withKind(t, ta, k8s.KindWorker)
+	s, r := kubernetesNode(t, ta)
+	d := secretstest.KubernetesDeclarations()
+	d.GrantTo = map[string][]string{"demo.service": {"kubeletClient"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(declared))
+	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", materials.File), string(declared))
+	addr := ta.startNode(t, s)
+	r.setUnitStates("Names=demo.service\nActiveState=inactive\nInactiveExitTimestamp=\n")
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	certificate := func() string {
+		sec, err := kubernetesState(s).ReadSecrets()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sec.Kubelet.Certificate
+	}
+	first := certificate()
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if certificate() != first {
+		t.Fatal("config apply delivered materials to a node that holds them and reports no pending unit")
+	}
+	r.setUnitStates("Names=demo.service\nActiveState=failed\nInactiveExitTimestamp=\n")
+	r.calls = nil
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if certificate() == first || !slices.Contains(r.calls, "systemctl restart demo.service") {
+		t.Errorf("config apply to a node with demo.service pending ran %v, want its materials delivered and demo.service restarted", r.calls)
+	}
+}
+
 // The kubeconfig's server is the cluster's endpoint: the Endpoint's host when it has one, its
 // first address otherwise.
 func TestKubeconfigServerFromEndpoint(t *testing.T) {
