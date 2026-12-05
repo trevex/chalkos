@@ -2,6 +2,7 @@ package rotationtest
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -88,4 +89,61 @@ func (s *Store) Transitions() []rotation.Transition {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.transitions)
+}
+
+// FileStore is a rotation.Store over a plaintext secrets file on disk, as chalkctl's: each Save
+// locks the file, reads it again and writes the run's part into it, the cluster's entry or the OS
+// CA's for "". Before each write it waits on Gate, when set, so a test can interleave two runs'
+// saves, and it sends each save's transition on Saved, when set, once it is written.
+type FileStore struct {
+	Path    string
+	Cluster string
+	Gate    chan struct{}
+	Saved   chan rotation.Transition
+
+	mu sync.Mutex
+	// read is the store version of the copy last loaded.
+	read uint64
+}
+
+var _ rotation.Store = (*FileStore)(nil)
+
+// Load reads the file under its lock; the version is the digest of the run's part.
+func (f *FileStore) Load(context.Context) (clustersecrets.Secrets, string, error) {
+	s, err := clustersecrets.ReadLocked(f.Path, clustersecrets.JSONCodec{})
+	if err != nil {
+		return clustersecrets.Secrets{}, "", err
+	}
+	f.mu.Lock()
+	f.read = s.StoreVersion
+	f.mu.Unlock()
+	return s, clustersecrets.Part(s, f.Cluster), nil
+}
+
+// Save writes the run's part of s into the file as it is now, moving its store version on, once
+// Gate lets it.
+func (f *FileStore) Save(ctx context.Context, s clustersecrets.Secrets, version string, t rotation.Transition) error {
+	if f.Gate != nil {
+		select {
+		case <-f.Gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	read := f.read
+	f.mu.Unlock()
+	err := clustersecrets.Update(f.Path, clustersecrets.JSONCodec{}, func(fresh *clustersecrets.Secrets) error {
+		merged, err := clustersecrets.Merge(*fresh, s, f.Cluster, version, read)
+		if err != nil {
+			return errors.Join(err, rotation.ErrConflict)
+		}
+		merged.StoreVersion = fresh.StoreVersion + 1
+		*fresh = merged
+		return nil
+	})
+	if err == nil && f.Saved != nil {
+		f.Saved <- t
+	}
+	return err
 }
