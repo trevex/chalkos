@@ -306,8 +306,10 @@ value from the declaration as it is now.
 A material no flavor rotates itself, as a third party's, rotates in the same four phases. In each
 phase chalkctl delivers every node that holds the material its materials, one node at a time, and
 the rotation pauses nowhere. Accept adds the new value to the `accepted` files, switch makes it
-current with the old one accepted, refresh delivers again and finish drops the old value. Give
-materials that rotate together a `group`, and rotate the group by its name.
+current with the old one accepted, refresh delivers again and finish drops the old value. A node
+confirms a phase only once no unit granted its materials is pending, so a unit that still runs with
+the old value holds the rotation back. Give materials that rotate together a `group`, and rotate
+the group by its name.
 
 ## A granted unit reads its materials as credentials
 
@@ -376,8 +378,13 @@ chalkos.secrets.grantTo grants materials to acmedb.service, which runs nothing: 
 
 A unit reads its credentials when it starts. A delivery that changes the files of a granted unit
 therefore restarts it with `systemctl try-restart` once the delivery's effects ran, unless they
-restarted it already; a unit that is stopped stays stopped. A delivery that changes none of its
-files restarts nothing.
+restarted it already; a unit that is stopped stays stopped.
+
+A restart can fail, and chalkd then only warns. `Status` lists a granted unit as pending while it
+runs but started before its files last changed, or while it failed; a stopped unit is never
+pending. Each delivery of materials restarts the pending units again, also one that changes none
+of their files, so delivering the same materials again repeats a restart that failed.
+`chalkctl status` shows the pending units on the node's `materials` line.
 
 ## Check that it worked
 
