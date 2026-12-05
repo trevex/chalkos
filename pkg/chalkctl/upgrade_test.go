@@ -1761,13 +1761,13 @@ func TestUpgradeStopsWhenTheFirstNodeCannotShowItsConfig(t *testing.T) {
 }
 
 // TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall asks no fallback password of a node that is not
-// sent the image.
+// sent the image nor, as it runs the fleet's config already, its config.
 func TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	withPasswordVolume(t, l, "w1", "w2")
 	prompts := recordPrompts(l)
-	l.nodes["w1"].image, l.nodes["w1"].root = "0.2.0", rootOf(t, img)
+	l.nodes["w1"].image, l.nodes["w1"].root, l.nodes["w1"].config = "0.2.0", rootOf(t, img), l.fleetConfig("w1")
 	l.nodes["w2"].staged, l.nodes["w2"].stagedRoot, l.nodes["w2"].stagedConfig = "0.2.0", rootOf(t, img), l.fleetConfig("w2")
 	if err := l.upgrade(img, "w1", "w2", "--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)

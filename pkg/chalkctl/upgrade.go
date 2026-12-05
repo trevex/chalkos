@@ -534,8 +534,8 @@ func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 }
 
 // fallbacks asks, before any node is drained, for the fallback secret of each node that gets its
-// image and whose config adds an encrypted volume, one node after the other, so passwords are not
-// asked by a batch at once.
+// image, or its config without it, and whose config adds an encrypted volume, one node after the
+// other, so passwords are not asked by a batch at once.
 func (r *upgradeRun) fallbacks(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(r.images)) {
 		d := r.e.Delivery(name)
@@ -547,7 +547,8 @@ func (r *upgradeRun) fallbacks(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if !r.e.Sends(name, st) {
+			// A node that gets its config without its image needs the secret too.
+			if !r.e.Sends(name, st) && !r.e.DeliversLive(name, st) {
 				return nil
 			}
 			t, err := r.reach.target(name)

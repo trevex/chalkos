@@ -471,6 +471,10 @@ func refusedByNode(err error) bool {
 	return false
 }
 
+// prompting serialises the passwords a delivery to several nodes at once asks on the terminal, so
+// each password and its confirmation stay together.
+var prompting sync.Mutex
+
 // prepared is a delivery chalkctl prepared for a node: its request, the config it delivers, the
 // node's status before it, and the revocations to refresh once the delivery ended.
 type prepared struct {
@@ -589,7 +593,15 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	// secret; a rerun succeeds.
 	var fallback string
 	if !pending {
-		if fallback, err = a.fallbackOf(ctx, st, t, d.Identity.Storage, f.passwordFile, ""); err != nil {
+		// A password asked on the terminal is asked of one node at a time.
+		if f.passwordFile == "" {
+			prompting.Lock()
+		}
+		fallback, err = a.fallbackOf(ctx, st, t, d.Identity.Storage, f.passwordFile, "")
+		if f.passwordFile == "" {
+			prompting.Unlock()
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
