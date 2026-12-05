@@ -27,6 +27,8 @@ import (
 type statusFlags struct {
 	node   nodeFlags
 	output flavor.Output
+	// endpoints checks the cluster's Endpoints in place of reading the nodes' status.
+	endpoints bool
 }
 
 func (a *app) statusCommand() *cobra.Command {
@@ -42,10 +44,17 @@ func (a *app) statusCommand() *cobra.Command {
 	f.node.RegisterClient(cmd.Flags())
 	f.node.RegisterRuns(cmd.Flags())
 	f.output.Register(cmd.Flags())
+	cmd.Flags().BoolVar(&f.endpoints, "endpoints", false, "check TCP and TLS on every port of every address of the cluster's Endpoints instead")
 	return cmd
 }
 
 func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
+	if f.endpoints {
+		if len(pos) > 0 {
+			return errors.New("--endpoints checks the cluster's Endpoints, not a node; name no node")
+		}
+		return a.statusEndpoints(ctx, f)
+	}
 	if len(pos) == 0 {
 		return a.clusterStatus(ctx, f)
 	}

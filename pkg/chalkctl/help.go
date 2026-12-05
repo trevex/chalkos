@@ -459,7 +459,14 @@ https://trevex.github.io/chalkos/operate/status-and-logs/#gate-a-pipeline-on-cha
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the
 config the fleet documents give the node takes values from such sources, status does not know its
-version: it says so in place of comparing it, and chalkctl config apply --diff <node> compares it.`
+version: it says so in place of comparing it, and chalkctl config apply --diff <node> compares it.
+
+--endpoints reads no node's status. It takes the Endpoint documents of the cluster's first node,
+which every node holds alike, and checks each port of each of their addresses: a TCP connection,
+then a TLS handshake within 5 seconds each. It dials the addresses, never an Endpoint's host, so
+the check needs no DNS; the handshake names the host as its server name. The handshake verifies no certificate: the check is one of reachability,
+not of identity, and a server that asks for a client certificate counts as speaking TLS. The
+command fails when any check fails.`
 
 const statusExample = `  chalkctl status cp1
 
@@ -468,6 +475,9 @@ const statusExample = `  chalkctl status cp1
 
   # Fail unless every node is healthy.
   chalkctl status -o json | jq -e '.nodes | all(.healthy)'
+
+  # Check that every port of every endpoint of the cluster lab answers.
+  chalkctl status --cluster lab --endpoints
 
   # With the fleet documents and the client file a lab writes.
   export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml

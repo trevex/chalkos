@@ -32,6 +32,13 @@ status decrypts no sops:// or age:// source of a Secret document, so it asks for
 config the fleet documents give the node takes values from such sources, status does not know its
 version: it says so in place of comparing it, and chalkctl config apply --diff &lt;node> compares it.
 
+--endpoints reads no node's status. It takes the Endpoint documents of the cluster's first node,
+which every node holds alike, and checks each port of each of their addresses: a TCP connection,
+then a TLS handshake within 5 seconds each. It dials the addresses, never an Endpoint's host, so
+the check needs no DNS; the handshake names the host as its server name. The handshake verifies no certificate: the check is one of reachability,
+not of identity, and a server that asks for a client certificate counts as speaking TLS. The
+command fails when any check fails.
+
 The command needs a reader client file or the secrets file.
 
 ## Flags
@@ -41,6 +48,7 @@ The command needs a reader client file or the secrets file.
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
+| `--endpoints`{ #flag-endpoints } | boolean | `false` | Check TCP and TLS on every port of every address of the cluster's Endpoints instead. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
@@ -57,6 +65,9 @@ chalkctl status
 
 # Fail unless every node is healthy.
 chalkctl status -o json | jq -e '.nodes | all(.healthy)'
+
+# Check that every port of every endpoint of the cluster lab answers.
+chalkctl status --cluster lab --endpoints
 
 # With the fleet documents and the client file a lab writes.
 export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
