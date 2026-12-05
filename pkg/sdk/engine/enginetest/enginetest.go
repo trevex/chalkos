@@ -253,9 +253,15 @@ func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoRes
 	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: "metal"}, nil
 }
 
+// Status reports the node; a trial past its deadline is rolled back first, as chalkd does at the
+// deadline.
 func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
+	if n.trial != nil && !time.Now().Before(n.trial.Deadline.AsTime()) {
+		n.Version, n.trial = n.trial.PreviousVersion, nil
+		n.c.event("rollback-config %s at the trial's deadline", n.Name)
+	}
 	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.boot), Blessed: true}
 	if n.Previous != nil {
 		b.Previous = &nodev1.BootImage{RootHash: n.Previous}
@@ -386,6 +392,24 @@ func (s nodeService) ActivateImage(ctx context.Context, req *nodev1.ActivateImag
 	n.Active = true
 	n.c.event("activate %s", n.Name)
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
+}
+
+// DeactivateImage has the running image boot next again, its staged image staged.
+func (s nodeService) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
+	n, unlock := s.lock()
+	defer unlock()
+	if err := n.fenced(ctx); err != nil {
+		return nil, err
+	}
+	switch {
+	case n.Staged == nil || !bytes.Equal(req.GetRootHash(), n.Staged):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
+	case !n.Active:
+		return &nodev1.DeactivateImageResponse{AlreadyInactive: true}, nil
+	}
+	n.Active = false
+	n.c.event("deactivate %s", n.Name)
+	return &nodev1.DeactivateImageResponse{}, nil
 }
 
 func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {

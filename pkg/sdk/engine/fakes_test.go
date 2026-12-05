@@ -250,6 +250,21 @@ func (f *fakeNode) ActivateImage(ctx context.Context, req *nodev1.ActivateImageR
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
 }
 
+// DeactivateImage has the running image boot next again.
+func (f *fakeNode) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
+	if err := f.changes(ctx, "DeactivateImage"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !bytes.Equal(req.GetRootHash(), f.staged) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
+	}
+	inactive := !f.active
+	f.active = false
+	return &nodev1.DeactivateImageResponse{AlreadyInactive: inactive}, nil
+}
+
 // RollbackImage makes the image it names, its previous one, boot next.
 func (f *fakeNode) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
 	if err := f.changes(ctx, "RollbackImage"); err != nil {
