@@ -209,7 +209,7 @@ func TestStepWaitsForPendingUnits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "v1" || w[0].Failed || !strings.Contains(w[0].Err.Error(), "db.service") || !strings.Contains(w[0].Err.Error(), "chalkctl logs v1 --unit=db.service") {
+	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "v1" || w[0].Failed || !strings.Contains(w[0].Err.Error(), "db.service") || !strings.Contains(w[0].Err.Error(), "chalkctl logs v1 --unit=db.service, see chalkctl status v1") || strings.Contains(w[0].Err.Error(), "systemctl") {
 		t.Fatalf("waiting for %+v, want v1 with db.service named", w)
 	}
 	// db.service starts once restarted again; a new Driver, as of a resumed run, delivers again

@@ -37,14 +37,24 @@ func sameFingerprints(a, b []string) bool {
 
 // UnitsRestarted checks that the node's status lists no pending units: units granted materials
 // that failed, or did not start again since their files last changed, and so may still use the
-// values before. A delivery of materials restarts them. Check it after a delivery of
-// materials: a node that holds them confirms nothing while a unit runs with the old ones.
+// values before. A delivery of materials restarts them. Check it after a delivery of materials: a
+// node that holds them confirms nothing while a unit runs with the old ones. Its error is a
+// *PendingUnitsError.
 func UnitsRestarted(name string, st *nodev1.StatusResponse) error {
-	units := st.GetMaterials().GetPendingUnits()
-	if len(units) == 0 {
-		return nil
+	if units := st.GetMaterials().GetPendingUnits(); len(units) > 0 {
+		return &PendingUnitsError{Node: name, Units: units}
 	}
-	return fmt.Errorf("%s failed or did not restart with the delivered materials; check with chalkctl logs %s --unit=%s or systemctl status %s", strings.Join(units, ", "), name, units[0], strings.Join(units, " "))
+	return nil
+}
+
+// PendingUnitsError is the error of a node whose status lists pending units.
+type PendingUnitsError struct {
+	Node  string
+	Units []string
+}
+
+func (e *PendingUnitsError) Error() string {
+	return fmt.Sprintf("%s failed or did not restart with the delivered materials; check with chalkctl logs %s --unit=%s, see chalkctl status %s", strings.Join(e.Units, ", "), e.Node, e.Units[0], e.Node)
 }
 
 // CertificateOf returns the status of the node's certificate of the name.

@@ -577,10 +577,19 @@ func usingTheNewKey(ctx context.Context, r *rotation.Run) (*rotation.Guard, erro
 			err = check(ctx, name, st)
 		}
 		if err != nil {
-			return &rotation.Guard{Reason: fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, targetNames[kind], err)}, nil
+			return &rotation.Guard{Reason: notUsingTheNewKey(name, targetNames[kind], err)}, nil
 		}
 	}
 	return nil, nil
+}
+
+// notUsingTheNewKey is the reason of usingTheNewKey's guard while the control plane name does not
+// confirm the new key, err saying why: a pending granted unit is named as such.
+func notUsingTheNewKey(name, key string, err error) string {
+	if pe, ok := errors.AsType[*rotation.PendingUnitsError](err); ok {
+		return fmt.Sprintf("%s holds the new %s, but %v; the old one is removed only once every control plane runs with the new one", name, key, pe)
+	}
+	return fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, key, err)
 }
 
 // finishRewrite is what FinishGuard records as done with Run.Done once it rewrote the encrypted

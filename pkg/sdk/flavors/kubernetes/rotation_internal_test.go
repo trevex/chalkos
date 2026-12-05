@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
 // runsOn confirms a control plane that reports the expectations once it is bootstrapped and its
@@ -41,5 +43,18 @@ func TestRunsOn(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+	// A control plane with a pending granted unit is not confirmed, and the guard on the old key
+	// names the unit rather than the key.
+	st.Materials = &nodev1.MaterialsStatus{PendingUnits: []string{"backup.service"}}
+	current := func(context.Context, string) (*kubernetesv1.StatusResponse, error) {
+		return &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_BOOTSTRAPPED, ControlPlaneCurrent: true}, nil
+	}
+	err = runsOn(want, current)(context.Background(), "cp1", st)
+	if _, ok := errors.AsType[*rotation.PendingUnitsError](err); !ok {
+		t.Fatalf("err = %v, want the pending unit", err)
+	}
+	if got := notUsingTheNewKey("cp1", "encryption key", err); !strings.HasPrefix(got, "cp1 holds the new encryption key, but backup.service failed or did not restart") {
+		t.Errorf("guard reason %q", got)
 	}
 }
