@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,10 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -230,6 +234,78 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 	if got := ta.stdout.String(); got != `echoed "hi"`+"\n" || len(n.runs) != 1 {
 		t.Errorf("stdout %q after %d calls", got, len(n.runs))
 	}
+
+	// The secrets file on standard input, which the node's descriptor was read with, serves the
+	// operation too.
+	data, err := os.ReadFile(secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ta.stdout.Reset()
+	ta.app.stdin = strings.NewReader(string(data))
+	if err := ta.run(ctx, []string{"chalktest", "greet", "--text", "hi", "--address", "n1=" + addr, "--secrets", "-"}); err != nil {
+		t.Fatalf("chalktest greet --secrets -: %v\n%s", err, ta.stderr)
+	}
+	if got := ta.stdout.String(); got != `echoed "hi"`+"\n" {
+		t.Errorf("stdout %q with the secrets file on standard input", got)
+	}
+
+	// An operation that issues from the cluster's CA is never a node's to name.
+	sdktest.WriteContract(t, s, orchestration.File, strings.Replace(chalktestDescriptor, `"operations": {`,
+		`"operations": {"cert": {"help": "Issue", "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'a'"}, "validity": "'1h'"}, "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}, `, 1))
+	err = ta.run(ctx, []string{"chalktest", "cert", "--address", "n1=" + addr, "--secrets", secrets})
+	if err == nil || !strings.Contains(err.Error(), "the operation cert issues a certificate from the cluster's CA, and chalktest's descriptor came from the node --address names") {
+		t.Errorf("an issuing operation of a node's descriptor: %v", err)
+	}
+}
+
+// help and completion stay chalkctl's own, whatever a descriptor names.
+func TestHelpStaysCore(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["help", "completion", "ct"]`, 1))
+	ta.app.args = []string{"help", "--fleet", ta.fleetFile}
+	root := newCommand(ta.app)
+	for _, name := range []string{"help", "completion"} {
+		c, _, err := root.Find([]string{name})
+		if err != nil || c.GroupID == flavorsGroup {
+			t.Errorf("%s is the flavor's: %v", name, err)
+		}
+	}
+}
+
+// An operation's help reads no registry; running it reads an image a tag names afresh, and
+// records an image without a descriptor as such.
+func TestOperationHelpReadsNoRegistry(t *testing.T) {
+	ta := newTestApp(t)
+	ta.cacheHome = t.TempDir()
+	withDescriptor(t, ta)
+	var reads atomic.Int64
+	host := ocitest.RegistryWith(t, func(http.ResponseWriter, *http.Request) bool { reads.Add(1); return false })
+	dir := filepath.Join(ta.dir, "images", "test-metal")
+	ref := host + "/lab/test-metal:v1"
+	pushTo(t, dir, ref)
+	useOCIImage(t, ta, ref)
+	reads.Store(0)
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 2 || reads.Load() != 0 {
+		t.Errorf("greet --help, nothing cached, exits %d after %d registry reads", got, reads.Load())
+	}
+	if got := ta.execute(context.Background(), "run", "--fleet", ta.fleetFile); reads.Load() == 0 {
+		t.Errorf("run read no registry (exit %d)", got)
+	}
+	reads.Store(0)
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 0 || reads.Load() != 0 {
+		t.Errorf("greet --help, cached, exits %d after %d registry reads:\n%s", got, reads.Load(), ta.stderr)
+	}
+
+	// The tag now names an image without a descriptor.
+	plain := t.TempDir()
+	writeImageDir(t, plain, "test-metal", "metal", testRootHash, false)
+	pushTo(t, plain, ref)
+	ta.execute(context.Background(), "run", "--fleet", ta.fleetFile)
+	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref})); !ok || d != noDescriptor {
+		t.Errorf("the cache maps the tag to %q", d)
+	}
 }
 
 // An operation that calls a write hook raises the cluster's fence before its first call.
@@ -430,4 +506,19 @@ func TestUnreadableImageWarns(t *testing.T) {
 	if want := "chalkctl: warning: the image test-metal of cluster lab: "; !strings.HasPrefix(ta.stderr.String(), want) {
 		t.Errorf("stderr %q, want it to start with %q", ta.stderr.String(), want)
 	}
+}
+
+// pushTo pushes the image directory dir, as pushTestImage does, to ref.
+func pushTo(t *testing.T, dir, ref string) {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, "repart.d", "00-esp.conf"), "[Partition]\nType=esp\n")
+	c, err := ociimage.ReadContractDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := schema.ParseMetadata(c.Metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: md.RootHash, Architecture: "x86-64", Platform: md.Platform}, c), ref)
 }

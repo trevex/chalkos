@@ -69,13 +69,17 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		return
 	}
 	scan := scanFlags(a.args)
+	// cobra adds help and completion as the command runs; they are chalkctl's own commands too.
 	known := func(name string) bool {
+		if name == "help" || name == "completion" {
+			return true
+		}
 		c, _, err := root.Find([]string{name})
 		return err == nil && c != root
 	}
 	// Help and completion read the cache alone; a line that names a flavor or run reads images.
 	unknown := scan.word != "" && !strings.HasPrefix(scan.word, "__complete") && (!known(scan.word) || scan.word == "run")
-	found, problems := a.fleetFlavors(scan, unknown)
+	found, problems := a.fleetFlavors(scan, unknown && !scan.help)
 	if a.fromNode != nil {
 		found = append(found, a.fromNode)
 	}
@@ -178,7 +182,7 @@ func warnings(root *cobra.Command) []string {
 // whether --address is given, and the first two words that are no flags.
 type scanned struct {
 	fleet, cluster string
-	address        bool
+	address, help  bool
 	word, second   string
 }
 
@@ -194,7 +198,7 @@ func scanFlags(args []string) scanned {
 	fs.StringVar(&s.fleet, "fleet", "", "")
 	fs.StringVar(&s.cluster, "cluster", "", "")
 	fs.StringArrayVar(&addresses, "address", nil, "")
-	fs.BoolP("help", "h", false, "")
+	fs.BoolVarP(&s.help, "help", "h", false, "")
 	_ = fs.Parse(args)
 	s.address = len(addresses) > 0
 	words := fs.Args()
@@ -308,9 +312,7 @@ func imageBundle(set *fleet.Set, src fleet.ImageSource, cache descriptorCache, r
 	}
 	switch {
 	case b == nil:
-		if pinned {
-			_ = cache.putImage(key, noDescriptor)
-		}
+		_ = cache.putImage(key, noDescriptor)
 	case cache.put(b.Digest, orch, hooks) == nil:
 		_ = cache.putImage(key, b.Digest)
 	}
@@ -505,6 +507,11 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	if _, ok := b.Descriptor.Operations[op]; !ok {
 		return fmt.Errorf("the images of cluster %s give the flavor %s no operation %s", nf.Cluster, f.name, op)
 	}
+	// A node never decides what chalkctl issues from the cluster's CAs: an operation that issues
+	// comes from the descriptor of an image the fleet documents name.
+	if issues && f == a.fromNode {
+		return fmt.Errorf("the operation %s issues a certificate from the cluster's CA, and %s's descriptor came from the node --address names; name its image in fleet documents and pass --fleet", op, f.name)
+	}
 	// A bare --address reaches the only node of a cluster of one.
 	one := ""
 	if nf.Address.Bare() != "" {
@@ -585,6 +592,9 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return cli.Usagef("unknown command %q for \"chalkctl\"; name the node whose flavor it may be as --address NODE=ADDR", word)
 		}
 		node := slices.Sorted(maps.Keys(named))[0]
+		// The command takes its flags apart from cobra, so its secret sources take --identity here.
+		sources := &secretSources{ctx: ctx, app: ca, identities: nf.Secrets.Identities}
+		ctx = context.WithValue(ctx, secretSourcesKey{}, sources)
 		t, err := ca.clientTarget(ctx, nf, node)
 		if err != nil {
 			return err
@@ -604,8 +614,11 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return cli.Usagef("unknown command %q for \"chalkctl\": neither the fleet's images nor %s name a flavor command %s", word, node, word)
 		}
 		_ = ca.descriptorCache().put(ct.DescriptorDigest, ct.Orchestration, ct.Hooks)
+		// The command line runs again with the node's flavor, and with the secrets read so far,
+		// as standard input is read once.
 		again := *a
 		again.fromNode = &flavorCommands{name: b.Descriptor.Flavor, bundles: map[string]*orchestration.Bundle{"": b}, clusters: []string{""}}
+		again.sources = sources
 		root := newCommand(&again)
 		root.SetArgs(a.args)
 		root.SetIn(ca.stdin)

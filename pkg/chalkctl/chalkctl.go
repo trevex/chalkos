@@ -65,6 +65,9 @@ type app struct {
 	// those of the fleet's images, or of the node --address names, fromNode.
 	args     []string
 	fromNode *flavorCommands
+	// sources are the secret sources a flavor command read from a node runs again with, as
+	// standard input is read once; nil for a command's own.
+	sources *secretSources
 	// fleets are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	fleets map[string]*fleet.Set
@@ -199,7 +202,10 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 			return err
 		}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}
-		sources := &secretSources{ctx: ctx, app: commandApp, identities: identities}
+		sources := a.sources
+		if sources == nil {
+			sources = &secretSources{ctx: ctx, app: commandApp, identities: identities}
+		}
 		return fencedOut(run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args))
 	}
 	return cmd

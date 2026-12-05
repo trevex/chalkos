@@ -101,9 +101,10 @@ func (c descriptorCache) image(key string) (string, bool) {
 	return digest, digest != ""
 }
 
-// remember keeps the descriptor of the contract of the image src names, if it has one.
+// remember keeps the descriptor of the contract of the image src names, or that it has none.
 func (c descriptorCache) remember(src fleet.ImageSource, ct sdk.Contract) {
 	if ct.DescriptorDigest == "" {
+		_ = c.putImage(imageKey(src), noDescriptor)
 		return
 	}
 	// The cache only saves reading images again; a cache that cannot be written is no error.
