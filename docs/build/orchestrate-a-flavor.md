@@ -341,8 +341,11 @@ as `flags.skipVacuum`.
 
 ## Node health hooks
 
-`health.node` names hooks that chalkd runs on the booting node in the boot's health check, after
-its own checks and the Go check of the flavor's plugin. A hook's answer decides the check:
+`health.node` names hooks that chalkd runs on the booting node in the boot's health check. Each
+look checks, in this order, that chalkd serves with the node's certificate, then the Go check of
+the flavor's plugin; while the plugin has not decided, the node's config must be applied and no
+unit of the boot failed instead. The node health hooks run last, one after the other. A hook's
+answer decides the check:
 
 | Answer | What the health check does |
 | --- | --- |

@@ -52,13 +52,18 @@ type Health struct {
 	IgnoreUnits []string
 	// Interval is the time between two checks while waiting; zero is five seconds.
 	Interval time.Duration
-	// FlavorName is the image's flavor, whose node health hooks Hooks are; RunHook runs one. They
-	// run after the other checks passed.
+	// FlavorName is the image's flavor, whose node health hooks Hooks are; RunHook runs one,
+	// logging an OK answer unless quiet. They run after the other checks passed.
 	FlavorName string
 	Hooks      []NodeHook
-	RunHook    func(ctx context.Context, h NodeHook) (*hookv1.RunResponse, error)
+	RunHook    func(ctx context.Context, h NodeHook, quiet bool) (*hookv1.RunResponse, error)
 	// recent is the last run of Hooks that CheckRecent reuses; nil without hooks.
 	recent *hookRun
+
+	// setup, until it succeeds once, runs before the node health hooks of each check; mu guards
+	// it and what it sets.
+	mu    sync.Mutex
+	setup func() error
 }
 
 // recentHooks is how long CheckRecent reuses the answer of a run of the node health hooks.
@@ -75,7 +80,8 @@ type hookRun struct {
 }
 
 // answer is the answer of a run of the hooks that ended less than recentHooks ago, of the run in
-// flight, or of a new run. A run its caller's context ended is not kept.
+// flight, or of a new run. A run whose caller's context ended answers that caller with the
+// context's error and is not kept: the callers that waited for it start a run of their own.
 func (r *hookRun) answer(ctx context.Context, run func(context.Context) error) error {
 	r.mu.Lock()
 	for r.done != nil {
@@ -98,11 +104,12 @@ func (r *hookRun) answer(ctx context.Context, run func(context.Context) error) e
 	err := run(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ctx.Err() == nil {
-		r.err, r.at = err, time.Now()
-	}
 	r.done = nil
 	close(done)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	r.err, r.at = err, time.Now()
 	return err
 }
 
@@ -139,9 +146,47 @@ func (h *Health) UseNodeHooks(s *Server, b *orchestration.Bundle, node string) e
 		hooks = append(hooks, NodeHook{Name: st.Hook, Args: in})
 	}
 	h.FlavorName, h.Hooks, h.recent = b.Descriptor.Flavor, hooks, &hookRun{}
-	h.RunHook = func(ctx context.Context, hook NodeHook) (*hookv1.RunResponse, error) {
-		return s.RunNodeHealthHook(ctx, node, hook)
+	h.RunHook = func(ctx context.Context, hook NodeHook, quiet bool) (*hookv1.RunResponse, error) {
+		return s.RunNodeHealthHook(ctx, node, hook, quiet)
 	}
+	return nil
+}
+
+// NodeHooksAtCheck has h set up the node health hooks of the bundle load reads at its next check,
+// on s, whose HookTable is the bundle's, for the node its certificate names, as UseNodeHooks does. Until that succeeds, a check finds
+// the boot not healthy yet with the error, so a certificate written late is waited for, and a boot
+// whose hooks cannot be set up fails at the deadline with the error in its record.
+func (h *Health) NodeHooksAtCheck(s *Server, load func() (*orchestration.Bundle, error)) {
+	h.setup = func() error {
+		b, err := load()
+		if err != nil {
+			return fmt.Errorf("the node health hooks: %w", err)
+		}
+		if len(b.NodeHealth()) == 0 {
+			return nil
+		}
+		name, err := NodeNameOf(h.NodeCertificate)
+		if err != nil {
+			return fmt.Errorf("the node health hooks: %w", err)
+		}
+		if err := h.UseNodeHooks(s, b, name); err != nil {
+			return fmt.Errorf("the node health hooks: %w", err)
+		}
+		return nil
+	}
+}
+
+// setUp runs setup until it succeeded once.
+func (h *Health) setUp() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.setup == nil {
+		return nil
+	}
+	if err := h.setup(); err != nil {
+		return err
+	}
+	h.setup = nil
 	return nil
 }
 
@@ -162,20 +207,25 @@ func DefaultHealth(f flavor.Health) *Health {
 
 // Check returns nil when the node is healthy, or what is not.
 func (h *Health) Check(ctx context.Context) error {
-	return h.check(ctx, h.nodeHooks)
+	return h.check(ctx, nil, false)
+}
+
+// CheckIgnoring is Check with the units given left out besides those the image ignores, as a
+// config's trial names them.
+func (h *Health) CheckIgnoring(ctx context.Context, ignore []string) error {
+	return h.check(ctx, ignore, false)
 }
 
 // CheckRecent is Check for Status, which clients poll: the answer of the node health hooks may be
-// up to recentHooks old, and callers that ask at once share one run of them.
+// up to recentHooks old, callers that ask at once share one run of them, and an OK answer is not
+// logged.
 func (h *Health) CheckRecent(ctx context.Context) error {
-	if h.recent == nil {
-		return h.Check(ctx)
-	}
-	return h.check(ctx, func(ctx context.Context) error { return h.recent.answer(ctx, h.nodeHooks) })
+	return h.check(ctx, nil, true)
 }
 
-// check runs the checks, the node health hooks through hooks.
-func (h *Health) check(ctx context.Context, hooks func(context.Context) error) error {
+// check runs the checks, leaving out the units ignore names besides those the image ignores. With
+// recent, the node health hooks answer as CheckRecent says.
+func (h *Health) check(ctx context.Context, ignore []string, recent bool) error {
 	if err := h.chalkdServes(ctx); err != nil {
 		return err
 	}
@@ -188,19 +238,26 @@ func (h *Health) check(ctx context.Context, hooks func(context.Context) error) e
 		}
 	}
 	if !checked {
-		if err := h.applied(ctx); err != nil {
+		if err := h.applied(ctx, ignore); err != nil {
 			return err
 		}
 	}
-	return hooks(ctx)
+	if err := h.setUp(); err != nil {
+		return err
+	}
+	if recent && h.recent != nil {
+		return h.recent.answer(ctx, func(ctx context.Context) error { return h.nodeHooks(ctx, true) })
+	}
+	return h.nodeHooks(ctx, false)
 }
 
-// nodeHooks runs the flavor's node health hooks in their order. A hook that answers RETRY is
-// asked again after the delay it gives; one that answers DENIED fails the boot at once.
-func (h *Health) nodeHooks(ctx context.Context) error {
+// nodeHooks runs the flavor's node health hooks in their order; quiet leaves OK answers out of
+// the journal. A hook that answers RETRY is asked again after the delay it gives; one that answers
+// DENIED fails the boot at once.
+func (h *Health) nodeHooks(ctx context.Context, quiet bool) error {
 	for _, hook := range h.Hooks {
 		name := h.FlavorName + "/" + hook.Name
-		resp, err := h.RunHook(ctx, hook)
+		resp, err := h.RunHook(ctx, hook, quiet)
 		if err != nil {
 			return fmt.Errorf("health check %s: %w", name, err)
 		}
@@ -213,14 +270,6 @@ func (h *Health) nodeHooks(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// CheckIgnoring is Check with the units given left out besides those the image ignores, as a
-// config's trial names them. h stays as it is.
-func (h *Health) CheckIgnoring(ctx context.Context, ignore []string) error {
-	c := *h
-	c.IgnoreUnits = append(slices.Clone(h.IgnoreUnits), ignore...)
-	return c.Check(ctx)
 }
 
 // NodeNameOf is the name of the node whose certificate and key file holds.
@@ -274,7 +323,7 @@ func (h *Health) chalkdServes(ctx context.Context) error {
 // applied checks that the node's config was applied and that no unit of the boot failed: none
 // that multi-user.target or sysinit.target pull in, or what those need. Jobs a timer or a socket
 // started, which may fail at any time, do not count, nor the units the image ignores.
-func (h *Health) applied(ctx context.Context) error {
+func (h *Health) applied(ctx context.Context, ignore []string) error {
 	if _, err := systemctl.IsActive(ctx, h.Run, "chalkos-config.service"); err != nil {
 		return errors.New("the config was not applied")
 	}
@@ -290,7 +339,7 @@ func (h *Health) applied(ctx context.Context) error {
 		return fmt.Errorf("list the units of the boot: %w", err)
 	}
 	failedUnits = slices.DeleteFunc(failedUnits, func(u string) bool {
-		return !slices.Contains(boot, u) || slices.Contains(h.IgnoreUnits, u)
+		return !slices.Contains(boot, u) || slices.Contains(h.IgnoreUnits, u) || slices.Contains(ignore, u)
 	})
 	if len(failedUnits) > 0 {
 		return fmt.Errorf("units failed: %s", strings.Join(failedUnits, ", "))

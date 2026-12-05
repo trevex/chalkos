@@ -264,21 +264,14 @@ func (d daemon) health(a healthArgs) error {
 	h := chalkd.DefaultHealth(f)
 	h.IgnoreUnits = a.ignore
 	// The flavor's node health hooks run in this process, as chalkd runs them for a caller:
-	// built-in hooks through the image's plugin, programs as transient units.
-	bundle, err := loadBundle(contract.DefaultDir)
-	if err != nil {
-		return err
-	}
-	if len(bundle.NodeHealth()) > 0 {
-		name, err := chalkd.NodeNameOf(h.NodeCertificate)
-		if err != nil {
-			return err
-		}
-		node.HookTable, node.Plugins = bundle.Hooks, reg
-		if err := h.UseNodeHooks(node, bundle, name); err != nil {
-			return err
-		}
-	}
+	// built-in hooks through the image's plugin, programs as transient units. They are set up in
+	// the checks, so an error doing so is waited out and then recorded as the boot's failure.
+	node.Plugins = reg
+	h.NodeHooksAtCheck(node, func() (*orchestration.Bundle, error) {
+		b, err := loadBundle(contract.DefaultDir)
+		node.HookTable = hookTable(b)
+		return b, err
+	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	switch {
@@ -510,8 +503,11 @@ func (d daemon) serve() error {
 		f, _ := flavor.Active[flavor.Health](srv.Plugins)
 		h := chalkd.DefaultHealth(f)
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
+		// An error setting up the node health hooks leaves chalkd serving; the health checks
+		// try again and report it.
 		if err := h.UseNodeHooks(srv, bundle, srv.NodeName()); err != nil {
-			return err
+			log.Printf("set up the node health hooks: %v", err)
+			h.NodeHooksAtCheck(srv, func() (*orchestration.Bundle, error) { return bundle, nil })
 		}
 		srv.Healthy, srv.StatusHealthy = h.CheckIgnoring, h.CheckRecent
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
