@@ -51,7 +51,7 @@ Three flags chalkos sets take your value: `kubelet-preferred-address-types`, `pr
 `enable-admission-plugins: PodSecurity` runs the API server with
 `--enable-admission-plugins=NodeRestriction,PodSecurity`. `disable-admission-plugins` must not name
 `NodeRestriction`, which keeps each kubelet to its own Node and pods, or
-`ValidatingAdmissionPolicy`, which runs the revoked nodes' policy.
+`ValidatingAdmissionPolicy`, which runs the retired names' policy.
 
 ## Protected kubelet flags
 
@@ -113,7 +113,7 @@ manager `chalkd`. chalkd renders the first four from the node's cluster.
 | 5 | The objects of the `Addon` documents: each document's `spec.objects` in their order, and the documents in the order of their names |
 
 The admission policy `chalkos-revoked-nodes` is not among these objects. A control plane applies it
-whenever the list of revoked nodes changes.
+whenever the list of retired names changes.
 
 ## Kubernetes status states
 

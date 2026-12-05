@@ -200,9 +200,8 @@ file of their own, with the least role their work needs:
 - admin may call every method chalkd serves, but for the one nodes renew their own
   certificates with.
 
-Nothing revokes a single client file.
-[Take access away](access.md#take-access-away)
-describes how to take access away.
+`chalkctl node revoke` refuses a client file's certificate by its name, as
+[Take access away](access.md#take-access-away) describes.
 
 ## Pass the secrets file or a client file
 

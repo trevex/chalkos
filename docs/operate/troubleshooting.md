@@ -237,8 +237,9 @@ see each other's locks. The nodes' fences still refuse a command whose token ano
 overtook, though only at its next change, after it may have changed some nodes.
 
 `chalkctl install` takes no lock, so a cluster's nodes install side by side: it seeds the new node
-with the newest token its run directories record. With `--ignore-revoked`, which changes revocations
-through the control planes, it takes the lock and a token like any other command. A dry run,
+with the newest token its run directories record. With `--ignore-revoked`, which moves a revoked
+name's cutoff and pushes it to the other nodes, it takes the lock and a token like any other
+command. A dry run,
 `config apply --dry-run`, and `config apply --staged --diff` change nothing, take no lock and send no
 token, and nodes do not fence them.
 

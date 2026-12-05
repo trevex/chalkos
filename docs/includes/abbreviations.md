@@ -13,23 +13,27 @@
 *[Fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
 *[Maintenance mode]: The mode chalkd runs in on a node that is not installed.
 *[Node certificate]: The certificate chalkd serves and authenticates with.
+*[Trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
 *[cluster endpoint]: Where kubelets, kubeconfigs and joining control planes reach the cluster's API server: the Endpoint document that spec.endpoint of the Cluster document references.
 *[cluster registry]: A container registry on a Kubernetes cluster's control planes, which containerd on every node asks first for the images of the hosts it mirrors.
 *[config documents]: One object of a node's config, written in YAML like a Kubernetes object.
 *[fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
 *[maintenance mode]: The mode chalkd runs in on a node that is not installed.
 *[node certificate]: The certificate chalkd serves and authenticates with.
+*[trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
 *[Config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[Firewall policy]: A FirewallPolicy document: what a router's firewall does with new connections from one firewall zone to another, or to the router itself, as rules in order and a default.
 *[Fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
 *[Image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[Previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
+*[Revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
 *[config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[firewall policy]: A FirewallPolicy document: what a router's firewall does with new connections from one firewall zone to another, or to the router itself, as rules in order and a default.
 *[fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
 *[image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[module policies]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
+*[revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
 *[router features]: A part of a flavor that an image keeps or leaves out with an image option of its own, such as chalkos.router.bgp.enable or chalkos.kubernetes.longhorn.enable.
 *[Control planes]: A node that runs etcd and the Kubernetes API server, controller-manager and scheduler.
 *[Firewall zones]: A FirewallZone document: a named set of a router's interfaces and VRFs whose connections the firewall policies treat alike.
@@ -42,7 +46,7 @@
 *[Module groups]: A named set of kernel modules an image carries.
 *[Module policy]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[Recovery keys]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.
-*[Revoked nodes]: A node shut out of the cluster by name with chalkctl node revoke.
+*[Retired names]: A node name on the secrets file's retired list, set with chalkctl node revoke --retire.
 *[Staged images]: An image that an upgrade wrote to a node's inactive slot without making it boot next, as chalkctl upgrade --until stage does.
 *[boot counting]: systemd-boot's count of the tries a newly installed image has left.
 *[control plane]: A node that runs etcd and the Kubernetes API server, controller-manager and scheduler.
@@ -50,7 +54,7 @@
 *[module groups]: A named set of kernel modules an image carries.
 *[module policy]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[recovery keys]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.
-*[revoked nodes]: A node shut out of the cluster by name with chalkctl node revoke.
+*[retired names]: A node name on the secrets file's retired list, set with chalkctl node revoke --retire.
 *[router flavor]: A predefined set of NixOS modules that chalkos ships, which an image lists in its modules like any other module to take on a role.
 *[staged images]: An image that an upgrade wrote to a node's inactive slot without making it boot next, as chalkctl upgrade --until stage does.
 *[Blessed boot]: A boot that the health check found healthy.
@@ -61,7 +65,7 @@
 *[Health check]: The check that decides whether a counted boot is healthy.
 *[Module group]: A named set of kernel modules an image carries.
 *[Recovery key]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.
-*[Revoked node]: A node shut out of the cluster by name with chalkctl node revoke.
+*[Retired name]: A node name on the secrets file's retired list, set with chalkctl node revoke --retire.
 *[Secrets file]: The file that holds every secret of a cluster, written once by chalkctl gen secrets.
 *[Staged image]: An image that an upgrade wrote to a node's inactive slot without making it boot next, as chalkctl upgrade --until stage does.
 *[blessed boot]: A boot that the health check found healthy.
@@ -73,7 +77,7 @@
 *[health check]: The check that decides whether a counted boot is healthy.
 *[module group]: A named set of kernel modules an image carries.
 *[recovery key]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.
-*[revoked node]: A node shut out of the cluster by name with chalkctl node revoke.
+*[retired name]: A node name on the secrets file's retired list, set with chalkctl node revoke --retire.
 *[secrets file]: The file that holds every secret of a cluster, written once by chalkctl gen secrets.
 *[staged image]: An image that an upgrade wrote to a node's inactive slot without making it boot next, as chalkctl upgrade --until stage does.
 *[Change rule]: A CEL expression that a config must make true for the image to accept it.

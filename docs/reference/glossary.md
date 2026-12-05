@@ -579,14 +579,22 @@ does not unseal. chalkos derives it from the
 [`chalkctl recovery-key`](cli/chalkctl_recovery-key.md) prints it. See
 [Storage and encryption](../how-it-works/node/storage.md).
 
-## Revoked node { #revoked-node }
-<!-- abbr: revoked nodes, Revoked nodes -->
+## Retired name { #retired-name }
+<!-- abbr: retired names, Retired names -->
 
-A node shut out of the cluster by name with [`chalkctl node revoke`](cli/chalkctl_node_revoke.md).
-Control planes list it in the ConfigMap `kube-system/chalkos-revoked-nodes` and refuse to renew
-its node certificate, and the API server denies every write by its kubelet. Its certificates stay valid
-until they expire. [`chalkctl node unrevoke`](cli/chalkctl_node_unrevoke.md) lets the name back in. See
-[Kubernetes certificates](../how-it-works/kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals).
+A node name on the secrets file's retired list, set with
+[`chalkctl node revoke --retire`](cli/chalkctl_node_revoke.md). No certificate is ever issued for
+it again, and chalkd on every node refuses every certificate of it. With the Kubernetes flavor,
+the API server's admission policy denies every write by its kubelet. A retired name is never
+dropped. See
+[Chain of trust](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name).
+
+## Revocation list { #revocation-list }
+
+The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every
+node by [`chalkctl node revoke`](cli/chalkctl_node_revoke.md). chalkd refuses a node or client
+certificate of a listed name issued before its cutoff; a certificate issued later passes. See
+[Chain of trust](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name).
 
 ## Rollback { #rollback }
 
@@ -676,6 +684,14 @@ config](#previous-config) at a deadline unless chalkctl confirms it. While it is
 refuses other deliveries, upgrades and image rollbacks, and a reboot ends it with the config from
 before it. See [Config and fleet
 documents](../how-it-works/node/config.md#a-trial-rolls-a-config-back-unless-it-is-confirmed).
+
+## Trust generation { #trust-generation }
+
+A counter in the secrets file that moves on with every change of what nodes trust or refuse: each
+phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the
+[revocation list](#revocation-list) or the [retired names](#retired-name). Nodes keep the highest
+one they were given, and chalkctl refuses a secrets file whose generation is lower, as a stale
+copy. See [Chain of trust](../how-it-works/node/trust.md#the-trust-generation-refuses-a-stale-secrets-file).
 
 ## UKI { #uki }
 <!-- abbr: UKIs -->

@@ -13,10 +13,10 @@ service credentials.
 ## What the secrets file holds
 
 The secrets file is a JSON document of version 4 with two levels. Core material sits at the top:
-the OS CA, the secret every node's recovery key derives from, and the age recipients the file is
-encrypted to. Under `clusters`, each cluster of the fleet documents has a part of its own: its
-flavor, its node CA, and the managed materials its images declare, such as a Kubernetes cluster's
-CAs, service-account key and encryption key.
+the OS CA, the secret every node's recovery key derives from, the age recipients the file is
+encrypted to, the trust generation and the two revocation lists. Under `clusters`, each cluster of
+the fleet documents has a part of its own: its flavor, its node CA, and the managed materials its
+images declare, such as a Kubernetes cluster's CAs, service-account key and encryption key.
 
 ```json
 {
@@ -25,6 +25,9 @@ CAs, service-account key and encryption key.
   "osCA": {"certificate": "-----BEGIN CERTIFICATE-----…", "key": "…"},
   "recoverySecret": "…",
   "recipients": ["age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux"],
+  "trustGeneration": 8,
+  "revocations": {"version": 2, "list": "eyJ2ZXJzaW9uIjoyLC…", "signature": "MEUCIQ…"},
+  "retired": {"version": 1, "list": "eyJ2ZXJzaW9uIjoxLC…", "signature": "MEQCIF…"},
   "clusters": {
     "lab": {
       "flavor": "kubernetes",
@@ -51,8 +54,25 @@ CAs, service-account key and encryption key.
   declares any more.
 - Every cluster holds a node CA of its own, signed by the OS CA, whose subject names the cluster,
   such as `chalkos node CA lab 2026-12`. It issues the certificates of that cluster's nodes alone.
-- `pendingRevocations` lists, per cluster, the revocations a command run with `--ignore-revoked`
-  did not refresh.
+- `trustGeneration` moves on with every change of what nodes trust or refuse: each phase of an OS
+  CA or node CA rotation, a new cluster's node CA, and every change of the lists. Nodes keep the
+  highest generation they were given, and chalkctl refuses a file whose generation is lower than
+  theirs, as a stale copy:
+
+    ```console
+    $ chalkctl config apply --cluster lab --secrets old-secrets.age
+    chalkctl: the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. A rotation or revocation finished with a newer copy of old-secrets.age; use that copy. Nothing was delivered
+    ```
+
+- `revocations` and `retired` are the revocation list, a cutoff per name, and the retired names.
+  Each holds its JSON as `list`, in base64, with its `version` and the OS CA's `signature` over
+  those bytes, which every node checks.
+  [Revocation lists refuse certificates by name](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name)
+  shows what the lists hold. `chalkctl node revoke`, `unrevoke` and `prune-revoked` change them;
+  an edit by hand breaks the signature, and chalkctl refuses the file.
+- `pendingRevocations` lists, per cluster, the retired names whose flavor part failed, such as
+  the Kubernetes API server's admission policy while no control plane answered. The cluster's next
+  command runs them again first.
 
 Whoever holds the file can install a node into any cluster of the fleet, issue themselves any
 client certificate and decrypt every node's disks with physical access to them.
@@ -300,6 +320,13 @@ waiting for the run of lab (chalkctl rotate lab/serviceAccountKey (pid 41377))
 With `--out`, or with the secrets from standard input, it holds the secrets file's lock for the
 whole command, so it does not wait: it fails naming the holder, and you run it again once that
 command ended.
+
+`chalkctl node revoke`, `node unrevoke` and `node prune-revoked` change the trust generation and
+the revocation lists, which belong to the core part of the file. They take every cluster's run lock
+the same way and wait for a lock another command holds, so no rotation runs while they change the
+lists. They then lock the secrets file for each write alone. A secrets file from standard input
+can't be written back, so they refuse it. A node CA rotation moves the trust generation as well:
+its save raises the file's generation to its own when the file's is lower.
 
 An OS CA rotation does not begin while a cluster's node CA rotates, nor the converse, since both
 change node CAs. While a `chalkctl rotate os-ca` command runs it holds every cluster's run lock, so

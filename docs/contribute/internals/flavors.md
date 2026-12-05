@@ -36,7 +36,8 @@ import it without cycles.
 | `CAs` | When the CAs of its secrets expire, as `Expiry` values. | `sdk.Expiries`. |
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
-| `Revocation` | Its list of revoked nodes: which nodes it lists, the refusal to hand one anything, the refresh of a revocation, the nodes that hold the node CA, and the prune after a rotation. | chalkctl's deliveries, installs and renewals; the rotation driver. |
+| `Revoker` | Its part of a revocation list's entry: what the cluster's own software refuses beyond chalkd, such as the Kubernetes API server's admission of retired names. | `chalkctl node revoke`, and every command of the cluster that runs its pending revocations first. |
+| `NodeCAHolders` | The nodes that hold the cluster's node CA and renew node certificates with it, such as Kubernetes's control planes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node CA. |
 | `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every fleet documents it loads, and `chalkctl validate`. |
 
 Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows of
@@ -48,14 +49,13 @@ node set implement them, and so does the rotation driver's `Run`; each implement
 the package's `ViaFirst` on top of its `Call`. An error about one node is a `NodeError`, which
 `Named` makes and which names the node once.
 
-The contract names no program's commands. A `Revocation` refuses a node with typed errors:
-`RevokedError` while the flavor lists the node as revoked, `UnknownRevokedError` while no node
-says which nodes are, `NotRefreshedError` for the revocations a refresh left, and
-`PartialClusterError` when the call needs documents the cluster lacks. A `Revoked` carries
-`Since`, when the node was revoked, which the rotation driver prints. `Refresh` returns a
-`Refreshed` for each revocation it refreshed, with `Again` set for a node it revoked again, rather
-than text. Each program words these errors and results itself, and `RevokedSince` words a time of
-revocation for all of them.
+The contract names no program's commands. The revocation lists are core: the secrets file holds
+them, chalkd enforces them, and chalkctl's `node revoke`, `unrevoke` and `prune-revoked` change
+them. A `Revoker` gets each entry as an `Entry`, a name with its cutoff or `Retired` set, through
+`Nodes` under the command's fence, and returns a line that says what it did, or `""` for an entry
+it needs nothing for. Kubernetes's `Revoke` calls its control planes' built-in hook `revoke` for a
+retired name and does nothing for a cutoff. When `Revoke` fails, chalkctl records the entry in the
+cluster's `pendingRevocations` and runs it again before the cluster's next command.
 
 ## Where each concept lives
 
@@ -70,7 +70,7 @@ and to the SDK otherwise.
 | Validators | `Validators`; the router's `Linked`, from the table in `router/derive` that chalkos-render runs | Nix declares the validator program in the image. |
 | Status | `Status` reads the section | chalkctl's `StatusWriter` prints it; the console's tab reads and shows it itself. |
 | Roles | `Roles` | The engine's policies hold and order the nodes by the observed `Role`. |
-| Revocation | `Revocation` | chalkctl's `RevocationAdvice` words its errors and what its `Refresh` did; chalkctl keeps `--ignore-revoked` and the secrets file's record of revocations not refreshed. |
+| Revocation | `Revoker`; the lists themselves are core, in `pkg/clustersecrets` | chalkctl's `CutoffWarning` says what a cutoff leaves valid in the cluster's own software; chalkctl keeps `--ignore-revoked` and the secrets file's pending revocations. |
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
 | Deliveries | none: chalkctl cuts every node's materials from the image's declarations | chalkd's `Delivery` checks a delivery and the materials it carries. |
@@ -190,25 +190,22 @@ add what needs chalkctl's commands or terminal:
 
 - `Commands` adds commands, titled in chalkctl's help.
 - `StatusWriter` prints the section the SDK flavor's `Status` reads.
-- `RevocationAdvice` words the SDK flavor's revocation errors, and the line of each revocation
-  its `Refresh` refreshed, with chalkctl's commands, such as `chalkctl node unrevoke`.
+- `CutoffWarning` warns, after `chalkctl node revoke` sets a cutoff, of what the cluster's own
+  software still accepts, such as the Kubernetes API server's kubelet client certificates.
 - `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot`
   (`UpgradeOptions`) and of `chalkctl config apply` (`ApplyOptions`) that fill the run's options
   of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
-chalkctl refuses to hand a node materials or certificates while the SDK flavor's
-`Revocation.Admit` refuses it, or while the secrets file records the node's revocation as not
-refreshed. With `--ignore-revoked` it hands them out anyway and has the SDK flavor `Refresh` the
-revocations after, so no prune drops a node while what it got is valid.
+chalkctl refuses to reach a node whose certificate its name's cutoff revokes, and to deliver to a
+cluster whose fleet documents list a retired name. With `--ignore-revoked`, `node renew` and
+`install` hand the node a certificate anyway and move its cutoff past it, so it stays revoked.
 
 `pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the targets a flavor rotates
-itself; the driver rotates the materials no flavor claims generically. The driver leaves out of every rotation the nodes a flavor's `Revocation` lists as revoked,
-delivers the node CA to the nodes its `NodeCAHolders` names, and has it `Prune` the revoked nodes
-when a rotation ends. With `Request.IgnoreRevoked` the driver asks no flavor which nodes are
-revoked: every node passed takes part, and refreshing the revocations of the revoked ones it
-handed something is the caller's job, as `Driver.BeforePhase` lets it find them and
-`Request.KeepRevoked` keeps the prune from dropping them when that fails.
+itself; the driver rotates the materials no flavor claims generically. The driver leaves out of
+every rotation the nodes whose names are retired, or whose node certificates their names' cutoffs
+revoke, and delivers the node CA to the nodes a flavor's `NodeCAHolders` names. With
+`Request.IgnoreRevoked` every node passed takes part.
 
 The rotation driver in `pkg/sdk/rotation` runs the rotations of the OS CA and the node CA itself,
 since every node takes part in them, and asks the flavors it is passed for the other kinds.

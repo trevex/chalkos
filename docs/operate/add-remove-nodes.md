@@ -1,14 +1,14 @@
 ---
 title: "Add and remove nodes"
-description: "Add a node to the fleet documents and install it, reinstall a node, take it out of the cluster for good, or reuse its name"
+description: "Add a node to the fleet documents and install it, reinstall a node, revoke its old certificates, or retire its name for good"
 ---
 
 # Add and remove nodes
 
 This page is for an operator who changes which machines belong to a running cluster. It adds a
 worker `w1` to the cluster of the `cluster-metal` template, reinstalls a node on its machine,
-removes and revokes `w1` again, and gives a revoked name to a new node. At the end the fleet
-documents names exactly the nodes that run, and `chalkctl validate` accepts it.
+revokes a node's old certificates, and retires `w1` when its machine leaves for good. At the end
+the fleet documents name exactly the nodes that run, and `chalkctl validate` accepts them.
 
 ## Before you begin
 
@@ -143,7 +143,10 @@ To reinstall `w1`:
       --wipe-disk
     ```
 
-The node keeps its name and its recovery key, and gets new certificates.
+The node keeps its name and its recovery key, and gets new certificates. Its old certificates
+stay valid until they expire. When the old disk leaves your hands, or a copy of the node's key may
+exist, revoke them before the reinstall, as
+[Revoke a node's old certificates](#revoke-a-nodes-old-certificates) describes.
 [Replace what a disk holds](install.md#replace-what-a-disk-holds) explains `--wipe-disk`.
 
 A VM installed in place can boot the installer as a CD-ROM in the same way.
@@ -153,8 +156,9 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 
 ## Remove a node from the cluster
 
-Removing a node takes it out of the fleet documents and the repository. With the Kubernetes flavor,
-it also revokes the node, so the machine cannot come back with the certificates it still holds.
+Removing a node retires its name and takes it out of the fleet documents and the repository. A
+retired name is never issued a certificate again, so the machine cannot come back with the
+certificates it still holds.
 
 !!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
 
@@ -167,8 +171,9 @@ it also revokes the node, so the machine cannot come back with the certificates 
 
 To remove `w1`:
 
-1. With the Kubernetes flavor, revoke the node with `chalkctl node revoke w1`, as
-   [Revoke a removed node](#revoke-a-removed-node) describes.
+1. Retire the name with `chalkctl node revoke w1 --retire`, as
+   [Retire a node's name](#retire-a-nodes-name) describes. Retire it while the fleet documents
+   still list it, so the cluster's flavor refuses the name too.
 2. Power the machine off.
 3. Delete its entry from its pool's `nodes` in `chalkos.yaml`.
 4. Delete its file, `nodes/w1.yaml`, unless another node still names it.
@@ -189,179 +194,144 @@ Removing a node from the fleet documents changes nothing on the machine. Its dis
 installed node, with its encrypted volumes sealed to the machine's TPM. The node's recovery key
 still derives from the secrets file and the node's name, so whoever holds the secrets file can
 still unlock that disk. chalkos has no command that erases a disk. To use the machine for another
-node, install that node with `--wipe-disk`.
+node, install that node, under a new name, with `--wipe-disk`.
 
-The removed node's certificates also stay valid until they expire. Its node certificate expires a
-year after it was issued or last renewed. A node whose image runs no Kubernetes renews it only
-through `chalkctl node renew`, so not renewing it ends the node's access within a year.
-`chalkctl rotate os-ca` ends it at once, because it gives every remaining node a certificate of a
-new node CA. [Choose what to rotate](access.md#choose-what-to-rotate) describes the rotation.
+## Revoke a node's old certificates
 
-## Revoke a removed node
-
-With the Kubernetes flavor, a removed node can still renew its node certificate through a control
-plane, and its kubelet client certificate stays valid for up to a year. With them, the machine
-could register its Node again. `chalkctl node revoke` cuts the node off by name, at once and
-without a rotation:
+`chalkctl node revoke` sets a cutoff for a name: every node and client certificate of the name
+issued before the cutoff is refused by every node of the fleet. A certificate issued later passes,
+so a node reinstalled under the name is let in. Revoke a node this way before its disk leaves your
+hands, when its machine may be compromised, or when a copy of its key may exist:
 
 ```console
-$ chalkctl node revoke w1 --secrets=secrets.age
-revoked node w1 (since 2026-10-23T22:42:25Z); deleted its Node object
+$ chalkctl node revoke w1 --reason "disk replaced; reinstalling" --secrets=secrets.age
+revocations v2: certificates of w1 issued before 2026-12-04T09:14:00Z are revoked
+trust generation 7 → 8
+pushed to 4 of 4 nodes
+chalkctl: warning: cluster cluster (kubernetes): a time cutoff can't block kubelet client certificates by name; w1's kubelet client certificates issued before the cutoff stay valid at the API server until they expire (at most 2027-12-04T09:14:00Z). If w1 may be compromised, rotate the Kubernetes CAs: chalkctl rotate cluster/cas
 ```
 
-A control plane records the name and the time in the ConfigMap `kube-system/chalkos-revoked-nodes`
-and deletes the node's Node object, so `kubectl delete node` is not needed. The revocation
-takes effect within seconds, and the other control planes' API servers pick it up shortly after.
+The command needs the secrets file, and writes the new list into it. It takes the run lock of every
+cluster of the fleet documents, so it fails while another command of any cluster runs. It then
+pushes the new lists to every node that answers. A node that does not answer gets them with the
+next delivery that reaches it, and the command names it:
+
+```text
+pushed to 3 of 4 nodes (w1: unreachable; it gets the lists with its next delivery)
+```
+
 From then on:
 
-- Control planes refuse to renew the node's node certificate.
-- chalkd approves none of its kubelet serving certificates.
-- The API server denies every write by its kubelet, so the kubelet can neither register its Node
-  again nor renew its kubelet client certificate.
-- `chalkctl rotate` skips the node, and `chalkctl node renew`,
-  `chalkctl config apply` when it delivers materials and `chalkctl install` refuse it unless
-  `--ignore-revoked` is given. With `--ignore-revoked`, they and rotate refresh the node's revocation once they have
-  handed it certificates.
-
-The command needs an admin client file or the secrets file. It goes through a control plane: the one
-`--via` names, or the first other one that answers. The removed node does not have to run, and it
-does not have to be in the fleet documents any more. Revoking a node twice keeps the first time.
-Every control plane applies the API server's admission policy again within about 10 seconds of a
-change to the ConfigMap, so an edit with `kubectl edit` takes effect too. Revoke and unrevoke nodes
-with chalkctl all the same, because an edit by hand skips the commands' checks.
-
-Before it revokes the node, `chalkctl node revoke` asks every other control plane whether it reads
-the revoked nodes, and refuses while one does not answer or cannot read the list:
-
-```text
-chalkctl: not every control-plane node reads the revoked nodes (cp2: cannot read the revoked nodes: read the revoked nodes: connection refused); repair those, or pass --skip-read-check to revoke w1 anyway
-```
-
-Repair that control plane, then revoke again. `--skip-read-check` revokes the node at once; the API server
-denies its writes all the same.
-
-`chalkctl status` on a control plane lists the revoked nodes:
-
-```text
-revoked nodes:
-  w1  since 2026-10-23T22:42:25Z
-```
-
-The list has room for about 2,000 short names, because the API server compiles the admission
-policy only up to a length. Control planes drop no revoked node by themselves.
-[`chalkctl node prune-revoked`](../reference/cli/chalkctl_node_prune-revoked.md) drops each node
-whose certificates have all expired, a year and two days after the revocation by default. The
-finishes of `chalkctl rotate os-ca` and `chalkctl rotate <cluster>/cas` drop those too, and every
-node revoked before both rotations, as [Reuse a removed node's name](#reuse-a-removed-nodes-name)
-describes.
-Once the list is more than 80% full, `chalkctl status` adds a line under `revoked nodes:`:
-
-```text
-  the list is 83% full; drop the expired revocations with chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate lab/cas, each to its finish, which drops the nodes revoked before both
-```
-
-The status summary counts it as the problem `revoked nodes list 83% full`, and
-`chalkctl node revoke` prints `the revoked nodes fill 83% of their room;` with the same advice
-after the revocation. Run `chalkctl node prune-revoked` to make room, and rotate the OS CA and the
-Kubernetes CA when that is not enough. A control plane refuses a revocation that would overfill
-the list, with the same advice and the reason `kubernetes.chalkos.dev/REVOKED_LIST_FULL`.
-
-The revoked node keeps its certificates until they expire, and the API server still answers its
-kubelet's reads. [What revoking a node cuts off](../how-it-works/kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals)
-lists what the node can still do.
-
-A control plane cannot be cut off this way, because its disk holds the node CA's and the
-Kubernetes CA's keys. `chalkctl node revoke` refuses a node that is still an etcd member, and the
-control plane that `--via` names. Take the control plane out of etcd first, with
-`chalkctl etcd leave`, or with `chalkctl etcd remove-member` when its machine is gone. Revoke it,
-then rotate `os-ca` and `<cluster>/cas` with `chalkctl rotate`, as
-[Manage access and certificates](access.md#rotate-the-os-ca) and
-[Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describe.
-`--allow-control-plane` revokes an etcd member all the same.
-
-Revocation needs the Kubernetes flavor. A node whose image lacks it answers
-`chalkctl node revoke` and `chalkctl node unrevoke` with `UNIMPLEMENTED` and
-`the kubernetes flavor is not in this image`, so a `--via` that names such a node fails. A cluster
-without Kubernetes keeps no revoked nodes. There, a removed node loses its access when nobody
-renews its node certificate, within a year, or at once with `chalkctl rotate os-ca`, as
-[Remove a node from the cluster](#remove-a-node-from-the-cluster) describes.
-
-## Reuse a removed node's name
-
-A revoked name stays blocked for every machine, so a node installed afresh as `w1` is shut out as
-well. To give the name to a new node, rotate the two CAs the old node's certificates chain to.
-The finish of the second rotation drops the name from the revoked nodes:
-
-1. Remove the revoked node from the fleet documents, if it is still there.
-2. Rotate the OS CA with `chalkctl rotate os-ca`, to its finish, as
-   [Rotate the OS CA](access.md#rotate-the-os-ca) describes.
-3. Rotate the Kubernetes CA with `chalkctl rotate <cluster>/cas`, to its finish, as
-   [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describes. Once
-   every node confirmed the finish, a control plane drops the nodes revoked before both rotations,
-   and chalkctl names them:
+- chalkd on every node refuses the old certificates of `w1`, as a client and as a node peer, and
+  closes the connections they opened.
+- No control plane renews `w1`'s node certificate, because the old one it would authenticate with
+  is refused.
+- `chalkctl config apply`, `chalkctl node renew` and the other commands that reach a node refuse
+  `w1` while it presents a certificate from before the cutoff:
 
     ```text
-    dropped 1 node from the revoked nodes, which nothing lets back in: w1
-    the revoked nodes fill 0% of their room
+    chalkctl: w1 is revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z; pass --ignore-revoked to reach it
     ```
 
-    When this prune fails, the rotation is finished all the same, and chalkctl warns
-    `the revoked nodes were not pruned: ...; once that is fixed, prune them with chalkctl node prune-revoked`.
-    Fix what it names, then prune:
+    `chalkctl node renew --ignore-revoked` and `chalkctl install --ignore-revoked` give the node a
+    new certificate all the same, and move the cutoff past it, so the node stays revoked.
+    `chalkctl rotate` skips the node and names it.
 
-    ```console
-    $ chalkctl node prune-revoked
-    dropped 1 node from the revoked nodes, which nothing lets back in: w1
-    the revoked nodes fill 0% of their room
-    ```
+The warning comes from the Kubernetes flavor. The API server knows nothing of the revocation list,
+and a kubelet client certificate names its node, so the old machine's kubelet keeps writing to the
+API server until its certificate expires. Rotate the Kubernetes CAs, as
+[Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describes, when that
+matters. A retired name has no such gap, because the Kubernetes flavor refuses it at the API server
+as well.
 
-4.  Add the node to the fleet documents and install it, as [Install the new
-   node](#install-the-new-node) describes. It joins as usual.
+A control plane holds the node CA's key and, with the Kubernetes flavor, the Kubernetes CAs' keys.
+A cutoff refuses its old certificates, but whoever holds a copy of its disk can issue new ones. A
+compromised control plane needs rotations of `os-ca`, its cluster's `node-ca` and, with Kubernetes,
+its cluster's `cas`, as [Manage access and certificates](access.md#rotate-the-os-ca) describes.
 
-The two rotations may run in either order. The finish of the first one drops no node for its CA,
-because the other CA still predates the revocation. Without the rotations, `chalkctl node prune-revoked` drops
-the name once the old node's certificates have expired, a year and two days after the revocation
-by default.
+### Reinstall the node under its name
 
-Remove the revoked node from the fleet documents before you rotate with `--ignore-revoked`. Such a
-rotation gives every node of the fleet documents certificates of the new CA, the old node too. After
-each phase it refreshes the old node's revocation, so the name stays listed: the new CA predates the
-refresh, and the expiry counts from it. Freeing the name then takes the two rotations above again,
-each to its finish. When a refresh fails, rotate fails, names `chalkctl node revoke <node>
---refresh`, and records the revocation in the secrets file. Later runs refresh it first, and the
-finish prunes nothing while it is recorded; run the named command once a control plane answers.
-[Pruning drops entries that keep no node
-out](../how-it-works/kubernetes/certificates.md#pruning-drops-entries-that-keep-no-node-out)
-explains the rules.
+A revoked name installs as usual. The install issues a certificate after the cutoff, so the
+reinstalled node is let in, and its old certificates stay refused:
 
-`chalkctl node prune-revoked` refuses while the secrets file records a rotation of the OS CA or
-the Kubernetes CAs, because a node that has not applied the finish may still trust the old CA.
-With a client file, the command cannot see a running rotation, so run it only when none runs.
-
-`chalkctl node unrevoke` removes a name from the list without waiting for a prune. Unrevoke
-before or after a rotation, not while one is paused: a node unrevoked between two runs of
-`chalkctl rotate` missed the phases it was skipped in, and the rotation may stop at it.
-
-The control plane checks that the OS CA and the Kubernetes CA it trusts were all made after the
-revocation. While one of them predates it, the old node's certificates would work again, so
-`chalkctl node unrevoke` refuses and names the rotations missing:
-
-```text
-chalkctl: cp1: failed_precondition: w1 was revoked at 2026-10-23T22:42:25Z, but the OS CA (chalkctl rotate os-ca) and the Kubernetes CA (chalkctl rotate lab/cas) may predate the revocation: the old node's certificates would work again until they expire; rotate them first, or pass --allow-old-ca to unrevoke w1 anyway
+```sh
+chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
 ```
 
-`--allow-old-ca` unrevokes the node without the rotations. Use it to let the old machine back in, for
-example after revoking the wrong node. Its old certificates then work again until they expire:
+[Reinstall a node on its machine](#reinstall-a-node-on-its-machine) gives the steps. With the
+Kubernetes flavor, the reinstalled node's kubelet registers its Node again under the same name.
+
+### Drop a cutoff
+
+`chalkctl node unrevoke` drops a name's cutoff, for example after revoking the wrong node. The old
+certificates then work again until they expire:
 
 ```console
-$ chalkctl node unrevoke w1 --allow-old-ca --secrets=secrets.age
-unrevoked node w1; its certificates from before 2026-10-23T22:42:25Z work again until they expire: the os-ca and lab/cas were not rotated since
-the old w1's kubelet does not register its Node again by itself: reboot it with chalkctl node reboot w1 --no-drain, or restart its kubelet; a node installed afresh as w1 registers as usual
+$ chalkctl node unrevoke w1 --secrets=secrets.age
+revocations v3: w1 has no cutoff any more
+trust generation 8 → 9
+pushed to 4 of 4 nodes
 ```
 
-The old machine's kubelet registers its Node once as it starts, and the revocation deleted that
-Node. Reboot the machine with `chalkctl node reboot w1 --no-drain`, and its Node comes back. The
-deleted Node holds no pods to drain.
+A cutoff keeps nothing out once every certificate it refuses has expired, a node certificate's
+lifetime of one year after the cutoff.
+[`chalkctl node prune-revoked`](../reference/cli/chalkctl_node_prune-revoked.md) drops those
+cutoffs:
+
+```console
+$ chalkctl node prune-revoked --secrets=secrets.age
+revocations v4: pruned w1, whose certificates have all expired
+trust generation 9 → 10
+pushed to 4 of 4 nodes
+```
+
+It prints `pruned nothing: every cutoff may still refuse a valid certificate` when no cutoff is
+old enough.
+
+## Retire a node's name
+
+`chalkctl node revoke --retire` puts a name on the retired list. No certificate is ever issued for
+a retired name again, and every certificate of the name is refused, whenever it was issued. Retire
+a name when its machine leaves the fleet for good:
+
+```console
+$ chalkctl node revoke w1 --retire --secrets=secrets.age
+retired: w1 (cluster cluster). The name can never be issued again.
+trust generation 8 → 9
+kubernetes (cluster): revoke on cp1: w1 added to the admission-policy list; its Node deleted
+pushed to 4 of 4 nodes
+chalkctl: remove w1 from StaticMachinePool control-plane (chalkos.yaml); a retired name can't be listed
+```
+
+The cluster whose fleet documents list the name has its flavor refuse it too. With the Kubernetes
+flavor, a control plane adds the name to the API server's admission policy and deletes its Node,
+so the old machine's kubelet can write nothing, and chalkd approves none of its kubelet serving
+certificates.
+[A retired name's kubelet can write nothing](../how-it-works/kubernetes/certificates.md#a-retired-names-kubelet-can-write-nothing)
+lists what that covers. When the flavor's part fails, for example because no control plane
+answers, the command warns, and the secrets file records the revocation as pending:
+
+```text
+chalkctl: warning: cluster cluster (kubernetes): revoke: ...; the revocation is pending, and the cluster's next command runs it again
+```
+
+Every later command of the cluster, `chalkctl rotate` and `chalkctl node prune-revoked` run the
+pending revocations first. `chalkctl node prune-revoked` drops nothing while one is pending.
+
+A retired name is never dropped, so it cannot be given to a new node. Give the new machine a new
+name. `chalkctl node unrevoke` refuses a retired name:
+
+```console
+$ chalkctl node unrevoke w1 --secrets=secrets.age
+chalkctl: w1 is retired, and retired names can't be restored; a replacement node needs a new name
+```
+
+`chalkctl install` refuses a retired name before it reaches the machine, and every command of a
+cluster whose fleet documents still list a retired name refuses to deliver to it:
+
+```text
+chalkctl: w1 is retired, but StaticMachinePool control-plane lists it; remove it from the fleet documents
+```
 
 ## Check that it worked
 

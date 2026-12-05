@@ -21,9 +21,12 @@ role its Organization names. A certificate whose chain passes through the node C
 | reader | a client certificate with the Organization `reader` | the methods that need reader |
 | operator | a client certificate with the Organization `operator` | the methods that need reader or operator |
 | admin | a client certificate with the Organization `admin`, or the certificate chalkctl issues itself from the secrets file | every method that needs reader, operator or admin |
-| `node` | a node certificate, which chains through the node CA | RenewNodeCertificate of the Kubernetes flavor alone |
+| `node` | a node certificate, which chains through a node CA of the node's own cluster | HookService.Run of the hooks whose role is `node`, such as the Kubernetes flavor's `issue-node-certificate`, and nothing else |
 
-No other role allows a method that needs `node`, and `node` allows no other method. A node in
+No other role allows a hook that needs `node`, and `node` allows no other method or hook. A node
+certificate from the node CA of another cluster is refused as a peer, and so is any certificate
+the node's revocation lists refuse, with `UNAUTHENTICATED` and the reason, such as
+`issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)`. A node in
 maintenance mode whose image was built without an OS CA treats every client as an admin, so a
 caller without a certificate may install it and run every diagnostic.
 
@@ -66,18 +69,18 @@ The Console column says whether [the console](#the-console) may call the method:
 | NodeService | SecureBootDrivers | reader | maintenance mode | |
 | NodeService | Shutdown | operator | maintenance and normal mode | action |
 | NodeService | Status | reader | normal mode | yes |
+| NodeService | UpdateTrust | admin | normal mode | |
 | NodeService | Upgrade | operator; admin when the request carries config or a fallback secret | normal mode | |
+| HookService | Run of `issue-node-certificate` | `node` | normal mode, answered by control planes of the Kubernetes flavor | |
+| HookService | Run of `revoke` | admin | normal mode, answered by control planes of the Kubernetes flavor | |
 | KubernetesService | Bootstrap | admin | normal mode | |
 | KubernetesService | DrainNode | operator | normal mode | |
 | KubernetesService | EtcdLeave | admin | normal mode | |
 | KubernetesService | EtcdMembers | reader | normal mode | |
 | KubernetesService | EtcdRemoveMember | admin | normal mode | |
-| KubernetesService | RenewNodeCertificate | `node` | normal mode, on control planes | |
-| KubernetesService | RevokeNode | admin | normal mode | |
 | KubernetesService | RotationStep | admin | normal mode | |
 | KubernetesService | Status | reader | normal mode | yes |
 | KubernetesService | UncordonNode | operator | normal mode | |
-| KubernetesService | UnrevokeNode | admin | normal mode | |
 | RouterService | Routes | reader | normal mode | |
 | RouterService | Status | reader | normal mode | yes |
 

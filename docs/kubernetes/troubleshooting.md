@@ -140,8 +140,8 @@ The line reads `leaving certificate request <name> pending: <reason>`. The most 
 - `node w1 does not report the address <address>`: the kubelet asks for an address the Node
   lacks. Compare `kubectl get node w1 -o wide` with the node's `Network` and `Node` documents.
 - `node w1 has no Node object`: the kubelet has not registered its Node yet.
-- `node w1 is revoked since <time>`: the node is revoked, as
-  [A node's writes are denied as revoked](#a-nodes-writes-are-denied-as-revoked) describes.
+- `node w1 is retired`: the node's name is retired, as
+  [A node's writes are denied as retired](#a-nodes-writes-are-denied-as-retired) describes.
 
 chalkd looks at the pending requests every 10 seconds and checks each one again, so it approves a
 request once the Node reports what the request asks for. chalkd approves no client certificate
@@ -223,32 +223,38 @@ chalkctl config apply w1 --materials --secrets=secrets.age
 chalkctl issues the certificate from the Kubernetes CA in the secrets file.
 [Certificates](../reference/certificates.md) lists every certificate and its lifetime.
 
-## A node's writes are denied as revoked
+## A node's writes are denied as retired
 
-The node's Node is gone, and its status shows a failing renewal that names a revocation:
-
-```text
-kubernetes worker: joined, node ready: unknown: nodes "w1" not found
-certificates:
-  node             expires 2027-10-23  renewal failing: the control plane at 192.168.100.11:50000: permission_denied: node w1 is revoked since 2026-10-23T22:42:25Z; chalkctl node unrevoke w1 lets it renew again; expires 2027-10-23T22:37:07Z
-```
-
-The API server answers every write by the node's kubelet, its Node registration included, with:
+The node's Node is gone, and the API server answers every write by its kubelet, its Node
+registration included, with:
 
 ```text
-nodes "w1" is forbidden: ValidatingAdmissionPolicy 'chalkos-revoked-nodes' with binding 'chalkos-revoked-nodes' denied request: node w1 is revoked since 2026-10-23T22:42:25Z
+nodes "w1" is forbidden: ValidatingAdmissionPolicy 'chalkos-revoked-nodes' with binding 'chalkos-revoked-nodes' denied request: node w1 is retired
 ```
 
-The name `w1` is in the cluster's revoked nodes, which `chalkctl status cp1` lists under
-`revoked nodes:`. Every machine of that name is shut out, a node installed afresh included.
+The name `w1` is retired: `chalkctl node revoke w1 --retire` put it on the secrets file's retired
+list, and a control plane added it to the admission policy. `chalkctl status cp1` lists it under
+`retired names:`. Every machine of that name is shut out, a node installed afresh included, and
+nothing takes a retired name off the list. Give the machine a new name, and install it under that
+name, as [Reinstall a node on its machine](../operate/add-remove-nodes.md#reinstall-a-node-on-its-machine)
+describes.
 
-- A new node that reuses the name joins once the name is off the list. Rotate `os-ca` and
-  `cas`: the finish of the second drops the name, as
-  [Reuse a removed node's name](../operate/add-remove-nodes.md#reuse-a-removed-nodes-name)
-  describes.
-- A node revoked by mistake comes back with `chalkctl node unrevoke w1 --allow-old-ca`, which lets its
-  old certificates work again. Then reboot it with `chalkctl node reboot w1 --no-drain`, because
-  its kubelet registers its Node only as it starts.
+## A node's calls are refused as revoked
+
+chalkctl refuses to reach a node whose certificate was issued before its name's cutoff:
+
+```text
+chalkctl: w1 is revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z; pass --ignore-revoked to reach it
+```
+
+The node's own calls fail too: its renewals through a control plane fail as unauthenticated, and
+the other nodes' chalkd log `rejected peer w1`. A cutoff fits a node that is reinstalled under its
+name: the install issues a certificate after the cutoff, and the node works again.
+
+- A node revoked by mistake comes back with `chalkctl node unrevoke w1`, which pushes the shorter
+  list to every node.
+- A node that keeps its disk but should stay revoked takes a new certificate with
+  `chalkctl node renew w1 --ignore-revoked`, which moves the cutoff past it.
 
 ## What next
 

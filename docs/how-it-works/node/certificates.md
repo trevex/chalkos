@@ -115,11 +115,22 @@ whose certificate is due a new one from the cluster's node CA, after the node's 
 `chalkctl node renew --cluster <cluster>` renews every due node of a cluster without a run.
 
 On a Kubernetes node, chalkd creates a new key and asks a control plane for a certificate through
-the Kubernetes flavor's [RenewNodeCertificate](../../reference/api.md#kubernetes-method-renewnodecertificate), on
-port 50000 of the cluster endpoint's host. It authenticates with its current certificate, and the
-control plane signs exactly the names of that certificate, whatever the request asks for. A
-control plane signs its own with the node CA it holds. A failed attempt keeps the current
-certificate and is retried after a minute, doubling up to an hour.
+the Kubernetes flavor's built-in hook `issue-node-certificate`, called with
+[HookService.Run](../../reference/api.md#hook-method-run) on port 50000 of the cluster endpoint's
+host. It authenticates with its current certificate, and the control plane signs exactly the names
+of that certificate, whatever the request asks for. The hook has the role `node`, which no client
+certificate has, so only a node of the cluster reaches it. It changes nothing on the control plane,
+so it takes no fence. The control plane refuses a retired name and a name whose cutoff lies in the
+future, and chalkd refuses a caller whose certificate the cutoff of its name revokes before the hook
+runs. A control plane signs its own certificate with the node CA it holds. A failed attempt keeps
+the current certificate and is retried after a minute, doubling up to an hour.
+
+The hook answers an operator's client with the role it needs:
+
+```console
+$ chalkctl node hook cp1 issue-node-certificate --arg certificateRequest=MIIBDTCBtAIBADAN...
+chalkctl: cp1: permission_denied: hook issue-node-certificate needs the node role
+```
 
 A node whose image runs no Kubernetes, such as a router, reaches no control plane, so it does not
 renew its node certificate by itself. Once the certificate is due, chalkd logs
@@ -263,29 +274,31 @@ Files issued during a rotation still trust the old OS CA when they verify the no
 finish, so whoever holds the old CA's key could pose as a node to them until they are issued
 again.
 
-## A client file is revoked by rotating its CA
+## A revocation list refuses certificates by name
 
-chalkos keeps no list of revoked certificates, so a certificate stays valid until it expires or
-its CA is removed. A leaked client file is revoked by rotating `os-ca`, which also retires every
-other client file of the old OS CA. Short `--ttl` values on client files limit how long a leak
-matters.
+Every node holds two lists from the secrets file, both signed with the OS CA's key: the
+revocations, a cutoff time per name, and the retired names. chalkd refuses a node or client
+certificate whose subject name is retired, or whose name has a cutoff and which was issued before
+it. A certificate issued after the cutoff passes, so a node reinstalled under its name works again.
+[`chalkctl node revoke`](../../reference/cli/chalkctl_node_revoke.md) sets a cutoff, or retires a
+name with `--retire`, and pushes the lists to every node of the fleet.
+[Revocation lists and the trust generation](trust.md#revocation-lists-refuse-certificates-by-name)
+explains the lists and how chalkd enforces them.
+
+A leaked client file is cut off by revoking its name: the name of a client certificate is the
+`--name` it was issued with. Its certificate is refused on every node that holds the new list. A
+node that did not get the list, because it was unreachable, gets it with its next delivery.
+Rotating `os-ca` refuses every client file of the old OS CA at once. Short `--ttl` values on
+client files limit how long a leak matters.
 
 `chalkctl rotate <cluster>/node-ca` retires the node certificates of the cluster's old node CA as
 node peers once its finish is applied: every node of the cluster then accepts the new node CA
 alone.
 
-!!! note "With the Kubernetes flavor, chalkctl node revoke shuts out one node"
-
-    A node is revoked by name with `chalkctl node revoke`. Its certificates then renew no more, and
-    the API server denies its kubelet every write. The certificates themselves stay valid until
-    they expire.
-    [Revoking a node cuts off its writes and renewals](../kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals)
-    explains what that covers.
-
 ## Limits
 
-- There is no revocation of a single certificate. Rotating a CA revokes every certificate it issued.
-  With the Kubernetes flavor, `chalkctl node revoke` shuts out one node by name.
+- There is no revocation of a single certificate. A cutoff refuses every certificate of a name
+  issued before it, and rotating a CA refuses every certificate it issued.
 - The CAs are not renewed automatically. A CA in its last year shows in the status, the node CA
   in its last 18 months, and a rotation replaces it.
 - Nodes whose image runs no Kubernetes renew their node certificates only when chalkctl runs on

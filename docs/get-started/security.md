@@ -18,6 +18,14 @@ explains with what each attacker position reaches:
 - The TPM releases the disk keys only under the Secure Boot state the node was installed under.
 - Nobody logs in: chalkd serves the only API, over mutual TLS, and checks the role of every call.
 - The keys that sign images and issue certificates never reach a node.
+- A revoked certificate is refused on every node that holds the current lists.
+  `chalkctl node revoke` sets a cutoff for a node's or a client's name, signs the list with the
+  OS CA's key and pushes it to every node, and chalkd refuses the name's certificates issued before
+  the cutoff, on new and open connections. The Kubernetes API server reads no such list: a revoked
+  node's kubelet client certificates stay valid there until they expire, unless the name is
+  retired with `--retire` or the Kubernetes CAs are rotated, as
+  [Revocation reaches Kubernetes through retired names](../how-it-works/kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
+  explains.
 
 This page is for operators who run chalkos and for anyone who finds a vulnerability in it. It holds
 the project's security policy, which `SECURITY.md` in the repository also holds, and describes how
