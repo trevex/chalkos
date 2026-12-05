@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -306,7 +307,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *
 	if r.creds, err = secretCredentials(r.cur); err != nil {
 		return nil, err
 	}
-	r.creds.secretsName = r.file.path
+	r.creds.secretsName = filepath.Base(r.file.path)
 	for i, c := range clusters {
 		addresses, err := f.addresses(c, "")
 		if err != nil {
@@ -334,7 +335,7 @@ func (r *fleetRevocation) fence(ctx context.Context) error {
 		names := c.s.names()
 		cctx, taken, err := engine.Take(ctx, c.store, c.s, engine.TakeRequest{
 			Cluster: c.s.cluster.name, Executor: r.a.executor, Read: names, Raise: names,
-			TrustGeneration: r.cur.TrustGeneration, Secrets: r.file.path,
+			TrustGeneration: r.cur.TrustGeneration, Secrets: r.creds.secretsName,
 		})
 		if err != nil {
 			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
