@@ -469,7 +469,8 @@ func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 }
 
 // newerTrust has the node of s hold a trust generation two above the test secrets file's, as after
-// a rotation or revocation another copy of the file finished, and returns the file's and the node's.
+// a rotation or revocation another copy of the file finished, and returns the file's and the
+// node's.
 func newerTrust(t *testing.T, ta *testApp, s *chalkd.Server) (uint64, uint64) {
 	t.Helper()
 	b, err := sdk.TrustBundleOf(ta.secrets, "lab")

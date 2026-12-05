@@ -491,8 +491,8 @@ type prepared struct {
 // prepareDelivery prepares the delivery of the fleet documents' config to the node t over conn: it
 // checks the config against the node's image and its rules, prints what it changes, asks for the
 // fallback secret, cuts the node's materials when they changed or --materials asks for them, and
-// builds the request. A node whose certificate a cutoff revokes is refused unless --ignore-revoked. f.try is the delivery's
-// trial. With --diff it prints the diff and returns nil.
+// builds the request. A node whose certificate a cutoff revokes is refused unless
+// --ignore-revoked. f.try is the delivery's trial. With --diff it prints the diff and returns nil.
 func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target, conn *client.Conn) (*prepared, error) {
 	// The staged image is the fleet documents' image for the node; the node checks the config
 	// against it again, and without one holds the config pending for the next upgrade's image.

@@ -256,8 +256,8 @@ func (a *Approver) Once(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// review approves one request if Approvable accepts it and its node's name is not retired. While the
-// retired names cannot be read, it leaves the request pending and returns unreadRevoked.
+// review approves one request if Approvable accepts it and its node's name is not retired. While
+// the retired names cannot be read, it leaves the request pending and returns unreadRevoked.
 func (a *Approver) review(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, revokedNodes func() (revoked.List, error), nodes func() ([]corev1.Node, error)) error {
 	if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName || decided(csr) {
 		return nil

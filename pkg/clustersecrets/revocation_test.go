@@ -149,8 +149,8 @@ func TestPruneRevocations(t *testing.T) {
 	}
 }
 
-// rotateThrough runs a rotation of the target through every phase, recording each applied, and calls
-// after with each step's index once it ran.
+// rotateThrough runs a rotation of the target through every phase, recording each applied, and
+// calls after with each step's index once it ran.
 func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i int)) {
 	t.Helper()
 	applied := func() error { return s.RecordApplied(cluster, now) }
