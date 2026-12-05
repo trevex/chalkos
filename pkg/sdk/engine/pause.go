@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -22,8 +21,38 @@ const (
 	PausedGateTimeout = "GateTimeout"
 )
 
-// errMaxPause ends a pause that lasted the run's MaxPause.
-var errMaxPause = errors.New("the pause lasted --max-pause")
+// errMaxPause ends a pause that lasted the run's MaxPause; errStopRequested a pause or a settle
+// the run's Stopper asked to stop.
+var (
+	errMaxPause      = errors.New("the pause lasted --max-pause")
+	errStopRequested = errors.New("a stop was requested")
+)
+
+// stoppable is ctx, which also ends, with errStopRequested, once a stop of the run is requested.
+func (e *Engine) stoppable(ctx context.Context) (context.Context, context.CancelFunc) {
+	c, cancel := context.WithCancelCause(ctx)
+	if stop := e.stopRequested; stop != nil {
+		go func() {
+			select {
+			case <-stop:
+				cancel(errStopRequested)
+			case <-c.Done():
+			}
+		}()
+	}
+	return c, func() { cancel(nil) }
+}
+
+// stopAt stops the run at the safe point where for a stop request, as every node of the run does
+// at its next safe point. pauseMu is held.
+func (e *Engine) stopAt(where string) error {
+	if e.pausedOut == nil {
+		e.mu.Lock()
+		e.pausedOut = &StoppedError{ID: e.rec.ID, At: where}
+		e.mu.Unlock()
+	}
+	return e.pausedOut
+}
 
 // PausedError is Run's error once a pause lasted MaxPause: the run ID stopped at the safe point At,
 // as "before cp2's hold", for Health, and its record says Paused; --resume continues it.
@@ -112,7 +141,14 @@ func (e *Engine) expectFrom(n *node, ph Phase) {
 func (e *Engine) settle(ctx context.Context, where string) error {
 	for _, h := range e.healths {
 		start := time.Now()
-		degraded, err := h.await(ctx, start, true)
+		wait, cancel := e.stoppable(ctx)
+		degraded, err := h.await(wait, start, true)
+		cancel()
+		if errors.Is(err, errStopRequested) {
+			e.pauseMu.Lock()
+			defer e.pauseMu.Unlock()
+			return e.stopAt(where)
+		}
 		if err != nil {
 			return err
 		}
@@ -143,9 +179,10 @@ func (e *Engine) safePoint(ctx context.Context, where string) error {
 
 // pause pauses the run at the safe point where for why, with obs: the record says Paused, and
 // the run waits until each cluster health has been OK for its settle, then runs on. A pause
-// longer than limit stops the run there with a *PausedError, which every other node of the run
-// gets at its next safe point. One node pauses at a time; another that finds the run resumed runs
-// on.
+// longer than limit stops the run there with a *PausedError, and a stop request during it with a
+// *StoppedError, which every other node of the run gets at its next safe point. One node pauses at
+// a time; another that finds the run resumed runs on. A gate's timeout without cluster health to
+// wait for runs the phase again at once, until limit.
 func (e *Engine) pause(ctx context.Context, why string, obs HealthObservation, where string, limit time.Duration) error {
 	e.pauseMu.Lock()
 	defer e.pauseMu.Unlock()
@@ -153,6 +190,10 @@ func (e *Engine) pause(ctx context.Context, why string, obs HealthObservation, w
 		return e.pausedOut
 	}
 	if why == PausedDegraded && !e.anyDegraded() {
+		return nil
+	}
+	if limit > 0 && len(e.healths) == 0 {
+		e.say("run: %s %s: %s; running the phase again", why, where, obs)
 		return nil
 	}
 	if err := e.paused(ctx, Paused, why, &obs); err != nil {
@@ -166,11 +207,16 @@ func (e *Engine) pause(ctx context.Context, why string, obs HealthObservation, w
 		resumes = fmt.Sprintf("resumes %s after the cluster is healthy", shortDuration(settle))
 	}
 	e.say("run: paused: %s at a safe point (%s); %s", why, where, resumes)
-	wait, cancel := context.WithTimeoutCause(ctx, limit, errMaxPause)
+	stoppable, stop := e.stoppable(ctx)
+	defer stop()
+	wait, cancel := context.WithTimeoutCause(stoppable, limit, errMaxPause)
 	defer cancel()
 	start := time.Now()
 	for _, h := range e.healths {
 		if err := h.awaitSettled(wait, start); err != nil {
+			if errors.Is(err, errStopRequested) {
+				return e.stopAt(where)
+			}
 			if errors.Is(err, errMaxPause) {
 				if last, ok := h.degraded(); ok {
 					obs = last
@@ -238,11 +284,7 @@ func (g *gateTimeout) Unwrap() error { return g.err }
 // gateAnswer is the last answer of a gate that err ended, as an observation.
 func gateAnswer(err error) HealthObservation {
 	if a, ok := errors.AsType[hookAnswer](err); ok && a.resp != nil {
-		obs := HealthObservation{Result: strings.TrimPrefix(a.resp.Result.String(), "RESULT_"), Message: a.resp.Message}
-		if a.resp.Reason != nil {
-			obs.Reason = a.resp.Reason.GetDomain() + "/" + a.resp.Reason.GetReason()
-		}
-		return obs
+		return observed(a.resp)
 	}
 	return HealthObservation{Result: "FAILED", Message: err.Error()}
 }

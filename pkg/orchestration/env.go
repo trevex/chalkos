@@ -28,7 +28,8 @@ const (
 	PlaceChanges                  // changes: node (no status), running, desired, change, flags
 	PlaceOrder                    // order.select, order.when: node, role, target, change, cluster, flags
 	PlaceStep                     // a step's when, args, on.anyOf/each, disruptive: node, role, target, change, cluster, flags
-	PlaceExpect                   // health.expect, expectDegraded.when: facts, target, cluster, flags
+	PlaceHealth                   // health.expect: facts, cluster, flags
+	PlaceExpect                   // expectDegraded.when: facts, target, cluster, flags
 	PlaceConstraint               // constraints: cluster (with after), change, flags
 	PlaceConsistency              // consistency: cluster, flags
 	PlaceStage                    // a plan stage's select, requires, done: node, cluster, stage, flags
@@ -73,6 +74,7 @@ var placeVars = map[Place][]string{
 	PlaceChanges:     {"node:running", "running", "desired", "change", "flags"},
 	PlaceOrder:       {"node", "role", "target", "change", "cluster", "flags"},
 	PlaceStep:        {"node", "role", "target", "change", "cluster", "flags"},
+	PlaceHealth:      {"facts", "cluster", "flags"},
 	PlaceExpect:      {"facts", "target", "cluster", "flags"},
 	PlaceConstraint:  {"cluster:after", "change", "flags"},
 	PlaceConsistency: {"cluster", "flags"},
@@ -551,7 +553,7 @@ func expressionsOf(d *Descriptor) []expression {
 	if h := d.Health; h != nil {
 		steps("health.node", h.Node)
 		steps("health.cluster", h.Cluster)
-		add("health.expect", h.Expect, PlaceExpect, types.BoolType)
+		add("health.expect", h.Expect, PlaceHealth, types.BoolType)
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Phases)) {
 		p := d.Phases[name]

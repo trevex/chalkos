@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -120,8 +121,8 @@ func TestHealthPreflight(t *testing.T) {
 	})
 }
 
-// The cluster settles before the first node and after each: the first reboot comes a minute of
-// health after the start, and each other after a look after the node before.
+// The cluster settles before the first node and after each: each reboot comes a minute of health
+// after the start or the node before.
 func TestSettleBetweenWaves(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _, e, out, d := pauseLab(t, drainAndUncordon)
@@ -133,8 +134,8 @@ func TestSettleBetweenWaves(t *testing.T) {
 		for _, name := range []string{"db-1", "db-2", "db-3"} {
 			at = append(at, out.when(name+": rebooting into acme-2").Sub(start))
 		}
-		if at[0] != time.Minute || at[1]-at[0] != 10*time.Second || at[2]-at[1] != 10*time.Second {
-			t.Errorf("reboots at %v, want 1m, then each 10s after the one before", at)
+		if at[0] != time.Minute || at[1]-at[0] != time.Minute || at[2]-at[1] != time.Minute {
+			t.Errorf("reboots at %v, want each a minute after the start or the one before", at)
 		}
 		if !out.has("cluster: settle 1m: OK") {
 			t.Errorf("lines:\n%s", out)
@@ -415,6 +416,101 @@ func TestResumeOfAPausedRunRefusesNewerConfig(t *testing.T) {
 		_, err = resumeIn(t.Context(), e2, req)
 		if err == nil || !strings.Contains(err.Error(), "db-1 gets config v3 now, and run "+rec.ID+" recorded config v2; rerun without --resume to plan afresh") {
 			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// A degradation while db-2 pulls its image pauses the run before db-2's hold: db-2 is not drained
+// until the run resumed.
+func TestPauseBeforeHold(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
+		nodes[1].Pull = 30 * time.Second
+		c.OnEvent = func(ev string) {
+			if ev != "pull db-2" {
+				return
+			}
+			c.OnEvent = nil
+			degradeAt(t, c, nodes, "health", "db-1", 2*time.Minute)
+		}
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d))); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		pause := out.index("run: paused: ClusterDegraded at a safe point (before db-2's hold)")
+		resumed, drained := out.index("run: resumed"), out.index("db-2: beforeReboot action drain")
+		if pause < 0 || resumed < pause || drained < resumed {
+			t.Errorf("pause at %d, resumed at %d, db-2 drained at %d; lines:\n%s", pause, resumed, drained, out)
+		}
+	})
+}
+
+// A stop requested during a pause ends the run at once, Stopped at the pause's safe point.
+func TestStopDuringAPause(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
+		degradeAt(t, c, nodes, "drain", "db-1", time.Hour)
+		s := NewStopper()
+		e.Say = func(format string, args ...any) {
+			out.say(format, args...)
+			if strings.HasPrefix(fmt.Sprintf(format, args...), "run: paused") {
+				s.Stop()
+			}
+		}
+		start := time.Now()
+		rec, err := runIn(WithStopper(t.Context(), s), e, acmeUpgrade(c, acmeImage(t, d)))
+		stopped, ok := errors.AsType[*StoppedError](err)
+		if !ok || stopped.Error() != "stopped "+rec.ID+" after db-1" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if rec.State != Stopped || rec.Reason != "requested" || rec.Health != nil {
+			t.Errorf("record %s %s %+v", rec.State, rec.Reason, rec.Health)
+		}
+		if took := time.Since(start); took > 2*time.Minute {
+			t.Errorf("the run stopped after %v", took)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// Without cluster health, a gate's timeout in a phase that pauses runs the phase again at once,
+// until MaxPause, without a pause to wait in.
+func TestGateTimeoutWithoutHealth(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m", "onTimeout": "pause"}}`)
+		nodes := acmeNodes(3, "")
+		nodes[1].Script = map[string][]string{"quorum": {"DENIED LAGGING behind"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.MaxPause = 3 * time.Minute
+		rec, err := runAll(t, e, req)
+		if _, ok := errors.AsType[*PausedError](err); !ok || rec.State != Paused || rec.Reason != PausedGateTimeout {
+			t.Fatalf("err = %v, record %s %s\n%s", err, rec.State, rec.Reason, out)
+		}
+		if strings.Contains(out.String(), "run: paused") || strings.Contains(out.String(), "run: resumed") ||
+			!out.has(`run: GateTimeout before db-1's hold: DENIED acmedb/LAGGING "behind"; running the phase again`) {
+			t.Errorf("lines:\n%s", out)
+		}
+	})
+}
+
+// A node whose activation a stop could not undo stays held, and says why.
+func TestStopAfterActivationUndoFails(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, drainAndUncordon)
+		nodes := acmeNodes(3, "")
+		nodes[0].DeactivateFails = true
+		c, e, out := acmeLab(t, d, nodes...)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		e.Store = &stopAtStore{node: "db-1", step: "ensure-rebooted", cancel: cancel}
+		_, err := runIn(ctx, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err == nil || !strings.Contains(err.Error(), "db-1: acme-2 boots next and the run could not undo that: ") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if nr := e.Record().Plan[0].Nodes["db-1"]; !nr.Held || len(callsOf(c, "uncordon")) != 0 {
+			t.Errorf("db-1 %+v, uncordon calls %q", nr, callsOf(c, "uncordon"))
 		}
 	})
 }

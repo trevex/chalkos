@@ -49,6 +49,8 @@ type Cluster struct {
 	// read their config, as chalkd does. Partial makes the cluster one known without its
 	// documents, as without fleet documents.
 	Operator, Partial bool
+	// OnEvent, when set, hears each event as Events gives it, with the cluster's lock held.
+	OnEvent func(event string)
 
 	mu     sync.Mutex
 	events []string
@@ -90,6 +92,10 @@ type Node struct {
 	// connection that broke before the answer came does; Unreached makes that many of its next
 	// calls not reach it, as Down does.
 	LoseAnswers, Unreached int
+	// Pull is how long an upgrade takes to pull its image, after the event "pull <node>".
+	Pull time.Duration
+	// DeactivateFails makes DeactivateImage fail.
+	DeactivateFails bool
 
 	c     *Cluster
 	boot  int
@@ -201,7 +207,11 @@ func (c *Cluster) Lock() func() {
 }
 
 func (c *Cluster) event(format string, args ...any) {
-	c.events = append(c.events, fmt.Sprintf(format, args...))
+	ev := fmt.Sprintf(format, args...)
+	c.events = append(c.events, ev)
+	if c.OnEvent != nil {
+		c.OnEvent(ev)
+	}
 }
 
 type cluster struct{ c *Cluster }
@@ -367,6 +377,13 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 		}
 	}
 	n, unlock := s.lock()
+	pull := n.Pull
+	if pull > 0 {
+		n.c.event("pull %s", n.Name)
+	}
+	unlock()
+	time.Sleep(pull)
+	n, unlock = s.lock()
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
@@ -404,6 +421,8 @@ func (s nodeService) DeactivateImage(ctx context.Context, req *nodev1.Deactivate
 		return nil, err
 	}
 	switch {
+	case n.DeactivateFails:
+		return nil, connect.NewError(connect.CodeInternal, "rename the UKI: input/output error")
 	case n.Staged == nil || !bytes.Equal(req.GetRootHash(), n.Staged):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	case !n.Active:

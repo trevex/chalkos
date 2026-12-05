@@ -424,7 +424,7 @@ func answerWord(resp *hookv1.RunResponse) string {
 	case hookv1.RunResponse_RESULT_RETRY:
 		word += " " + resp.RetryAfter.AsDuration().String()
 	case hookv1.RunResponse_RESULT_DENIED:
-		word += " " + resp.Reason.GetDomain() + "/" + resp.Reason.GetReason()
+		word += " " + reasonOf(resp)
 	}
 	return word
 }

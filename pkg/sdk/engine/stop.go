@@ -69,12 +69,16 @@ func (s *Stopper) listen() (stopped <-chan struct{}, done func()) {
 }
 
 // StoppedError is Run's error once a stop request stopped the run ID after the nodes of the wave
-// After names, as "w1 and w2".
+// After names, as "w1 and w2", or, during a pause or a settle, at the safe point At, as "before
+// w2's hold".
 type StoppedError struct {
-	ID, After string
+	ID, After, At string
 }
 
 func (e *StoppedError) Error() string {
+	if e.At != "" {
+		return fmt.Sprintf("stopped %s %s", e.ID, e.At)
+	}
 	return fmt.Sprintf("stopped %s after %s", e.ID, e.After)
 }
 

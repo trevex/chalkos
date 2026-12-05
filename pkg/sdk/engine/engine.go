@@ -250,9 +250,11 @@ type Engine struct {
 	// settledOnce is set once the run settled before its first wave.
 	settledOnce bool
 	// pauseMu lets one node pause the run at a time; pausedOut is the error of a pause that
-	// lasted MaxPause, which stops every node at its next safe point.
-	pauseMu   sync.Mutex
-	pausedOut error
+	// lasted MaxPause, or that a stop request ended, which stops every node at its next safe
+	// point. stopRequested is closed once the Stopper of Run's context asks the run to stop.
+	pauseMu       sync.Mutex
+	pausedOut     error
+	stopRequested <-chan struct{}
 
 	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
 	out       sync.Mutex
@@ -895,7 +897,7 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				err = e.renewAfter(ctx, n)
 			}
 			// A node a pause stopped at its safe point stays where it stands.
-			if _, paused := errors.AsType[*PausedError](err); paused {
+			if haltedAt(err) {
 				errs[i] = err
 				return
 			}
@@ -934,31 +936,41 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
 }
 
-// halt ends the run after err: Paused when a pause that lasted MaxPause stopped it and nothing
-// else failed, as fail records it otherwise.
+// halt ends the run after err: Paused when a pause that lasted MaxPause stopped it, Stopped,
+// requested, when a stop request ended a pause or a settle, and nothing else failed; as fail
+// records it otherwise.
 func (e *Engine) halt(ctx context.Context, err error) error {
 	joined, ok := err.(interface{ Unwrap() []error })
 	errs := []error{err}
 	if ok {
 		errs = joined.Unwrap()
 	}
-	var paused *PausedError
-	for _, one := range errs {
-		p, ok := errors.AsType[*PausedError](one)
-		if !ok {
-			return e.fail(ctx, err)
-		}
-		paused = p
+	if slices.ContainsFunc(errs, func(one error) bool { return !haltedAt(one) }) {
+		return e.fail(ctx, err)
 	}
 	saveCtx, cancel := afterStop(ctx)
 	defer cancel()
 	e.mu.Lock()
-	why := e.rec.Reason
+	state, why := Paused, e.rec.Reason
 	e.mu.Unlock()
-	if serr := e.end(saveCtx, Paused, why); serr != nil {
-		return errors.Join(paused, serr)
+	halted := errs[0]
+	if stopped, ok := errors.AsType[*StoppedError](halted); ok {
+		state, why, halted = Stopped, "requested", stopped
+	} else {
+		halted, _ = errors.AsType[*PausedError](halted)
 	}
-	return paused
+	if serr := e.end(saveCtx, state, why); serr != nil {
+		return errors.Join(halted, serr)
+	}
+	return halted
+}
+
+// haltedAt reports whether err stopped a node at a safe point: a pause that lasted MaxPause, or a
+// stop request during a pause or a settle.
+func haltedAt(err error) bool {
+	_, paused := errors.AsType[*PausedError](err)
+	_, stopped := errors.AsType[*StoppedError](err)
+	return paused || stopped
 }
 
 // Run steps until every wave ran, a step failed or a stop request of the context's Stopper stopped
@@ -971,6 +983,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		stop, done = s.listen()
 		defer done()
 	}
+	e.stopRequested = stop
 	ctx, e.cancel = context.WithCancelCause(ctx)
 	defer e.cancel(nil)
 	defer e.watchHealth(ctx)()
