@@ -12,7 +12,7 @@ chalkctl node unrevoke <node> [flags]
 Removes a node from the revoked nodes, so a node of that name may join the cluster again. The old
 node's certificates would work again too, so the control plane refuses while the OS CA or the
 Kubernetes CA predates the revocation, and names the rotations missing. To reuse the name, run
-chalkctl rotate os-ca and chalkctl rotate cas, each to its finish, first; a node
+chalkctl rotate os-ca and chalkctl rotate &lt;cluster>/cas, each to its finish, first; a node
 installed afresh under the name then joins as usual. See
 [Revoking a node cuts off its writes and renewals](../../how-it-works/kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals).
 

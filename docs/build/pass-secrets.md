@@ -342,7 +342,11 @@ declarations above, `acmedb.service` gets these credentials:
   `material_clusterToken.accepted.json` as well.
 
 The unit reads them at `$CREDENTIALS_DIRECTORY/<name>`, or as `%d/<name>` in a unit setting. This
-unit passes the token and the leaf to the database by path, with no shell in between.
+unit passes the token and the leaf to the database by path, with no shell in between. It trusts
+`material_replicationCA.cert.pem` alone, so a rotation of `replicationCA` would split the replicas
+at its switch: those that got the new CA refuse the leaves of those that did not yet. A service that
+rotates its CA has to trust `accepted.pem` too while it exists, as the commented line shows, and
+read both again when it restarts.
 `pkgs.acmedb` stands for the database's package:
 
 ```nix
@@ -354,6 +358,7 @@ unit passes the token and the leaf to the database by path, with no shell in bet
       "${pkgs.acmedb}/bin/acmedb"
       "--cluster-token-file=%d/material_clusterToken.value"
       "--tls-ca=%d/material_replicationCA.cert.pem"
+      # During a rotation: "--tls-extra-ca=%d/material_replicationCA.accepted.pem"
       "--tls-cert=%d/material_replication.cert.pem"
       "--tls-key=%d/material_replication.key.pem"
     ];

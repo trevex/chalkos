@@ -11,7 +11,7 @@ new value alone, and every kubeconfig in use chains to the new CAs.
 [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md) rotates three Kubernetes targets of a cluster, here `lab`:
 
 ```console
-$ chalkctl rotate cas --secrets=secrets.age
+$ chalkctl rotate lab/cas --secrets=secrets.age
 secrets.age records rotation lab/cas; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
 lab/cas: the accept phase
   cp1 runs on its new files
@@ -57,7 +57,7 @@ workloads that talk to the API server need the new CA before the old one goes:
 
 ```mermaid
 flowchart TD
-    start["chalkctl rotate cas"] --> accept["Accept: every node trusts both CAs; add-ons restart"]
+    start["chalkctl rotate lab/cas"] --> accept["Accept: every node trusts both CAs; add-ons restart"]
     accept --> pause1(["Pause: restart your workloads, issue kubeconfigs"])
     pause1 -->|--resume| switch["Switch: the new CAs issue"]
     switch --> refresh["Refresh: kubelets get certificates of the new CAs"]
@@ -95,7 +95,7 @@ new serving certificate, which the new kubelet serving CA signs. Control planes 
 kubelet client certificates themselves at the switch:
 
 ```console
-$ chalkctl rotate cas --resume --secrets=secrets.age
+$ chalkctl rotate lab/cas --resume --secrets=secrets.age
 lab/cas: the switch phase
   cp1 runs on its new files
   cp2 runs on its new files
@@ -119,7 +119,7 @@ Unable to connect to the server: tls: failed to verify certificate: x509: certif
 At the second pause, issue kubeconfigs for anyone who did not get one at the first. Then finish:
 
 ```console
-$ chalkctl rotate cas --finish --secrets=secrets.age
+$ chalkctl rotate lab/cas --finish --secrets=secrets.age
 lab/cas: the finish phase
   cp1 runs on its new files
   cp2 runs on its new files
@@ -148,7 +148,7 @@ refresh in one command. The refresh restarts chalkos's add-ons and the workloads
 documents, which get tokens of the new key at once:
 
 ```console
-$ chalkctl rotate serviceAccountKey --secrets=secrets.age
+$ chalkctl rotate lab/serviceAccountKey --secrets=secrets.age
 secrets.age records rotation lab/serviceAccountKey; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
 lab/serviceAccountKey: the accept phase
   cp1 runs on its new files
@@ -201,7 +201,7 @@ every encrypted object, so etcd stores it under the new key. It then checks that
 under the old key:
 
 ```console
-$ chalkctl rotate encryptionKey --secrets=secrets.age
+$ chalkctl rotate lab/encryptionKey --secrets=secrets.age
 ...
 lab/encryptionKey: the refresh phase
   rewrote 1 encrypted object unchanged

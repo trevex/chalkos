@@ -27,7 +27,8 @@ Each cluster runs one rotation at a time, and rotations of different clusters ru
 rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
 cluster's part into the file as it is then. os-ca takes every cluster's run lock first, in dependsOn
 order, and waits, naming the holder, for a command that holds one; it does not begin while a node CA
-rotates.
+rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
+life, so it does not wait: it fails naming the holder; run it again once that command ended.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
 the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys and support

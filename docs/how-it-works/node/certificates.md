@@ -211,7 +211,9 @@ chalkctl rotate os-ca --finish
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
 example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock,
 and rotations of different clusters run at once: each locks the secrets file, `<file>.lock`, only
-while it writes its cluster's part. The file is updated in place and its previous
+while it writes its cluster's part. A rotation that writes to a new file with `--out`, or reads the
+secrets from standard input, holds the lock for the whole command, and other commands that change
+the file wait for it. The file is updated in place and its previous
 version kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted
 again to the recipients recorded inside it.
 
@@ -232,7 +234,9 @@ certificates of the old node CA are refused as node peers.
 
 chalkctl writes the secrets file once per phase. A write that replaces a file recording a rotation
 leaves `<file>.prev` as it is, so from the rotation's start until the next change after its finish
-`<file>.prev` holds the version from before the rotation.
+`<file>.prev` holds the version from before the rotation. The backup is the whole file's: while the
+rotations of several clusters overlap, it stays the version from before the first of them began,
+and restoring it undoes every rotation and change made since, of every cluster.
 
 The OS CAs and the node certificate are STATE's, outside any config slot and any image, so neither
 a config rollback nor an image rollback restores them. A node rolled back after an OS CA rotation's

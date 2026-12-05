@@ -168,10 +168,10 @@ it issued, so it cuts off everyone who holds an old one. Choose by what was lost
 | What was lost | What cuts it off |
 | --- | --- |
 | A worker that was removed, lost or stolen | `chalkctl node revoke` |
-| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, then `chalkctl rotate os-ca` and `chalkctl rotate cas` |
+| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, then `chalkctl rotate os-ca` and `chalkctl rotate <cluster>/cas` |
 | A node of a cluster without Kubernetes | `chalkctl rotate os-ca` |
 | A client file | `chalkctl rotate os-ca` |
-| A kubeconfig | `chalkctl rotate cas` |
+| A kubeconfig | `chalkctl rotate <cluster>/cas` |
 
 A control plane needs the rotations because its disk holds the node CA's and the Kubernetes CA's
 keys, with which it can issue itself new certificates. A cluster without Kubernetes keeps no list

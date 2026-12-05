@@ -309,7 +309,7 @@ neither case and stays until it is unrevoked.
 Control planes drop no entry by themselves. Every prune goes through PruneRevoked, which chalkctl
 calls once it has checked the secrets file.
 [`chalkctl node prune-revoked`](../../reference/cli/chalkctl_node_prune-revoked.md) calls it to
-drop the expired entries. `chalkctl rotate os-ca --finish` and `chalkctl rotate cas --finish`
+drop the expired entries. `chalkctl rotate os-ca --finish` and `chalkctl rotate <cluster>/cas --finish`
 call it through a control plane once every node confirmed the finish, and print what it dropped:
 
 ```text

@@ -240,7 +240,9 @@ encrypted filename patterns, `.age` takes precedence. URI fragments are for serv
 `chalkctl rotate` takes a target and saves the new values and the phase reached in the secrets
 file. When a rotation pauses or is interrupted, `--resume` and `--finish` read that state from the
 same file. A dedicated file keeps service credentials outside these writes. The `.prev` file holds
-the bundle from before the rotation. Keep `.prev` and `.lock` out of version control.
+the bundle from before the rotation. It is one backup for the whole file: while rotations of
+several clusters overlap, it stays the bundle from before the first of them began, and restoring it
+undoes all of them and every other change since. Keep `.prev` and `.lock` out of version control.
 
 A target is one of these:
 
@@ -289,15 +291,20 @@ part changed since the rotation read it, the save is refused, and `--resume` con
 file as it is.
 
 `chalkctl rotate os-ca` takes the run lock of every cluster, in the order the clusters' `dependsOn`
-gives them. It waits for a lock
-another command holds and says so:
+gives them. It waits for a lock another command holds and says so:
 
 ```text
 waiting for the run of lab (chalkctl rotate lab/serviceAccountKey (pid 41377))
 ```
 
+With `--out`, or with the secrets from standard input, it holds the secrets file's lock for the
+whole command, so it does not wait: it fails naming the holder, and you run it again once that
+command ended.
+
 An OS CA rotation does not begin while a cluster's node CA rotates, nor the converse, since both
-change node CAs. Rotations of other targets run beside an OS CA rotation.
+change node CAs. While a `chalkctl rotate os-ca` command runs it holds every cluster's run lock, so
+no other rotation command runs beside it. Between its commands, while its rotation pauses, the
+rotations of other targets run as usual.
 
 ### Rotations due
 
@@ -310,8 +317,9 @@ rotation due: lab/cas expires 2027-03-01 (renewal window since 2026-12-01); run 
 ```
 
 A `rotationPolicy` of `{auto: true}` on the `Fleet`, or on a `Cluster`, which narrows the Fleet's,
-lets the controller rotate the target by itself; `status` then says so. chalkctl never rotates by
-itself.
+marks the targets a fleet controller is to rotate by itself; `status` then says so. chalkos does
+not ship that controller yet, and chalkctl never rotates by itself, so run the rotations `status`
+names until it does.
 
 ## Keep the services' secrets in Secret documents
 
