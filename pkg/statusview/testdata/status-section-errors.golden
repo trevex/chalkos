@@ -22,6 +22,7 @@ certificates:
 trust:
   OS CA    aaaaaaaaaaaaaaaa (issues)
   node CA  cccccccccccccccc, dddddddddddddddd (issues)
+materials of cluster lab, store version 12; pending units backup.service (failed, or not restarted since their files changed)
 time: synchronised to 10.0.2.2, offset -0.000012 s
 failed units unknown: systemctl did not answer within 5s
 later unknown: a section of a newer node

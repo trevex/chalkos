@@ -30,7 +30,7 @@ type Comparison struct {
 // Problems are what the status s of a node shows wrong, each in a few words: the sections the node
 // could not read, and then, in the order Write prints them, the config's trial and activation, the
 // boot, the fleet documents' comparisons, the module policy, volumes, disks, outputs, certificates,
-// the clock and failed units. None is a healthy node.
+// pending units, the clock and failed units. None is a healthy node.
 func Problems(s *nodev1.StatusResponse, o Options) []string {
 	var p []string
 	for _, e := range s.Errors {
@@ -103,6 +103,9 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 			why, _, _ := strings.Cut(cert.Problem, ";")
 			p = append(p, "certificate "+cert.Name+" "+why)
 		}
+	}
+	for _, u := range s.Materials.GetPendingUnits() {
+		p = append(p, "unit "+u+" not restarted with its materials")
 	}
 	switch t := s.Time; {
 	case t.GetError() != "":

@@ -71,6 +71,11 @@ func richStatus() *nodev1.StatusResponse {
 			{Name: "OS CA", Fingerprints: []string{strings.Repeat("a", 64)}, Issuing: strings.Repeat("a", 64)},
 			{Name: "node CA", Fingerprints: []string{strings.Repeat("c", 64), strings.Repeat("d", 64)}, Issuing: strings.Repeat("d", 64)},
 		},
+		Materials: &nodev1.MaterialsStatus{
+			Cluster: "lab", StoreVersion: 12,
+			Materials:    []*nodev1.MaterialDigest{{Name: "ca", Digest: "sha256:aa"}, {Name: "token", Digest: "sha256:bb"}},
+			PendingUnits: []string{"backup.service"},
+		},
 		Time:        &nodev1.TimeStatus{Synchronised: true, Source: "10.0.2.2", OffsetSeconds: -0.0000123},
 		FailedUnits: []string{"demo.service"},
 	}
@@ -310,7 +315,8 @@ func TestProblems(t *testing.T) {
 		"trial rollback failed", "trial record unreadable", "config not the fleet documents'", "boot not found healthy yet",
 		"upgrade to deaddeaddead failed", "image not the fleet documents'", "module policy tampered", "volume data missing",
 		"disk data not found", "output motd failed", "certificate node expires in 20 days",
-		"certificate client share unreadable: parse the client share", "unit demo.service failed",
+		"certificate client share unreadable: parse the client share", "unit backup.service not restarted with its materials",
+		"unit demo.service failed",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("problems = %q, want %q", got, want)

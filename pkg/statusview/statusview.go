@@ -163,6 +163,10 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 			return err
 		}
 	}
+	if m := s.Materials; m != nil {
+		fmt.Fprintln(w, MaterialsLine(m))
+	}
+	unknown("materials")
 	if s.Time != nil {
 		fmt.Fprintln(w, TimeLine(s.Time))
 	}
@@ -341,6 +345,16 @@ func ModulePolicyLine(m *nodev1.ModulePolicyStatus) string {
 		return "module policy: off (the image leaves it out)"
 	}
 	return "module policy: unknown"
+}
+
+// MaterialsLine is the status line of the materials a node holds, with the granted units that do
+// not run with them.
+func MaterialsLine(m *nodev1.MaterialsStatus) string {
+	line := fmt.Sprintf("materials of cluster %s, store version %d", m.Cluster, m.StoreVersion)
+	if len(m.PendingUnits) > 0 {
+		line += "; pending units " + strings.Join(m.PendingUnits, ", ") + " (failed, or not restarted since their files changed)"
+	}
+	return line
 }
 
 // TimeLine is the status line of the node's clock.
