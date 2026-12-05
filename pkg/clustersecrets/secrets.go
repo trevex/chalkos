@@ -52,6 +52,14 @@ type Secrets struct {
 	// inside it, where nobody without its key can change them, so a command that changes the
 	// file encrypts it to them again.
 	Recipients []string `json:"recipients,omitempty"`
+	// TrustGeneration moves on with every change of what nodes trust or refuse: each phase of an
+	// OS CA or node CA rotation, a node CA change and a list update. Nodes report the generation
+	// they hold, so chalkctl refuses a copy of the file older than theirs.
+	TrustGeneration uint64 `json:"trustGeneration"`
+	// Revocations are the cutoffs before which certificates of a name are refused, Retired the
+	// names never issued again; both signed with the OS CA.
+	Revocations SignedList `json:"revocations"`
+	Retired     SignedList `json:"retired"`
 	// Rotation records the rotation of the OS CA that runs, if one does; each cluster records its
 	// own.
 	Rotation *Rotation `json:"rotation,omitempty"`
@@ -90,8 +98,8 @@ func ReadPublic(data []byte) (Public, error) {
 	return p, nil
 }
 
-// Generate creates the core material: the OS CA and the recovery secret. AddCluster and Sync add
-// the clusters.
+// Generate creates the core material: the OS CA, the recovery secret, and empty lists of revoked
+// and retired names at trust generation 1. AddCluster and Sync add the clusters.
 func Generate(now time.Time) (Secrets, error) {
 	ca, err := pki.NewOSCA(now)
 	if err != nil {
@@ -101,7 +109,11 @@ func Generate(now time.Time) (Secrets, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return Secrets{}, err
 	}
-	return Secrets{Version: Version, OSCA: ca, RecoverySecret: secret}, nil
+	s := Secrets{Version: Version, OSCA: ca, RecoverySecret: secret}
+	if err := s.startLists(); err != nil {
+		return Secrets{}, err
+	}
+	return s, nil
 }
 
 // ClusterNames are the names of the clusters the file holds, in name order.
@@ -120,8 +132,8 @@ func (s Secrets) String() string {
 	if s.Rotation != nil {
 		rotation = ", rotation: " + s.Rotation.String()
 	}
-	return fmt.Sprintf("clustersecrets.Secrets{version: %d, storeVersion: %d, osCA: %s, clusters: [%s]%s, redacted}",
-		s.Version, s.StoreVersion, subject, strings.Join(s.ClusterNames(), " "), rotation)
+	return fmt.Sprintf("clustersecrets.Secrets{version: %d, storeVersion: %d, trustGeneration: %d, osCA: %s, clusters: [%s]%s, redacted}",
+		s.Version, s.StoreVersion, s.TrustGeneration, subject, strings.Join(s.ClusterNames(), " "), rotation)
 }
 
 // GoString redacts a Secrets the same way String does, so %#v in a log or test failure never
@@ -166,6 +178,9 @@ func (s Secrets) Validate() error {
 		return fmt.Errorf("recoverySecret must be %d bytes", RecoverySecretSize)
 	}
 	if err := s.validateAccepted(); err != nil {
+		return err
+	}
+	if err := s.validateLists(); err != nil {
 		return err
 	}
 	if err := pki.RequireDistinctCAs(s.cas()...); err != nil {

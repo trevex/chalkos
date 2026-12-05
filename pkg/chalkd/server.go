@@ -301,7 +301,8 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceRollbackImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
 	// console clears it with Fence, as only the console may.
-	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceFenceProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceUpdateTrustProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Console: rpc.ConsoleDenied},
 }
 
 // dryRunRequest reports whether req is an ApplyConfig dry run, which changes nothing.

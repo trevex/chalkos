@@ -336,8 +336,9 @@ The response of Status: the state of an installed node.
 | `errors` | list of SectionError | The sections of the status the node could not read, each with why: their fields are left empty, and the other sections answer all the same. Empty while every section was read. |
 | `fence` | Fence | The newest fence the node accepted; unset until the first. |
 | `materials` | MaterialsStatus | The materials the node holds; unset when it holds none. |
+| `trust_state` | TrustState | What the node trusts and refuses; unset on an installer. |
 
-Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus).
+Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus), [TrustState](#message-truststate).
 
 ### Logs { #method-logs }
 
@@ -789,6 +790,36 @@ The response of Fence.
 
 Field types: [Fence](#message-fence).
 
+### UpdateTrust { #method-updatetrust }
+
+UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+revocation needs. The node keeps the highest list versions and generation it has seen,
+refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+It is fenced like every call that changes the node. Available in normal mode to admins.
+
+Request: UpdateTrustRequest. Response: UpdateTrustResponse.
+
+#### UpdateTrustRequest { #message-updatetrustrequest }
+
+The request of UpdateTrust.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `trust` | TrustBundle |  |
+
+Field types: [TrustBundle](#message-trustbundle).
+
+#### UpdateTrustResponse { #message-updatetrustresponse }
+
+The response of UpdateTrust.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `state` | TrustState | What the node holds once it took the bundle: the higher of each list it held and was given. |
+| `closed` | list of string | Connections closed because the lists now refuse their peer, as "cp2 (2 connections)". |
+
+Field types: [TrustState](#message-truststate).
+
 ## Messages { #messages }
 
 These messages are held by fields of other messages.
@@ -1111,7 +1142,7 @@ The digest of a material a node holds.
 
 ### Materials { #message-materials }
 
-
+The managed materials a node of a cluster receives, as its image's shares declare them.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -1293,6 +1324,16 @@ A UEFI driver the firmware measured into PCR 2.
 | `sha256` | bytes | The SHA-256 Authenticode digest of the driver's image. |
 | `device_path` | string | Where the firmware found the image, as UEFI writes device paths, such as PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff), or the size of a path of other nodes. |
 
+### SignedList { #message-signedlist }
+
+A list and the OS CA's signature over its bytes.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `version` | uint64 |  |
+| `list` | bytes | The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or {"version", "names": [...]}. |
+| `signature` | bytes | ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key. |
+
 ### StagedSlot { #message-stagedslot }
 
 The config slot of the image staged in the inactive slot, as config delivered to the running
@@ -1325,15 +1366,31 @@ How the node keeps its clock, as chrony reports it.
 
 ### TrustBundle { #message-trustbundle }
 
-The managed materials a node of a cluster receives, as its image's shares declare them.
-What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
-peer only with a certificate from that node CA.
+What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
+fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `os_ca` | bytes | PEM, the OS CA that issues first, then those accepted. |
 | `cluster` | string | The cluster the node belongs to. |
 | `node_ca` | bytes | PEM, the cluster's node CA first, then those accepted while it rotates. |
+| `generation` | uint64 | The secrets file's trust generation: it moves with every OS CA and node CA rotation phase, node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale secrets file. |
+| `revocations` | SignedList | Certificates refused by name and issuance time, and names refused for good. Each is signed by an OS CA of os_ca; a node keeps the highest version it has seen of each. |
+| `retired` | SignedList |  |
+
+Field types: [SignedList](#message-signedlist).
+
+### TrustState { #message-truststate }
+
+What a node trusts and refuses, as it holds it.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `cluster` | string |  |
+| `generation` | uint64 |  |
+| `revocations_version` | uint64 |  |
+| `retired_version` | uint64 |  |
+| `node_ca_fingerprint` | string | SHA-256 of the DER of the cluster's current node CA, in lower-case hex. |
 
 ### TrustStatus { #message-truststatus }
 

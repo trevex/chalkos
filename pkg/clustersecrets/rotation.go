@@ -438,7 +438,16 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 		have.Next, have.Declaration = &next, declared.Digest()
 	}
 	c.Rotation = &Rotation{Target: t.Name, Materials: names, Phase: PhaseAccept, Begun: now.UTC()}
+	s.raiseTrustOf(t.Name)
 	return s.Validate()
+}
+
+// raiseTrustOf raises the trust generation for a phase of a rotation that changes what nodes
+// trust: the OS CA's and a node CA's.
+func (s *Secrets) raiseTrustOf(target string) {
+	if target == TargetOSCA || target == TargetNodeCA {
+		s.raiseTrust()
+	}
 }
 
 // beginOSCA begins the OS CA's rotation.
@@ -466,6 +475,7 @@ func (s *Secrets) beginOSCA(now time.Time) error {
 	}
 	s.Accepted.OSCA = append(slices.Clone(s.Accepted.OSCA), root.Certificate)
 	s.Rotation = &Rotation{Target: TargetOSCA, Phase: PhaseAccept, Begun: now.UTC(), OSCA: &root}
+	s.raiseTrust()
 	return s.Validate()
 }
 
@@ -593,6 +603,10 @@ func (s *Secrets) SwitchRotation(cluster string) error {
 				c.NodeCA.Current, c.NodeCA.Next = *c.NodeCA.Next, nil
 			}
 		}
+		// The new OS CA signs from now on; nodes accepted it in the accept phase.
+		if err := s.resignLists(); err != nil {
+			return err
+		}
 	} else {
 		c := s.Clusters[cluster]
 		if r.Target == TargetNodeCA {
@@ -610,6 +624,7 @@ func (s *Secrets) SwitchRotation(cluster string) error {
 		}
 	}
 	*r = Rotation{Target: r.Target, Materials: r.Materials, Phase: PhaseSwitch, Begun: r.Begun}
+	s.raiseTrustOf(r.Target)
 	return s.Validate()
 }
 
@@ -642,6 +657,7 @@ func (s *Secrets) FinishRotation(cluster string) error {
 		}
 	}
 	r.Phase, r.Applied = PhaseFinish, false
+	s.raiseTrustOf(r.Target)
 	return s.Validate()
 }
 
@@ -660,6 +676,7 @@ func (s *Secrets) EndRotation(cluster string) error {
 		}
 		c.Rotation = nil
 	}
+	s.raiseTrustOf(r.Target)
 	return s.Validate()
 }
 

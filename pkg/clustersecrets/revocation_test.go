@@ -1,0 +1,249 @@
+package clustersecrets
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/pki"
+)
+
+func TestGenerateStartsTheLists(t *testing.T) {
+	s, err := Generate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TrustGeneration != 1 {
+		t.Errorf("trust generation %d, want 1", s.TrustGeneration)
+	}
+	rev, err := s.RevocationList()
+	if err != nil || rev.Version != 1 || len(rev.Entries) != 0 {
+		t.Errorf("revocations %+v, %v; want version 1, empty", rev, err)
+	}
+	ret, err := s.RetiredList()
+	if err != nil || ret.Version != 1 || len(ret.Names) != 0 {
+		t.Errorf("retired %+v, %v; want version 1, empty", ret, err)
+	}
+	if string(s.Revocations.List) != `{"version":1,"entries":[]}` || string(s.Retired.List) != `{"version":1,"names":[]}` {
+		t.Errorf("lists %s and %s", s.Revocations.List, s.Retired.List)
+	}
+}
+
+func TestRevokeWritesACutoff(t *testing.T) {
+	s := generate(t)
+	gen := s.TrustGeneration
+	at := now.Add(1500 * time.Millisecond)
+	e, err := s.Revoke("cp2", "disk replaced; reinstalling", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Revocation{Name: "cp2", IssuedBefore: now.Add(time.Second), Reason: "disk replaced; reinstalling"}
+	if e != want {
+		t.Errorf("Revoke = %+v, want %+v", e, want)
+	}
+	rev, err := s.RevocationList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rev.Version != 2 || !slices.Equal(rev.Entries, []Revocation{want}) || s.Revocations.Version != 2 {
+		t.Errorf("revocations %+v", rev)
+	}
+	if s.TrustGeneration != gen+1 {
+		t.Errorf("trust generation %d, want %d", s.TrustGeneration, gen+1)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("the list does not validate: %v", err)
+	}
+	later := now.Add(time.Hour)
+	if _, err := s.Revoke("cp2", "again", later); err != nil {
+		t.Fatal(err)
+	}
+	rev, _ = s.RevocationList()
+	if len(rev.Entries) != 1 || !rev.Entries[0].IssuedBefore.Equal(later) || rev.Version != 3 {
+		t.Errorf("a second revoke: %+v", rev)
+	}
+	if cutoff, ok := s.CutoffOf("cp2"); !ok || !cutoff.Equal(later) {
+		t.Errorf("CutoffOf = %v, %v", cutoff, ok)
+	}
+}
+
+func TestRetire(t *testing.T) {
+	s := generate(t)
+	gen := s.TrustGeneration
+	for _, name := range []string{"w7", "bootstrap-cp"} {
+		if changed, err := s.Retire(name); err != nil || !changed {
+			t.Fatalf("Retire(%s) = %v, %v", name, changed, err)
+		}
+	}
+	ret, err := s.RetiredList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ret.Version != 3 || !slices.Equal(ret.Names, []string{"bootstrap-cp", "w7"}) || s.TrustGeneration != gen+2 {
+		t.Errorf("retired %+v at generation %d", ret, s.TrustGeneration)
+	}
+	if changed, err := s.Retire("w7"); err != nil || changed || s.TrustGeneration != gen+2 {
+		t.Errorf("retiring a retired name: %v, %v, generation %d", changed, err, s.TrustGeneration)
+	}
+	if !s.IsRetired("w7") || s.IsRetired("w8") {
+		t.Error("IsRetired")
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnrevoke(t *testing.T) {
+	s := generate(t)
+	if _, err := s.Revoke("cp2", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Retire("w7"); err != nil {
+		t.Fatal(err)
+	}
+	gen := s.TrustGeneration
+	if err := s.Unrevoke("cp2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.CutoffOf("cp2"); ok || s.TrustGeneration != gen+1 || s.Revocations.Version != 3 {
+		t.Errorf("after Unrevoke: generation %d, version %d", s.TrustGeneration, s.Revocations.Version)
+	}
+	if err := s.Unrevoke("w7"); err == nil || err.Error() != "w7 is retired, and retired names can't be restored; a replacement node needs a new name" {
+		t.Errorf("Unrevoke of a retired name: %v", err)
+	}
+	if err := s.Unrevoke("cp9"); err == nil || err.Error() != "cp9 is not revoked" {
+		t.Errorf("Unrevoke of a name without an entry: %v", err)
+	}
+}
+
+func TestPruneRevocations(t *testing.T) {
+	s := generate(t)
+	old := now.Add(-pki.LeafValidity - time.Hour)
+	for name, at := range map[string]time.Time{"old": old, "pending": old, "young": now.Add(-time.Hour)} {
+		if _, err := s.Revoke(name, "", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Retire("w7"); err != nil {
+		t.Fatal(err)
+	}
+	s.Clusters["lab"].PendingRevocations = []Unrefreshed{{Node: "pending"}}
+	gen := s.TrustGeneration
+	pruned, err := s.PruneRevocations(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(pruned, []string{"old"}) || s.TrustGeneration != gen+1 {
+		t.Errorf("pruned %v at generation %d", pruned, s.TrustGeneration)
+	}
+	for _, name := range []string{"pending", "young"} {
+		if _, ok := s.CutoffOf(name); !ok {
+			t.Errorf("%s was pruned", name)
+		}
+	}
+	if !s.IsRetired("w7") {
+		t.Error("a retired name was pruned")
+	}
+	if pruned, err := s.PruneRevocations(now); err != nil || pruned != nil || s.TrustGeneration != gen+1 {
+		t.Errorf("a prune of nothing: %v, %v", pruned, err)
+	}
+}
+
+// rotateThrough runs a rotation of the target through every phase, recording each applied, and calls
+// after with each step's index once it ran.
+func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i int)) {
+	t.Helper()
+	applied := func() error { return s.RecordApplied(cluster, now) }
+	steps := []func() error{
+		func() error { return begin(s, name, cluster, now) },
+		applied,
+		func() error { return s.SwitchRotation(cluster) },
+		applied,
+		func() error { return s.RefreshRotation(cluster) },
+		applied,
+		func() error { return s.FinishRotation(cluster) },
+		applied,
+		func() error { return s.EndRotation(cluster) },
+	}
+	for i, step := range steps {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		after(i)
+	}
+}
+
+func TestTrustGenerationMoves(t *testing.T) {
+	for _, tc := range []struct{ name, cluster string }{{TargetOSCA, ""}, {TargetNodeCA, "lab"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := generate(t)
+			moves := []bool{true, false, true, false, false, false, true, false, true}
+			gen := s.TrustGeneration
+			rotateThrough(t, &s, tc.name, tc.cluster, func(i int) {
+				if moved := s.TrustGeneration == gen+1; moved != moves[i] {
+					t.Errorf("step %d moved the generation %d → %d", i, gen, s.TrustGeneration)
+				}
+				gen = s.TrustGeneration
+			})
+			if err := s.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	s := generate(t)
+	gen := s.TrustGeneration
+	rotateThrough(t, &s, "cas", "lab", func(int) {})
+	if s.TrustGeneration != gen {
+		t.Error("a rotation of the Kubernetes CAs moved the trust generation")
+	}
+	if err := s.AddCluster("edge", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if s.TrustGeneration != gen+1 {
+		t.Error("AddCluster did not move the trust generation")
+	}
+	ca, err := pki.NewNodeCA(s.OSCA, "edge", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetNodeCA("edge", ca)
+	if s.TrustGeneration != gen+2 {
+		t.Error("SetNodeCA did not move the trust generation")
+	}
+}
+
+func TestOSCASwitchSignsTheListsAnew(t *testing.T) {
+	s := generate(t)
+	if _, err := s.Revoke("cp2", "", now); err != nil {
+		t.Fatal(err)
+	}
+	// Once the rotation ends, the file trusts the new OS CA alone, and each step's Validate
+	// verified the lists under the OS CAs it trusted then.
+	rotateThrough(t, &s, TargetOSCA, "", func(int) {})
+	if _, ok := s.CutoffOf("cp2"); !ok {
+		t.Error("the switch lost the revocation")
+	}
+}
+
+func TestValidateRefusesABadSignature(t *testing.T) {
+	s := generate(t)
+	s.Revocations.Signature = append([]byte(nil), s.Revocations.Signature...)
+	s.Revocations.Signature[len(s.Revocations.Signature)/2] ^= 1
+	err := s.Validate()
+	if want := "revocations: the list's signature does not verify under any trusted OS CA"; err == nil || err.Error() != want {
+		t.Errorf("Validate = %v, want %q", err, want)
+	}
+	s = generate(t)
+	other, err := pki.NewOSCA(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := Secrets{OSCA: other}.sign(1, Retired{Version: 1, Names: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Retired = signed
+	if err := s.Validate(); err == nil || err.Error() != "retired: the list's signature does not verify under any trusted OS CA" {
+		t.Errorf("a list signed by another OS CA: %v", err)
+	}
+}

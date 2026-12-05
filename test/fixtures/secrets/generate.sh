@@ -20,6 +20,19 @@ ca() {
     -addext "keyUsage=critical,keyCertSign,cRLSign" -out "$work/$1.crt"
 }
 
+# lists <OS CA key>: adds trustGeneration, revocations and retired to secrets.json.
+lists() {
+  local rev='{"version":1,"entries":[]}' ret='{"version":1,"names":[]}'
+  sig() { printf '%s' "$1" | openssl dgst -sha256 -sign "$2" -binary | base64 -w0; }
+  jq --arg rev "$(printf '%s' "$rev" | base64 -w0)" --arg revSig "$(sig "$rev" "$1")" \
+    --arg ret "$(printf '%s' "$ret" | base64 -w0)" --arg retSig "$(sig "$ret" "$1")" \
+    '.trustGeneration = 1
+      | .revocations = {version: 1, list: $rev, signature: $revSig}
+      | .retired = {version: 1, list: $ret, signature: $retSig}' \
+    secrets.json >"$work/secrets.json"
+  mv "$work/secrets.json" secrets.json
+}
+
 # The OS CA issues each cluster's node CA, which issues the certificates of the cluster's nodes for
 # TLS servers and clients only. Its subject names the cluster and the month, as chalkctl's do.
 ca ca "chalkos OS CA" 1
@@ -83,6 +96,10 @@ jq -n \
       + ($k8s | map_values({flavor: "kubernetes", materials: .})))
       | with_entries(.value += {nodeCA: $nodeCAs[.key]})}' \
   >secrets.json
+
+# Trust generation 1 and the two lists, empty at version 1, each signed with the OS CA key over
+# the list's exact bytes (ECDSA with SHA-256, DER), as chalkctl gen secrets writes them.
+lists "$work/ca.key"
 
 # The Secure Boot keys, RSA 2048 as firmware takes them.
 mkdir -p secureboot

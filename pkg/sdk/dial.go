@@ -215,13 +215,24 @@ func TrustOf(s clustersecrets.Secrets, cluster string) (Trust, error) {
 }
 
 // TrustBundleOf is the trust bundle the secrets give a node of the cluster: the OS CAs, the
-// cluster and its node CAs.
+// cluster and its node CAs, the trust generation and the fleet's signed lists.
 func TrustBundleOf(s clustersecrets.Secrets, cluster string) (*nodev1.TrustBundle, error) {
 	bundle, err := s.NodeCABundle(cluster)
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.TrustBundle{OsCa: []byte(s.OSCABundle()), Cluster: cluster, NodeCa: []byte(bundle)}, nil
+	return &nodev1.TrustBundle{
+		OsCa:        []byte(s.OSCABundle()),
+		Cluster:     cluster,
+		NodeCa:      []byte(bundle),
+		Generation:  s.TrustGeneration,
+		Revocations: signedList(s.Revocations),
+		Retired:     signedList(s.Retired),
+	}, nil
+}
+
+func signedList(l clustersecrets.SignedList) *nodev1.SignedList {
+	return &nodev1.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
 }
 
 // installedError maps the error of an Info call to a node DialInstalled verified by the OS CAs. A

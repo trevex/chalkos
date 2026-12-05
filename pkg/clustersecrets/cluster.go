@@ -93,6 +93,7 @@ func (s *Secrets) AddCluster(name, flavor string, now time.Time) error {
 		s.Clusters = map[string]*Cluster{}
 	}
 	s.Clusters[name] = &Cluster{Flavor: flavor, NodeCA: material}
+	s.raiseTrust()
 	return nil
 }
 
@@ -128,11 +129,12 @@ func (s Secrets) NodeCABundle(cluster string) (string, error) {
 	return trustBundle(nodeCA.Current.CertKey(), accepted), nil
 }
 
-// SetNodeCA gives the cluster the node CA, accepting no other.
+// SetNodeCA gives the cluster the node CA, accepting no other, and raises the trust generation.
 func (s *Secrets) SetNodeCA(cluster string, ca pki.CertKey) {
 	s.own()
 	if c := s.Clusters[cluster]; c != nil {
 		c.NodeCA = nodeCAMaterial(ca)
+		s.raiseTrust()
 	}
 }
 

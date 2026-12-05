@@ -39,16 +39,24 @@ func (e *PartChangedError) Error() string {
 func (e *PartChangedError) Is(target error) bool { return target == ErrPartChanged }
 
 // osCAPart is what a run of the OS CA's rotation owns of the file: the OS CA, the OS CAs accepted
-// besides it, its rotation record and every cluster's node CA, which it signs anew.
+// besides it, its rotation record and every cluster's node CA, which it signs anew. Commands that
+// hold every cluster's lock, the OS CA's rotation and node revoke among them, also own the trust
+// generation and the lists signed with the OS CA.
 type osCAPart struct {
-	OSCA     pki.CertKey         `json:"osCA"`
-	Accepted Accepted            `json:"accepted"`
-	Rotation *Rotation           `json:"rotation"`
-	NodeCAs  map[string]Material `json:"nodeCAs"`
+	OSCA            pki.CertKey         `json:"osCA"`
+	Accepted        Accepted            `json:"accepted"`
+	Rotation        *Rotation           `json:"rotation"`
+	NodeCAs         map[string]Material `json:"nodeCAs"`
+	TrustGeneration uint64              `json:"trustGeneration"`
+	Revocations     SignedList          `json:"revocations"`
+	Retired         SignedList          `json:"retired"`
 }
 
 func (s Secrets) osCAPart() osCAPart {
-	p := osCAPart{OSCA: s.OSCA, Accepted: s.Accepted, Rotation: s.Rotation, NodeCAs: map[string]Material{}}
+	p := osCAPart{
+		OSCA: s.OSCA, Accepted: s.Accepted, Rotation: s.Rotation, NodeCAs: map[string]Material{},
+		TrustGeneration: s.TrustGeneration, Revocations: s.Revocations, Retired: s.Retired,
+	}
 	for name, c := range s.Clusters {
 		if c != nil {
 			p.NodeCAs[name] = c.NodeCA
@@ -58,7 +66,8 @@ func (s Secrets) osCAPart() osCAPart {
 }
 
 // Part is the digest of what a run of the cluster owns in s: the cluster's entry, or for "" (the
-// OS CA's rotation) the OS CA, the OS CAs accepted, the top-level rotation and every node CA.
+// core part) the OS CA, the OS CAs accepted, the top-level rotation, every node CA, the trust
+// generation and the lists.
 func Part(s Secrets, cluster string) string {
 	var part any = s.osCAPart()
 	if cluster != "" {
@@ -72,7 +81,9 @@ func Part(s Secrets, cluster string) string {
 // Merge is fresh, the file as it is now, with run's part for the cluster written into it; read
 // is Part of the copy the run last loaded, and readVersion its store version. It refuses with a
 // *PartChangedError when fresh's part is not what the run read any more. The store version is
-// fresh's; the writer moves it on.
+// fresh's; the writer moves it on. A cluster's run that moved the trust generation, as a node CA's
+// rotation does, takes it past fresh's when fresh's is lower: rotations of other clusters may have
+// moved it meanwhile, and the file's generation is never below one a node was given.
 func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secrets, error) {
 	if Part(fresh, cluster) != read {
 		return Secrets{}, &PartChangedError{Cluster: cluster, Read: readVersion, Have: fresh.StoreVersion}
@@ -94,9 +105,11 @@ func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secret
 			out.Clusters = map[string]*Cluster{}
 		}
 		out.Clusters[cluster] = mine.Clusters[cluster]
+		out.TrustGeneration = max(out.TrustGeneration, mine.TrustGeneration)
 		return out, nil
 	}
 	out.OSCA, out.Accepted, out.Rotation = mine.OSCA, mine.Accepted, mine.Rotation
+	out.TrustGeneration, out.Revocations, out.Retired = mine.TrustGeneration, mine.Revocations, mine.Retired
 	for _, name := range slices.Sorted(maps.Keys(out.Clusters)) {
 		if c := mine.Clusters[name]; c != nil && out.Clusters[name] != nil {
 			out.Clusters[name].NodeCA = c.NodeCA

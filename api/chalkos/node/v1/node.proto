@@ -230,6 +230,11 @@ service NodeService {
   // executor holds any more. Available in normal mode to operators. The console may call it while
   // the image allows the console's actions.
   rpc Fence(FenceRequest) returns (FenceResponse);
+  // UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+  // revocation needs. The node keeps the highest list versions and generation it has seen,
+  // refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+  // It is fenced like every call that changes the node. Available in normal mode to admins.
+  rpc UpdateTrust(UpdateTrustRequest) returns (UpdateTrustResponse);
 }
 
 // The mode chalkd serves the node in.
@@ -580,9 +585,8 @@ message ImageChunk {
 // The response of Install, which the node sends before it reboots.
 message InstallResponse {}
 
-// The managed materials a node of a cluster receives, as its image's shares declare them.
-// What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
-// peer only with a certificate from that node CA.
+// What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
+// fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
 message TrustBundle {
   // PEM, the OS CA that issues first, then those accepted.
   bytes os_ca = 1;
@@ -590,8 +594,50 @@ message TrustBundle {
   string cluster = 2;
   // PEM, the cluster's node CA first, then those accepted while it rotates.
   bytes node_ca = 3;
+  // The secrets file's trust generation: it moves with every OS CA and node CA rotation phase,
+  // node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
+  // secrets file.
+  uint64 generation = 4;
+  // Certificates refused by name and issuance time, and names refused for good. Each is signed
+  // by an OS CA of os_ca; a node keeps the highest version it has seen of each.
+  SignedList revocations = 5;
+  SignedList retired = 6;
 }
 
+// A list and the OS CA's signature over its bytes.
+message SignedList {
+  uint64 version = 1;
+  // The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
+  // {"version", "names": [...]}.
+  bytes list = 2;
+  // ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key.
+  bytes signature = 3;
+}
+
+// The request of UpdateTrust.
+message UpdateTrustRequest {
+  TrustBundle trust = 1;
+}
+
+// The response of UpdateTrust.
+message UpdateTrustResponse {
+  // What the node holds once it took the bundle: the higher of each list it held and was given.
+  TrustState state = 1;
+  // Connections closed because the lists now refuse their peer, as "cp2 (2 connections)".
+  repeated string closed = 2;
+}
+
+// What a node trusts and refuses, as it holds it.
+message TrustState {
+  string cluster = 1;
+  uint64 generation = 2;
+  uint64 revocations_version = 3;
+  uint64 retired_version = 4;
+  // SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
+  string node_ca_fingerprint = 5;
+}
+
+// The managed materials a node of a cluster receives, as its image's shares declare them.
 message Materials {
   // The cluster the materials are of.
   string cluster = 1;
@@ -979,6 +1025,8 @@ message StatusResponse {
   Fence fence = 18;
   // The materials the node holds; unset when it holds none.
   MaterialsStatus materials = 19;
+  // What the node trusts and refuses; unset on an installer.
+  TrustState trust_state = 20;
 }
 
 // A config on trial, which the node rolls back by itself at the deadline unless ConfirmConfig
