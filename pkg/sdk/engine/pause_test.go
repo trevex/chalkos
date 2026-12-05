@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -298,6 +299,122 @@ func TestExpectedDegradationOutlasted(t *testing.T) {
 		}
 		if !out.has("run: paused: ClusterDegraded at a safe point (after db-1); resumes 1m after the cluster is healthy") || !out.has("run: resumed") {
 			t.Errorf("lines:\n%s", out)
+		}
+	})
+}
+
+// stopAtStore ends the run's context once it saved the node at the step.
+type stopAtStore struct {
+	MemoryStore
+	node, step string
+	cancel     context.CancelFunc
+}
+
+func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	v, err := s.MemoryStore.Save(ctx, rec, version)
+	if len(rec.Plan) > 0 {
+		if nr := rec.Plan[0].Nodes[s.node]; nr != nil && nr.Step == s.step {
+			s.cancel()
+		}
+	}
+	return v, err
+}
+
+// A stop after the image's activation and before the reboot undoes the activation before the
+// node's release, so no reboot the run does not hold boots the image; the image stays staged.
+func TestStopAfterActivationDeactivates(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, drainAndUncordon)
+		nodes := acmeNodes(3, "")
+		c, e, out := acmeLab(t, d, nodes...)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		e.Store = &stopAtStore{node: "db-1", step: "ensure-rebooted", cancel: cancel}
+		if _, err := runIn(ctx, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil {
+			t.Fatalf("the stopped run passed\n%s", out)
+		}
+		events := c.Events()
+		activated, deactivated := slices.Index(events, "activate db-1"), slices.Index(events, "deactivate db-1")
+		uncordon := slices.IndexFunc(events, func(e string) bool { return strings.HasPrefix(e, "hook uncordon on db-1") })
+		if activated < 0 || deactivated < activated || uncordon < deactivated || len(reboots(c)) != 0 {
+			t.Errorf("events %q, want the activation undone before the uncordon, and no reboot", events)
+		}
+		unlock := c.Lock()
+		active := nodes[0].Active
+		unlock()
+		if nr := e.Record().Plan[0].Nodes["db-1"]; active || nr.State != Staged || nr.Held {
+			t.Errorf("db-1 active %v, record %+v", active, nr)
+		}
+	})
+}
+
+// A resume finds a trial the node rolled back at its deadline while the run did not run, records
+// it so, and delivers the node again.
+func TestResumeAfterTheNodeRolledBack(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
+		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
+		store := &MemoryStore{}
+		e.Store = store
+		// The run ends while db-1's config is on trial, as a crash would.
+		ctx, crash := context.WithCancelCause(t.Context())
+		c.OnCall = func(hook, _ string) {
+			if hook == "caught-up" {
+				crash(ErrFenced)
+			}
+		}
+		names := c.Cluster().NodeNames()
+		req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names, Try: 5 * time.Minute}
+		rec, err := runIn(ctx, e, req)
+		if err == nil || rec.Plan[0].Nodes["db-1"].Trial == nil {
+			t.Fatalf("err = %v, db-1 %+v\n%s", err, rec.Plan[0].Nodes["db-1"], out)
+		}
+		unlock := c.Lock()
+		c.OnCall = nil
+		unlock()
+		time.Sleep(6 * time.Minute)
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		if rec, err = resumeIn(t.Context(), e2, req); err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v\n%s", err, out)
+		}
+		if !out.has("db-1: config v2 was rolled back by the node before the run confirmed it") {
+			t.Errorf("lines:\n%s", out)
+		}
+		applied := 0
+		for _, ev := range c.Events() {
+			if ev == "apply db-1 on trial" {
+				applied++
+			}
+		}
+		if applied != 2 || !slices.Contains(c.Events(), "confirm db-1") {
+			t.Errorf("events %q, want db-1 delivered again and confirmed", c.Events())
+		}
+	})
+}
+
+// A paused run whose nodes now get newer config is not resumed: the command run again without
+// --resume plans afresh.
+func TestResumeOfAPausedRunRefusesNewerConfig(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
+		degradeAt(t, c, nodes, "caught-up", "db-1", time.Hour)
+		store := &MemoryStore{}
+		e.Store = store
+		names := c.Cluster().NodeNames()
+		req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names, MaxPause: time.Minute}
+		rec, err := runAll(t, e, req)
+		if _, ok := errors.AsType[*PausedError](err); !ok || rec.State != Paused {
+			t.Fatalf("err = %v, state %s\n%s", err, rec.State, out)
+		}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store, e2.FrontEnd = c, c.Dial, store, v3FrontEnd{}
+		req.Resume = rec
+		_, err = resumeIn(t.Context(), e2, req)
+		if err == nil || !strings.Contains(err.Error(), "db-1 gets config v3 now, and run "+rec.ID+" recorded config v2; rerun without --resume to plan afresh") {
+			t.Errorf("err = %v", err)
 		}
 	})
 }

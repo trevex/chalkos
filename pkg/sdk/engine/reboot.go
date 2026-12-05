@@ -512,7 +512,13 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 		}
 	}
 	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
-		// Nothing was sent: a stop releases the node.
+		// Nothing was sent: a stop releases the node, once the image it activated no longer boots
+		// next, as the node would boot it at a reboot nothing holds it for.
+		if activate != nil && n.held && stopping(ctx) {
+			if uerr := e.deactivate(ctx, n, st, t); uerr != nil {
+				return n.stillHeld(fmt.Errorf("%w; %s: %s boots next and the run could not undo that: %w", err, n.name, t.image, uerr))
+			}
+		}
 		return e.releaseOnStop(ctx, n, err)
 	}
 	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
@@ -526,6 +532,29 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 		return n.stillHeld(err)
 	}
 	return e.release(ctx, n, t, hold)
+}
+
+// deactivate undoes the activation of t's image on the node, whose status st the run read under
+// its hold, as a completion step: the node boots the image it runs next again, and its record says
+// the image is staged.
+func (e *Engine) deactivate(ctx context.Context, n *node, st *nodev1.StatusResponse, t bootTarget) error {
+	done, cancel, err := e.completing(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	running := st.GetBoot().GetRunning().GetRootHash()
+	if err := e.dispatch(done, n, Activating, "ensure-deactivated", &Expect{RootHash: hex.EncodeToString(running)}); err != nil {
+		return err
+	}
+	if err := e.call(done, n.name, func(conn *client.Conn) error {
+		_, err := conn.DeactivateImage(done, &nodev1.DeactivateImageRequest{RootHash: t.root})
+		return err
+	}); err != nil {
+		return err
+	}
+	e.say("%s: %s no longer boots next; it stays staged", n.name, t.image)
+	return e.mark(done, n, Staged, "ensure-staged")
 }
 
 // unhold releases the node, unless the run did not hold it, after err, which nothing the run sent
