@@ -105,7 +105,7 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 		return nil, rpc.ReasonWith(connect.CodeInvalidArgument, reason.HookArgs, map[string]string{"hook": req.Hook}, "hook %s: its arguments: %v", req.Hook, err)
 	}
 	callID := cmp.Or(req.CallId, newCallID())
-	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, store: store, system: system, id: callID}
+	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, store: store, system: system, id: callID, self: s.NodeName()}
 	resp, err := c.run(ctx)
 	if notStarted, ok := errors.AsType[*notStartedError](err); ok {
 		return nil, notStarted.err
@@ -119,6 +119,29 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 			return nil, rpc.Errorf(connect.CodeInternal, "record the result of hook %s: %v", req.Hook, err)
 		}
 	}
+	return resp, nil
+}
+
+// RunNodeHealthHook runs a node health hook of the running image on this node, the node named
+// node, as Run runs a read hook but without a caller: the boot's health check calls it before
+// fleet tools reach the node. Its run is boot-<boot ID>, its step health/<node>/<hook>. quiet
+// leaves an OK answer's line out of the journal, as Status's frequent checks ask.
+func (s *Server) RunNodeHealthHook(ctx context.Context, node string, h NodeHook, quiet bool) (*hookv1.RunResponse, error) {
+	table := s.HookTable
+	entry, schema, ok := table.Hook(h.Name)
+	if !ok {
+		return nil, errors.New(noHook(table, h.Name))
+	}
+	if err := s.checkSchema(table, h.Name, "args", schema.Args, h.Args); err != nil {
+		return nil, fmt.Errorf("its arguments: %w", err)
+	}
+	req := &hookv1.RunRequest{Hook: h.Name, Run: "boot-" + s.bootID(), Step: "health/" + node + "/" + h.Name, Target: node, Args: h.Args}
+	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, id: newCallID(), self: node, quietOK: quiet}
+	resp, err := c.run(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp.CallId = c.id
 	return resp, nil
 }
 
@@ -275,6 +298,10 @@ type hookCall struct {
 	// store and system are the staged image's, for a staged call.
 	store, system string
 	id            string
+	// self is the name of the node the hook runs on.
+	self string
+	// quietOK leaves an OK answer's line out of the journal.
+	quietOK bool
 }
 
 // maxCallLines bounds the log lines chalkd writes to the journal of one call.
@@ -308,7 +335,9 @@ func (c hookCall) run(ctx context.Context) (*hookv1.RunResponse, error) {
 	if resp.Result == hookv1.RunResponse_RESULT_DENIED {
 		resp.LogTail = log.tail
 	}
-	emit(runner.Line{Priority: 6, Message: fmt.Sprintf("%s answered %s: %s", c.req.Hook, resp.Result, resp.Message)})
+	if !c.quietOK || resp.Result != hookv1.RunResponse_RESULT_OK {
+		emit(runner.Line{Priority: 6, Message: fmt.Sprintf("%s answered %s: %s", c.req.Hook, resp.Result, resp.Message)})
+	}
 	return resp, nil
 }
 
@@ -350,7 +379,7 @@ func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunRespo
 		CallId:     c.id,
 		Deadline:   timestamppb.New(deadline),
 		Run:        c.req,
-		Self:       c.s.NodeName(),
+		Self:       c.self,
 	}
 	if err := rpc.FenceStill(ctx); err != nil {
 		return nil, &notStartedError{err}

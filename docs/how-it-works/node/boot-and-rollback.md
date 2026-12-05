@@ -155,6 +155,12 @@ applied, and no unit of the boot may have failed. A unit of the boot is one that
 start do not count, nor do the units listed in
 [`chalkos.upgrade.healthIgnoreUnits`](../../reference/image-options.md#chalkosupgradehealthignoreunits).
 
+A flavor's image may name node health hooks in its descriptor, which run last, on every look,
+once the checks above passed: an `OK` passes, a `RETRY` looks again after the hook's delay, and a
+`DENIED` fails the boot at once, without waiting for the timeout.
+[Orchestrate a flavor](../../build/orchestrate-a-flavor.md#node-health-hooks) shows how a flavor
+declares them.
+
 When the check passes, the unit succeeds, `boot-complete.target` is reached and
 `systemd-bless-boot` blesses the entry. Nothing rolls a blessed image back on its own.
 
@@ -210,7 +216,7 @@ a BMC or a hypervisor is enough.
 
 ### An unhealthy boot is recorded and rebooted
 
-When the timeout passes, chalkd records the failure. It writes the last 30 journal lines of chalkd
+When the timeout passes, or a node health hook denies the boot, chalkd records the failure. It writes the last 30 journal lines of chalkd
 and the health check during this boot to `/var/lib/chalkd/failed-boot` on VAR, headed by the root
 hash of the store that booted and the generation of its entry. The record lives on VAR because the
 image the node falls back to must read it. The journal cannot serve: the read-only image gets a new

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -14,13 +15,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf16"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/runner"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 	"github.com/trevex/chalkos/pkg/uki/ukitest"
 )
@@ -324,4 +334,319 @@ func TestHealthCheckIgnoring(t *testing.T) {
 	if len(h.IgnoreUnits) != 1 {
 		t.Errorf("the image's units became %q", h.IgnoreUnits)
 	}
+}
+
+// bootArgs are the arguments of the node health hook of nodeHealth.
+type bootArgs struct {
+	Node string `json:"node"`
+}
+
+// nodeHealth is the health check of node n1 of the hook tests' image, serving at addr with the
+// certificate cert, whose descriptor names the node health hook local-ready, of the timeout given.
+// local-ready answers each look with the next of answers, RunResponses in JSON, and with the last
+// once they ran out.
+func nodeHealth(t *testing.T, addr, cert string, timeout time.Duration, answers ...string) (*Health, *fixtureRunner, *fakeJournal) {
+	t.Helper()
+	s, r, j, b := nodeHookServer(t, timeout, answers...)
+	h := &Health{Run: &tooltest.Runner{}, Chalkd: addr, NodeCertificate: cert}
+	if err := h.UseNodeHooks(s, b, "n1"); err != nil {
+		t.Fatal(err)
+	}
+	return h, r, j
+}
+
+// nodeHookServer is the server of nodeHealth and the bundle of its image.
+func nodeHookServer(t *testing.T, timeout time.Duration, answers ...string) (*Server, *fixtureRunner, *fakeJournal, *orchestration.Bundle) {
+	t.Helper()
+	s, r, j := hookServer(t)
+	write(t, s.Paths.BootID, "b00t\n")
+	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
+		schemas["local-ready"] = hook.Read("local-ready", func(context.Context, hook.Call, bootArgs) hook.Result[hook.None] {
+			return hook.OK(hook.None{}, "")
+		}, hook.Reasons("WAL_CORRUPT"), hook.Timeout(timeout)).Schema()
+	})
+	var looks int
+	r.script = func(context.Context, runner.Program, io.Writer) ([]byte, error) {
+		answer := answers[min(looks, len(answers)-1)]
+		looks++
+		return []byte(`{"run": ` + answer + `}`), nil
+	}
+	b := &orchestration.Bundle{Hooks: s.HookTable, Descriptor: &orchestration.Descriptor{APIVersion: orchestration.APIVersion, Flavor: hookFlavor,
+		Health: &orchestration.Health{Node: []orchestration.Step{{Hook: "local-ready", Args: map[string]string{"node": "node.name"}}}}}}
+	return s, r, j, b
+}
+
+// programRequest is the request a hook program read.
+func programRequest(t *testing.T, p runner.Program) *hookv1.ProgramRequest {
+	t.Helper()
+	var req hookv1.ProgramRequest
+	if err := protojson.Unmarshal(p.Stdin, &req); err != nil {
+		t.Fatal(err)
+	}
+	return &req
+}
+
+// A node health hook runs on the booting node after the other checks, for a run of the boot.
+func TestHealthNodeHookOK(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK", "message": "ready"}`)
+	if err := h.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls := r.programs()
+	if len(calls) != 1 {
+		t.Fatalf("%d calls", len(calls))
+	}
+	req := programRequest(t, calls[0])
+	if run := req.Run; run.Hook != "local-ready" || run.Run != "boot-b00t" || run.Step != "health/n1/local-ready" || run.Target != "n1" ||
+		run.Args.AsMap()["node"] != "n1" || req.Self != "n1" {
+		t.Errorf("request %v", req)
+	}
+	// A boot whose common checks fail does not ask the hook.
+	h.Run = &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}}}
+	if err := h.Check(context.Background()); err == nil || len(r.programs()) != 1 {
+		t.Errorf("a boot without its config: %v after %d calls", err, len(r.programs()))
+	}
+}
+
+// A hook's RETRY keeps the check waiting for the delay it asks.
+func TestHealthNodeHookRetry(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	retry := `{"result": "RESULT_RETRY", "retryAfter": "5s", "message": "replaying the WAL"}`
+	h, r, _ := nodeHealth(t, addr, cert, time.Minute, retry, retry, `{"result": "RESULT_OK"}`)
+	h.Interval = time.Hour
+	testwait.Bubble(t, func(t *testing.T) {
+		start := time.Now()
+		if err := h.Wait(context.Background(), time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if looks, took := len(r.programs()), time.Since(start); looks != 3 || took != 10*time.Second {
+			t.Errorf("healthy after %d looks and %v, want 3 and 10s", looks, took)
+		}
+	})
+}
+
+// A hook's DENIED fails the boot at once, and the record of the failed boot says why.
+func TestHealthNodeHookDenied(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r, _ := nodeHealth(t, addr, cert, time.Minute,
+		`{"result": "RESULT_DENIED", "reason": {"reason": "WAL_CORRUPT"}, "message": "wal segment 0000000A unreadable"}`)
+	e := espWith(t, "chalkos_2.efi", "chalkos_1.efi", "chalkos_2+2-1.efi")
+	h.ESP, h.EFIVars, h.Cmdline, h.Record = e.ESP, e.EFIVars, e.Cmdline, e.Record
+	h.Run = &tooltest.Runner{Rules: []tooltest.Rule{journalRule}}
+	const want = `health check acmedb/local-ready DENIED acmedb/WAL_CORRUPT "wal segment 0000000A unreadable"`
+	if err := h.Wait(context.Background(), time.Hour); err == nil || err.Error() != want {
+		t.Errorf("wait = %v, want %s", err, want)
+	}
+	if looks := len(r.programs()); looks != 1 {
+		t.Errorf("%d looks, want 1", looks)
+	}
+	record, _ := os.ReadFile(h.Record)
+	if lines := strings.Split(strings.TrimSpace(string(record)), "\n"); lines[0] != failedHeader || lines[len(lines)-1] != want {
+		t.Errorf("record:\n%s", record)
+	}
+}
+
+// Once the flavor's own check fails, the hooks are not asked.
+func TestHealthNodeHookAfterPlugin(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
+	h.Flavor = healthHook{true, errors.New("the service is not ready")}
+	if err := h.Check(context.Background()); err == nil || err.Error() != "the service is not ready" || len(r.programs()) != 0 {
+		t.Errorf("check = %v after %d calls", err, len(r.programs()))
+	}
+	// A flavor that found the node healthy leaves the hooks to decide.
+	h.Flavor = healthHook{true, nil}
+	if err := h.Check(context.Background()); err != nil || len(r.programs()) != 1 {
+		t.Errorf("check = %v after %d calls", err, len(r.programs()))
+	}
+}
+
+// A hook has what is left of the boot's health deadline, at most its own timeout.
+func TestHealthNodeHookTimeout(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	for _, tc := range []struct {
+		name          string
+		timeout, want time.Duration
+	}{
+		{"the boot's deadline", 5 * time.Minute, time.Minute},
+		{"the hook's timeout", 10 * time.Second, 10 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, r, _ := nodeHealth(t, addr, cert, tc.timeout, `{"result": "RESULT_OK"}`)
+			testwait.Bubble(t, func(t *testing.T) {
+				start := time.Now()
+				if err := h.Wait(context.Background(), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+				if deadline := programRequest(t, r.programs()[0]).Deadline.AsTime(); !deadline.Equal(start.Add(tc.want)) {
+					t.Errorf("deadline %v after the start, want %v", deadline.Sub(start), tc.want)
+				}
+			})
+		})
+	}
+}
+
+func TestNodeNameOf(t *testing.T) {
+	_, cert := kubernetestest.ChalkdServing(t)
+	if name, err := NodeNameOf(cert); err != nil || name != "n1" {
+		t.Errorf("name %q, %v", name, err)
+	}
+}
+
+// blockingHook has r's program wait until release closes or its call's context ends, and answer
+// OK then.
+func blockingHook(r *fixtureRunner, release <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.script = func(ctx context.Context, _ runner.Program, _ io.Writer) ([]byte, error) {
+		select {
+		case <-release:
+			return []byte(`{"run": {"result": "RESULT_OK"}}`), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// Status's checks share one run of the node health hooks and reuse its answer for a while, without
+// logging it; the boot's health check and a trial's confirmation always ask the hooks again.
+func TestHealthNodeHookRecent(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r, j := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
+	testwait.Bubble(t, func(t *testing.T) {
+		looks := func() int { return len(r.programs()) }
+		release := make(chan struct{})
+		blockingHook(r, release)
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if err := h.CheckRecent(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		synctest.Wait()
+		if n := looks(); n != 1 {
+			t.Errorf("two status checks at once ran the hook %d times, want once", n)
+		}
+		close(release)
+		wg.Wait()
+		for _, l := range j.all() {
+			if strings.Contains(l.line.Message, "answered") {
+				t.Errorf("a status check logged %q", l.line.Message)
+			}
+		}
+		time.Sleep(recentHooks - time.Second)
+		if err := h.CheckRecent(context.Background()); err != nil || looks() != 1 {
+			t.Errorf("a status check within %v: %v after %d looks, want the answer before", recentHooks, err, looks())
+		}
+		if err := h.CheckIgnoring(context.Background(), nil); err != nil || looks() != 2 {
+			t.Errorf("a trial's check: %v after %d looks, want a look of its own", err, looks())
+		}
+		if last := j.all()[len(j.all())-1].line.Message; last != "local-ready answered RESULT_OK: " {
+			t.Errorf("a trial's check logged %q last, want its answer", last)
+		}
+		time.Sleep(time.Second)
+		if err := h.CheckRecent(context.Background()); err != nil || looks() != 3 {
+			t.Errorf("a status check after %v: %v after %d looks, want a new look", recentHooks, err, looks())
+		}
+	})
+}
+
+// A status check whose caller gives up ends the shared run for it alone: a caller that waited for
+// that run starts its own, whose answer the next check reuses.
+func TestHealthNodeHookRecentCanceled(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
+	testwait.Bubble(t, func(t *testing.T) {
+		looks := func() int { return len(r.programs()) }
+		release := make(chan struct{})
+		blockingHook(r, release)
+		ctx, cancel := context.WithCancel(context.Background())
+		var errA, errB error
+		var wg sync.WaitGroup
+		wg.Go(func() { errA = h.CheckRecent(ctx) })
+		synctest.Wait()
+		wg.Go(func() { errB = h.CheckRecent(context.Background()) })
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if !errors.Is(errA, context.Canceled) {
+			t.Errorf("the caller that gave up: %v, want %v", errA, context.Canceled)
+		}
+		if n := looks(); n != 2 {
+			t.Errorf("%d looks once the first caller gave up, want 2", n)
+		}
+		close(release)
+		wg.Wait()
+		if errB != nil {
+			t.Errorf("the caller that waited: %v", errB)
+		}
+		if err := h.CheckRecent(context.Background()); err != nil || looks() != 2 {
+			t.Errorf("the next status check: %v after %d looks, want the waiting caller's answer", err, looks())
+		}
+	})
+}
+
+// The boot's health check sets the node health hooks up in its checks: a node certificate written
+// late is waited for, and a bundle that does not load leaves each check unhealthy with the error,
+// trying again, until the wait's deadline records the boot.
+func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
+	addr, cert := kubernetestest.ChalkdServing(t)
+	data, err := os.ReadFile(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("a certificate written late", func(t *testing.T) {
+		s, r, _, b := nodeHookServer(t, time.Minute, `{"result": "RESULT_OK"}`)
+		late := filepath.Join(t.TempDir(), "node.pem")
+		h := &Health{Run: &tooltest.Runner{}, Chalkd: addr, NodeCertificate: late}
+		h.NodeHooksAtCheck(s, func() (*orchestration.Bundle, error) { return b, nil })
+		testwait.Bubble(t, func(t *testing.T) {
+			go func() {
+				time.Sleep(12 * time.Second)
+				write(t, late, string(data))
+			}()
+			start := time.Now()
+			if err := h.Wait(context.Background(), time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			if took, looks := time.Since(start), len(r.programs()); took != 15*time.Second || looks != 1 {
+				t.Errorf("healthy after %v and %d looks, want 15s and 1", took, looks)
+			}
+			if run := programRequest(t, r.programs()[0]).Run; run.Target != "n1" {
+				t.Errorf("request %v", run)
+			}
+		})
+	})
+	t.Run("a bundle that does not load", func(t *testing.T) {
+		s, r, _, _ := nodeHookServer(t, time.Minute, `{"result": "RESULT_OK"}`)
+		h := espWith(t, "chalkos_2.efi", "chalkos_1.efi", "chalkos_2+2-1.efi")
+		h.Run, h.Chalkd, h.NodeCertificate = &tooltest.Runner{Rules: []tooltest.Rule{journalRule}}, addr, cert
+		loads := 0
+		h.NodeHooksAtCheck(s, func() (*orchestration.Bundle, error) {
+			loads++
+			return nil, errors.New("hooks.json: unexpected end of JSON input")
+		})
+		const want = "the node health hooks: hooks.json: unexpected end of JSON input"
+		for range 2 {
+			if err := h.Check(context.Background()); err == nil || err.Error() != want {
+				t.Errorf("check = %v, want %s", err, want)
+			}
+		}
+		if loads != 2 {
+			t.Errorf("%d loads, want one per check", loads)
+		}
+		// The wait ends at its deadline with the boot recorded; its last check, which the deadline
+		// may cut short in chalkd's handshake, gives the record's line.
+		h.Interval = 10 * time.Millisecond
+		if err := h.Wait(context.Background(), 50*time.Millisecond); err == nil || !strings.HasPrefix(err.Error(), "the node did not become healthy within 50ms: ") {
+			t.Errorf("wait = %v", err)
+		}
+		record, _ := os.ReadFile(h.Record)
+		if lines := strings.Split(strings.TrimSpace(string(record)), "\n"); !strings.HasPrefix(lines[len(lines)-1], "the node did not become healthy within 50ms: ") || len(r.programs()) != 0 {
+			t.Errorf("record:\n%s", record)
+		}
+	})
 }

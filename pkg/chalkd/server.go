@@ -165,10 +165,14 @@ type Server struct {
 	// imagecheck. Tests run it in their own process.
 	CheckImage imagecheck.Runner
 	// Healthy checks the node as the health check of a boot does, the image's flavor included,
-	// which ConfirmConfig waits for before it ends a config's trial and Status reports of the boot
-	// when asked. ignore names the units the trial leaves out besides those the image ignores. nil
-	// finds the node healthy. Tests replace it.
+	// which ConfirmConfig waits for before it ends a config's trial. ignore names the units the
+	// trial leaves out besides those the image ignores. nil finds the node healthy. Tests replace
+	// it.
 	Healthy func(ctx context.Context, ignore []string) error
+	// StatusHealthy is the same check as Status reports it of the boot when asked, which may reuse
+	// an answer of the node health hooks a few seconds old. nil finds the node healthy. Tests
+	// replace it.
+	StatusHealthy func(ctx context.Context) error
 	// HealthTimeout is the time a counted boot of the image has to become healthy. Status reports
 	// a boot settled once it passed after systemd finished starting the boot.
 	HealthTimeout time.Duration

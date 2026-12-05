@@ -132,6 +132,21 @@ func TestCheck(t *testing.T) {
 		"action without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Phases["beforeReboot"].Actions[0].On = On{}
 		}, []string{"chalkos.orchestration.phases.beforeReboot.actions[0].on: a step of hook leader-transfer runs on.target, on.anyOf or on.each"}},
+		"node health hook with a place": {func(d *Descriptor, _ map[string]hook.Handler) {
+			d.Health.Node[0].On = On{Target: true}
+			d.Health.Node[0].When = "role.voter"
+		}, []string{
+			"chalkos.orchestration.health.node[0].on: node health hooks run on the booting node; they take no on",
+			"chalkos.orchestration.health.node[0].when: node health hooks run on the booting node; they take no when",
+		}},
+		"node health hook arguments of the booting node": {func(d *Descriptor, hs map[string]hook.Handler) {
+			hs["local-ready"] = read[quorumArgs, hook.None]("local-ready")
+			d.Health.Node[0].Args = map[string]string{"excluding": "node.name + target.name"}
+		}, nil},
+		"node health hook arguments of the cluster": {func(d *Descriptor, hs map[string]hook.Handler) {
+			hs["local-ready"] = read[quorumArgs, hook.None]("local-ready")
+			d.Health.Node[0].Args = map[string]string{"excluding": "node.config.version"}
+		}, []string{"chalkos.orchestration.health.node[0].args.excluding: ERROR: <input>:1:5: undefined field 'config'\n | node.config.version\n | ....^"}},
 		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},

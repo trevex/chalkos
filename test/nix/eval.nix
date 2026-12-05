@@ -609,6 +609,44 @@ in
       };
     };
   };
+  # A node health hook is a hook alone or a step with arguments over the booting node. A step with
+  # a place evaluates, and the check derivation refuses it: node health hooks take no on.
+  testNodeHealthSteps = {
+    expr =
+      (builtins.fromJSON
+        (acme [
+          acmeFlavor
+          (
+            { config, ... }:
+            let
+              inherit (flakeLib) cel on;
+              inherit (config.chalkos) hooks;
+            in
+            {
+              chalkos.orchestration.health.node = [
+                hooks.facts
+                {
+                  hook = "quorum";
+                  args.excluding = cel "node.name";
+                }
+                (hooks.quorum.on (on.anyOf (cel "role.voter")) { })
+              ];
+            }
+          )
+        ]).system.build.chalkosOrchestrationSource
+      ).health.node;
+    expected = [
+      { hook = "facts"; }
+      {
+        hook = "quorum";
+        args.excluding = "node.name";
+      }
+      {
+        hook = "quorum";
+        on.anyOf = "role.voter";
+      }
+    ];
+  };
   # A disruptive gate gives its reason; a duration is written as Go reads it.
   testDisruptiveShape = {
     expr =

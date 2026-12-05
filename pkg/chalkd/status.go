@@ -207,16 +207,16 @@ func parseTracking(out []byte) (*nodev1.TimeStatus, error) {
 	return st, nil
 }
 
-// bootHealth is the health of the boot the node runs, as Healthy finds it now with the units the
-// image ignores, and whether the boot settled. A boot the loader counts is blessed once the boot's
+// bootHealth is the health of the boot the node runs, as StatusHealthy finds it with the units
+// the image ignores, and whether the boot settled. A boot the loader counts is blessed once the boot's
 // health check finds the same; an uncounted boot, of an entry blessed before, is checked by
 // nothing else.
 func (s *Server) bootHealth(ctx context.Context) *nodev1.BootHealth {
 	h := &nodev1.BootHealth{Healthy: true, Settled: s.bootSettled(ctx)}
-	if s.Healthy == nil {
+	if s.StatusHealthy == nil {
 		return h
 	}
-	if err := s.Healthy(ctx, nil); err != nil {
+	if err := s.StatusHealthy(ctx); err != nil {
 		h.Healthy, h.Error = false, err.Error()
 	}
 	return h

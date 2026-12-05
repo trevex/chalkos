@@ -19,9 +19,9 @@ The examples use the database flavor `acmedb` again, whose nodes run one leader 
     This release checks a descriptor when the image builds, ships it in the image's contract, and
     runs it in `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl config apply`: facts,
     changes, roles, order, phases, constraints, consistency, flags, disruption gates, cluster
-    health and `expectDegraded`. Node health hooks, the plan hook and status columns are declared
-    and checked; the engine runs them from a later release on. `chalkctl node hook` runs each hook
-    by hand.
+    health and `expectDegraded`. chalkd runs the node health hooks in each boot's health check. The
+    plan hook and status columns are declared and checked; the engine runs them from a later
+    release on. `chalkctl node hook` runs each hook by hand.
 
 ## Declare the hooks and the descriptor
 
@@ -227,6 +227,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | a flavor is set; each hook is a program or built in | Nix evaluation |
 | the arguments each step gives are the ones the hook takes, and it gets every one it needs | image build |
 | gates, facts, health and plan hooks are read hooks | image build |
+| a node health hook gives `args` alone, no `on`, `when`, `done`, `completion`, `disruptive` or `maxParallel` | image build |
 | every CEL expression compiles and type-checks in its place, with the facts' schema, roles and flags | image build |
 | `done` reasons are reasons the hook declares | image build |
 | `changes` do not read each other in a cycle | image build |
@@ -289,6 +290,9 @@ Each expression sees the variables of its place:
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
 
+The arguments of a node health hook see `node.name` and `target.name` alone, both the booting
+node's name: chalkd evaluates them at boot, when the node knows nothing of its cluster.
+
 Besides CEL's standard functions and chalkos's own, as `cidr()` and `ip()`, descriptors have
 versions:
 
@@ -334,6 +338,52 @@ $ chalkctl upgrade --set acmedb.skipVacuum=true
 
 A flag's `type` is `bool`, `int` or `string`, and its `default` must be of it. Expressions read it
 as `flags.skipVacuum`.
+
+## Node health hooks
+
+`health.node` names hooks that chalkd runs on the booting node in the boot's health check. Each
+look checks, in this order, that chalkd serves with the node's certificate, then the Go check of
+the flavor's plugin; while the plugin has not decided, the node's config must be applied and no
+unit of the boot failed instead. The node health hooks run last, one after the other. A hook's
+answer decides the check:
+
+| Answer | What the health check does |
+| --- | --- |
+| `OK` | passes; the next node health hook runs |
+| `RETRY` | looks again after the hook's delay, until the boot's health deadline |
+| `DENIED` | fails at once; the boot falls back as any unhealthy boot does |
+
+A hook that fails or runs out of time leaves the boot not healthy yet, and the next look asks it
+again. A hook has what is left of the boot's health deadline, or its own timeout when that is
+shorter.
+
+With a hook `wal-check` that takes the argument `member`:
+
+```nix
+chalkos.orchestration.health.node = [
+  hooks.local-ready
+  { hook = "wal-check"; args.member = cel "node.name"; }
+];
+```
+
+A hook given alone is a step without arguments. The hooks run before fleet tools can reach the
+node, so they run on the booting node alone: the build refuses an `on` or a `when`. chalkd runs
+each as `HookService.Run` runs it for a caller, logging to the journal under the run
+`boot-<boot ID>` and the step `health/<node>/<hook>`. The boot health that the node's status
+reports may show the hooks' answer of up to 10 seconds ago; the boot's health check and a
+config's trial always ask them again.
+
+A `DENIED` answer is the last line of the failed boot's record, which `chalkctl status` shows once
+the node fell back:
+
+```text
+$ chalkctl status db-2
+…
+image 5d01a7c3e9b2 (v1.4.0), booted from chalkos_4.efi
+upgrade to 9f3e1b0c2d4a (v1.5.0) failed: rolled back to 5d01a7c3e9b2 (v1.4.0)
+  …
+  health check acmedb/local-ready DENIED acmedb/WAL_CORRUPT "wal segment 0000000A unreadable"
+```
 
 ## Cluster health
 

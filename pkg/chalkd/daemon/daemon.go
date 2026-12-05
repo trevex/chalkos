@@ -37,6 +37,7 @@ import (
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/tool"
@@ -262,6 +263,15 @@ func (d daemon) health(a healthArgs) error {
 	f, _ := flavor.Active[flavor.Health](reg)
 	h := chalkd.DefaultHealth(f)
 	h.IgnoreUnits = a.ignore
+	// The flavor's node health hooks run in this process, as chalkd runs them for a caller:
+	// built-in hooks through the image's plugin, programs as transient units. They are set up in
+	// the checks, so an error doing so is waited out and then recorded as the boot's failure.
+	node.Plugins = reg
+	h.NodeHooksAtCheck(node, func() (*orchestration.Bundle, error) {
+		b, err := loadBundle(contract.DefaultDir)
+		node.HookTable = hookTable(b)
+		return b, err
+	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	switch {
@@ -447,12 +457,15 @@ func (d daemon) serve() error {
 	if srv.Loader.Contract, err = contract.Load(contract.DefaultDir, contract.RenderRoot(srv.Loader.Render.Root)); err != nil {
 		return err
 	}
-	// The image's hooks, which its build checked: a table that does not parse is a defect of
-	// chalkd or of the image, and chalkd does not start with it. Maintenance mode runs no hooks.
+	// The image's hooks and descriptor, which its build checked: files that do not parse are a
+	// defect of chalkd or of the image, and chalkd does not start with them. Maintenance mode runs
+	// no hooks.
+	var bundle *orchestration.Bundle
 	if creds.mode == nodev1.Mode_MODE_NORMAL {
-		if srv.HookTable, err = loadHookTable(filepath.Join(contract.DefaultDir, hook.TableFile)); err != nil {
+		if bundle, err = loadBundle(contract.DefaultDir); err != nil {
 			return err
 		}
+		srv.HookTable = hookTable(bundle)
 	}
 	srv.RenewOnApplyConfig = renewOnApplyConfig(os.Getenv)
 	// The image's chalkos.console options: serve the console on its socket, and let it act.
@@ -490,7 +503,13 @@ func (d daemon) serve() error {
 		f, _ := flavor.Active[flavor.Health](srv.Plugins)
 		h := chalkd.DefaultHealth(f)
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
-		srv.Healthy = h.CheckIgnoring
+		// An error setting up the node health hooks leaves chalkd serving; the health checks
+		// try again and report it.
+		if err := h.UseNodeHooks(srv, bundle, srv.NodeName()); err != nil {
+			log.Printf("set up the node health hooks: %v", err)
+			h.NodeHooksAtCheck(srv, func() (*orchestration.Bundle, error) { return bundle, nil })
+		}
+		srv.Healthy, srv.StatusHealthy = h.CheckIgnoring, h.CheckRecent
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}
@@ -623,18 +642,28 @@ func addresses() string {
 	return strings.Join(ips, " ")
 }
 
-// loadHookTable reads the image's hook table at path; nil for an image without one.
-func loadHookTable(path string) (*hook.Table, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+// loadBundle reads the image's hook table and orchestration descriptor in dir; nil for an image
+// with neither.
+func loadBundle(dir string) (*orchestration.Bundle, error) {
+	var files [2][]byte
+	for i, name := range []string{orchestration.File, hook.TableFile} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		files[i] = data
 	}
+	b, err := orchestration.Load(files[0], files[1])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", dir, err)
 	}
-	table, err := hook.ParseTable(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	return b, nil
+}
+
+// hookTable is the hook table of the image's bundle b; nil without one.
+func hookTable(b *orchestration.Bundle) *hook.Table {
+	if b == nil {
+		return nil
 	}
-	return table, nil
+	return b.Hooks
 }
