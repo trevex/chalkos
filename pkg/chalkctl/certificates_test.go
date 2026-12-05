@@ -85,7 +85,7 @@ func TestNodeRenewRefusesARetiredName(t *testing.T) {
 	}
 	ta.saveSecrets(t)
 	err := ta.run(context.Background(), ta.args([]string{"node", "renew", "n1"}, addr))
-	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "n1 is retired, but StaticMachinePool lab lists it; remove it from the fleet documents"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("node renew = %v, want %q", err, want)
 	}
 	if s.Certificate.Fingerprint() != before {

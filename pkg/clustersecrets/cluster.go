@@ -26,9 +26,9 @@ type Cluster struct {
 	// Rotation records the rotation of the cluster's node CA or of materials that runs, if one
 	// does.
 	Rotation *Rotation `json:"rotation,omitempty"`
-	// PendingRevocations are the revocations a command run with --ignore-revoked did not
-	// refresh, in node order. They outlast a rotation, as commands outside one refresh too.
-	PendingRevocations []Unrefreshed `json:"pendingRevocations,omitempty"`
+	// PendingRevocations are the revocations whose flavor part failed on the cluster, in name
+	// order. The cluster's next command runs them again first.
+	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
 }
 
 // String names the cluster's flavor and materials and never prints a key or a value.

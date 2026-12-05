@@ -36,13 +36,17 @@ type issueFacts struct {
 
 var _ flavor.Hooks = (*Plugin)(nil)
 
-// Hooks are the Kubernetes flavor's built-in hooks.
+// Hooks are the Kubernetes flavor's built-in hooks: issue-node-certificate, through which a node
+// renews its node certificate, and revoke, which shuts out a retired name.
 func (p *Plugin) Hooks() []hook.Handler {
 	reasons := make([]string, len(issueReasons))
 	for i, r := range issueReasons {
 		reasons[i] = r.String()
 	}
-	return []hook.Handler{hook.Read(IssueNodeCertificateHook, p.issueNodeCertificate, hook.Reasons(reasons...))}
+	return []hook.Handler{
+		hook.Read(IssueNodeCertificateHook, p.issueNodeCertificate, hook.Reasons(reasons...)),
+		hook.Write(k8s.RevokeHook, p.revoke, hook.Reasons(revokeReasons...)),
+	}
 }
 
 // issueNodeCertificate issues the calling node a node certificate for exactly the names of the

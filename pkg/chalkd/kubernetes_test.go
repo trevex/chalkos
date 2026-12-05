@@ -87,7 +87,7 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 // roles its module gives them.
 func kubernetesHooks(t *testing.T, k *kubernetesplugin.Plugin) *hook.Table {
 	t.Helper()
-	roles := map[string]string{kubernetesplugin.IssueNodeCertificateHook: hook.RoleNode}
+	roles := map[string]string{kubernetesplugin.IssueNodeCertificateHook: hook.RoleNode, k8s.RevokeHook: hook.RoleAdmin}
 	table := hook.Table{APIVersion: hook.TableAPIVersion, Flavor: flavor.Kubernetes, Hooks: map[string]hook.Entry{}}
 	for _, h := range k.Hooks() {
 		schema, err := protojson.Marshal(h.Schema())

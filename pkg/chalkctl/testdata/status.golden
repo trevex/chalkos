@@ -23,9 +23,9 @@ bird-conf     abababababab  rendered
 unbound-conf  none          failed: its renderer failed (exit 2); see the node's journal
 kubernetes controlplane: bootstrapped, node ready: True, vip holder, control plane current
 kubernetes versions: API server 1.37.2, kubelet 1.37.1, control-plane pods kube-apiserver is not Ready
-revoked nodes:
-  n7          since 2026-11-02T09:30:00Z
-  old-worker  at an unknown time
+retired names:
+  n7
+  old-worker
 certificates:
   node              expires 2027-10-08  expires in 20 days; renew it with chalkctl node renew n1
   Kubernetes share  expiry unknown      unreadable: parse the Kubernetes share

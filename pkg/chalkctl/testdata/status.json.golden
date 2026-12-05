@@ -168,8 +168,7 @@
     "controlPlaneCurrent": true,
     "revokedNodes": [
       {
-        "name": "n7",
-        "revokedAt": "2026-11-02T09:30:00Z"
+        "name": "n7"
       },
       {
         "name": "old-worker"

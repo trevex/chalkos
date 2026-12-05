@@ -6,14 +6,13 @@ import (
 	"cmp"
 	"fmt"
 	"io"
-	"time"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
-// Write writes the node's part in its cluster, the versions it runs, the revoked nodes a control
-// plane lists and the node's pods that do not run.
+// Write writes the node's part in its cluster, the versions it runs, the retired names a control
+// plane's admission policy refuses and the node's pods that do not run.
 func Write(w io.Writer, k *kubernetesv1.StatusResponse) error {
 	for _, line := range StatusLines(k) {
 		fmt.Fprintln(w, line)
@@ -37,7 +36,8 @@ func StatusLines(k *kubernetesv1.StatusResponse) []string {
 	return []string{kubernetesLine(k), versionsLine(k)}
 }
 
-// WriteRevoked writes the revoked nodes a control plane lists, or why it could not read them.
+// WriteRevoked writes the retired names a control plane's admission policy refuses, or why it
+// could not read them.
 func WriteRevoked(w io.Writer, k *kubernetesv1.StatusResponse) error {
 	t := statusview.Table(w)
 	for _, line := range revokedLines(k) {
@@ -91,21 +91,21 @@ func versionsLine(k *kubernetesv1.StatusResponse) string {
 	return line
 }
 
-// revokedLines are the status lines of the nodes a control plane lists as revoked, or of why
-// it could not read them.
+// revokedLines are the status lines of the retired names a control plane's admission policy
+// refuses, or of why it could not read them.
 func revokedLines(k *kubernetesv1.StatusResponse) []string {
 	if k.RevokedNodesError != "" {
-		return []string{"revoked nodes unknown: " + k.RevokedNodesError}
+		return []string{"retired names unknown: " + k.RevokedNodesError}
 	}
 	if len(k.RevokedNodes) == 0 {
 		return nil
 	}
-	lines := []string{"revoked nodes:"}
+	lines := []string{"retired names:"}
 	for _, n := range k.RevokedNodes {
-		lines = append(lines, "  "+n.Name+"\t"+RevokedSince(n))
+		lines = append(lines, "  "+n.Name)
 	}
 	if p, warn := RevokedFill(k.RevokedListLength, k.RevokedListCapacity); warn {
-		lines = append(lines, fmt.Sprintf("  the list is %d%% full; %s", p, MakeRevokedRoom("")))
+		lines = append(lines, fmt.Sprintf("  the list is %d%% full; retired names are never dropped", p))
 	}
 	return lines
 }
@@ -129,17 +129,7 @@ func podLines(k *kubernetesv1.StatusResponse) []string {
 	return lines
 }
 
-// MakeRevokedRoom says how to make room in the list of revoked nodes of a control plane of the
-// cluster; "" names the cluster as <cluster>.
-func MakeRevokedRoom(cluster string) string {
-	if cluster == "" {
-		cluster = "<cluster>"
-	}
-	return "drop the expired revocations with chalkctl node prune-revoked, or rotate the CAs with " +
-		"chalkctl rotate os-ca and chalkctl rotate " + cluster + "/cas, each to its finish, which drops the nodes revoked before both"
-}
-
-// RevokedFill is how full a control plane's list of revoked nodes is at that length of a
+// RevokedFill is how full a control plane's list of retired names is at that length of a
 // capacity, in whole percent, and whether it is more than 80% full, which chalkctl warns about.
 // A capacity of 0, as on a node that keeps no list, is never full.
 func RevokedFill(length, capacity uint32) (percent int, warn bool) {
@@ -150,18 +140,10 @@ func RevokedFill(length, capacity uint32) (percent int, warn bool) {
 	return int(n * 100 / c), n*5 > c*4
 }
 
-// RevokedSince says when a node was revoked.
-func RevokedSince(n *kubernetesv1.RevokedNode) string {
-	if n.RevokedAt == nil {
-		return "at an unknown time"
-	}
-	return "since " + n.RevokedAt.AsTime().UTC().Format(time.RFC3339)
-}
-
 // Problems are what the node's Kubernetes status shows wrong, each in a few words, for the summary
 // of its status: a failed preparation, a control plane whose etcd data is missing, a Node that is
 // not Ready, a control plane that does not serve the node's certificates, control-plane pods behind
-// the config, pods that do not run, lists that could not be read, and a list of revoked nodes more
+// the config, pods that do not run, lists that could not be read, and a list of retired names more
 // than 80% full.
 func Problems(k *kubernetesv1.StatusResponse) []string {
 	var p []string
@@ -189,10 +171,10 @@ func Problems(k *kubernetesv1.StatusResponse) []string {
 		p = append(p, fmt.Sprintf("%d pods not running", n))
 	}
 	if k.GetRevokedNodesError() != "" {
-		p = append(p, "revoked nodes unknown")
+		p = append(p, "retired names unknown")
 	}
 	if pct, warn := RevokedFill(k.GetRevokedListLength(), k.GetRevokedListCapacity()); warn {
-		p = append(p, fmt.Sprintf("revoked nodes list %d%% full", pct))
+		p = append(p, fmt.Sprintf("retired names list %d%% full", pct))
 	}
 	return p
 }

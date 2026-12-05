@@ -259,7 +259,7 @@ func TestApplyConfigIgnoreRevokedHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := cmd.Flags().Lookup("ignore-revoked"); f == nil || f.Usage != "deliver materials without asking whether the node is revoked" {
+	if f := cmd.Flags().Lookup("ignore-revoked"); f == nil || f.Usage != "deliver to a node whose certificate its name's cutoff revokes; it stays revoked" {
 		t.Errorf("--ignore-revoked: %v", f)
 	}
 	if f := cmd.Flags().Lookup("ignore-readiness"); f == nil || !strings.Contains(f.Usage, "runtime readiness") {

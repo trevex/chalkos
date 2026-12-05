@@ -596,6 +596,17 @@ in
       descriptor = false;
     };
   };
+  # A Kubernetes image declares the hook through which chalkctl shuts out a retired node name,
+  # which only an admin calls.
+  testKubernetesRevokeHook = {
+    expr = {
+      inherit (w.chalkos.hooks.revoke) builtin role;
+    };
+    expected = {
+      builtin = true;
+      role = "admin";
+    };
+  };
   # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is an
   # attribute error, which builtins.tryEval cannot catch: the test shows the attribute is missing.
   testMisspeltHookFails = {

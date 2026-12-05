@@ -13,7 +13,6 @@ import (
 	v1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -250,11 +249,12 @@ type StatusResponse struct {
 	// Whether control_plane is "current": the node's API server and etcd serve the certificates
 	// the node holds now and the API server answers ready. False on other nodes.
 	ControlPlaneCurrent bool `protobuf:"varint,7,opt,name=control_plane_current,json=controlPlaneCurrent,proto3" json:"control_plane_current,omitempty"`
-	// On a bootstrapped control-plane node: the nodes revoked in the cluster, in name order, as the
-	// ConfigMap kube-system/chalkos-revoked-nodes lists them. Empty when none is revoked, and when
-	// they could not be read, which revoked_nodes_error tells apart.
+	// On a bootstrapped control-plane node: the retired node names, in name order, as the ConfigMap
+	// kube-system/chalkos-revoked-nodes lists them and the API server's admission policy
+	// chalkos-revoked-nodes refuses them. Empty when none is retired, and when they could not be
+	// read, which revoked_nodes_error tells apart.
 	RevokedNodes []*RevokedNode `protobuf:"bytes,8,rep,name=revoked_nodes,json=revokedNodes,proto3" json:"revoked_nodes,omitempty"`
-	// On a bootstrapped control-plane node: why the revoked nodes could not be read; empty when
+	// On a bootstrapped control-plane node: why the retired names could not be read; empty when
 	// they were.
 	RevokedNodesError string `protobuf:"bytes,9,opt,name=revoked_nodes_error,json=revokedNodesError,proto3" json:"revoked_nodes_error,omitempty"`
 	// The Kubernetes version of the API server the node's running config names, from the tag of the
@@ -299,12 +299,12 @@ type StatusResponse struct {
 	// applied them. It stays true through a reload for a changed share or config, also before the
 	// loop applied the changed objects, and when the loop fails later. False on other nodes.
 	AddonsApplied bool `protobuf:"varint,19,opt,name=addons_applied,json=addonsApplied,proto3" json:"addons_applied,omitempty"`
-	// On a bootstrapped control-plane node: the length of the admission policy's map of the revoked
-	// nodes, in code points, as RevokeNodeResponse.list_length counts it; 0 when they could not be
-	// read.
+	// On a bootstrapped control-plane node: the length of the admission policy's list of the
+	// retired names, in code points, as the API server counts an expression's length; 0 when they
+	// could not be read.
 	RevokedListLength uint32 `protobuf:"varint,20,opt,name=revoked_list_length,json=revokedListLength,proto3" json:"revoked_list_length,omitempty"`
-	// On a bootstrapped control-plane node: the length revoked_list_length may reach before
-	// RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes.
+	// On a bootstrapped control-plane node: the length revoked_list_length may reach before the
+	// revoke hook refuses new names, with the reason REVOKED_LIST_FULL. 0 on other nodes.
 	RevokedListCapacity uint32 `protobuf:"varint,21,opt,name=revoked_list_capacity,json=revokedListCapacity,proto3" json:"revoked_list_capacity,omitempty"`
 	// On a bootstrapped control-plane node: the static pods of kube-apiserver,
 	// kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in
@@ -582,13 +582,11 @@ func (x *BGPStatusResponse) GetBgp() *v1.BGPStatus {
 	return nil
 }
 
-// A node revoked in the cluster.
+// A retired node name of the cluster.
 type RevokedNode struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The node's name in Kubernetes.
-	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// When the node was revoked; unset when the time it is listed with cannot be read.
-	RevokedAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"`
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -628,13 +626,6 @@ func (x *RevokedNode) GetName() string {
 		return x.Name
 	}
 	return ""
-}
-
-func (x *RevokedNode) GetRevokedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.RevokedAt
-	}
-	return nil
 }
 
 // A pod on the node that does not run.
@@ -875,10 +866,9 @@ func (x *BootstrapResponse) GetApplied() uint32 {
 // The error detail of a request that needs an etcd member, from a control-plane node that is
 // none, as before it joined the cluster or after it left etcd. The request fails with
 // FAILED_PRECONDITION, and another control-plane node may answer it. EtcdMembers,
-// EtcdRemoveMember, RotationStep, DrainNode, UncordonNode, RevokeNode, UnrevokeNode and
-// PruneRevoked give it. EtcdLeave gives it for a node that is no
-// member or left etcd already: there it means the node has nothing to leave, and asking another
-// node does not help.
+// EtcdRemoveMember, RotationStep, DrainNode and UncordonNode give it. EtcdLeave gives it for a
+// node that is no member or left etcd already: there it means the node has nothing to leave, and
+// asking another node does not help.
 type NotEtcdMember struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1713,355 +1703,6 @@ func (x *UncordonNodeResponse) GetUncordoned() bool {
 	return false
 }
 
-// The request of RevokeNode.
-type RevokeNodeRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The node's name in Kubernetes, which its node certificate carries too.
-	Node string `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
-	// Whether the node, revoked already, is listed as revoked now in place of its earlier time, as
-	// after it was handed certificates while revoked: its entry then lasts until those expire too.
-	// A node not revoked is refused with NOT_FOUND and stays unlisted.
-	Refresh       bool `protobuf:"varint,2,opt,name=refresh,proto3" json:"refresh,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RevokeNodeRequest) Reset() {
-	*x = RevokeNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RevokeNodeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RevokeNodeRequest) ProtoMessage() {}
-
-func (x *RevokeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RevokeNodeRequest.ProtoReflect.Descriptor instead.
-func (*RevokeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *RevokeNodeRequest) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *RevokeNodeRequest) GetRefresh() bool {
-	if x != nil {
-		return x.Refresh
-	}
-	return false
-}
-
-// The response of RevokeNode.
-type RevokeNodeResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// When the node was revoked: now, or at an earlier revocation.
-	RevokedAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"`
-	// Whether the call deleted the node's Node object; false when the cluster had none.
-	NodeDeleted bool `protobuf:"varint,2,opt,name=node_deleted,json=nodeDeleted,proto3" json:"node_deleted,omitempty"`
-	// The length of the admission policy's map of revoked nodes after the call, in code points, as
-	// the API server counts an expression's length.
-	ListLength uint32 `protobuf:"varint,3,opt,name=list_length,json=listLength,proto3" json:"list_length,omitempty"`
-	// The length list_length may reach: RevokeNode refuses a new node, with the reason
-	// REVOKED_LIST_FULL, that would make the map longer.
-	ListCapacity  uint32 `protobuf:"varint,4,opt,name=list_capacity,json=listCapacity,proto3" json:"list_capacity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RevokeNodeResponse) Reset() {
-	*x = RevokeNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RevokeNodeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RevokeNodeResponse) ProtoMessage() {}
-
-func (x *RevokeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[25]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RevokeNodeResponse.ProtoReflect.Descriptor instead.
-func (*RevokeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{25}
-}
-
-func (x *RevokeNodeResponse) GetRevokedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.RevokedAt
-	}
-	return nil
-}
-
-func (x *RevokeNodeResponse) GetNodeDeleted() bool {
-	if x != nil {
-		return x.NodeDeleted
-	}
-	return false
-}
-
-func (x *RevokeNodeResponse) GetListLength() uint32 {
-	if x != nil {
-		return x.ListLength
-	}
-	return 0
-}
-
-func (x *RevokeNodeResponse) GetListCapacity() uint32 {
-	if x != nil {
-		return x.ListCapacity
-	}
-	return 0
-}
-
-// The request of UnrevokeNode.
-type UnrevokeNodeRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The node's name in Kubernetes.
-	Node string `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
-	// Whether the node is unrevoked although the CAs its old certificates chain to predate the
-	// revocation.
-	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UnrevokeNodeRequest) Reset() {
-	*x = UnrevokeNodeRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UnrevokeNodeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UnrevokeNodeRequest) ProtoMessage() {}
-
-func (x *UnrevokeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[26]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UnrevokeNodeRequest.ProtoReflect.Descriptor instead.
-func (*UnrevokeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *UnrevokeNodeRequest) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *UnrevokeNodeRequest) GetForce() bool {
-	if x != nil {
-		return x.Force
-	}
-	return false
-}
-
-// The response of UnrevokeNode.
-type UnrevokeNodeResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// When the node was revoked; unset when the time it is listed with cannot be read, which counts
-	// every CA as made before the revocation.
-	RevokedAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"`
-	// The CAs issued before the revocation, by the names chalkctl rotate takes: os-ca, kubernetes-ca.
-	// The old node's certificates work again until they expire or these CAs are rotated. Empty when
-	// both were rotated after the revocation.
-	StaleCas      []string `protobuf:"bytes,2,rep,name=stale_cas,json=staleCas,proto3" json:"stale_cas,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UnrevokeNodeResponse) Reset() {
-	*x = UnrevokeNodeResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UnrevokeNodeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UnrevokeNodeResponse) ProtoMessage() {}
-
-func (x *UnrevokeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[27]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UnrevokeNodeResponse.ProtoReflect.Descriptor instead.
-func (*UnrevokeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{27}
-}
-
-func (x *UnrevokeNodeResponse) GetRevokedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.RevokedAt
-	}
-	return nil
-}
-
-func (x *UnrevokeNodeResponse) GetStaleCas() []string {
-	if x != nil {
-		return x.StaleCas
-	}
-	return nil
-}
-
-// The request of PruneRevoked.
-type PruneRevokedRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PruneRevokedRequest) Reset() {
-	*x = PruneRevokedRequest{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PruneRevokedRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PruneRevokedRequest) ProtoMessage() {}
-
-func (x *PruneRevokedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[28]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PruneRevokedRequest.ProtoReflect.Descriptor instead.
-func (*PruneRevokedRequest) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{28}
-}
-
-// The response of PruneRevoked.
-type PruneRevokedResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The nodes the call dropped from the revoked nodes, in name order.
-	Pruned []string `protobuf:"bytes,1,rep,name=pruned,proto3" json:"pruned,omitempty"`
-	// The length of the admission policy's map of revoked nodes after the call, in code points, as
-	// the API server counts an expression's length.
-	ListLength uint32 `protobuf:"varint,2,opt,name=list_length,json=listLength,proto3" json:"list_length,omitempty"`
-	// The length list_length may reach: RevokeNode refuses a new node, with the reason
-	// REVOKED_LIST_FULL, that would make the map longer.
-	ListCapacity  uint32 `protobuf:"varint,3,opt,name=list_capacity,json=listCapacity,proto3" json:"list_capacity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PruneRevokedResponse) Reset() {
-	*x = PruneRevokedResponse{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PruneRevokedResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PruneRevokedResponse) ProtoMessage() {}
-
-func (x *PruneRevokedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[29]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PruneRevokedResponse.ProtoReflect.Descriptor instead.
-func (*PruneRevokedResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{29}
-}
-
-func (x *PruneRevokedResponse) GetPruned() []string {
-	if x != nil {
-		return x.Pruned
-	}
-	return nil
-}
-
-func (x *PruneRevokedResponse) GetListLength() uint32 {
-	if x != nil {
-		return x.ListLength
-	}
-	return 0
-}
-
-func (x *PruneRevokedResponse) GetListCapacity() uint32 {
-	if x != nil {
-		return x.ListCapacity
-	}
-	return 0
-}
-
 // The Kubernetes facts of an image, as its contract carries them in its flavor facts.
 type ImageFacts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2073,7 +1714,7 @@ type ImageFacts struct {
 
 func (x *ImageFacts) Reset() {
 	*x = ImageFacts{}
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2085,7 +1726,7 @@ func (x *ImageFacts) String() string {
 func (*ImageFacts) ProtoMessage() {}
 
 func (x *ImageFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2098,7 +1739,7 @@ func (x *ImageFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageFacts.ProtoReflect.Descriptor instead.
 func (*ImageFacts) Descriptor() ([]byte, []int) {
-	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{30}
+	return file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ImageFacts) GetImageJson() []byte {
@@ -2112,7 +1753,7 @@ var File_chalkos_kubernetes_v1_kubernetes_proto protoreflect.FileDescriptor
 
 const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\n" +
-	"&chalkos/kubernetes/v1/kubernetes.proto\x12\x15chalkos.kubernetes.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1achalkos/node/v1/node.proto\"\x0f\n" +
+	"&chalkos/kubernetes/v1/kubernetes.proto\x12\x15chalkos.kubernetes.v1\x1a\x1achalkos/node/v1/node.proto\"\x0f\n" +
 	"\rStatusRequest\"\x99\b\n" +
 	"\x0eStatusResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
@@ -2142,11 +1783,9 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\x19control_plane_static_pods\x18\x16 \x03(\v2&.chalkos.kubernetes.v1.ControlPlanePodR\x16controlPlaneStaticPods\"\x12\n" +
 	"\x10BGPStatusRequest\"A\n" +
 	"\x11BGPStatusResponse\x12,\n" +
-	"\x03bgp\x18\x01 \x01(\v2\x1a.chalkos.node.v1.BGPStatusR\x03bgp\"\\\n" +
+	"\x03bgp\x18\x01 \x01(\v2\x1a.chalkos.node.v1.BGPStatusR\x03bgp\"!\n" +
 	"\vRevokedNode\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x129\n" +
-	"\n" +
-	"revoked_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\"i\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"i\n" +
 	"\aNodePod\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2208,30 +1847,7 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\x14UncordonNodeResponse\x12\x1e\n" +
 	"\n" +
 	"uncordoned\x18\x01 \x01(\bR\n" +
-	"uncordoned\"A\n" +
-	"\x11RevokeNodeRequest\x12\x12\n" +
-	"\x04node\x18\x01 \x01(\tR\x04node\x12\x18\n" +
-	"\arefresh\x18\x02 \x01(\bR\arefresh\"\xb8\x01\n" +
-	"\x12RevokeNodeResponse\x129\n" +
-	"\n" +
-	"revoked_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\x12!\n" +
-	"\fnode_deleted\x18\x02 \x01(\bR\vnodeDeleted\x12\x1f\n" +
-	"\vlist_length\x18\x03 \x01(\rR\n" +
-	"listLength\x12#\n" +
-	"\rlist_capacity\x18\x04 \x01(\rR\flistCapacity\"?\n" +
-	"\x13UnrevokeNodeRequest\x12\x12\n" +
-	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"n\n" +
-	"\x14UnrevokeNodeResponse\x129\n" +
-	"\n" +
-	"revoked_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\x12\x1b\n" +
-	"\tstale_cas\x18\x02 \x03(\tR\bstaleCas\"\x15\n" +
-	"\x13PruneRevokedRequest\"t\n" +
-	"\x14PruneRevokedResponse\x12\x16\n" +
-	"\x06pruned\x18\x01 \x03(\tR\x06pruned\x12\x1f\n" +
-	"\vlist_length\x18\x02 \x01(\rR\n" +
-	"listLength\x12#\n" +
-	"\rlist_capacity\x18\x03 \x01(\rR\flistCapacity\"+\n" +
+	"uncordoned\"+\n" +
 	"\n" +
 	"ImageFacts\x12\x1d\n" +
 	"\n" +
@@ -2254,7 +1870,7 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	" ROTATION_STEP_LIST_TOKEN_SECRETS\x10\x02\x12#\n" +
 	"\x1fROTATION_STEP_REWRITE_ENCRYPTED\x10\x03\x12!\n" +
 	"\x1dROTATION_STEP_COUNT_ENCRYPTED\x10\x04\x12'\n" +
-	"#ROTATION_STEP_RENEW_KUBELET_SERVING\x10\x052\xcc\t\n" +
+	"#ROTATION_STEP_RENEW_KUBELET_SERVING\x10\x052\x97\a\n" +
 	"\x11KubernetesService\x12U\n" +
 	"\x06Status\x12$.chalkos.kubernetes.v1.StatusRequest\x1a%.chalkos.kubernetes.v1.StatusResponse\x12^\n" +
 	"\tBGPStatus\x12'.chalkos.kubernetes.v1.BGPStatusRequest\x1a(.chalkos.kubernetes.v1.BGPStatusResponse\x12^\n" +
@@ -2264,11 +1880,7 @@ const file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc = "" +
 	"\tEtcdLeave\x12'.chalkos.kubernetes.v1.EtcdLeaveRequest\x1a(.chalkos.kubernetes.v1.EtcdLeaveResponse\x12g\n" +
 	"\fRotationStep\x12*.chalkos.kubernetes.v1.RotationStepRequest\x1a+.chalkos.kubernetes.v1.RotationStepResponse\x12^\n" +
 	"\tDrainNode\x12'.chalkos.kubernetes.v1.DrainNodeRequest\x1a(.chalkos.kubernetes.v1.DrainNodeResponse\x12g\n" +
-	"\fUncordonNode\x12*.chalkos.kubernetes.v1.UncordonNodeRequest\x1a+.chalkos.kubernetes.v1.UncordonNodeResponse\x12a\n" +
-	"\n" +
-	"RevokeNode\x12(.chalkos.kubernetes.v1.RevokeNodeRequest\x1a).chalkos.kubernetes.v1.RevokeNodeResponse\x12g\n" +
-	"\fUnrevokeNode\x12*.chalkos.kubernetes.v1.UnrevokeNodeRequest\x1a+.chalkos.kubernetes.v1.UnrevokeNodeResponse\x12g\n" +
-	"\fPruneRevoked\x12*.chalkos.kubernetes.v1.PruneRevokedRequest\x1a+.chalkos.kubernetes.v1.PruneRevokedResponseB>Z<github.com/trevex/chalkos/pkg/api/kubernetes/v1;kubernetesv1b\x06proto3"
+	"\fUncordonNode\x12*.chalkos.kubernetes.v1.UncordonNodeRequest\x1a+.chalkos.kubernetes.v1.UncordonNodeResponseB>Z<github.com/trevex/chalkos/pkg/api/kubernetes/v1;kubernetesv1b\x06proto3"
 
 var (
 	file_chalkos_kubernetes_v1_kubernetes_proto_rawDescOnce sync.Once
@@ -2283,7 +1895,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_rawDescGZIP() []byte {
 }
 
 var file_chalkos_kubernetes_v1_kubernetes_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_chalkos_kubernetes_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(Phase)(0),                       // 0: chalkos.kubernetes.v1.Phase
 	(RotationStep)(0),                // 1: chalkos.kubernetes.v1.RotationStep
@@ -2311,58 +1923,42 @@ var file_chalkos_kubernetes_v1_kubernetes_proto_goTypes = []any{
 	(*DrainNodeResponse)(nil),        // 23: chalkos.kubernetes.v1.DrainNodeResponse
 	(*UncordonNodeRequest)(nil),      // 24: chalkos.kubernetes.v1.UncordonNodeRequest
 	(*UncordonNodeResponse)(nil),     // 25: chalkos.kubernetes.v1.UncordonNodeResponse
-	(*RevokeNodeRequest)(nil),        // 26: chalkos.kubernetes.v1.RevokeNodeRequest
-	(*RevokeNodeResponse)(nil),       // 27: chalkos.kubernetes.v1.RevokeNodeResponse
-	(*UnrevokeNodeRequest)(nil),      // 28: chalkos.kubernetes.v1.UnrevokeNodeRequest
-	(*UnrevokeNodeResponse)(nil),     // 29: chalkos.kubernetes.v1.UnrevokeNodeResponse
-	(*PruneRevokedRequest)(nil),      // 30: chalkos.kubernetes.v1.PruneRevokedRequest
-	(*PruneRevokedResponse)(nil),     // 31: chalkos.kubernetes.v1.PruneRevokedResponse
-	(*ImageFacts)(nil),               // 32: chalkos.kubernetes.v1.ImageFacts
-	(*v1.BGPStatus)(nil),             // 33: chalkos.node.v1.BGPStatus
-	(*timestamppb.Timestamp)(nil),    // 34: google.protobuf.Timestamp
+	(*ImageFacts)(nil),               // 26: chalkos.kubernetes.v1.ImageFacts
+	(*v1.BGPStatus)(nil),             // 27: chalkos.node.v1.BGPStatus
 }
 var file_chalkos_kubernetes_v1_kubernetes_proto_depIdxs = []int32{
 	0,  // 0: chalkos.kubernetes.v1.StatusResponse.phase:type_name -> chalkos.kubernetes.v1.Phase
 	6,  // 1: chalkos.kubernetes.v1.StatusResponse.revoked_nodes:type_name -> chalkos.kubernetes.v1.RevokedNode
 	7,  // 2: chalkos.kubernetes.v1.StatusResponse.pods_not_running:type_name -> chalkos.kubernetes.v1.NodePod
 	8,  // 3: chalkos.kubernetes.v1.StatusResponse.control_plane_static_pods:type_name -> chalkos.kubernetes.v1.ControlPlanePod
-	33, // 4: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
-	34, // 5: chalkos.kubernetes.v1.RevokedNode.revoked_at:type_name -> google.protobuf.Timestamp
-	12, // 6: chalkos.kubernetes.v1.EtcdMembersResponse.members:type_name -> chalkos.kubernetes.v1.EtcdMember
-	12, // 7: chalkos.kubernetes.v1.EtcdRemoveMemberResponse.removed:type_name -> chalkos.kubernetes.v1.EtcdMember
-	1,  // 8: chalkos.kubernetes.v1.RotationStepRequest.step:type_name -> chalkos.kubernetes.v1.RotationStep
-	21, // 9: chalkos.kubernetes.v1.RotationStepResponse.encrypted:type_name -> chalkos.kubernetes.v1.EncryptedObjects
-	34, // 10: chalkos.kubernetes.v1.RevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	34, // 11: chalkos.kubernetes.v1.UnrevokeNodeResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	2,  // 12: chalkos.kubernetes.v1.KubernetesService.Status:input_type -> chalkos.kubernetes.v1.StatusRequest
-	4,  // 13: chalkos.kubernetes.v1.KubernetesService.BGPStatus:input_type -> chalkos.kubernetes.v1.BGPStatusRequest
-	9,  // 14: chalkos.kubernetes.v1.KubernetesService.Bootstrap:input_type -> chalkos.kubernetes.v1.BootstrapRequest
-	13, // 15: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:input_type -> chalkos.kubernetes.v1.EtcdMembersRequest
-	15, // 16: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:input_type -> chalkos.kubernetes.v1.EtcdRemoveMemberRequest
-	17, // 17: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:input_type -> chalkos.kubernetes.v1.EtcdLeaveRequest
-	19, // 18: chalkos.kubernetes.v1.KubernetesService.RotationStep:input_type -> chalkos.kubernetes.v1.RotationStepRequest
-	22, // 19: chalkos.kubernetes.v1.KubernetesService.DrainNode:input_type -> chalkos.kubernetes.v1.DrainNodeRequest
-	24, // 20: chalkos.kubernetes.v1.KubernetesService.UncordonNode:input_type -> chalkos.kubernetes.v1.UncordonNodeRequest
-	26, // 21: chalkos.kubernetes.v1.KubernetesService.RevokeNode:input_type -> chalkos.kubernetes.v1.RevokeNodeRequest
-	28, // 22: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:input_type -> chalkos.kubernetes.v1.UnrevokeNodeRequest
-	30, // 23: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:input_type -> chalkos.kubernetes.v1.PruneRevokedRequest
-	3,  // 24: chalkos.kubernetes.v1.KubernetesService.Status:output_type -> chalkos.kubernetes.v1.StatusResponse
-	5,  // 25: chalkos.kubernetes.v1.KubernetesService.BGPStatus:output_type -> chalkos.kubernetes.v1.BGPStatusResponse
-	10, // 26: chalkos.kubernetes.v1.KubernetesService.Bootstrap:output_type -> chalkos.kubernetes.v1.BootstrapResponse
-	14, // 27: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:output_type -> chalkos.kubernetes.v1.EtcdMembersResponse
-	16, // 28: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:output_type -> chalkos.kubernetes.v1.EtcdRemoveMemberResponse
-	18, // 29: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:output_type -> chalkos.kubernetes.v1.EtcdLeaveResponse
-	20, // 30: chalkos.kubernetes.v1.KubernetesService.RotationStep:output_type -> chalkos.kubernetes.v1.RotationStepResponse
-	23, // 31: chalkos.kubernetes.v1.KubernetesService.DrainNode:output_type -> chalkos.kubernetes.v1.DrainNodeResponse
-	25, // 32: chalkos.kubernetes.v1.KubernetesService.UncordonNode:output_type -> chalkos.kubernetes.v1.UncordonNodeResponse
-	27, // 33: chalkos.kubernetes.v1.KubernetesService.RevokeNode:output_type -> chalkos.kubernetes.v1.RevokeNodeResponse
-	29, // 34: chalkos.kubernetes.v1.KubernetesService.UnrevokeNode:output_type -> chalkos.kubernetes.v1.UnrevokeNodeResponse
-	31, // 35: chalkos.kubernetes.v1.KubernetesService.PruneRevoked:output_type -> chalkos.kubernetes.v1.PruneRevokedResponse
-	24, // [24:36] is the sub-list for method output_type
-	12, // [12:24] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	27, // 4: chalkos.kubernetes.v1.BGPStatusResponse.bgp:type_name -> chalkos.node.v1.BGPStatus
+	12, // 5: chalkos.kubernetes.v1.EtcdMembersResponse.members:type_name -> chalkos.kubernetes.v1.EtcdMember
+	12, // 6: chalkos.kubernetes.v1.EtcdRemoveMemberResponse.removed:type_name -> chalkos.kubernetes.v1.EtcdMember
+	1,  // 7: chalkos.kubernetes.v1.RotationStepRequest.step:type_name -> chalkos.kubernetes.v1.RotationStep
+	21, // 8: chalkos.kubernetes.v1.RotationStepResponse.encrypted:type_name -> chalkos.kubernetes.v1.EncryptedObjects
+	2,  // 9: chalkos.kubernetes.v1.KubernetesService.Status:input_type -> chalkos.kubernetes.v1.StatusRequest
+	4,  // 10: chalkos.kubernetes.v1.KubernetesService.BGPStatus:input_type -> chalkos.kubernetes.v1.BGPStatusRequest
+	9,  // 11: chalkos.kubernetes.v1.KubernetesService.Bootstrap:input_type -> chalkos.kubernetes.v1.BootstrapRequest
+	13, // 12: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:input_type -> chalkos.kubernetes.v1.EtcdMembersRequest
+	15, // 13: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:input_type -> chalkos.kubernetes.v1.EtcdRemoveMemberRequest
+	17, // 14: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:input_type -> chalkos.kubernetes.v1.EtcdLeaveRequest
+	19, // 15: chalkos.kubernetes.v1.KubernetesService.RotationStep:input_type -> chalkos.kubernetes.v1.RotationStepRequest
+	22, // 16: chalkos.kubernetes.v1.KubernetesService.DrainNode:input_type -> chalkos.kubernetes.v1.DrainNodeRequest
+	24, // 17: chalkos.kubernetes.v1.KubernetesService.UncordonNode:input_type -> chalkos.kubernetes.v1.UncordonNodeRequest
+	3,  // 18: chalkos.kubernetes.v1.KubernetesService.Status:output_type -> chalkos.kubernetes.v1.StatusResponse
+	5,  // 19: chalkos.kubernetes.v1.KubernetesService.BGPStatus:output_type -> chalkos.kubernetes.v1.BGPStatusResponse
+	10, // 20: chalkos.kubernetes.v1.KubernetesService.Bootstrap:output_type -> chalkos.kubernetes.v1.BootstrapResponse
+	14, // 21: chalkos.kubernetes.v1.KubernetesService.EtcdMembers:output_type -> chalkos.kubernetes.v1.EtcdMembersResponse
+	16, // 22: chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember:output_type -> chalkos.kubernetes.v1.EtcdRemoveMemberResponse
+	18, // 23: chalkos.kubernetes.v1.KubernetesService.EtcdLeave:output_type -> chalkos.kubernetes.v1.EtcdLeaveResponse
+	20, // 24: chalkos.kubernetes.v1.KubernetesService.RotationStep:output_type -> chalkos.kubernetes.v1.RotationStepResponse
+	23, // 25: chalkos.kubernetes.v1.KubernetesService.DrainNode:output_type -> chalkos.kubernetes.v1.DrainNodeResponse
+	25, // 26: chalkos.kubernetes.v1.KubernetesService.UncordonNode:output_type -> chalkos.kubernetes.v1.UncordonNodeResponse
+	18, // [18:27] is the sub-list for method output_type
+	9,  // [9:18] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_chalkos_kubernetes_v1_kubernetes_proto_init() }
@@ -2376,7 +1972,7 @@ func file_chalkos_kubernetes_v1_kubernetes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc), len(file_chalkos_kubernetes_v1_kubernetes_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   31,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

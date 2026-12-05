@@ -139,6 +139,10 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 	if r.flavor != nil {
 		r.problems = append(r.problems, r.flavor.Problems...)
 	}
+	// A retired name in the fleet documents is never issued again; the node has to go.
+	if t.creds.secrets != nil && !t.cluster.Partial() && t.secrets.IsRetired(t.name) {
+		r.problems = append(r.problems, "retired")
+	}
 	return r, nil
 }
 

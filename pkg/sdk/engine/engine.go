@@ -147,7 +147,7 @@ type FrontEnd interface {
 	// Applied receives the answer to a delivery that went through, which chalkctl prints.
 	Applied(node string, resp *nodev1.ApplyConfigResponse)
 	// Finish ends node's delivery with err, nil once it went through, and returns the error it
-	// ends with, as chalkctl refreshes revocations whatever happened.
+	// ends with.
 	Finish(ctx context.Context, node string, err error) error
 }
 

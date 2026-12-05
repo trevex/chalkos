@@ -163,7 +163,7 @@ func clusterName(n, domain string) string {
 const ControlPlaneLabel = "node-role.kubernetes.io/control-plane"
 
 // Approver approves kubelet serving certificate requests that Approvable accepts and leaves
-// the others pending, as it does those of revoked nodes. It also keeps the revoked nodes'
+// the others pending, as it does those of retired names. It also keeps the retired names'
 // admission policy in step with their ConfigMap and labels its control plane's Node.
 type Approver struct {
 	Client kubernetes.Interface
@@ -173,16 +173,16 @@ type Approver struct {
 	// Node is the name of the control plane the approver runs on, whose Node it labels with
 	// ControlPlaneLabel; empty labels none.
 	Node string
-	// Revoked returns the revoked nodes; nil reads them through Client. Tests replace it.
+	// Revoked returns the retired names; nil reads them through Client. Tests replace it.
 	Revoked func(context.Context) (revoked.List, error)
 	// refused remembers the requests already logged as refused.
 	refused map[string]bool
-	// enforced is the resource version of the revoked nodes' ConfigMap the admission policy was
+	// enforced is the resource version of the retired names' ConfigMap the admission policy was
 	// last applied from, "" without the ConfigMap; nil before the first apply.
 	enforced *string
 }
 
-// Run approves requests, enforces the revoked nodes' admission policy and labels the control
+// Run approves requests, enforces the retired names' admission policy and labels the control
 // plane's Node every interval until ctx ends.
 func (a *Approver) Run(ctx context.Context, interval time.Duration) {
 	for {
@@ -190,7 +190,7 @@ func (a *Approver) Run(ctx context.Context, interval time.Duration) {
 			log.Printf("approve kubelet serving certificates: %v", err)
 		}
 		if err := a.Enforce(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("enforce the revoked nodes' admission policy: %v", err)
+			log.Printf("enforce the retired names' admission policy: %v", err)
 		}
 		if err := a.label(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("label the control plane's Node: %v", err)
@@ -213,7 +213,7 @@ func (a *Approver) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The revoked nodes are read once a pass, and only when a request awaits a decision.
+	// The retired names are read once a pass, and only when a request awaits a decision.
 	revokedNodes := sync.OnceValues(func() (revoked.List, error) {
 		if a.Revoked != nil {
 			return a.Revoked(ctx)
@@ -230,7 +230,7 @@ func (a *Approver) Once(ctx context.Context) error {
 	})
 	exists := map[string]bool{}
 	var errs []error
-	// Requests left pending because the revoked nodes could not be read share one error.
+	// Requests left pending because the retired names could not be read share one error.
 	unread := 0
 	for i := range list.Items {
 		csr := &list.Items[i]
@@ -256,8 +256,8 @@ func (a *Approver) Once(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// review approves one request if Approvable accepts it and its node is not revoked. While the
-// revoked nodes cannot be read, it leaves the request pending and returns unreadRevoked.
+// review approves one request if Approvable accepts it and its node's name is not retired. While the
+// retired names cannot be read, it leaves the request pending and returns unreadRevoked.
 func (a *Approver) review(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, revokedNodes func() (revoked.List, error), nodes func() ([]corev1.Node, error)) error {
 	if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName || decided(csr) {
 		return nil
@@ -269,8 +269,8 @@ func (a *Approver) review(ctx context.Context, csr *certificatesv1.CertificateSi
 		if err != nil {
 			return unreadRevoked{err}
 		}
-		if at, ok := list[name]; ok {
-			a.leavePending(csr, revokedError(name, at))
+		if list.Has(name) {
+			a.leavePending(csr, fmt.Errorf("node %s is retired", name))
 			return nil
 		}
 		n, err := a.Client.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
@@ -319,21 +319,13 @@ func (a *Approver) leavePending(csr *certificatesv1.CertificateSigningRequest, w
 	}
 }
 
-// revokedError says that the node is revoked, and since when if the time is known.
-func revokedError(name string, at time.Time) error {
-	if at.IsZero() {
-		return fmt.Errorf("node %s is revoked", name)
-	}
-	return fmt.Errorf("node %s is revoked since %s", name, at.Format(revoked.TimeFormat))
-}
-
-// unreadRevoked is review's error for a request it left pending because the revoked nodes could
+// unreadRevoked is review's error for a request it left pending because the retired names could
 // not be read.
 type unreadRevoked struct{ error }
 
 func (u unreadRevoked) Unwrap() error { return u.error }
 
-// Enforce applies the revoked nodes' admission policy when the ConfigMap of the revoked nodes
+// Enforce applies the retired names' admission policy when the ConfigMap of the retired names
 // changed since the policy was last applied from it, or at the first pass: so the policy follows
 // a change made past chalkctl, as with kubectl, or one whose apply was cancelled. A failed apply
 // is retried at the next pass.
@@ -343,7 +335,7 @@ func (a *Approver) Enforce(ctx context.Context) error {
 	case err == nil:
 		version = cm.ResourceVersion
 	case !apierrors.IsNotFound(err):
-		return fmt.Errorf("read the revoked nodes: %w", err)
+		return fmt.Errorf("read the retired names: %w", err)
 	}
 	if a.enforced != nil && *a.enforced == version {
 		return nil

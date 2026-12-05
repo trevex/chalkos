@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"crypto/x509"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 func TestIssueNodeCertificateHookSchema(t *testing.T) {
 	p, _ := kubernetesNode(t, k8s.KindWorker, true)
 	d := hook.Describe(p.Hooks()...)
-	if len(d.Hooks) != 1 || d.Hooks[0].Name != IssueNodeCertificateHook || d.Hooks[0].Effect != hookv1.HookSchema_EFFECT_READ {
+	if len(d.Hooks) != 2 || d.Hooks[0].Name != IssueNodeCertificateHook || d.Hooks[0].Effect != hookv1.HookSchema_EFFECT_READ {
 		t.Fatalf("hooks %v", d.Hooks)
 	}
 	want := []string{"kubernetes.chalkos.dev/NOT_A_CONTROL_PLANE", "kubernetes.chalkos.dev/NOT_ISSUABLE", "kubernetes.chalkos.dev/BAD_CERTIFICATE_REQUEST"}
@@ -55,5 +56,27 @@ func TestIssueNodeCertificateHookDenies(t *testing.T) {
 		if err != nil || resp.Result != hookv1.RunResponse_RESULT_DENIED || resp.Reason.Reason != tc.reason || resp.Message != tc.message {
 			t.Errorf("%s: %v %v", name, resp, err)
 		}
+	}
+}
+
+// TestRevokeHookSchema checks the revoke hook's interface: it writes, takes the node and whether
+// it is retired, and declares every reason it denies with.
+func TestRevokeHookSchema(t *testing.T) {
+	p, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	d := hook.Describe(p.Hooks()...)
+	i := slices.IndexFunc(d.Hooks, func(h *hookv1.HookSchema) bool { return h.Name == "revoke" })
+	if i < 0 || d.Hooks[i].Effect != hookv1.HookSchema_EFFECT_WRITE {
+		t.Fatalf("hooks %v", d.Hooks)
+	}
+	props := d.Hooks[i].Args.AsMap()["properties"].(map[string]any)
+	if _, ok := props["node"]; !ok {
+		t.Errorf("args %v", props)
+	}
+	if _, ok := props["retired"]; !ok {
+		t.Errorf("args %v", props)
+	}
+	want := []string{"kubernetes.chalkos.dev/NOT_A_CONTROL_PLANE", "kubernetes.chalkos.dev/REVOKED_LIST_FULL", "kubernetes.chalkos.dev/BAD_NODE_NAME"}
+	if !slices.Equal(d.Hooks[i].Reasons, want) {
+		t.Errorf("reasons %v, want %v", d.Hooks[i].Reasons, want)
 	}
 }

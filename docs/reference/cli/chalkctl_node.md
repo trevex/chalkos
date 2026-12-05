@@ -9,10 +9,9 @@ Manages one node: renews its node certificate, makes the image staged on it boot
 held by its flavor, and lists and runs the diagnostics its image declares. Flavors add commands of
 their own.
 
-node renew needs the secrets file; node prune-revoked, node revoke and node unrevoke need an admin
-client file or the secrets file; node activate and node reboot need an operator client file or the
-secrets file; node certificate, node diag, node hook and node routes need a reader client file or
-the secrets file.
+node prune-revoked, node renew, node revoke and node unrevoke need the secrets file; node activate
+and node reboot need an operator client file or the secrets file; node certificate, node diag, node
+hook and node routes need a reader client file or the secrets file.
 
 ## Examples
 
@@ -30,9 +29,9 @@ chalkctl node diag w1 route-get address=2001:db8::1
 - [chalkctl node certificate](chalkctl_node_certificate.md): Show the node certificate a node presents
 - [chalkctl node diag](chalkctl_node_diag.md): List or run a node's diagnostics
 - [chalkctl node hook](chalkctl_node_hook.md): Run one hook of a node's flavor
-- [chalkctl node prune-revoked](chalkctl_node_prune-revoked.md): Drop the revoked nodes that nothing lets back in
+- [chalkctl node prune-revoked](chalkctl_node_prune-revoked.md): Drop the cutoffs whose certificates have all expired
 - [chalkctl node reboot](chalkctl_node_reboot.md): Reboot a node, held by its flavor, and wait until it is healthy again
 - [chalkctl node renew](chalkctl_node_renew.md): Issue a node, or the due nodes of a cluster, a new node certificate, also once its own expired
-- [chalkctl node revoke](chalkctl_node_revoke.md): Cut a node off the cluster by name
+- [chalkctl node revoke](chalkctl_node_revoke.md): Revoke a name's certificates issued until now, or retire the name, on every node of the fleet
 - [chalkctl node routes](chalkctl_node_routes.md): Show a router's routes
-- [chalkctl node unrevoke](chalkctl_node_unrevoke.md): Let a revoked node's name join the cluster again
+- [chalkctl node unrevoke](chalkctl_node_unrevoke.md): Drop a name's cutoff on every node of the fleet

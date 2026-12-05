@@ -57,9 +57,6 @@ func (p *Plugin) Permissions() map[string]rpc.Permission {
 		kubernetesv1connect.KubernetesServiceRotationStepProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
 		kubernetesv1connect.KubernetesServiceDrainNodeProcedure:        {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 		kubernetesv1connect.KubernetesServiceUncordonNodeProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
-		kubernetesv1connect.KubernetesServiceRevokeNodeProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceUnrevokeNodeProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServicePruneRevokedProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
 	}
 }
 

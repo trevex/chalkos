@@ -113,16 +113,24 @@ func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, erro
 }
 
 // openRun takes the run lock of the cluster s reaches for a run of the command what, as
-// "node reboot". The caller closes the store once the run ended.
+// "node reboot". The caller closes the store once the run ended. A cluster whose fleet documents
+// list a retired name runs nothing.
 func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileStore, error) {
+	if s.creds != nil && s.creds.secrets != nil {
+		if err := retiredListed(s.cluster, *s.creds.secrets); err != nil {
+			return nil, err
+		}
+	}
 	return a.openRuns(f, runsName(s.cluster), fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()))
 }
 
 // startRun starts e's run of rec, whose record store keeps, under a new fence over every node of
 // the cluster s reaches, and names on standard error the nodes whose fence chalkctl could not read
 // or another executor raised. A new run names the unfinished run it replaces; with resume, the run
-// continues the unfinished run its request names. The returned context carries the token.
-func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, store *engine.FileStore, what string, resume bool) (context.Context, error) {
+// continues the unfinished run its request names. The returned context carries the token. The
+// cluster's pending revocations run once the run holds its token, and those that succeed leave
+// the secrets file sf names.
+func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, sf flavor.SecretsFlags, store *engine.FileStore, what string, resume bool) (context.Context, error) {
 	e.Store = store
 	var (
 		taken engine.Taken
@@ -143,6 +151,7 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.sayUnread(taken)
 	a.sayNewer(taken)
+	a.runPending(ctx, s, func(names []string) error { return a.clearPending(ctx, sf, s, names) })
 	return ctx, nil
 }
 

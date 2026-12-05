@@ -49,10 +49,6 @@ type Run struct {
 	stale error
 	// lateSwitch is set once a delivery that Switches was held back until the secrets record it.
 	lateSwitch bool
-
-	// beforeMu guards the Driver's memo of BeforePhase and of late deliveries, and serializes
-	// BeforePhase, which every delivery waits for.
-	beforeMu sync.Mutex
 }
 
 func (d *Driver) newRun(s clustersecrets.Secrets, cluster string, nodes []Node) *Run {
@@ -290,11 +286,11 @@ func (r *Run) NodeCAHolders() []string {
 	for _, c := range r.clusters() {
 		cr := r.of(c)
 		for _, f := range r.d.Flavors {
-			rv, ok := f.(flavor.Revocation)
+			h, ok := f.(flavor.NodeCAHolders)
 			if !ok {
 				continue
 			}
-			for _, name := range rv.NodeCAHolders(cr.Cluster()) {
+			for _, name := range h.NodeCAHolders(cr.Cluster()) {
 				if !slices.Contains(names, name) {
 					names = append(names, name)
 				}
@@ -454,9 +450,9 @@ func (r *Run) converge(ctx context.Context, name string, c Convergence, current 
 		r.mu.Unlock()
 		return wait(errors.New("the secrets record the late switch before it is sent"))
 	}
-	r.beforeDelivery(ctx)
 	if r.rot.Applied {
 		r.mu.Lock()
+		r.d.m.late = true
 		r.d.m.lateSent[deliveryKey(name, c)] = true
 		r.mu.Unlock()
 	}
@@ -540,31 +536,6 @@ func (r *Run) confirmed(name string, c Convergence) {
 	}
 }
 
-// beforeDelivery runs the Driver's BeforePhase once per Driver, phase and whether the phase is
-// applied, and again for the nodes that take part it was not passed, before the Run sends a node
-// anything of the phase, and records a delivery of a phase applied as late. A concurrent delivery
-// waits until BeforePhase returned.
-func (r *Run) beforeDelivery(ctx context.Context) {
-	r.beforeMu.Lock()
-	defer r.beforeMu.Unlock()
-	if r.rot.Applied {
-		r.d.m.late = true
-	}
-	if key := (appliedKey{keyOf(&r.rot), r.rot.Applied}); r.d.m.before != key {
-		r.d.m.before, r.d.m.beforeNames = key, map[string]bool{}
-	}
-	var names []string
-	for _, name := range r.names() {
-		if !r.d.m.beforeNames[name] {
-			r.d.m.beforeNames[name] = true
-			names = append(names, name)
-		}
-	}
-	if len(names) > 0 && r.d.BeforePhase != nil {
-		r.d.BeforePhase(ctx, r.s, names)
-	}
-}
-
 // wantsLateSwitch reports whether a delivery that Switches was held back until the secrets record
 // the late switch.
 func (r *Run) wantsLateSwitch() bool {
@@ -573,8 +544,8 @@ func (r *Run) wantsLateSwitch() bool {
 	return r.lateSwitch
 }
 
-// hold leaves the nodes the waits name out of the Run's nodes, as those no read of the
-// revocations checked yet.
+// hold leaves the nodes the waits name out of the Run's nodes, as those whose certificates were
+// not checked against their cutoffs yet.
 func (r *Run) hold(waits []NodeWait) {
 	r.nodes = slices.DeleteFunc(r.nodes, func(n Node) bool {
 		return slices.ContainsFunc(waits, func(w NodeWait) bool { return w.Node == n.Name })

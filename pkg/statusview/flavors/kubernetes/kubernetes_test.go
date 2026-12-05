@@ -26,13 +26,13 @@ func TestRevokedLines(t *testing.T) {
 	if got := revokedLines(&kubernetesv1.StatusResponse{Kind: "worker"}); got != nil {
 		t.Errorf("a worker's lines = %q", got)
 	}
-	got := revokedLines(&kubernetesv1.StatusResponse{RevokedNodesError: "read the revoked nodes: connection refused"})
-	if want := []string{"revoked nodes unknown: read the revoked nodes: connection refused"}; !slices.Equal(got, want) {
+	got := revokedLines(&kubernetesv1.StatusResponse{RevokedNodesError: "read the retired names: connection refused"})
+	if want := []string{"retired names unknown: read the retired names: connection refused"}; !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
 	}
 }
 
-// The revoked nodes' fill is warned about past 80%, naming the prune and the CA rotations that make room.
+// The retired names' fill is warned about past 80%.
 func TestRevokedFill(t *testing.T) {
 	k := &kubernetesv1.StatusResponse{
 		RevokedNodes:        []*kubernetesv1.RevokedNode{{Name: "w1"}},
@@ -43,9 +43,9 @@ func TestRevokedFill(t *testing.T) {
 		t.Errorf("RevokedFill = %d, %v; want 80 and a warning past 80%%", p, warn)
 	}
 	want := []string{
-		"revoked nodes:",
-		"  w1\tat an unknown time",
-		"  the list is 80% full; " + MakeRevokedRoom(""),
+		"retired names:",
+		"  w1",
+		"  the list is 80% full; retired names are never dropped",
 	}
 	if got := revokedLines(k); !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
@@ -54,17 +54,10 @@ func TestRevokedFill(t *testing.T) {
 	if err := Write(&b, k); err != nil {
 		t.Fatal(err)
 	}
-	if want := "revoked nodes:\n  w1  at an unknown time\n  the list is 80% full; " + MakeRevokedRoom("") + "\n"; !strings.Contains(b.String(), want) {
+	if want := "retired names:\n  w1\n  the list is 80% full; retired names are never dropped\n"; !strings.Contains(b.String(), want) {
 		t.Errorf("no %q in\n%s", want, b.String())
 	}
-	if got := MakeRevokedRoom("lab"); !strings.HasPrefix(got, "drop the expired revocations with chalkctl node prune-revoked") ||
-		!strings.Contains(got, "chalkctl rotate os-ca and chalkctl rotate lab/cas, each to its finish") {
-		t.Errorf("MakeRevokedRoom(lab) = %q", got)
-	}
-	if got := MakeRevokedRoom(""); !strings.Contains(got, "chalkctl rotate <cluster>/cas") {
-		t.Errorf("MakeRevokedRoom() = %q", got)
-	}
-	if p := Problems(k); !slices.Equal(p, []string{"revoked nodes list 80% full"}) {
+	if p := Problems(k); !slices.Equal(p, []string{"retired names list 80% full"}) {
 		t.Errorf("problems %q", p)
 	}
 	k.RevokedListLength = 72_000

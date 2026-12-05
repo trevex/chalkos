@@ -1,0 +1,412 @@
+package chalkctl
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/trevex/chalkos/pkg/strs"
+)
+
+type nodeRevokeFlags struct {
+	node   nodeFlags
+	reason string
+	retire bool
+}
+
+// nodeRevokeCommand revokes a name's certificates issued until now, or retires the name, for the
+// whole fleet.
+func (a *app) nodeRevokeCommand() *cobra.Command {
+	var f nodeRevokeFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "revoke <name>",
+		Short:       "Revoke a name's certificates issued until now, or retire the name, on every node of the fleet",
+		Long:        nodeRevokeLong,
+		Example:     nodeRevokeExample,
+		Args:        cli.ExactArgs(1),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
+	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRevoke(ctx, f, pos[0]) })
+	fs := cmd.Flags()
+	f.node.Register(fs)
+	f.node.RegisterRuns(fs)
+	fs.StringVar(&f.reason, "reason", "", "why the name is revoked, kept with its cutoff")
+	fs.BoolVar(&f.retire, "retire", false, "retire the name: no certificate is ever issued for it again, and the cluster's own software refuses it too")
+	return cmd
+}
+
+// nodeUnrevokeCommand drops a name's cutoff.
+func (a *app) nodeUnrevokeCommand() *cobra.Command {
+	var f nodeFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "unrevoke <name>",
+		Short:       "Drop a name's cutoff on every node of the fleet",
+		Long:        nodeUnrevokeLong,
+		Example:     nodeUnrevokeExample,
+		Args:        cli.ExactArgs(1),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
+	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeUnrevoke(ctx, f, pos[0]) })
+	f.Register(cmd.Flags())
+	f.RegisterRuns(cmd.Flags())
+	return cmd
+}
+
+// pruneRevocationsCommand drops the cutoffs every certificate of which has expired.
+func (a *app) pruneRevocationsCommand() *cobra.Command {
+	var f nodeFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "prune-revoked",
+		Short:       "Drop the cutoffs whose certificates have all expired",
+		Long:        pruneRevocationsLong,
+		Example:     pruneRevocationsExample,
+		Args:        cli.NoArgs,
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
+	}, func(a *app, ctx context.Context, _ []string) error { return a.pruneRevocations(ctx, f) })
+	f.Register(cmd.Flags())
+	f.RegisterRuns(cmd.Flags())
+	return cmd
+}
+
+func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) error {
+	r, err := a.openRevocation(ctx, f.node, "node revoke")
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	if err := r.fence(ctx); err != nil {
+		return err
+	}
+	r.runPending(ctx)
+	from := r.cur.TrustGeneration
+	var e clustersecrets.Revocation
+	err = r.update(ctx, func(s *clustersecrets.Secrets) error {
+		from = s.TrustGeneration
+		if !f.retire {
+			e, err = s.Revoke(name, f.reason, time.Now())
+			return err
+		}
+		changed, err := s.Retire(name)
+		if err == nil && !changed {
+			fmt.Fprintf(a.stdout, "%s is retired already\n", name)
+			return errUnchanged
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	lister := r.lister(name)
+	switch {
+	case f.retire && lister != nil:
+		fmt.Fprintf(a.stdout, "retired: %s (cluster %s). The name can never be issued again.\n", name, lister.s.cluster.name)
+	case f.retire:
+		fmt.Fprintf(a.stdout, "retired: %s. The name can never be issued again.\n", name)
+	default:
+		rev, err := r.cur.RevocationList()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.stdout, "revocations v%d: certificates of %s issued before %s are revoked\n", rev.Version, name, e.IssuedBefore.UTC().Format(time.RFC3339))
+	}
+	r.sayGeneration(from)
+	if lister != nil {
+		// The cluster that lists the name has its flavor refuse it too; one that fails is
+		// pending, which the cluster's next command runs again.
+		if err := a.revokeEntry(lister.ctx, lister.s, r.cur, name, f.retire); err != nil {
+			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.fc.Spec.Flavor, err)
+			pending := []clustersecrets.PendingRevocation{{Name: name, Retired: f.retire}}
+			if err := r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
+				s.RecordPending(lister.s.cluster.name, pending, time.Now())
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	if err := r.push(from); err != nil {
+		return err
+	}
+	if lister == nil {
+		return nil
+	}
+	c := lister.s.cluster
+	if f.retire {
+		p := c.fc.Pool(name)
+		fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s %s (%s); a retired name can't be listed\n", name, fleet.KindStaticMachinePool, p.Name, c.set.Display(p.Path))
+		return nil
+	}
+	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.fc.Spec.Flavor); ok {
+		d, _ := lister.declarations(name)
+		if line := w.CutoffWarning(c.name, name, e.IssuedBefore, d); line != "" {
+			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %s\n", c.name, c.fc.Spec.Flavor, line)
+		}
+	}
+	return nil
+}
+
+func (a *app) nodeUnrevoke(ctx context.Context, f nodeFlags, name string) error {
+	r, err := a.openRevocation(ctx, f, "node unrevoke")
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	// A retired name is refused before any fence is raised.
+	if r.cur.IsRetired(name) {
+		return r.cur.Unrevoke(name)
+	}
+	if err := r.fence(ctx); err != nil {
+		return err
+	}
+	r.runPending(ctx)
+	from := r.cur.TrustGeneration
+	if err := r.update(ctx, func(s *clustersecrets.Secrets) error {
+		from = s.TrustGeneration
+		return s.Unrevoke(name)
+	}); err != nil {
+		return err
+	}
+	rev, err := r.cur.RevocationList()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "revocations v%d: %s has no cutoff any more\n", rev.Version, name)
+	r.sayGeneration(from)
+	return r.push(from)
+}
+
+func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
+	r, err := a.openRevocation(ctx, f, "node prune-revoked")
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	if err := r.fence(ctx); err != nil {
+		return err
+	}
+	r.runPending(ctx)
+	var pending []string
+	for _, c := range r.clusters {
+		if p := r.cur.PendingOf(c.s.cluster.name); len(p) > 0 {
+			var names []string
+			for _, e := range p {
+				names = append(names, e.Name)
+			}
+			pending = append(pending, fmt.Sprintf("cluster %s: %s", c.s.cluster.name, strs.And(names)))
+		}
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("revocations are pending (%s); prune-revoked drops nothing until their flavor part succeeds, which the cluster's next command tries again", strings.Join(pending, "; "))
+	}
+	from := r.cur.TrustGeneration
+	var pruned []string
+	if err := r.update(ctx, func(s *clustersecrets.Secrets) error {
+		from = s.TrustGeneration
+		if pruned, err = s.PruneRevocations(time.Now()); err == nil && len(pruned) == 0 {
+			return errUnchanged
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	if len(pruned) == 0 {
+		fmt.Fprintln(a.stdout, "pruned nothing: every cutoff may still refuse a valid certificate")
+		return nil
+	}
+	rev, err := r.cur.RevocationList()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "revocations v%d: pruned %s, whose certificates have all expired\n", rev.Version, strs.And(pruned))
+	r.sayGeneration(from)
+	return r.push(from)
+}
+
+// fleetRevocation is a change of the fleet's lists: the secrets file, which it locks for each
+// write alone, and every cluster of the fleet documents, whose run lock it holds for the command's
+// life. The lists and the trust generation are the core part of the file, which only a command
+// that holds every cluster's run lock writes.
+type fleetRevocation struct {
+	a    *app
+	f    flavor.NodeFlags
+	file *secretsFile
+	// cur is the secrets as the change leaves them.
+	cur      clustersecrets.Secrets
+	creds    *credentials
+	clusters []*revocationCluster
+}
+
+// revocationCluster is a cluster of the fleet a revocation reaches: its nodes, its run store and,
+// once fenced, the context that carries its token.
+type revocationCluster struct {
+	s     nodeSet
+	store *engine.FileStore
+	ctx   context.Context
+}
+
+// declarations are the materials declarations of the image the fleet documents give the node.
+func (c *revocationCluster) declarations(name string) (*materials.Declarations, error) {
+	ct, err := c.s.cluster.imageContractOf(name)
+	if err != nil {
+		return nil, err
+	}
+	return ct.Declarations()
+}
+
+// openRevocation takes the run lock of every cluster of the fleet documents, in their dependsOn
+// order, waiting for a command that holds one and naming it, and reads the secrets file, for a
+// change of the lists. The secrets file from standard input is refused: the change could not be
+// written back.
+func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *fleetRevocation, err error) {
+	path, err := a.secretsPath(ctx, f.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	if path == "-" {
+		return nil, errors.New("the secrets file from standard input can't be written back with the changed lists; name the file with --secrets")
+	}
+	set, err := a.loadFleet(ctx, f.ClusterFlags)
+	if err != nil {
+		return nil, err
+	}
+	r := &fleetRevocation{a: a, f: f.NodeFlags}
+	defer func() {
+		if err != nil {
+			r.close()
+		}
+	}()
+	var clusters []*cluster
+	if set != nil {
+		for _, fc := range set.Clusters {
+			c := a.clusterOf(ctx, set, fc)
+			name := runsName(c)
+			store, err := a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
+				fmt.Fprintf(a.stdout, "waiting for the run of %s (%s)\n", name, holder)
+			})
+			if err != nil {
+				return nil, err
+			}
+			r.clusters = append(r.clusters, &revocationCluster{store: store})
+			clusters = append(clusters, c)
+		}
+	}
+	if r.file, err = a.openSecretsPerWrite(ctx, f.Secrets, changeFlags{}); err != nil {
+		return nil, err
+	}
+	r.cur = r.file.secrets
+	if r.creds, err = secretCredentials(r.cur); err != nil {
+		return nil, err
+	}
+	r.creds.secretsName = r.file.path
+	for i, c := range clusters {
+		addresses, err := f.addresses(c, "")
+		if err != nil {
+			return nil, err
+		}
+		r.clusters[i].s = nodeSet{cluster: c, creds: r.creds, addresses: addresses, release: a.releases}
+	}
+	return r, nil
+}
+
+// close releases the run locks.
+func (r *fleetRevocation) close() {
+	for _, c := range r.clusters {
+		c.store.Close()
+	}
+	if r.file != nil {
+		r.file.Close()
+	}
+}
+
+// fence takes a token of each cluster over every node that answers, refusing a secrets file older
+// than the nodes' trust before anything changes.
+func (r *fleetRevocation) fence(ctx context.Context) error {
+	for _, c := range r.clusters {
+		names := c.s.names()
+		cctx, taken, err := engine.Take(ctx, c.store, c.s, engine.TakeRequest{
+			Cluster: c.s.cluster.name, Executor: r.a.executor, Read: names, Raise: names,
+			TrustGeneration: r.cur.TrustGeneration, Secrets: r.file.path,
+		})
+		if err != nil {
+			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
+		}
+		r.a.sayUnread(taken)
+		r.a.sayNewer(taken)
+		c.ctx = cctx
+	}
+	return nil
+}
+
+// runPending runs each cluster's pending revocations first, dropping those that succeed from the
+// secrets file.
+func (r *fleetRevocation) runPending(ctx context.Context) {
+	for _, c := range r.clusters {
+		r.a.runPending(c.ctx, c.s, func(names []string) error {
+			return r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
+				for _, name := range names {
+					s.ClearPending(c.s.cluster.name, name)
+				}
+				return nil
+			})
+		})
+	}
+}
+
+// update writes change into the secrets file as it is then, and keeps what it wrote as the
+// secrets the change leaves.
+func (r *fleetRevocation) update(ctx context.Context, change func(s *clustersecrets.Secrets) error) error {
+	s, err := r.a.updateSecretsFile(ctx, r.file, change)
+	r.cur = s
+	*r.creds.secrets = s
+	return err
+}
+
+// lister is the cluster whose fleet documents list name; nil when none does.
+func (r *fleetRevocation) lister(name string) *revocationCluster {
+	for _, c := range r.clusters {
+		if c.s.cluster.fc.Pool(name) != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// sayGeneration says how the trust generation moved.
+func (r *fleetRevocation) sayGeneration(from uint64) {
+	if to := r.cur.TrustGeneration; to != from {
+		fmt.Fprintf(r.a.stdout, "trust generation %d → %d\n", from, to)
+	}
+}
+
+// push gives every node of the fleet the new trust bundle of its cluster, once the trust
+// generation moved on from from, and says what it reached. Without fleet documents nothing is
+// pushed: the nodes get the lists with their next delivery.
+func (r *fleetRevocation) push(from uint64) error {
+	if r.cur.TrustGeneration == from {
+		return nil
+	}
+	if len(r.clusters) == 0 {
+		fmt.Fprintln(r.a.stdout, "no fleet documents name the nodes; they get the lists with their next delivery")
+		return nil
+	}
+	var all pushReport
+	for _, c := range r.clusters {
+		rep, err := r.a.pushTrust(c.ctx, c.s, r.cur, c.s.names())
+		if err != nil {
+			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
+		}
+		all.add(rep)
+	}
+	slices.Sort(all.pushed)
+	all.say(r.a)
+	return nil
+}

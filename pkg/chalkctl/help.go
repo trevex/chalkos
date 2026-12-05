@@ -129,15 +129,10 @@ start, so chalkctl trusts the node's old key: someone holding a leaked, expired 
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
 
-A node revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say
-which nodes are revoked: in a Kubernetes cluster the control planes are asked first, and one
-whose own certificate expired cannot answer. --ignore-revoked renews without asking whether to:
-it reads which nodes are revoked beforehand, and after the delivery, also a failed one, has a
-control plane refresh the revocation of the node if it was revoked, so that it stays revoked
-until the new certificate expires. A node dropped from the list in between is revoked again.
-When the refresh fails, the command fails, naming what to run, and the secrets file records the
-revocation as not refreshed: chalkctl prunes no revoked node while it does, and rotate, node
-prune-revoked and the next command run with --ignore-revoked refresh it first.`
+A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
+is refused, and so is every node of a cluster whose fleet documents list a retired name.
+--ignore-revoked renews a revoked node all the same: the cutoff moves past the new certificate in
+the secrets file, so the node stays revoked, and the other nodes get the moved cutoff.`
 
 const nodeRenewExample = `  chalkctl node renew w1
 
@@ -235,13 +230,11 @@ its rules, validators and renderers; a config it refuses leaves a disk that boot
 next install of the image continues there. The node then reboots into the image. See
 https://trevex.github.io/chalkos/how-it-works/node/overview/#an-install-turns-a-machine-in-maintenance-mode-into-a-node.
 
-A name revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say which
-names are revoked, as when a bootstrapped Kubernetes cluster's control planes do not answer;
---ignore-revoked installs without asking, then refreshes the revocation of a revoked name as node
-renew does, reading the list as the check does. A control plane installed while no other one was
-bootstrapped may hold the list itself, so the secrets file records its revocation as not
-refreshed until a later command reads the list from it. chalkctl warns of each image reference in the config
-that names a tag but no digest.`
+A retired name is refused: it is never issued again. A name with a cutoff, which chalkctl node
+revoke sets, installs: the new certificate is issued after the cutoff, so the reinstalled node is
+let in. --ignore-revoked keeps it revoked instead: the cutoff moves past the new certificate, and
+the other nodes get the moved cutoff. chalkctl warns of each image reference in the config that
+names a tag but no digest.`
 
 // installConfirms says when install asks, for its Meta.
 const installConfirms = "asks for the node's name on the terminal before the installer replaces what the target disk holds with --wipe-disk"
@@ -352,9 +345,10 @@ it at once.
 A node whose image declares managed materials gets them, cut from the secrets file for its role,
 when it does not hold them yet or holds older ones: another cluster's, or another value of a
 material other than its leaves. --materials delivers them, fresh leaves included, even when the
-node holds them and its config is unchanged. Materials are refused to a node revoked with chalkctl
-node revoke, and while the flavor cannot say which nodes are revoked; --ignore-revoked delivers
-them without asking, then refreshes the revocation of a revoked node as node renew does.`
+node holds them and its config is unchanged. A node whose certificate was issued before its
+name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, and a cluster
+whose fleet documents list a retired name gets nothing. The cluster's pending revocations run
+first.`
 
 const applyConfigExample = `  # Apply w1's changed network and labels.
   chalkctl config apply w1 --secrets secrets.age
@@ -581,19 +575,12 @@ file then stays locked for the command's life, and --recipient can change the ag
 --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
 tell when another rotation of the same cluster runs: run one at a time.
 
-Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a flavor cannot
-say which nodes are revoked, as when no Kubernetes control plane answers, unless none was
-bootstrapped yet. --ignore-revoked rotates every node, revoked or not; after each phase it
-refreshes the revocations of those read as revoked before it, so they stay revoked until what
-they got expires. A phase whose refresh fails is applied, but rotate fails and names what to run,
-and the secrets file records the revocations not refreshed. Every run refreshes the recorded ones
-first. Without --ignore-revoked, it skips and names a node whose revocation is still recorded,
-though the revoked nodes may have dropped it, and while one is recorded the finish prunes
-nothing. Remove revoked nodes from the fleet documents first. --finish refuses while a target asks
-to wait, as the service-account key does until the cluster's token lifetime has passed since its
-switch; --finish --now finishes all the same. Once every node confirmed the finish of a rotation
-of the OS CA or the Kubernetes CAs, a Kubernetes control plane drops from the revoked nodes those
-whose certificates expired and those revoked before both CAs; rotate warns if it cannot.`
+Nodes whose names are retired, and nodes whose certificates were issued before their names'
+cutoffs, are skipped and named; a node whose name has a cutoff waits until its certificate can be
+read. --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet
+documents first. Each cluster's pending revocations run first. --finish refuses while a target
+asks to wait, as the service-account key does until the cluster's token lifetime has passed since
+its switch; --finish --now finishes all the same.`
 
 const rotateExample = `  # Rotate the Kubernetes CAs of the cluster lab. It pauses after the accept phase, so kubeconfigs
   # and workloads can trust the new CAs before they issue certificates. It pauses again after the
@@ -880,3 +867,35 @@ const imagePullExample = `  # Pull an image for the fleet documents' directory s
   # Carry an image's layout to an air-gapped site and push it to the site's registry there.
   chalkctl image pull --layout ghcr.io/example/node-metal:v1.2.0 node-metal-oci
   chalkbuild push node-metal-oci registry.site.example/node-metal:v1.2.0`
+
+const nodeRevokeLong = `Revokes the certificates of a name issued until now on every node of the
+fleet: the secrets file's revocation list gets a cutoff for the name, and chalkd refuses node and
+client certificates of the name issued before it, on new connections and on those already open. A
+certificate issued later is valid again, so a node reinstalled under its name works. --retire puts
+the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
+own software refuses it too, as a Kubernetes cluster's API server refuses its Node.
+
+The command takes every cluster's run lock and the secrets file's, refuses a secrets file older than
+the trust the nodes hold, writes the lists, raises the trust generation and pushes the new lists to
+every node that answers. A node that does not answer gets them with its next delivery. The cluster's
+flavor part runs on the cluster whose fleet documents list the name; when it fails, the secrets file
+records it as pending, and the cluster's next command, rotate and node prune-revoked run it again
+first. A name no fleet document lists, as an old client certificate's, is revoked all the same.`
+
+const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is replaced and the node reinstalled.
+  chalkctl node revoke cp2 --reason "disk replaced; reinstalling"
+
+  # Retire w7, which left for good; then remove it from the fleet documents.
+  chalkctl node revoke w7 --retire`
+
+const nodeUnrevokeLong = `Drops a name's cutoff from the revocation list and pushes the list to
+every node of the fleet. A retired name stays retired: a replacement node needs a new name.`
+
+const nodeUnrevokeExample = `  chalkctl node unrevoke cp2`
+
+const pruneRevocationsLong = `Drops the cutoffs that lie more than a node certificate's lifetime in
+the past, which refuse only expired certificates, and pushes the list to every node of the fleet.
+Retired names are never dropped. While a cluster has pending revocations, which run first, nothing
+is dropped.`
+
+const pruneRevocationsExample = `  chalkctl node prune-revoked`

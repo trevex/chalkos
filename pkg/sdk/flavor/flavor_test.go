@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -88,39 +87,6 @@ func TestSetFacts(t *testing.T) {
 	files["facts/r"] = []byte("r")
 	if _, err := s.ContractFacts(read); err == nil || !strings.Contains(err.Error(), "facts of the k and r flavors") {
 		t.Errorf("ContractFacts of two flavors = %v", err)
-	}
-}
-
-// A revocation's time reads as since when, or as unknown for the zero time.
-func TestRevokedSince(t *testing.T) {
-	at := time.Date(2026, 12, 2, 10, 41, 7, 0, time.FixedZone("CET", 3600))
-	if got := flavor.RevokedSince(at); got != "since 2026-12-02T09:41:07Z" {
-		t.Errorf("RevokedSince = %q", got)
-	}
-	if got := flavor.RevokedSince(time.Time{}); got != "at an unknown time" {
-		t.Errorf("RevokedSince(zero) = %q", got)
-	}
-	err := &flavor.RevokedError{Node: "w1", Since: at, Does: "config apply delivers it a share"}
-	if want := "w1 is revoked since 2026-12-02T09:41:07Z, and config apply delivers it a share only once it is unrevoked"; err.Error() != want {
-		t.Errorf("RevokedError = %q", err)
-	}
-}
-
-// NotRefreshedError names the revocations not refreshed with why, and the nodes whose list is
-// unknown with the error of the read, when there is one.
-func TestNotRefreshedError(t *testing.T) {
-	err := &flavor.NotRefreshedError{
-		Failed:     []flavor.RefreshFailure{{Node: "w1", Err: errors.New("cp1 refused")}, {Node: "w2", Err: errors.New("cp1 is down")}},
-		Unknown:    []string{"w3"},
-		UnknownErr: errors.New("no control plane answers"),
-	}
-	want := "no control plane answers; whether [w3] are revoked is unknown, so their revocations were not refreshed\n" +
-		"the revocations of [w1 w2] were not refreshed ([cp1 refused cp1 is down])"
-	if err.Error() != want {
-		t.Errorf("Error = %q", err)
-	}
-	if got := (&flavor.NotRefreshedError{Unknown: []string{"w3"}}).Error(); strings.Contains(got, "<nil>") || !strings.HasPrefix(got, "whether [w3]") {
-		t.Errorf("without UnknownErr: %q", got)
 	}
 }
 

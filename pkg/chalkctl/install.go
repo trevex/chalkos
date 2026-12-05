@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -46,7 +47,7 @@ func (a *app) installCommand() *cobra.Command {
 	fs.StringVar(&f.image, "image", "", "image to install when the node runs the installer: a raw image with repart-output.json and repart.d next to it, or an image directory, which chalkctl sends (default the image the node's pool names: from its directory, or from a registry, which the installer pulls)")
 	fs.BoolVar(&f.wipeDisk, "wipe-disk", false, "let the installer replace whatever the target disk holds, including an installed node; without it, the installer continues an earlier install of the node or takes a disk on which blkid finds no signature, which counts as empty even when it holds data")
 	registerPasswordFile(fs, &f.passwordFile)
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "install the node without asking whether its name is revoked")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "keep a revoked name revoked: its cutoff moves past the certificate the install issues, where an install otherwise lets the reinstalled node in")
 	return cmd
 }
 
@@ -58,9 +59,9 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	if err := f.pin.validate(); err != nil {
 		return err
 	}
-	if f.ignoreRevoked {
-		// The revocations are refreshed through the control planes, which changes them: take
-		// the run lock and a token, which the installed node starts with too.
+	if _, revoked := t.secrets.CutoffOf(t.name); f.ignoreRevoked && revoked {
+		// The moved cutoff is pushed to the other nodes: take the run lock and a token, which
+		// the installed node starts with too.
 		ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "install --ignore-revoked", t.nodes.names()...)
 		if err != nil {
 			return err
@@ -108,14 +109,6 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 	}
 	defer conn.Close()
 	t.nodes.release.check(t.name, info.GetChalkosVersion())
-	var before refreshes
-	if f.ignoreRevoked {
-		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, true)
-	} else {
-		if err := a.admitAll(ctx, t, "install installs "+t.name, true); err != nil {
-			return err
-		}
-	}
 
 	var img *diskImage
 	var c sdk.Contract
@@ -157,7 +150,16 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		return err
 	}
 	a.warnUnpinned(t.name, d)
-	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors}
+	now := time.Now()
+	_, revoked := t.secrets.CutoffOf(t.name)
+	if f.ignoreRevoked && revoked {
+		// The node's certificate is issued at now, so the cutoff moves past it before the install
+		// header carries the lists.
+		if _, err := a.moveCutoff(ctx, f.node.Secrets, t, now); err != nil {
+			return err
+		}
+	}
+	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now}
 	fallback := d.Identity.Storage.Fallback
 	if fallback == storage.FallbackPassword {
 		if r.Password, err = a.password(ctx, t, f.passwordFile); err != nil {
@@ -181,9 +183,14 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			fmt.Fprintf(a.stdout, "chalkctl recovery-key %s prints the key that unlocks it when its TPM fails\n", t.name)
 		}
 	}
-	if f.ignoreRevoked {
-		// The secrets may have reached the node although its install failed.
-		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, recordedOf(t)))
+	if f.ignoreRevoked && revoked {
+		// The other nodes refuse the new certificate only once they hold the moved cutoff.
+		others := slices.DeleteFunc(t.nodes.names(), func(name string) bool { return name == t.name })
+		r, perr := a.pushTrust(ctx, t.nodes, t.secrets, others)
+		if perr != nil {
+			return errors.Join(err, perr)
+		}
+		r.say(a)
 	}
 	return err
 }

@@ -19,9 +19,6 @@ type RotationAdvice interface {
 	// FinishAdvice is advice, the Finished.Advice of a rotation of target, naming the command
 	// that does what it advises.
 	FinishAdvice(target clustersecrets.Target, advice string) string
-	// PrunedLine is a line of Finished.Pruned of a rotation of the cluster ("" for the OS CA's,
-	// over several) naming the commands it advises.
-	PrunedLine(cluster, line string) string
 	// StepError is err, the error of a Step or of the phase it ran, with the advice chalkctl
 	// rotate gives for it; err itself without any. again is the command that repeats the Step,
 	// such as chalkctl rotate <target> --resume.

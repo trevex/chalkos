@@ -52,6 +52,9 @@ type Cluster struct {
 	Mu sync.Mutex
 	// Failing, when set, makes a node refuse every call as unavailable while it returns true.
 	Failing func(node string) bool
+	// Closed are, by node, the connections it says it closed on UpdateTrust, as chalkd names
+	// them: "cp2 (2 connections)".
+	Closed map[string][]string
 
 	events []string
 	hold   struct {
@@ -209,7 +212,7 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	n.Mu.Lock()
 	osCAs, _ := pki.Fingerprints(n.Cert.OSCA())
 	nodeCAs, _ := pki.Fingerprints(string(n.Cert.Trust().NodeCa))
-	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}, {Name: "node CA", Fingerprints: nodeCAs}}, Fence: n.fence}
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}, {Name: "node CA", Fingerprints: nodeCAs}}, Fence: n.fence, TrustState: n.Cert.TrustState()}
 	chain := n.Cert.Current().TLS.Certificate
 	nodeCA, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
@@ -249,6 +252,24 @@ func (n *Node) DeliveredFence() string {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	return n.delivered
+}
+
+// UpdateTrust takes the trust bundle as chalkd does, keeping the newer lists and the higher
+// generation, and answers with what the node holds and the Cluster's Closed of the node.
+func (n *Node) UpdateTrust(_ context.Context, req *nodev1.UpdateTrustRequest) (*nodev1.UpdateTrustResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	n.c.Record(n.Name + " update trust")
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	if err := n.Cert.ReplaceTrust(req.Trust); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	n.c.Mu.Lock()
+	closed := n.c.Closed[n.Name]
+	n.c.Mu.Unlock()
+	return &nodev1.UpdateTrustResponse{State: n.Cert.TrustState(), Closed: closed}, nil
 }
 
 // ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.

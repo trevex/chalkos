@@ -279,8 +279,8 @@ func TestApproverForgetsDeletedRequests(t *testing.T) {
 	}
 }
 
-// A revoked node's serving certificate requests stay pending, whatever the time it is listed
-// with; the other nodes' are approved. A list that cannot be read approves nothing, and its
+// The serving certificate requests of a retired name stay pending; the other nodes' are
+// approved. A list that cannot be read approves nothing, and its
 // error is reported once a pass.
 func TestApproverLeavesRevokedNodesPending(t *testing.T) {
 	w2 := testNode("w2",
@@ -291,19 +291,18 @@ func TestApproverLeavesRevokedNodesPending(t *testing.T) {
 		corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "192.168.100.14"},
 		corev1.NodeAddress{Type: corev1.NodeHostName, Address: "w3"},
 	)
-	at := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {
 		list revoked.List
 		err  error
 		want map[string]bool
 		log  []string
 	}{
-		"revoked": {
-			list: revoked.List{"w1": at, "w2": {}},
+		"retired": {
+			list: revoked.List{"w1", "w2"},
 			want: map[string]bool{"w1-serving": false, "w2-serving": false, "w3-serving": true},
 			log: []string{
-				"leaving certificate request w1-serving pending: node w1 is revoked since 2026-10-23T10:00:00Z",
-				"leaving certificate request w2-serving pending: node w2 is revoked\n",
+				"leaving certificate request w1-serving pending: node w1 is retired\n",
+				"leaving certificate request w2-serving pending: node w2 is retired\n",
 			},
 		},
 		"unreadable list": {
@@ -346,11 +345,11 @@ func TestApproverLeavesRevokedNodesPending(t *testing.T) {
 	}
 }
 
-// Without a function of its own, the approver reads the revoked nodes from its client.
+// Without a function of its own, the approver reads the retired names from its client.
 func TestApproverReadsRevokedNodesFromTheCluster(t *testing.T) {
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Namespace: revoked.Namespace, Name: revoked.Name},
-		Data:       map[string]string{"w1": "2026-10-23T10:00:00Z"},
+		Data:       map[string]string{revoked.Key: `{"names":["w1"]}`},
 	}
 	cs := fake.NewClientset(w1, cm, request{}.csr(t, "w1-serving"))
 	if err := (&Approver{Client: cs, Cluster: testCluster}).Once(context.Background()); err != nil {
@@ -361,11 +360,11 @@ func TestApproverReadsRevokedNodesFromTheCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	if decided(got) {
-		t.Errorf("approved the revoked node's request: %v", got.Status.Conditions)
+		t.Errorf("approved the retired node's request: %v", got.Status.Conditions)
 	}
 }
 
-// The approver applies the revoked nodes' admission policy at its first pass and again whenever
+// The approver applies the retired names' admission policy at its first pass and again whenever
 // the ConfigMap changed since, as by hand or after an apply that was cancelled; a pass whose
 // apply failed is retried at the next.
 func TestApproverEnforcesRevokedNodes(t *testing.T) {
@@ -383,7 +382,7 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	if err := a.Enforce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := policyList(t, cs); got != "{}" {
+	if got := policyList(t, cs); got != "[]" {
 		t.Errorf("the policy names %s, want none", got)
 	}
 	if err := a.Enforce(ctx); err != nil || applies != 1 {
@@ -392,7 +391,7 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	// The ConfigMap is changed by hand, past chalkctl.
 	if _, err := cs.CoreV1().ConfigMaps(revoked.Namespace).Create(ctx, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Namespace: revoked.Namespace, Name: revoked.Name, ResourceVersion: "1"},
-		Data:       map[string]string{"w1": "2026-10-23T10:00:00Z"},
+		Data:       map[string]string{revoked.Key: `{"names":["w1"]}`},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +403,7 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	if err := a.Enforce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := policyList(t, cs), `{"w1": "since 2026-10-23T10:00:00Z"}`; got != want {
+	if got, want := policyList(t, cs), `["w1"]`; got != want {
 		t.Errorf("the policy names %s, want %s", got, want)
 	}
 	cm, _ := cs.CoreV1().ConfigMaps(revoked.Namespace).Get(ctx, revoked.Name, metav1.GetOptions{})
@@ -419,12 +418,12 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := policyList(t, cs); got != "{}" || applies != 1 {
+	if got := policyList(t, cs); got != "[]" || applies != 1 {
 		t.Errorf("after the change the policy names %s after %d applies, want none after 1", got, applies)
 	}
 }
 
-// Run enforces the revoked nodes' admission policy besides approving requests.
+// Run enforces the retired names' admission policy besides approving requests.
 func TestApproverRunEnforcesRevokedNodes(t *testing.T) {
 	cs := fake.NewClientset()
 	ctx, cancel := context.WithCancel(context.Background())

@@ -10,7 +10,7 @@ import (
 
 var _ sdkflavor.Status = Flavor{}
 
-// ReadStatus reads the node's part in its cluster and the revoked nodes a control plane lists.
+// ReadStatus reads the node's part in its cluster and the retired names a control plane lists.
 func (Flavor) ReadStatus(ctx context.Context, conn *client.Conn) (sdkflavor.Section, error) {
 	k, err := Status(ctx, conn)
 	if err != nil {

@@ -14,10 +14,8 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -390,43 +388,16 @@ func fleetSecrets(t *testing.T, ta *testApp, source string) {
 	writeFile(t, ta.fleetFile, strings.Replace(string(data), "spec:\n  images:", "spec:\n  secrets: "+source+"\n  images:", 1))
 }
 
-// The secrets file the Fleet names is the command's credentials when it has no client file, as
-// with --secrets, so the guards that read it run: prune-revoked refuses during a rotation of the
-// OS CA. $CHALKOSCONFIG's client file goes first, which records no rotation.
-func TestFleetSecretsFileGuardsRevocations(t *testing.T) {
+// The secrets file the Fleet names is the command's credentials when it has no --secrets: node
+// revoke writes the revocation to it.
+func TestFleetSecretsFileTakesRevocations(t *testing.T) {
 	ta := newTestApp(t)
-	flavorCluster(t, ta.fleetFile, "kubernetes")
 	fleetSecrets(t, ta, "{file: {path: secrets.json}}")
-	addr, cs := revokeNode(t, ta)
-	ctx := context.Background()
-	if _, err := revoked.Revoke(ctx, cs, "w1", time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC), pki.LeafValidity); err != nil {
+	if err := ta.app.run(context.Background(), []string{"node", "revoke", "w9", "--fleet", ta.fleetFile, "--address", "n1=127.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(ta.dir, "secrets.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := clustersecrets.Read(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, nil, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	rotating, err := s.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, path, string(rotating))
-	client := ta.writeConfig(t, "alice", pki.RoleAdmin, 24*time.Hour, time.Now())
-	prune := ta.args([]string{"node", "prune-revoked", "--via", "n1"}, addr)
-	if err := ta.app.run(ctx, prune); err == nil || !strings.Contains(err.Error(), "records rotation os-ca") {
-		t.Errorf("prune-revoked with the Fleet's secrets file = %v, want the rotation's refusal", err)
-	}
-	t.Setenv("CHALKOSCONFIG", client)
-	if err := ta.app.run(ctx, prune); err != nil {
-		t.Errorf("prune-revoked with $CHALKOSCONFIG's client file = %v", err)
+	if _, ok := ta.readSecrets(t).CutoffOf("w9"); !ok {
+		t.Error("the Fleet's secrets file has no cutoff of w9")
 	}
 }
 

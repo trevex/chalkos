@@ -8,10 +8,12 @@ import (
 	"sync"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -76,13 +78,8 @@ type Request struct {
 	// It never removes an old value data still needs, as an encryption key etcd still holds
 	// objects under.
 	Now bool
-	// IgnoreRevoked has every node passed take part: the flavors are not asked which nodes are
-	// revoked. The caller then refreshes the revocations of the revoked nodes it handed
-	// something, as Driver.BeforePhase lets it find them, and passes KeepRevoked if that fails.
+	// IgnoreRevoked has every node passed take part, the revoked and retired ones too.
 	IgnoreRevoked bool
-	// KeepRevoked has the Step that ends a rotation prune no revoked node, as after the caller
-	// failed to refresh the revocations of revoked nodes it handed something.
-	KeepRevoked bool
 }
 
 // Progress is what a Step did and what the rotation waits for.
@@ -103,8 +100,7 @@ type Progress struct {
 	// Finished is set by the Step that ended the rotation.
 	Finished *Finished
 	// Warnings are what the Step warns of without failing, such as a node's warnings of a
-	// delivery, as "<node>: <warning>", or a prune that was skipped. A prune that failed is in
-	// Finished.PruneFailed.
+	// delivery, as "<node>: <warning>".
 	Warnings []string
 }
 
@@ -168,13 +164,6 @@ type Finished struct {
 	// Advice is what the finish cannot reach, such as client files to issue again; empty
 	// without any.
 	Advice string
-	// Pruned are the lines of the flavors' prunes of their revoked nodes, which say what each
-	// dropped.
-	Pruned []string
-	// PruneFailed are the prunes that failed, as "the revoked nodes were not pruned: <error>",
-	// for the caller to say how to prune once the error is fixed. The rotation ended all the
-	// same.
-	PruneFailed []string
 }
 
 // PhaseError is a Step's failure within the phase the rotation is in. A later Step continues
@@ -182,32 +171,13 @@ type Finished struct {
 type PhaseError struct {
 	Target   clustersecrets.Target
 	Rotation clustersecrets.Rotation
-	// Started is false when the phase stopped before the Step sent any node anything, as when no
-	// flavor could say which nodes are revoked.
+	// Started is false when the phase stopped before the Step sent any node anything.
 	Started bool
 	Err     error
 }
 
 func (e *PhaseError) Error() string { return e.Err.Error() }
 func (e *PhaseError) Unwrap() error { return e.Err }
-
-// RevokedError is the error of a Step whose flavor could not say which nodes it lists as revoked:
-// no phase runs then, so no revoked node is handed a certificate. Request.IgnoreRevoked runs the
-// rotation on every node passed instead. While the secrets record a rotation, the Step's error
-// is a PhaseError, not Started, that wraps it; before a rotation begins it is the RevokedError
-// itself. Once a read of the Driver passed in the rotation, a read that fails is no error: the
-// nodes that read checked go on with its list, and the others wait as NodeWaits until a read
-// passes.
-type RevokedError struct {
-	Flavor string
-	Err    error
-}
-
-func (e *RevokedError) Error() string {
-	return e.Err.Error() + "; the rotation runs only once the " + e.Flavor + " flavor says which nodes are revoked, so it never hands a certificate to a revoked node"
-}
-
-func (e *RevokedError) Unwrap() error { return e.Err }
 
 // ErrNoRotation is the error of a Step without Request.Begin while the secrets record no rotation.
 var ErrNoRotation = errors.New("the secrets record no rotation")
@@ -230,8 +200,7 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
 	// Flavors are the flavors the caller knows: they run the rotations of the targets they claim,
-	// give the nodes' roles their materials are cut for and say which nodes are revoked and hold
-	// the node CA.
+	// give the nodes' roles their materials are cut for and say which nodes hold the node CA.
 	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
@@ -247,16 +216,6 @@ type Driver struct {
 	// flavor.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up
 	// to eight nodes at once, so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error
-	// BeforePhase, when set, runs before a Step first sends anything of a phase, with the names of
-	// the nodes that take part that it was not passed yet in the phase, as a caller reads which of
-	// them are revoked under Request.IgnoreRevoked: at the first Step of a phase not applied yet,
-	// and in an applied phase, which still converges a node that does not confirm it, as one added
-	// since, right before the first delivery. The Step at which every node then confirms the
-	// applied phase records it applied again, so the caller acts on what it read, as after any
-	// phase applied, before the next Step moves on. It runs once per Driver, phase and whether the
-	// phase is applied, and again for nodes passed since: with a fresh Driver for every Step, on
-	// every Step that reaches it.
-	BeforePhase func(ctx context.Context, s clustersecrets.Secrets, nodes []string)
 
 	mu sync.Mutex
 	m  memo
@@ -274,24 +233,19 @@ type memo struct {
 	// phase is the phase delivered, once and late belong to, and said the one whose first line
 	// was said.
 	phase, said phaseKey
-	// before is the phase BeforePhase last ran for, and whether it was applied then.
-	before appliedKey
 	// late is set once the Driver sent a node something of the phase after it was applied, as
 	// one added since: the Step at which every node confirms it records it applied again.
 	late bool
-	// beforeNames are the nodes BeforePhase was passed for before.
-	beforeNames map[string]bool
 	// lateSent are the deliveries, by deliveryKey, the Driver sent after the phase was applied.
 	lateSent map[string]bool
-	// revoked are the nodes skipped as revoked in the rotation, by why: every node a read of the
-	// revocations listed, also one not passed then or no longer listed since, as a node a Step
-	// skipped stays skipped. named are those of them said to be skipped.
+	// revoked are the nodes skipped as revoked or retired in the rotation, by why, as a node a
+	// Step skipped stays skipped: it missed the earlier phases. named are those of them said to
+	// be skipped.
 	revoked map[string]string
 	named   map[string]bool
-	// checked are the nodes passed to a read of the revocations that passed, in the rotation;
-	// readFailed is set while the reads fail since.
-	checked    map[string]bool
-	readFailed bool
+	// checked are the nodes with a cutoff whose node certificate was read and found issued after
+	// it, in the rotation.
+	checked map[string]bool
 	// delivered is when the driver last sent a node a convergence's delivery, by what and node.
 	delivered map[string]time.Time
 	// once are the lines said once in the phase.
@@ -324,12 +278,6 @@ func keyOf(r *clustersecrets.Rotation) phaseKey {
 		return phaseKey{}
 	}
 	return phaseKey{r.Target, r.Phase}
-}
-
-// appliedKey is a phaseKey and whether the phase is applied.
-type appliedKey struct {
-	phaseKey
-	applied bool
 }
 
 func (d *Driver) say(format string, args ...any) {
@@ -389,38 +337,15 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		d.m.phase, d.m.delivered, d.m.once, d.m.lateSent = key, map[string]time.Time{}, map[string]bool{}, map[string]bool{}
 		d.m.late = false
 	}
-	// Every Step reads the revocations again, so a node revoked while a phase waits is sent
-	// nothing more. Once a read passed in the rotation, one that fails, as while the control
-	// plane that answers it restarts, keeps the list read before: the nodes checked against a
-	// read take part, and a node no read checked yet waits until one passes.
+	// A node whose name is retired, or whose node certificate was issued before its name's
+	// cutoff, takes no part; one whose certificate can't be read while its name has a cutoff
+	// waits until it can.
 	var held []NodeWait
 	if !req.IgnoreRevoked {
-		if err := d.skipRevoked(ctx, s, cluster, nodes); err != nil {
-			if rot == nil || len(d.m.checked) == 0 {
-				// A rotation the secrets record stops in its phase, before the Step sent anything.
-				if rot != nil {
-					return progressOf(s), &PhaseError{Target: t, Rotation: *rot, Err: err}
-				}
-				return progressOf(s), err
-			}
-			if re, ok := errors.AsType[*RevokedError](err); ok {
-				err = re.Err
-			}
-			if !d.m.readFailed {
-				d.m.readFailed = true
-				d.say("  the revoked nodes cannot be read: %v; the nodes checked before go on with the list read then, others wait for a read", err)
-			}
-			for _, n := range nodes {
-				if _, revoked := d.m.revoked[n.Name]; !revoked && !d.m.checked[n.Name] {
-					held = append(held, NodeWait{Node: n.Name, What: "the revoked nodes to be read, to check " + n.Name, Err: err})
-				}
-			}
-		} else {
-			d.m.readFailed = false
-		}
+		held = d.skipRevoked(ctx, s, cluster, nodes)
 	} else {
 		// Every node passed takes part, also those an earlier Step skipped; a later Step that
-		// does not ignore the revocations reads them again.
+		// does not ignore the revocations checks them again.
 		d.m.revoked, d.m.named, d.m.checked = nil, nil, nil
 	}
 	d.nameSkipped(nodes)
@@ -449,7 +374,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		if err := store.Save(ctx, s, version, TransitionBegin); err != nil {
 			return Progress{}, err
 		}
-		// The memo, as the revoked nodes read before the begin, is of the rotation begun.
+		// The memo, as the revoked nodes checked before the begin, is of the rotation begun.
 		d.m.rotation = rotationKeyOf(s.RotationOf(cluster))
 		return r.progress(s, TransitionBegin), nil
 	}
@@ -458,8 +383,6 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 			d.m.said = key
 			d.say("%s: the %s phase", t, rot.Phase)
 		}
-		// An applied phase runs BeforePhase only right before it sends a node something.
-		r.beforeDelivery(ctx)
 	}
 	waits, err := rotator.Converge(ctx, r)
 	if err := r.staleErr(); err != nil {
@@ -481,7 +404,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 		return progressOf(s), nil
 	}
-	// A node no read of the revocations checked yet keeps the phase from being applied.
+	// A node whose certificate was not checked against its cutoff yet keeps the phase from being
+	// applied.
 	waits = append(waits, held...)
 	if len(waits) > 0 {
 		p := r.progress(s, TransitionNone)
@@ -546,13 +470,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	}
 	p = r.progress(s, tr)
 	if tr == TransitionEnd {
-		// The prune follows the end's save: a Step whose end conflicts prunes nothing, and once
-		// the end is saved no later Step finds the rotation to end and prune again.
 		state, advice := rotator.Finished(t)
-		r.s = s
-		pruned, failed, warnings := r.prune(ctx, t, req.KeepRevoked)
-		p.Finished = &Finished{Target: t, State: state, Advice: advice, Pruned: pruned, PruneFailed: failed}
-		p.Warnings = append(p.Warnings, warnings...)
+		p.Finished = &Finished{Target: t, State: state, Advice: advice}
 	}
 	return p, nil
 }
@@ -582,56 +501,56 @@ func rank(p Proceed) int {
 	return max(slices.Index([]Proceed{ProceedAccept, ProceedSwitch, ProceedFinish}, p), 0)
 }
 
-// skipRevoked leaves out of the rotation the nodes passed that the flavors list as revoked, and
-// the nodes whose revocations by a flavor the secrets record as not refreshed, which the list may
-// have dropped while they hold what an earlier phase handed them; it remembers each with why, and
-// every node passed as checked. nameSkipped names those passed. Without a flavor's list no phase
-// runs, so no revoked node gets a certificate. A skipped node stays skipped: it missed the earlier
-// phases.
-func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) error {
-	r := d.newRun(s, cluster, nodes)
-	r.nodes = nodes
-	list := map[string]string{}
-	// The OS CA's rotation reads the revoked nodes of each cluster on its own.
-	for _, c := range r.clusters() {
-		cr := r.of(c)
-		names := cr.Cluster().NodeNames()
-		for _, f := range d.Flavors {
-			rv, ok := f.(flavor.Revocation)
-			if !ok {
-				continue
-			}
-			revoked, err := rv.Revoked(ctx, cr, names, false)
-			if err != nil {
-				return &RevokedError{Flavor: f.Name(), Err: err}
-			}
-			for _, x := range revoked {
-				if _, ok := list[x.Node]; x.Listed && !ok {
-					list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
-				}
-			}
-		}
-		for _, name := range s.UnrefreshedOf(c) {
-			if _, ok := list[name]; !ok {
-				list[name] = "the secrets record its revocation as not refreshed"
-			}
-		}
-	}
+// skipRevoked leaves out of the rotation the nodes passed whose names are retired, and those
+// whose node certificate, as they present it, was issued before their name's cutoff; it
+// remembers each with why. A node whose name has a cutoff and whose certificate can't be read
+// is returned to wait, as no phase may hand a revoked node a certificate. nameSkipped names those
+// skipped.
+func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) []NodeWait {
 	if d.m.revoked == nil {
-		d.m.revoked = map[string]string{}
+		d.m.revoked, d.m.checked = map[string]string{}, map[string]bool{}
 	}
-	for name, why := range list {
-		if _, ok := d.m.revoked[name]; !ok {
-			d.m.revoked[name] = why
-		}
-	}
-	if d.m.checked == nil {
-		d.m.checked = map[string]bool{}
-	}
+	r := d.newRun(s, cluster, nodes)
+	var held []NodeWait
 	for _, n := range nodes {
+		if _, ok := d.m.revoked[n.Name]; ok || d.m.checked[n.Name] {
+			continue
+		}
+		if s.IsRetired(n.Name) {
+			d.m.revoked[n.Name] = "retired"
+			continue
+		}
+		cutoff, ok := s.CutoffOf(n.Name)
+		if !ok {
+			continue
+		}
+		issued, err := d.issuedAt(ctx, r, n.Name)
+		if err != nil {
+			held = append(held, NodeWait{Node: n.Name, What: n.Name + "'s certificate to be read, to check it against its cutoff", Err: err})
+			continue
+		}
+		if issued.Before(cutoff) {
+			d.m.revoked[n.Name] = fmt.Sprintf("revoked: its certificate was issued %s, before the cutoff %s", issued.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
+			continue
+		}
 		d.m.checked[n.Name] = true
 	}
-	return nil
+	return held
+}
+
+// issuedAt is when the node certificate the node presents was issued.
+func (d *Driver) issuedAt(ctx context.Context, r *Run, name string) (time.Time, error) {
+	var issued time.Time
+	ctx, cancel := context.WithTimeout(ctx, r.LookTimeout())
+	defer cancel()
+	err := r.Call(ctx, name, func(conn *client.Conn) error {
+		if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
+			return err
+		}
+		issued = pki.IssuedAt(conn.PeerCertificates()[0])
+		return nil
+	})
+	return issued, err
 }
 
 // nameSkipped names each node passed that the rotation skips as revoked, the first time it is

@@ -99,17 +99,17 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 
 // holdingFlavor names its holders of the node CA.
 type holdingFlavor struct {
-	pruningFlavor
 	holders []string
 }
 
+func (holdingFlavor) Name() string                            { return "holding" }
 func (f holdingFlavor) NodeCAHolders(flavor.Cluster) []string { return f.holders }
 
 // The node CA holders are checked on every Step: a holder whose image cannot be delivered the
 // node CA, as one that joined the rotation's nodes after its begin, stops the phase.
 func TestHoldersCheckedEveryStep(t *testing.T) {
 	c, store, d := newLab(t, "cp1", "cp2", "cp3")
-	holders := &holdingFlavor{pruningFlavor: pruningFlavor{name: "holding", pruned: new([]clustersecrets.Target), ended: new(bool), store: store}}
+	holders := &holdingFlavor{}
 	d.Flavors = flavor.Set{holders}
 	// Every node of the image gets the node CA with its key.
 	holding := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "true", Key: []string{materials.NodeCA}}}}
@@ -123,7 +123,7 @@ func TestHoldersCheckedEveryStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	// cp3 runs an image whose declarations give it no node CA.
-	d.Flavors = flavor.Set{holdingFlavor{pruningFlavor: holders.pruningFlavor, holders: []string{"cp1", "cp2", "cp3"}}}
+	d.Flavors = flavor.Set{holdingFlavor{holders: []string{"cp1", "cp2", "cp3"}}}
 	withoutNodeCA := &materials.Declarations{APIVersion: materials.APIVersion}
 	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Cluster: "lab", Declarations: withoutNodeCA})
 	_, err := d.Step(t.Context(), store, more, req)

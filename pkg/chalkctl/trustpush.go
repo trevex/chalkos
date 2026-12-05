@@ -1,0 +1,149 @@
+package chalkctl
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/strs"
+)
+
+// pushReport is what pushes of a trust bundle reached: the nodes asked, those that took it, those
+// that did not answer and those that refused it, and the connections the nodes closed, by peer and
+// by the node that closed them.
+type pushReport struct {
+	asked       int
+	pushed      []string
+	unreachable []string
+	failed      map[string]error
+	closed      map[string]map[string]int
+}
+
+// add adds the pushes of another cluster.
+func (r *pushReport) add(o pushReport) {
+	r.asked += o.asked
+	r.pushed = append(r.pushed, o.pushed...)
+	r.unreachable = append(r.unreachable, o.unreachable...)
+	for name, err := range o.failed {
+		if r.failed == nil {
+			r.failed = map[string]error{}
+		}
+		r.failed[name] = err
+	}
+	for peer, on := range o.closed {
+		for node, n := range on {
+			r.close(peer, node, n)
+		}
+	}
+}
+
+func (r *pushReport) close(peer, node string, n int) {
+	if r.closed == nil {
+		r.closed = map[string]map[string]int{}
+	}
+	if r.closed[peer] == nil {
+		r.closed[peer] = map[string]int{}
+	}
+	r.closed[peer][node] += n
+}
+
+// closedConn reads a connection chalkd closed, as "cp2 (2 connections)".
+var closedConn = regexp.MustCompile(`^(.*) \((\d+) connections?\)$`)
+
+// pushTrust gives every node of names, of the cluster s reaches, the cluster's trust bundle of the
+// secrets with UpdateTrust, side by side, under the fence ctx carries, and reports who got it, who
+// was unreachable and which connections the nodes closed. A node that can't be reached gets the
+// lists with its next delivery.
+func (a *app) pushTrust(ctx context.Context, s nodeSet, secrets clustersecrets.Secrets, names []string) (pushReport, error) {
+	trust, err := sdk.TrustBundleOf(secrets, s.cluster.name)
+	if err != nil {
+		return pushReport{}, err
+	}
+	r := pushReport{asked: len(names)}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Go(func() {
+			var resp *nodev1.UpdateTrustResponse
+			err := s.Call(ctx, name, func(conn *client.Conn) (err error) {
+				resp, err = conn.UpdateTrust(ctx, &nodev1.UpdateTrustRequest{Trust: trust})
+				return err
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				r.pushed = append(r.pushed, name)
+				for _, c := range resp.GetClosed() {
+					if m := closedConn.FindStringSubmatch(c); m != nil {
+						n, _ := strconv.Atoi(m[2])
+						r.close(m[1], name, n)
+					}
+				}
+			case unreachable(err):
+				r.unreachable = append(r.unreachable, name)
+			default:
+				if r.failed == nil {
+					r.failed = map[string]error{}
+				}
+				r.failed[name] = err
+			}
+		})
+	}
+	wg.Wait()
+	return r, nil
+}
+
+// unreachable reports whether a call's error is that of a node that did not answer.
+func unreachable(err error) bool {
+	if client.NotSent(err) {
+		return true
+	}
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded:
+		return true
+	}
+	return false
+}
+
+// say prints what the pushes reached.
+func (r pushReport) say(a *app) {
+	line := fmt.Sprintf("pushed to %d of %s", len(r.pushed), strs.Count(r.asked, "node"))
+	var missed []string
+	for _, name := range slices.Sorted(slices.Values(r.unreachable)) {
+		missed = append(missed, name+": unreachable")
+	}
+	if len(missed) > 0 {
+		line += fmt.Sprintf(" (%s; %s the lists with %s next delivery)", strings.Join(missed, ", "), pick(len(missed) == 1, "it gets", "they get"), pick(len(missed) == 1, "its", "their"))
+	}
+	fmt.Fprintln(a.stdout, line)
+	for _, name := range slices.Sorted(maps.Keys(r.failed)) {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %s refused the trust bundle: %v; it gets the lists with its next delivery\n", name, r.failed[name])
+	}
+	for _, peer := range slices.Sorted(maps.Keys(r.closed)) {
+		total := 0
+		for _, n := range r.closed[peer] {
+			total += n
+		}
+		fmt.Fprintf(a.stdout, "chalkd closed %s authenticated as %s (on %s)\n", strs.Count(total, "connection"), peer, strings.Join(slices.Sorted(maps.Keys(r.closed[peer])), ", "))
+	}
+}
+
+// pick is yes when cond holds, else no.
+func pick(cond bool, yes, no string) string {
+	if cond {
+		return yes
+	}
+	return no
+}

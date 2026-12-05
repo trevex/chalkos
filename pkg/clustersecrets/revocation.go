@@ -266,12 +266,7 @@ func (s *Secrets) PruneRevocations(now time.Time) (pruned []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	pending := map[string]bool{}
-	for _, c := range s.ClusterNames() {
-		for _, name := range s.UnrefreshedOf(c) {
-			pending[name] = true
-		}
-	}
+	pending := s.pendingNames()
 	rev.Entries = slices.DeleteFunc(rev.Entries, func(e Revocation) bool {
 		if pending[e.Name] || !e.IssuedBefore.Add(pki.LeafValidity).Before(now) {
 			return false

@@ -35,7 +35,7 @@ type controlPlaneNode struct {
 }
 
 // controlPlane checks that the node is a control plane and reads its cluster, name and materials. Its
-// errors carry their codes, which callers such as notRevoked keep rather than give one of their own.
+// errors carry their codes, which callers keep rather than give one of their own.
 func (k *side) controlPlane() (controlPlaneNode, error) {
 	c, err := k.cluster()
 	if err != nil {

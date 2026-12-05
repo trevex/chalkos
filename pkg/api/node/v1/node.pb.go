@@ -7229,10 +7229,9 @@ func (x *SectionError) GetMessage() string {
 //     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
 //   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
 //     secret, and the request sent none.
-//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
-//     node: the admission policy's map of revoked nodes would grow longer than the API server
-//     compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's
-//     PruneRevoked, which chalkctl node prune-revoked calls, makes room.
+//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the retired names' list has no room for another
+//     name: the admission policy's list of retired names would grow longer than the API server
+//     compiles. The Kubernetes flavor's revoke hook denies so.
 //   - kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY: the node is an etcd member of a cluster
 //     already: it bootstrapped the cluster or joined it. Bootstrap refuses so with
 //     FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the

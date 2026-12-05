@@ -9,7 +9,6 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
-	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
 )
 
 // PauseLines say what the operator does at the pauses of the rotations of the Kubernetes CAs and
@@ -54,11 +53,6 @@ func (p *Plugin) FinishAdvice(target clustersecrets.Target, advice string) strin
 		return advice
 	}
 	return strings.TrimSuffix(advice, ".") + " with chalkctl kubeconfig."
-}
-
-// PrunedLine names chalkctl's commands in how to make room in the revoked nodes' list.
-func (p *Plugin) PrunedLine(cluster, line string) string {
-	return strings.ReplaceAll(line, sdkkubernetes.RevokedRoomAdvice, kubernetesview.MakeRevokedRoom(cluster))
 }
 
 // StepError says to give a rewrite of the encrypted objects that outlasted --timeout more time,

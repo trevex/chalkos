@@ -13,7 +13,6 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -258,142 +257,73 @@ func TestStepRefuses(t *testing.T) {
 	}
 }
 
-// revokedB is when a revokingFlavor lists b as revoked.
-var revokedB = time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
-
-// revokingFlavor lists revoked nodes, or fails to with err, and holds no node CA.
-type revokingFlavor struct {
-	revoked map[string]time.Time
-	err     *error
-}
-
-func (revokingFlavor) Name() string { return "revoking" }
-func (f revokingFlavor) Revoked(_ context.Context, _ flavor.Nodes, names []string, _ bool) ([]flavor.Revoked, error) {
-	if f.err != nil && *f.err != nil {
-		return nil, *f.err
+// revoke gives name in the store a cutoff at cutoff, or retires it with a zero cutoff, as node
+// revoke does between Steps.
+func revoke(t *testing.T, store rotation.Store, name string, cutoff time.Time) {
+	t.Helper()
+	s, version, err := store.Load(t.Context())
+	if err == nil && cutoff.IsZero() {
+		_, err = s.Retire(name)
+	} else if err == nil {
+		_, err = s.Revoke(name, "", cutoff)
 	}
-	var rs []flavor.Revoked
-	for _, name := range names {
-		if since, ok := f.revoked[name]; ok {
-			rs = append(rs, flavor.Revoked{Node: name, Listed: true, Since: since})
-		}
+	if err == nil {
+		err = store.Save(t.Context(), s, version, rotation.TransitionNone)
 	}
-	return rs, nil
-}
-func (revokingFlavor) Refresh(context.Context, flavor.Nodes, []flavor.Revoked) ([]flavor.Refreshed, []flavor.Revoked, error) {
-	return nil, nil, nil
-}
-func (revokingFlavor) Admit(context.Context, flavor.Nodes, string, string, bool) error { return nil }
-func (revokingFlavor) NodeCAHolders(flavor.Cluster) []string                           { return nil }
-func (revokingFlavor) Prune(context.Context, flavor.Nodes, clustersecrets.Target) (string, error) {
-	return "", nil
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
-// A node a flavor lists as revoked takes no part and is named once.
+// A node whose certificate was issued before its name's cutoff, and a node whose name is
+// retired, take no part and are named once; a node whose certificate was issued after its cutoff
+// takes part.
 func TestStepSkipsRevokedNodes(t *testing.T) {
-	c, store, d := newLab(t, "a", "b")
+	c, store, d := newLab(t, "a", "b", "c", "d")
+	cutoff := time.Now().Add(time.Hour).Truncate(time.Second)
+	revoke(t, store, "b", cutoff)
+	revoke(t, store, "c", time.Time{})
+	revoke(t, store, "d", time.Now().Add(-time.Hour))
 	var said []string
-	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]time.Time{"b": revokedB, "gone": {}}}}
 	sayInto(d, &said)
+	nodes := c.RotationNodes("a", "b", "c", "d")
 	for range 3 {
-		if _, err := d.Step(t.Context(), store, c.RotationNodes("a", "b"), beginOSCA); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if osCAs(c.Nodes["b"]) != 1 {
-		t.Error("the revoked node took the accept phase")
-	}
-	if n := slices.Index(said, "skipping b: revoked since 2026-10-23T12:00:00Z"); n < 0 || slices.Contains(said[n+1:], said[n]) || slices.ContainsFunc(said, func(l string) bool { return strings.Contains(l, "gone") }) {
-		t.Errorf("said %q, want b skipped once and nothing of gone", said)
-	}
-}
-
-// A revoked node passed only from a later Step of the phase, which reads no revocations again, is
-// skipped all the same, and named once it is passed.
-func TestStepSkipsARevokedNodeAddedMidPhase(t *testing.T) {
-	c, store, d := newLab(t, "a", "b")
-	var said []string
-	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]time.Time{"b": revokedB}}}
-	sayInto(d, &said)
-	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
-		t.Fatal(err)
-	}
-	if slices.ContainsFunc(said, func(l string) bool { return strings.HasPrefix(l, "skipping") }) {
-		t.Fatalf("said %q before b was passed", said)
-	}
-	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	if osCAs(c.Nodes["b"]) != 1 {
-		t.Error("the revoked node added mid-phase took the accept phase")
-	}
-	if !slices.Contains(said, "skipping b: revoked since 2026-10-23T12:00:00Z") {
-		t.Errorf("said %q, want b skipped", said)
-	}
-}
-
-// A node revoked while a phase waits, between two of its Steps, is sent nothing more of it, and
-// named once.
-func TestStepSkipsANodeRevokedMidPhase(t *testing.T) {
-	c, store, d := newLab(t, "a", "b")
-	revoked := map[string]time.Time{}
-	var said []string
-	d.Flavors = flavor.Set{revokingFlavor{revoked: revoked}}
-	sayInto(d, &said)
-	nodes := c.RotationNodes("a", "b")
-	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
-		t.Fatal(err)
-	}
-	// b's delivery fails, so the phase waits for it.
-	setDown(c.Nodes["b"], true)
-	if p, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil || len(p.WaitingFor.Nodes) != 1 {
-		t.Fatalf("%+v, %v; want the phase waiting for b", p, err)
-	}
-	setDown(c.Nodes["b"], false)
-	revoked["b"] = revokedB
-	c.TakeEvents()
-	for range 2 {
 		if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if events := c.TakeEvents(); slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "b ") }) || osCAs(c.Nodes["b"]) != 1 {
-		t.Errorf("events %v: the node revoked mid-phase was sent the phase", events)
+	if osCAs(c.Nodes["b"]) != 1 || osCAs(c.Nodes["c"]) != 1 || osCAs(c.Nodes["d"]) != 2 {
+		t.Errorf("b trusts %d OS CAs, c %d, d %d; want b and c skipped and d sent the accept phase", osCAs(c.Nodes["b"]), osCAs(c.Nodes["c"]), osCAs(c.Nodes["d"]))
 	}
-	if !store.Secrets().Rotation.Applied {
-		t.Error("the accept phase was not applied without the revoked node")
-	}
-	if n := slices.Index(said, "skipping b: revoked since 2026-10-23T12:00:00Z"); n < 0 || slices.Contains(said[n+1:], said[n]) {
-		t.Errorf("said %q, want b skipped once", said)
+	b := fmt.Sprintf("skipping b: revoked: its certificate was issued %s, before the cutoff %s",
+		pki.IssuedAt(c.Nodes["b"].Cert.Current().Leaf).UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
+	for _, line := range []string{b, "skipping c: retired"} {
+		if n := slices.Index(said, line); n < 0 || slices.Contains(said[n+1:], line) {
+			t.Errorf("said %q, want %q once", said, line)
+		}
 	}
 }
 
-// Without a flavor's list of revoked nodes no phase runs: the first read's error is the Step's, and
-// a Driver that has not read the list in the rotation yet, as after a restart, fails the Step as
-// one that did not start, also in a phase applied. IgnoreRevoked runs without the list.
-func TestStepNeedsTheRevokedNodes(t *testing.T) {
-	c, store, d := newLab(t, "a")
-	readErr := errors.New("no control plane answered")
-	d.Flavors = flavor.Set{revokingFlavor{err: &readErr}}
-	nodes := c.RotationNodes("a")
-	_, err := d.Step(t.Context(), store, nodes, beginOSCA)
-	if e, ok := errors.AsType[*rotation.RevokedError](err); !ok || e.Flavor != "revoking" || store.Secrets().Rotation != nil {
-		t.Fatalf("err = %v, want a RevokedError and no rotation begun", err)
+// A node whose name has a cutoff and whose certificate can't be read waits, sent nothing, and is
+// skipped once its certificate is read as issued before the cutoff.
+func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
+	c, store, d := newLab(t, "a", "b")
+	revoke(t, store, "b", time.Now().Add(time.Hour))
+	setDown(c.Nodes["b"], true)
+	nodes := c.RotationNodes("a", "b")
+	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
+		t.Fatal(err)
 	}
-	readErr = nil
-	stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	readErr = errors.New("no control plane answered")
-	req := beginOSCA
-	req.Proceed = rotation.ProceedSwitch
-	d = &rotation.Driver{Client: d.Client, Flavors: d.Flavors}
-	_, err = d.Step(t.Context(), store, nodes, req)
-	if e, ok := errors.AsType[*rotation.PhaseError](err); !ok || e.Started || e.Rotation.Phase != clustersecrets.PhaseAccept || !errors.As(err, new(*rotation.RevokedError)) {
-		t.Fatalf("err = %v, want the Step in the accept phase not started", err)
+	p, err := d.Step(t.Context(), store, nodes, beginOSCA)
+	if err != nil {
+		t.Fatal(err)
 	}
-	req.IgnoreRevoked = true
-	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
-		t.Fatalf("with IgnoreRevoked: %+v, %v; want the switch saved", p, err)
+	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "b" || w[0].What != "b's certificate to be read, to check it against its cutoff" || p.Rotation.Applied {
+		t.Fatalf("waiting for %+v, applied %v; want b held", w, p.Rotation.Applied)
 	}
-	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionApplied {
-		t.Errorf("with IgnoreRevoked: %+v, %v; want the switch applied", p, err)
+	setDown(c.Nodes["b"], false)
+	if p, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil || p.Saved != rotation.TransitionApplied || osCAs(c.Nodes["b"]) != 1 {
+		t.Errorf("%+v, %v; want the accept applied without b", p, err)
 	}
 }
 
@@ -421,18 +351,12 @@ func TestStepConflictAfterTheNodes(t *testing.T) {
 	}
 }
 
-// A node added at a pause, its phase applied, is sent the phase, after BeforePhase, and the phase
-// is recorded applied again before the rotation moves on; an applied phase that sends no node
-// anything runs no BeforePhase.
+// A node added at a pause, its phase applied, is sent the phase, and the phase is recorded
+// applied again before the rotation moves on.
 func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
-	var before [][]string
-	d.BeforePhase = func(_ context.Context, s clustersecrets.Secrets, names []string) {
-		before = append(before, append([]string{string(s.Rotation.Phase)}, names...))
-	}
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
 	c.TakeEvents()
-	before = nil
 	req := beginOSCA
 	req.Proceed = rotation.ProceedSwitch
 	nodes := c.RotationNodes("a", "b", "c")
@@ -442,22 +366,18 @@ func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 	if events := c.TakeEvents(); !slices.Equal(events, []string{"c trust"}) || osCAs(c.Nodes["c"]) != 2 {
 		t.Errorf("events %v, c trusts %d OS CAs; want c sent both", events, osCAs(c.Nodes["c"]))
 	}
-	if want := [][]string{{"accept", "a", "b", "c"}}; !slices.EqualFunc(before, want, slices.Equal) {
-		t.Errorf("BeforePhase ran for %v, want %v", before, want)
-	}
-	before = nil
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
 		t.Fatalf("%+v, %v; want the switch saved", p, err)
 	}
-	if events := c.TakeEvents(); len(events) != 0 || len(before) != 0 {
-		t.Errorf("the switch's Step sent %v, ran BeforePhase for %v; want nothing", events, before)
+	if events := c.TakeEvents(); len(events) != 0 {
+		t.Errorf("the switch's Step sent %v; want nothing", events)
 	}
 }
 
 // With IgnoreRevoked, a node an earlier Step skipped as revoked takes part.
 func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]time.Time{"b": {}}}}
+	revoke(t, store, "b", time.Time{})
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	if osCAs(c.Nodes["b"]) != 1 {
@@ -521,7 +441,8 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 }
 
 // A Driver's memory is of one rotation: once the store records another, of another kind or begun
-// anew in the same state, a node the old one skipped as revoked takes part again.
+// anew in the same state, a node the old one skipped as revoked takes part again once its cutoff
+// is gone.
 func TestStepForgetsAnotherRotation(t *testing.T) {
 	beginNodeCA := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true, Proceed: rotation.ProceedFinish}
 	for _, tc := range []struct {
@@ -536,12 +457,11 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, store, d := newLab(t, "a", "b")
-			revoked := map[string]time.Time{"b": {}}
-			d.Flavors = flavor.Set{revokingFlavor{revoked: revoked}}
+			revoke(t, store, "b", time.Now().Add(time.Hour))
 			nodes := c.RotationNodes("a", "b")
 			stepUntil(t, d, store, nodes, beginNodeCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 			beginOutOfBand(t, store, tc.kind, tc.applied)
-			delete(revoked, "b")
+			unrevoke(t, store, "b")
 			c.TakeEvents()
 			req := beginNodeCA
 			req.Target = tc.kind
@@ -596,80 +516,17 @@ func TestStepDeliversNothingOnceTheStoreMovedOn(t *testing.T) {
 	}
 }
 
-// In an applied phase, BeforePhase runs again for a node passed after it ran, before that node is
-// sent anything, with that node alone.
-func TestStepBeforePhaseForANodeAddedLater(t *testing.T) {
-	c, store, d := newLab(t, "a", "b", "c", "d")
-	var before [][]string
-	d.BeforePhase = func(_ context.Context, s clustersecrets.Secrets, names []string) {
-		before = append(before, append([]string{string(s.Rotation.Phase)}, names...))
+// unrevoke drops name's cutoff in the store.
+func unrevoke(t *testing.T, store rotation.Store, name string) {
+	t.Helper()
+	s, version, err := store.Load(t.Context())
+	if err == nil {
+		err = s.Unrevoke(name)
 	}
-	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	before = nil
-	for _, nodes := range [][]rotation.Node{c.RotationNodes("a", "b", "c"), c.RotationNodes("a", "b", "c", "d")} {
-		if p, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil || p.Saved != rotation.TransitionApplied {
-			t.Fatalf("%+v, %v; want the accept recorded applied again", p, err)
-		}
+	if err == nil {
+		err = store.Save(t.Context(), s, version, rotation.TransitionNone)
 	}
-	if want := [][]string{{"accept", "a", "b", "c"}, {"accept", "d"}}; !slices.EqualFunc(before, want, slices.Equal) {
-		t.Errorf("BeforePhase ran for %v, want %v", before, want)
-	}
-	if osCAs(c.Nodes["d"]) != 2 {
-		t.Error("d was not sent the accept phase")
-	}
-}
-
-// Once the revoked nodes were read in the rotation, a read that fails, as while the control plane
-// that answers it restarts, stops no Step: the nodes checked before take part with the list read
-// then, the failure is said once, and the phase is applied and the rotation goes on.
-func TestStepGoesOnWhileTheRevokedNodesCannotBeRead(t *testing.T) {
-	c, store, d := newLab(t, "a", "b")
-	readErr := error(nil)
-	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]time.Time{"b": {}}, err: &readErr}}
-	var said []string
-	sayInto(d, &said)
-	nodes := c.RotationNodes("a", "b")
-	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
+	if err != nil {
 		t.Fatal(err)
-	}
-	readErr = errors.New("connection refused")
-	req := beginOSCA
-	req.Proceed = rotation.ProceedFinish
-	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if osCAs(c.Nodes["a"]) != 1 || osCAs(c.Nodes["b"]) != 1 {
-		t.Errorf("a trusts %d OS CAs, b %d; want a the new one alone and b, revoked, the old one", osCAs(c.Nodes["a"]), osCAs(c.Nodes["b"]))
-	}
-	line := "  the revoked nodes cannot be read: connection refused; the nodes checked before go on with the list read then, others wait for a read"
-	if n := slices.Index(said, line); n < 0 || slices.Contains(said[n+1:], line) {
-		t.Errorf("said %q, want the failed read said once", said)
-	}
-}
-
-// A node first passed while the revoked nodes cannot be read waits, and takes part once a read
-// passes and does not list it.
-func TestStepHoldsANodeNoReadChecked(t *testing.T) {
-	c, store, d := newLab(t, "a", "b")
-	readErr := error(nil)
-	d.Flavors = flavor.Set{revokingFlavor{revoked: map[string]time.Time{}, err: &readErr}}
-	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil {
-		t.Fatal(err)
-	}
-	readErr = errors.New("connection refused")
-	nodes := c.RotationNodes("a", "b")
-	for range 2 {
-		p, err := d.Step(t.Context(), store, nodes, beginOSCA)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "b" || w[0].What != "the revoked nodes to be read, to check b" || p.Rotation.Applied {
-			t.Fatalf("waiting for %+v, applied %v; want b held", w, p.Rotation.Applied)
-		}
-	}
-	if osCAs(c.Nodes["b"]) != 1 || osCAs(c.Nodes["a"]) != 2 {
-		t.Fatalf("a trusts %d OS CAs, b %d; want a sent the phase and b nothing", osCAs(c.Nodes["a"]), osCAs(c.Nodes["b"]))
-	}
-	readErr = nil
-	if p, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil || p.Saved != rotation.TransitionApplied || osCAs(c.Nodes["b"]) != 2 {
-		t.Errorf("%+v, %v; want b sent the phase and the accept applied once the read passes", p, err)
 	}
 }

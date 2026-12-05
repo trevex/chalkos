@@ -547,7 +547,7 @@ func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 		}
 		defer store.Close()
 	}
-	ctx, err := r.a.startRun(ctx, r.e, rec, r.reach, store, "upgrade", r.store != nil)
+	ctx, err := r.a.startRun(ctx, r.e, rec, r.reach, r.flags.Secrets, store, "upgrade", r.store != nil)
 	if err == nil {
 		err = r.e.Run(ctx)
 	}

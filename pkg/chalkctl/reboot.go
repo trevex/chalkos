@@ -125,7 +125,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	if err != nil {
 		return err
 	}
-	if ctx, err = a.startRun(ctx, e, rec, s, store, "node reboot", resumed != nil); err == nil {
+	if ctx, err = a.startRun(ctx, e, rec, s, f.node.Secrets, store, "node reboot", resumed != nil); err == nil {
 		err = e.Run(ctx)
 	}
 	return a.runEnded(err, e, s, f.node.NodeFlags, what)

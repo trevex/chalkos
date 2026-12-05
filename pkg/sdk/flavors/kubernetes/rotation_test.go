@@ -8,9 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
-
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
@@ -314,10 +311,19 @@ func TestPausedNotesTokenSecrets(t *testing.T) {
 	}
 }
 
-// A node a control plane lists as revoked takes no part.
-func TestStepSkipsANodeTheControlPlanesRevoked(t *testing.T) {
+// A node whose name is retired takes no part.
+func TestStepSkipsARetiredNode(t *testing.T) {
 	c, store, d, nodes := lab(t)
-	c.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC))}}
+	s, version, err := store.Load(t.Context())
+	if err == nil {
+		_, err = s.Retire("w1")
+	}
+	if err == nil {
+		err = store.Save(t.Context(), s, version, rotation.TransitionNone)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	var said []string
 	d.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 	req := rotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "cas"}, Begin: true}
@@ -333,7 +339,7 @@ func TestStepSkipsANodeTheControlPlanesRevoked(t *testing.T) {
 			t.Fatal("the accept phase did not pause")
 		}
 	}
-	if !slices.Contains(said, "skipping w1: revoked since 2026-10-23T12:00:00Z") {
+	if !slices.Contains(said, "skipping w1: retired") {
 		t.Errorf("said %q, want w1 skipped", said)
 	}
 	for _, e := range c.TakeEvents() {

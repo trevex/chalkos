@@ -161,6 +161,20 @@ func (ta *testApp) saveSecrets(t *testing.T) {
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
 }
 
+// changeSecrets changes the test cluster's secrets file with change, as another command would.
+func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Secrets) error) {
+	t.Helper()
+	s := ta.readSecrets(t)
+	if err := change(&s); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+}
+
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
 	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)

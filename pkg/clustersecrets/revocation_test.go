@@ -127,7 +127,7 @@ func TestPruneRevocations(t *testing.T) {
 	if _, err := s.Retire("w7"); err != nil {
 		t.Fatal(err)
 	}
-	s.Clusters["lab"].PendingRevocations = []Unrefreshed{{Node: "pending"}}
+	s.RecordPending("lab", []PendingRevocation{{Name: "pending"}}, now)
 	gen := s.TrustGeneration
 	pruned, err := s.PruneRevocations(now)
 	if err != nil {
