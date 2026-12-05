@@ -319,8 +319,8 @@ func revocation(t *testing.T, ctx context.Context, nodes map[string]*node, kubec
 	}
 
 	out, err := chalkctl(t, cp1, "base", "node", "unrevoke", "w1", "--via", "cp1")
-	if err == nil || !strings.Contains(out, "chalkctl rotate os-ca") || !strings.Contains(out, "chalkctl rotate kubernetes-ca") {
-		t.Errorf("unrevoking w1 without --allow-old-ca: %v, want refused naming os-ca and kubernetes-ca", err)
+	if err == nil || !strings.Contains(out, "chalkctl rotate os-ca") || !regexp.MustCompile(`chalkctl rotate [^ /]+/cas\)`).MatchString(out) {
+		t.Errorf("unrevoking w1 without --allow-old-ca: %v, want refused naming os-ca and cas", err)
 	}
 	if _, err := chalkctl(t, cp1, "base", "node", "unrevoke", "w1", "--via", "cp1", "--allow-old-ca"); err != nil {
 		t.Fatalf("unrevoke w1 --allow-old-ca: %v", err)

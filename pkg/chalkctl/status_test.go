@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,9 +11,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
@@ -288,4 +292,39 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// status reports, from the secrets file, the rotations that run and those due from their renewal
+// window on, each with the command that rotates it, and the cluster's rotationPolicy.
+func TestStatusReportsDueRotations(t *testing.T) {
+	ta := newTestApp(t)
+	c, err := builtin().loadAt(context.Background(), ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := rotationLines(ta.secrets, c, time.Now()); len(lines) != 0 {
+		t.Errorf("fresh secrets: %q, want no line", lines)
+	}
+	later := time.Now().AddDate(30, 0, 0)
+	lines := rotationLines(ta.secrets, c, later)
+	nodeCA, err := sdk.Expiries(ta.secrets, c.name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); run chalkctl rotate %s/node-ca",
+		c.name, nodeCA[1].NotAfter.UTC().Format(time.DateOnly), nodeCA[1].RenewAt.UTC().Format(time.DateOnly), c.name)
+	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: os-ca expires ") {
+		t.Errorf("lines %q, want the OS CA's first and %q", lines, want)
+	}
+	s := ta.secrets
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: c.name, Name: "node-ca"}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if lines := rotationLines(s, c, time.Now()); !slices.Equal(lines, []string{"rotation running: " + c.name + "/node-ca, phase accept"}) {
+		t.Errorf("lines %q, want the node CA's rotation running", lines)
+	}
+	// A due target that rotates already is said to run, not to be due.
+	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: os-ca") {
+		t.Errorf("lines %q, want the node CA's rotation running and the OS CA's due", lines)
+	}
 }

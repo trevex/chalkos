@@ -23,6 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
@@ -34,6 +35,8 @@ import (
 type Spec struct {
 	Name   string
 	Flavor Flavor
+	// Cluster is the node's cluster in the secrets; empty is New's.
+	Cluster string
 }
 
 // Cluster is fake nodes that trust and serve what a rotation delivers them and report it in
@@ -113,12 +116,19 @@ type Node struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	c    *Cluster
 	Name string
-	Cert *chalkd.NodeCertificate
+	// Cluster is the node's cluster in the secrets.
+	Cluster string
+	Cert    *chalkd.NodeCertificate
+	// Materials are the materials the node was delivered last, which its status reports by
+	// digest; Mu guards them.
+	Materials *nodev1.Materials
 
 	Mu   sync.Mutex
 	Down bool
-	// fence is the token the node accepted last; nil before any. Mu guards it.
-	fence *nodev1.Fence
+	// fence is the token the node accepted last; nil before any. delivered is the token the last
+	// ApplyConfig carried, "" without one. Mu guards both.
+	fence     *nodev1.Fence
+	delivered string
 
 	// Flavor is another flavor's fake for this node, nil without one.
 	Flavor Flavor
@@ -152,6 +162,11 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 	if err := n.Refuse(); err != nil {
 		return nil, err
 	}
+	if info, ok := connect.CallInfoForServerContext(ctx); ok {
+		n.Mu.Lock()
+		n.delivered = info.RequestHeader().Get(client.FenceHeader)
+		n.Mu.Unlock()
+	}
 	switch {
 	case req.Trust != nil:
 		n.c.Record(n.Name + " trust")
@@ -170,6 +185,9 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	case req.Materials != nil:
+		n.Mu.Lock()
+		n.Materials = req.Materials
+		n.Mu.Unlock()
 		if n.Flavor != nil {
 			if err := n.Flavor.ApplyFlavor(req.Materials); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -190,6 +208,12 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	chain := n.Cert.Current().TLS.Certificate
 	nodeCA, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
+	if ms := n.Materials; ms != nil {
+		st.Materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
+		for _, m := range ms.Materials {
+			st.Materials.Materials = append(st.Materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
+		}
+	}
 	n.Mu.Unlock()
 	if n.Flavor != nil {
 		n.Flavor.AddStatus(st)
@@ -212,6 +236,13 @@ func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.Fence
 	defer n.Mu.Unlock()
 	n.fence = &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Executor: info.RequestHeader().Get(client.ExecutorHeader)}
 	return &nodev1.FenceResponse{Fence: n.fence}, nil
+}
+
+// DeliveredFence is the fencing token the node's last ApplyConfig carried, "" without one.
+func (n *Node) DeliveredFence() string {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	return n.delivered
 }
 
 // ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.
@@ -239,20 +270,24 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	if names := s.ClusterNames(); len(names) == 1 {
 		cluster = names[0]
 	}
-	nodeCA, err := s.NodeCAOf(cluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trust, err := sdk.TrustBundleOf(s, cluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trustFile, err := chalkd.TrustFileOf(trust)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, spec := range nodes {
-		n := &Node{c: c, Name: spec.Name, Flavor: spec.Flavor}
+		cluster := cluster
+		if spec.Cluster != "" {
+			cluster = spec.Cluster
+		}
+		nodeCA, err := s.NodeCAOf(cluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trust, err := sdk.TrustBundleOf(s, cluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trustFile, err := chalkd.TrustFileOf(trust)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := &Node{c: c, Name: spec.Name, Cluster: cluster, Flavor: spec.Flavor}
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
 		if err != nil {
@@ -293,7 +328,7 @@ func writeFile(t *testing.T, path, content string) {
 func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
 	nodes := make([]rotation.Node, len(names))
 	for i, name := range names {
-		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name]}
+		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name], Cluster: c.Nodes[name].Cluster}
 	}
 	return nodes
 }

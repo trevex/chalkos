@@ -11,15 +11,16 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
 // beginRotation starts rotating kind in the test cluster's secrets file.
-func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.RotationKind) {
+func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 	t.Helper()
-	if err := ta.secrets.BeginRotation(kind, clusterOf(kind), time.Now()); err != nil {
+	if err := ta.secrets.BeginRotation(kind, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	data, err := ta.secrets.Encode()
@@ -33,7 +34,7 @@ func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.RotationKind)
 // verify nodes by both OS CAs and installed nodes trust both.
 func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
 	ta := newTestApp(t)
-	ta.beginRotation(t, clustersecrets.RotateOSCA)
+	ta.beginRotation(t, clustersecrets.Target{Name: clustersecrets.TargetOSCA})
 	bundle := ta.secrets.OSCABundle()
 	if certs, _ := pki.ParseBundle(bundle); len(certs) != 2 {
 		t.Fatalf("the secrets file trusts %d OS CAs, want 2", len(certs))

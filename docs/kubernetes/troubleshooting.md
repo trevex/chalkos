@@ -243,7 +243,7 @@ The name `w1` is in the cluster's revoked nodes, which `chalkctl status cp1` lis
 `revoked nodes:`. Every machine of that name is shut out, a node installed afresh included.
 
 - A new node that reuses the name joins once the name is off the list. Rotate `os-ca` and
-  `kubernetes-ca`: the finish of the second drops the name, as
+  `cas`: the finish of the second drops the name, as
   [Reuse a removed node's name](../operate/add-remove-nodes.md#reuse-a-removed-nodes-name)
   describes.
 - A node revoked by mistake comes back with `chalkctl node unrevoke w1 --allow-old-ca`, which lets its

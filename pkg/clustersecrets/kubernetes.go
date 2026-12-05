@@ -39,7 +39,7 @@ var kubernetesMaterials = map[string]MaterialType{
 
 // KubernetesSecrets are the secrets of a Kubernetes cluster's control plane, as the Kubernetes
 // code reads them: a view over the cluster's materials, which KubernetesOf reads and
-// SetKubernetes writes back.
+// secretstest.SetKubernetes writes back.
 type KubernetesSecrets struct {
 	// CA issues the API server's certificate, the kubelets' client certificates and the clients'
 	// certificates.
@@ -73,22 +73,21 @@ func (k KubernetesSecrets) GoString() string {
 	return k.String()
 }
 
-// caSlot is one Kubernetes CA: the material that holds it, and where the CA, the certificates
-// accepted besides it and its replacement during a rotation are kept.
+// caSlot is one Kubernetes CA: the material that holds it, and where the CA and the certificates
+// accepted besides it are kept.
 type caSlot struct {
 	field    string
 	ca       *pki.CertKey
 	accepted *[]string
-	new      func(*NewValues) **pki.CertKey
 }
 
 // caSlots lists the Kubernetes CAs in the order the Kubernetes code names them.
 func (k *KubernetesSecrets) caSlots() []caSlot {
 	return []caSlot{
-		{materialCA, &k.CA, &k.Accepted.CA, func(n *NewValues) **pki.CertKey { return &n.CA }},
-		{materialFrontProxyCA, &k.FrontProxyCA, &k.Accepted.FrontProxyCA, func(n *NewValues) **pki.CertKey { return &n.FrontProxyCA }},
-		{materialEtcdCA, &k.EtcdCA, &k.Accepted.EtcdCA, func(n *NewValues) **pki.CertKey { return &n.EtcdCA }},
-		{materialKubeletServingCA, &k.KubeletServingCA, &k.Accepted.KubeletServingCA, func(n *NewValues) **pki.CertKey { return &n.KubeletServingCA }},
+		{materialCA, &k.CA, &k.Accepted.CA},
+		{materialFrontProxyCA, &k.FrontProxyCA, &k.Accepted.FrontProxyCA},
+		{materialEtcdCA, &k.EtcdCA, &k.Accepted.EtcdCA},
+		{materialKubeletServingCA, &k.KubeletServingCA, &k.Accepted.KubeletServingCA},
 	}
 }
 
@@ -135,15 +134,16 @@ func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
 	if err != nil {
 		return KubernetesSecrets{}, err
 	}
+	// Each material is read as the nodes receive it: a rotation's next value is accepted in its
+	// accept phase.
 	get := func(name string) (*Material, error) {
-		m, ok := c.Materials[name]
-		if !ok || m == nil {
+		if m, ok := c.Materials[name]; !ok || m == nil {
 			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", cluster, cluster)
-		}
-		if m.Type != kubernetesMaterials[name] {
+		} else if m.Type != kubernetesMaterials[name] {
 			return nil, fmt.Errorf("clusters.%s.materials.%s is %s; Kubernetes reads it as %s", cluster, name, m.Type, kubernetesMaterials[name])
 		}
-		return m, nil
+		m, err := c.Effective(name)
+		return &m, err
 	}
 	var k KubernetesSecrets
 	for _, slot := range k.caSlots() {
@@ -182,45 +182,6 @@ func (s Secrets) KubernetesOf(cluster string) (KubernetesSecrets, error) {
 	return k, nil
 }
 
-// SetKubernetes writes the view back into the cluster's materials, keeping each material's
-// declaration digest.
-func (s *Secrets) SetKubernetes(cluster string, k KubernetesSecrets) error {
-	if _, err := s.ClusterOf(cluster); err != nil {
-		return err
-	}
-	s.own()
-	c := s.Clusters[cluster]
-	if c.Materials == nil {
-		c.Materials = map[string]*Material{}
-	}
-	set := func(name string, current Value, accepted []Value) {
-		m := c.Materials[name]
-		if m == nil {
-			m = &Material{Type: kubernetesMaterials[name]}
-			c.Materials[name] = m
-		}
-		m.Current, m.Accepted = current, accepted
-	}
-	for _, slot := range k.caSlots() {
-		var accepted []Value
-		for _, a := range *slot.accepted {
-			accepted = append(accepted, Value{Certificate: a})
-		}
-		set(slot.field, Value{Certificate: slot.ca.Certificate, Key: slot.ca.Key}, accepted)
-	}
-	var accepted []Value
-	for _, a := range k.Accepted.ServiceAccountKeys {
-		accepted = append(accepted, Value{PublicKey: a})
-	}
-	set(materialServiceAccountKey, Value{Key: k.ServiceAccountKey}, accepted)
-	accepted = nil
-	for _, a := range k.Accepted.EncryptionKeys {
-		accepted = append(accepted, Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
-	}
-	set(materialEncryptionKey, Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
-	return nil
-}
-
 // kubernetesClusters are the clusters of the Kubernetes flavor that hold the Kubernetes materials,
 // in name order: those the Kubernetes view reads and Validate checks.
 func (s Secrets) kubernetesClusters() []string {
@@ -254,4 +215,20 @@ func (s Secrets) validateKubernetes() error {
 		}
 	}
 	return nil
+}
+
+// KubeconfigCA is the Kubernetes CA of the cluster kubeconfigs' client certificates are issued
+// from: the new one once every node accepts it, so a kubeconfig issued during the rotation keeps
+// working after its finish, else the issuing one.
+func (s Secrets) KubeconfigCA(cluster string) (pki.CertKey, error) {
+	k, err := s.KubernetesOf(cluster)
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	if r := s.acceptedEverywhere(cluster); r.covers(materialCA) {
+		if next := s.Clusters[cluster].Materials[materialCA].Next; next != nil {
+			return next.CertKey(), nil
+		}
+	}
+	return k.CA, nil
 }

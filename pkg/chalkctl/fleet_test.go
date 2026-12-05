@@ -411,7 +411,7 @@ func TestFleetSecretsFileGuardsRevocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.RotateOSCA, clusterOf(clustersecrets.RotateOSCA), time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	rotating, err := s.Encode()
@@ -421,7 +421,7 @@ func TestFleetSecretsFileGuardsRevocations(t *testing.T) {
 	writeFile(t, path, string(rotating))
 	client := ta.writeConfig(t, "alice", pki.RoleAdmin, 24*time.Hour, time.Now())
 	prune := ta.args([]string{"node", "prune-revoked", "--via", "n1"}, addr)
-	if err := ta.app.run(ctx, prune); err == nil || !strings.Contains(err.Error(), "records the rotation of the OS CA") {
+	if err := ta.app.run(ctx, prune); err == nil || !strings.Contains(err.Error(), "records rotation os-ca") {
 		t.Errorf("prune-revoked with the Fleet's secrets file = %v, want the rotation's refusal", err)
 	}
 	t.Setenv("CHALKOSCONFIG", client)
@@ -571,40 +571,23 @@ func TestAddressOfAnotherClustersNode(t *testing.T) {
 	}
 }
 
-// rotate os-ca changes every node of the fleet, which this chalkctl rotates only for a fleet of one
-// cluster, even with --cluster. Each cluster has its own node CA, which a fleet of several clusters
-// names as <cluster>/node-ca.
-func TestRotateFleetWideCAsRefusedOnSeveralClusters(t *testing.T) {
+// rotate names a cluster's target as <cluster>/<name>, or the bare name with --cluster, on a
+// fleet of several clusters; os-ca names none.
+func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	err := ta.run(context.Background(), []string{"rotate", "os-ca", "--cluster", "lab", "--fleet", path})
-	if want := "rotate os-ca changes every node of the fleet, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters edge and lab"; err == nil || err.Error() != want {
-		t.Errorf("rotate os-ca = %v, want %q", err, want)
-	}
-	err = ta.run(context.Background(), []string{"rotate", "node-ca", "--fleet", path})
-	if want := "the fleet has the clusters edge and lab; name the node CA to rotate as <cluster>/node-ca"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
-		t.Errorf("rotate node-ca = %v, want %q", err, want)
-	}
 	for args, want := range map[string]string{
-		"lab/os-ca":                  "os-ca rotates the OS CA every cluster shares; name no cluster",
-		"/node-ca":                   `"/node-ca" names no cluster before the slash`,
+		"node-ca":                    "the fleet has the clusters edge and lab; name the target as <cluster>/node-ca",
+		"lab/os-ca":                  "os-ca is the fleet's; name it without a cluster",
+		"os-ca --cluster lab":        "os-ca rotates the OS CA of every cluster; name no cluster with --cluster",
+		"/node-ca":                   `"/node-ca" is no target; name one as os-ca or <cluster>/<material or group>`,
 		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
+		"x/node-ca":                  "no cluster x in the fleet documents (they have: edge, lab)",
 	} {
 		err := ta.run(context.Background(), append([]string{"rotate", "--fleet", path}, strings.Fields(args)...))
 		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
 			t.Errorf("rotate %s = %v, want %q", args, err, want)
 		}
-	}
-}
-
-// rotate kubernetes-ca switches the one Kubernetes CA of the secrets file, which every cluster of
-// the fleet shares, so it is refused for a fleet of several clusters too, even with --cluster.
-func TestRotateKubernetesCARefusedOnSeveralClusters(t *testing.T) {
-	ta := newTestApp(t)
-	path := writeTwoClusters(t, ta.dir, twoClusters)
-	err := ta.run(context.Background(), []string{"rotate", "kubernetes-ca", "--cluster", "lab", "--fleet", path})
-	if want := "rotate kubernetes-ca changes the Kubernetes CA of the secrets file, which every cluster of the fleet shares, and this chalkctl rotates it only for a fleet of one cluster; the fleet has the clusters edge and lab"; err == nil || err.Error() != want {
-		t.Errorf("rotate kubernetes-ca = %v, want %q", err, want)
 	}
 }
 
@@ -634,28 +617,13 @@ func TestDefaultClientFileGoesBeforeTheFleetsSecretsFile(t *testing.T) {
 // On a fleet of several clusters, the commands rotate names to continue a cluster's rotation name
 // the cluster in a form rotate takes; the OS CA's names none.
 func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
-	r := &rotation{kind: clustersecrets.RotateServiceAccountKey, arg: "lab/service-account-key"}
-	for in, want := range map[string]string{
-		"Continue with chalkctl rotate service-account-key --resume.":       "Continue with chalkctl rotate lab/service-account-key --resume.",
-		"finish it with chalkctl rotate service-account-key --finish --now": "finish it with chalkctl rotate lab/service-account-key --finish --now",
-		"chalkctl rotate lab/service-account-key --resume":                  "chalkctl rotate lab/service-account-key --resume",
-	} {
-		if got := r.qualify(in); got != want {
-			t.Errorf("qualify(%q) = %q, want %q", in, got, want)
-		}
-	}
-	nodeCA := &rotation{kind: clustersecrets.RotateNodeCA, arg: "lab/node-ca"}
-	if got := nodeCA.qualify("chalkctl rotate lab/node-ca --resume"); got != "chalkctl rotate lab/node-ca --resume" {
-		t.Errorf("a node CA's argument named twice: %q", got)
-	}
-
 	// rotate itself words its refusals so.
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network, nodeDoc(kubernetes.KindWorker)}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
-	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "service-account-key", "--resume", "--cluster", "lab", "--fleet", path}))
-	if want := "start one with chalkctl rotate lab/service-account-key"; err == nil || !strings.Contains(err.Error(), want) {
+	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "serviceAccountKey", "--resume", "--cluster", "lab", "--fleet", path}))
+	if want := "start one with chalkctl rotate lab/serviceAccountKey"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("rotate --resume = %v, want %q", err, want)
 	}
 }

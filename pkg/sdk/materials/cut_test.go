@@ -195,3 +195,56 @@ func TestCutNeedsTheMaterials(t *testing.T) {
 		t.Fatalf("Cut = %v, want %q", err, want)
 	}
 }
+
+// TestCutDuringARotation cuts a holder's CA during a rotation of its group: the next certificate
+// is accepted in the accept phase, the old one after the switch, none after the finish.
+func TestCutDuringARotation(t *testing.T) {
+	now := time.Now()
+	s := secretstest.Kubernetes(t, "lab", now)
+	d := secretstest.KubernetesDeclarations()
+	old := s.Clusters["lab"].Materials["ca"].Current.Certificate
+	cut := func() *nodev1.Material {
+		t.Helper()
+		got, err := sdkmaterials.Cut(s, "lab", d, controlPlane, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return find(t, got, "ca")
+	}
+	accepted := func(m *nodev1.Material) []string {
+		var out []string
+		for _, a := range m.Accepted {
+			out = append(out, string(a))
+		}
+		return out
+	}
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
+		t.Fatal(err)
+	}
+	next := s.Clusters["lab"].Materials["ca"].Next.Certificate
+	ca := cut()
+	if !strings.HasPrefix(string(ca.Current), old) || !strings.Contains(string(ca.Current), "PRIVATE KEY") || !slices.Equal(accepted(ca), []string{next}) {
+		t.Errorf("during accept: current %.40q, accepted %d", ca.Current, len(ca.Accepted))
+	}
+	for _, step := range []func() error{
+		func() error { return s.RecordApplied("lab", now) }, func() error { return s.SwitchRotation("lab") },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ca := cut(); !strings.HasPrefix(string(ca.Current), next) || !slices.Equal(accepted(ca), []string{old}) {
+		t.Errorf("after the switch: current %.40q, accepted %d", ca.Current, len(ca.Accepted))
+	}
+	for _, step := range []func() error{
+		func() error { return s.RecordApplied("lab", now) }, func() error { return s.RefreshRotation("lab") },
+		func() error { return s.RecordApplied("lab", now) }, func() error { return s.FinishRotation("lab") },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ca := cut(); len(ca.Accepted) != 0 {
+		t.Errorf("after the finish %d accepted", len(ca.Accepted))
+	}
+}

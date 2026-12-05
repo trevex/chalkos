@@ -355,7 +355,7 @@ func TestShareValidateFor(t *testing.T) {
 func withNodeCA(t *testing.T, k *clustersecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
 	s := secretstest.Kubernetes(t, "lab", now)
-	if err := s.SetKubernetes("lab", *k); err != nil {
+	if err := secretstest.SetKubernetes(&s, "lab", *k); err != nil {
 		t.Fatal(err)
 	}
 	return &s
@@ -369,14 +369,6 @@ func kubeOf(t *testing.T, s *clustersecrets.Secrets) clustersecrets.KubernetesSe
 		t.Fatal(err)
 	}
 	return k
-}
-
-// clusterOf is the cluster a rotation of kind names: lab for all but the OS CA's.
-func clusterOf(kind clustersecrets.RotationKind) string {
-	if kind == clustersecrets.RotateOSCA {
-		return ""
-	}
-	return "lab"
 }
 
 func TestShareNodeCA(t *testing.T) {

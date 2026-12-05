@@ -45,7 +45,7 @@ func TestRevokedFill(t *testing.T) {
 	want := []string{
 		"revoked nodes:",
 		"  w1\tat an unknown time",
-		"  the list is 80% full; " + MakeRevokedRoom,
+		"  the list is 80% full; " + MakeRevokedRoom(""),
 	}
 	if got := revokedLines(k); !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
@@ -54,12 +54,15 @@ func TestRevokedFill(t *testing.T) {
 	if err := Write(&b, k); err != nil {
 		t.Fatal(err)
 	}
-	if want := "revoked nodes:\n  w1  at an unknown time\n  the list is 80% full; " + MakeRevokedRoom + "\n"; !strings.Contains(b.String(), want) {
+	if want := "revoked nodes:\n  w1  at an unknown time\n  the list is 80% full; " + MakeRevokedRoom("") + "\n"; !strings.Contains(b.String(), want) {
 		t.Errorf("no %q in\n%s", want, b.String())
 	}
-	if !strings.HasPrefix(MakeRevokedRoom, "drop the expired revocations with chalkctl node prune-revoked") ||
-		!strings.Contains(MakeRevokedRoom, "chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, each to its finish") {
-		t.Errorf("MakeRevokedRoom = %q", MakeRevokedRoom)
+	if got := MakeRevokedRoom("lab"); !strings.HasPrefix(got, "drop the expired revocations with chalkctl node prune-revoked") ||
+		!strings.Contains(got, "chalkctl rotate os-ca and chalkctl rotate lab/cas, each to its finish") {
+		t.Errorf("MakeRevokedRoom(lab) = %q", got)
+	}
+	if got := MakeRevokedRoom(""); !strings.Contains(got, "chalkctl rotate <cluster>/cas") {
+		t.Errorf("MakeRevokedRoom() = %q", got)
 	}
 	if p := Problems(k); !slices.Equal(p, []string{"revoked nodes list 80% full"}) {
 		t.Errorf("problems %q", p)

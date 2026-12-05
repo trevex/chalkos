@@ -457,10 +457,15 @@ func kubeOf(t testing.TB, s clustersecrets.Secrets) clustersecrets.KubernetesSec
 	return k
 }
 
-// clusterOf is the cluster a rotation of kind names: the test cluster lab, none for the OS CA's.
-func clusterOf(kind clustersecrets.RotationKind) string {
-	if kind == clustersecrets.RotateOSCA {
-		return ""
+// anyRotation is the rotation the secrets record: the OS CA's, else the first cluster's.
+func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation {
+	if s.Rotation != nil {
+		return s.Rotation
 	}
-	return "lab"
+	for _, name := range s.ClusterNames() {
+		if r := s.Clusters[name].Rotation; r != nil {
+			return r
+		}
+	}
+	return nil
 }

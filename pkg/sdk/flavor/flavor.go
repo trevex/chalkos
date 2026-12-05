@@ -125,30 +125,6 @@ type Documents interface {
 	NodeDocuments(docs []config.Document) []config.Document
 }
 
-// Expiry is when a CA of the secrets expires and from when it is reported as expiring, with the
-// rotation that replaces it.
-type Expiry struct {
-	// Name is the CA's, as a node's status names it, such as "OS CA".
-	Name string
-	// Kind is the rotation that replaces the CA.
-	Kind clustersecrets.RotationKind
-	// NotAfter is when the CA's certificate expires.
-	NotAfter time.Time
-	// WarnAt is when chalkd starts reporting the CA as expiring: a year before NotAfter, 18
-	// months for the node CA.
-	WarnAt time.Time
-}
-
-// Expiring reports whether the CA is reported as expiring at now: after WarnAt, as chalkd
-// reports a CA with less than the warning window left.
-func (e Expiry) Expiring(now time.Time) bool { return now.After(e.WarnAt) }
-
-// CAs is a flavor whose CAs a cluster's part of the secrets holds, as the Kubernetes CAs.
-type CAs interface {
-	// CAs are when the flavor's CAs of the cluster's part of the secrets expire.
-	CAs(s clustersecrets.Secrets, cluster string) ([]Expiry, error)
-}
-
 // Status reads the flavor's part of a node's status; the programs' adapters write it.
 type Status interface {
 	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image
@@ -213,9 +189,9 @@ type Revocation interface {
 	// NodeCAHolders are the cluster's nodes that hold the node CA and renew node certificates
 	// with it.
 	NodeCAHolders(c Cluster) []string
-	// Prune drops the revoked nodes the finished rotation of kind left nothing to let back in,
-	// and returns a line saying what it dropped; "" when the kind prunes nothing.
-	Prune(ctx context.Context, nodes Nodes, kind clustersecrets.RotationKind) (string, error)
+	// Prune drops the revoked nodes the finished rotation of target left nothing to let back in,
+	// and returns a line saying what it dropped; "" when the target prunes nothing.
+	Prune(ctx context.Context, nodes Nodes, target clustersecrets.Target) (string, error)
 }
 
 // Revoked is a node whose revocation a flavor is to refresh once it was handed certificates or CA

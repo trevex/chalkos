@@ -65,6 +65,8 @@ type Conn struct {
 	endpoint string
 	// callTimeout bounds a unary call whose context has no deadline; 0 leaves it unbounded.
 	callTimeout time.Duration
+	// fence is the fence of a call whose context carries none, as SetFence sets it; mu guards it.
+	fence *Fence
 }
 
 // errClosed is what calls after Close fail with.
@@ -200,10 +202,11 @@ func DialSocket(path string) *Conn {
 
 // connect calls the node's services at baseURL through hc. A response may be as large as the node
 // makes it, such as a node's diagnostics: connect would otherwise refuse one over 4 MiB. Every
-// call carries the fence of its context, as WithFence sets it.
+// call carries the fence of its context, as WithFence sets it, else the Conn's, as SetFence sets
+// it.
 func (c *Conn) connect(hc *http.Client, baseURL string) {
 	hc.Transport = brokenUnavailable{hc.Transport}
-	c.rpc = connect.NewClient(connecthttp.NewTransport(hc, baseURL, connecthttp.WithReadMaxBytes(0)), c.bounded, fenced)
+	c.rpc = connect.NewClient(connecthttp.NewTransport(hc, baseURL, connecthttp.WithReadMaxBytes(0)), c.bounded, c.fenced)
 	c.NodeServiceClient = nodev1connect.NewNodeServiceClient(c.rpc)
 }
 

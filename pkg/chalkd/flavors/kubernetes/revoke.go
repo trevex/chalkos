@@ -44,7 +44,7 @@ func (p *Plugin) RevokeNode(ctx context.Context, req *kubernetesv1.RevokeNodeReq
 	if req.Refresh {
 		at, list, err = refreshRevocation(ctx, cs, name, validity)
 	} else {
-		at, list, err = revokeNode(ctx, cs, name, validity)
+		at, list, err = revokeNode(ctx, cs, name, p.fleetCluster(), validity)
 	}
 	if err != nil {
 		return nil, err
@@ -79,8 +79,8 @@ func (p *Plugin) RevokeNode(ctx context.Context, req *kubernetesv1.RevokeNodeReq
 
 // revokeNode lists the node as revoked, keeping the time of an earlier revocation, if the list has
 // room for it. It returns the time and the revoked nodes with it.
-func revokeNode(ctx context.Context, cs kubernetes.Interface, name string, validity time.Duration) (time.Time, revoked.List, error) {
-	list, err := policyRoom(ctx, cs, name)
+func revokeNode(ctx context.Context, cs kubernetes.Interface, name, cluster string, validity time.Duration) (time.Time, revoked.List, error) {
+	list, err := policyRoom(ctx, cs, name, cluster)
 	if err != nil {
 		return time.Time{}, nil, err
 	}
@@ -162,8 +162,8 @@ func (p *Plugin) UnrevokeNode(ctx context.Context, req *kubernetesv1.UnrevokeNod
 // policyRoom refuses, with the reason REVOKED_LIST_FULL, to revoke a node not revoked yet while
 // the admission policy's map of revoked nodes would grow past revoked.MaxLiteralLength with it,
 // which the API server could not compile. It returns the revoked nodes as it read them, with the
-// node among them.
-func policyRoom(ctx context.Context, cs kubernetes.Interface, name string) (revoked.List, error) {
+// node among them. Its advice rotates the CAs of the cluster.
+func policyRoom(ctx context.Context, cs kubernetes.Interface, name, cluster string) (revoked.List, error) {
 	list, err := revoked.Load(ctx, cs)
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
@@ -176,9 +176,9 @@ func policyRoom(ctx context.Context, cs kubernetes.Interface, name string) (revo
 		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, k8s.ReasonRevokedListFull,
 			"revoking %s would make the admission policy's map of the %d revoked nodes %d characters long, "+
 				"past the %d chalkos allows below the API server's limit on an expression; make room: drop the expired revocations with "+
-				"chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate kubernetes-ca, "+
+				"chalkctl node prune-revoked, or rotate the CAs with chalkctl rotate os-ca and chalkctl rotate %s, "+
 				"each to its finish, which drops the nodes revoked before both",
-			name, len(list), n, revoked.MaxLiteralLength)
+			name, len(list), n, revoked.MaxLiteralLength, k8s.CAsTarget(cluster))
 	}
 	return list, nil
 }
@@ -220,7 +220,7 @@ func (p *Plugin) PruneRevoked(ctx context.Context, _ *kubernetesv1.PruneRevokedR
 	}
 	validity, now := certValidity(cp.cluster), time.Now()
 	removed, err := revoked.Prune(ctx, cs, func(_ string, e revoked.Entry) bool {
-		return e.Expired(now, validity) || len(staleAt(osCAs, kubernetesCAs, e.At)) == 0
+		return e.Expired(now, validity) || len(staleAt(p.fleetCluster(), osCAs, kubernetesCAs, e.At)) == 0
 	})
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
@@ -328,13 +328,13 @@ func (p *Plugin) trustedCAs(share kpki.Secrets) (osCAs, kubernetesCAs []*x509.Ce
 // certificates may chain to. chalkd verifies a node against the OS CAs alone, so a node CA any
 // of them signed, rotated or not, still vouches for it; the kubelet's certificates chain to the
 // Kubernetes CAs. At the zero time, an unknown one, every CA is stale.
-func staleAt(osCAs, kubernetesCAs []*x509.Certificate, at time.Time) []string {
+func staleAt(cluster string, osCAs, kubernetesCAs []*x509.Certificate, at time.Time) []string {
 	var stale []string
 	if madeBefore(osCAs, at) {
-		stale = append(stale, string(clustersecrets.RotateOSCA))
+		stale = append(stale, clustersecrets.TargetOSCA)
 	}
 	if madeBefore(kubernetesCAs, at) {
-		stale = append(stale, string(clustersecrets.RotateKubernetesCA))
+		stale = append(stale, k8s.CAsTarget(cluster))
 	}
 	return stale
 }
@@ -345,7 +345,7 @@ func (p *Plugin) staleCAs(share kpki.Secrets, at time.Time) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return staleAt(osCAs, kubernetesCAs, at), nil
+	return staleAt(p.fleetCluster(), osCAs, kubernetesCAs, at), nil
 }
 
 // madeBefore reports whether any of the CAs was made no later than at; every CA was when at is
@@ -364,10 +364,13 @@ func madeBefore(cas []*x509.Certificate, at time.Time) bool {
 
 // staleWarning says what unrevoking a node revoked at means while the stale CAs are trusted.
 func staleWarning(name string, at time.Time, stale []string) string {
-	described := map[string]string{string(clustersecrets.RotateOSCA): "the OS CA", string(clustersecrets.RotateKubernetesCA): "the Kubernetes CA"}
 	var cas []string
 	for _, ca := range stale {
-		cas = append(cas, fmt.Sprintf("%s (chalkctl rotate %s)", described[ca], ca))
+		described := "the Kubernetes CA"
+		if ca == clustersecrets.TargetOSCA {
+			described = "the OS CA"
+		}
+		cas = append(cas, fmt.Sprintf("%s (chalkctl rotate %s)", described, ca))
 	}
 	when := "at an unknown time"
 	if !at.IsZero() {
@@ -375,4 +378,17 @@ func staleWarning(name string, at time.Time, stale []string) string {
 	}
 	return fmt.Sprintf("%s was revoked %s, but %s may predate the revocation: the old node's certificates would work again until they expire",
 		name, when, strings.Join(cas, " and "))
+}
+
+// fleetCluster is the node's cluster of the fleet, as the node CAs it trusts name it; empty while
+// it trusts none.
+func (p *Plugin) fleetCluster() string {
+	if cert := p.node.NodeCertificate(); cert != nil {
+		for _, ca := range cert.NodeCAs() {
+			if c := pki.NodeCACluster(ca); c != "" {
+				return c
+			}
+		}
+	}
+	return ""
 }

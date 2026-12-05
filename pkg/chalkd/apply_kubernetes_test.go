@@ -1203,3 +1203,65 @@ func TestApplyConfigRefusesUndeclaredMaterials(t *testing.T) {
 		t.Errorf("another cluster: %v, want %q", err, want)
 	}
 }
+
+// A delivery that changes a material granted to a unit try-restarts the unit after its effects,
+// as the unit reads its credentials when it starts; one whose granted materials are unchanged
+// restarts nothing for them.
+func TestDeliveryRestartsGrantedUnits(t *testing.T) {
+	s, r := clusterServer(t, k8s.KindWorker)
+	d := secretstest.KubernetesDeclarations()
+	d.GrantTo = map[string][]string{"demo.service": {"kubeletClient"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Loader.Contract.Secrets = declared
+	ms := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	restarts := func() int {
+		n := 0
+		for _, c := range r.Calls {
+			if strings.HasPrefix(c, "systemctl try-restart") && strings.Contains(c, "demo.service") {
+				n++
+			}
+		}
+		return n
+	}
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if restarts() != 1 {
+		t.Fatalf("the first delivery ran %v, want demo.service try-restarted once", r.Calls)
+	}
+	r.Calls = nil
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: workerConfig, Materials: ms}); err != nil {
+		t.Fatal(err)
+	}
+	if restarts() != 0 {
+		t.Errorf("a delivery of the same materials ran %v, want no restart of demo.service", r.Calls)
+	}
+}
+
+// A delivery whose effects fail once it granted changed materials still restarts the units they
+// are granted to: its retry finds their files current and would restart nothing.
+func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
+	s, r := clusterServer(t, k8s.KindWorker)
+	if _, err := sendConfig(s, workerConfig); err != nil {
+		t.Fatal(err)
+	}
+	d := secretstest.KubernetesDeclarations()
+	d.GrantTo = map[string][]string{"demo.service": {"kubeletClient"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Loader.Contract.Secrets = declared
+	r.Rules, r.Calls = []tooltest.Rule{{Prefix: "systemctl restart chalkos-kubernetes.service kubelet.service", Err: errors.New("exit status 1")}}, nil
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: kubernetestest.Materials(t, k8s.KindWorker, "n1")}); err == nil {
+		t.Fatal("the delivery whose restart fails passed")
+	}
+	if !slices.ContainsFunc(r.Calls, func(c string) bool {
+		return strings.HasPrefix(c, "systemctl try-restart") && strings.Contains(c, "demo.service")
+	}) {
+		t.Errorf("ran %v, want demo.service try-restarted", r.Calls)
+	}
+}

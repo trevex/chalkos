@@ -1,6 +1,7 @@
 package clustersecrets
 
 import (
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 // kubernetesDeclarations are the Kubernetes flavor's materials as its images declare them.
 func kubernetesDeclarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
-		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "ca"}
+		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
 	}
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,
@@ -76,7 +77,7 @@ func editKube(t testing.TB, s *Secrets, edit func(k *KubernetesSecrets)) {
 	t.Helper()
 	k := kube(t, *s)
 	edit(&k)
-	if err := s.SetKubernetes("lab", k); err != nil {
+	if err := s.setKubernetes("lab", k); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -89,4 +90,43 @@ func labNodeCA(t testing.TB, s Secrets) pki.CertKey {
 		t.Fatal(err)
 	}
 	return ca
+}
+
+// setKubernetes writes the view back into the cluster's materials, as secretstest.SetKubernetes
+// does for the tests outside this package.
+func (s *Secrets) setKubernetes(cluster string, k KubernetesSecrets) error {
+	if _, err := s.ClusterOf(cluster); err != nil {
+		return err
+	}
+	s.own()
+	c := s.Clusters[cluster]
+	if c.Materials == nil {
+		c.Materials = map[string]*Material{}
+	}
+	set := func(name string, current Value, accepted []Value) {
+		m := c.Materials[name]
+		if m == nil {
+			m = &Material{Type: kubernetesMaterials[name]}
+			c.Materials[name] = m
+		}
+		m.Current, m.Accepted = current, accepted
+	}
+	for _, slot := range k.caSlots() {
+		var accepted []Value
+		for _, a := range *slot.accepted {
+			accepted = append(accepted, Value{Certificate: a})
+		}
+		set(slot.field, Value{Certificate: slot.ca.Certificate, Key: slot.ca.Key}, accepted)
+	}
+	var accepted []Value
+	for _, a := range k.Accepted.ServiceAccountKeys {
+		accepted = append(accepted, Value{PublicKey: a})
+	}
+	set(materialServiceAccountKey, Value{Key: k.ServiceAccountKey}, accepted)
+	accepted = nil
+	for _, a := range k.Accepted.EncryptionKeys {
+		accepted = append(accepted, Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
+	}
+	set(materialEncryptionKey, Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
+	return nil
 }

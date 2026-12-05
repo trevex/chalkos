@@ -372,10 +372,10 @@ func TestEveryWriteMovesTheStoreVersion(t *testing.T) {
 	before := file.secrets.StoreVersion
 	for i := 1; i <= 2; i++ {
 		if err := store.update(context.Background(), sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
-			if s.Rotation == nil {
-				return s.BeginRotation(clustersecrets.RotateEncryptionKey, "lab", time.Now())
+			if s.RotationOf("lab") == nil {
+				return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.KubernetesDeclarations(), time.Now())
 			}
-			return s.RecordApplied(time.Now())
+			return s.RecordApplied("lab", time.Now())
 		}); err != nil {
 			t.Fatal(err)
 		}

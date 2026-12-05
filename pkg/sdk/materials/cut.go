@@ -80,25 +80,23 @@ func Cut(s clustersecrets.Secrets, cluster string, d *materials.Declarations, n 
 	for name := range keyed {
 		delete(trusted, name)
 	}
-	material := func(name string) clustersecrets.Material {
-		if name == materials.NodeCA {
-			return c.NodeCA
+	// A material is cut as its holders receive it: during a rotation's accept phase, its next
+	// value is accepted besides the current one.
+	for _, set := range []struct {
+		names map[string]bool
+		key   bool
+	}{{keyed, true}, {trusted, false}} {
+		for _, name := range slices.Sorted(maps.Keys(set.names)) {
+			material, err := c.Effective(name)
+			if err != nil {
+				return nil, err
+			}
+			m, err := deliver(name, material, set.key)
+			if err != nil {
+				return nil, err
+			}
+			out.Materials = append(out.Materials, m)
 		}
-		return *c.Materials[name]
-	}
-	for _, name := range slices.Sorted(maps.Keys(keyed)) {
-		m, err := deliver(name, material(name), true)
-		if err != nil {
-			return nil, err
-		}
-		out.Materials = append(out.Materials, m)
-	}
-	for _, name := range slices.Sorted(maps.Keys(trusted)) {
-		m, err := deliver(name, material(name), false)
-		if err != nil {
-			return nil, err
-		}
-		out.Materials = append(out.Materials, m)
 	}
 	for _, name := range slices.Sorted(maps.Keys(leaves)) {
 		m, err := issue(e, name, d.Leaves[name], c, n, now)

@@ -82,7 +82,7 @@ the fleet documents.
 | --- | --- | --- |
 | Issue a client file of a role | `chalkctl client new --name=<name> --role=reader` | secrets file |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
-| Rotate a CA or key of the cluster | `chalkctl rotate <kind>` | secrets file |
+| Rotate the OS CA, a node CA, or a material or group of a cluster | `chalkctl rotate os-ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
 | Cut a node off the cluster | `chalkctl node revoke <node>` | admin |
 | Let a revoked node back in | `chalkctl node unrevoke <node>` | admin |
 

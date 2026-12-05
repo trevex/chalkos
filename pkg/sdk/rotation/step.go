@@ -38,13 +38,16 @@ type Node struct {
 	// materials are cut by, as the caller reads them from the image itself, never from the node;
 	// nil cuts none.
 	Declarations *materials.Declarations
+	// Cluster is the cluster the node is of, in the secrets file; empty is the cluster of the
+	// Request's target. The OS CA's rotation runs on the nodes of every cluster, each of its own.
+	Cluster string
 }
 
-// Proceed is how far a rotation may go past the pauses a kind asks for.
+// Proceed is how far a rotation may go past the pauses its target asks for.
 type Proceed string
 
 const (
-	// ProceedAccept stops at the first pause: after the accept phase where the kind pauses
+	// ProceedAccept stops at the first pause: after the accept phase where the target pauses
 	// there, else after the refresh.
 	ProceedAccept Proceed = "accept"
 	// ProceedSwitch goes past the pause after the accept phase and stops after the refresh.
@@ -55,13 +58,15 @@ const (
 
 // Request is what a Step is to do.
 type Request struct {
-	// Kind is the rotation to run. A Step refuses with *clustersecrets.ErrRotationRuns while the
-	// secrets record a rotation of another kind.
-	Kind clustersecrets.RotationKind
-	// Cluster is the name of the cluster the nodes passed are of, in the secrets file: a flavor's
-	// kind rotates its materials, and the materials the nodes are sent are cut from them.
-	Cluster string
-	// Begin starts a rotation of Kind when the secrets record none; without it such a Step
+	// Target is what rotates: the OS CA, or a cluster's node CA, material or group, of the cluster
+	// the nodes passed are of. A Step refuses with *clustersecrets.ErrRotationRuns while the
+	// secrets record a rotation of another target in that cluster.
+	Target clustersecrets.Target
+	// Declarations are what the images of the target's cluster declare, which a begin generates
+	// the new values from and the driver finds the rotator of the target by; nil for the OS CA
+	// and the node CA.
+	Declarations *materials.Declarations
+	// Begin starts a rotation of Target when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
 	Begin bool
 	// Proceed is how far the rotation may go; empty is ProceedAccept.
@@ -82,7 +87,8 @@ type Request struct {
 
 // Progress is what a Step did and what the rotation waits for.
 type Progress struct {
-	// Rotation is the rotation the secrets record after the Step; nil once it ended.
+	// Rotation is the rotation the secrets record of the target's cluster after the Step; nil
+	// once it ended.
 	Rotation *clustersecrets.Rotation
 	// Saved is the transition the Step saved; TransitionNone when it saved nothing. A Step saves
 	// at most one.
@@ -106,16 +112,16 @@ type Progress struct {
 type WaitingFor struct {
 	// Proceed is the pause the Request's Proceed does not pass.
 	Proceed *Gate
-	// Guard is a wait the kind asks for before its finish.
+	// Guard is a wait the target asks for before its finish.
 	Guard *Guard
 	// Nodes are the nodes that have not confirmed the phase yet, in the order passed.
 	Nodes []NodeWait
 }
 
-// Gate is a pause a kind asks for once every node applied a phase, for the operator to act
+// Gate is a pause a target asks for once every node applied a phase, for the operator to act
 // before the rotation goes on, such as to issue new client files.
 type Gate struct {
-	Kind clustersecrets.RotationKind
+	Target clustersecrets.Target
 	// Phase is the applied phase the pause follows: accept or refresh.
 	Phase clustersecrets.Phase
 	// Next is the least Proceed that goes past it.
@@ -125,10 +131,10 @@ type Gate struct {
 	Notes []string
 }
 
-// Guard is a wait a kind asks for before its finish, such as the token lifetime in which the
+// Guard is a wait a target asks for before its finish, such as the token lifetime in which the
 // tokens of the old service-account key expire, or objects etcd holds under the old encryption key.
 type Guard struct {
-	Kind clustersecrets.RotationKind
+	Target clustersecrets.Target
 	// Reason says what is waited for, such as "tokens signed with the old service-account key
 	// are renewed until <time>".
 	Reason string
@@ -156,8 +162,8 @@ type NodeWait struct {
 
 // Finished is what the end of a rotation leaves.
 type Finished struct {
-	Kind clustersecrets.RotationKind
-	// State is the state of the nodes, which follows "the rotation of the <kind> is finished: ".
+	Target clustersecrets.Target
+	// State is the state of the nodes, which follows "rotation <target> is finished: ".
 	State string
 	// Advice is what the finish cannot reach, such as client files to issue again; empty
 	// without any.
@@ -174,6 +180,7 @@ type Finished struct {
 // PhaseError is a Step's failure within the phase the rotation is in. A later Step continues
 // the phase: what the failed Step delivered stays delivered.
 type PhaseError struct {
+	Target   clustersecrets.Target
 	Rotation clustersecrets.Rotation
 	// Started is false when the phase stopped before the Step sent any node anything, as when no
 	// flavor could say which nodes are revoked.
@@ -211,19 +218,20 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // its Driver, as a controller that restarts, loses no progress: the next Step finds the phase on
 // the nodes and in the Store. Calls on one Driver run one at a time.
 //
-// A Driver serves one cluster, the one of its Store: keep one Driver per cluster and never share
-// it between clusters. It forgets what it remembers once the Store records another rotation than
-// the one it remembers, told apart by the Rotation's Kind and Begun, as when a rotation ended and
-// another began without the Driver.
+// A Driver serves one cluster, the one of its target, or the nodes of every cluster for the OS
+// CA's rotation: keep one Driver per cluster and never share it between clusters. It forgets what
+// it remembers once the Store records another rotation than the one it remembers, told apart by
+// the Rotation's Target and Begun, as when a rotation ended and another began without the Driver.
 //
-// One Driver at a time may step a Store, as chalkctl holds the secrets file locked and a provider
-// steps only while it holds its leader election: two writers that step one Store at once are not
-// supported, since a Step delivers what it issued from its Load before its Save finds the
+// One Driver at a time may step a cluster's rotation, as chalkctl holds the cluster's run lock and
+// a provider steps only while it holds its leader election: two writers that step one rotation at
+// once are not supported, since a Step delivers what it issued from its Load before its Save finds the
 // conflict. As a defence, a Step loads the Store again before each batch of deliveries, and once
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
-	// Flavors are the flavors the caller knows: they run the kinds besides the OS CA's and the node
-	// CA's, give the nodes' roles their materials are cut for and say which nodes are revoked and hold the node CA.
+	// Flavors are the flavors the caller knows: they run the rotations of the targets they claim,
+	// give the nodes' roles their materials are cut for and say which nodes are revoked and hold
+	// the node CA.
 	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
@@ -292,30 +300,30 @@ type memo struct {
 	done map[string]time.Time
 }
 
-// rotationKey tells a rotation from the next: its kind and when it began, in Unix nanoseconds.
+// rotationKey tells a rotation from the next: its target and when it began, in Unix nanoseconds.
 type rotationKey struct {
-	kind  clustersecrets.RotationKind
-	begun int64
+	target string
+	begun  int64
 }
 
 func rotationKeyOf(r *clustersecrets.Rotation) rotationKey {
 	if r == nil {
 		return rotationKey{}
 	}
-	return rotationKey{r.Kind, r.Begun.UnixNano()}
+	return rotationKey{r.Target, r.Begun.UnixNano()}
 }
 
-// phaseKey is a rotation's kind and phase; the zero key stands for no rotation.
+// phaseKey is a rotation's target and phase; the zero key stands for no rotation.
 type phaseKey struct {
-	kind  clustersecrets.RotationKind
-	phase clustersecrets.Phase
+	target string
+	phase  clustersecrets.Phase
 }
 
 func keyOf(r *clustersecrets.Rotation) phaseKey {
 	if r == nil {
 		return phaseKey{}
 	}
-	return phaseKey{r.Kind, r.Phase}
+	return phaseKey{r.Target, r.Phase}
 }
 
 // appliedKey is a phaseKey and whether the phase is applied.
@@ -356,19 +364,22 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	if err != nil {
 		return Progress{}, err
 	}
+	t, cluster := req.Target, req.Target.Cluster
+	progressOf := func(s clustersecrets.Secrets) Progress { return progressOf(s, cluster) }
 	// rot is the rotation as loaded, which the Step's changes to s leave as it is.
 	rot := progressOf(s).Rotation
 	switch {
 	case rot == nil && !req.Begin:
 		return Progress{}, ErrNoRotation
-	case rot != nil && rot.Kind != req.Kind:
-		return progressOf(s), &clustersecrets.ErrRotationRuns{Kind: rot.Kind, Phase: rot.Phase, Cluster: rot.Cluster}
-	case rot != nil && rot.Cluster != "" && rot.Cluster != req.Cluster:
-		return progressOf(s), fmt.Errorf("the rotation of the %s runs on cluster %s, not %s; continue it there", rot.Kind.Name(), rot.Cluster, req.Cluster)
+	case rot != nil && rot.Target != t.Name:
+		return progressOf(s), &clustersecrets.ErrRotationRuns{Target: clustersecrets.TargetOf(cluster, rot), Phase: rot.Phase}
 	}
-	rotator := rotatorOf(d.Flavors, req.Kind)
+	rotator := rotatorOf(d.Flavors, t, req.Declarations, rot)
 	if rotator == nil {
-		return progressOf(s), fmt.Errorf("none of the flavors passed rotates the %s", req.Kind.Name())
+		if _, err := t.Materials(req.Declarations); err != nil {
+			return progressOf(s), err
+		}
+		return progressOf(s), fmt.Errorf("nothing rotates %s: none of the flavors passed claims it, and the images of cluster %s declare no material or group of the name", t, cluster)
 	}
 	if rk := rotationKeyOf(rot); rk != d.m.rotation {
 		d.m = memo{rotation: rk}
@@ -384,11 +395,11 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	// read take part, and a node no read checked yet waits until one passes.
 	var held []NodeWait
 	if !req.IgnoreRevoked {
-		if err := d.skipRevoked(ctx, s, req.Cluster, nodes); err != nil {
+		if err := d.skipRevoked(ctx, s, cluster, nodes); err != nil {
 			if rot == nil || len(d.m.checked) == 0 {
 				// A rotation the secrets record stops in its phase, before the Step sent anything.
 				if rot != nil {
-					return progressOf(s), &PhaseError{Rotation: *rot, Err: err}
+					return progressOf(s), &PhaseError{Target: t, Rotation: *rot, Err: err}
 				}
 				return progressOf(s), err
 			}
@@ -413,35 +424,39 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		d.m.revoked, d.m.named, d.m.checked = nil, nil, nil
 	}
 	d.nameSkipped(nodes)
-	r := d.newRun(s, req.Cluster, nodes)
+	r := d.newRun(s, cluster, nodes)
 	r.store, r.version = store, version
 	r.hold(held)
+	// A node CA holder whose image cannot be delivered the node CA is refused at every Step, also
+	// one that joined the rotation's nodes since its begin.
 	if rot == nil {
-		r.rot = clustersecrets.Rotation{Kind: req.Kind, Phase: clustersecrets.PhaseAccept}
-		if err := r.checkHolders(); err != nil {
-			return progressOf(s), err
+		names, _ := t.Materials(req.Declarations)
+		r.rot = clustersecrets.Rotation{Target: t.Name, Materials: names, Phase: clustersecrets.PhaseAccept}
+	}
+	if err := r.checkHolders(); err != nil {
+		if rot != nil {
+			return progressOf(s), &PhaseError{Target: t, Rotation: *rot, Err: err}
 		}
+		return progressOf(s), err
+	}
+	if rot == nil {
 		if err := rotator.CheckStart(ctx, r); err != nil {
 			return progressOf(s), err
 		}
-		cluster := ""
-		if req.Kind != clustersecrets.RotateOSCA {
-			cluster = req.Cluster
-		}
-		if err := s.BeginRotation(req.Kind, cluster, time.Now()); err != nil {
+		if err := s.BeginRotation(t, req.Declarations, time.Now()); err != nil {
 			return progressOf(s), err
 		}
 		if err := store.Save(ctx, s, version, TransitionBegin); err != nil {
 			return Progress{}, err
 		}
 		// The memo, as the revoked nodes read before the begin, is of the rotation begun.
-		d.m.rotation = rotationKeyOf(s.Rotation)
+		d.m.rotation = rotationKeyOf(s.RotationOf(cluster))
 		return r.progress(s, TransitionBegin), nil
 	}
 	if !rot.Applied {
 		if d.m.said != key {
 			d.m.said = key
-			d.say("%s: the %s phase", rot.Kind, rot.Phase)
+			d.say("%s: the %s phase", t, rot.Phase)
 		}
 		// An applied phase runs BeforePhase only right before it sends a node something.
 		r.beforeDelivery(ctx)
@@ -452,13 +467,13 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		return r.progress(s, TransitionNone), err
 	}
 	if err != nil {
-		return r.progress(s, TransitionNone), &PhaseError{Rotation: *rot, Started: true, Err: err}
+		return r.progress(s, TransitionNone), &PhaseError{Target: t, Rotation: *rot, Started: true, Err: err}
 	}
 	if r.wantsLateSwitch() {
 		// A node is to be sent the switch in the refresh: the secrets record that first, so the
 		// switch time moves once it confirms, whichever Driver sees that.
 		p := r.progress(s, TransitionNone)
-		if err := s.MarkLateSwitch(); err != nil {
+		if err := s.MarkLateSwitch(cluster); err != nil {
 			return p, err
 		}
 		if err := store.Save(ctx, s, version, TransitionNone); err != nil {
@@ -480,18 +495,18 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		p := r.progress(s, TransitionNone)
 		if !rot.Applied {
 			if err := rotator.Complete(ctx, r); err != nil {
-				return p, &PhaseError{Rotation: *rot, Started: true, Err: err}
+				return p, &PhaseError{Target: t, Rotation: *rot, Started: true, Err: err}
 			}
 		}
-		if err := s.RecordApplied(time.Now()); err != nil {
+		if err := s.RecordApplied(cluster, time.Now()); err != nil {
 			return p, err
 		}
 		if err := store.Save(ctx, s, version, TransitionApplied); err != nil {
 			return p, err
 		}
 		d.m.late = false
-		d.say("%s: every node applied the %s phase", rot.Kind, rot.Phase)
-		r.rot = *s.Rotation
+		d.say("%s: every node applied the %s phase", t, rot.Phase)
+		r.rot = *s.RotationOf(cluster)
 		p = r.progress(s, TransitionApplied)
 		p.WaitingFor.Proceed, err = gate(ctx, rotator, r, req.Proceed)
 		return p, err
@@ -500,43 +515,43 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	if p.WaitingFor.Proceed, err = gate(ctx, rotator, r, req.Proceed); err != nil || p.WaitingFor.Proceed != nil {
 		return p, err
 	}
-	var t Transition
+	var tr Transition
 	switch rot.Phase {
 	case clustersecrets.PhaseAccept:
-		t, err = TransitionSwitch, s.SwitchRotation()
+		tr, err = TransitionSwitch, s.SwitchRotation(cluster)
 	case clustersecrets.PhaseSwitch:
-		t, err = TransitionRefresh, s.RefreshRotation()
+		tr, err = TransitionRefresh, s.RefreshRotation(cluster)
 	case clustersecrets.PhaseRefresh:
-		g, gerr := rotator.FinishGuard(ctx, r, req.Now && rotator.PausesAfter(rot.Kind, clustersecrets.PhaseRefresh))
+		g, gerr := rotator.FinishGuard(ctx, r, req.Now && rotator.PausesAfter(t, clustersecrets.PhaseRefresh))
 		if gerr != nil {
 			return p, gerr
 		}
 		if g != nil {
-			g.Kind = rot.Kind
+			g.Target = t
 			p.WaitingFor.Guard, p.RequeueAfter = g, GuardRequeue
 			if !g.Until.IsZero() {
 				p.RequeueAfter = max(time.Until(g.Until), 0)
 			}
 			return p, nil
 		}
-		t, err = TransitionFinish, s.FinishRotation()
+		tr, err = TransitionFinish, s.FinishRotation(cluster)
 	case clustersecrets.PhaseFinish:
-		t, err = TransitionEnd, s.EndRotation()
+		tr, err = TransitionEnd, s.EndRotation(cluster)
 	}
 	if err != nil {
 		return p, err
 	}
-	if err := store.Save(ctx, s, version, t); err != nil {
+	if err := store.Save(ctx, s, version, tr); err != nil {
 		return p, err
 	}
-	p = r.progress(s, t)
-	if t == TransitionEnd {
+	p = r.progress(s, tr)
+	if tr == TransitionEnd {
 		// The prune follows the end's save: a Step whose end conflicts prunes nothing, and once
 		// the end is saved no later Step finds the rotation to end and prune again.
-		state, advice := rotator.Finished(rot.Kind)
+		state, advice := rotator.Finished(t)
 		r.s = s
-		pruned, failed, warnings := r.prune(ctx, rot.Kind, req.KeepRevoked)
-		p.Finished = &Finished{Kind: rot.Kind, State: state, Advice: advice, Pruned: pruned, PruneFailed: failed}
+		pruned, failed, warnings := r.prune(ctx, t, req.KeepRevoked)
+		p.Finished = &Finished{Target: t, State: state, Advice: advice, Pruned: pruned, PruneFailed: failed}
 		p.Warnings = append(p.Warnings, warnings...)
 	}
 	return p, nil
@@ -545,7 +560,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 // gate is the pause after r's applied phase that proceed does not pass; nil without one.
 func gate(ctx context.Context, rotator Rotations, r *Run, proceed Proceed) (*Gate, error) {
 	rot := r.rot
-	if !rotator.PausesAfter(rot.Kind, rot.Phase) {
+	if !rotator.PausesAfter(r.Target(), rot.Phase) {
 		return nil, nil
 	}
 	next := ProceedSwitch
@@ -559,7 +574,7 @@ func gate(ctx context.Context, rotator Rotations, r *Run, proceed Proceed) (*Gat
 	if err != nil {
 		return nil, err
 	}
-	return &Gate{Kind: rot.Kind, Phase: rot.Phase, Next: next, Notes: notes}, nil
+	return &Gate{Target: r.Target(), Phase: rot.Phase, Next: next, Notes: notes}, nil
 }
 
 // rank orders the values of Proceed; empty is ProceedAccept.
@@ -576,26 +591,30 @@ func rank(p Proceed) int {
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) error {
 	r := d.newRun(s, cluster, nodes)
 	r.nodes = nodes
-	names := r.Cluster().NodeNames()
 	list := map[string]string{}
-	for _, f := range d.Flavors {
-		rv, ok := f.(flavor.Revocation)
-		if !ok {
-			continue
-		}
-		revoked, err := rv.Revoked(ctx, r, names, false)
-		if err != nil {
-			return &RevokedError{Flavor: f.Name(), Err: err}
-		}
-		for _, x := range revoked {
-			if _, ok := list[x.Node]; x.Listed && !ok {
-				list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
+	// The OS CA's rotation reads the revoked nodes of each cluster on its own.
+	for _, c := range r.clusters() {
+		cr := r.of(c)
+		names := cr.Cluster().NodeNames()
+		for _, f := range d.Flavors {
+			rv, ok := f.(flavor.Revocation)
+			if !ok {
+				continue
+			}
+			revoked, err := rv.Revoked(ctx, cr, names, false)
+			if err != nil {
+				return &RevokedError{Flavor: f.Name(), Err: err}
+			}
+			for _, x := range revoked {
+				if _, ok := list[x.Node]; x.Listed && !ok {
+					list[x.Node] = "revoked " + flavor.RevokedSince(x.Since)
+				}
 			}
 		}
-	}
-	for _, name := range s.UnrefreshedOf(cluster) {
-		if _, ok := list[name]; !ok {
-			list[name] = "the secrets record its revocation as not refreshed"
+		for _, name := range s.UnrefreshedOf(c) {
+			if _, ok := list[name]; !ok {
+				list[name] = "the secrets record its revocation as not refreshed"
+			}
 		}
 	}
 	if d.m.revoked == nil {
@@ -634,11 +653,13 @@ func (d *Driver) nameSkipped(nodes []Node) {
 	}
 }
 
-// progressOf is the progress of a Step that changed nothing.
-func progressOf(s clustersecrets.Secrets) Progress {
+// progressOf is the progress of a Step that changed nothing in the rotation of the cluster, the
+// OS CA's for "".
+func progressOf(s clustersecrets.Secrets, cluster string) Progress {
 	p := Progress{}
-	if s.Rotation != nil {
-		rot := *s.Rotation
+	if r := s.RotationOf(cluster); r != nil {
+		rot := *r
+		rot.Materials = slices.Clone(r.Materials)
 		p.Rotation = &rot
 	}
 	return p

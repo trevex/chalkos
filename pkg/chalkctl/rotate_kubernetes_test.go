@@ -24,15 +24,20 @@ import (
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// TestRotateOneAtATime checks that a rotation refuses another, and the finish of another kind.
+// TestRotateOneAtATime checks that a rotation of a cluster refuses another of the same cluster,
+// and the finish of another target, while the OS CA's has its own record.
 func TestRotateOneAtATime(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("service-account-key"); err != nil {
+	if err := l.rotate("serviceAccountKey"); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"os-ca"}, {"service-account-key"}, {"encryption-key", "--finish"}, {"os-ca", "--resume"}} {
-		if err := l.rotate(args...); err == nil || !strings.Contains(err.Error(), "service-account key") && !strings.Contains(err.Error(), "service-account-key") {
-			t.Errorf("rotate %v while the service-account key rotates: %v", args, err)
+	for args, want := range map[string]string{
+		"cas":                    "rotation lab/serviceAccountKey is in its refresh phase; finish it first",
+		"encryptionKey --finish": "records rotation lab/serviceAccountKey, not lab/encryptionKey",
+		"os-ca --resume":         "records no rotation of os-ca",
+	} {
+		if err := l.rotate(strings.Fields(args)...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("rotate %s while the service-account key rotates: %v, want %q", args, err, want)
 		}
 	}
 	if err := l.rotate("os-ca", "--now"); err == nil {
@@ -45,7 +50,7 @@ func TestRotateOneAtATime(t *testing.T) {
 // client certificates of the Kubernetes CA, serving certificates of the kubelet serving CA.
 func TestRotateKubernetesCA(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("kubernetes-ca"); err != nil {
+	if err := l.rotate("cas"); err != nil {
 		t.Fatal(err)
 	}
 	if l.phase() != "accept applied" {
@@ -64,7 +69,7 @@ func TestRotateKubernetesCA(t *testing.T) {
 		}
 	}
 	l.ta.stdout.Reset()
-	if err := l.rotate("kubernetes-ca", "--resume"); err != nil {
+	if err := l.rotate("cas", "--resume"); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"cannot verify the API server any more", "refused after the finish", "--finish"} {
@@ -86,7 +91,7 @@ func TestRotateKubernetesCA(t *testing.T) {
 			t.Errorf("%s does not issue with the new CA", name)
 		}
 	}
-	if err := l.rotate("kubernetes-ca", "--finish"); err != nil {
+	if err := l.rotate("cas", "--finish"); err != nil {
 		t.Fatal(err)
 	}
 	for name, n := range l.Nodes {
@@ -100,14 +105,14 @@ func TestRotateKubernetesCA(t *testing.T) {
 // control plane takes a phase only once etcd is healthy and the control plane before runs on its
 // new files.
 func TestRotateControlPlanesInTurn(t *testing.T) {
-	for _, kind := range []clustersecrets.RotationKind{clustersecrets.RotateKubernetesCA, clustersecrets.RotateServiceAccountKey, clustersecrets.RotateEncryptionKey} {
-		t.Run(string(kind), func(t *testing.T) {
+	for _, kind := range []clustersecrets.Target{clustersecrets.Target{Cluster: "lab", Name: "cas"}, clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}, clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}} {
+		t.Run(kind.String(), func(t *testing.T) {
 			l := newRotationLab(t)
-			if err := l.rotate(string(kind)); err != nil {
+			if err := l.rotate(kind.String()); err != nil {
 				t.Fatal(err)
 			}
-			if kind == clustersecrets.RotateKubernetesCA {
-				if err := l.rotate(string(kind), "--resume"); err != nil {
+			if kind == (clustersecrets.Target{Cluster: "lab", Name: "cas"}) {
+				if err := l.rotate(kind.String(), "--resume"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -126,7 +131,7 @@ func TestRotateControlPlanesInTurn(t *testing.T) {
 				t.Errorf("events %v, want %v for the accept and the switch phases", turns, want)
 			}
 			// Only the Kubernetes CAs reach other nodes, after the control planes.
-			if kind != clustersecrets.RotateKubernetesCA && slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "w1") || strings.HasPrefix(e, "n1") }) {
+			if kind != (clustersecrets.Target{Cluster: "lab", Name: "cas"}) && slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "w1") || strings.HasPrefix(e, "n1") }) {
 				t.Errorf("a node without a control plane took part: %v", events)
 			}
 		})
@@ -137,7 +142,7 @@ func TestRotateControlPlanesInTurn(t *testing.T) {
 // finish rewrites what is left under the old key and waits until etcd holds none there.
 func TestRotateEncryptionKey(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("encryption-key"); err != nil {
+	if err := l.rotate("encryptionKey"); err != nil {
 		t.Fatal(err)
 	}
 	s := l.secrets()
@@ -149,11 +154,11 @@ func TestRotateEncryptionKey(t *testing.T) {
 	l.Mu.Lock()
 	l.Encrypted[l.FirstKey], l.StaleRewrite = 1, true
 	l.Mu.Unlock()
-	if err := l.rotate("encryption-key", "--finish"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
+	if err := l.rotate("encryptionKey", "--finish"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
 		t.Fatalf("err = %v, want the finish refused", err)
 	}
 	// --now overrides the service-account key's wait alone, never data left under the old key.
-	if err := l.rotate("encryption-key", "--finish", "--now"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
+	if err := l.rotate("encryptionKey", "--finish", "--now"); err == nil || !strings.Contains(err.Error(), "1 object encrypted with the old key") {
 		t.Fatalf("--now: err = %v, want the finish refused", err)
 	}
 	if l.phase() != "refresh applied" {
@@ -163,7 +168,7 @@ func TestRotateEncryptionKey(t *testing.T) {
 	l.Mu.Lock()
 	l.StaleRewrite = false
 	l.Mu.Unlock()
-	if err := l.rotate("encryption-key", "--finish"); err != nil {
+	if err := l.rotate("encryptionKey", "--finish"); err != nil {
 		t.Fatal(err)
 	}
 	if l.Encrypted[l.FirstKey] != 0 {
@@ -189,12 +194,12 @@ func TestRotateServiceAccountKeyWaitsTheTokenLifetime(t *testing.T) {
 		shared []time.Time
 	)
 	l.OnShare = func(string) { mu.Lock(); defer mu.Unlock(); shared = append(shared, time.Now()) }
-	if err := l.rotate("service-account-key"); err != nil {
+	if err := l.rotate("serviceAccountKey"); err != nil {
 		t.Fatal(err)
 	}
 	l.OnShare = nil
 	// The accept and the switch phases each restarted both control planes.
-	switched := l.secrets().Rotation.Switched
+	switched := anyRotation(l.secrets()).Switched
 	if len(shared) == 0 || switched.Before(shared[len(shared)-1]) {
 		t.Errorf("the switch is recorded at %v, before the shares of %v, want it once every control plane applied it", switched, shared)
 	}
@@ -212,11 +217,11 @@ func TestRotateServiceAccountKeyWaitsTheTokenLifetime(t *testing.T) {
 		t.Errorf("the addons did not restart with tokens of the new key: %v", events)
 	}
 	l.switchedAgo(120 * time.Minute)
-	if err := l.rotate("service-account-key", "--finish"); err == nil || !strings.Contains(err.Error(), "finish then, or pass --now to refuse the tokens not renewed yet") {
+	if err := l.rotate("serviceAccountKey", "--finish"); err == nil || !strings.Contains(err.Error(), "finish then, or pass --now to refuse the tokens not renewed yet") {
 		t.Fatalf("err = %v, want a refusal within the token lifetime naming --now", err)
 	}
 	l.switchedAgo(122 * time.Minute)
-	if err := l.rotate("service-account-key", "--finish"); err != nil {
+	if err := l.rotate("serviceAccountKey", "--finish"); err != nil {
 		t.Fatalf("a finish after the token lifetime = %v", err)
 	}
 	if l.phase() != "" {
@@ -242,7 +247,7 @@ func TestRotateNamesAnUnreachableControlPlane(t *testing.T) {
 	l.Addrs["cp2"] = ln.Addr().String()
 	ln.Close()
 	began := time.Now()
-	err = l.rotate("encryption-key", "--timeout", "30s")
+	err = l.rotate("encryptionKey", "--timeout", "30s")
 	if err == nil || !strings.Contains(err.Error(), "cp2") || !strings.Contains(err.Error(), "does not answer") {
 		t.Fatalf("err = %v, want the phase stopped naming cp2", err)
 	}
@@ -258,7 +263,7 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	l.Mu.Lock()
 	l.SlowRewrite = true
 	l.Mu.Unlock()
-	err := l.rotate("encryption-key", "--timeout", "1s")
+	err := l.rotate("encryptionKey", "--timeout", "1s")
 	for _, want := range []string{"longer than --timeout 1s", "--resume --timeout 2s", "repeats the rewrite safely"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want it to say %q", err, want)
@@ -270,7 +275,7 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	l.Mu.Lock()
 	l.SlowRewrite = false
 	l.Mu.Unlock()
-	if err := l.rotate("encryption-key", "--resume", "--timeout", "2s"); err != nil {
+	if err := l.rotate("encryptionKey", "--resume", "--timeout", "2s"); err != nil {
 		t.Fatal(err)
 	}
 	if l.phase() != "refresh applied" {
@@ -281,7 +286,7 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 	l.Mu.Lock()
 	l.Encrypted[l.FirstKey], l.SlowRewrite = 1, true
 	l.Mu.Unlock()
-	err = l.rotate("encryption-key", "--finish", "--timeout", "1s")
+	err = l.rotate("encryptionKey", "--finish", "--timeout", "1s")
 	for _, want := range []string{"longer than --timeout 1s", "--finish --timeout 2s", "--finish repeats the rewrite safely"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the finish: err = %v, want it to say %q", err, want)
@@ -292,19 +297,19 @@ func TestRotateRewriteTimeoutSuggestsMoreTime(t *testing.T) {
 // TestRotateFinishSaysWhatToReissue checks that the finish of a CA's rotation says that client
 // files or kubeconfigs issued during it still trust the old CA until they are issued again.
 func TestRotateFinishSaysWhatToReissue(t *testing.T) {
-	for kind, want := range map[clustersecrets.RotationKind][]string{
-		clustersecrets.RotateOSCA:         {"Client files issued during the rotation still trust the old OS CA", "chalkctl client new"},
-		clustersecrets.RotateKubernetesCA: {"Kubeconfigs issued during the rotation still trust the old Kubernetes CA", "chalkctl kubeconfig"},
+	for kind, want := range map[clustersecrets.Target][]string{
+		clustersecrets.Target{Name: clustersecrets.TargetOSCA}: {"Client files issued during the rotation still trust the old OS CA", "chalkctl client new"},
+		clustersecrets.Target{Cluster: "lab", Name: "cas"}:     {"Kubeconfigs issued during the rotation still trust the old Kubernetes CA", "chalkctl kubeconfig"},
 	} {
-		t.Run(string(kind), func(t *testing.T) {
+		t.Run(kind.String(), func(t *testing.T) {
 			l := newRotationLab(t)
-			for _, args := range [][]string{{string(kind)}, {string(kind), "--resume"}} {
+			for _, args := range [][]string{{kind.String()}, {kind.String(), "--resume"}} {
 				if err := l.rotate(args...); err != nil {
 					t.Fatal(err)
 				}
 			}
 			l.ta.stdout.Reset()
-			if err := l.rotate(string(kind), "--finish"); err != nil {
+			if err := l.rotate(kind.String(), "--finish"); err != nil {
 				t.Fatal(err)
 			}
 			for _, w := range want {
@@ -320,7 +325,7 @@ func TestRotateFinishSaysWhatToReissue(t *testing.T) {
 // asked of the next control plane when the first one cannot run it.
 func TestRotateStepMovesPastADownControlPlane(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("service-account-key"); err != nil {
+	if err := l.rotate("serviceAccountKey"); err != nil {
 		t.Fatal(err)
 	}
 	l.TakeEvents()
@@ -329,7 +334,7 @@ func TestRotateStepMovesPastADownControlPlane(t *testing.T) {
 	l.Mu.Lock()
 	l.StepErr = map[string]error{"cp1": connect.NewError(connect.CodeUnavailable, "the API server does not answer")}
 	l.Mu.Unlock()
-	if err := l.rotate("service-account-key", "--resume"); err != nil {
+	if err := l.rotate("serviceAccountKey", "--resume"); err != nil {
 		t.Fatal(err)
 	}
 	if events := l.TakeEvents(); !slices.Contains(events, "cp2 LIST_TOKEN_SECRETS") {
@@ -337,7 +342,8 @@ func TestRotateStepMovesPastADownControlPlane(t *testing.T) {
 	}
 }
 
-// switchedAgo records in the lab's secrets file that every control plane applied the switch d ago.
+// switchedAgo records in the lab's secrets file that every control plane of lab applied the switch
+// of its rotation d ago.
 func (l *rotationLab) switchedAgo(d time.Duration) {
 	l.t.Helper()
 	path := filepath.Join(l.ta.dir, "secrets.json")
@@ -349,7 +355,8 @@ func (l *rotationLab) switchedAgo(d time.Duration) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		l.t.Fatal(err)
 	}
-	s["rotation"].(map[string]any)["switched"] = time.Now().Add(-d).UTC().Format(time.RFC3339Nano)
+	lab := s["clusters"].(map[string]any)["lab"].(map[string]any)
+	lab["rotation"].(map[string]any)["switched"] = time.Now().Add(-d).UTC().Format(time.RFC3339Nano)
 	if data, err = json.Marshal(s); err != nil {
 		l.t.Fatal(err)
 	}
@@ -362,25 +369,25 @@ func (l *rotationLab) switchedAgo(d time.Duration) {
 // Kubernetes CA has a control plane drop the revoked nodes once every node confirmed it, and says
 // how many it dropped; the other kinds prune nothing.
 func TestRotateFinishPrunesRevoked(t *testing.T) {
-	for kind, prunes := range map[clustersecrets.RotationKind]bool{
-		clustersecrets.RotateOSCA:          true,
-		clustersecrets.RotateKubernetesCA:  true,
-		clustersecrets.RotateNodeCA:        false,
-		clustersecrets.RotateEncryptionKey: false,
+	for kind, prunes := range map[clustersecrets.Target]bool{
+		clustersecrets.Target{Name: clustersecrets.TargetOSCA}:                   true,
+		clustersecrets.Target{Cluster: "lab", Name: "cas"}:                       true,
+		clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}: false,
+		clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}:             false,
 	} {
-		t.Run(string(kind), func(t *testing.T) {
+		t.Run(kind.String(), func(t *testing.T) {
 			l := newRotationLab(t)
 			l.Pruned = []string{"w-old", "w-older"}
-			for _, args := range [][]string{{string(kind)}, {string(kind), "--resume"}} {
-				if l.secrets().Rotation == nil && len(args) > 1 {
+			for _, args := range [][]string{{kind.String()}, {kind.String(), "--resume"}} {
+				if anyRotation(l.secrets()) == nil && len(args) > 1 {
 					break
 				}
 				if err := l.rotate(args...); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if l.secrets().Rotation != nil {
-				if err := l.rotate(string(kind), "--finish"); err != nil {
+			if anyRotation(l.secrets()) != nil {
+				if err := l.rotate(kind.String(), "--finish"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -414,7 +421,7 @@ func TestRotateFinishSurvivesAFailedPrune(t *testing.T) {
 	if err := l.rotate("os-ca", "--finish"); err != nil {
 		t.Fatalf("finish with the prune failing: %v", err)
 	}
-	if l.secrets().Rotation != nil {
+	if anyRotation(l.secrets()) != nil {
 		t.Error("the secrets file still records the rotation")
 	}
 	if got := l.ta.stderr.String(); !strings.Contains(got, "warning") || !strings.Contains(got, "the API server does not answer") ||
@@ -530,7 +537,7 @@ func TestRotateIgnoreRevokedFailedRefresh(t *testing.T) {
 			t.Fatalf("%v: no error", args)
 		}
 	}
-	if l.secrets().Rotation != nil {
+	if anyRotation(l.secrets()) != nil {
 		t.Error("the secrets file still records the rotation")
 	}
 	if events := l.TakeEvents(); slices.Contains(events, "cp1 prune revoked") {
@@ -567,7 +574,7 @@ func TestRotateRecordsAFailedRefresh(t *testing.T) {
 			t.Errorf("%v: events %v: the finish pruned", args, events)
 		}
 	}
-	if l.secrets().Rotation != nil {
+	if anyRotation(l.secrets()) != nil {
 		t.Error("the secrets file still records the rotation")
 	}
 	if got := l.ta.stderr.String(); !strings.Contains(got, "the kubernetes flavor was not asked to prune its revoked nodes: the secrets record the revocations of w1 as not refreshed") {
@@ -617,7 +624,7 @@ func TestRotateIgnoreRevokedRecordsAnInterruptedPhase(t *testing.T) {
 		}
 		return failing(node)
 	}
-	if err := l.rotateWith(ctx, "encryption-key", "--ignore-revoked"); err == nil {
+	if err := l.rotateWith(ctx, "encryptionKey", "--ignore-revoked"); err == nil {
 		t.Fatal("the interrupted run did not fail")
 	}
 	if l.phase() != string(clustersecrets.PhaseAccept) {
@@ -642,7 +649,7 @@ func TestRotateIgnoreRevokedRevokesAgain(t *testing.T) {
 			l.Revoked = nil
 		})
 	}
-	if err := l.rotate("kubernetes-ca", "--ignore-revoked"); err != nil {
+	if err := l.rotate("cas", "--ignore-revoked"); err != nil {
 		t.Fatal(err)
 	}
 	if events := l.TakeEvents(); !slices.Contains(events, "cp1 revoke w1") {

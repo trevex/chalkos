@@ -73,6 +73,16 @@ func TestValidate(t *testing.T) {
 			"leaf nodeCA: the name is core material's"},
 		{"material and leaf of one name", func(d *Declarations) { d.Leaves["clusterToken"] = d.Leaves["replication"] },
 			"leaf clusterToken: a material has the name already"},
+		{"group of a material's name", func(d *Declarations) {
+			d.Materials["backupToken"] = Material{Type: Random, Bytes: 32, Group: "clusterToken"}
+		}, "material backupToken: the group clusterToken has the name of a material or leaf"},
+		{"group of a leaf's name", func(d *Declarations) {
+			d.Materials["backupToken"] = Material{Type: Random, Bytes: 32, Group: "replication"}
+		}, "material backupToken: the group replication has the name of a material or leaf"},
+		{"group name", func(d *Declarations) {
+			d.Materials["backupToken"] = Material{Type: Random, Bytes: 32, Group: "Tokens!"}
+		},
+			`material backupToken: group "Tokens!": a name starts with a lower-case letter and holds letters and digits`},
 		{"unknown type", func(d *Declarations) { d.Materials["x"] = Material{Type: "x509"} },
 			`material x: type "x509" is none of x509-ca, signing-key, named-symmetric-key, random`},
 		{"leaf as a material's type", func(d *Declarations) { d.Materials["x"] = Material{Type: Leaf} },

@@ -49,7 +49,7 @@ chalkctl kubeconfig --secrets secrets.age
 - [chalkctl node](chalkctl_node.md): Manage one node: access, image, reboot and diagnostics
 - [chalkctl recovery-key](chalkctl_recovery-key.md): Print a node's recovery key
 - [chalkctl registry](chalkctl_registry.md): Manage the images of the cluster registry
-- [chalkctl rotate](chalkctl_rotate.md): Rotate os-ca, node-ca, kubernetes-ca, service-account-key or encryption-key
+- [chalkctl rotate](chalkctl_rotate.md): Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster
 - [chalkctl runs](chalkctl_runs.md): Show the record of a cluster's last run
 - [chalkctl secrets](chalkctl_secrets.md): Keep the secrets file in step with what the images declare
 - [chalkctl secureboot](chalkctl_secureboot.md): Create Secure Boot keys and enrol them in a node's firmware

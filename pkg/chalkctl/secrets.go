@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"filippo.io/age"
@@ -80,7 +82,31 @@ func versionError(path string, v *clustersecrets.VersionError) error {
 
 // identities reads the age identities s names, for a secrets file that is encrypted.
 func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]age.Identity, error) {
-	return func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
+	parse := func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
+	c := a.identityParses
+	if c == nil {
+		return parse
+	}
+	key := strings.Join(s.Identities, "\x00")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.parsed[key]; !ok {
+		c.parsed[key] = sync.OnceValues(func() ([]age.Identity, error) {
+			c.mu.Lock()
+			c.parses++
+			c.mu.Unlock()
+			return parse()
+		})
+	}
+	return c.parsed[key]
+}
+
+// identityCache holds the age identities a command parsed, by the files named; parses counts the
+// parses, for the tests.
+type identityCache struct {
+	mu     sync.Mutex
+	parsed map[string]func() ([]age.Identity, error)
+	parses int
 }
 
 // secretsPath is the secrets file --secrets names, - for standard input, else the one the
@@ -484,6 +510,19 @@ type secretsFile struct {
 	outNew, publicNew bool
 	// file holds the secrets file's lock until Close; nil for standard input.
 	file *clustersecrets.File
+	// perWrite is set for a rotation's file changed in place: it is locked for each write alone,
+	// and flags are the flags it was read with, which each write reads it again with.
+	perWrite bool
+	flags    flavor.SecretsFlags
+	// recipientsGiven is set when --recipient named the recipients; otherwise a file read again
+	// is encrypted to the recipients it records then.
+	recipientsGiven bool
+	// read and decoded are the file's bytes as chalkctl last read or wrote them and the secrets
+	// they hold, so reading the same bytes again decrypts nothing; decrypts counts the reads that
+	// did, for the tests.
+	read     []byte
+	decoded  clustersecrets.Secrets
+	decrypts int
 	// duringRotation is set once a write replaced a file that recorded a rotation, which left the
 	// file's previous version the one from before the rotation.
 	duringRotation bool
@@ -505,6 +544,32 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 // encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
 // beside the secrets file could change.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
+	return a.openSecretsFile(ctx, s, change)
+}
+
+// openSecretsPerWrite is openSecrets for a rotation: a file changed in place is read under its
+// lock, which a write of another command delays it for, and is not held after, so rotations of
+// other clusters write between its saves; each save locks it again. A file written elsewhere, as
+// with --out or from standard input, stays locked for the command's life as openSecrets locks it.
+func (a *app) openSecretsPerWrite(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
+	f, err := a.openSecretsFile(ctx, s, change)
+	if err != nil || f.file == nil || !f.inPlace() {
+		return f, err
+	}
+	f.file.Close()
+	f.file, f.perWrite, f.flags = nil, true, s
+	return f, nil
+}
+
+// secretsWait is how chalkctl waits for the lock of the secrets file at path: it says so once, and
+// Ctrl-C ends the wait.
+func (a *app) secretsWait(ctx context.Context, path string) clustersecrets.Wait {
+	return clustersecrets.Wait{Ctx: ctx, Waiting: func() {
+		fmt.Fprintf(a.stdout, "waiting for another command that changes %s\n", path)
+	}}
+}
+
+func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
 	path, err := a.secretsPath(ctx, s)
 	if err != nil {
 		return nil, err
@@ -529,11 +594,9 @@ func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change cha
 	}
 	path = source.path
 	// The file is locked also with --out: a second command would read a rotation's state while
-	// the first one moves it on, and drive the nodes from it.
-	file, data, err := clustersecrets.Open(path)
-	if errors.Is(err, clustersecrets.ErrLocked) {
-		return nil, fmt.Errorf("another chalkctl command is changing %s; wait for it to end, then run this one again", path)
-	}
+	// the first one moves it on, and drive the nodes from it. A command that finds it locked, as
+	// by a rotation's write, waits.
+	file, data, err := clustersecrets.OpenWait(a.secretsWait(ctx, path), path)
 	if err != nil {
 		return nil, err
 	}
@@ -594,7 +657,7 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 		}
 	}
 	if len(c.recipients) > 0 {
-		f.recipients = c.recipients
+		f.recipients, f.recipientsGiven = c.recipients, true
 	}
 	if f.format != clustersecrets.FormatJSON && len(f.recipients) == 0 {
 		return nil, fmt.Errorf("%s is encrypted and records no recipients to encrypt it to again; pass --recipient", path)
@@ -695,36 +758,17 @@ func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
 // writeSecretsFile writes the secrets, and their public half, where openSecrets decided. An
 // encrypted file records its recipients inside and names them.
 func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) error {
-	if f.format != clustersecrets.FormatJSON {
-		secrets.Recipients = f.recipients
-	}
 	// Every write moves the store version on, so materials cut from the file say which version
 	// they came from.
 	secrets.StoreVersion = f.secrets.StoreVersion + 1
-	if err := secrets.Validate(); err != nil {
-		return err
-	}
-	var data, plain []byte
-	var err error
-	if f.sops != nil {
-		plain, err = secrets.Encode()
-		if err == nil {
-			data, err = f.sops.encode(plain)
-		}
-	} else {
-		var recipients []age.Recipient
-		recipients, err = a.ageRecipients(f.recipients)
-		if err == nil {
-			data, err = secrets.EncodeAs(f.format, recipients...)
-		}
-	}
+	data, plain, err := a.encodeSecretsFile(f, secrets)
 	if err != nil {
 		return err
 	}
 	// While the file records a rotation, its previous version stays the one from before the
 	// rotation: each phase writes the file, and the version to go back to is the one the rotation
 	// started from.
-	rotating := f.secrets.Rotation != nil
+	rotating := f.secrets.Rotating()
 	switch {
 	case f.inPlace() && rotating:
 		err = f.file.Overwrite(data)
@@ -749,14 +793,109 @@ func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) e
 		a.sayRecipients(f.out, f.recipients)
 	}
 	f.secrets = secrets
+	return a.writePublic(f)
+}
+
+// writePublic writes the public half of the secrets f holds where openSecrets decided; nowhere
+// without --public-out for a file written elsewhere.
+func (a *app) writePublic(f *secretsFile) error {
 	if f.publicOut == "" {
 		return nil
 	}
-	public, err := encodePublic(secrets)
+	public, err := encodePublic(f.secrets)
 	if err != nil {
 		return err
 	}
 	return a.warnUnsynced(a.writeOrReplace(f.publicOut, public, 0o644, &f.publicNew))
+}
+
+// encodeSecretsFile validates and encodes the secrets as f is written: an encrypted file to the
+// recipients it records inside, a SOPS file patched with its own keys. plain is the plaintext.
+func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) (data, plain []byte, err error) {
+	if f.format != clustersecrets.FormatJSON {
+		secrets.Recipients = f.recipients
+	}
+	if err := secrets.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if f.sops != nil {
+		plain, err = secrets.Encode()
+		if err == nil {
+			data, err = f.sops.encode(plain)
+		}
+		return data, plain, err
+	}
+	recipients, err := a.ageRecipients(f.recipients)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err = secrets.EncodeAs(f.format, recipients...)
+	return data, nil, err
+}
+
+// secretsCodec decodes and encodes a secrets file a rotation writes once per save, with the
+// identities and recipients of the command's file f, and writes its public half once the file is
+// written, under its lock. It decrypts only bytes it has not read or written before.
+type secretsCodec struct {
+	ctx context.Context
+	a   *app
+	sf  flavor.SecretsFlags
+	f   *secretsFile
+}
+
+func (c secretsCodec) Decode(data []byte) (clustersecrets.Secrets, error) {
+	f := c.f
+	if f.read != nil && bytes.Equal(data, f.read) {
+		return f.decoded.Clone()
+	}
+	var s clustersecrets.Secrets
+	if f.sops == nil {
+		var err error
+		if s, err = c.a.decodeSecrets(c.ctx, c.sf, f.path, data); err != nil {
+			return clustersecrets.Secrets{}, err
+		}
+	} else {
+		// The ciphertext read is the one the next write patches; where the public half goes stays
+		// as the command chose it.
+		var err error
+		if s, f.sops, err = decodeSOPS(c.ctx, c.a.stderr, f.path, data); err != nil {
+			return clustersecrets.Secrets{}, err
+		}
+	}
+	f.decrypts++
+	// A file another writer encrypted to other recipients keeps them, unless --recipient named
+	// the recipients.
+	if f.format != clustersecrets.FormatJSON && !f.recipientsGiven {
+		f.recipients = s.Recipients
+	}
+	f.read, f.decoded = slices.Clone(data), s
+	return s.Clone()
+}
+
+func (c secretsCodec) Encode(s clustersecrets.Secrets) ([]byte, error) {
+	data, plain, err := c.a.encodeSecretsFile(c.f, s)
+	if err != nil {
+		return nil, err
+	}
+	if c.f.sops != nil {
+		c.f.sops.ciphertext, c.f.sops.plaintext = data, plain
+	}
+	if c.f.format != clustersecrets.FormatJSON {
+		s.Recipients = c.f.recipients
+	}
+	decoded, err := s.Clone()
+	if err != nil {
+		return nil, err
+	}
+	c.f.read, c.f.decoded = slices.Clone(data), decoded
+	return data, nil
+}
+
+// Written writes the public half of what was written, while the file's lock is held, so a
+// rotation of another cluster that writes next writes it after this one.
+func (c secretsCodec) Written(s clustersecrets.Secrets) error {
+	c.f.secrets = s
+	return c.a.writePublic(c.f)
 }
 
 // writeOrReplace creates a file while *create is set, and clears it, or replaces the file in

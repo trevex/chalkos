@@ -161,7 +161,8 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 	if err := slot.WriteRuntime(l.RunDir, stored.Documents, l.Contract.Schemas, kinds); err != nil {
 		return err
 	}
-	if err := l.GrantMaterials(); err != nil {
+	// Units start after the config is written, so a changed grant restarts nothing here.
+	if _, err := l.GrantMaterials(); err != nil {
 		return err
 	}
 	var docs config.Documents
@@ -176,20 +177,22 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 }
 
 // GrantMaterials gives each unit the image grants materials to the files of those the node holds,
-// below RunDir/materials/<unit>, as materials.Grant lays them out.
-func (l Loader) GrantMaterials() error {
+// below RunDir/materials/<unit>, as materials.Grant lays them out, and returns the units whose
+// files changed.
+func (l Loader) GrantMaterials() ([]string, error) {
 	var grants map[string][]string
 	if l.Contract.Secrets != nil {
 		d, err := materials.Decode(l.Contract.Secrets)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		grants = d.GrantTo
 	}
-	if err := materials.Grant(l.RunDir, grants, l.Materials); err != nil {
-		return fmt.Errorf("grant the materials: %w", err)
+	changed, err := materials.Grant(l.RunDir, grants, l.Materials)
+	if err != nil {
+		return nil, fmt.Errorf("grant the materials: %w", err)
 	}
-	return nil
+	return changed, nil
 }
 
 // Apply writes what the identity determines and sets the hostname.

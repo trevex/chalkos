@@ -249,7 +249,7 @@ func trustByName(t *testing.T, s *Server) map[string]*nodev1.TrustStatus {
 func TestStatusReportsKubernetesTrust(t *testing.T) {
 	s, _ := kubernetesServer(t, k8s.KindControlPlane, false)
 	secrets := secretstest.Kubernetes(t, "lab", time.Now())
-	if err := secrets.BeginRotation(clustersecrets.RotateEncryptionKey, "lab", time.Now()); err != nil {
+	if err := secrets.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	k, err := secrets.KubernetesOf("lab")

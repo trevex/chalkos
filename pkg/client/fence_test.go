@@ -73,4 +73,14 @@ func TestCallsCarryTheFence(t *testing.T) {
 	if f, ok := FenceOf(ctx); !ok || f.Generation != 43 {
 		t.Errorf("FenceOf = %+v, %v", f, ok)
 	}
+	// A Conn's fence goes with a call whose context carries none; the context's comes first.
+	conn.SetFence(Fence{Cluster: "edge", Generation: 7, Executor: "chalkctl/alice@x1"})
+	conn.Info(context.Background(), &nodev1.InfoRequest{})
+	if h := <-headers; h.Get(FenceHeader) != "edge/7" {
+		t.Errorf("a call of a fenced Conn sent %q", h.Get(FenceHeader))
+	}
+	conn.Info(ctx, &nodev1.InfoRequest{})
+	if h := <-headers; h.Get(FenceHeader) != "lab/43" {
+		t.Errorf("a fenced call of a fenced Conn sent %q", h.Get(FenceHeader))
+	}
 }

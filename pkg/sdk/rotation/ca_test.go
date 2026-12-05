@@ -18,14 +18,14 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	before := store.Secrets()
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
 	p := stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		if p.WaitingFor.Proceed != nil {
 			t.Fatalf("the node CA's rotation paused: %+v", p.WaitingFor.Proceed)
 		}
 		return p.Finished != nil
 	})
-	if f := p.Finished; f.Kind != clustersecrets.RotateNodeCA || f.State == "" || f.Advice != "" {
+	if f := p.Finished; f.Target.Name != clustersecrets.TargetNodeCA || f.State == "" || f.Advice != "" {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
@@ -56,7 +56,7 @@ func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && !p.Rotation.Applied
@@ -88,7 +88,7 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateNodeCA, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})

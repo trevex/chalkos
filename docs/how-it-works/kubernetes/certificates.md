@@ -191,12 +191,12 @@ same four phases as the OS CA, accept, switch, refresh and finish, which
 [A rotation replaces a CA in four phases](../node/certificates.md#a-rotation-replaces-a-ca-in-four-phases)
 explains:
 
-- `kubernetes-ca` replaces the Kubernetes, front-proxy, etcd and kubelet serving CAs. The kubelets
+- `cas` replaces the Kubernetes, front-proxy, etcd and kubelet serving CAs. The kubelets
   request new serving certificates, which the new kubelet serving CA signs. The rotation pauses
   after the accept and the refresh phases.
-- `service-account-key` replaces the key that signs service-account tokens. It pauses after the
+- `serviceAccountKey` replaces the key that signs service-account tokens. It pauses after the
   refresh.
-- `encryption-key` replaces the key that encrypts Secrets in etcd. The refresh rewrites every
+- `encryptionKey` replaces the key that encrypts Secrets in etcd. The refresh rewrites every
   encrypted object under the new key. It pauses after the refresh.
 
 The finish has guards. A service-account key is removed only once the cluster's token lifetime and
@@ -212,12 +212,12 @@ on the files that encrypt with the new key and etcd then holds no object encrypt
 one.
 
 A kubeconfig holds the CA certificates it verifies the API server with, and a rotation cannot reach
-it. Kubeconfigs from before a `kubernetes-ca` rotation stop verifying the API server at the switch
+it. Kubeconfigs from before a `cas` rotation stop verifying the API server at the switch
 and are refused at the finish. Kubeconfigs issued after the accept phase carry both CAs and keep
 working through the rotation and after it. They still trust the old CA after the finish, so whoever
 holds the old CA's key could pose as the API server to them, until they are issued again.
 
-Rotating `kubernetes-ca` is also how a leaked kubeconfig is revoked, and it retires every other
+Rotating `cas` is also how a leaked kubeconfig is revoked, and it retires every other
 kubeconfig of the old CA. The default validity of a day limits how long a leak matters.
 [Rotate the Kubernetes CAs and keys](../../kubernetes/rotate-kubernetes-cas.md) gives the steps.
 
@@ -309,7 +309,7 @@ neither case and stays until it is unrevoked.
 Control planes drop no entry by themselves. Every prune goes through PruneRevoked, which chalkctl
 calls once it has checked the secrets file.
 [`chalkctl node prune-revoked`](../../reference/cli/chalkctl_node_prune-revoked.md) calls it to
-drop the expired entries. `chalkctl rotate os-ca --finish` and `chalkctl rotate kubernetes-ca --finish`
+drop the expired entries. `chalkctl rotate os-ca --finish` and `chalkctl rotate <cluster>/cas --finish`
 call it through a control plane once every node confirmed the finish, and print what it dropped:
 
 ```text
@@ -394,9 +394,9 @@ lists for every node, it leaves these:
   RuntimeClasses. The Secrets and ConfigMaps of the pods bound to the node stay readable until the
   pod garbage collector deletes those pods, shortly after their Node is gone.
 - A control plane's disk holds the Kubernetes CA's key beside the node CA's. Rotating `os-ca` and
-  `kubernetes-ca` cuts off a revoked control plane, or a stolen copy of its disk. A former control
+  `cas` cuts off a revoked control plane, or a stolen copy of its disk. A former control
   plane's etcd and front-proxy certificates, and any kubelet serving certificate it signs with the
-  kubelet serving CA's key, stay valid until the `kubernetes-ca` rotation has finished.
+  kubelet serving CA's key, stay valid until the `cas` rotation has finished.
 - A renewal already in flight when the revoke lands can still complete, and the node then holds a
   node certificate valid for a year. The policy still denies its kubelet's writes.
 - A cluster-admin can edit or delete the ConfigMap and the policy with kubectl. Renewals follow

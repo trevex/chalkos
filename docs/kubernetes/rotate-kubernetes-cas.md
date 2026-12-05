@@ -8,19 +8,19 @@ description: "Replace the Kubernetes CAs, the service-account key and the encryp
 This page is for an operator who replaces what the API server and etcd trust: after a key may have
 leaked, to take away Kubernetes access, or before a CA expires. At the end every node trusts the
 new value alone, and every kubeconfig in use chains to the new CAs.
-[`chalkctl rotate`](../reference/cli/chalkctl_rotate.md) rotates three Kubernetes kinds:
+[`chalkctl rotate`](../reference/cli/chalkctl_rotate.md) rotates three Kubernetes targets of a cluster, here `lab`:
 
 ```console
-$ chalkctl rotate kubernetes-ca --secrets=secrets.age
-secrets.age records the rotation of the Kubernetes CAs; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
-kubernetes-ca: the accept phase
+$ chalkctl rotate lab/cas --secrets=secrets.age
+secrets.age records rotation lab/cas; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
+lab/cas: the accept phase
   cp1 runs on its new files
   cp2 runs on its new files
   cp3 runs on its new files
   w1 trusts the Kubernetes CAs
   restarted kube-system/DaemonSet/kube-proxy, kube-flannel/DaemonSet/kube-flannel-ds, kube-system/Deployment/coredns
-kubernetes-ca: every node applied the accept phase
-Every node trusts the old and the new Kubernetes CAs, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted. Restart your other workloads that talk to the API server, so they trust both CAs too; pods started from now on do. Issue new kubeconfigs now with chalkctl kubeconfig: they carry both CAs and work throughout the rotation and after it; kubeconfigs from before the rotation stop verifying the API server at the switch. Then continue with chalkctl rotate kubernetes-ca --resume, which makes the new CAs issue.
+lab/cas: every node applied the accept phase
+Every node trusts the old and the new Kubernetes CAs, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted. Restart your other workloads that talk to the API server, so they trust both CAs too; pods started from now on do. Issue new kubeconfigs now with chalkctl kubeconfig: they carry both CAs and work throughout the rotation and after it; kubeconfigs from before the rotation stop verifying the API server at the switch. Then continue with chalkctl rotate lab/cas --resume, which makes the new CAs issue.
 ```
 
 The output on this page comes from a lab cluster of three control planes, `cp1` to `cp3`, and one
@@ -34,16 +34,16 @@ worker, `w1`. The lab's secrets file and kubeconfig had other names; the output 
   describes.
 - Every node of the cluster runs and is reachable. Each phase waits until every node confirms
   it.
-- No other rotation runs. One rotation runs at a time.
+- No other rotation of the cluster runs. Each cluster runs one rotation at a time.
 - kubectl and a kubeconfig, for the steps between the phases.
 
 ## Choose what to rotate
 
 | Kind | What it replaces | What stops working after the finish |
 | --- | --- | --- |
-| `kubernetes-ca` | The Kubernetes CA, the front-proxy CA, the etcd CA and the kubelet serving CA, and every certificate they issued | Kubeconfigs issued before the rotation |
-| `service-account-key` | The key that signs service-account tokens | Tokens signed with the old key |
-| `encryption-key` | The key that encrypts Secrets in etcd | Nothing; etcd holds every object under the new key |
+| `cas` | The Kubernetes CA, the front-proxy CA, the etcd CA and the kubelet serving CA, and every certificate they issued | Kubeconfigs issued before the rotation |
+| `serviceAccountKey` | The key that signs service-account tokens | Tokens signed with the old key |
+| `encryptionKey` | The key that encrypts Secrets in etcd | Nothing; etcd holds every object under the new key |
 
 Each rotation runs the phases accept, switch, refresh and finish. Every node confirms a phase
 before the next one starts. Control planes take each phase one at a time, so etcd keeps its
@@ -57,7 +57,7 @@ workloads that talk to the API server need the new CA before the old one goes:
 
 ```mermaid
 flowchart TD
-    start["chalkctl rotate kubernetes-ca"] --> accept["Accept: every node trusts both CAs; add-ons restart"]
+    start["chalkctl rotate lab/cas"] --> accept["Accept: every node trusts both CAs; add-ons restart"]
     accept --> pause1(["Pause: restart your workloads, issue kubeconfigs"])
     pause1 -->|--resume| switch["Switch: the new CAs issue"]
     switch --> refresh["Refresh: kubelets get certificates of the new CAs"]
@@ -72,8 +72,8 @@ once, before the finish.
 
 ## Rotate the Kubernetes CAs
 
-`kubernetes-ca` replaces the cluster's four Kubernetes CAs together. Start it with
-`chalkctl rotate kubernetes-ca --secrets=secrets.age`, as at the top of this page. The accept
+`cas` replaces the cluster's four Kubernetes CAs together. Start it with
+`chalkctl rotate lab/cas --secrets=secrets.age`, as at the top of this page. The accept
 phase gives control planes and workers both CAs and restarts chalkos's add-ons and the workloads of
 the [`Addon`](../reference/kinds.md#addon) documents.
 
@@ -95,19 +95,19 @@ new serving certificate, which the new kubelet serving CA signs. Control planes 
 kubelet client certificates themselves at the switch:
 
 ```console
-$ chalkctl rotate kubernetes-ca --resume --secrets=secrets.age
-kubernetes-ca: the switch phase
+$ chalkctl rotate lab/cas --resume --secrets=secrets.age
+lab/cas: the switch phase
   cp1 runs on its new files
   cp2 runs on its new files
   cp3 runs on its new files
-kubernetes-ca: every node applied the switch phase
-kubernetes-ca: the refresh phase
+lab/cas: every node applied the switch phase
+lab/cas: the refresh phase
   cp1's kubelet serves a certificate of the new CA
   cp2's kubelet serves a certificate of the new CA
   cp3's kubelet serves a certificate of the new CA
   w1's kubelet serves a certificate of the new CA
-kubernetes-ca: every node applied the refresh phase
-The new Kubernetes CAs issue every certificate of the cluster, and the kubelets requested new serving certificates. Kubeconfigs from before the rotation cannot verify the API server any more and are refused after the finish: issue them again with chalkctl kubeconfig. Then remove the old CAs with chalkctl rotate kubernetes-ca --finish.
+lab/cas: every node applied the refresh phase
+The new Kubernetes CAs issue every certificate of the cluster, and the kubelets requested new serving certificates. Kubeconfigs from before the rotation cannot verify the API server any more and are refused after the finish: issue them again with chalkctl kubeconfig. Then remove the old CAs with chalkctl rotate lab/cas --finish.
 ```
 
 From the switch on, a kubeconfig from before the rotation no longer verifies the API server:
@@ -119,14 +119,14 @@ Unable to connect to the server: tls: failed to verify certificate: x509: certif
 At the second pause, issue kubeconfigs for anyone who did not get one at the first. Then finish:
 
 ```console
-$ chalkctl rotate kubernetes-ca --finish --secrets=secrets.age
-kubernetes-ca: the finish phase
+$ chalkctl rotate lab/cas --finish --secrets=secrets.age
+lab/cas: the finish phase
   cp1 runs on its new files
   cp2 runs on its new files
   cp3 runs on its new files
   w1 trusts the Kubernetes CAs
-kubernetes-ca: every node applied the finish phase
-the rotation of the Kubernetes CAs is finished: every node trusts the new value alone; the version from before the rotation is secrets.age.prev; secrets.pub.json holds the new public half
+lab/cas: every node applied the finish phase
+rotation lab/cas is finished: every node trusts the new value alone; the version from before the rotation is secrets.age.prev; secrets.pub.json holds the new public half
 Kubeconfigs issued during the rotation still trust the old Kubernetes CA besides the new one when they verify the API server, so whoever holds the old CA's key could pose as the API server to them; issue them again with chalkctl kubeconfig.
 dropped no node from the revoked nodes
 the revoked nodes fill 0% of their room
@@ -148,22 +148,22 @@ refresh in one command. The refresh restarts chalkos's add-ons and the workloads
 documents, which get tokens of the new key at once:
 
 ```console
-$ chalkctl rotate service-account-key --secrets=secrets.age
-secrets.age records the rotation of the service-account key; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
-service-account-key: the accept phase
+$ chalkctl rotate lab/serviceAccountKey --secrets=secrets.age
+secrets.age records rotation lab/serviceAccountKey; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
+lab/serviceAccountKey: the accept phase
   cp1 runs on its new files
   cp2 runs on its new files
   cp3 runs on its new files
-service-account-key: every node applied the accept phase
-service-account-key: the switch phase
+lab/serviceAccountKey: every node applied the accept phase
+lab/serviceAccountKey: the switch phase
   cp1 runs on its new files
   cp2 runs on its new files
   cp3 runs on its new files
-service-account-key: every node applied the switch phase
-service-account-key: the refresh phase
+lab/serviceAccountKey: every node applied the switch phase
+lab/serviceAccountKey: the refresh phase
   restarted kube-system/DaemonSet/kube-proxy, kube-flannel/DaemonSet/kube-flannel-ds, kube-system/Deployment/coredns
-service-account-key: every node applied the refresh phase
-The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. The tokens of other pods expire or are renewed by their kubelets within the cluster's token lifetime after every control plane applied the switch; finish from 2026-10-23T20:58:51+02:00 with chalkctl rotate service-account-key --finish.
+lab/serviceAccountKey: every node applied the refresh phase
+The API server signs tokens with the new service-account key, and chalkos's addons and the workloads of the Addon documents, StatefulSets included, restarted with new tokens. The tokens of other pods expire or are renewed by their kubelets within the cluster's token lifetime after every control plane applied the switch; finish from 2026-10-23T20:58:51+02:00 with chalkctl rotate lab/serviceAccountKey --finish.
 These Secrets of type kubernetes.io/service-account-token hold tokens of the old key, which nothing signs again and which are refused after the finish; recreate them: default/legacy-token
 ```
 
@@ -191,7 +191,7 @@ year, and the old key signed them. Wait until those tokens have been renewed and
 hold them have read the new ones, or pass `--now` knowing that the clients that still hold such a
 token are refused.
 
-Run `chalkctl rotate service-account-key --finish --secrets=secrets.age` once the time has
+Run `chalkctl rotate lab/serviceAccountKey --finish --secrets=secrets.age` once the time has
 passed. `--finish --now` finishes earlier and refuses the tokens that were not renewed yet.
 
 ## Rotate the encryption key
@@ -201,18 +201,18 @@ every encrypted object, so etcd stores it under the new key. It then checks that
 under the old key:
 
 ```console
-$ chalkctl rotate encryption-key --secrets=secrets.age
+$ chalkctl rotate lab/encryptionKey --secrets=secrets.age
 ...
-encryption-key: the refresh phase
+lab/encryptionKey: the refresh phase
   rewrote 1 encrypted object unchanged
   etcd holds 1 of the secrets under chalkos-20261023t180036z
-encryption-key: every node applied the refresh phase
-etcd holds every encrypted object under the new key; remove the old key with chalkctl rotate encryption-key --finish.
+lab/encryptionKey: every node applied the refresh phase
+etcd holds every encrypted object under the new key; remove the old key with chalkctl rotate lab/encryptionKey --finish.
 ```
 
 `...` stands for the accept and switch phases, whose lines match those of the service-account key.
 `chalkos-20261023t180036z` is the name of the new key. Then finish with
-`chalkctl rotate encryption-key --finish --secrets=secrets.age`.
+`chalkctl rotate lab/encryptionKey --finish --secrets=secrets.age`.
 
 On a large cluster the rewrite can take longer than `--timeout`, 10 minutes by default. The error
 then names a command with a longer timeout: `--resume` at the refresh, `--finish` at the finish.
@@ -277,7 +277,7 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   documents name no control plane, so no node can carry the rotation. chalkctl refuses before it
   writes the secrets file. Rotate with fleet documents that names the control planes.
 - `the <phase> phase of the rotation of the <kind> stopped: ...; once that is fixed, continue with
-  chalkctl rotate <kind> --resume`: a node did not confirm the phase within `--timeout`, or could
+  chalkctl rotate <target> --resume`: a node did not confirm the phase within `--timeout`, or could
   not be reached. Fix the node and run the command it names. A phase applied again redoes nothing
   that is done.
 - `tokens signed with the old service-account key are renewed until <time>, ...`: the finish of the
@@ -289,7 +289,7 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   Check with `chalkctl status` why the node named does not, fix it, then run the command the error
   names.
 - `etcd still holds <n> objects encrypted with the old key <key> after a rewrite, which removing it
-  would lose; once that is fixed, finish with chalkctl rotate encryption-key --finish`: the finish
+  would lose; once that is fixed, finish with chalkctl rotate lab/encryptionKey --finish`: the finish
   rewrote the objects under the old key, and some are still there. Check with `chalkctl status`
   that etcd and every control plane are healthy, then run the command it names.
 - A workload that talks to the API server fails with `certificate signed by unknown authority` after

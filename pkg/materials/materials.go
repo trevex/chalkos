@@ -181,6 +181,15 @@ func (d Declarations) Validate() error {
 		if err := d.Materials[name].validate(); err != nil {
 			return fmt.Errorf("material %s: %w", name, err)
 		}
+		// A group is rotated by its name, which names no material or leaf.
+		if g := d.Materials[name].Group; g != "" {
+			if err := validName("group", g); err != nil {
+				return fmt.Errorf("material %s: %w", name, err)
+			}
+			if d.declared(g) {
+				return fmt.Errorf("material %s: the group %s has the name of a material or leaf", name, g)
+			}
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Leaves)) {
 		if err := validName("leaf", name); err != nil {

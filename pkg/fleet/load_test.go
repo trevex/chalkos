@@ -276,3 +276,25 @@ func TestRollout(t *testing.T) {
 		t.Errorf("rollout of n2 %+v", got)
 	}
 }
+
+// A Cluster without a rotationPolicy takes the Fleet's; its own narrows it.
+func TestRotationPolicyNarrowed(t *testing.T) {
+	dir := smallest(t)
+	docs := strings.Replace(smallestFleet, "  secrets: {file: {path: secrets.age}}\n", "  secrets: {file: {path: secrets.age}}\n  rotationPolicy: {auto: true}\n", 1)
+	write(t, dir, "chalkos.yaml", docs)
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Cluster("cluster")
+	if !c.RotationPolicy().Auto {
+		t.Error("the cluster does not take the Fleet's rotationPolicy")
+	}
+	write(t, dir, "chalkos.yaml", strings.Replace(docs, "  flavor: kubernetes\n", "  flavor: kubernetes\n  rotationPolicy: {auto: false}\n", 1))
+	if s, err = Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = s.Cluster("cluster"); c.RotationPolicy().Auto {
+		t.Error("the cluster's own rotationPolicy does not narrow the Fleet's")
+	}
+}

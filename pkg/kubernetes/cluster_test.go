@@ -731,3 +731,12 @@ func TestEndpointDialURL(t *testing.T) {
 		t.Errorf("IPv6: %s", got)
 	}
 }
+
+func TestCAsTarget(t *testing.T) {
+	if got := CAsTarget("lab"); got != "lab/cas" {
+		t.Errorf("CAsTarget(lab) = %q", got)
+	}
+	if got := CAsTarget(""); got != "cas" {
+		t.Errorf("CAsTarget() = %q", got)
+	}
+}

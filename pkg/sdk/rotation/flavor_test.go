@@ -12,6 +12,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
@@ -34,7 +36,7 @@ type fakeFlavor struct {
 	notReady map[string]bool
 }
 
-var beginKey = rotation.Request{Cluster: "lab", Kind: clustersecrets.RotateServiceAccountKey, Begin: true}
+var beginKey = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true}
 
 func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 	return &fakeFlavor{c: c, applied: map[string]clustersecrets.Phase{}, notReady: map[string]bool{}}
@@ -42,8 +44,8 @@ func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 
 func (f *fakeFlavor) Name() string { return "fake" }
 
-func (f *fakeFlavor) Kinds() []clustersecrets.RotationKind {
-	return []clustersecrets.RotationKind{clustersecrets.RotateServiceAccountKey}
+func (f *fakeFlavor) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
+	return t.Name == "serviceAccountKey"
 }
 
 func (f *fakeFlavor) CheckStart(context.Context, *rotation.Run) error { return nil }
@@ -95,7 +97,7 @@ func (f *fakeFlavor) Converge(ctx context.Context, r *rotation.Run) ([]rotation.
 
 func (f *fakeFlavor) Complete(context.Context, *rotation.Run) error { return nil }
 
-func (f *fakeFlavor) PausesAfter(_ clustersecrets.RotationKind, phase clustersecrets.Phase) bool {
+func (f *fakeFlavor) PausesAfter(_ clustersecrets.Target, phase clustersecrets.Phase) bool {
 	return phase == clustersecrets.PhaseRefresh
 }
 
@@ -111,7 +113,7 @@ func (f *fakeFlavor) FinishGuard(_ context.Context, _ *rotation.Run, now bool) (
 	return &g, nil
 }
 
-func (f *fakeFlavor) Finished(clustersecrets.RotationKind) (string, string) {
+func (f *fakeFlavor) Finished(clustersecrets.Target) (string, string) {
 	return "every node applied the finish", ""
 }
 
@@ -243,7 +245,7 @@ func TestStepWaitsForAGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := p.WaitingFor.Guard; g == nil || g.Kind != clustersecrets.RotateServiceAccountKey || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
+	if g := p.WaitingFor.Guard; g == nil || g.Target.Name != "serviceAccountKey" || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
 		t.Fatalf("guard %+v, saved %q", g, p.Saved)
 	}
 	if p.RequeueAfter <= 59*time.Minute || p.RequeueAfter > time.Hour {

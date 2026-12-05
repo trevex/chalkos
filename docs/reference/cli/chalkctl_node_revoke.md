@@ -19,7 +19,7 @@ until they expire, so its kubelet can still read what every kubelet may. See
 Revoking a control plane does not cut it off, because its disk holds the node CA's and the
 Kubernetes CA's keys. The command refuses a node that is still an etcd member, and the control
 plane --via names: take it out with chalkctl etcd leave, or chalkctl etcd remove-member once it is
-gone, then rotate os-ca and kubernetes-ca. A cluster without Kubernetes keeps no revoked nodes, and
+gone, then rotate os-ca and &lt;cluster>/cas. A cluster without Kubernetes keeps no revoked nodes, and
 there chalkctl rotate os-ca cuts a node off.
 
 The command first asks every other control plane whether it reads the revoked nodes, and refuses

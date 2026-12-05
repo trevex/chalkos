@@ -136,16 +136,6 @@ func TestSetDocuments(t *testing.T) {
 	}
 }
 
-// Expiring reports whether an expiry's window has begun at now, as chalkd does: not yet at
-// WarnAt itself.
-func TestExpiring(t *testing.T) {
-	now := time.Now()
-	e := flavor.Expiry{NotAfter: now.Add(48 * time.Hour), WarnAt: now.Add(24 * time.Hour)}
-	if e.Expiring(now) || e.Expiring(e.WarnAt) || !e.Expiring(now.Add(25*time.Hour)) {
-		t.Error("Expiring does not follow WarnAt")
-	}
-}
-
 // ViaFirst moves on past the nodes whose error next accepts, names the node of an error it stops
 // at, and says that none answered when every one failed.
 func TestViaFirst(t *testing.T) {

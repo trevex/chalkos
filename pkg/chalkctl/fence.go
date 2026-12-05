@@ -138,10 +138,34 @@ func (f *fencing) Close() {
 // standard error the nodes whose fence another executor raised. what names the command in the
 // lock, as "config apply". The caller closes the fencing once the command ended.
 func (a *app) fence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what string, read, raise []string) (context.Context, *fencing, error) {
-	store, err := a.openRuns(f, runsName(s.cluster), fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()))
+	store, err := a.openRuns(f, runsName(s.cluster), runsHolder(what))
 	if err != nil {
 		return ctx, nil, err
 	}
+	return a.fenceWith(ctx, store, s, read, raise)
+}
+
+// runsHolder is what a command that holds a run lock writes in it, as "chalkctl config apply
+// (pid 2)".
+func runsHolder(what string) string { return fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()) }
+
+// openRunsWait is openRuns, but waits for a run lock another command holds, calling waiting with
+// what the lock file says of its holder once it has to wait.
+func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, holder string, waiting func(holder string)) (*engine.FileStore, error) {
+	var failed []string
+	for _, dir := range a.runsDirs(f) {
+		store, err := engine.OpenFileStoreWait(ctx, dir, cluster, holder, waiting)
+		if err == nil || !unwritable(err) || a.chosenRunsDir(f) != "" {
+			return store, err
+		}
+		failed = append(failed, err.Error())
+	}
+	return nil, fmt.Errorf("chalkctl may write to no run directory (%s); name one with --runs-dir or $%s", strings.Join(failed, "; "), flavor.RunsDirEnv)
+}
+
+// fenceWith is fence with the run store of the cluster s reaches opened already: it closes it when
+// it fails.
+func (a *app) fenceWith(ctx context.Context, store *engine.FileStore, s nodeSet, read, raise []string) (context.Context, *fencing, error) {
 	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: read, Raise: raise})
 	if err != nil {
 		store.Close()

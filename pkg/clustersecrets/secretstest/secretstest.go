@@ -4,6 +4,7 @@
 package secretstest
 
 import (
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -88,7 +89,7 @@ func KubernetesMaterials(t testing.TB, k clustersecrets.KubernetesSecrets, nodeC
 	t.Helper()
 	s := clustersecrets.Secrets{Clusters: map[string]*clustersecrets.Cluster{"lab": {Flavor: "kubernetes"}}}
 	s.SetNodeCA("lab", nodeCA)
-	if err := s.SetKubernetes("lab", k); err != nil {
+	if err := SetKubernetes(&s, "lab", k); err != nil {
 		t.Fatal(err)
 	}
 	n := sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Names: []string{kind}}}
@@ -114,4 +115,51 @@ func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
 		t.Fatal(err)
 	}
 	return ca
+}
+
+// SetKubernetes writes the Kubernetes view k back into the cluster's materials of s, keeping each
+// material's declaration digest and next value: a view read during a rotation's accept phase
+// accepts the next values, which it writes back as accepted. It changes the cluster s holds in
+// place.
+func SetKubernetes(s *clustersecrets.Secrets, cluster string, k clustersecrets.KubernetesSecrets) error {
+	c, err := s.ClusterOf(cluster)
+	if err != nil {
+		return err
+	}
+	if c.Materials == nil {
+		c.Materials = map[string]*clustersecrets.Material{}
+	}
+	set := func(name string, t materials.Type, current clustersecrets.Value, accepted []clustersecrets.Value) {
+		m := c.Materials[name]
+		if m == nil {
+			m = &clustersecrets.Material{Type: t}
+			c.Materials[name] = m
+		}
+		m.Current, m.Accepted = current, accepted
+	}
+	for _, ca := range []struct {
+		name     string
+		ca       pki.CertKey
+		accepted []string
+	}{
+		{"ca", k.CA, k.Accepted.CA}, {"frontProxyCA", k.FrontProxyCA, k.Accepted.FrontProxyCA},
+		{"etcdCA", k.EtcdCA, k.Accepted.EtcdCA}, {"kubeletServingCA", k.KubeletServingCA, k.Accepted.KubeletServingCA},
+	} {
+		var accepted []clustersecrets.Value
+		for _, a := range ca.accepted {
+			accepted = append(accepted, clustersecrets.Value{Certificate: a})
+		}
+		set(ca.name, materials.X509CA, clustersecrets.Value{Certificate: ca.ca.Certificate, Key: ca.ca.Key}, accepted)
+	}
+	var accepted []clustersecrets.Value
+	for _, a := range k.Accepted.ServiceAccountKeys {
+		accepted = append(accepted, clustersecrets.Value{PublicKey: a})
+	}
+	set("serviceAccountKey", materials.SigningKey, clustersecrets.Value{Key: k.ServiceAccountKey}, accepted)
+	accepted = nil
+	for _, a := range k.Accepted.EncryptionKeys {
+		accepted = append(accepted, clustersecrets.Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
+	}
+	set("encryptionKey", materials.NamedSymmetricKey, clustersecrets.Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
+	return nil
 }

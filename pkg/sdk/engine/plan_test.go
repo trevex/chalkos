@@ -513,3 +513,46 @@ func TestStillHeld(t *testing.T) {
 		t.Errorf("without its flavor's words: %q", got)
 	}
 }
+
+// refreshingFrontEnd is testFrontEnd that has a node that runs the config get a delivery when
+// refresh is set.
+type refreshingFrontEnd struct {
+	testFrontEnd
+	refresh bool
+}
+
+func (f refreshingFrontEnd) Refresh(context.Context, *client.Conn, string) (bool, error) {
+	return f.refresh, nil
+}
+
+// A delivery to one named node reads its status for the refresh, as one to several does: a node
+// that runs the config but lacks what the delivery carries gets it.
+func TestPlanDeliverRefreshesOneNode(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.nodes["w1"].config = "v2"
+	var out lines
+	e := l.engineOf(&out)
+	e.FrontEnd = refreshingFrontEnd{refresh: true}
+	if _, err := e.Plan(context.Background(), Request{Kind: KindDeliver, Nodes: []string{"w1"}, All: l.names(), Until: UntilConfirm}); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.nodes["w1"]; n == nil || !n.refresh || n.runs != "v2" {
+		t.Errorf("w1 planned as %+v, want a refresh of the config it runs", n)
+	}
+}
+
+// A delivery to one named node that runs the config and needs no refresh is checked by the
+// delivery as before: the node is planned without what it runs, so it gets the delivery.
+func TestPlanDeliverOneNodeWithoutARefresh(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.nodes["w1"].config = "v2"
+	var out lines
+	e := l.engineOf(&out)
+	e.FrontEnd = refreshingFrontEnd{}
+	if _, err := e.Plan(context.Background(), Request{Kind: KindDeliver, Nodes: []string{"w1"}, All: l.names(), Until: UntilConfirm}); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.nodes["w1"]; n == nil || n.refresh || n.runs != "" || n.version != "" {
+		t.Errorf("w1 planned as %+v, want it checked by its delivery", n)
+	}
+}

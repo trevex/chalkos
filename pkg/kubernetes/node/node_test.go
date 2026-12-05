@@ -1235,11 +1235,13 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := currentClient(t, st)
-	if err := s.BeginRotation(clustersecrets.RotateKubernetesCA, "lab", now); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
-	s.Rotation.Applied = true
-	if err := s.SwitchRotation(); err != nil {
+	if err := s.RecordApplied("lab", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchRotation("lab"); err != nil {
 		t.Fatal(err)
 	}
 	switched, err := s.KubernetesOf("lab")
