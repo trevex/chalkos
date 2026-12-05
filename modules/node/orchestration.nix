@@ -37,9 +37,7 @@ let
     }
   );
   literal = v: if lib.isAttrs v && v ? __cel then v.__cel else builtins.toJSON v;
-  duration = types.strMatching "[0-9]+(ms|s|m|h)" // {
-    description = "duration such as 10s, 2m or 1h";
-  };
+  inherit (chalkosLib.types) duration;
   onType = types.either (types.enum [ "target" ]) (
     types.addCheck (types.attrsOf celType) (
       v:
@@ -206,6 +204,39 @@ let
           };
       maxParallel = if s.maxParallel == 1 then null else s.maxParallel;
     };
+  # An operation's step: a hook step's on and args, the issue step's subject and validity and the
+  # render step's values as CEL, a Nix value as its CEL literal.
+  opStepJSON =
+    s:
+    removeAttrs s [
+      "on"
+      "args"
+      "issue"
+      "render"
+    ]
+    // lib.optionalAttrs (s ? on) {
+      on = if lib.isAttrs s.on then lib.mapAttrs (_: e: e.__cel) s.on else s.on;
+    }
+    // lib.optionalAttrs (s ? args && s.args != { }) { args = lib.mapAttrs (_: literal) s.args; }
+    // lib.optionalAttrs (s ? issue) {
+      issue = s.issue // {
+        subject = lib.mapAttrs (_: literal) s.issue.subject;
+        validity = literal s.issue.validity;
+      };
+    }
+    // lib.optionalAttrs (s ? render) {
+      render = s.render // {
+        values = lib.mapAttrs (_: literal) s.render.values;
+      };
+    };
+  operationJSON =
+    o:
+    nonEmpty {
+      inherit (o) help;
+      cli = if o.cli or false then true else null;
+      args = if (o.args.properties or { }) == { } then null else o.args;
+      steps = map opStepJSON o.steps;
+    };
   ruleJSON = r: {
     inherit (r) name;
     rule = r.rule.__cel;
@@ -257,6 +288,8 @@ let
     ) cfg.phases;
     constraints = map ruleJSON cfg.constraints;
     consistency = map ruleJSON cfg.consistency;
+    commands = if cfg.commands.names == [ ] then null else { inherit (cfg.commands) names; };
+    operations = lib.mapAttrs (_: operationJSON) cfg.operations;
     inherit (cfg) flags maxNodes;
     status = nonEmpty {
       columns = map (c: {
@@ -552,6 +585,24 @@ in
             );
             default = [ ];
             description = "Columns of chalkctl status.";
+          };
+          commands.names = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = ''
+              The flavor's chalkctl commands: the first name is canonical, the others aliases, as
+              `[ "acmedb" "adb" ]`. Each runs the flavor's operations, as
+              `chalkctl adb rebalance`. A name of a chalkctl command fails the image's build.
+            '';
+          };
+          operations = mkOption {
+            type = types.attrsOf types.attrs;
+            default = { };
+            description = ''
+              The flavor's operations by name, each a subcommand of its commands, as
+              `chalkosLib.operation` gives it: its help, arguments and steps, checked when the image
+              builds.
+            '';
           };
           maxNodes = mkOption {
             type = types.nullOr types.ints.positive;

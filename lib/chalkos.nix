@@ -92,6 +92,45 @@ let
     // {
       description = "list of a program and its arguments, command or package";
     };
+  # A duration as Go's time.ParseDuration reads it, such as 10s, 2m or 1h.
+  duration = lib.types.strMatching "[0-9]+(ms|s|m|h)" // {
+    name = "duration";
+    description = "duration such as 10s, 2m or 1h";
+  };
+  # The JSON Schema of an operation's arguments, options by name, as chalkctl makes flags of them.
+  argsSchema =
+    args:
+    let
+      typeOf =
+        name: t:
+        if t.name == "str" then
+          { type = "string"; }
+        else if t.name == "bool" then
+          { type = "boolean"; }
+        else if t.name == "int" then
+          { type = "integer"; }
+        else if t.name == "duration" then
+          {
+            type = "string";
+            format = "duration";
+          }
+        else if t.name == "listOf" && t.nestedTypes.elemType.name == "str" then
+          {
+            type = "array";
+            items.type = "string";
+          }
+        else
+          throw "chalkosLib.operation: argument ${name} is ${t.description}; operations take bool, int, str, a list of str or a duration";
+      property =
+        name: o:
+        typeOf name o.type
+        // lib.optionalAttrs (o ? default) { inherit (o) default; }
+        // lib.optionalAttrs (o ? description && o.description != null) { inherit (o) description; };
+    in
+    {
+      type = "object";
+      properties = lib.mapAttrs property args;
+    };
   # The program and arguments of a value of commandType. builtins.split drops the store paths a
   # string refers to, so each word of a string refers to those of the whole string.
   argv =
@@ -105,6 +144,7 @@ let
 in
 {
   types = {
+    inherit duration;
     inherit (kindTypes)
       ref
       secretRef
@@ -211,12 +251,73 @@ in
     };
 
   # Where a step of chalkos.orchestration runs: on the node it is about, on one node expr selects,
-  # which the engine picks and keeps, or on every node expr selects.
+  # which the engine picks and keeps, or on every node expr selects. An operation's step runs on
+  # one node or every node its expression selects over their declared roles, or in chalkctl, as
+  # an engine primitive: engine.issue issues a leaf from a managed x509-ca material of the cluster,
+  # engine.render renders a Go text/template, whose file is read into the descriptor.
   on = {
     target = "target";
     anyOf = expr: { anyOf = expr; };
     each = expr: { each = expr; };
+    engine = {
+      issue =
+        {
+          name,
+          from,
+          subject,
+          validity,
+          usages ? [ "client" ],
+          output ? null,
+        }:
+        {
+          inherit name;
+          engine = "issue";
+          issue = {
+            inherit
+              from
+              usages
+              subject
+              validity
+              ;
+          };
+        }
+        // lib.optionalAttrs (output != null) { inherit output; };
+      render =
+        {
+          template,
+          values ? { },
+          name ? "render",
+          output ? null,
+        }:
+        {
+          inherit name;
+          engine = "render";
+          render = {
+            template = if lib.isPath template then builtins.readFile template else template;
+            inherit values;
+          };
+        }
+        // lib.optionalAttrs (output != null) { inherit output; };
+    };
   };
+
+  # An operation of chalkos.orchestration.operations: a chalkctl command of the flavor, run as
+  # chalkctl <flavor> <name>. args are options, as lib.mkOption declares them, whose types become
+  # the operation's flags: bool, int, str, a list of str or chalkosLib.types.duration; an argument
+  # called maxMoves is the flag --max-moves and args.maxMoves in CEL. steps call hooks
+  # (hooks.<name>.on (on.anyOf …) { … }) or the engine (on.engine.issue, on.engine.render), in
+  # order. cli marks an operation only chalkctl runs.
+  operation =
+    {
+      help,
+      args ? { },
+      steps,
+      cli ? false,
+    }:
+    {
+      inherit help steps cli;
+      args = argsSchema args;
+    };
 
   # The config files of the directory dir, YAML or JSON, as tests of chalkos.tests named
   # <prefix>-<the file's name without its extension>, each with the file as its config alone:
