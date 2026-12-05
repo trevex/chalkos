@@ -19,7 +19,7 @@ let
       { list = typeNode t.nestedTypes.elemType; }
     else if n == "attrsOf" || n == "lazyAttrsOf" then
       { attrs = typeNode t.nestedTypes.elemType; }
-    else if n == "submodule" || n == types.secretRef.name then
+    else if n == "submodule" || n == types.secretRef.name || n == types.endpointRef.name then
       groupNode (t.getSubOptions [ ])
     else
       { value = t.description; };

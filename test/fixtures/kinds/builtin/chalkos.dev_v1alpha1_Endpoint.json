@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A named address with ports in front of some of a cluster's nodes, through which clients and the cluster's own nodes reach it. Every node of a cluster holds the same Endpoint documents; fields reference one with endpointRef.",
+  "properties": {
+    "apiVersion": {
+      "const": "chalkos.dev/v1alpha1"
+    },
+    "kind": {
+      "const": "Endpoint"
+    },
+    "metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "spec": {
+      "additionalProperties": false,
+      "properties": {
+        "addresses": {
+          "description": "The endpoint's addresses, at most one per family for a Kubernetes API server's.",
+          "items": {
+            "format": "ip",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "x-chalkos-fixed": "cluster"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DNS name of the endpoint, in lower case. URLs, kubeconfigs and the API server certificate name it; health checks and the VIP keep using the addresses.",
+          "x-chalkos-fixed": "cluster"
+        },
+        "ports": {
+          "default": [],
+          "description": "The endpoint's ports by name.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "description": "Name of the port, which an endpointRef names.",
+                "pattern": "^(?:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)$",
+                "type": "string"
+              },
+              "port": {
+                "description": "TCP port number, from 1 to 65535.",
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "port"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-chalkos-fixed": "cluster",
+          "x-chalkos-unique": [
+            {
+              "across": "list",
+              "by": [
+                {
+                  "field": "name"
+                }
+              ],
+              "hint": "give each port its own name"
+            }
+          ]
+        }
+      },
+      "required": [
+        "addresses"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Endpoint",
+  "type": "object",
+  "x-chalkos-kind": {
+    "group": "chalkos.dev",
+    "kind": "Endpoint",
+    "multiple": true,
+    "rules": [
+      {
+        "description": "An Endpoint's host is a DNS name, not an address.",
+        "messageExpression": "documents.filter(n, documents[n].spec.host != null && documents[n].spec.host.matches(\"^[0-9.]+$\")).map(n, \"Endpoint \" + n + \": host \" + documents[n].spec.host + \" is an address; list it in spec.addresses\").join(\"; \")",
+        "rule": "documents.all(n, documents[n].spec.host == null || !documents[n].spec.host.matches(\"^[0-9.]+$\"))",
+        "takes": "refuse"
+      }
+    ],
+    "version": "v1alpha1"
+  }
+}

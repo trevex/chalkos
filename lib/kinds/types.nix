@@ -59,6 +59,28 @@ rec {
       description = "reference to a key of a Secret";
     };
 
+  # A reference to an Endpoint document and, optionally, one of its ports by name. Kinds declare it
+  # as a field named endpointRef, so a document reads endpoint: {endpointRef: {name: api, port:
+  # apiserver}}. The image's checker resolves it like a secretRef.
+  endpointRef =
+    lib.types.submodule {
+      options = {
+        name = lib.mkOption {
+          type = lib.types.nonEmptyStr;
+          description = "Name of the Endpoint document.";
+        };
+        port = lib.mkOption {
+          type = lib.types.nullOr lib.types.nonEmptyStr;
+          default = null;
+          description = "Name of one of its ports.";
+        };
+      };
+    }
+    // {
+      name = "chalkosEndpointRef";
+      description = "reference to an Endpoint and one of its ports";
+    };
+
   # A Kubernetes object, which the control planes apply as it is. Built-in kinds alone use it:
   # chalkosLib.types does not offer it, as extensions get no raw schemas.
   kubernetesObject = lib.types.attrsOf lib.types.anything // {

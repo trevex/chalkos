@@ -344,7 +344,7 @@ func walkSpec(k kindSchema) spec {
 				s.rows = append(s.rows, r)
 			}
 		}
-		return !(a.Ref != nil && a.Ref.Key) && !a.KubernetesObject
+		return !(a.Ref != nil && (a.Ref.Key || a.Ref.Port)) && !a.KubernetesObject
 	})
 	for _, name := range slices.Sorted(maps.Keys(sections)) {
 		s.sections = append(s.sections, *sections[name])
@@ -376,6 +376,8 @@ func typeOf(s map[string]any, sch *jsonschema.Schema) string {
 	switch {
 	case a.Ref != nil && a.Ref.Key:
 		return "secret reference"
+	case a.Ref != nil && a.Ref.Port:
+		return "endpoint reference"
 	case a.Ref != nil:
 		return refType(a.Ref)
 	case a.KubernetesObject:

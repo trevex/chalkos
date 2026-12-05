@@ -27,6 +27,7 @@ func TestBuiltinRulesCompile(t *testing.T) {
 		"kubernetes.chalkos.dev/v1alpha1 Node":    5,
 		"kubernetes.chalkos.dev/v1alpha1 Cluster": 6,
 		"oci.chalkos.dev/v1alpha1 Registry":       1,
+		"chalkos.dev/v1alpha1 Endpoint":           1,
 	} {
 		if count[kind] != want {
 			t.Errorf("%s has %d rules, want %d", kind, count[kind], want)
@@ -50,6 +51,29 @@ func TestRegistryRules(t *testing.T) {
 			registry("b", `{"host": "quay.io", "username": null, "password": null}`)}, nil},
 		{"a user alone", []config.Document{registry("a", `{"host": "ghcr.io", "username": "u", "password": null}`)},
 			[]string{"Registry a: give username and password together, or neither to pull anonymously"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Node: "n1"}, tc.want)
+		})
+	}
+}
+
+// An Endpoint's host is a DNS name: dotted digits, which its pattern lets through, are refused,
+// as they belong in its addresses.
+func TestEndpointHostRule(t *testing.T) {
+	set := builtinRules(t)
+	endpoint := func(name, host string) config.Document {
+		return builtinDoc(t, config.CoreAPI, "Endpoint", name, `{"host": `+host+`, "addresses": ["192.168.1.10"], "ports": []}`)
+	}
+	for _, tc := range []struct {
+		name string
+		docs []config.Document
+		want []string
+	}{
+		{"a name", []config.Document{endpoint("api", `"api.lab.example.com"`)}, nil},
+		{"no host", []config.Document{endpoint("api", "null")}, nil},
+		{"an address", []config.Document{endpoint("api", `"192.168.1.10"`), endpoint("web", `"web.example.com"`)},
+			[]string{"Endpoint api: host 192.168.1.10 is an address; list it in spec.addresses"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Node: "n1"}, tc.want)
