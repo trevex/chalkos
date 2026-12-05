@@ -500,9 +500,11 @@ continues; a resumed hold or release keeps its steps and gets the results of tho
 steps of one hook in a phase have a result and a pinned node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
-so a gate checks the state the action left. A phase whose `onTimeout` is `pause` fails the node at
-a gate's timeout in this release. The `ready` gates of a rebooted node are retried until the
-phase's `timeout`, else until `--timeout`. Each distinct answer goes into the trail once, as
+so a gate checks the state the action left. A phase whose `onTimeout` is `pause` pauses the run at
+a gate's timeout, as [Cluster health and pauses](#cluster-health-and-pauses) describes, and runs
+the phase again once the cluster's health settled. The `ready` gates of a rebooted node are
+retried until the phase's `timeout`, else until `--timeout`. Each distinct answer goes into the
+trail once, as
 `db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind by 4 MiB"`.
 
 A node counts as held from its hold's first action on. When the hold fails after that action
@@ -524,7 +526,9 @@ rule's message:
 - no disruptive gate the run passes holds its condition, unless the run has `--allow-disruption`;
   a delivery checks the `beforeDelivery` gates of every node it gives the config.
   Then preflight prints each reason, and the gate passes without its hook, with the reason in the
-  trail.
+  trail;
+- the cluster's health is OK, unless the run has `--allow-degraded=<reason>`, which the record
+  keeps.
 
 The plan reads the descriptors of the nodes the run changes: a reboot or a delivery whose nodes
 run no descriptor follows their flavor's Go policy, if any, and does not look for a descriptor on
@@ -537,6 +541,55 @@ Introducing a descriptor through an upgrade needs the running images to serve it
 which the plan calls on the nodes before they run the new images.
 
 `--recover` skips preflight, the facts hook, roles and every step, as it skips a Go policy's.
+
+### Cluster health and pauses
+
+A flavor whose descriptor names `health.cluster` has its cluster's health looked at by the engine:
+in preflight, then every `interval` while the run runs. A run starts on a healthy cluster:
+
+| When | What the engine does |
+|---|---|
+| preflight | health must be OK, else the run is refused; `--allow-degraded=<reason>` starts it anyway |
+| before the first wave, and after each | waits until a look after that point finds health OK for `settle` |
+| throughout | an unexpected degradation pauses the run at its next safe point |
+| paused | waits until health has been OK for `settle`, then resumes by itself |
+
+The safe points are before the first wave, after each wave and before a node's hold. A run never
+pauses between a hold and its release, or with a trial it could still confirm: a node's steps run
+to its release or the end of its trial first. Completion steps run while the cluster is degraded:
+`afterReboot` actions marked `completion`, a trial's confirmation and its rollback.
+
+```text
+$ chalkctl upgrade
+cluster: health OK
+cluster: settle 2m: OK
+db-1: beforeReboot action leader-transfer on db-1: OK ""
+db-1: rebooting into acme-2
+db-1: runs acme-2, found healthy
+cluster: health DENIED acmedb/LAGGING "db-3: 40 MiB behind"
+run: paused: ClusterDegraded at a safe point (after db-1); resumes 2m after the cluster is healthy
+cluster: health OK
+cluster: settle 2m: OK
+run: resumed
+db-2: installing acme-2, which it pulls from registry.example/acme-2
+```
+
+A paused run stays in the foreground and resumes by itself. Once a pause lasted `--max-pause`
+(30 minutes unless set), the run stops at its safe point, records `Paused`, and chalkctl exits 1
+with the command that continues it:
+
+```text
+chalkctl: paused lab-20261204-43 after db-1: DENIED acmedb/LAGGING "db-3: 40 MiB behind"; resume with: chalkctl upgrade --resume --secrets secrets.age
+```
+
+A phase's `expectDegraded` keeps the degradation the node's own reboot causes from pausing the
+run, for at most its `for`, as [Orchestrate a flavor](../../build/orchestrate-a-flavor.md#cluster-health)
+describes.
+
+A run stopped after it activated a node's image and before it rebooted the node undoes the
+activation before it releases the node: `DeactivateImage` has the node boot the image it runs
+next again, and the image stays staged. A node the run could not undo it on stays held, with the
+error that says so.
 
 ## A rollback boots the image before again
 
