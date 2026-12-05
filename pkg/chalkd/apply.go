@@ -342,6 +342,7 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 		}
 		log.Printf("trusting %s and %s of cluster %s from now on", strs.Count(strings.Count(d.osCA, "-----BEGIN CERTIFICATE-----"), "OS CA"),
 			strs.Count(len(s.Certificate.NodeCAs()), "node CA"), s.Certificate.Cluster())
+		s.closeRefused()
 	}
 	resp, err := d.apply(ctx)
 	return resp, true, err

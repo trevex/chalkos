@@ -220,6 +220,11 @@ type Server struct {
 	ConsoleActions bool
 	// Stopping ends once chalkd stops, and the Logs streams with it; nil never ends.
 	Stopping context.Context
+	// CloseRefused closes the open connections whose peer certificate check refuses and names
+	// their peers with how many each lost, as "cp2 (2 connections)"; nil closes none. A trust whose
+	// lists refuse a peer cuts what the per-request check never sees again: streams already
+	// admitted and idle connections.
+	CloseRefused func(check func(*x509.Certificate) error) []string
 
 	// clock is the time client certificates are verified at; nil is the system clock.
 	clock func() time.Time
