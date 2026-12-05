@@ -23,12 +23,14 @@ let
     "cel.bind(d, ${
       cel.documents c apiVersions.networkd "Network"
     }, d.map(n, has(d[n].spec.network) ? ${cel.oneOrMany "d[n].spec.network"}.map(s, type(s) == map && has(s.address) ? s.address : null) : []))";
-  # The cluster the Cluster and Flannel documents give, the endpoint among it, or a cluster file
-  # that changed, as one a boot whose config loader failed left missing.
+  # The cluster the Cluster and Flannel documents give, the Endpoints its endpoint and VIP
+  # reference, or a cluster file that changed, as one a boot whose config loader failed left
+  # missing.
   clusterChanged = lib.concatStringsSep " || " [
     "facts.cluster != oldFacts.cluster"
     (cel.specsChanged apiVersions.kubernetes "Cluster")
     (cel.specsChanged apiVersions.kubernetes "Flannel")
+    (cel.specsChanged apiVersions.core "Endpoint")
   ];
   # The pod sandbox's image of the Cluster documents of c, config or oldConfig.
   sandboxImage = c: "${cel.specs c apiVersions.kubernetes "Cluster"}.map(s, s.images.pause)";

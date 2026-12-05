@@ -89,7 +89,7 @@ func TestRegistrationRules(t *testing.T) {
 	docs := func(node, cluster string) []config.Document {
 		return []config.Document{
 			builtinDoc(t, translate.API, "Node", "default", `{"type": "controlplane", `+node+`}`),
-			builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": "https://10.0.0.11:6443", "ipFamilies": ["ipv4"], "podCIDRs": {"ipv4": "10.244.0.0/16"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12"}, "dnsIPs": {"ipv4": null}, `+cluster+`}`),
+			builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "ipFamilies": ["ipv4"], "podCIDRs": {"ipv4": "10.244.0.0/16"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12"}, "dnsIPs": {"ipv4": null}, `+cluster+`}`),
 		}
 	}
 	const (
@@ -129,7 +129,7 @@ func TestRegistrationRules(t *testing.T) {
 func TestFixedNodeRules(t *testing.T) {
 	set := builtinRules(t)
 	cluster := func(families, domain string) []config.Document {
-		return []config.Document{builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": "https://10.0.0.11:6443", "ipFamilies": `+families+`, "domain": "`+domain+`", `+
+		return []config.Document{builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "ipFamilies": `+families+`, "domain": "`+domain+`", `+
 			`"podCIDRs": {"ipv4": "10.244.0.0/16", "ipv6": "fd00:10:244::/56"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12", "ipv6": "fd00:10:96::/112"}, `+
 			`"dnsIPs": {"ipv4": null, "ipv6": null}, "allowSchedulingOnControlPlanes": false}`)}
 	}
@@ -162,14 +162,14 @@ func TestRoutedVIPRules(t *testing.T) {
 			builtinDoc(t, translate.API, "Node", "default", `{"type": "`+nodeType+`", "vip": {"interface": `+iface+`}}`),
 		}
 		if vip != "" {
-			d = append(d, builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": "https://[fd00::10]:6443", "vip": `+vip+`}`))
+			d = append(d, builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "vip": `+vip+`}`))
 		}
 		return d
 	}
 	const (
-		routed  = `{"addresses": ["fd00::10"], "mode": "routed"}`
-		l2      = `{"addresses": ["fd00::10"], "mode": "l2"}`
-		none    = `{"addresses": [], "mode": "routed"}`
+		routed  = `{"endpointRef": {"name": "api"}, "mode": "routed"}`
+		l2      = `{"endpointRef": {"name": "api"}, "mode": "l2"}`
+		none    = `{"endpointRef": null, "mode": "routed"}`
 		refusal = "Node/default: spec.vip.interface: the Cluster's VIP is routed, so a control plane needs vip.interface: the interface it adds the VIP to, such as a dummy interface its routing daemon announces"
 	)
 	for _, tc := range []struct {
@@ -181,7 +181,7 @@ func TestRoutedVIPRules(t *testing.T) {
 		{"routed without an interface", "controlplane", "null", routed, []string{refusal}},
 		{"routed on a worker", "worker", "null", routed, nil},
 		{"l2 without an interface", "controlplane", "null", l2, nil},
-		{"routed without addresses", "controlplane", "null", none, nil},
+		{"routed without a VIP", "controlplane", "null", none, nil},
 		{"no Cluster", "controlplane", "null", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

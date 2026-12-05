@@ -22,8 +22,8 @@ func TestApplyConfigDryRun(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "--dry-run", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	want := "n1: config 3 added, 0 removed, 0 changed\n" +
-		"+ Cluster \"default\"\n+ Network \"10-uplink\"\n+ SystemDisk \"system\"\n" +
+	want := "n1: config 4 added, 0 removed, 0 changed\n" +
+		"+ Endpoint \"api\"\n+ Cluster \"default\"\n+ Network \"10-uplink\"\n+ SystemDisk \"system\"\n" +
 		"n1: config none → " + ta.configVersion(t) + "\n" +
 		"  outputs:  none\n" +
 		"  effects:  containerd-config: restart chalkos-containerd-config.service containerd.service (rule)\n" +

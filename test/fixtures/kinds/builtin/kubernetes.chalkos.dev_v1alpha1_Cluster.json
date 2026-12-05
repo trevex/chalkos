@@ -89,9 +89,44 @@
           ]
         },
         "endpoint": {
-          "description": "URL of the cluster's Kubernetes API server, which every node of the cluster names alike.",
-          "pattern": "^(?:https://.+)$",
-          "type": "string",
+          "additionalProperties": false,
+          "description": "Where the cluster's Kubernetes API server is reached, by reference to an Endpoint and its port; every node of the cluster names it alike.",
+          "properties": {
+            "endpointRef": {
+              "additionalProperties": false,
+              "description": "The Endpoint of the cluster's Kubernetes API server and its port.",
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object",
+              "x-chalkos-ref": {
+                "apiVersion": "chalkos.dev/v1alpha1",
+                "kind": "Endpoint",
+                "port": true
+              }
+            }
+          },
+          "required": [
+            "endpointRef"
+          ],
+          "type": "object",
           "x-chalkos-fixed": "cluster"
         },
         "extraArgs": {
@@ -340,14 +375,43 @@
         "vip": {
           "additionalProperties": false,
           "properties": {
-            "addresses": {
-              "default": [],
-              "description": "Virtual addresses of the API server, at most one per family; empty means no virtual IP.",
-              "items": {
-                "format": "ip",
-                "type": "string"
-              },
-              "type": "array"
+            "endpointRef": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "port": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object",
+                  "x-chalkos-ref": {
+                    "apiVersion": "chalkos.dev/v1alpha1",
+                    "kind": "Endpoint",
+                    "port": true
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The Endpoint whose addresses are the API server's virtual addresses, at most one per family; null means no virtual IP."
             },
             "mode": {
               "default": "l2",

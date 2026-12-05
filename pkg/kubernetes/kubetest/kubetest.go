@@ -40,6 +40,7 @@ func Cluster(kind string, edits ...func(c *kubernetes.Cluster)) kubernetes.Clust
 	c := kubernetes.Cluster{
 		Kind:              kind,
 		Endpoint:          "https://10.0.0.10:6443",
+		EndpointAddresses: []netip.Addr{netip.MustParseAddr("10.0.0.10")},
 		Version:           "1.37.1",
 		APIServerVersion:  "1.37.1",
 		Domain:            "cluster.local",
@@ -101,9 +102,10 @@ func NodeDoc(name, spec string) string {
 	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// ClusterDoc is a Kubernetes Cluster document called name with the endpoint
-// https://10.0.0.10:6443, DocumentImages unless spec names images, and the fields the YAML
-// mapping spec gives.
+// ClusterDoc is a Kubernetes Cluster document called name with DocumentImages unless spec names
+// images, and the fields the YAML mapping spec gives. Unless spec names its endpoint, the
+// endpoint references the port apiserver of the Endpoint api, which follows the Cluster
+// document: EndpointDoc("api", APIEndpoint), https://10.0.0.10:6443.
 func ClusterDoc(name, spec string) string {
 	fields := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(spec), "{"), "}"))
 	if !strings.Contains(fields, "images:") {
@@ -111,8 +113,22 @@ func ClusterDoc(name, spec string) string {
 		b, _ := json.Marshal(DocumentImages)
 		fields = strings.TrimSuffix("images: "+string(b)+", "+fields, ", ")
 	}
+	endpoint := ""
+	if !strings.Contains(fields, "endpoint:") {
+		fields = "endpoint: {endpointRef: {name: api, port: apiserver}}, " + fields
+		endpoint = EndpointDoc("api", APIEndpoint)
+	}
 	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\n" +
-		`spec: {endpoint: "https://10.0.0.10:6443", ` + fields + "}\n"
+		"spec: {" + fields + "}\n" + endpoint
+}
+
+// APIEndpoint is the spec of the Endpoint ClusterDoc references: 10.0.0.10 with the ports
+// apiserver, 6443, and chalkd, 50000.
+const APIEndpoint = "{addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}"
+
+// EndpointDoc is a core Endpoint document called name with the spec given as YAML.
+func EndpointDoc(name, spec string) string {
+	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
 // DocumentImagesWith is DocumentImages with the changes given, as a YAML flow mapping; a field

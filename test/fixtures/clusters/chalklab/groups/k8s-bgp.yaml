@@ -6,8 +6,8 @@ metadata: {name: default}
 spec:
   ipFamilies: [ipv6]
   allowSchedulingOnControlPlanes: true
-  endpoint: "https://[fd00:301::10]:6443"
-  vip: {addresses: ["fd00:301::10"], mode: routed}
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}, mode: routed}
   # The images the test's registry serves, as groups/k8s.yaml names them.
   images:
     apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:05b7c09a7dc5d38e11545a2ec250ceb20818e1f829b41f8049c9661ad527043d
@@ -18,3 +18,12 @@ spec:
     pause: registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17
     proxy: registry.k8s.io/kube-proxy:v1.37.3@sha256:23bd6f84bdabd332579825cb9d370588b66d8c0072bc98b9f7eff6019be1ce78
     scheduler: registry.k8s.io/kube-scheduler:v1.37.3@sha256:ebc35049e21a5c3df28340b1006d4d13ed5b46f7f5fcfffee28fe4a6823be189
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: ["fd00:301::10"]
+  ports:
+    - {name: apiserver, port: 6443}
+    - {name: chalkd, port: 50000}

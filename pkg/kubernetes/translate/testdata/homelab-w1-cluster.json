@@ -1,6 +1,10 @@
 {
   "kind": "worker",
   "endpoint": "https://10.0.0.11:6443",
+  "endpointAddresses": [
+    "10.0.0.11"
+  ],
+  "endpointChalkdPort": 50000,
   "version": "homelab-release",
   "apiServerVersion": "homelab-release",
   "domain": "cluster.local",
@@ -33,7 +37,7 @@
     "vxlanSourceSubnets": []
   },
   "vip": {
-    "addresses": [],
+    "addresses": null,
     "mode": "l2",
     "interface": ""
   },

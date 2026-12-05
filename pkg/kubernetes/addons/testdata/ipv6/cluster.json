@@ -6,6 +6,7 @@
   },
   "domain": "cluster.local",
   "endpoint": "https://[fd00:100::10]:6443",
+  "endpointAddresses": ["fd00:100::10"],
   "extraArgs": {
     "etcd": {},
     "kube-apiserver": {},

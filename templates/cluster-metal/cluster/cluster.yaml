@@ -5,10 +5,10 @@ kind: Cluster
 metadata: {name: default}
 spec:
   allowSchedulingOnControlPlanes: true
-  # The API server's VIP, a free address of the nodes' network that one control plane holds at a
-  # time and announces with gratuitous ARP.
-  endpoint: https://192.168.1.10:6443
-  vip: {addresses: [192.168.1.10], mode: l2}
+  # The API server at the Endpoint api of endpoints.yaml, whose address is also the VIP: one
+  # control plane holds it at a time and announces it with gratuitous ARP.
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}, mode: l2}
   # The images of the cluster's components, which containerd pulls as written. The tags of the API
   # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the image the
   # flake builds, the newest Kubernetes release chalkos pins; the image's checker holds them to

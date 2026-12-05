@@ -22,9 +22,11 @@ func parseDocs(t *testing.T, yaml string) []config.Document {
 	return docs
 }
 
-// endpointDoc is a Cluster document called name that names the endpoint alone.
-func endpointDoc(name, endpoint string) string {
-	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec: {endpoint: \"" + endpoint + "\"}\n"
+// endpointDoc is a Cluster document called name that names its endpoint alone, the port
+// apiserver of the Endpoint api, and that Endpoint, at the address given and port 6443.
+func endpointDoc(name, address string) string {
+	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}}\n" +
+		kubetest.EndpointDoc("api", "{addresses: ["+address+"], ports: [{name: apiserver, port: 6443}]}")
 }
 
 // plainHost is a Host document of the hostname n1.lab.
@@ -62,10 +64,10 @@ func TestNodeDocuments(t *testing.T) {
 		docs string
 		want []string
 	}{
-		"a control plane": {endpointDoc("default", "https://10.0.0.11:6443") + addonDoc + kubetest.NodeDoc("cp2", "{type: controlplane}"),
-			[]string{"Cluster/default", "Addon/monitoring", "Node/cp2"}},
-		"a worker": {endpointDoc("default", "https://10.0.0.11:6443") + addonDoc + kubetest.NodeDoc("default", "{type: worker}") + plainHost,
-			[]string{"Cluster/default", "Node/default", "Host/default"}},
+		"a control plane": {endpointDoc("default", "10.0.0.11") + addonDoc + kubetest.NodeDoc("cp2", "{type: controlplane}"),
+			[]string{"Cluster/default", "Endpoint/api", "Addon/monitoring", "Node/cp2"}},
+		"a worker": {endpointDoc("default", "10.0.0.11") + addonDoc + kubetest.NodeDoc("default", "{type: worker}") + plainHost,
+			[]string{"Cluster/default", "Endpoint/api", "Node/default", "Host/default"}},
 		"no Node": {addonDoc + plainHost, []string{"Host/default"}},
 	} {
 		if got := kindsOf(NodeDocuments(parseDocs(t, tc.docs))); !slices.Equal(got, tc.want) {
@@ -80,26 +82,29 @@ func TestNodeDocuments(t *testing.T) {
 // refused, and the message names the nodes of each spec.
 func TestEndpoint(t *testing.T) {
 	const want = "https://10.0.0.11:6443"
+	const addr = "10.0.0.11"
 	for name, tc := range map[string]struct{ cp1, w1, err string }{
 		"the same documents of other names": {
-			endpointDoc("default", want) + flannelDoc("default", "{mtu: 1400}"),
-			endpointDoc("cluster", want) + flannelDoc("flannel", "{mtu: 1400}"), ""},
-		"a node without Kubernetes": {endpointDoc("default", want) + flannelDoc("default", "{mtu: 1400}"), plainHost, ""},
-		"another endpoint": {endpointDoc("default", want), endpointDoc("default", "https://10.0.0.99:6443"),
-			`the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.11:6443" on cp1, "https://10.0.0.99:6443" on w1; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs`},
+			endpointDoc("default", addr) + flannelDoc("default", "{mtu: 1400}"),
+			endpointDoc("cluster", addr) + flannelDoc("flannel", "{mtu: 1400}"), ""},
+		"a node without Kubernetes": {endpointDoc("default", addr) + flannelDoc("default", "{mtu: 1400}"), plainHost, ""},
+		"another endpoint": {endpointDoc("default", addr), endpointDoc("default", "10.0.0.99"),
+			`the nodes hold different Endpoint specs: spec.addresses[0] is "10.0.0.11" on cp1, "10.0.0.99" on w1; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs`},
+		"the Endpoint on one node": {endpointDoc("default", addr), "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}}\n",
+			`the nodes hold different Endpoint specs: one on cp1, none on w1; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs`},
 		"another MTU": {
-			endpointDoc("default", want) + flannelDoc("default", "{mtu: 1400}"),
-			endpointDoc("default", want) + flannelDoc("default", "{mtu: 1450}"),
-			"the nodes hold different Flannel specs: spec.mtu is 1400 on cp1, 1450 on w1; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs"},
+			endpointDoc("default", addr) + flannelDoc("default", "{mtu: 1400}"),
+			endpointDoc("default", addr) + flannelDoc("default", "{mtu: 1450}"),
+			"the nodes hold different Flannel specs: spec.mtu is 1400 on cp1, 1450 on w1; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs"},
 		"a Flannel document on one node": {
-			endpointDoc("default", want),
-			endpointDoc("default", want) + flannelDoc("default", "null"),
-			"the nodes hold different Flannel specs: none on cp1, one on w1; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs"},
+			endpointDoc("default", addr),
+			endpointDoc("default", addr) + flannelDoc("default", "null"),
+			"the nodes hold different Flannel specs: none on cp1, one on w1; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs"},
 		"a ClusterRegistry on one node": {
-			endpointDoc("default", want) + registryDoc(`{mirrors: [docker.io], endpoints: ["fd00::11"]}`),
-			endpointDoc("default", want),
-			"the nodes hold different ClusterRegistry specs: one on cp1, none on w1; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs"},
-		"two Cluster documents": {endpointDoc("default", want), endpointDoc("a", want) + endpointDoc("b", want),
+			endpointDoc("default", addr) + registryDoc(`{mirrors: [docker.io], endpoints: ["fd00::11"]}`),
+			endpointDoc("default", addr),
+			"the nodes hold different ClusterRegistry specs: one on cp1, none on w1; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs"},
+		"two Cluster documents": {endpointDoc("default", addr), endpointDoc("a", addr) + endpointDoc("b", addr),
 			"node w1: its files hold 2 Cluster documents, not one"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -132,9 +137,9 @@ func TestEndpointNamesTheNodesOfEachSpec(t *testing.T) {
 	hosts := map[string]string{"cp1": "10", "cp2": "10", "w1": "20", "w2": "10", "w3": "30"}
 	docs := map[string][]config.Document{}
 	for name, host := range hosts {
-		docs[name] = parseDocs(t, endpointDoc("default", "https://10.0.0."+host+":6443"))
+		docs[name] = parseDocs(t, endpointDoc("default", "10.0.0."+host))
 	}
-	want := `the nodes hold different Cluster specs: spec.endpoint is "https://10.0.0.10:6443" on cp1, cp2 and w2, "https://10.0.0.20:6443" on w1, "https://10.0.0.30:6443" on w3; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs`
+	want := `the nodes hold different Endpoint specs: spec.addresses[0] is "10.0.0.10" on cp1, cp2 and w2, "10.0.0.20" on w1, "10.0.0.30" on w3; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs`
 	_, err := Endpoint(slices.Sorted(maps.Keys(hosts)), func(n string) ([]config.Document, error) { return docs[n], nil })
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
@@ -161,7 +166,7 @@ func TestAlikeNamesTheFirstDifference(t *testing.T) {
 		"equal": {"Cluster", [3]string{`{"domain": "a"}`, `{"domain": "a"}`, `{"domain": "a"}`}, ""},
 		"a field": {"Cluster", [3]string{`{"domain": "a"}`, `{"domain": "a"}`, `{"domain": "b"}`},
 			`spec.domain is "a" on cp1 and cp2, "b" on w1`},
-		"the first field by name": {"Cluster", [3]string{`{"domain": "a", "endpoint": "x"}`, `{"domain": "a", "endpoint": "x"}`, `{"domain": "b", "endpoint": "y"}`},
+		"the first field by name": {"Cluster", [3]string{`{"domain": "a", "mode": "x"}`, `{"domain": "a", "mode": "x"}`, `{"domain": "b", "mode": "y"}`},
 			`spec.domain is "a" on cp1 and cp2, "b" on w1`},
 		"a nested field": {"Cluster", [3]string{`{"vip": {"addresses": ["10.0.0.10"], "mode": "l2"}}`, `{"vip": {"addresses": ["10.0.0.10"], "mode": "l2"}}`, `{"vip": {"addresses": ["10.0.0.20"], "mode": "l2"}}`},
 			`spec.vip.addresses[0] is "10.0.0.10" on cp1 and cp2, "10.0.0.20" on w1`},
@@ -183,7 +188,7 @@ func TestAlikeNamesTheFirstDifference(t *testing.T) {
 			err := alike(tc.kind, nodes, func(n string) map[string]any { return specs[n] })
 			want := ""
 			if tc.want != "" {
-				want = "the nodes hold different " + tc.kind + " specs: " + tc.want + "; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs"
+				want = "the nodes hold different " + tc.kind + " specs: " + tc.want + "; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs"
 			}
 			if got := fmt.Sprint(err); (err == nil) != (want == "") || err != nil && got != want {
 				t.Errorf("err = %v, want %q", err, want)

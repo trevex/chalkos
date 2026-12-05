@@ -113,12 +113,13 @@ var cp1 = testNode("cp1",
 
 // testCluster has the virtual address 192.168.100.10 at its endpoint.
 var testCluster = k8s.Cluster{
-	Kind:         k8s.KindControlPlane,
-	Endpoint:     "https://192.168.100.10:6443",
-	Domain:       "cluster.local",
-	PodCIDRs:     k8s.ByFamily[netip.Prefix]{IPv4: netip.MustParsePrefix("10.244.0.0/16")},
-	ServiceCIDRs: k8s.ByFamily[netip.Prefix]{IPv4: netip.MustParsePrefix("10.96.0.0/12")},
-	VIP:          k8s.VIP{Addresses: []netip.Addr{netip.MustParseAddr("192.168.100.10")}, Mode: k8s.VIPModeL2},
+	Kind:              k8s.KindControlPlane,
+	Endpoint:          "https://192.168.100.10:6443",
+	EndpointAddresses: []netip.Addr{netip.MustParseAddr("192.168.100.10")},
+	Domain:            "cluster.local",
+	PodCIDRs:          k8s.ByFamily[netip.Prefix]{IPv4: netip.MustParsePrefix("10.244.0.0/16")},
+	ServiceCIDRs:      k8s.ByFamily[netip.Prefix]{IPv4: netip.MustParsePrefix("10.96.0.0/12")},
+	VIP:               k8s.VIP{Addresses: []netip.Addr{netip.MustParseAddr("192.168.100.10")}, Mode: k8s.VIPModeL2},
 }
 
 // withAddresses returns node w1 listing the addresses besides its own.
@@ -166,8 +167,8 @@ func TestApprovable(t *testing.T) {
 		"kubernetes service":        {request{names: []string{"kubernetes.default"}}, withAddresses(hostname("kubernetes.default")), testCluster},
 		"upper-case kubernetes":     {request{names: []string{"Kubernetes"}}, withAddresses(hostname("Kubernetes")), testCluster},
 		"foreign DNS name":          {request{names: []string{"api.example.org"}}, withAddresses(corev1.NodeAddress{Type: corev1.NodeExternalDNS, Address: "api.example.org"}), testCluster},
-		"endpoint name":             {request{names: []string{"api.example.org"}}, withAddresses(hostname("api.example.org")), withEndpoint("https://api.example.org:6443")},
-		"endpoint address with VIP": {request{ips: []string{"192.168.100.10"}}, withAddresses(ip("192.168.100.10")), withEndpoint("https://192.168.100.10:6443")},
+		"endpoint name":             {request{names: []string{"api.example.org"}}, withAddresses(hostname("api.example.org")), withEndpoint("https://api.example.org:6443", "192.168.100.10")},
+		"endpoint address with VIP": {request{ips: []string{"192.168.100.10"}}, withAddresses(ip("192.168.100.10")), withEndpoint("https://192.168.100.10:6443", "192.168.100.10")},
 	} {
 		if err := Approvable(tc.req.csr(t, name), tc.node, nodes, tc.cluster); err == nil {
 			t.Errorf("%s: approvable", name)
@@ -181,14 +182,17 @@ func TestApprovableEndpointWithoutVIP(t *testing.T) {
 	c := testCluster
 	c.VIP = k8s.VIP{}
 	c.Endpoint = "https://192.168.100.12:6443"
+	c.EndpointAddresses = []netip.Addr{netip.MustParseAddr("192.168.100.12")}
 	if err := Approvable(request{}.csr(t, "ok"), w1, []corev1.Node{*w1, *cp1}, c); err != nil {
 		t.Errorf("refused the endpoint's own control plane: %v", err)
 	}
 }
 
-func withEndpoint(endpoint string) k8s.Cluster {
+// withEndpoint is testCluster with the endpoint URL and address given.
+func withEndpoint(endpoint, address string) k8s.Cluster {
 	c := testCluster
 	c.Endpoint = endpoint
+	c.EndpointAddresses = []netip.Addr{netip.MustParseAddr(address)}
 	return c
 }
 

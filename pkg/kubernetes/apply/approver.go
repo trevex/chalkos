@@ -90,9 +90,14 @@ func Approvable(csr *certificatesv1.CertificateSigningRequest, node *corev1.Node
 	for _, ip := range c.VIPAddresses() {
 		taken[ip.String()] = "the cluster's virtual addresses"
 	}
-	host := c.EndpointHost()
-	if _, err := netip.ParseAddr(host); err != nil || len(c.VIP.Addresses) > 0 {
-		taken[strings.ToLower(host)] = "the cluster's endpoint"
+	// The endpoint's name, and with a VIP its addresses, which no node holds as its own.
+	if name := c.EndpointName(); name != "" {
+		taken[strings.ToLower(name)] = "the cluster's endpoint"
+	}
+	if len(c.VIP.Addresses) > 0 {
+		for _, ip := range c.EndpointAddressList() {
+			taken[ip.String()] = "the cluster's endpoint"
+		}
 	}
 	ranges := append(c.PodCIDRList(), c.ServiceCIDRList()...)
 	for _, raw := range req.IPAddresses {

@@ -32,7 +32,7 @@ apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: "https://10.0.0.10:6443"
+  endpoint: {endpointRef: {name: api, port: apiserver}}
   domain: cluster.local
   allowSchedulingOnControlPlanes: false
   ipFamilies: [ipv4]
@@ -41,7 +41,7 @@ spec:
   dnsIPs: {ipv4: null, ipv6: null}
   nodeCIDRMaskSizes: {ipv4: 24, ipv6: 64}
   nodeIP: {validSubnets: [], timeout: 300}
-  vip: {addresses: [], mode: l2}
+  vip: {endpointRef: null, mode: l2}
   serviceAccount: {maxTokenExpirationSeconds: 3600}
   extraArgs: {etcd: {}, kube-apiserver: {}, kube-controller-manager: {}, kube-scheduler: {}}
   images: ` + kubernetestest.Images + `
@@ -56,6 +56,11 @@ spec:
   kubeletExtraArgs: {}
   nodeIP: {addresses: null, validSubnets: null}
   vip: {interface: null}
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec: {host: null, addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
 `
 
 // deliveryFlavor is the Kubernetes flavor of an image whose image.json is kubernetestest.Image,

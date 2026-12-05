@@ -93,7 +93,7 @@ func TestClusterFromDefaults(t *testing.T) {
 }
 
 func TestClusterFromSettings(t *testing.T) {
-	s := kubernetesNodeSet(t, `{ipFamilies: [ipv6, ipv4], serviceCIDRs: {ipv4: 10.100.0.0/16}, vip: {addresses: [10.0.0.10]}}`,
+	s := kubernetesNodeSet(t, `{ipFamilies: [ipv6, ipv4], serviceCIDRs: {ipv4: 10.100.0.0/16}, vip: {endpointRef: {name: api}}}`,
 		`kubeletExtraArgs: {v: "2"}`, flannelDoc("default", `{mtu: 1430, vxlanSourceSubnets: ["fd00:1::/64", "10.0.0.0/24"]}`))
 	c, err := Cluster(s.Documents(), testImage)
 	if err != nil {
@@ -188,10 +188,88 @@ func TestClusterKeepsTheFamiliesInUse(t *testing.T) {
 	}
 }
 
+// clusterOf is the cluster of a worker whose Cluster spec and Endpoint documents are given as YAML.
+func clusterOf(t *testing.T, spec, endpoints string) (kubernetes.Cluster, error) {
+	t.Helper()
+	s, err := config.NewSet(parseDocs(t, minimal+kubetest.ClusterDoc("default", spec)+kubetest.NodeDoc("default", "{type: worker}")+endpoints), allSchemas(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Cluster(s.Documents(), testImage)
+}
+
+// The Cluster's endpoint and VIP come from the Endpoints they reference: the URL names the host
+// when the Endpoint has one, its first address otherwise, and the addresses stay what the VIP and
+// every dial use.
+func TestClusterFromEndpoint(t *testing.T) {
+	ports := "ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]"
+	ref := "endpoint: {endpointRef: {name: api, port: apiserver}}"
+	addr := []netip.Addr{netip.MustParseAddr("192.168.1.10")}
+	for _, tc := range []struct {
+		name, spec, endpoints string
+		url                   string
+		vips                  []netip.Addr
+	}{
+		{"addresses", "{" + ref + ", vip: {endpointRef: {name: api}, mode: l2}}", kubetest.EndpointDoc("api", "{addresses: [192.168.1.10], "+ports+"}"),
+			"https://192.168.1.10:6443", addr},
+		{"a host", "{" + ref + ", vip: {endpointRef: {name: api}, mode: l2}}", kubetest.EndpointDoc("api", "{host: k8s.example.com, addresses: [192.168.1.10], "+ports+"}"),
+			"https://k8s.example.com:6443", addr},
+		{"no VIP", "{" + ref + "}", kubetest.EndpointDoc("api", "{addresses: [192.168.1.10], "+ports+"}"),
+			"https://192.168.1.10:6443", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := clusterOf(t, tc.spec, tc.endpoints)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Endpoint != tc.url || fmt.Sprint(c.EndpointAddresses) != fmt.Sprint(addr) || fmt.Sprint(c.VIP.Addresses) != fmt.Sprint(tc.vips) || c.VIP.Mode != "l2" || c.EndpointChalkdPort != 50000 {
+				t.Errorf("cluster: endpoint %s, addresses %v, chalkd port %d, VIP %+v", c.Endpoint, c.EndpointAddresses, c.EndpointChalkdPort, c.VIP)
+			}
+		})
+	}
+}
+
+// A reference may write its absent port as null, as the option's default does.
+func TestEndpointRefWithANullPort(t *testing.T) {
+	c, err := clusterOf(t, "{vip: {endpointRef: {name: api, port: null}}}", "")
+	if err != nil || len(c.VIP.Addresses) != 1 {
+		t.Errorf("VIP %v, %v", c.VIP.Addresses, err)
+	}
+}
+
+// An Endpoint names its addresses, which the VIP, renewal and the checks dial: a host alone is
+// refused by its kind.
+func TestEndpointWithoutAddressesIsRefused(t *testing.T) {
+	yaml := minimal + kubetest.ClusterDoc("default", "{endpoint: {endpointRef: {name: api, port: apiserver}}}") +
+		kubetest.NodeDoc("default", "{type: worker}") + kubetest.EndpointDoc("api", "{host: k8s.example.com, ports: [{name: apiserver, port: 6443}]}")
+	_, err := config.NewSet(parseDocs(t, yaml), allSchemas(t))
+	if err == nil || !strings.Contains(err.Error(), `Endpoint "api"`) || !strings.Contains(err.Error(), "addresses") {
+		t.Errorf("err = %v, want the Endpoint refused for its missing addresses", err)
+	}
+}
+
+// The API server's endpoint names the port it listens on.
+func TestClusterEndpointMustNameAPort(t *testing.T) {
+	_, err := clusterOf(t, "{endpoint: {endpointRef: {name: api}}}", kubetest.EndpointDoc("api", kubetest.APIEndpoint))
+	want := `Cluster "default": spec.endpoint names no port of Endpoint api; name the API server's port`
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+// A VIP of another Endpoint must still hold the endpoint's first address.
+func TestVIPOfAnotherEndpoint(t *testing.T) {
+	_, err := clusterOf(t, "{vip: {endpointRef: {name: vip}}}", kubetest.EndpointDoc("vip", "{addresses: [10.0.0.20]}"))
+	want := `Cluster "default": vip: the endpoint 10.0.0.10 is none of the virtual addresses`
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
 // The VIP's interface is the Node's, which a worker, holding no VIP, leaves null.
 func TestClusterTakesGivenDNSAndVIPInterface(t *testing.T) {
 	s, err := config.NewSet(parseDocs(t, minimal+
-		kubetest.ClusterDoc("k", `{dnsIPs: {ipv4: 10.96.0.53}, vip: {addresses: [10.0.0.10]}}`)+
+		kubetest.ClusterDoc("k", `{dnsIPs: {ipv4: 10.96.0.53}, vip: {endpointRef: {name: api}}}`)+
 		kubetest.NodeDoc("cp", "{type: controlplane, vip: {interface: lan0}}")), allSchemas(t))
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +282,7 @@ func TestClusterTakesGivenDNSAndVIPInterface(t *testing.T) {
 		t.Errorf("cluster = %+v", c)
 	}
 	want := `Node "default": vip.interface: only control planes hold the VIP; leave it null on a worker`
-	if _, err := Cluster(kubernetesNodeSet(t, `{vip: {addresses: [10.0.0.10]}}`, "vip: {interface: lan0}", "").Documents(), testImage); err == nil || err.Error() != want {
+	if _, err := Cluster(kubernetesNodeSet(t, `{vip: {endpointRef: {name: api}}}`, "vip: {interface: lan0}", "").Documents(), testImage); err == nil || err.Error() != want {
 		t.Errorf("a worker's VIP interface: err = %v, want %q", err, want)
 	}
 }
@@ -212,12 +290,12 @@ func TestClusterTakesGivenDNSAndVIPInterface(t *testing.T) {
 // Errors name the document that holds the setting.
 func TestClusterNamesTheDocument(t *testing.T) {
 	endpoint := minimal + kubetest.NodeDoc("default", "{type: worker}") +
-		"---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: k}\n" + `spec: {endpoint: "https://:6443", images: ` + kubetest.DocumentImagesWith(t, nil) + "}\n"
+		kubetest.ClusterDoc("k", "{endpoint: {endpointRef: {name: api}}}") + kubetest.EndpointDoc("api", kubetest.APIEndpoint)
 	s, err := config.NewSet(parseDocs(t, endpoint), allSchemas(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Cluster(s.Documents(), testImage); err == nil || !strings.HasPrefix(err.Error(), `Cluster "k": endpoint`) {
+	if _, err := Cluster(s.Documents(), testImage); err == nil || !strings.HasPrefix(err.Error(), `Cluster "k": spec.endpoint`) {
 		t.Errorf("endpoint: err = %v", err)
 	}
 	s = kubernetesSet(t, "{}", flannelDoc("flannel", "{mtu: 600}"))
@@ -269,11 +347,11 @@ func TestAddonObjectsKeepNumbers(t *testing.T) {
 	}
 }
 
-// The cluster's endpoint is the Cluster document's.
+// The cluster's endpoint is the one of the Endpoint its Cluster document references.
 func TestClusterTakesItsEndpoint(t *testing.T) {
 	s, err := config.NewSet(parseDocs(t, minimal+kubetest.NodeDoc("default", "{type: worker}")+
-		"---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: k}\n"+
-		`spec: {endpoint: "https://api.lab:6443", images: `+kubetest.DocumentImagesWith(t, nil)+"}\n"), allSchemas(t))
+		kubetest.ClusterDoc("k", "{endpoint: {endpointRef: {name: api, port: apiserver}}}")+
+		kubetest.EndpointDoc("api", "{host: api.lab, addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}]}")), allSchemas(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,8 +392,8 @@ func TestKubernetesAddressFormats(t *testing.T) {
 			`Cluster "k": - at '/spec/serviceCIDRs/ipv6': 'fd00:2::1' ` + notCIDR},
 		"DNS address": {minimal + worker + kubetest.ClusterDoc("k", "{dnsIPs: {ipv4: dns}}"),
 			`Cluster "k": - at '/spec/dnsIPs/ipv4': 'dns' ` + notIP},
-		"VIP": {minimal + worker + kubetest.ClusterDoc("k", "{vip: {addresses: [10.0.0.10/32]}}"),
-			`Cluster "k": - at '/spec/vip/addresses/0': '10.0.0.10/32' ` + notIP},
+		"endpoint address": {minimal + worker + kubetest.ClusterDoc("k", "{endpoint: {endpointRef: {name: api, port: apiserver}}}") + kubetest.EndpointDoc("api", "{addresses: [10.0.0.10/32]}"),
+			`Endpoint "api": - at '/spec/addresses/0': '10.0.0.10/32' ` + notIP},
 		"VXLAN source": {minimal + worker + kubetest.ClusterDoc("k", "{}") + flannelDoc("f", "{vxlanSourceSubnets: [10.0.0.0]}"),
 			`Flannel "f": - at '/spec/vxlanSourceSubnets/0': '10.0.0.0' ` + notCIDR},
 		"node address": {minimal + kubetest.ClusterDoc("k", "{}") + kubetest.NodeDoc("w", "{type: worker, nodeIP: {addresses: [nope]}}"),

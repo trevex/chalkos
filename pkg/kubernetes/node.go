@@ -138,10 +138,9 @@ func (c Cluster) NodeIPSelector(n Node) (nodeip.Selector, error) {
 		return nodeip.Selector{}, err
 	}
 	s.Reserved = append(c.PodCIDRList(), c.ServiceCIDRList()...)
-	// A host name is not resolved: its address may change, and the node may not reach DNS yet.
-	if ip, err := netip.ParseAddr(c.EndpointHost()); err == nil {
-		s.Last = append(s.Last, ip.Unmap().WithZone(""))
-	}
+	// The endpoint's addresses, not its host name: a name is not resolved, as its address may
+	// change and the node may not reach DNS yet.
+	s.Last = append(s.Last, c.EndpointAddressList()...)
 	s.Last = append(s.Last, c.VIPAddresses()...)
 	return s, nil
 }

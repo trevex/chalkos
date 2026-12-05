@@ -49,14 +49,17 @@ func NodeDocuments(docs []config.Document) []config.Document {
 // the endpoints of the ClusterRegistry, and every control plane serves one of them.
 var clusterKinds = []string{"Cluster", "Flannel", clusterregistry.Kind}
 
-// Endpoint returns the API server URL that the nodes' Cluster documents share, or "" when no node
-// has one; documents gives a node's documents. Nodes without a Cluster document are skipped. Nodes
-// whose Cluster, Flannel or ClusterRegistry specs differ as written, apart from the order of
-// vxlanSourceSubnets, are refused, whatever the documents are called; a field left to its default
-// differs from one set to it.
+// Endpoint returns the API server URL that the nodes' Cluster documents share, resolved against
+// the Endpoint document their endpoint references, or "" when no node has a Cluster document or
+// it names no endpoint;
+// documents gives a node's documents. Nodes without a Cluster document are skipped. Nodes whose
+// Cluster, Flannel or ClusterRegistry specs, or the specs of the Endpoints their Cluster references,
+// differ as written, apart from the order of vxlanSourceSubnets, are refused, whatever the documents
+// are called; a field left to its default differs from one set to it.
 func Endpoint(nodes []string, documents func(name string) ([]config.Document, error)) (string, error) {
 	var members []string
 	held := map[string]map[string]map[string]any{}
+	docsOf := map[string]config.Documents{}
 	for _, n := range nodes {
 		docs, err := documents(n)
 		if err != nil {
@@ -69,6 +72,7 @@ func Endpoint(nodes []string, documents func(name string) ([]config.Document, er
 		if s["Cluster"] != nil {
 			members = append(members, n)
 			held[n] = s
+			docsOf[n] = docs
 		}
 	}
 	if len(members) == 0 {
@@ -79,8 +83,50 @@ func Endpoint(nodes []string, documents func(name string) ([]config.Document, er
 			return "", err
 		}
 	}
-	e, _ := held[members[0]]["Cluster"]["endpoint"].(string)
-	return e, nil
+	first := docsOf[members[0]]
+	kdoc, _ := first.Single(API, "Cluster")
+	var k clusterSpec
+	if err := kdoc.DecodeSpec(&k); err != nil {
+		return "", fmt.Errorf("node %s: %w", members[0], err)
+	}
+	// A Cluster document that names no endpoint, which its schema refuses, names no URL either.
+	if k.Endpoint.EndpointRef.Name == "" {
+		return "", nil
+	}
+	// The Cluster specs are alike, so every node references the same Endpoints.
+	for _, name := range k.endpointNames() {
+		if err := alike("Endpoint", members, func(n string) map[string]any { return endpointSpec(docsOf[n], name) }); err != nil {
+			return "", err
+		}
+	}
+	e, err := k.endpoint(first)
+	if err != nil {
+		return "", fmt.Errorf("node %s: %s: %w", members[0], kdoc, err)
+	}
+	return e.url, nil
+}
+
+// endpointNames are the names of the Endpoints the Cluster spec references, each once.
+func (k clusterSpec) endpointNames() []string {
+	names := []string{k.Endpoint.EndpointRef.Name}
+	if v := k.VIP.EndpointRef; v != nil && v.Name != names[0] {
+		names = append(names, v.Name)
+	}
+	return names
+}
+
+// endpointSpec is the spec of the Endpoint document of the name among docs; nil without one.
+func endpointSpec(docs config.Documents, name string) map[string]any {
+	for _, d := range docs.Of(config.CoreAPI, "Endpoint") {
+		if d.Name == name {
+			spec, _ := d.Object["spec"].(map[string]any)
+			if spec == nil {
+				spec = map[string]any{}
+			}
+			return spec
+		}
+	}
+	return nil
 }
 
 // clusterSpecs returns the spec of each cluster kind among docs, nil for one they lack.
@@ -151,7 +197,7 @@ func alike(kind string, nodes []string, spec func(string) map[string]any) error 
 			parts = append(parts, part)
 		}
 	}
-	return fmt.Errorf("the nodes hold different %s specs: %s; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs", kind, strings.Join(parts, ", "))
+	return fmt.Errorf("the nodes hold different %s specs: %s; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs", kind, strings.Join(parts, ", "))
 }
 
 // normalized is a spec of the kind as alike compares it: Flannel's vxlanSourceSubnets sorted, as

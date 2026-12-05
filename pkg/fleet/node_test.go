@@ -41,7 +41,7 @@ const clusterFiles = `apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  endpoint: https://10.0.0.11:6443
+  domain: cluster.local
 ---
 apiVersion: kubernetes.chalkos.dev/v1alpha1
 kind: Addon
@@ -271,13 +271,13 @@ func TestNodesOwnTheirDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cp1.Documents[0].Object["spec"].(map[string]any)["endpoint"] = "https://changed:6443"
+	cp1.Documents[0].Object["spec"].(map[string]any)["domain"] = "changed.local"
 	w1, err := c.Node("w1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := w1.Documents[0].Object["spec"].(map[string]any)["endpoint"]; got != "https://10.0.0.11:6443" {
-		t.Errorf("w1's Kubernetes endpoint = %v after a change to cp1's", got)
+	if got := w1.Documents[0].Object["spec"].(map[string]any)["domain"]; got != "cluster.local" {
+		t.Errorf("w1's Kubernetes domain = %v after a change to cp1's", got)
 	}
 }
 

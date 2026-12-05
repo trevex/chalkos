@@ -71,21 +71,20 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 	if s.Kind() != kubernetes.KindControlPlane {
 		return nil, errors.New("the node's materials are not a control plane's")
 	}
-	host := c.EndpointHost()
 	loopback := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}
 	nodeIPs := n.CertificateIPs()
 
 	apiServerIPs := append(append([]netip.Addr{c.APIServerServiceIP()}, loopback...), nodeIPs...)
 	apiServerNames := []string{"localhost", "kubernetes", "kubernetes.default", "kubernetes.default.svc", "kubernetes.default.svc." + c.Domain, n.Name}
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
-		apiServerIPs = append(apiServerIPs, ip.Unmap())
-	} else {
-		apiServerNames = append(apiServerNames, host)
+	// The endpoint's DNS name, when it has one, and its addresses, so clients that connect by
+	// address verify the certificate too. Clients may reach the API server through any VIP, not
+	// only the endpoint's.
+	if name := c.EndpointName(); name != "" {
+		apiServerNames = append(apiServerNames, name)
 	}
-	// Clients may reach the API server through any VIP, not only the endpoint's.
-	for _, vip := range c.VIPAddresses() {
-		if !slices.Contains(apiServerIPs, vip) {
-			apiServerIPs = append(apiServerIPs, vip)
+	for _, ip := range append(c.EndpointAddressList(), c.VIPAddresses()...) {
+		if !slices.Contains(apiServerIPs, ip) {
+			apiServerIPs = append(apiServerIPs, ip)
 		}
 	}
 	etcdIPs := append(slices.Clone(loopback), nodeIPs...)

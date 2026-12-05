@@ -27,7 +27,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	if n.pending != l.fleetConfig("w1") || n.config != "" || n.staged != "" {
 		t.Errorf("w1 holds %q pending and runs %q", n.pending, n.config)
 	}
-	if out := l.ta.stdout.String(); out != "w1: config 4 added, 0 removed, 0 changed\nw1 holds config "+want+" pending, unchecked; the next upgrade checks it against its image\n" {
+	if out := l.ta.stdout.String(); out != "w1: config 5 added, 0 removed, 0 changed\nw1 holds config "+want+" pending, unchecked; the next upgrade checks it against its image\n" {
 		t.Errorf("stdout = %q", out)
 	}
 	// The diff of a second delivery compares with the pending config.

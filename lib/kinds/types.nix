@@ -63,23 +63,33 @@ rec {
   # as a field named endpointRef, so a document reads endpoint: {endpointRef: {name: api, port:
   # apiserver}}. The image's checker resolves it like a secretRef.
   endpointRef =
-    lib.types.submodule {
-      options = {
-        name = lib.mkOption {
-          type = lib.types.nonEmptyStr;
-          description = "Name of the Endpoint document.";
+    let
+      # The module system substitutes the modules of a submodule declared inside another one,
+      # which would make it a plain submodule; the substitute keeps the name.
+      named =
+        t:
+        t
+        // {
+          name = "chalkosEndpointRef";
+          description = "reference to an Endpoint and one of its ports";
+          substSubModules = m: named (t.substSubModules m);
         };
-        port = lib.mkOption {
-          type = lib.types.nullOr lib.types.nonEmptyStr;
-          default = null;
-          description = "Name of one of its ports.";
+    in
+    named (
+      lib.types.submodule {
+        options = {
+          name = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            description = "Name of the Endpoint document.";
+          };
+          port = lib.mkOption {
+            type = lib.types.nullOr lib.types.nonEmptyStr;
+            default = null;
+            description = "Name of one of its ports.";
+          };
         };
-      };
-    }
-    // {
-      name = "chalkosEndpointRef";
-      description = "reference to an Endpoint and one of its ports";
-    };
+      }
+    );
 
   # A Kubernetes object, which the control planes apply as it is. Built-in kinds alone use it:
   # chalkosLib.types does not offer it, as extensions get no raw schemas.

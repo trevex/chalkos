@@ -5,12 +5,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -555,6 +557,13 @@ func TestClusterAnswers(t *testing.T) {
 	}
 	if answers, err := clusterAnswers(ctx, k8s.Cluster{Endpoint: closedURL}, other); answers || err != nil {
 		t.Errorf("no API server: %v, %v; want false", answers, err)
+	}
+	// An endpoint with a host dials its address and verifies the certificate for the host, which
+	// the test server's certificate holds: example.com is never resolved.
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	named := k8s.Cluster{Endpoint: "https://example.com:" + strconv.Itoa(port), EndpointAddresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}}
+	if answers, err := clusterAnswers(ctx, named, own); !answers || err != nil {
+		t.Errorf("an endpoint with a host: %v, %v; want true through its address", answers, err)
 	}
 }
 

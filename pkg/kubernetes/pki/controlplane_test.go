@@ -86,7 +86,9 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if !slices.Equal(api.DNSNames, wantNames) {
 		t.Errorf("API server names %v, want %v", api.DNSNames, wantNames)
 	}
-	if got := strings.Join(ips(api), ","); got != "10.96.0.1,127.0.0.1,::1,10.0.0.11,10.0.1.11" {
+	// The endpoint's host name and its address, so clients that connect by address verify the
+	// certificate too.
+	if got := strings.Join(ips(api), ","); got != "10.96.0.1,127.0.0.1,::1,10.0.0.11,10.0.1.11,10.0.0.10" {
 		t.Errorf("API server addresses %s", got)
 	}
 	etcd := leaf(t, files, FileEtcdServer)
@@ -102,7 +104,7 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(ips(leaf(t, v6files, FileAPIServer)), ","); got != "fd00:10:96::1,127.0.0.1,::1,fd00::11,10.0.0.11" {
+	if got := strings.Join(ips(leaf(t, v6files, FileAPIServer)), ","); got != "fd00:10:96::1,127.0.0.1,::1,fd00::11,10.0.0.11,10.0.0.10" {
 		t.Errorf("API server addresses with IPv6 primary %s", got)
 	}
 	// The kubeconfig holds a key, so a failure names the server alone.

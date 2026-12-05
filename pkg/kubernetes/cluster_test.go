@@ -16,6 +16,7 @@ import (
 const clusterJSON = `{
   "kind": "controlplane",
   "endpoint": "https://10.0.0.10:6443",
+  "endpointAddresses": ["10.0.0.10"],
   "version": "1.37.1",
   "apiServerVersion": "1.37.1",
   "podCIDRs": {"ipv4": "10.244.0.0/16", "ipv6": "fd00:10:244::/56"},
@@ -416,6 +417,11 @@ func TestClusterFamiliesAndVIP(t *testing.T) {
 	if err := named.Validate(); err != nil {
 		t.Errorf("a host name endpoint with a VIP: %v", err)
 	}
+	// With a host name, the endpoint's first address must still be a VIP.
+	named.VIP = VIP{Addresses: mustAddrs("10.0.0.20"), Mode: "l2"}
+	if err := named.Validate(); err == nil || err.Error() != "vip: the endpoint 10.0.0.10 is none of the virtual addresses" {
+		t.Errorf("a host name endpoint whose address is no VIP: %v", err)
+	}
 	routed := valid
 	routed.VIP = VIP{Addresses: mustAddrs("10.0.0.10"), Mode: VIPModeRouted, Interface: "node0"}
 	if err := routed.Validate(); err != nil {
@@ -435,6 +441,7 @@ func TestClusterFamiliesAndVIP(t *testing.T) {
 		"two VIPs of one family": func(c *Cluster) { c.VIP = VIP{Addresses: mustAddrs("10.0.0.10", "10.0.0.20"), Mode: "l2"} },
 		"endpoint not a VIP":     func(c *Cluster) { c.VIP = VIP{Addresses: mustAddrs("10.0.0.20"), Mode: "l2"} },
 		"unknown mode":           func(c *Cluster) { c.VIP = VIP{Addresses: mustAddrs("10.0.0.10"), Mode: "bgp"} },
+		"no endpoint addresses":  func(c *Cluster) { c.EndpointAddresses = nil },
 	} {
 		c := valid
 		edit(&c)
@@ -480,17 +487,19 @@ func TestNodeIPSelectorEndpointLast(t *testing.T) {
 	v6 := c
 	v6.IPFamilies = []nodeip.Family{"ipv6"}
 	v6.Endpoint = "https://[fd00::10]:6443"
+	v6.EndpointAddresses = mustAddrs("fd00::10")
 	if got := pick(v6, "fd00::10", "fd00::11"); got != "fd00::11" {
 		t.Errorf("IPv6 endpoint: picked %s, want fd00::11", got)
 	}
-	// An endpoint named by a host name changes nothing.
+	// An endpoint named by a host name sorts its addresses last all the same; the name is never
+	// resolved.
 	named := c
 	named.Endpoint = "https://api.example.com:6443"
-	if sel, err := named.NodeIPSelector(n); err != nil || len(sel.Last) != 0 {
+	if sel, err := named.NodeIPSelector(n); err != nil || fmt.Sprint(sel.Last) != "[10.0.0.10]" {
 		t.Errorf("host name endpoint: selector %+v, %v", sel, err)
 	}
-	if got := pick(named, "10.0.0.10", "10.0.0.11"); got != "10.0.0.10" {
-		t.Errorf("host name endpoint: picked %s, want 10.0.0.10", got)
+	if got := pick(named, "10.0.0.10", "10.0.0.11"); got != "10.0.0.11" {
+		t.Errorf("host name endpoint: picked %s, want 10.0.0.11", got)
 	}
 }
 
@@ -703,5 +712,22 @@ func TestParseNodeProviderID(t *testing.T) {
 	}
 	if n.ProviderID != "kubevirt://w1" {
 		t.Errorf("provider ID = %q, want kubevirt://w1", n.ProviderID)
+	}
+}
+
+// chalkd dials the endpoint at its first address, whatever host its URL names.
+func TestEndpointDialURL(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"https://k8s.example.com:6443": "https://10.0.0.10:6443",
+		"https://10.0.0.10:6443":       "https://10.0.0.10:6443",
+	} {
+		c := Cluster{Endpoint: endpoint, EndpointAddresses: mustAddrs("10.0.0.10")}
+		if got := c.EndpointDialURL(); got != want {
+			t.Errorf("%s: EndpointDialURL = %s, want %s", endpoint, got, want)
+		}
+	}
+	v6 := Cluster{Endpoint: "https://k8s.example.com:6443", EndpointAddresses: mustAddrs("fd00::10")}
+	if got := v6.EndpointDialURL(); got != "https://[fd00::10]:6443" {
+		t.Errorf("IPv6: %s", got)
 	}
 }
