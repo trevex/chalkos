@@ -529,12 +529,15 @@ three kinds:
 - `on.engine.render` renders a Go `text/template`, which the descriptor carries as text, with
   values given by CEL. `steps.<name>` is the text.
 
-The CEL of an operation's steps sees `args`, `steps`, `materials.<name>` (an `x509-ca`'s `cert`,
-a `signing-key`'s `publicKey`), `config.documents` (the first node's desired documents by kind, a
-kind that appears once as its document), `cluster.name`, `endpoints` (the `Endpoint` documents by
-name, each with `urls` by port name) and `flags`. `chalkosLib.cel.endpointURL` gives the URL of an
-`endpointRef`. A hook step's `on` sees `node` and `role` besides. An operation that calls a write
-hook raises the cluster's fence before its first call, as `chalkctl node hook` does.
+The CEL of an operation's steps sees `args`, `steps` (each by its name, as `steps.credential`),
+`materials.<name>` (an `x509-ca`'s `cert` and `trust`, a `signing-key`'s `publicKey`),
+`config.documents` (the first node's desired documents by kind, a kind that appears once as its
+document), `cluster.name`, `endpoints` (the `Endpoint` documents by name, each with `urls` by port
+name) and `flags`. `chalkosLib.cel.endpointURL` gives the URL of an `endpointRef`. `trust` holds
+every certificate the cluster's nodes accept for the CA: during a rotation the new one beside the
+current, so a file rendered then keeps trusting servers through the switch. A hook step's `on` sees
+`node` and `role` besides. An operation that calls a write hook raises the cluster's fence before
+its first call, as `chalkctl node hook` does.
 
 An operation with an `issue` step needs the secrets file. The others run with a client file too,
 of the highest role their hooks need, as the operation's help says, and the node checks each
@@ -546,12 +549,14 @@ A step's `output` gives what it holds as `credential`, `table`, `text` or `json`
 message is its text and its facts its table or JSON, a render step's text all of them. A table is
 a list of objects, or an object of one list, as a hook's facts give one. An output with `file` is
 written to the file's default path, or to the path of its flag, `--<name>`, with the file's mode,
-0600 for a credential and 0644 for another output when the descriptor gives none; an existing
-file stays unless `--overwrite` is given. `-` writes it to standard output.
+0600 for a credential and 0644 for another output when the descriptor gives none. Without
+`--overwrite` the file is created anew, so an existing one stays, also one another run created
+meanwhile. `-` writes it to standard output.
 
-The output of an `issue` step, and of a `render` step whose values read an issued leaf, is of type
-`credential`, which the build checks. A credential is written to a file only, unless the operator
-names `-`, and never reaches the trail: the trail holds the SHA-256 of an issued certificate.
+The output of an `issue` step, and of a `render` step whose values read an issued leaf or a
+render of one, is of type `credential`, which the build checks. A credential is written to a file
+only, unless the operator names `-`, and never reaches the trail: the trail holds the SHA-256 of
+an issued certificate, and a hook step whose output is a credential leaves its message out.
 
 ```nix
 chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
@@ -600,7 +605,8 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
    it is a chalkctl command's.
 3. Without such a flavor, and with `--address NODE=ADDR`, the descriptor of the image that node
-   runs.
+   runs. An operation of it that issues from the cluster's CA is refused: a node never decides
+   what chalkctl issues.
 4. Otherwise `unknown command`, which names the flavors chalkctl found, after a warning for each
    fleet document or image chalkctl could not read.
 
