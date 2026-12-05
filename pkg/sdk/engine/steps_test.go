@@ -76,21 +76,6 @@ func TestGateTimeoutFails(t *testing.T) {
 	})
 }
 
-// A gate's timeout in a phase that pauses on one fails the node until pauses come with cluster
-// health, and says so.
-func TestGateTimeoutPauseFailsForNow(t *testing.T) {
-	testwait.Bubble(t, func(t *testing.T) {
-		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m", "onTimeout": "pause"}}`)
-		nodes := acmeNodes(3, "")
-		nodes[1].Script = map[string][]string{"quorum": {"DENIED LAGGING behind"}}
-		c, e, _ := acmeLab(t, d, nodes...)
-		_, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
-		if err == nil || !strings.Contains(err.Error(), "the phase pauses the run on a timeout, which comes with cluster health") {
-			t.Errorf("err = %v", err)
-		}
-	})
-}
-
 // An action that denies ends the run with its reason.
 func TestActionDeniedFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {

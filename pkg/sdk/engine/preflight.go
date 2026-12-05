@@ -14,8 +14,9 @@ import (
 // preflight checks, before the run starts, what the descriptors of its flavors require: the
 // --set values are flags of their flavor's descriptor, the consistency rules hold over the
 // cluster's desired documents, the constraints over the state the run leaves the cluster in, and
-// no disruptive gate the run passes holds unless it allows disruption, whose reasons it says. A
-// recovering run checks none of it.
+// no disruptive gate the run passes holds unless it allows disruption, whose reasons it says, and
+// the cluster's health is OK, unless the run allows it degraded. A recovering run checks none of
+// it.
 func (e *Engine) preflight(ctx context.Context) error {
 	if e.req.Recover {
 		return nil
@@ -48,7 +49,10 @@ func (e *Engine) preflight(ctx context.Context) error {
 			}
 		}
 	}
-	return e.disruptions(ctx)
+	if err := e.disruptions(ctx); err != nil {
+		return err
+	}
+	return e.preflightHealth(ctx)
 }
 
 // checkSet refuses a --set value of a flavor no node of the run carries, of a flavor whose images
