@@ -123,7 +123,7 @@ func TestRevokerRetiresOnlyRetiredNames(t *testing.T) {
 	}
 	denied := &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "the list is full", Reason: &nodev1.ReasonDetail{Domain: k8s.ReasonRevokedListFull.Domain, Reason: k8s.ReasonRevokedListFull.Name}}
 	nodes = newHookNodes(t, c, map[string]*hookv1.RunResponse{"cp1": denied})
-	if _, err := (Flavor{}).Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "w7", Retired: true}); err == nil || err.Error() != "cp1: revoke: kubernetes.chalkos.dev/REVOKED_LIST_FULL: the list is full" {
+	if _, err := (Flavor{}).Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "w7", Retired: true}); err == nil || err.Error() != "cp1: revoke denied it: kubernetes.chalkos.dev/REVOKED_LIST_FULL: the list is full" {
 		t.Errorf("denied: %v", err)
 	}
 	// A cluster without control planes has no API server to tell.
