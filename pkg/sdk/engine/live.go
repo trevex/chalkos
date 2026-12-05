@@ -443,12 +443,6 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 			return err
 		})
 		if err == nil {
-			// A descriptor's gates read the node as it runs the config: it is read again first.
-			if _, ok := n.policy.(*descriptorPolicy); ok {
-				_, err = e.Observe(ctx, name, true)
-			}
-		}
-		if err == nil {
 			err = e.delivered(ctx, n, &said)
 		}
 		// An attempt the deadline cut short says less than the one before it.
@@ -465,7 +459,7 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 
 // deliveredNode is the node called name, of the flavor fl, as its delivered gates see it: with
 // the role the plan read, or, when it read none and a gate runs only for some roles, the role its
-// flavor reads on conn.
+// flavor reads on conn, or a descriptor names over the node read again.
 func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl string) (*node, error) {
 	// A confirmation without a plan follows the descriptor the node runs.
 	if e.policies[fl] == nil && e.req.Kind == "" && fl != "" {
@@ -477,12 +471,19 @@ func (e *Engine) deliveredNode(ctx context.Context, conn *client.Conn, name, fl 
 	if n.policy == nil {
 		return n, nil
 	}
+	// A descriptor's role and gates read the node as it runs the config: it is read again first,
+	// on each attempt.
+	d, described := n.policy.(*descriptorPolicy)
+	if described {
+		if _, err := e.Observe(ctx, name, true); err != nil {
+			return nil, err
+		}
+	}
 	if planned := e.nodes[name]; planned != nil && planned.flavor == fl && planned.policy != nil {
 		n.role = planned.role
 		return n, nil
 	}
-	// A descriptor reads the role from what the run read of the node.
-	if d, ok := n.policy.(*descriptorPolicy); ok {
+	if described {
 		role, err := d.role(name)
 		n.role = role
 		return n, err

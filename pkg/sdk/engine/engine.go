@@ -579,6 +579,16 @@ func (e *Engine) planWaves() error {
 		for name, f := range first {
 			e.nodes[name].first = f
 		}
+		// A delivery until deliver leaves one trial open: its nodes go one at a time.
+		if e.req.Kind == KindDeliver && e.req.Until == UntilDeliver {
+			var one [][]string
+			for _, w := range waves {
+				for _, name := range w {
+					one = append(one, []string{name})
+				}
+			}
+			waves = one
+		}
 		e.descriptorWaves = append(e.descriptorWaves, waves...)
 	}
 	return nil

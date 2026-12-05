@@ -64,8 +64,10 @@ type Node struct {
 	Running, Staged []byte
 	Active          bool
 	// Config is its documents as YAML, Version their version; Desired the documents the cluster
-	// gives it, its Config when empty.
+	// gives it, its Config when empty. Activation is the activation of its config its status
+	// reports.
 	Config, Version, Desired string
+	Activation               *nodev1.ConfigActivation
 	// Facts is what the facts hook answers on it.
 	Facts map[string]any
 	// Previous is the image its status names as the one it ran before; StagedOrchestration and
@@ -270,7 +272,7 @@ func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*node
 			b.StagedState = nodev1.SlotState_SLOT_STATE_ACTIVE
 		}
 	}
-	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, Trial: n.trial, Fence: n.fence}, nil
+	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence}, nil
 }
 
 func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
@@ -427,7 +429,7 @@ func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReq
 	} else {
 		n.c.event("apply %s", n.Name)
 	}
-	n.Version = req.Config
+	n.Version, n.Activation = req.Config, nil
 	return &nodev1.ApplyConfigResponse{}, nil
 }
 

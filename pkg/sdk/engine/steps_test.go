@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk"
@@ -914,6 +916,204 @@ func TestPartialClusterReadsDesiredConfig(t *testing.T) {
 		}
 		if got := callsOf(c, "caught-up"); len(got) != 1 {
 			t.Errorf("caught-up calls %q, want the gate asked", got)
+		}
+	})
+}
+
+// A delivery until deliver gives its nodes the config one at a time, also those its order takes
+// together, so it leaves one trial open.
+func TestUntilDeliverLeavesOneTrial(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"order": [{"select": "true", "maxParallel": 2}]`)
+		c, e, out := acmeLab(t, d, acmeNodes(2, "")...)
+		names := c.Cluster().NodeNames()
+		rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names, Until: UntilDeliver})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := c.Events(); slices.Contains(got, "apply db-2 on trial") || !slices.Contains(got, "apply db-1 on trial") {
+			t.Errorf("events %q, want db-1's trial alone", got)
+		}
+		if got := rec.Plan[0].Waves; len(got) != 2 {
+			t.Errorf("waves %q, want one node each", got)
+		}
+	})
+}
+
+// An upgrade to an image a node runs already gives it the run's config, through its gates, unless
+// it stops at staging, which changes no running node; and again when the activation of that
+// config did not finish.
+func TestAlreadyRunningConfigByUntil(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		until      Until
+		version    string
+		activation *nodev1.ConfigActivation
+		applies    bool
+	}{
+		{"stage", UntilStage, "v1", nil, false},
+		{"activate", UntilActivate, "v1", nil, true},
+		{"unfinished activation", UntilReboot, "v2", &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_FAILED, TargetVersion: "v2"}, true},
+		{"finished", UntilReboot, "v2", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := acmeDescriptor(t, "")
+				nodes := acmeNodes(3, "")
+				nodes[0].Running, nodes[0].Version, nodes[0].Activation = root(2), tc.version, tc.activation
+				c, e, out := acmeLab(t, d, nodes...)
+				req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+				req.Until = tc.until
+				rec, err := e.Plan(t.Context(), req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.SetDelivery("db-1", &sdk.Delivery{Encoded: config.Encoded{Text: "v2", Version: "v2"}}, ""); err != nil {
+					t.Fatal(err)
+				}
+				var st *nodev1.StatusResponse
+				if err := c.Call(t.Context(), "db-1", func(conn *client.Conn) (err error) {
+					st, err = conn.Status(t.Context(), &nodev1.StatusRequest{})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if live := e.DeliversLive("db-1", st); live != (tc.applies && tc.version != "v2") {
+					t.Errorf("DeliversLive = %v", live)
+				}
+				ctx, _, err := e.Start(t.Context(), rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.Run(ctx); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				if got := slices.Contains(c.Events(), "apply db-1"); got != tc.applies {
+					t.Errorf("db-1 got its config: %v, want %v; events %q", got, tc.applies, c.Events())
+				}
+			})
+		})
+	}
+}
+
+// A hold whose release failed part way is over: a resume holds the node anew, under new steps,
+// rather than replaying the hold that the release already undid.
+func TestHoldAfterAFailedReleaseIsNew(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}, {"hook": "member-remove", "on": "target", "args": {"node": "target.name"}}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true},
+				{"hook": "leader-transfer", "on": "target", "completion": true, "args": {"away": "target.name"}}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"member-remove": {"FAILED broken", "OK"}, "leader-transfer": {"FAILED broken", "OK"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		store := &MemoryStore{}
+		e.Store = store
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		rec, err := runAll(t, e, req)
+		if err == nil || !strings.Contains(err.Error(), "member-remove on db-1") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		_, e2, out := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		req.Resume = rec
+		if rec, err = resumeIn(t.Context(), e2, req); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := callsOf(c, "drain"); len(got) != 2 || strings.Contains(got[1], "(replayed)") {
+			t.Errorf("drain calls %q, want the resume's run anew", got)
+		}
+		if got := rec.Plan[0].Nodes["db-1"].Holds; got != 2 {
+			t.Errorf("db-1's holds %d, want 2", got)
+		}
+	})
+}
+
+// Ready gates that ask for a later look than the phase's timeout fail at the timeout.
+func TestReadyRetryEndsAtTheTimeout(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"caught-up": {"RETRY 70s", "OK"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		_, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err == nil || !strings.Contains(err.Error(), "its ready gates did not pass within 1m0s") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+	})
+}
+
+// What the front end read of a node for another descriptor is read again for the one the run
+// follows; a node that cannot be read again is left out.
+func TestSuppliedObservationsAreReadAgain(t *testing.T) {
+	for _, unreached := range []int{0, 1} {
+		t.Run(fmt.Sprintf("unreached %d", unreached), func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := acmeDescriptor(t, `"consistency": [{"name": "voters", "rule": "cluster.nodes.all(n, n.role.voter)", "message": "'a node is no voter'"}]`)
+				nodes := acmeNodes(3, "")
+				c := enginetest.New("lab", nil, acmeHooks(t), nodes...)
+				_, e, out := acmeLab(t, d)
+				e.Nodes, e.Dial = c, c.Dial
+				// The front end reads db-3 before the plan, while its image carries no descriptor.
+				o, err := e.Observe(t.Context(), "db-3", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				nodes[2].Unreached = unreached
+				req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+				req.Observed = map[string]Observation{"db-3": o}
+				if _, err := e.Plan(t.Context(), req); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				if _, seen := e.seenAs("db-3"); seen != (unreached == 0) {
+					t.Errorf("db-3 seen %v", seen)
+				}
+			})
+		})
+	}
+}
+
+// flakyStore fails the first save after fail is set.
+type flakyStore struct {
+	MemoryStore
+	fail bool
+}
+
+func (s *flakyStore) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	if s.fail {
+		s.fail = false
+		return "", errors.New("disk full")
+	}
+	return s.MemoryStore.Save(ctx, rec, version)
+}
+
+// A pin the record could not save is not taken, so the next try saves it.
+func TestPinNotSavedIsNotTaken(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
+		store := &flakyStore{}
+		e.Store = store
+		rec, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, _, err := e.Start(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.fail = true
+		if err := e.pin(ctx, "step", "db-2", true); err == nil {
+			t.Fatal("the failed save passed")
+		}
+		if c := e.choice("step"); c.Node != "" {
+			t.Fatalf("the unsaved pin %+v was taken", c)
+		}
+		if err := e.pin(ctx, "step", "db-2", true); err != nil {
+			t.Fatal(err)
+		}
+		saved, _, err := store.Load(ctx)
+		if err != nil || len(saved.Choices) != 1 || !saved.Choices[0].Sent {
+			t.Errorf("saved choices %+v, %v", saved.Choices, err)
 		}
 	})
 }

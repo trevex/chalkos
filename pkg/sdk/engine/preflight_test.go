@@ -166,3 +166,37 @@ func TestConstraintsCheckWhatTheRunInstalls(t *testing.T) {
 		}
 	})
 }
+
+// Constraints see the config an upgrade gives a node that runs its image already, and the
+// documents a reboot leaves as they are; preflight checks such a node's disruptive
+// beforeDelivery gates.
+func TestPreflightOfConfigWithoutAnImage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		sameConfig := `"constraints": [{"name": "same-config", "rule": "cluster.nodes.all(n, n.after.config.documents == cluster.nodes[0].after.config.documents)", "message": "'the nodes would run different config'"},
+			{"name": "no-documents", "rule": "cluster.nodes.all(n, n.after.change.documents.size() == 0) || false", "message": "'documents change'"}]`
+		nodes := acmeNodes(3, "")
+		for _, n := range nodes {
+			n.Config = databaseDoc(3)
+		}
+		nodes[0].Desired = databaseDoc(5)
+		nodes[0].Running = root(2)
+		d := acmeDescriptor(t, sameConfig)
+		c, e, _ := acmeLab(t, d, nodes...)
+		if _, err := e.Plan(t.Context(), Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()}); err != nil {
+			t.Errorf("reboot: %v", err)
+		}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial = c, c.Dial
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.Until = UntilActivate
+		if _, err := e2.Plan(t.Context(), req); err == nil || err.Error() != "constraint same-config: the nodes would run different config" {
+			t.Errorf("upgrade until activate: %v", err)
+		}
+		gate := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "true", "reason": "'restarts the database'"}}]}}`)
+		_, e3, _ := acmeLab(t, gate)
+		e3.Nodes, e3.Dial = c, c.Dial
+		if _, err := e3.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, gate), "db-1")); err == nil || err.Error() != "restarts the database; pass --allow-disruption to go ahead" {
+			t.Errorf("upgrade with a disruptive delivery gate: %v", err)
+		}
+	})
+}

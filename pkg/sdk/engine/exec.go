@@ -169,6 +169,11 @@ func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 	}
 	c := Choice{Step: step, Node: node, Sent: sent}
 	i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
+	var before *Choice
+	if i >= 0 {
+		before = &Choice{}
+		*before = e.rec.Choices[i]
+	}
 	switch {
 	case i < 0:
 		e.rec.Choices = append(e.rec.Choices, c)
@@ -179,7 +184,20 @@ func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 		e.rec.Choices[i] = c
 	}
 	e.mu.Unlock()
-	return e.save(ctx)
+	// A choice the record could not keep is not taken: the next try saves it again.
+	if err := e.save(ctx); err != nil {
+		e.mu.Lock()
+		i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
+		switch {
+		case i >= 0 && before != nil:
+			e.rec.Choices[i] = *before
+		case i >= 0:
+			e.rec.Choices = slices.Delete(e.rec.Choices, i, i+1)
+		}
+		e.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // constraintExec is the Exec of a policy's constraints.

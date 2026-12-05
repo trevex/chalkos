@@ -53,8 +53,8 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 		}
 		return err
 	case runs && e.req.Until != UntilReboot:
-		// Until stage and until activate leave the node as it runs, found healthy or not, with the
-		// run's config.
+		// Until stage and until activate leave the node as it runs, found healthy or not; until
+		// activate gives it the run's config.
 		e.say("%s: runs %s", n.name, image)
 		return e.deliverInstalled(ctx, n)
 	case runs && boot.GetBlessed():
@@ -217,6 +217,18 @@ func (e *Engine) Sends(name string, st *nodev1.StatusResponse) bool {
 	return !e.stagedAlready(n, st)
 }
 
+// DeliversLive reports whether the run delivers the node called name its config to the image it
+// runs, as its status st says: an upgrade, unless it stops at staging, to a node that runs its
+// image already with another config. A front end asks for a fallback secret of such a node too.
+func (e *Engine) DeliversLive(name string, st *nodev1.StatusResponse) bool {
+	n, d := e.nodes[name], e.Delivery(name)
+	if e.req.Kind != KindUpgrade || e.req.Until == UntilStage || n == nil || d == nil {
+		return false
+	}
+	_, target := e.target(n)
+	return bytes.Equal(st.GetBoot().GetRunning().GetRootHash(), target) && st.GetConfigVersion() != d.Version
+}
+
 // install sends the node its image with its config, and the fallback secret when the config adds
 // an encrypted volume, which the node creates before the image boots. The node stages the image
 // and stops there; activate makes it boot next.
@@ -301,7 +313,8 @@ func (e *Engine) install(ctx context.Context, n *node) error {
 // again.
 func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	d := e.Delivery(n.name)
-	if d == nil {
+	// Until stage changes no running node.
+	if d == nil || e.req.Until == UntilStage {
 		return nil
 	}
 	image, _ := e.target(n)
@@ -312,13 +325,16 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return err
 	}
 	_, described := n.policy.(*descriptorPolicy)
-	if st.GetConfigVersion() == d.Version {
-		if described {
-			return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
-		}
+	switch {
+	case st.GetConfigVersion() != d.Version:
+		e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
+	case unfinished(st.GetConfigActivation(), d.Version):
+		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
+	case described:
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+	default:
 		return nil
 	}
-	e.say("%s: runs %s already, with config %s, not the %s the run gives it; delivering it", n.name, image, st.GetConfigVersion(), d.Version)
 	if described {
 		if err := e.hold(ctx, n, BeforeDelivery); err != nil {
 			return err
@@ -563,7 +579,7 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // fails, so a stop or a failure after it releases the node; a node no action ran for is never
 // released. The caller records the node held once hold passed. A hold before a reboot counts in
 // the record from its first save, unless the record says the node is still held, by a hold that a
-// resume continues: its steps are named by that count.
+// resume continues and whose release did not start: its steps are named by that count.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -575,7 +591,8 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	}
 	if p == BeforeReboot {
 		e.mu.Lock()
-		if r := e.nodeRecord(n.name); r != nil && !r.Held {
+		// A hold whose release started is over, also when the release did not finish.
+		if r := e.nodeRecord(n.name); r != nil && (!r.Held || r.Step == "release") {
 			r.Holds++
 		}
 		e.mu.Unlock()
@@ -891,9 +908,16 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 			if readyFrom.IsZero() {
 				readyFrom = time.Now()
 			}
-			notReady = e.ready(ctx, n)
-			if notReady != nil && readyTimeout > 0 && time.Since(readyFrom) >= readyTimeout {
-				return poll.Permanent{Err: fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, notReady)}
+			// The phase's timeout bounds each look of the gates, and a pass that comes after it
+			// counts for nothing.
+			rctx, cancel := ctx, context.CancelFunc(func() {})
+			if readyTimeout > 0 {
+				rctx, cancel = context.WithDeadline(ctx, readyFrom.Add(readyTimeout))
+			}
+			notReady = e.ready(rctx, n)
+			cancel()
+			if readyTimeout > 0 && !time.Now().Before(readyFrom.Add(readyTimeout)) {
+				return poll.Permanent{Err: fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, cmp.Or(notReady, errors.New("they passed after it")))}
 			}
 		}
 		if readyCheck && notReady == nil {

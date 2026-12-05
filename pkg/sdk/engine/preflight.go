@@ -98,8 +98,8 @@ func (p *descriptorPolicy) rule(place orchestration.Place, what string, r orches
 
 // afterCluster is the cluster as the run leaves it: each node with its after, the image and
 // config it runs once the run ends and what changes for it. A run's node runs its desired image
-// once the run rebooted it into it, and its desired config once an upgrade booted it with it or a
-// delivery delivered it; a reboot or a rollback delivers none. The others run what they run, and
+// once the run rebooted it into it, and its desired config once the run gives it, as delivers
+// says. The others run what they run, and
 // their changes are those of their running state as desired.
 func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 	cluster, err := p.clusterVars()
@@ -107,7 +107,6 @@ func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 		return nil, err
 	}
 	reboots := p.e.req.Until == UntilReboot
-	delivers := p.e.req.Kind == KindDeliver || p.e.req.Kind == KindUpgrade && reboots
 	for _, v := range cluster["nodes"].([]any) {
 		n := v.(map[string]any)
 		name := n["name"].(string)
@@ -118,7 +117,7 @@ func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 			if reboots {
 				after["image"] = desired["image"]
 			}
-			if delivers {
+			if p.delivers(name) {
 				after["config"] = desired["config"]
 			}
 			change, err = p.change(name)
@@ -143,7 +142,8 @@ func (p *descriptorPolicy) noChange() map[string]any {
 // disruptions refuses a run that passes a disruptive gate whose condition holds, naming each
 // reason, unless it allows disruption, when it says each reason before the run. A node passes the
 // beforeReboot gates when the run reboots it with its hold, and every node a delivery gives its
-// config the beforeDelivery ones; a node that runs the config already gets none.
+// config the beforeDelivery ones, as an upgrade does a node that runs its image already; a node
+// that runs the config already gets none.
 func (e *Engine) disruptions(ctx context.Context) error {
 	var reasons, lines []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -158,6 +158,9 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		case e.req.Kind == KindDeliver && n.runs != "" && n.runs == n.version && !n.refresh:
 			continue
 		case e.req.Kind == KindDeliver:
+			ph = BeforeDelivery
+		// An upgrade's node that runs the image already gets its config live.
+		case e.req.Kind == KindUpgrade && p.delivers(name) && !p.changesImage(name):
 			ph = BeforeDelivery
 		case e.req.Kind != KindDeliver && e.req.Until == UntilReboot && !e.req.NoHold:
 			ph = BeforeReboot

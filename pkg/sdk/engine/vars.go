@@ -121,12 +121,33 @@ func (p *descriptorPolicy) changesImage(name string) bool {
 	return false
 }
 
-// change is what the run changes on the node: change.image, change.documents and the
-// descriptor's changes under its flavor, each evaluated after the changes it reads.
+// change is what the run changes on the node: change.image, change.documents, the documents the
+// config it gives the node changes, and the descriptor's changes under its flavor, each evaluated
+// after the changes it reads.
 func (p *descriptorPolicy) change(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
 	desired := nv["desired"].(map[string]any)
-	return p.changeOver(name, nv, desired, p.changesImage(name), changedDocuments(nv["config"], desired["config"]))
+	documents := []any{}
+	if p.delivers(name) {
+		documents = changedDocuments(nv["config"], desired["config"])
+	}
+	return p.changeOver(name, nv, desired, p.changesImage(name), documents)
+}
+
+// delivers reports whether the run gives the node its desired config: a delivery does; an
+// upgrade with the image it boots into, or by itself to a node that runs the image already
+// unless it stops at staging; a reboot and a rollback do not.
+func (p *descriptorPolicy) delivers(name string) bool {
+	if p.e.nodes[name] == nil {
+		return false
+	}
+	switch p.e.req.Kind {
+	case KindDeliver:
+		return true
+	case KindUpgrade:
+		return p.e.req.Until == UntilReboot || p.e.req.Until == UntilActivate && !p.changesImage(name)
+	}
+	return false
 }
 
 // unchanged is the change of a node the run leaves as it is: no image, no documents, and the

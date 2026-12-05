@@ -319,20 +319,27 @@ func (e *Engine) descriptors() map[string]*descriptorPolicy {
 // sees.
 func (e *Engine) observeAll(ctx context.Context) error {
 	for _, name := range e.clusterNames() {
-		e.seenMu.Lock()
-		o, ok := e.seen[name]
-		e.seenMu.Unlock()
-		switch {
-		case !ok:
-			_, err := e.observed(ctx, name)
-			if err != nil && slices.Contains(e.req.Nodes, name) {
+		run := slices.Contains(e.req.Nodes, name)
+		o, ok := e.seenAs(name)
+		if !ok {
+			var err error
+			if o, err = e.observed(ctx, name); err != nil {
+				if run {
+					return err
+				}
+				continue
+			}
+		}
+		// What the front end read may be of another descriptor's inputs too.
+		if !readFor(e.inputsOf(o.Info.GetFlavor(), o.Bundle), o) {
+			continue
+		}
+		if _, err := e.Observe(ctx, name, true); err != nil {
+			if run {
 				return err
 			}
-		case readFor(e.inputsOf(o.Info.GetFlavor(), o.Bundle), o):
-			_, err := e.Observe(ctx, name, true)
-			if err != nil && slices.Contains(e.req.Nodes, name) {
-				return err
-			}
+			// A node read for another descriptor is left out rather than shown with its inputs.
+			e.unsee(name)
 		}
 	}
 	return nil
@@ -383,6 +390,18 @@ func (e *Engine) see(name string, o Observation) {
 		e.seen = map[string]Observation{}
 	}
 	e.seen[name] = o
+	for _, p := range e.policies {
+		if d, ok := p.(*descriptorPolicy); ok {
+			d.forget()
+		}
+	}
+}
+
+// unsee forgets what was read of the node, which the descriptors' cluster then leaves out.
+func (e *Engine) unsee(name string) {
+	e.seenMu.Lock()
+	defer e.seenMu.Unlock()
+	delete(e.seen, name)
 	for _, p := range e.policies {
 		if d, ok := p.(*descriptorPolicy); ok {
 			d.forget()

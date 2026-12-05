@@ -468,7 +468,9 @@ that runs the config already runs the `delivered` gates too, so a rerun after a 
 the node before it goes on. The gates read the node's current config and facts before each
 attempt. `chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs. An
 upgrade's node that runs the target image already, with other config, gets the run's config the
-same way, through its `beforeDelivery` phase and `delivered` gates, without a reboot.
+same way, through its `beforeDelivery` phase and `delivered` gates, without a reboot, unless the
+upgrade stops at `--until stage`, which changes no running node. A delivery `--until deliver`
+gives its nodes the config one at a time, so it leaves one trial open.
 
 Each step of a phase calls `HookService.Run` on the target, on one node `on.anyOf` selects, or on
 every node `on.each` selects, `maxParallel` at a time. An `on.each` action starts no more nodes
@@ -518,18 +520,21 @@ rule's message:
   carries;
 - each `consistency` rule holds over the cluster's desired documents;
 - each `constraints` rule holds over the cluster as the run leaves it: a run's node with its
-  desired image once the run reboots it into it, and its desired config once an upgrade boots it
-  with it or a delivery gives it; a reboot and a rollback give no config. The other nodes keep what
-  they run, and their `changes` are of their running state;
+  desired image once the run reboots it into it, and its desired config and `change.documents`
+  once an upgrade boots it with it or gives it to a node that runs the image already, or a
+  delivery gives it; a reboot and a rollback give no config. The other nodes keep what they run,
+  and their `changes` are of their running state;
 - no disruptive gate the run passes holds its condition, unless the run has `--allow-disruption`;
-  a delivery checks the `beforeDelivery` gates of every node it gives the config.
+  a delivery checks the `beforeDelivery` gates of every node it gives the config, and an upgrade
+  those of a node that runs its image already.
   Then preflight prints each reason, and the gate passes without its hook, with the reason in the
   trail.
 
 The plan reads the descriptors of the nodes the run changes: a reboot or a delivery whose nodes
 run no descriptor follows their flavor's Go policy, if any, and does not look for a descriptor on
 the other nodes. A node's config documents are read only for a descriptor whose expressions read
-them, or take a node or a config whole, which takes the admin role; a config's version comes from
+them, or give a hook or compare a value that carries a config whole, as a node, a list of nodes,
+a change or a config, which takes the admin role; a config's version comes from
 the node's status. The operator role reboots nodes of a flavor whose descriptor reads no documents,
 unless the cluster is known without fleet documents and the descriptor reads the desired ones,
 which are then the running ones.

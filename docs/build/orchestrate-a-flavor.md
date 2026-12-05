@@ -348,6 +348,14 @@ chalkos.orchestration.constraints = [
 ];
 ```
 
+`after.image` and `after.config` follow how far the run goes: `upgrade --until stage` leaves each
+node's image and config as they run. A run's node's `after.change.<flavor>` fields compare its
+running state with its desired image and config all the same, so the rule above checks the version
+an upgrade aims for, and may refuse `--until stage` for a version that no node runs during that
+run. A delivery counts every node it names as getting the config, also with `config apply --until
+deliver`, which stops after the first node that gets it, so there `after.config` does not promise
+what the later nodes run.
+
 A consistency rule is a CEL rule over every node's desired documents of a cluster, as that every
 node holds the same `Database` spec:
 
