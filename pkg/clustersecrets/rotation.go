@@ -547,6 +547,27 @@ func (s Secrets) acceptedEverywhere(cluster string) *Rotation {
 	return nil
 }
 
+// IssuerOf is the x509-ca material of the cluster that leaves are issued from, chosen as ClientCA
+// chooses the OS CA: its Next once every node accepts it during a rotation that covers it, so a
+// leaf issued then keeps working after the rotation's finish, else its Current.
+func (s Secrets) IssuerOf(cluster, material string) (pki.CertKey, error) {
+	c, err := s.ClusterOf(cluster)
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	m, ok := c.Materials[material]
+	if !ok || m == nil {
+		return pki.CertKey{}, fmt.Errorf("cluster %s holds no material %s; generate it with chalkctl secrets sync --cluster %s", cluster, material, cluster)
+	}
+	if m.Type != materials.X509CA {
+		return pki.CertKey{}, fmt.Errorf("clusters.%s.materials.%s is %s, not %s", cluster, material, m.Type, materials.X509CA)
+	}
+	if m.Next != nil && s.acceptedEverywhere(cluster).covers(material) {
+		return m.Next.CertKey(), nil
+	}
+	return m.Current.CertKey(), nil
+}
+
 // ClientCA is the OS CA client files are issued from: the new one once every node accepts it, so
 // a client file issued during the rotation keeps working after its finish, else the issuing one.
 func (s Secrets) ClientCA() pki.CertKey {

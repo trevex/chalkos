@@ -1,0 +1,130 @@
+package operation
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/trevex/chalkos/pkg/orchestration"
+)
+
+// output writes the step's value as the output o: to the path Outputs names, else its file's
+// default path, else standard output. A file is not replaced without Overwrite. A credential's
+// value never reaches the trail.
+func (x *run) output(o orchestration.Output, v stepValue) error {
+	var text string
+	switch o.Type {
+	case orchestration.OutputTable:
+		t, err := table(v.data())
+		if err != nil {
+			return fmt.Errorf("output %s: %w", o.Name, err)
+		}
+		text = t
+	case orchestration.OutputJSON:
+		data, err := json.MarshalIndent(v.data(), "", "  ")
+		if err != nil {
+			return err
+		}
+		text = string(data) + "\n"
+	default:
+		text = v.text()
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+	}
+	path, ok := x.Outputs[o.Name]
+	if !ok || path == "" {
+		path = "-"
+		if o.File != nil {
+			path = o.File.Default
+		}
+	}
+	if path == "-" {
+		_, err := fmt.Fprint(x.Out, text)
+		return err
+	}
+	mode := fs.FileMode(0o644)
+	if o.File != nil {
+		m, err := o.File.FileMode()
+		if err != nil {
+			return err
+		}
+		mode = fs.FileMode(m)
+	}
+	if _, err := os.Lstat(path); err == nil && !x.Overwrite {
+		return fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := atomicfile.WriteFile(path, []byte(text), mode); err != nil {
+		return err
+	}
+	x.trail("wrote %s (mode %04o)", path, mode)
+	return nil
+}
+
+// table is the rows of v as aligned columns under their names in upper case: v is a list of
+// objects, or an object of one such list, as a hook's facts give one; the columns are the rows'
+// keys, sorted.
+func table(v any) (string, error) {
+	if m, ok := v.(map[string]any); ok && len(m) == 1 {
+		for _, inner := range m {
+			v = inner
+		}
+	}
+	rows, ok := v.([]any)
+	if !ok {
+		return "", errors.New("a table is a list of objects, or an object of one")
+	}
+	keys := map[string]bool{}
+	for _, r := range rows {
+		obj, ok := r.(map[string]any)
+		if !ok {
+			return "", errors.New("a table's rows are objects")
+		}
+		for k := range obj {
+			keys[k] = true
+		}
+	}
+	columns := slices.Sorted(maps.Keys(keys))
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	var head []string
+	for _, c := range columns {
+		head = append(head, strings.ToUpper(c))
+	}
+	fmt.Fprintln(w, strings.Join(head, "\t"))
+	for _, r := range rows {
+		var cells []string
+		for _, c := range columns {
+			cells = append(cells, cell(r.(map[string]any)[c]))
+		}
+		fmt.Fprintln(w, strings.Join(cells, "\t"))
+	}
+	if err := w.Flush(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// cell is a value in a table: a string as it is, nothing for null, any other value as JSON.
+func cell(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(data)
+}

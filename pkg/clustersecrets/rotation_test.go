@@ -946,6 +946,19 @@ func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	if kubeconfigCA(k) != k.Clusters["lab"].Materials["ca"].Next.CertKey() || k.ClientCA() != k.OSCA {
 		t.Error("once every node accepts the new Kubernetes CA, kubeconfigs do not come from it alone")
 	}
+	// An operation's leaves come from a material's new value as kubeconfigs do.
+	lab := k.Clusters["lab"].Materials
+	for material, want := range map[string]pki.CertKey{"ca": lab["ca"].Next.CertKey(), "etcdCA": lab["etcdCA"].Next.CertKey()} {
+		if got, err := k.IssuerOf("lab", material); err != nil || got != want {
+			t.Errorf("IssuerOf(lab, %s) is not the new value: %v", material, err)
+		}
+	}
+	if got, err := k.IssuerOf("edge", "ca"); err != nil || got != k.Clusters["edge"].Materials["ca"].Current.CertKey() {
+		t.Errorf("IssuerOf(edge, ca) is not the current value: %v", err)
+	}
+	if _, err := k.IssuerOf("lab", "serviceAccountKey"); err == nil || err.Error() != "clusters.lab.materials.serviceAccountKey is signing-key, not x509-ca" {
+		t.Errorf("IssuerOf of a signing key: %v", err)
+	}
 }
 
 // A CA the file holds that is no root, as one given by hand, is refused before the rotation
