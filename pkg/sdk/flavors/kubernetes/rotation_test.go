@@ -652,3 +652,32 @@ func TestRotationRefusesAHolderWhoseCutOmitsTheNodeCA(t *testing.T) {
 		t.Error("the rotation began")
 	}
 }
+
+// A control plane whose granted units stay pending after its share holds back the next control
+// plane's turn, and the wait names the units.
+func TestStepWaitsForPendingUnitsBeforeTheNextTurn(t *testing.T) {
+	c, store, d, nodes := lab(t)
+	ctx := context.Background()
+	req := rotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, Begin: true}
+	if _, err := d.Step(ctx, store, nodes, req); err != nil {
+		t.Fatal(err)
+	}
+	cp1 := c.Nodes["cp1"].Node
+	cp1.Mu.Lock()
+	cp1.Stuck = []string{"backup.service"}
+	cp1.Mu.Unlock()
+	c.TakeEvents()
+	var p rotation.Progress
+	for range 4 {
+		var err error
+		if p, err = d.Step(ctx, store, nodes, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if events := c.TakeEvents(); !slices.Contains(events, "cp1 share") || slices.Contains(events, "cp2 share") {
+		t.Errorf("events %v, want cp1's share and not cp2's while backup.service on cp1 is pending", events)
+	}
+	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "cp1" || !strings.Contains(w[0].Err.Error(), "backup.service failed or did not restart") {
+		t.Errorf("waiting for %+v, want cp1's pending backup.service", w)
+	}
+}

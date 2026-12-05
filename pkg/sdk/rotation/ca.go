@@ -206,7 +206,7 @@ func nodeCAHeld(r *Run) (Convergence, error) {
 			if c := CertificateOf(st, client.NameNodeCA); c == nil || c.Fingerprint != nodeCA {
 				return errors.New("holds another node CA")
 			}
-			return nil
+			return UnitsRestarted(name, st)
 		},
 	}, nil
 }

@@ -311,6 +311,9 @@ func runsOn(want []expectation, status StatusFunc) func(ctx context.Context, nam
 		if err := applied(st, want); err != nil {
 			return err
 		}
+		if err := rotation.UnitsRestarted(name, st); err != nil {
+			return err
+		}
 		k, err := status(ctx, name)
 		if err != nil {
 			return err
@@ -378,7 +381,12 @@ func workersTrust(ctx context.Context, r *rotation.Run) ([]rotation.NodeWait, er
 		What:    "to trust the Kubernetes CAs",
 		Done:    "%s trusts the Kubernetes CAs",
 		Deliver: r.DeliverMaterials,
-		Check:   func(_ context.Context, _ string, st *nodev1.StatusResponse) error { return applied(st, want) },
+		Check: func(_ context.Context, name string, st *nodev1.StatusResponse) error {
+			if err := applied(st, want); err != nil {
+				return err
+			}
+			return rotation.UnitsRestarted(name, st)
+		},
 	}), nil
 }
 
@@ -403,8 +411,11 @@ func refreshKubernetesCA(ctx context.Context, r *rotation.Run, refresh bool) ([]
 	if waits := r.Converge(ctx, workers(r), rotation.Convergence{
 		What:    "to use a kubelet client certificate of the new CA",
 		Deliver: r.DeliverMaterials,
-		Check: func(_ context.Context, _ string, st *nodev1.StatusResponse) error {
-			return rotation.IssuedBy(st, kpki.NameKubeletClient, ca)
+		Check: func(_ context.Context, name string, st *nodev1.StatusResponse) error {
+			if err := rotation.IssuedBy(st, kpki.NameKubeletClient, ca); err != nil {
+				return err
+			}
+			return rotation.UnitsRestarted(name, st)
 		},
 	}); len(waits) > 0 {
 		return waits, nil
@@ -566,10 +577,19 @@ func usingTheNewKey(ctx context.Context, r *rotation.Run) (*rotation.Guard, erro
 			err = check(ctx, name, st)
 		}
 		if err != nil {
-			return &rotation.Guard{Reason: fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, targetNames[kind], err)}, nil
+			return &rotation.Guard{Reason: notUsingTheNewKey(name, targetNames[kind], err)}, nil
 		}
 	}
 	return nil, nil
+}
+
+// notUsingTheNewKey is the reason of usingTheNewKey's guard while the control plane name does not
+// confirm the new key, err saying why: a pending granted unit is named as such.
+func notUsingTheNewKey(name, key string, err error) string {
+	if pe, ok := errors.AsType[*rotation.PendingUnitsError](err); ok {
+		return fmt.Sprintf("%s holds the new %s, but %v; the old one is removed only once every control plane runs with the new one", name, key, pe)
+	}
+	return fmt.Sprintf("%s does not confirm that it uses the new %s: %v; the old one is removed only once every control plane does, so none signs or encrypts with it any more", name, key, err)
 }
 
 // finishRewrite is what FinishGuard records as done with Run.Done once it rewrote the encrypted

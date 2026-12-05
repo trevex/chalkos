@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
@@ -180,19 +182,33 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 // below RunDir/materials/<unit>, as materials.Grant lays them out, and returns the units whose
 // files changed.
 func (l Loader) GrantMaterials() ([]string, error) {
-	var grants map[string][]string
-	if l.Contract.Secrets != nil {
-		d, err := materials.Decode(l.Contract.Secrets)
-		if err != nil {
-			return nil, err
-		}
-		grants = d.GrantTo
+	grants, err := l.grants()
+	if err != nil {
+		return nil, err
 	}
 	changed, err := materials.Grant(l.RunDir, grants, l.Materials)
 	if err != nil {
 		return nil, fmt.Errorf("grant the materials: %w", err)
 	}
 	return changed, nil
+}
+
+// GrantedUnits are the units the image grants materials to, in name order.
+func (l Loader) GrantedUnits() ([]string, error) {
+	grants, err := l.grants()
+	return slices.Sorted(maps.Keys(grants)), err
+}
+
+// grants are the materials the image grants each unit, by unit.
+func (l Loader) grants() (map[string][]string, error) {
+	if l.Contract.Secrets == nil {
+		return nil, nil
+	}
+	d, err := materials.Decode(l.Contract.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	return d.GrantTo, nil
 }
 
 // Apply writes what the identity determines and sets the hostname.

@@ -967,8 +967,8 @@ func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) erro
 }
 
 // materialsFor are the materials a delivery carries to the node t, which reports the contract c
-// and the status st: its cut, when --materials asks for it or the node does not hold what the cut
-// gives, and nil otherwise. The cut follows the declarations of the image the fleet documents give
+// and the status st: its cut, when --materials asks for it, the node does not hold what the cut
+// gives, or it reports granted units pending, which the delivery restarts; nil otherwise. The cut follows the declarations of the image the fleet documents give
 // the node, which chalkctl reads itself: a node never chooses what it receives. Staged config
 // carries none, and without the secrets file nothing is cut.
 func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
@@ -994,8 +994,19 @@ func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *no
 	if held := st.GetMaterials(); held != nil && held.GetCluster() == cut.GetCluster() && held.GetStoreVersion() > cut.GetStoreVersion() {
 		return nil, fmt.Errorf("%s holds materials of store version %d, newer than the secrets file's %d; use the current secrets file", t.name, held.GetStoreVersion(), cut.GetStoreVersion())
 	}
-	if !f.materials && sdkmaterials.Current(st.GetMaterials(), cut) {
+	current := sdkmaterials.Current(st.GetMaterials(), cut)
+	pending := len(st.GetMaterials().GetPendingUnits()) > 0
+	switch {
+	case f.materials:
+	case current && !pending:
 		return nil, nil
+	case current && (f.try > 0 || f.ignoreReadiness):
+		// The node holds its materials and only its pending units wait for them: a trial
+		// delivers config alone, and a later delivery restarts them.
+		return nil, nil
+	case current:
+		// A delivery of materials restarts the granted units still on the files before.
+		return cut, nil
 	}
 	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that
 	// changes ordered versions puts the coordinators on trial and refuses --materials, so their

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/materials"
@@ -178,5 +179,61 @@ func TestStepContinuesARotationOfADroppedMaterial(t *testing.T) {
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 	if p.Finished.Target.Name != "clusterToken" || store.Secrets().Clusters["db-a"].Rotation != nil {
 		t.Errorf("finished %+v", p.Finished)
+	}
+}
+
+// pend makes the node report units as pending, and stuck those a delivery leaves pending.
+func pend(n *rotationtest.Node, pending, stuck []string) {
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	n.Pending, n.Stuck = pending, stuck
+}
+
+// A phase delivered to a node whose granted units do not run with their materials is not applied:
+// the driver delivers again, which restarts them, and waits while they stay pending, naming them.
+// It moves on once they run with the materials, though the node held them all along.
+func TestStepWaitsForPendingUnits(t *testing.T) {
+	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
+	pend(c.Nodes["v1"], nil, []string{"db.service"})
+	for range 5 {
+		p, err := d.Step(t.Context(), store, nodes, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Begin = false
+		if r := p.Rotation; r == nil || r.Phase != clustersecrets.PhaseAccept || r.Applied {
+			t.Fatalf("the rotation moved on to %+v while db.service on v1 is pending", r)
+		}
+	}
+	p, err := d.Step(t.Context(), store, nodes, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "v1" || w[0].Failed || !strings.Contains(w[0].Err.Error(), "db.service") || !strings.Contains(w[0].Err.Error(), "chalkctl logs v1 --unit=db.service, see chalkctl status v1") || strings.Contains(w[0].Err.Error(), "systemctl") {
+		t.Fatalf("waiting for %+v, want v1 with db.service named", w)
+	}
+	// db.service starts once restarted again; a new Driver, as of a resumed run, delivers again
+	// although v1 holds its materials.
+	pend(c.Nodes["v1"], []string{"db.service"}, nil)
+	d = &rotation.Driver{Client: "rotation-test"}
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		return p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseSwitch
+	})
+	if n := c.Nodes["v1"]; len(n.Pending) != 0 {
+		t.Errorf("v1 reports %v pending, want them restarted by another delivery", n.Pending)
+	}
+}
+
+// A node that could not read its granted units' states confirms nothing: its materials section
+// carries an error in place of the pending units.
+func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
+	st := &nodev1.StatusResponse{Errors: []*nodev1.SectionError{{Section: "materials", Message: "read which granted units run with their files: systemctl did not answer"}}}
+	err := rotation.UnitsRestarted("v1", st)
+	if err == nil || !strings.Contains(err.Error(), "systemctl did not answer") {
+		t.Errorf("err = %v, want the materials section's error", err)
+	}
+	if err := rotation.UnitsRestarted("v1", &nodev1.StatusResponse{}); err != nil {
+		t.Errorf("a node without materials: %v", err)
 	}
 }

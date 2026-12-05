@@ -1131,6 +1131,7 @@ of each.
 | `cluster` | string | The cluster the materials are of. |
 | `store_version` | uint64 | The store version of the secrets file they were cut from. |
 | `materials` | list of MaterialDigest | The digest of each material, in name order. |
+| `pending_units` | list of string | The units granted materials that do not run with the files granted to them now, in name order: those that started before their files last changed, and those that failed. An inactive unit is not listed. A delivery of materials restarts the listed units. |
 
 Field types: [MaterialDigest](#message-materialdigest).
 

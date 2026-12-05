@@ -412,6 +412,11 @@ func Read(dir, name string) (Files, error) {
 	return s.Read(name)
 }
 
+// GrantDir is the directory below runDir that Grant gives the unit its files in. Grant replaces
+// each file by a rename and leaves a file it keeps untouched, so the directory's modification time
+// is when the unit's files last changed.
+func GrantDir(runDir, unit string) string { return filepath.Join(runDir, "materials", unit) }
+
 // Grant gives each unit of grants the files of the materials it names, copied from the materials
 // below dir to runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit
 // loads with LoadCredential=material:<that directory>. Every granted unit gets its directory,
@@ -454,7 +459,7 @@ func Grant(runDir string, grants map[string][]string, dir string) (changed []str
 				files[name+"."+file] = data
 			}
 		}
-		synced, err := syncFiles(filepath.Join(root, unit), files)
+		synced, err := syncFiles(GrantDir(runDir, unit), files)
 		if err != nil {
 			return nil, err
 		}

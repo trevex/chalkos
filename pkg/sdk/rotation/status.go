@@ -3,6 +3,7 @@ package rotation
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -32,6 +33,34 @@ func sameFingerprints(a, b []string) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(a, b)
+}
+
+// UnitsRestarted checks that the node's status lists no pending units: units granted materials
+// that failed, or did not start again since their files last changed, and so may still use the
+// values before. A delivery of materials restarts them. Check it after a delivery of materials: a
+// node that holds them confirms nothing while a unit runs with the old ones. A node that could not
+// tell which units are pending, whose status carries an error of its materials section, confirms
+// nothing either. Its error for pending units is a *PendingUnitsError.
+func UnitsRestarted(name string, st *nodev1.StatusResponse) error {
+	for _, e := range st.GetErrors() {
+		if e.GetSection() == "materials" {
+			return fmt.Errorf("its materials are unknown, so it cannot tell whether its granted units run with them: %s; see chalkctl status %s", e.GetMessage(), name)
+		}
+	}
+	if units := st.GetMaterials().GetPendingUnits(); len(units) > 0 {
+		return &PendingUnitsError{Node: name, Units: units}
+	}
+	return nil
+}
+
+// PendingUnitsError is the error of a node whose status lists pending units.
+type PendingUnitsError struct {
+	Node  string
+	Units []string
+}
+
+func (e *PendingUnitsError) Error() string {
+	return fmt.Sprintf("%s failed or did not restart with the delivered materials; check with chalkctl logs %s --unit=%s, see chalkctl status %s", strings.Join(e.Units, ", "), e.Node, e.Units[0], e.Node)
 }
 
 // CertificateOf returns the status of the node's certificate of the name.

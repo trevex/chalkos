@@ -61,6 +61,7 @@ trust:
   kubelet serving CA    <fingerprint> (issues)
   service-account keys  <fingerprint> (issues)
   encryption keys       <fingerprint> (issues)
+materials: cluster cluster, store version <n>
 time: synchronised to <server>, offset <offset> s
 ```
 
@@ -72,6 +73,7 @@ The placeholders stand for values that differ on every node:
 - `<policy-version>` is the version of chalkos the image was built with.
 - `<hash>` is the first 12 hex characters of the hash of an output's files.
 - `<date>` is an expiry date, such as `2027-10-10`.
+- `<n>` is the version of the secrets file the node's materials were cut from.
 - `<fingerprint>` is the first 16 hex characters of a CA's fingerprint.
 - `<server>` and `<offset>` are chrony's time source and the clock's offset from it, in seconds
   with a sign.
@@ -91,8 +93,9 @@ cp1: 3 problems: boot not found healthy yet, volume data missing, unit demo.serv
 A problem is a line that needs a look: a config or image that is not the fleet documents', a trial
 or an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
 policy that failed, a volume missing or not mounted, a disk not found, an output whose renderer
-failed, a certificate with a problem, a clock that is not synchronised, a failed unit, and what each
-flavor counts, such as a Kubernetes Node that is not Ready or a BGP session that is not established.
+failed, a certificate with a problem, a pending unit, a clock that is not synchronised, a failed
+unit, and what each flavor counts, such as a Kubernetes Node that is not Ready or a BGP session
+that is not established.
 The sections below explain each.
 
 ## Read the config line
@@ -339,6 +342,15 @@ fingerprint. `(issues)` marks the one that signs new certificates. Two fingerpri
 are normal during a rotation and wrong outside one.
 [Manage access and certificates](access.md#act-at-the-pauses-of-a-rotation) explains the
 phases.
+
+## Read the materials line
+
+`materials: cluster <cluster>, store version <n>` names the cluster and the version of the
+secrets file the node's materials were cut from. `; pending units <unit>, ...` follows when a unit
+granted materials failed, or still runs with the files from before its last delivery.
+`chalkctl config apply <node>` then delivers the node's materials again, also when it holds them,
+which restarts the pending units, failed ones too. A trial or `--ignore-readiness` delivers config
+alone and leaves them pending. Read the journal of a unit that stays pending.
 
 ## Read the time line
 
