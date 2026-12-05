@@ -666,6 +666,9 @@ hook answers `OK` with the stages as its facts:
 
 ```json
 {"stages": [
+  {"name": "wal-format", "select": "true", "image": "running",
+   "config": {"patches": [{"kind": "Database", "name": "main", "patch": {"spec": {"walFormat": 7}}}]},
+   "versions": {"wal": 7}, "done": "cluster.nodes.all(n, n.status.acmedb.walVersion == stage.versions.wal)"},
   {"name": "replicas", "select": "!role.leader", "image": "desired", "config": "desired",
    "versions": {"wal": 7}, "requires": "cluster.nodes.all(n, n.status.acmedb.member)"},
   {"name": "leader", "select": "role.leader", "image": "desired", "config": "desired",
@@ -676,19 +679,29 @@ hook answers `OK` with the stages as its facts:
 | Field | Meaning |
 | --- | --- |
 | `name` | the stage's name in the record and the trail; `rest` is the engine's |
-| `select` | CEL: the run's nodes the stage takes, of those no earlier stage took |
+| `select` | CEL: the run's nodes the stage takes; a node may be in several stages |
 | `order` | the stage's waves, as the descriptor's `order`; the descriptor's when unset |
-| `image` | `desired` for an upgrade's stage, `running` for a delivery's |
-| `config` | `desired`; a delivery's stage needs it |
+| `image` | `desired`, which only an upgrade gives, or `running` |
+| `config` | `desired`, or `{"patches": [{kind, name, patch}]}`: RFC 7386 merge patches on the node's running documents; a stage on the running image needs one |
 | `requires` | CEL that must hold when the stage starts, else the run fails |
 | `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage |
 | `versions` | values `requires` and `done` read as `stage.versions` |
 
 The engine checks the answer as it reads it. An unknown field, a stage without a name, `select` or
-`image`, or an expression that does not compile fails the run and names the stage. A stage whose
-`config` is merge patches (`{"patches": […]}`), or one that keeps the image in an upgrade or
-changes it in a delivery, fails the run too: a stage gives what its run gives, an upgrade the
-desired image and a delivery the desired config.
+`image`, or an expression that does not compile fails the run and names the stage. So does a stage
+the engine doesn't deliver:
+
+- a desired image in a delivery: `chalkctl upgrade` installs images;
+- a desired image with merge patches: give the image with the desired config;
+- the running image without config, which changes nothing;
+- config alone in an upgrade that withholds config, as below the admin role.
+
+A stage with merge patches gives each node the documents it runs, with each patch merged into the
+document of its kind and name. Documents whose values the node doesn't show, as a `Secret`, come
+from the fleet documents, and a patch of one, or of a document the node doesn't run, fails the
+node's delivery. The node checks the result like any config. A stage on the running image delivers
+config without a reboot, through the `beforeDelivery` and `delivered` phases; one with the desired
+image upgrades its nodes.
 
 A `DENIED` refuses the run with the hook's reason and message before any node changes, except
 that a node the engine staged the target image on for planning keeps it staged. A downgrade the
