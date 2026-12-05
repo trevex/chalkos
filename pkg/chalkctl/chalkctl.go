@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"text/tabwriter"
 	"time"
 
@@ -56,6 +57,12 @@ type app struct {
 	// executor names chalkctl's runs on the nodes, as "chalkctl/alice@x1#3f9a"; stateHome is
 	// $XDG_STATE_HOME, empty for ~/.local/state. New sets both.
 	executor, stateHome string
+	// cacheHome is $XDG_CACHE_HOME, else ~/.cache, which the descriptors chalkctl reads are kept
+	// under; empty keeps none. New sets it.
+	cacheHome string
+	// args are the command line New was given, which names the flavor commands chalkctl adds:
+	// those of the fleet's images, or of the node --address names.
+	args []string
 	// fleets are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	fleets map[string]*fleet.Set
@@ -72,6 +79,10 @@ type Options struct {
 	// Flavors are the flavors chalkctl knows, such as flavors.Builtin() of pkg/chalkctl/flavors
 	// with a program's own appended.
 	Flavors []flavor.Plugin
+	// Args is the command line the command tree will run, without the program's name, from
+	// which chalkctl adds the commands of the flavors of the fleet documents' images; nil adds
+	// none, as for generated reference pages.
+	Args []string
 }
 
 // New returns chalkctl's root command with the flavors of opts, age and SSH keys from the user's
@@ -81,6 +92,10 @@ func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
 	a := &app{home: home, readSecret: ttySecret}
 	a.executor, a.stateHome = executorName(), os.Getenv("XDG_STATE_HOME")
+	a.cacheHome, a.args = os.Getenv("XDG_CACHE_HOME"), opts.Args
+	if a.cacheHome == "" && home != "" {
+		a.cacheHome = filepath.Join(home, ".cache")
+	}
 	a.setFlavors(opts.Flavors)
 	if err := a.sdk.Check(); err != nil {
 		panic(err)
