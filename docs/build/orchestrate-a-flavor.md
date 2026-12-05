@@ -521,7 +521,8 @@ three kinds:
   its CEL selects and that answers, or with `on.each` on every node it selects. `on` sees each
   node's desired documents and the roles they declare, with empty status: an operation runs
   without a facts sweep. `steps.<name>` is the hook's facts. A `RETRY` asks again after the hook's
-  delay until `--timeout`; a `DENIED` ends the operation.
+  delay; a `DENIED` ends the operation. `--timeout`, 10 minutes by default, bounds the whole
+  operation, every step included.
 - `on.engine.issue` issues a leaf from a managed `x509-ca` material of the cluster, from the
   material's new value once every node accepts it during a rotation. `steps.<name>` holds `cert`,
   `key` and `ca`, each PEM.
@@ -535,19 +536,22 @@ name, each with `urls` by port name) and `flags`. `chalkosLib.cel.endpointURL` g
 `endpointRef`. A hook step's `on` sees `node` and `role` besides. An operation that calls a write
 hook raises the cluster's fence before its first call, as `chalkctl node hook` does.
 
-An operation with an `issue` step needs the secrets file; the others run with a reader client
-file too, and the node checks each hook's role.
+An operation with an `issue` step needs the secrets file. The others run with a client file too,
+of the highest role their hooks need, as the operation's help says, and the node checks each
+hook's role.
 
 ### Outputs
 
 A step's `output` gives what it holds as `credential`, `table`, `text` or `json`: a hook step's
 message is its text and its facts its table or JSON, a render step's text all of them. A table is
 a list of objects, or an object of one list, as a hook's facts give one. An output with `file` is
-written to the file's default path, or to the path of its flag, `--<name>`, with the file's mode;
-an existing file stays unless `--overwrite` is given. `-` writes it to standard output.
+written to the file's default path, or to the path of its flag, `--<name>`, with the file's mode,
+0600 for a credential and 0644 for another output when the descriptor gives none; an existing
+file stays unless `--overwrite` is given. `-` writes it to standard output.
 
-A `credential` is written to a file only, unless the operator names `-`, and never reaches the
-trail: the trail holds the SHA-256 of an issued certificate.
+The output of an `issue` step, and of a `render` step whose values read an issued leaf, is of type
+`credential`, which the build checks. A credential is written to a file only, unless the operator
+names `-`, and never reaches the trail: the trail holds the SHA-256 of an issued certificate.
 
 ```nix
 chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
@@ -591,16 +595,21 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    `apply`, `client`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`,
    `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
    `upgrade`, `validate` or `version` fails the image's build.
-2. A name of a flavor of the fleet documents' images. A name two flavors claim is dropped for
-   both, with a warning; their other names still work.
+2. A name of a flavor of the fleet documents' images, of the cluster `--cluster` names when
+   several clusters carry the flavor. A name two flavors claim is dropped for both, with a
+   warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
+   it is a chalkctl command's.
 3. Without such a flavor, and with `--address NODE=ADDR`, the descriptor of the image that node
    runs.
-4. Otherwise `unknown command`, which names the flavors chalkctl found.
+4. Otherwise `unknown command`, which names the flavors chalkctl found, after a warning for each
+   fleet document or image chalkctl could not read.
 
 chalkctl keeps every descriptor it reads under `$XDG_CACHE_HOME/chalkos/descriptors`, by digest.
-The help lists the flavors under "Flavors (from the fleet's images)" from an image directory, or
-from the cache for an image in a registry or a directory that is gone, so it reads no registry and
-dials no node. The root command takes no `--fleet`: its help finds the fleet documents through
+The help and completion list the flavors under "Flavors (from the fleet's images)" from an image
+directory, or from the cache for an image in a registry or a directory that is gone, so they read
+no registry and dial no node. A command line that names a flavor or `run` reads an image a tag
+names from its registry first, since the tag may have moved, and falls back to the cache when the
+registry fails. An image a digest pins is read once, also when it carries no descriptor. The root command takes no `--fleet`: its help finds the fleet documents through
 `$CHALKOSFLEET` or `chalkos.yaml` in the current directory.
 
 The build checks an operation as it checks the rest of the descriptor: its hooks and their
