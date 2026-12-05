@@ -70,6 +70,13 @@ func builtins() []hook.Handler {
 		hook.Read("builtin-admin", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
 			return hook.OK(hook.None{}, "done")
 		}),
+		// builtin-node names the caller it was handed.
+		hook.Read("builtin-node", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[echoFacts] {
+			if c.Peer == nil {
+				return hook.OK(echoFacts{}, "no peer")
+			}
+			return hook.OK(echoFacts{Message: c.Peer.Subject.CommonName}, "called by %s", c.Peer.Subject.CommonName)
+		}),
 		// builtin-late answers once its deadline passed.
 		hook.Read("builtin-late", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 			<-ctx.Done()
@@ -79,7 +86,7 @@ func builtins() []hook.Handler {
 }
 
 // hookTable is the table of an image with the fixture program's hooks and the built-in hooks, of
-// the operator role but builtin-admin; edit changes the schemas first.
+// the operator role but builtin-admin and builtin-node; edit changes the schemas first.
 func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *hook.Table {
 	t.Helper()
 	schemas := map[string]*hookv1.HookSchema{}
@@ -100,9 +107,9 @@ func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *
 		if err != nil {
 			t.Fatal(err)
 		}
-		role := hook.RoleOperator
-		if name == "builtin-admin" {
-			role = hook.RoleAdmin
+		role := map[string]string{"builtin-admin": hook.RoleAdmin, "builtin-node": hook.RoleNode}[name]
+		if role == "" {
+			role = hook.RoleOperator
 		}
 		how := fmt.Sprintf(`"program": [%q]`, fixtureProgram)
 		if builtin[name] {
@@ -306,6 +313,33 @@ func TestHookRoles(t *testing.T) {
 	}
 	if _, err := runHook(s, context.WithValue(context.Background(), consoleKey{}, true), admin); err != nil {
 		t.Errorf("the console's call of an admin hook: %v", err)
+	}
+}
+
+// TestHookNodeRole checks that a node peer reaches hooks of the node role alone, and only it
+// does, and that a built-in hook is handed the caller's certificate.
+func TestHookNodeRole(t *testing.T) {
+	s, _, _ := hookServer(t)
+	c := newCreds(t)
+	ck, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w1, _ := pki.ParseCertificate([]byte(ck.Certificate))
+	node := rpc.WithPeer(asRole(pki.RoleNode), w1)
+	resp, err := runHook(s, node, &hookv1.RunRequest{Hook: "builtin-node"})
+	if err != nil || resp.Facts.Fields["message"].GetStringValue() != "w1" {
+		t.Errorf("a node's call of a node hook: %v %v, want it called by w1", resp, err)
+	}
+	for _, name := range []string{"echo", "builtin-echo", "builtin-admin"} {
+		_, err := runHook(s, node, &hookv1.RunRequest{Hook: name, Args: args(t, map[string]any{"message": "hi"})})
+		if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "needs the") {
+			t.Errorf("a node's call of %s: %v", name, err)
+		}
+	}
+	_, err = runHook(s, asRole(pki.RoleAdmin), &hookv1.RunRequest{Hook: "builtin-node"})
+	if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "hook builtin-node needs the node role") {
+		t.Errorf("an admin's call of a node hook: %v", err)
 	}
 }
 

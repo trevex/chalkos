@@ -9,6 +9,7 @@ package hook
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -47,6 +48,9 @@ type Call struct {
 	Staged       bool
 	// Deadline is when the call's answer is of no more use.
 	Deadline time.Time
+	// Peer is the caller's verified certificate, which chalkd hands its built-in hooks; nil for a
+	// program, on the console, and for a built-in hook of a staged image.
+	Peer *x509.Certificate
 	// Log writes the hook's log lines to the call's log, which chalkd puts in the journal with the
 	// call's ID; slog's default logger when nil. A built-in hook logs through it: chalkd's own
 	// default logger is not the call's.

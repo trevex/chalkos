@@ -255,27 +255,6 @@ func checkNodeName(name string) error {
 	return nil
 }
 
-// notRevoked refuses to renew the node certificate of a revoked node. Without the revoked nodes,
-// the node may be among them: nothing is renewed until they can be read.
-func (k *side) notRevoked(ctx context.Context, name string) error {
-	list, err := k.hooks.RevokedNodes(ctx)
-	if _, ok := errors.AsType[rpc.Coded](err); ok {
-		return err
-	}
-	if err != nil {
-		return rpc.Errorf(connect.CodeUnavailable, "%w; no node certificate is renewed until they can be read", err)
-	}
-	at, ok := list[name]
-	if !ok {
-		return nil
-	}
-	since := ""
-	if !at.IsZero() {
-		since = " since " + at.UTC().Format(time.RFC3339)
-	}
-	return rpc.Errorf(connect.CodePermissionDenied, "node %s is revoked%s; chalkctl node unrevoke %s lets it renew again", name, since, name)
-}
-
 // loadRevoked reads the revoked nodes through the control plane's own API server.
 func (k *side) loadRevoked(ctx context.Context) (revoked.List, error) {
 	cs, _, err := k.apiClient(k.controlPlane)

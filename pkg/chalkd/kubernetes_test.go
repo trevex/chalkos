@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	corev1 "k8s.io/api/core/v1"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
@@ -20,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/effects"
 	"github.com/trevex/chalkos/pkg/flavor"
+	"github.com/trevex/chalkos/pkg/hook"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
@@ -73,11 +75,36 @@ func addKubernetes(t *testing.T, s *Server, kind string, share bool, adjust ...f
 	// it, until the test binary ends.
 	t.Cleanup(k.Stop)
 	s.Plugins = chalkdtest.Plugins(t, s, flavor.Kubernetes, k)
+	s.HookTable = kubernetesHooks(t, k)
 	addFlavorEffects(t, s)
 	prepareErrorHint(t, s)
 	s.Loader.Writer = k
 	kubernetestest.WriteNode(t, paths, kind, share)
 	return k
+}
+
+// kubernetesHooks is the hook table of a Kubernetes image: the flavor's built-in hooks, of the
+// roles its module gives them.
+func kubernetesHooks(t *testing.T, k *kubernetesplugin.Plugin) *hook.Table {
+	t.Helper()
+	roles := map[string]string{kubernetesplugin.IssueNodeCertificateHook: hook.RoleNode}
+	table := hook.Table{APIVersion: hook.TableAPIVersion, Flavor: flavor.Kubernetes, Hooks: map[string]hook.Entry{}}
+	for _, h := range k.Hooks() {
+		schema, err := protojson.Marshal(h.Schema())
+		if err != nil {
+			t.Fatal(err)
+		}
+		table.Hooks[h.Name()] = hook.Entry{Builtin: true, Role: roles[h.Name()], Schema: schema}
+	}
+	data, err := json.Marshal(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := hook.ParseTable(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
 }
 
 // declareKubernetes has the running image of s declare the Kubernetes images' materials.

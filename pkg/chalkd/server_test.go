@@ -395,7 +395,7 @@ var deniedEverything = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Disks": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied,
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
 	"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented,
-	"RenewNodeCertificate": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
+	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
 	"DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
 	"RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
@@ -403,15 +403,16 @@ var deniedEverything = map[string]connect.Code{
 }
 
 // nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
-// API, and the unimplemented RPCs of the flavors, RenewNodeCertificate among them.
+// API, the unimplemented RPCs of the flavors, and HookService.Run, which admits it to hooks of the
+// node role alone; the test image declares none.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
-	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
+	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented,
 	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
 	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented,
 	"UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
-	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
+	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument,
 }
 
 // clientWithOrganization issues a client certificate with the Organization given, bypassing the
@@ -580,8 +581,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = k.EtcdRemoveMember(ctx, &kubernetesv1.EtcdRemoveMemberRequest{Member: "cp2"})
 	case "EtcdLeave":
 		_, err = k.EtcdLeave(ctx, &kubernetesv1.EtcdLeaveRequest{})
-	case "RenewNodeCertificate":
-		_, err = k.RenewNodeCertificate(ctx, &kubernetesv1.RenewNodeCertificateRequest{})
 	case "RotationStep":
 		_, err = k.RotationStep(ctx, &kubernetesv1.RotationStepRequest{Step: kubernetesv1.RotationStep_ROTATION_STEP_COUNT_ENCRYPTED})
 	case "Logs":
@@ -680,7 +679,7 @@ func TestAuthorisation(t *testing.T) {
 			// An empty request and a reset without config are refused after authorisation; refusing
 			// them means the call got through.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
+				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument, "RevokeNode": connect.CodeUnimplemented,
 				"UnrevokeNode": connect.CodeUnimplemented, "Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// A certificate of the OS CA without a role's Organization grants nothing.

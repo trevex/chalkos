@@ -74,6 +74,46 @@ func TestNodeRenewReachesAnExpiredNode(t *testing.T) {
 	}
 }
 
+// TestNodeRenewRefusesARetiredName issues a retired node no certificate.
+func TestNodeRenewRefusesARetiredName(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	before := s.Certificate.Fingerprint()
+	if _, err := ta.secrets.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	ta.saveSecrets(t)
+	err := ta.run(context.Background(), ta.args([]string{"node", "renew", "n1"}, addr))
+	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("node renew = %v, want %q", err, want)
+	}
+	if s.Certificate.Fingerprint() != before {
+		t.Error("a retired node got a new certificate")
+	}
+}
+
+// TestRunDoesNotRenewARetiredNode checks that a run's renewer issues a retired node no
+// certificate: the engine fails the node with the renewer's error.
+func TestRunDoesNotRenewARetiredNode(t *testing.T) {
+	ta := newTestApp(t)
+	c, err := ta.loadAt(context.Background(), ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := nodeRenewer{nodeSet{cluster: c, creds: &credentials{secrets: &ta.secrets}}}
+	if _, _, err := r.Renew(context.Background(), "n1"); err != nil {
+		t.Fatalf("n1 before it is retired: %v", err)
+	}
+	if _, err := ta.secrets.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = r.Renew(context.Background(), "n1")
+	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || err.Error() != want {
+		t.Errorf("Renew = %v, want %q", err, want)
+	}
+}
+
 func TestNodeRenewVerifiesTheNode(t *testing.T) {
 	ta := newTestApp(t)
 	other := newTestApp(t)

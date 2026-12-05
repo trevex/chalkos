@@ -1652,9 +1652,9 @@ The definition is `api/chalkos/kubernetes/v1/kubernetes.proto`, package `chalkos
 ## KubernetesService { #kubernetesservice }
 
 KubernetesService is the API of the node's Kubernetes side. Each method's comment names the
-modes it is available in and the least role a client certificate needs, as on NodeService.
-Only nodes call RenewNodeCertificate, with the node role. On an image without the Kubernetes
-flavor every method fails with UNIMPLEMENTED, before the mode and the role are checked.
+modes it is available in and the least role a client certificate needs, as on NodeService. On
+an image without the Kubernetes flavor every method fails with UNIMPLEMENTED, before the mode
+and the role are checked.
 
 ### Status { #kubernetes-method-status }
 
@@ -1824,31 +1824,6 @@ The request of EtcdLeave.
 The response of EtcdLeave, once the node is out of etcd.
 
 No fields.
-
-### RenewNodeCertificate { #kubernetes-method-renewnodecertificate }
-
-RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
-the names of the node certificate it authenticated with. It answers on control-plane nodes
-and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-flavor.
-
-Request: RenewNodeCertificateRequest. Response: RenewNodeCertificateResponse.
-
-#### RenewNodeCertificateRequest { #kubernetes-message-renewnodecertificaterequest }
-
-The request of RenewNodeCertificate.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `certificate_request` | bytes | PKCS #10 certificate request (DER) signed with the node's new key, which never leaves the node. Only its key is used; the names come from the caller's certificate. |
-
-#### RenewNodeCertificateResponse { #kubernetes-message-renewnodecertificateresponse }
-
-The response of RenewNodeCertificate.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `certificate_chain` | bytes | The new node certificate followed by the certificate of the node CA that issued it (PEM). |
 
 ### RotationStep { #kubernetes-method-rotationstep }
 

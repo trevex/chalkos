@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -79,6 +80,9 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 
 // installNode installs the node t with the flags f; ctx carries the fence it seeds the node with.
 func (a *app) installNode(ctx context.Context, f installFlags, t *target) error {
+	if err := sdk.IssuableName(t.secrets, t.name, time.Now()); err != nil {
+		return err
+	}
 	p := f.pin
 	cert := t.creds.cert
 	trust := sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source}

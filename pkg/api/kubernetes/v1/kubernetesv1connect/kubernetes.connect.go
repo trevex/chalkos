@@ -43,9 +43,6 @@ const (
 	// KubernetesServiceEtcdLeaveProcedure is the procedure name of the KubernetesService's EtcdLeave
 	// RPC.
 	KubernetesServiceEtcdLeaveProcedure = "/chalkos.kubernetes.v1.KubernetesService/EtcdLeave"
-	// KubernetesServiceRenewNodeCertificateProcedure is the procedure name of the KubernetesService's
-	// RenewNodeCertificate RPC.
-	KubernetesServiceRenewNodeCertificateProcedure = "/chalkos.kubernetes.v1.KubernetesService/RenewNodeCertificate"
 	// KubernetesServiceRotationStepProcedure is the procedure name of the KubernetesService's
 	// RotationStep RPC.
 	KubernetesServiceRotationStepProcedure = "/chalkos.kubernetes.v1.KubernetesService/RotationStep"
@@ -107,13 +104,6 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("EtcdLeave"),
 			Procedure:  KubernetesServiceEtcdLeaveProcedure,
-		}
-	})
-	kubernetesServiceRenewNodeCertificateSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("RenewNodeCertificate"),
-			Procedure:  KubernetesServiceRenewNodeCertificateProcedure,
 		}
 	})
 	kubernetesServiceRotationStepSpec = sync.OnceValue(func() connect.Spec {
@@ -191,11 +181,6 @@ type KubernetesServiceClient interface {
 	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
 	// Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
-	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
-	// the names of the node certificate it authenticated with. It answers on control-plane nodes
-	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-	// flavor.
-	RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error)
 	// RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
 	// Kubernetes flavor. The call is fenced.
@@ -285,11 +270,6 @@ type KubernetesServiceHandler interface {
 	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
 	// Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
-	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
-	// the names of the node certificate it authenticated with. It answers on control-plane nodes
-	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-	// flavor.
-	RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error)
 	// RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
 	// Kubernetes flavor. The call is fenced.
@@ -352,7 +332,6 @@ func RegisterKubernetesServiceHandler(server *connect.Server, svc KubernetesServ
 		connect.Method{Spec: kubernetesServiceEtcdMembersSpec(), Handler: adapter.etcdMembers},
 		connect.Method{Spec: kubernetesServiceEtcdRemoveMemberSpec(), Handler: adapter.etcdRemoveMember},
 		connect.Method{Spec: kubernetesServiceEtcdLeaveSpec(), Handler: adapter.etcdLeave},
-		connect.Method{Spec: kubernetesServiceRenewNodeCertificateSpec(), Handler: adapter.renewNodeCertificate},
 		connect.Method{Spec: kubernetesServiceRotationStepSpec(), Handler: adapter.rotationStep},
 		connect.Method{Spec: kubernetesServiceDrainNodeSpec(), Handler: adapter.drainNode},
 		connect.Method{Spec: kubernetesServiceUncordonNodeSpec(), Handler: adapter.uncordonNode},
@@ -387,10 +366,6 @@ func (UnimplementedKubernetesServiceHandler) EtcdRemoveMember(context.Context, *
 
 func (UnimplementedKubernetesServiceHandler) EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.EtcdLeave is not implemented")
-}
-
-func (UnimplementedKubernetesServiceHandler) RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate is not implemented")
 }
 
 func (UnimplementedKubernetesServiceHandler) RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error) {
@@ -464,14 +439,6 @@ func (c *kubernetesServiceClient) EtcdRemoveMember(ctx context.Context, req *v1.
 func (c *kubernetesServiceClient) EtcdLeave(ctx context.Context, req *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error) {
 	var res v1.EtcdLeaveResponse
 	if err := c.client.CallUnary(ctx, kubernetesServiceEtcdLeaveSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *kubernetesServiceClient) RenewNodeCertificate(ctx context.Context, req *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error) {
-	var res v1.RenewNodeCertificateResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceRenewNodeCertificateSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -593,18 +560,6 @@ func (h kubernetesServiceHandler) etcdLeave(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.EtcdLeave(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h kubernetesServiceHandler) renewNodeCertificate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.RenewNodeCertificateRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.RenewNodeCertificate(ctx, &req)
 	if err != nil {
 		return err
 	}

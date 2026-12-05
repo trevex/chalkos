@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
@@ -95,11 +96,15 @@ func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, erro
 	if err != nil {
 		return nil, nil, err
 	}
+	now := time.Now()
+	if err := sdk.IssuableName(*r.s.creds.secrets, node, now); err != nil {
+		return nil, nil, err
+	}
 	nodeCA, err := r.s.creds.secrets.NodeCAOf(r.s.cluster.name)
 	if err != nil {
 		return nil, nil, err
 	}
-	cert, err := pki.IssueNode(nodeCA, names, time.Now())
+	cert, err := pki.IssueNode(nodeCA, names, now)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -17,7 +17,6 @@ import (
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
 	"github.com/trevex/chalkos/pkg/kubernetes/vip"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 )
@@ -103,9 +102,6 @@ type Hooks struct {
 	// Approve approves kubelet serving certificates of cluster c with the API server at cfg until
 	// ctx ends.
 	Approve func(ctx context.Context, c k8s.Cluster, cfg *rest.Config)
-	// RevokedNodes returns the nodes revoked in the cluster, whose node certificates a control
-	// plane does not renew, read through the node's own API server.
-	RevokedNodes func(ctx context.Context) (revoked.List, error)
 }
 
 // Timing holds the waits and timeouts of the Kubernetes side. A zero field takes its default
@@ -228,9 +224,6 @@ func newSide(o Options) *side {
 	}
 	if h.Approve == nil {
 		h.Approve = k.approveServing
-	}
-	if h.RevokedNodes == nil {
-		h.RevokedNodes = k.loadRevoked
 	}
 	return k
 }

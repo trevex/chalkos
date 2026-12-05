@@ -5,16 +5,17 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
-	"log"
 	"net"
 	"strconv"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/structpb"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
@@ -25,30 +26,27 @@ import (
 
 var _ flavor.Issuer = (*Plugin)(nil)
 
-func (p *Plugin) RenewNodeCertificate(ctx context.Context, req *kubernetesv1.RenewNodeCertificateRequest) (*kubernetesv1.RenewNodeCertificateResponse, error) {
-	peer := rpc.Peer(ctx)
-	if peer == nil {
-		return nil, rpc.Errorf(connect.CodeUnauthenticated, "renewing a node certificate needs the node's current one")
-	}
+// issueFor issues a node certificate of the node's node CA for names, the names of the asking
+// node's current certificate, to the key of a PKCS #10 request: on a control plane alone, and
+// only for a name the node's trust lets it issue at now.
+func (p *Plugin) issueFor(names pki.NodeNames, request []byte, now time.Time) (string, error) {
 	nodeCA, err := p.k.nodeCA()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	names := pki.NamesOf(peer)
-	if err := p.k.notRevoked(ctx, names.CommonName); err != nil {
-		return nil, err
+	cert := p.node.NodeCertificate()
+	if cert == nil {
+		return "", rpc.Errorf(connect.CodeFailedPrecondition, "the node holds no node certificate, whose trust says which names are issued")
 	}
-	chain, err := signRequest(nodeCA, names, req.CertificateRequest, time.Now())
-	if err != nil {
-		return nil, err
+	if err := cert.Issuable(names.CommonName, now); err != nil {
+		return "", rpc.Reasonf(connect.CodePermissionDenied, k8s.ReasonNotIssuable, "%w", err)
 	}
-	log.Printf("issued node %s a new node certificate", peer.Subject.CommonName)
-	return &kubernetesv1.RenewNodeCertificateResponse{CertificateChain: []byte(chain)}, nil
+	return signRequest(nodeCA, names, request, now)
 }
 
 // nodeCA returns the node CA of a control-plane node's materials; only control planes hold it.
 func (k *side) nodeCA() (pki.CertKey, error) {
-	notControlPlane := rpc.Errorf(connect.CodeFailedPrecondition, "the node is not a control plane; control-plane nodes renew node certificates")
+	notControlPlane := rpc.Reasonf(connect.CodeFailedPrecondition, k8s.ReasonNotAControlPlane, "the node is not a control plane; control-plane nodes renew node certificates")
 	c, err := k.cluster()
 	if err != nil {
 		return pki.CertKey{}, err
@@ -61,7 +59,7 @@ func (k *side) nodeCA() (pki.CertKey, error) {
 	if m, _, err := k.state.ReadMembership(); err != nil {
 		return pki.CertKey{}, err
 	} else if m == knode.MembershipLeft {
-		return pki.CertKey{}, rpc.Errorf(connect.CodeFailedPrecondition, "the node left etcd and signs no node certificates; reinstall it to join the cluster again")
+		return pki.CertKey{}, rpc.Reasonf(connect.CodeFailedPrecondition, k8s.ReasonNotAControlPlane, "the node left etcd and signs no node certificates; reinstall it to join the cluster again")
 	}
 	share, err := k.state.ReadSecrets()
 	if err != nil {
@@ -78,14 +76,14 @@ func (k *side) nodeCA() (pki.CertKey, error) {
 func signRequest(nodeCA pki.CertKey, names pki.NodeNames, request []byte, now time.Time) (string, error) {
 	csr, err := x509.ParseCertificateRequest(request)
 	if err != nil {
-		return "", rpc.Errorf(connect.CodeInvalidArgument, "parse the certificate request: %w", err)
+		return "", rpc.Reasonf(connect.CodeInvalidArgument, k8s.ReasonBadCertificateRequest, "parse the certificate request: %w", err)
 	}
 	if err := csr.CheckSignature(); err != nil {
-		return "", rpc.Errorf(connect.CodeInvalidArgument, "the certificate request is not signed with its key: %w", err)
+		return "", rpc.Reasonf(connect.CodeInvalidArgument, k8s.ReasonBadCertificateRequest, "the certificate request is not signed with its key: %w", err)
 	}
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
 	if !ok || pub.Curve != elliptic.P256() {
-		return "", rpc.Errorf(connect.CodeInvalidArgument, "the certificate request's key is not ECDSA P-256")
+		return "", rpc.Reasonf(connect.CodeInvalidArgument, k8s.ReasonBadCertificateRequest, "the certificate request's key is not ECDSA P-256")
 	}
 	chain, err := pki.SignNode(nodeCA, names, pub, now)
 	if err != nil {
@@ -102,17 +100,9 @@ func (p *Plugin) IssueNodeCertificate(ctx context.Context, request []byte) (stri
 		return "", err
 	}
 	if c.Kind == k8s.KindControlPlane {
-		nodeCA, err := p.k.nodeCA()
-		if err != nil {
-			return "", err
-		}
-		// A control plane removed from etcd without leaving it still holds the node CA; once it
-		// is revoked, it renews its own certificate no more than another node's.
-		names := pki.NamesOf(p.node.NodeCertificate().Current().Leaf)
-		if err := p.k.notRevoked(ctx, names.CommonName); err != nil {
-			return "", err
-		}
-		return signRequest(nodeCA, names, request, time.Now())
+		// A control plane retired or revoked in its own trust renews its own certificate no more
+		// than another node's.
+		return p.issueFor(pki.NamesOf(p.node.NodeCertificate().Current().Leaf), request, time.Now())
 	}
 	return RenewThrough(ctx, p.node.NodeCertificate(), renewalAddress(c), request)
 }
@@ -129,9 +119,10 @@ func renewalAddress(c k8s.Cluster) string {
 }
 
 // RenewThrough asks the chalkd at addr, which must present a node certificate from a node CA of
-// the node's own cluster, for a node certificate, authenticating with the current one. Any node
-// of the cluster is accepted: the endpoint may be a VIP or a name no node certificate carries.
-// Whatever the peer returns is checked like a delivered certificate before it is used.
+// the node's own cluster, for a node certificate through its hook issue-node-certificate,
+// authenticating with the current one. Any node of the cluster is accepted: the endpoint may be a
+// VIP or a name no node certificate carries. Whatever the peer returns is checked like a
+// delivered certificate before it is used.
 func RenewThrough(ctx context.Context, cert flavor.Certificate, addr string, request []byte) (string, error) {
 	roots, err := pki.BundlePool(cert.OSCA())
 	if err != nil {
@@ -143,10 +134,24 @@ func RenewThrough(ctx context.Context, cert flavor.Certificate, addr string, req
 	}
 	// Renewals are hours apart: nothing is kept open in between.
 	defer conn.Close()
-	k := kubernetesv1connect.NewKubernetesServiceClient(conn.RPC())
-	resp, err := k.RenewNodeCertificate(ctx, &kubernetesv1.RenewNodeCertificateRequest{CertificateRequest: request})
+	args, err := structpb.NewStruct(map[string]any{"certificateRequest": base64.StdEncoding.EncodeToString(request)})
+	if err != nil {
+		return "", err
+	}
+	resp, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: IssueNodeCertificateHook, Args: args})
 	if err != nil {
 		return "", fmt.Errorf("the control plane at %s: %w", addr, err)
 	}
-	return string(resp.CertificateChain), nil
+	if resp.Result != hookv1.RunResponse_RESULT_OK {
+		why := resp.Message
+		if r := resp.Reason; r != nil {
+			why = r.Domain + "/" + r.Reason + ": " + why
+		}
+		return "", fmt.Errorf("the control plane at %s did not issue a node certificate: %s", addr, why)
+	}
+	chain, _ := resp.Facts.GetFields()["certificateChain"].GetKind().(*structpb.Value_StringValue)
+	if chain == nil {
+		return "", fmt.Errorf("the control plane at %s answered without a certificate chain", addr)
+	}
+	return chain.StringValue, nil
 }

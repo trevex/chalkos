@@ -75,6 +75,9 @@ type Certificate interface {
 	NodeCAs() []*x509.Certificate
 	// GetClientCertificate presents the certificate to a peer, as tls.Config takes it.
 	GetClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error)
+	// Issuable refuses a name the node's trust says no certificate is issued for at now: a retired
+	// name, or one whose revocation cutoff lies after now.
+	Issuable(name string, now time.Time) error
 }
 
 // Health is a plugin whose flavor decides whether a boot is healthy once it runs. chalkd asks the

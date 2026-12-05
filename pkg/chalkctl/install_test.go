@@ -77,6 +77,27 @@ func TestInstallInPlace(t *testing.T) {
 	}
 }
 
+// TestInstallRefusesARetiredName installs no node of a retired name: its certificate would be
+// refused everywhere.
+func TestInstallRefusesARetiredName(t *testing.T) {
+	ta := newTestApp(t)
+	if _, err := ta.secrets.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	ta.saveSecrets(t)
+	s := sdktest.Maintenance()
+	called := false
+	s.InPlace = func(context.Context, install.Request, []byte) error { called = true; return nil }
+	addr := ta.startNode(t, s)
+	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, addr))
+	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
+	}
+	if called {
+		t.Error("installed a retired node")
+	}
+}
+
 // TestInstallInPlaceRefusesAnotherPlatform refuses to install a node in place that runs an image
 // of another platform than its image's.
 func TestInstallInPlaceRefusesAnotherPlatform(t *testing.T) {

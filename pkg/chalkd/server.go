@@ -327,6 +327,9 @@ type gate struct {
 	// authorize, for a procedure with Permission.Unfenced, refuses a request its caller may not
 	// make before the authorizer admits the request's token, so the caller cannot raise the fence.
 	authorize func(ctx context.Context, req any) error
+	// nodePeers admits a node peer too, whatever Permission.Role: the handler checks what it
+	// may call, as HookService.Run admits it to hooks of the node role alone.
+	nodePeers bool
 }
 
 // gates are the permissions of the node API and of every plugin's API. The authorizer
@@ -342,7 +345,7 @@ func (s *Server) gates() map[string]gate {
 		// A write hook is admitted by its fence once the request names it, and once its caller
 		// has the hook's role; a read hook unfenced. Run checks each hook's own role again.
 		Fenced: true, Unfenced: s.readHook,
-	}, imageflavor.None, s.hookFenceRole}
+	}, imageflavor.None, s.hookFenceRole, true}
 	for _, plugin := range s.Plugins.All() {
 		for procedure, p := range plugin.Permissions() {
 			g[procedure] = gate{Permission: p, flavor: plugin.Flavor().Name()}
@@ -511,7 +514,7 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
 	role, _ := ctx.Value(roleKey{}).(pki.Role)
-	if !role.Allows(r.Role) {
+	if !role.Allows(r.Role) && !(r.nodePeers && role == pki.RoleNode) {
 		return connect.Errorf(connect.CodePermissionDenied, "%s needs the %s role", procedure, r.Role)
 	}
 	return nil

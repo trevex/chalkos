@@ -151,6 +151,16 @@ func (ta *testApp) readSecrets(t *testing.T) clustersecrets.Secrets {
 	return s
 }
 
+// saveSecrets writes ta.secrets to the test cluster's secrets file.
+func (ta *testApp) saveSecrets(t *testing.T) {
+	t.Helper()
+	data, err := ta.secrets.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+}
+
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
 	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)

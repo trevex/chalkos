@@ -10,9 +10,9 @@ import "google/protobuf/timestamp.proto";
 import "chalkos/node/v1/node.proto";
 
 // KubernetesService is the API of the node's Kubernetes side. Each method's comment names the
-// modes it is available in and the least role a client certificate needs, as on NodeService.
-// Only nodes call RenewNodeCertificate, with the node role. On an image without the Kubernetes
-// flavor every method fails with UNIMPLEMENTED, before the mode and the role are checked.
+// modes it is available in and the least role a client certificate needs, as on NodeService. On
+// an image without the Kubernetes flavor every method fails with UNIMPLEMENTED, before the mode
+// and the role are checked.
 service KubernetesService {
   // Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
   // its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
@@ -43,11 +43,6 @@ service KubernetesService {
   // is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
   // Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
   rpc EtcdLeave(EtcdLeaveRequest) returns (EtcdLeaveResponse);
-  // RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
-  // the names of the node certificate it authenticated with. It answers on control-plane nodes
-  // and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-  // flavor.
-  rpc RenewNodeCertificate(RenewNodeCertificateRequest) returns (RenewNodeCertificateResponse);
   // RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
   // out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
   // Kubernetes flavor. The call is fenced.
@@ -343,19 +338,6 @@ message EtcdLeaveRequest {
 
 // The response of EtcdLeave, once the node is out of etcd.
 message EtcdLeaveResponse {}
-
-// The request of RenewNodeCertificate.
-message RenewNodeCertificateRequest {
-  // PKCS #10 certificate request (DER) signed with the node's new key, which never leaves the
-  // node. Only its key is used; the names come from the caller's certificate.
-  bytes certificate_request = 1;
-}
-
-// The response of RenewNodeCertificate.
-message RenewNodeCertificateResponse {
-  // The new node certificate followed by the certificate of the node CA that issued it (PEM).
-  bytes certificate_chain = 1;
-}
 
 // A step of a CA or key rotation that RotationStep runs.
 enum RotationStep {

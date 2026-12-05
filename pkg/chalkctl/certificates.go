@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk"
 )
 
 type nodeRenewFlags struct {
@@ -130,6 +131,9 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 	}
 	names, err := t.cluster.certNames(t.name)
 	if err != nil {
+		return err
+	}
+	if err := sdk.IssuableName(t.secrets, t.name, time.Now()); err != nil {
 		return err
 	}
 	conn, err := dialNode(t, true)

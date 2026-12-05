@@ -22,11 +22,14 @@ const TableAPIVersion = "hooks.chalkos.dev/v1"
 // TableFile is the hook table's name in an image's contract directory.
 const TableFile = "hooks.json"
 
-// The roles a hook may require, as pki names them.
+// The roles a hook may require, as pki names them. The node role is the other nodes' of the
+// cluster, and only a built-in hook takes it: chalkd hands a built-in hook the caller's
+// certificate, which a program never sees.
 const (
 	RoleReader   = "reader"
 	RoleOperator = "operator"
 	RoleAdmin    = "admin"
+	RoleNode     = "node"
 )
 
 // Table is an image's hook table: every hook of its flavor.
@@ -91,8 +94,12 @@ func (e Entry) check(name string) (*hookv1.HookSchema, error) {
 	}
 	switch e.Role {
 	case RoleReader, RoleOperator, RoleAdmin:
+	case RoleNode:
+		if !e.Builtin {
+			return nil, errors.New("only a built-in hook can take the node role")
+		}
 	default:
-		return nil, fmt.Errorf("the role %q is none of reader, operator and admin", e.Role)
+		return nil, fmt.Errorf("the role %q is none of reader, operator, admin and node", e.Role)
 	}
 	var s hookv1.HookSchema
 	if err := protojson.Unmarshal(e.Schema, &s); err != nil {
