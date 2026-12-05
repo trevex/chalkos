@@ -271,6 +271,14 @@ The diagram shows the secrets file at the centre. The keys of its recipients dec
 issues client files, and chalkctl issues itself a one-hour admin certificate from it for each
 command. Its public half reaches the images, whose chalkd accepts certificates of the OS CA.
 
+## Where chalkctl keeps flavor descriptors
+
+chalkctl keeps the orchestration descriptor of every image it reads under
+`$XDG_CACHE_HOME/chalkos/descriptors`, else `~/.cache/chalkos/descriptors`, by the descriptor's
+digest. The help and completion read the cache to list the commands of the flavors of images in a
+registry, so they work offline. Deleting the directory is safe: chalkctl writes it again the next
+time it reads an image.
+
 ## Back up what you cannot rebuild
 
 Some files exist only where you keep them: the secrets file and its recipients' keys, the Secure

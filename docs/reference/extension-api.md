@@ -281,6 +281,7 @@ The options within each, by their path below `chalkos.orchestration`:
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `changes`{ #chalkosorchestrationchanges } | map of CEL expression, as chalkosLib.cel "…" gives it | `{ }` | Fields over the running and desired config and image, `change.<flavor>.<name>`. |
+| `commands.names`{ #chalkosorchestrationcommandsnames } | list of string | `[ ]` | The flavor's chalkctl commands: the first name is canonical, the others aliases, as `[ "acmedb" "adb" ]`. Each runs the flavor's operations, as `chalkctl adb rebalance`. A name of a chalkctl command fails the image's build. |
 | `consistency`{ #chalkosorchestrationconsistency } | list of submodule | `[ ]` | Rules over every node's desired documents of a cluster. |
 | `consistency.*.message`{ #chalkosorchestrationconsistencymessage } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL that gives the message of a run the rule refuses. |
 | `consistency.*.name`{ #chalkosorchestrationconsistencyname } | string | required | The rule's name. |
@@ -326,6 +327,7 @@ The options within each, by their path below `chalkos.orchestration`:
 | `maxNodes`{ #chalkosorchestrationmaxnodes } | integer of at least 1 or null | `null` | The cluster size expressions' cost estimates assume; 100 when null. |
 | `member`{ #chalkosorchestrationmember } | string or null | `null` | The role the engine treats as member; `member` when null. |
 | `messages.noCoordinator`{ #chalkosorchestrationmessagesnocoordinator } | string or null | `null` | The error of a run that must hold a member through a coordinator the cluster lacks; %s is the member. |
+| `operations`{ #chalkosorchestrationoperations } | map of attribute set | `{ }` | The flavor's operations by name, each a subcommand of its commands, as `chalkosLib.operation` gives it: its help, arguments and steps, checked when the image builds. |
 | `order`{ #chalkosorchestrationorder } | list of submodule | `[ ]` | The waves of a run, in order. |
 | `order.*.maxParallel`{ #chalkosorchestrationordermaxparallel } | integer of at least 1 or null | `null` | How many of the wave's nodes change at once; the run's --max-unavailable when null. |
 | `order.*.select`{ #chalkosorchestrationorderselect } | CEL expression, as chalkosLib.cel "…" gives it | required | The nodes of the wave that no earlier wave took. |
@@ -593,6 +595,11 @@ without notice.
 | `chalkosLib.on.target`{ #chalkoslibontarget } | — | Where a step runs: on the node the step is about. |
 | `chalkosLib.on.anyOf`{ #chalkoslibonanyof } | a `chalkosLib.cel` expression | Where a step runs: on one node the expression selects, which the engine picks and keeps for the run. |
 | `chalkosLib.on.each`{ #chalkosliboneach } | a `chalkosLib.cel` expression | Where a step runs: on every node the expression selects, at most the step's `maxParallel` at once. |
+| `chalkosLib.on.engine.issue`{ #chalkoslibonengineissue } | `{ name; from; subject; validity; usages ? [ "client" ]; output ? null; }` | An operation's step that issues a leaf from the managed `x509-ca` material `from` of the cluster, in chalkctl. `subject.commonName`, `subject.organizations` and `validity` are CEL or Nix values; later steps read the leaf as `steps.<name>.cert`, `.key` and `.ca`. |
+| `chalkosLib.on.engine.render`{ #chalkoslibonenginerender } | `{ template; values ? { }; name ? "render"; output ? null; }` | An operation's step that renders a Go `text/template`, a path read into the descriptor, with `values` given by CEL. A value the template names that `values` lacks fails the step. |
+| `chalkosLib.operation`{ #chalkosliboperation } | `{ help; args ? { }; steps; cli ? false; }` | An operation of `chalkos.orchestration.operations`: its help, its arguments as `lib.mkOption`s of type `bool`, `int`, `str`, `listOf str` or `chalkosLib.types.duration`, and its steps in order. An argument `maxMoves` is the flag `--max-moves` and `args.maxMoves` in CEL; an argument of another type fails the evaluation. |
+| `chalkosLib.cel.endpointURL`{ #chalkoslibcelendpointurl } | CEL that gives an `endpointRef` | CEL for the URL of the port the reference names of the `Endpoint` it names, read from `endpoints`: `chalkosLib.cel.endpointURL "config.documents.Cluster.spec.endpoint"`. |
+| `chalkosLib.types.duration`{ #chalkoslibtypesduration } | — | The type of a duration as Go reads it, such as `10s`, `2m` or `8h`. An operation's argument of this type is a flag that chalkctl checks. |
 | `chalkosLib.exampleTests`{ #chalkoslibexampletests } | a prefix, a directory | Tests for `chalkos.tests`, one per YAML or JSON file of the directory, named `<prefix>-<file name without extension>`. Each test checks that the image accepts the file as its config, renders every output from it and passes the outputs' checks. The build fails when two files give the same name, such as `a.yaml` and `a.json`. |
 
 ### A flavor module { #a-flavor-module }
