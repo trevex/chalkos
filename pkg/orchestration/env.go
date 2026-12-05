@@ -32,7 +32,7 @@ const (
 	PlaceExpect                   // expectDegraded.when: facts, target, cluster, flags
 	PlaceConstraint               // constraints: cluster (with after), change, flags
 	PlaceConsistency              // consistency: cluster, flags
-	PlaceStage                    // a plan stage's select, requires, done: node, cluster, stage, flags
+	PlaceStage                    // a plan stage's select, requires, done: node, role, cluster, stage, flags
 	PlaceStatus                   // status.columns: node, role
 	PlaceNodeHealth               // a node health hook's args: node and target, the booting node's name alone
 	// An operation's steps: args, steps, materials, config, cluster, endpoints, flags.
@@ -87,7 +87,7 @@ var placeVars = map[Place][]string{
 	PlaceExpect:        {"facts", "target", "cluster", "flags"},
 	PlaceConstraint:    {"cluster:after", "change", "flags"},
 	PlaceConsistency:   {"cluster", "flags"},
-	PlaceStage:         {"node", "cluster", "stage", "flags"},
+	PlaceStage:         {"node", "role", "cluster", "stage", "flags"},
 	PlaceStatus:        {"node", "role"},
 	PlaceNodeHealth:    {"node:booting", "target:booting"},
 	PlaceOperation:     {"steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},

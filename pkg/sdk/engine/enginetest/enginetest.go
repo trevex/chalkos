@@ -51,6 +51,9 @@ type Cluster struct {
 	Operator, Partial bool
 	// OnEvent, when set, hears each event as Events gives it, with the cluster's lock held.
 	OnEvent func(event string)
+	// Images are the images a node may be sent: a node that stages one serves its bundle as its
+	// staged contract and runs its hooks for a staged call.
+	Images []Image
 
 	mu     sync.Mutex
 	events []string
@@ -399,6 +402,11 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 		return &nodev1.UpgradeResponse{AlreadyInstalled: true}, nil
 	}
 	n.Staged, n.Active = root, false
+	for _, img := range n.c.Images {
+		if bytes.Equal(img.Root, root) {
+			n.StagedOrchestration, n.StagedHooks = img.Orchestration, img.Hooks
+		}
+	}
 	n.c.event("stage %s", n.Name)
 	return &nodev1.UpgradeResponse{Entry: "chalkos_2.efi"}, nil
 }

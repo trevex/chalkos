@@ -208,10 +208,15 @@ func (p *descriptorPolicy) hook(ph Phase, s orchestration.Step, gate bool) Hook 
 // them, in batches of its maxParallel, or of the run's MaxUnavailable when 0; the nodes no entry
 // takes form the last waves. first are the nodes an entry of maxParallel 1 took.
 func (p *descriptorPolicy) waves(names []string) (waves [][]string, first map[string]bool, err error) {
+	return p.wavesOf(p.d.Order, names)
+}
+
+// wavesOf are the waves of names from order, as waves makes them from the descriptor's.
+func (p *descriptorPolicy) wavesOf(order []orchestration.Wave, names []string) (waves [][]string, first map[string]bool, err error) {
 	first = map[string]bool{}
 	taken := map[string]bool{}
 	batch := max(p.e.req.MaxUnavailable, 1)
-	for i, w := range p.d.Order {
+	for i, w := range order {
 		var picked []string
 		holds := w.When == ""
 		for _, name := range names {

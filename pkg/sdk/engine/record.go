@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/orchestration"
 )
 
 // APIVersion is the run record's schema; it changes freely until chalkos is public.
@@ -48,20 +49,23 @@ const (
 type Record struct {
 	APIVersion string `json:"apiVersion"`
 	// ID names the run, as "lab-20261202-43"; empty for a record of a command's fence alone.
-	ID       string       `json:"id,omitempty"`
-	Cluster  string       `json:"cluster"`
-	Kind     Kind         `json:"kind,omitempty"`
-	Executor string       `json:"executor,omitempty"`
-	Fence    RecordFence  `json:"fence"`
-	State    RunState     `json:"state,omitempty"`
-	Started  time.Time    `json:"started,omitzero"`
-	Updated  time.Time    `json:"updated,omitzero"`
-	Inputs   Inputs       `json:"inputs,omitzero"`
-	Plan     []Stage      `json:"plan,omitempty"`
-	Current  []string     `json:"current,omitempty"`
-	Choices  []Choice     `json:"choices,omitempty"`
-	Trail    TrailSummary `json:"trail,omitzero"`
-	Resumes  []Resumed    `json:"resumes,omitempty"`
+	ID       string      `json:"id,omitempty"`
+	Cluster  string      `json:"cluster"`
+	Kind     Kind        `json:"kind,omitempty"`
+	Executor string      `json:"executor,omitempty"`
+	Fence    RecordFence `json:"fence"`
+	State    RunState    `json:"state,omitempty"`
+	Started  time.Time   `json:"started,omitzero"`
+	Updated  time.Time   `json:"updated,omitzero"`
+	Inputs   Inputs      `json:"inputs,omitzero"`
+	Plan     []Stage     `json:"plan,omitempty"`
+	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and
+	// resume of a run whose flavor plans its stages.
+	Plans   int          `json:"plans,omitempty"`
+	Current []string     `json:"current,omitempty"`
+	Choices []Choice     `json:"choices,omitempty"`
+	Trail   TrailSummary `json:"trail,omitzero"`
+	Resumes []Resumed    `json:"resumes,omitempty"`
 	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
 	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
 	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout".
@@ -161,14 +165,24 @@ type ImageInput struct {
 	Source string `json:"source,omitempty"`
 }
 
-// Stage is a stage of a run's plan: its waves of nodes and where each node stands. A local run has
-// one stage.
+// Stage is a stage of a run's plan: its waves of nodes and where each node stands. A run has one
+// stage named after its kind, or the stages a flavor's plan hook answered, and then the rest
+// stage for the nodes they left unchanged. A stage of a plan keeps what the hook answered of it;
+// one that has not started has no state, and a skipped one says why: "done" or "unchanged".
 type Stage struct {
 	Stage    string                 `json:"stage"`
 	Delivery string                 `json:"delivery"`
-	State    RunState               `json:"state"`
+	State    RunState               `json:"state,omitempty"`
+	Skipped  string                 `json:"skipped,omitempty"`
 	Waves    [][]string             `json:"waves"`
 	Nodes    map[string]*NodeRecord `json:"nodes"`
+	Select   string                 `json:"select,omitempty"`
+	Requires string                 `json:"requires,omitempty"`
+	Done     string                 `json:"done,omitempty"`
+	Versions map[string]any         `json:"versions,omitempty"`
+	// Config and Image are what the stage gives its nodes: Image is "running" or "desired".
+	Config *orchestration.StageConfig `json:"config,omitempty"`
+	Image  string                     `json:"image,omitempty"`
 }
 
 // The deliveries of a stage.

@@ -1,0 +1,533 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/types/known/structpb"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/orchestration"
+)
+
+// planStages asks the plan hook of each descriptor the run follows that names one how to take the
+// run's nodes of its flavor to what they are given, and makes the record's plan of its answers:
+// each stage takes the nodes of the flavor its select holds for and no earlier stage took, in
+// waves of its order; the nodes no stage takes go through the rest stage, as a run without a plan
+// takes them. A run that recovers its nodes, a rollback and a reboot plan nothing. It runs after
+// the run took its fence, which a call of a staged hook needs.
+func (e *Engine) planStages(ctx context.Context) error {
+	if e.req.Recover || e.req.Kind != KindUpgrade && e.req.Kind != KindDeliver {
+		return nil
+	}
+	ds := e.descriptors()
+	var (
+		stages   []Stage
+		planners []*descriptorPolicy
+	)
+	taken := map[string]bool{}
+	for _, fl := range slices.Sorted(maps.Keys(ds)) {
+		p := ds[fl]
+		names := e.runNodesOf(p)
+		if p.d.Plan == nil || len(names) == 0 {
+			continue
+		}
+		plan, err := e.callPlan(ctx, p)
+		if err != nil {
+			return err
+		}
+		for _, s := range plan.Stages {
+			st, err := e.placeStage(p, s, names, taken)
+			if err != nil {
+				return fmt.Errorf("the plan of %s: stage %s: %w", fl, s.Name, err)
+			}
+			stages, planners = append(stages, st), append(planners, p)
+		}
+	}
+	if planners == nil {
+		return nil
+	}
+	var rest []string
+	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+		if !taken[name] {
+			rest = append(rest, name)
+		}
+	}
+	if len(rest) > 0 {
+		stages, planners = append(stages, e.restStage(rest)), append(planners, nil)
+	}
+	e.mu.Lock()
+	e.rec.Plan = stages
+	e.rec.Plans++
+	e.mu.Unlock()
+	e.planners = planners
+	return e.save(ctx)
+}
+
+// runNodesOf are the run's nodes that p orchestrates, by name.
+func (e *Engine) runNodesOf(p *descriptorPolicy) []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+		if e.nodes[name].policy == Policy(p) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// replan plans a resume's stages afresh, as planStages does, and refuses a plan whose stages the
+// resumed run, old, did not start with: its plan's stages must lead the new one's. Each node of the
+// new plan stands where the resumed run left it.
+func (e *Engine) replan(ctx context.Context, old *Record) error {
+	if err := e.planStages(ctx); err != nil {
+		return err
+	}
+	was, is := planned(old.Plan), planned(e.rec.Plan)
+	if len(was) > len(is) || !slices.EqualFunc(was, is[:len(was)], sameStage) {
+		return fmt.Errorf("the plan changed since run %s: %s → %s; run the command again without --resume", old.ID, stageNames(was), stageNames(is))
+	}
+	e.mu.Lock()
+	keepNodes(e.rec, old)
+	e.mu.Unlock()
+	return e.save(ctx)
+}
+
+// planned are the stages of a plan hook's answer in plan: none for a run without one.
+func planned(plan []Stage) []Stage {
+	return slices.DeleteFunc(slices.Clone(plan), func(st Stage) bool { return st.Select == "" })
+}
+
+// sameStage reports whether two stages are the same stage of a plan: of one name, selecting,
+// requiring and giving the same.
+func sameStage(a, b Stage) bool {
+	type def struct {
+		Stage, Select, Requires, Done, Image string
+		Versions                             map[string]any
+		Config                               *orchestration.StageConfig
+	}
+	return sameJSON(def{a.Stage, a.Select, a.Requires, a.Done, a.Image, a.Versions, a.Config}, def{b.Stage, b.Select, b.Requires, b.Done, b.Image, b.Versions, b.Config})
+}
+
+// stageNames are the stages' names, as "control-plane, addons", or "none".
+func stageNames(stages []Stage) string {
+	var names []string
+	for _, st := range stages {
+		names = append(names, st.Stage)
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
+// callPlan calls p's plan hook on the node planNode picks and decodes its answer. A RETRY is
+// asked again after its delay, until the run's timeout; a DENIED refuses the run with the hook's
+// reason and message.
+func (e *Engine) callPlan(ctx context.Context, p *descriptorPolicy) (*orchestration.Plan, error) {
+	node, staged, err := e.planNode(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	where := "running image"
+	if staged {
+		where = "image staged"
+	}
+	hookName := p.d.Plan.Hook
+	e.say("plan: %s/%s on %s (%s), descriptor %s", p.flavor, hookName, node, where, shortDigest(p.c.Bundle.Digest))
+	args, err := toStruct(e.planArgs(p))
+	if err != nil {
+		return nil, fmt.Errorf("the arguments of %s/%s: %w", p.flavor, hookName, err)
+	}
+	e.mu.Lock()
+	attempt := uint32(e.rec.Plans) + 1
+	e.mu.Unlock()
+	deadline := time.Now().Add(e.timeout())
+	for {
+		req := &hookv1.RunRequest{
+			Hook: hookName, Cluster: e.Nodes.Cluster().Name(), Run: e.runID(), Step: string(e.req.Kind) + "/plan/" + p.flavor,
+			Args: args, Attempt: attempt, Staged: staged,
+		}
+		var resp *hookv1.RunResponse
+		if err := e.call(ctx, node, func(conn *client.Conn) error {
+			var err error
+			resp, err = hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, req)
+			return err
+		}); err != nil {
+			return nil, fmt.Errorf("the plan hook %s/%s: %w", p.flavor, hookName, err)
+		}
+		switch resp.Result {
+		case hookv1.RunResponse_RESULT_OK:
+			data, err := resp.GetFacts().MarshalJSON()
+			if err != nil {
+				return nil, err
+			}
+			plan, err := orchestration.DecodePlan(data)
+			if err != nil {
+				return nil, fmt.Errorf("the plan %s/%s answered on %s: %w", p.flavor, hookName, node, err)
+			}
+			return plan, nil
+		case hookv1.RunResponse_RESULT_DENIED:
+			refused := fmt.Sprintf("plan refused by %s/%s on %s (%s): %s", p.flavor, hookName, node, reasonOf(resp), resp.Message)
+			if !staged {
+				refused += "; nothing was changed"
+			}
+			return nil, errors.New(refused)
+		case hookv1.RunResponse_RESULT_RETRY:
+			wait := resp.GetRetryAfter().AsDuration()
+			if time.Now().Add(wait).After(deadline) {
+				return nil, fmt.Errorf("the plan hook %s/%s on %s answered RETRY until the run's timeout: %s", p.flavor, hookName, node, resp.Message)
+			}
+			select {
+			case <-ctx.Done():
+				return nil, context.Cause(ctx)
+			case <-time.After(wait):
+			}
+			attempt++
+		default:
+			return nil, fmt.Errorf("the plan hook %s/%s on %s answered %s", p.flavor, hookName, node, resp.Result)
+		}
+	}
+}
+
+// toStruct is a JSON-like value as a Struct.
+func toStruct(v map[string]any) (*structpb.Struct, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	s := &structpb.Struct{}
+	return s, s.UnmarshalJSON(data)
+}
+
+// planNode is the node whose image plans p's stages, and whether it plans from the image staged
+// there: for an upgrade, the first coordinator of the flavor that runs the bundle the run follows,
+// from its running image, or else the first coordinator the run takes, else its first node, once
+// the engine staged its image there; for a delivery, the first coordinator, else the first node,
+// of the flavor, from its running image.
+func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, bool, error) {
+	var coordinators []string
+	for _, name := range p.clusterNodes() {
+		role, err := p.role(name)
+		if err != nil {
+			return "", false, err
+		}
+		if role.Coordinator {
+			coordinators = append(coordinators, name)
+		}
+	}
+	if e.req.Kind == KindDeliver {
+		if len(coordinators) > 0 {
+			return coordinators[0], false, nil
+		}
+		return p.clusterNodes()[0], false, nil
+	}
+	for _, name := range coordinators {
+		if o, _ := e.seenAs(name); o.Bundle != nil && o.Bundle.Digest == p.c.Bundle.Digest {
+			return name, false, nil
+		}
+	}
+	run := e.runNodesOf(p)
+	name := run[0]
+	if i := slices.IndexFunc(run, func(name string) bool { return slices.Contains(coordinators, name) }); i >= 0 {
+		name = run[i]
+	}
+	n := e.nodes[name]
+	o, err := e.Observe(ctx, name, true)
+	if err != nil {
+		return "", false, err
+	}
+	if bytes.Equal(o.Status.GetBoot().GetRunning().GetRootHash(), n.image.Header().GetRootHash()) {
+		return name, false, nil
+	}
+	if _, err := e.stage(ctx, n, o.Status); err != nil {
+		return "", false, err
+	}
+	return name, true, nil
+}
+
+// planArgs are the plan hook's arguments: every node of the flavor the run read, with the config
+// and image facts it runs and is given, and its facts hook's answer.
+func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
+	nodes := map[string]any{}
+	for _, name := range p.clusterNodes() {
+		nv := p.nodeVars(name)
+		nodes[name] = map[string]any{
+			"running": map[string]any{"config": nv["config"], "image": nv["image"]},
+			"desired": nv["desired"],
+			"status":  nv["status"].(map[string]any)[p.flavor],
+		}
+	}
+	return map[string]any{"nodes": nodes}
+}
+
+// placeStage is the record's stage of s, a stage p's plan hook answered: its expressions compiled,
+// and its nodes those of names its select holds for that taken holds none of, in waves of its
+// order. A stage gives what the run's kind gives: an upgrade's the desired image, a delivery's the
+// desired config on the running image.
+func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []string, taken map[string]bool) (Stage, error) {
+	switch {
+	case s.Config != nil && !s.Config.Desired:
+		return Stage{}, errors.New("its config is merge patches, which the engine does not deliver")
+	case e.req.Kind == KindUpgrade && s.Image != orchestration.ImageDesired:
+		return Stage{}, errors.New("it keeps the image the nodes run, which an upgrade does not; chalkctl config apply delivers config alone")
+	case e.req.Kind == KindDeliver && (s.Image != orchestration.ImageRunning || s.Config == nil):
+		return Stage{}, errors.New("a delivery gives the desired config on the image the nodes run, which the stage does not")
+	}
+	for _, x := range []struct{ what, expr string }{{"select", s.Select}, {"requires", s.Requires}, {"done", s.Done}} {
+		if x.expr == "" {
+			continue
+		}
+		if err := p.c.Check(orchestration.PlaceStage, x.expr); err != nil {
+			return Stage{}, fmt.Errorf("%s: %w", x.what, err)
+		}
+	}
+	for i, w := range s.Order {
+		for _, x := range []struct{ what, expr string }{{"select", w.Select}, {"when", w.When}} {
+			if x.expr == "" {
+				continue
+			}
+			if err := p.c.Check(orchestration.PlaceOrder, x.expr); err != nil {
+				return Stage{}, fmt.Errorf("order[%d].%s: %w", i, x.what, err)
+			}
+		}
+	}
+	cluster, err := p.clusterVars()
+	if err != nil {
+		return Stage{}, err
+	}
+	stage := stageVars(s.Name, s.Versions)
+	var picked []string
+	for _, name := range names {
+		if taken[name] {
+			continue
+		}
+		role, err := p.roleMap(name)
+		if err != nil {
+			return Stage{}, err
+		}
+		sel, err := p.c.Bool(orchestration.PlaceStage, s.Select, map[string]any{"node": p.nodeVars(name), "role": role, "cluster": cluster, "stage": stage, "flags": p.flags})
+		if err != nil {
+			return Stage{}, fmt.Errorf("%s: select: %w", name, err)
+		}
+		if sel {
+			picked = append(picked, name)
+			taken[name] = true
+		}
+	}
+	order := s.Order
+	if len(order) == 0 {
+		order = p.d.Order
+	}
+	waves, first, err := p.wavesOf(order, picked)
+	if err != nil {
+		return Stage{}, err
+	}
+	for name, f := range first {
+		e.nodes[name].first = f
+	}
+	st := e.stageOf(s.Name, waves, picked)
+	st.Select, st.Requires, st.Done, st.Versions, st.Config, st.Image = s.Select, s.Requires, s.Done, s.Versions, s.Config, s.Image
+	return st, nil
+}
+
+// stageVars is a stage as its expressions read it: its name and versions.
+func stageVars(name string, versions map[string]any) map[string]any {
+	if versions == nil {
+		versions = map[string]any{}
+	}
+	return map[string]any{"name": name, "versions": versions}
+}
+
+// stageOf is a stage of the run's delivery called name, of the waves, whose nodes are names. A
+// delivery that stops at its first delivery takes its nodes one at a time.
+func (e *Engine) stageOf(name string, waves [][]string, names []string) Stage {
+	if e.req.Kind == KindDeliver && e.req.Until == UntilDeliver {
+		var one [][]string
+		for _, w := range waves {
+			for _, n := range w {
+				one = append(one, []string{n})
+			}
+		}
+		waves = one
+	}
+	delivery := DeliveryReboot
+	if e.req.Kind == KindDeliver {
+		delivery = DeliveryLive
+	}
+	st := Stage{Stage: name, Delivery: delivery, Waves: waves, Nodes: map[string]*NodeRecord{}}
+	if waves == nil {
+		st.Waves = [][]string{}
+	}
+	for _, n := range names {
+		st.Nodes[n] = e.newNodeRecord(e.nodes[n])
+	}
+	return st
+}
+
+// restStage is the stage after a plan's stages, of the names, in the waves a run without a plan
+// takes them in.
+func (e *Engine) restStage(names []string) Stage {
+	var waves [][]string
+	for _, w := range e.waves() {
+		w = slices.DeleteFunc(slices.Clone(w), func(n string) bool { return !slices.Contains(names, n) })
+		if len(w) > 0 {
+			waves = append(waves, w)
+		}
+	}
+	return e.stageOf(orchestration.RestStage, waves, names)
+}
+
+// beginStage starts the stage of the plan step runs, and reports whether it skipped it. A stage of
+// a plan is skipped when its done holds, and its nodes the stage does not leave as they run go to
+// the rest stage; or when every node of it runs what it gives. Otherwise its requires must hold. A
+// stage after the run's first wave reads the cluster afresh first.
+func (e *Engine) beginStage(ctx context.Context) (bool, error) {
+	st := &e.rec.Plan[e.at]
+	var p *descriptorPolicy
+	if e.at < len(e.planners) {
+		p = e.planners[e.at]
+	}
+	if p == nil && st.Stage != orchestration.RestStage {
+		return false, nil
+	}
+	if e.ran > 0 {
+		e.refresh(ctx)
+	}
+	number := e.at + 1
+	skip := func(why string) (bool, error) {
+		e.mu.Lock()
+		// toRest may have moved the plan.
+		st = &e.rec.Plan[e.at]
+		st.State, st.Skipped = Succeeded, why
+		e.mu.Unlock()
+		e.say("stage %d  %s  skipped: %s", number, st.Stage, why)
+		return true, e.save(ctx)
+	}
+	var names []string
+	for _, w := range st.Waves {
+		names = append(names, w...)
+	}
+	unchanged := !slices.ContainsFunc(names, func(name string) bool { return !e.unchanged(name) })
+	if p == nil && unchanged {
+		return skip("unchanged")
+	}
+	if p != nil {
+		cluster, err := p.clusterVars()
+		if err != nil {
+			return false, err
+		}
+		vars := map[string]any{"cluster": cluster, "stage": stageVars(st.Stage, st.Versions), "flags": p.flags}
+		if st.Done != "" {
+			done, err := p.c.Bool(orchestration.PlaceStage, st.Done, vars)
+			if err != nil {
+				return false, fmt.Errorf("stage %s: done: %w", st.Stage, err)
+			}
+			if done {
+				e.toRest(names)
+				return skip("done")
+			}
+		}
+		if unchanged {
+			return skip("unchanged")
+		}
+		if st.Requires != "" {
+			holds, err := p.c.Bool(orchestration.PlaceStage, st.Requires, vars)
+			if err != nil {
+				return false, fmt.Errorf("stage %s: requires: %w", st.Stage, err)
+			}
+			if !holds {
+				err := fmt.Errorf("stage %s requires %s, which does not hold", st.Stage, st.Requires)
+				if len(st.Versions) > 0 {
+					data, _ := json.Marshal(st.Versions)
+					err = fmt.Errorf("%w: stage.versions are %s", err, data)
+				}
+				return false, err
+			}
+		}
+	}
+	e.mu.Lock()
+	st.State = Running
+	e.mu.Unlock()
+	e.say("stage %d  %s  %s  %s", number, st.Stage, st.Delivery, wavesLine(st.Waves))
+	return false, e.save(ctx)
+}
+
+// wavesLine says a stage's waves, as "cp1 → cp2 → w1 w2".
+func wavesLine(waves [][]string) string {
+	var parts []string
+	for _, w := range waves {
+		parts = append(parts, strings.Join(w, " "))
+	}
+	return strings.Join(parts, " → ")
+}
+
+// endStage records the stage of the plan step ran done, and makes the next one the stage step
+// runs.
+func (e *Engine) endStage(ctx context.Context) error {
+	e.mu.Lock()
+	e.rec.Plan[e.at].State = Succeeded
+	e.at, e.wave = e.at+1, 0
+	e.mu.Unlock()
+	return e.save(ctx)
+}
+
+// toRest moves the names that do not run what the run gives them from the stage step runs, which
+// done skips, to the rest stage, which it adds when the plan has none.
+func (e *Engine) toRest(names []string) {
+	var moved []string
+	for _, name := range names {
+		if !e.unchanged(name) {
+			moved = append(moved, name)
+		}
+	}
+	if len(moved) == 0 {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	last := len(e.rec.Plan) - 1
+	rest := moved
+	if e.rec.Plan[last].Stage == orchestration.RestStage && last > e.at {
+		for _, w := range e.rec.Plan[last].Waves {
+			rest = append(rest, w...)
+		}
+		e.rec.Plan = e.rec.Plan[:last]
+		e.planners = e.planners[:last]
+	}
+	for _, name := range moved {
+		delete(e.rec.Plan[e.at].Nodes, name)
+	}
+	e.rec.Plan = append(e.rec.Plan, e.restStage(rest))
+	e.planners = append(e.planners, nil)
+}
+
+// unchanged reports whether the node runs what the run gives it, as the run last read it: an
+// upgrade's image, with its config unless the run withholds it; a delivery's config, unless its
+// front end refreshes the node.
+func (e *Engine) unchanged(name string) bool {
+	n := e.nodes[name]
+	st := n.status
+	if o, ok := e.seenAs(name); ok && o.Status != nil {
+		st = o.Status
+	}
+	switch e.req.Kind {
+	case KindUpgrade:
+		if !bytes.Equal(st.GetBoot().GetRunning().GetRootHash(), n.image.Header().GetRootHash()) {
+			return false
+		}
+		d := e.Delivery(name)
+		return d == nil || st.GetConfigVersion() == d.Version
+	case KindDeliver:
+		return n.version != "" && st.GetConfigVersion() == n.version && !n.refresh
+	}
+	return false
+}
