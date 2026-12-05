@@ -700,3 +700,33 @@ func (ta *testApp) runner(addr string) func(args ...string) error {
 		return ta.run(context.Background(), ta.args(args, addr))
 	}
 }
+
+// A run whose trial of one node was interrupted resumes it: the node runs the config the run's
+// own trial delivered, which the refusal of a new single-node trial of the running config does
+// not apply to, and the resume confirms it.
+func TestResumeAnInterruptedSingleNodeTrial(t *testing.T) {
+	ta := newTestApp(t)
+	_, run, _, second := trialNode(t, ta)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	unhealthy := refuse("ConfirmConfig", connect.NewError(connect.CodeUnavailable, "the node is not healthy: units failed: demo.service"))
+	ta.setWrap(func(next http.Handler) http.Handler {
+		h := unhealthy(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/ConfirmConfig") {
+				cancel()
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	if err := run(ctx, "config", "apply", "n1", "--try", "1m"); err == nil {
+		t.Fatal("the interrupted trial passed")
+	}
+	ta.setWrap(func(next http.Handler) http.Handler { return next })
+	if err := run(context.Background(), "config", "apply", "n1", "--resume"); err != nil {
+		t.Fatalf("--resume of the interrupted trial: %v\n%s", err, ta.stdout)
+	}
+	if !strings.Contains(ta.stdout.String(), "n1 keeps config "+second+": the trial is confirmed") {
+		t.Errorf("output:\n%s", ta.stdout)
+	}
+}

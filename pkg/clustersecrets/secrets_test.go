@@ -605,3 +605,21 @@ func TestFixtureSecretsAreValid(t *testing.T) {
 		}
 	}
 }
+
+// A rotation record in the format of an earlier build, which names its kind, is refused with what
+// to do about it.
+func TestReadJSONRefusesARotationOfAnEarlierFormat(t *testing.T) {
+	data, err := generate(t).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw["rotation"] = map[string]any{"kind": "kubernetes-ca", "cluster": "lab", "phase": "accept"}
+	old, _ := json.Marshal(raw)
+	if _, err := ReadJSON(old); err == nil || !strings.Contains(err.Error(), "finish the rotation with the chalkctl that began it") {
+		t.Errorf("ReadJSON = %v", err)
+	}
+}

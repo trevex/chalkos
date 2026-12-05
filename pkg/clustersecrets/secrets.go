@@ -322,6 +322,16 @@ func ReadJSON(plain []byte) (Secrets, error) {
 	if version.Version != Version {
 		return Secrets{}, fmt.Errorf("secrets file: %w", &VersionError{Got: version.Version})
 	}
+	// A rotation record of an earlier build of version 4 names its kind, which this one does not
+	// read: that rotation is finished by the chalkctl that began it.
+	var record struct {
+		Rotation map[string]json.RawMessage `json:"rotation"`
+	}
+	if json.Unmarshal(plain, &record) == nil {
+		if _, ok := record.Rotation["kind"]; ok {
+			return Secrets{}, errors.New("the secrets file records a rotation in the format of an earlier chalkctl, which this one does not read; finish the rotation with the chalkctl that began it")
+		}
+	}
 	var s Secrets
 	decoder := json.NewDecoder(bytes.NewReader(plain))
 	decoder.DisallowUnknownFields()
