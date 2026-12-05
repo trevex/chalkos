@@ -923,15 +923,17 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	if err := errors.Join(errs...); err != nil {
 		return progress{Wave: wave}, e.halt(ctx, err)
 	}
+	// A run that stops at its first delivery leaves that trial open, which it neither settles
+	// after nor pauses with.
+	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
+		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
+	}
 	// The degradation the wave's nodes expect lasts until the cluster settled after them.
 	if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
 		return progress{Wave: wave}, e.halt(ctx, err)
 	}
 	for _, h := range e.healths {
 		h.close(wave)
-	}
-	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
-		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
 	}
 	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
 }

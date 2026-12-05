@@ -514,3 +514,20 @@ func TestStopAfterActivationUndoFails(t *testing.T) {
 		}
 	})
 }
+
+// A delivery that stops at its first trial neither settles after it nor pauses with it open,
+// however the cluster's health is.
+func TestUntilDeliverDoesNotPause(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, _ := pauseLab(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target"}]}}`)
+		degradeAt(t, c, nodes, "gate", "db-1", time.Hour)
+		names := c.Cluster().NodeNames()
+		rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names, Until: UntilDeliver})
+		if err != nil || rec.State != Stopped || rec.Reason != "until" {
+			t.Fatalf("%v, record %s %s\n%s", err, rec.State, rec.Reason, out)
+		}
+		if out.index("run: paused") >= 0 || !slices.Contains(c.Events(), "apply db-1 on trial") || slices.Contains(c.Events(), "apply db-2 on trial") {
+			t.Errorf("events %q; lines:\n%s", c.Events(), out)
+		}
+	})
+}
