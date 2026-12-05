@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,15 +129,5 @@ func TestRevokerRetiresOnlyRetiredNames(t *testing.T) {
 	c = labCluster{fakeCluster{types: map[string]string{"w1": k8s.KindWorker}}}
 	if line, err := (Flavor{}).Revoke(t.Context(), newHookNodes(t, c, nil), sdkflavor.Entry{Name: "w1", Retired: true}); err != nil || line != "" {
 		t.Errorf("without control planes: %q, %v", line, err)
-	}
-}
-
-// OthersFirst moves the node to the end when it is among the names.
-func TestOthersFirst(t *testing.T) {
-	if got := OthersFirst([]string{"a", "b", "c"}, "a"); !slices.Equal(got, []string{"b", "c", "a"}) {
-		t.Errorf("OthersFirst = %v", got)
-	}
-	if got := OthersFirst([]string{"a", "b"}, "x"); !slices.Equal(got, []string{"a", "b"}) {
-		t.Errorf("OthersFirst without it = %v", got)
 	}
 }

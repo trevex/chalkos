@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
 
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -35,15 +34,6 @@ func StatusVia(call func(ctx context.Context, name string, fn func(conn *client.
 		})
 		return st, err
 	}
-}
-
-// OthersFirst moves last, when it is among names, to their end.
-func OthersFirst(names []string, last string) []string {
-	others := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == last })
-	if len(others) < len(names) {
-		others = append(others, last)
-	}
-	return others
 }
 
 // NodeCAHolders are the control planes.

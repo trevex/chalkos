@@ -11,12 +11,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/effects"
@@ -134,11 +132,6 @@ func kubernetesState(s *Server) knode.State { return knode.State{Paths: kubernet
 
 // imageFileOf is the image.json the Kubernetes flavor of s reads.
 func imageFileOf(s *Server) string { return kubernetestest.ImageFile(kubernetesState(s).Paths) }
-
-// kubernetesClient is the client of the Kubernetes flavor over c.
-func kubernetesClient(c *client.Conn) kubernetesv1connect.KubernetesServiceClient {
-	return kubernetesv1connect.NewKubernetesServiceClient(c.RPC())
-}
 
 // kubernetesStatus is the state of s's Kubernetes as its flavor serves it; nil on an image without
 // the Kubernetes flavor.
