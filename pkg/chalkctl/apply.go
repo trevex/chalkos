@@ -110,7 +110,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
 	f.options = a.registerOptions(fs, flavor.Options.ApplyOptions)
 	f.run.register(fs)
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try, --no-confirm, --allow-disruption and --set")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try, --no-confirm, --allow-disruption, --set, --allow-degraded and --max-pause")
 	f.changed = fs.Changed
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
 	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
@@ -131,7 +131,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	}
 	// These deliver without a run, which alone follows a flavor's orchestration.
 	if (f.staged || f.diff || f.dryRun) && f.run.given(f.changed) {
-		return cli.Usagef("--set and --allow-disruption go with a run, not with --staged, --diff or --dry-run")
+		return cli.Usagef("--set, --allow-disruption, --allow-degraded and --max-pause go with a run, not with --staged, --diff or --dry-run")
 	}
 	// A node named twice gets the config once, as upgrade upgrades it once.
 	var names []string

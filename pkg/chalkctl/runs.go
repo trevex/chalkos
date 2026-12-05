@@ -72,6 +72,12 @@ func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlag
 		}
 		return &cli.Exit{Status: 1, Err: fmt.Errorf("%w; resume with: %s", stopped, resumeCommand(what, f))}
 	}
+	if paused, ok := errors.AsType[*engine.PausedError](err); ok {
+		if len(rec.Inputs.Flags) > 0 {
+			return &cli.Exit{Status: 1, Err: fmt.Errorf("%w; it used %s, which --resume does not keep; continue with: %s", paused, strings.Join(rec.Inputs.Flags, " and "), rec.Inputs.Command)}
+		}
+		return &cli.Exit{Status: 1, Err: fmt.Errorf("%w; resume with: %s", paused, resumeCommand(what, f))}
+	}
 	errs := []error{err}
 	if rec.State == engine.Stopped && rec.Reason == "requested" && len(rec.Open) > 0 {
 		errs = append(errs, fmt.Errorf("stopped now; open on %s", strings.Join(rec.Open, "; ")))
@@ -291,6 +297,12 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	}
 	for _, r := range rec.Resumes {
 		fmt.Fprintf(a.stdout, "resumed %s by %s, fence %s\n", r.At.UTC().Format(time.RFC3339), r.Executor, r.Fence)
+	}
+	if rec.Degraded != "" {
+		fmt.Fprintf(a.stdout, "started degraded: %s\n", rec.Degraded)
+	}
+	if h := rec.Health; rec.State == engine.Paused && h != nil {
+		fmt.Fprintf(a.stdout, "paused: %s since %s: %s\n", rec.Reason, h.Since.UTC().Format(time.RFC3339), h)
 	}
 	for _, open := range rec.Open {
 		fmt.Fprintf(a.stdout, "open on %s\n", open)
