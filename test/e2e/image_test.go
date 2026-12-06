@@ -27,14 +27,14 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 	n := startNode(t, lab.VMConfig{Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"), Disks: []lab.VMDisk{disk}})
 
 	// Maintenance mode: STATE exists, VAR does not.
-	assertFacts(t, readFacts(t, n.vm, 5*time.Minute), map[string]string{
+	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{
 		"state_fstype": "ext4",
 		"state_tpm2":   "1",
 		"state_boots":  "1",
 	})
 	installInPlace(t, n, "chalklab")
 
-	facts := readFacts(t, n.vm, 5*time.Minute)
+	facts := readFacts(t, n.VM, 5*time.Minute)
 	assertFacts(t, facts, map[string]string{
 		"root_fstype":  "tmpfs",
 		"usr_verity":   "verified",
@@ -60,17 +60,17 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 	// metal platform's consoles: the screen is last. STATE asks for the recovery key there, and
 	// the keyboard answers; the VM has no other way in. The booted system then asks for a word,
 	// which the console on tty1 answers.
-	n.vm.Stop()
-	c := n.vm.Config
+	n.VM.Stop()
+	c := n.VM.Config
 	c.TPM, c.NoSerialPort = false, true
 	c.Credentials = map[string]string{"chalktest.ask": "1"}
-	n.vm = startVMConfig(t, c)
+	n.VM = startVMConfig(t, c)
 	font := consoleFont(t)
 	unlockOnScreen(t, n, "chalklab", font, recoveryKey(t, "chalklab"))
 	waitForNode(t, n, "chalklab")
-	waitForScreen(t, n.vm, font, regexp.MustCompile(`node chalklab\s+normal`), 2*time.Minute)
-	waitForScreen(t, n.vm, font, regexp.MustCompile(`(?s)systemd asks for a password.*chalktest asks for a word`), 2*time.Minute)
-	if err := n.vm.Type("chalktest\n"); err != nil {
+	waitForScreen(t, n.VM, font, regexp.MustCompile(`node chalklab\s+normal`), 2*time.Minute)
+	waitForScreen(t, n.VM, font, regexp.MustCompile(`(?s)systemd asks for a password.*chalktest asks for a word`), 2*time.Minute)
+	if err := n.VM.Type("chalktest\n"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 2*time.Minute, "chalktest-ask to log the answer", func() error {
@@ -99,14 +99,14 @@ func unlockOnScreen(t *testing.T, n *node, name string, font *lab.Font, key stri
 		t.Fatal(err)
 	}
 	answered := map[string]bool{}
-	waitForScreen(t, n.vm, font, passphrasePromptRE, 5*time.Minute)
+	waitForScreen(t, n.VM, font, passphrasePromptRE, 5*time.Minute)
 	err = poll(10*time.Minute, 2*time.Second, func() error {
 		if len(answered) > 0 {
 			if c, err := dialInstalled(n, name, cert); err == nil && info(c) == nil {
 				return nil
 			}
 		}
-		text, err := screenText(n.vm, font)
+		text, err := screenText(n.VM, font)
 		if err != nil {
 			return err
 		}
@@ -115,18 +115,18 @@ func unlockOnScreen(t *testing.T, n *node, name string, font *lab.Font, key stri
 			return errors.New("the node does not answer and no new prompt shows")
 		}
 		disk := all[len(all)-1][1]
-		if err := n.vm.Type(key); err != nil {
+		if err := n.VM.Type(key); err != nil {
 			return err
 		}
-		waitForScreen(t, n.vm, font, regexp.MustCompile(`for disk `+regexp.QuoteMeta(disk)+`.*[*•]{8}`), time.Minute)
-		if err := n.vm.Type("\n"); err != nil {
+		waitForScreen(t, n.VM, font, regexp.MustCompile(`for disk `+regexp.QuoteMeta(disk)+`.*[*•]{8}`), time.Minute)
+		if err := n.VM.Type("\n"); err != nil {
 			return err
 		}
 		answered[disk] = true
 		return errors.New("typed the key for " + disk)
 	})
 	if err != nil {
-		text, _ := screenText(n.vm, font)
+		text, _ := screenText(n.VM, font)
 		t.Fatalf("unlocking %s on the screen: %v; the screen:\n%s", name, err, text)
 	}
 }

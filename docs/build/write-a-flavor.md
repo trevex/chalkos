@@ -366,6 +366,127 @@ db-1  leader  OK  "db-1 leads"
 }
 ```
 
+### Run end-to-end tests on VMs
+
+An end-to-end test boots the flavor's images in chalklab VMs and checks the cluster through
+chalkctl. The Go package `pkg/lab/labtest` is the harness chalkos's own end-to-end tests use: it
+creates a lab through chalklab, reaches each node's chalkd and waits for what a test checks.
+`chalkos.lib.e2eCheck` defines the flake check that builds the test package and runs it with the
+variables the harness reads.
+
+The tests read their fixtures from a directory of their own: the lab, the fleet documents of its
+nodes and `images.json`, which maps where the fleet documents expect each image to the variable
+that names the image's directory:
+
+```text
+acmedb/
+└── test/
+    ├── e2e/
+    │   └── cluster_test.go
+    └── fixtures/
+        ├── images.json        # {"lab/images/db-kvm": "ACMEDB_KVM_IMAGE_DIR"}
+        ├── secrets.json       # test-only, from chalkctl gen secrets --plaintext
+        └── lab/
+            ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
+            └── fleet.yaml     # the Fleet, its cluster and nodes, the image at images/db-kvm
+```
+
+The images' `osCA` must be the public half of `secrets.json`, so chalkctl can install the nodes.
+The keys are public once committed: use the file for tests alone.
+
+The test package calls `labtest.Setup` in `TestMain` and starts the lab in each test:
+
+```go title="test/e2e/cluster_test.go"
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
+)
+
+var fixtures string
+
+func TestMain(m *testing.M) {
+	dir, cleanup, err := labtest.Setup()
+	if err != nil {
+		panic(err)
+	}
+	fixtures = dir
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
+}
+
+func TestLeaderElected(t *testing.T) {
+	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "ACMEDB_KVM_IMAGE_DIR")
+	dir := labtest.VMDir(t)
+	l := labtest.StartLab(t, dir, "acmedb", filepath.Join(fixtures, "lab/lab.yaml"))
+	fleet := filepath.Join(l.State, "chalkos.yaml")
+	labtest.WaitFor(t, 5*time.Minute, "a leader", func() error {
+		out, err := labtest.Chalkctl(t, "node", "hook", "db-1", "leader", "--fleet", fleet)
+		if err != nil || !strings.Contains(out, "OK") {
+			return fmt.Errorf("no leader yet: %v", err)
+		}
+		return nil
+	})
+}
+```
+
+The flake defines the check from the images, the Go module and the fixtures. chalklab boots
+images of the `kvm` platform, so mkImages's list holds one, `db-kvm` here:
+
+```nix title="flake.nix"
+# The outputs of the flake above, with an e2e check beside the images' tests.
+{
+  checks.${system} = chalkos.lib.testsOf images // {
+    e2e-cluster = chalkos.lib.e2eCheck {
+      name = "acmedb-e2e-cluster";
+      src = ./.;
+      vendorHash = "sha256-...";
+      package = "./test/e2e";
+      run = "^TestLeaderElected$";
+      images.ACMEDB_KVM_IMAGE_DIR = images.db-kvm;
+      secrets = ./test/fixtures/secrets.json;
+      fixtures = ./test/fixtures;
+    };
+  };
+}
+```
+
+`e2eCheck` takes these arguments:
+
+| Argument | What it is |
+| --- | --- |
+| `name` | The check's derivation name. |
+| `run` | The `-test.run` pattern of the tests to run. |
+| `secrets` | The secrets file chalklab creates the lab with, `CHALKLAB_SECRETS`. |
+| `src`, `vendorHash`, `package` | The Go module and the package of the tests, which the check builds with `go test -c`; `package` defaults to `./test/e2e`. |
+| `program` | A test program already built, as a package with `meta.mainProgram`, in place of `src`. |
+| `images` | Each image directory by the variable the tests read it from. |
+| `fixtures` | The directory of `CHALKLAB_FIXTURES`, which `labtest.Setup` copies, linking the images where `images.json` says. |
+| `tools`, `vars` | Further programs on the check's `PATH` and further variables. |
+| `timeout` | The tests' `-test.timeout`, `60m` by default. |
+
+The check needs KVM: it sets `requiredSystemFeatures = [ "kvm" ]`, and fails when a test skips or
+none passes. It sets the firmware, `CHALKLAB_CHALKCTL` and `CHALKLAB_CHALKLAB` from the chalkos
+release the flake pins. Run it alone:
+
+```text
+$ nix build .#checks.x86_64-linux.e2e-cluster -L
+...
+acmedb-e2e-cluster> --- PASS: TestLeaderElected (184.31s)
+acmedb-e2e-cluster> PASS
+```
+
+Each VM takes 2 CPUs and up to 2 GiB of memory, so keep such tests few and give each lab the
+fewest nodes its test needs.
+
 ## The chalktest flavor
 
 The chalkos repository's test images carry `chalktest`, a flavor built as this page describes,

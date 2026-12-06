@@ -51,7 +51,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		GuestForwards: []lab.GuestForward{{Guest: registryGuest, Host: reg.host}},
 	})
 
-	fingerprint := consoleFingerprint(t, n.vm)
+	fingerprint := consoleFingerprint(t, n.VM)
 	if info := waitForChalkd(t, n, 5*time.Minute); !info.Installer || info.ImageId != "chalkos-installer" {
 		t.Fatalf("info = %+v, want the installer", info)
 	}
@@ -84,7 +84,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		t.Helper()
 		logged, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if _, err := n.vm.Console.WaitFor(logged, regexp.MustCompile(`continuing the install on `)); err != nil {
+		if _, err := n.VM.Console.WaitFor(logged, regexp.MustCompile(`continuing the install on `)); err != nil {
 			t.Fatalf("the %s install did not continue the one before it: %v", which, err)
 		}
 	}
@@ -110,7 +110,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	}
 
 	// The boot entry the installer added makes the VM boot the target.
-	assertFacts(t, readFacts(t, n.vm, 5*time.Minute), map[string]string{
+	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{
 		"secureboot":      "1",
 		"store_label":     "store_" + root[:16],
 		"store_partition": "3",
@@ -161,7 +161,7 @@ func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) st
 	}()
 	wait, stop := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer stop()
-	if _, err := n.vm.Console.WaitFor(wait, regexp.MustCompile(`retired the slot of partitions 2 and 3`)); err != nil {
+	if _, err := n.VM.Console.WaitFor(wait, regexp.MustCompile(`retired the slot of partitions 2 and 3`)); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
@@ -169,7 +169,7 @@ func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) st
 	if r.err == nil {
 		t.Fatal("the install completed before it was cancelled")
 	}
-	m, err := n.vm.Console.WaitFor(wait, regexp.MustCompile(`install failed: (.*)`))
+	m, err := n.VM.Console.WaitFor(wait, regexp.MustCompile(`install failed: (.*)`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestInstallerISOBoots(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	m, err := n.vm.Console.WaitFor(ctx, regexp.MustCompile(`maintenance mode, accepting any client; certificate fingerprint ([0-9a-f]{64})`))
+	m, err := n.VM.Console.WaitFor(ctx, regexp.MustCompile(`maintenance mode, accepting any client; certificate fingerprint ([0-9a-f]{64})`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestInstallerISOBoots(t *testing.T) {
 	// OVMF loads the option ROM of the virtio NIC, which the test keys do not sign: --option-roms
 	// enrols the digests the TPM event log lists, and --db-hash one more.
 	hash := strings.Repeat("0123456789abcdef", 4)
-	out, err := run("secureboot", "enroll", "--keys", os.Getenv("CHALKLAB_SB_KEYS"), "--address", n.addr, "--fingerprint", m[1], "--option-roms", "--db-hash", hash)
+	out, err := run("secureboot", "enroll", "--keys", os.Getenv("CHALKLAB_SB_KEYS"), "--address", n.Addr, "--fingerprint", m[1], "--option-roms", "--db-hash", hash)
 	if err != nil {
 		t.Fatalf("secureboot enroll: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestInstallerISOBoots(t *testing.T) {
 	}
 
 	err = poll(2*time.Minute, 2*time.Second, func() error {
-		out, err = run("disks", "--address", n.addr, "--fingerprint", now[1])
+		out, err = run("disks", "--address", n.Addr, "--fingerprint", now[1])
 		return err
 	})
 	if err != nil {

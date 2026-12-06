@@ -68,6 +68,7 @@ nodes, which have no logins, so it has no `completion` command.
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values; and the reason of a node's refusal, which a client matches on. |
 | `clustersecrets` | The secrets file, version 4: the OS CA, the recovery secret, and each cluster's node CA and the materials its images declare, which `Sync` and `Prune` keep in step with the declarations, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
 | `lab` | QEMU VMs, swtpm, the lab switch and console and the lab's supervisor, for chalklab and the end-to-end tests. |
+| `lab/labtest` | The harness of end-to-end tests, chalkos's and a flavor's: the run's fixtures with their images linked, VMs with the test firmware and a TPM, labs created through chalklab, chalkctl runs, the VMs' screens and the waits; `chalkos.lib.e2eCheck` sets the variables it reads. |
 | `filecopy` | Copies a disk image without its holes and a plain file to a new one, for chalklab, the lab and image signing. |
 
 ## Node agent

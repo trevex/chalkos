@@ -1,25 +1,25 @@
 # The end-to-end tests, which boot the test images in QEMU: each check runs the tests the pattern
 # matches, with the image directories the variables named give and the further variables given.
-{ pkgs, checkLib, ... }:
+{
+  pkgs,
+  self,
+  checkLib,
+  ...
+}:
 let
   inherit (checkLib) chalkPkgs testEnv;
   e2e =
     name: pattern: imageDirs: vars:
-    pkgs.runCommand "chalkos-e2e-${name}"
-      (
-        {
-          requiredSystemFeatures = [ "kvm" ];
-          nativeBuildInputs = testEnv.tools ++ [ pkgs.chalkos.chalklab-e2e ];
-        }
-        // testEnv.e2eEnv imageDirs vars
-      )
-      ''
-        export HOME=$TMPDIR
-        # The secrets file is in the read-only store; the run files go to the build's directory.
-        export CHALKOSRUNSDIR=$TMPDIR/runs
-        ${checkLib.runTests "chalklab-e2e -test.v -test.run '${pattern}' -test.timeout 60m"}
-        touch $out
-      '';
+    self.lib.e2eCheck {
+      inherit pkgs;
+      name = "chalkos-e2e-${name}";
+      program = pkgs.chalkos.chalklab-e2e;
+      run = pattern;
+      inherit (testEnv.e2e) secrets fixtures;
+      images = pkgs.lib.getAttrs imageDirs testEnv.imageDirs;
+      inherit (testEnv) tools;
+      vars = testEnv.vars // vars;
+    };
   # A disk that a previous system left with an LVM volume group on its one partition, as the
   # installer's target: the group's volume stays inactive, so the install can wipe the disk. The
   # volume is created without activating it, which needs no device mapper in the build's VM.
@@ -62,7 +62,5 @@ in
     "CHALKLAB_UPGRADE_IMAGE_DIR"
     "CHALKLAB_UNHEALTHY_IMAGE_DIR"
   ] { CHALKLAB_OUTSIDE_MODULE = "${chalkPkgs.test-outside-module}/chalkos_e2e_outside.ko"; };
-  e2e-core = e2e "core" "^TestCoreCluster$" [ "CHALKLAB_KVM_IMAGE_DIR" ] {
-    CHALKLAB_CHALKLAB = pkgs.lib.getExe pkgs.chalkos.chalklab;
-  };
+  e2e-core = e2e "core" "^TestCoreCluster$" [ "CHALKLAB_KVM_IMAGE_DIR" ] { };
 }

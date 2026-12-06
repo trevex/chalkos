@@ -37,7 +37,7 @@ func TestInstallInPlace(t *testing.T) {
 	}
 	extra := lab.VMDisk{Path: extraPath, Serial: "chalk-extra"}
 	n := startNode(t, lab.VMConfig{Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"), Disks: []lab.VMDisk{system, extra}})
-	assertFacts(t, readFacts(t, n.vm, 5*time.Minute), consoleFacts)
+	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), consoleFacts)
 	// The facts come from a unit of their own, which may finish before chalkd listens.
 	waitForChalkd(t, n, time.Minute)
 
@@ -57,10 +57,10 @@ func TestInstallInPlace(t *testing.T) {
 			t.Errorf("secureboot enroll printed no %q", want)
 		}
 	}
-	assertFacts(t, readFacts(t, n.vm, 5*time.Minute), map[string]string{"secureboot": "1", "state_tpm2": "1", "state_boots": "1"})
+	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{"secureboot": "1", "state_tpm2": "1", "state_boots": "1"})
 	installInPlace(t, n, "chalklab")
 
-	installed := readFacts(t, n.vm, 5*time.Minute)
+	installed := readFacts(t, n.VM, 5*time.Minute)
 	assertFacts(t, installed, map[string]string{
 		"var_fstype":     "ext4",
 		"state_keyslots": "2",
@@ -146,7 +146,7 @@ func TestInstallInPlace(t *testing.T) {
 	if _, err := chalkctl(t, n, "added", "node", "reboot", "chalklab", "--no-drain"); err != nil {
 		t.Fatal(err)
 	}
-	assertFacts(t, readFacts(t, n.vm, 5*time.Minute), map[string]string{
+	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{
 		"var_boots":      "2",
 		"extra_fstype":   "ext4",
 		"extra_tpm2":     "1",

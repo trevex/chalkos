@@ -5,10 +5,8 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,28 +16,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/image"
 	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// TestMain denies io_uring to the QEMU the tests start, as chalklab does, and copies the fixtures.
+// TestMain sets the run up through labtest.Setup, which denies io_uring to the QEMU the tests
+// start, as chalklab does, and copies the fixtures.
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
 }
 
 // runTests runs the tests with a copy of the fixtures, which it removes once they ran.
 func runTests(m *testing.M) int {
-	if err := lab.DenyIOURing(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	dir, err := copyFixtures()
+	dir, cleanup, err := labtest.Setup()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if dir != "" {
-		defer os.RemoveAll(dir)
-	}
+	defer cleanup()
 	fixtures = dir
 	return m.Run()
 }
@@ -49,63 +43,20 @@ func runTests(m *testing.M) int {
 // without CHALKLAB_FIXTURES.
 var fixtures string
 
-// fixtureImagesFile names, by where each of the fixtures' images points, the variable that names
-// the image directory to link there. The fixtures check reads it too.
-const fixtureImagesFile = "images.json"
-
-// copyFixtures copies the fixtures to a new directory, which chalkctl may read beside the image
-// directories it links there. It removes the copy when it fails.
-func copyFixtures() (dir string, err error) {
-	src := os.Getenv("CHALKLAB_FIXTURES")
-	if src == "" {
-		return "", nil
-	}
-	data, err := os.ReadFile(filepath.Join(src, fixtureImagesFile))
-	if err != nil {
-		return "", err
-	}
-	var images map[string]string
-	if err := json.Unmarshal(data, &images); err != nil {
-		return "", fmt.Errorf("%s: %w", filepath.Join(src, fixtureImagesFile), err)
-	}
-	if dir, err = os.MkdirTemp("", "chalkos-fixtures-"); err != nil {
-		return "", err
-	}
-	defer func() {
-		if err != nil {
-			os.RemoveAll(dir)
-			dir = ""
-		}
-	}()
-	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
-		return "", err
-	}
-	// The copy leaves out the images directories, such as image directories linked there to
-	// validate the fixtures by hand: the environment names the images.
-	stale, err := filepath.Glob(filepath.Join(dir, "*", "images"))
-	if err != nil {
-		return "", err
-	}
-	for _, d := range stale {
-		if err := os.RemoveAll(d); err != nil {
-			return "", err
-		}
-	}
-	for link, env := range images {
-		target := os.Getenv(env)
-		if target == "" {
-			continue
-		}
-		path := filepath.Join(dir, link)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-		if err := os.Symlink(target, path); err != nil {
-			return "", err
-		}
-	}
-	return dir, nil
-}
+// The harness of package labtest, under the names the tests use.
+var (
+	requireEnv    = labtest.RequireEnv
+	vmDir         = labtest.VMDir
+	startVM       = labtest.StartVM
+	bootVM        = labtest.BootVM
+	startVMConfig = labtest.StartVMConfig
+	poll          = labtest.Poll
+	waitFor       = labtest.WaitFor
+	runLogged     = labtest.RunLogged
+	consoleFont   = labtest.ConsoleFont
+	screenText    = labtest.ScreenText
+	waitForScreen = labtest.WaitForScreen
+)
 
 // fleet documents maps the tests' short names to the fixtures' files of fleet documents, which
 // chalkctl takes with --fleet.
@@ -133,72 +84,6 @@ func rootHash(t *testing.T, env string) string {
 		t.Fatal(err)
 	}
 	return md.RootHash
-}
-
-func requireEnv(t *testing.T, names ...string) {
-	t.Helper()
-	for _, name := range names {
-		if os.Getenv(name) == "" {
-			t.Skipf("%s not set", name)
-		}
-	}
-}
-
-// vmDir returns a short directory path because Unix socket paths are limited to 108 bytes.
-// The directory is kept when the test fails, and the console tail is logged too because
-// the directory is unreachable when the test runs in the Nix sandbox.
-func vmDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "cl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("kept VM directory %s", dir)
-			logConsoleTail(t, filepath.Join(dir, "console.log"), 200)
-			return
-		}
-		os.RemoveAll(dir)
-	})
-	return dir
-}
-
-// terminalControl matches what a serial console carries besides text: escape sequences of
-// the firmware and of systemd, and carriage returns. Nix's build log shows a line that ends
-// in a carriage return as an empty one.
-var terminalControl = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b[]P^_X][^\x1b\x07]*(\x07|\x1b\\)?|\x1b[ -~]|\r`)
-
-func logConsoleTail(t *testing.T, path string, n int) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	text := terminalControl.ReplaceAllString(string(data), "")
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	t.Logf("last %d lines of %s:\n%s", len(lines), path, strings.Join(lines, "\n"))
-}
-
-func startVM(t *testing.T, dir, vars string, disks ...lab.VMDisk) *lab.VM {
-	t.Helper()
-	return bootVM(t, lab.VMConfig{Dir: dir, FirmwareVars: vars, Disks: disks})
-}
-
-// bootVM starts a VM with the test firmware, a TPM, and the resources an image needs: 2 GiB of
-// memory unless the configuration asks for another amount.
-func bootVM(t testing.TB, c lab.VMConfig) *lab.VM {
-	t.Helper()
-	c.Name = "node"
-	c.FirmwareCode = os.Getenv("CHALKLAB_OVMF_CODE")
-	if c.MemoryMB == 0 {
-		c.MemoryMB = 2048
-	}
-	c.CPUs = 2
-	c.TPM = true
-	return startVMConfig(t, c)
 }
 
 type diskOpts struct {
@@ -304,91 +189,4 @@ func assertFacts(t *testing.T, got, want map[string]string) {
 			t.Errorf("fact %s = %q, want %q (all facts: %v)", k, got[k], v, got)
 		}
 	}
-}
-
-// poll calls check every interval until it succeeds or timeout has passed, and returns check's
-// last error.
-func poll(timeout, interval time.Duration, check func() error) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		err := check()
-		if err == nil || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(interval)
-	}
-}
-
-// waitFor polls check every 5 seconds and fails the test when it has not succeeded within
-// timeout.
-func waitFor(t *testing.T, timeout time.Duration, what string, check func() error) {
-	t.Helper()
-	if err := poll(timeout, 5*time.Second, check); err != nil {
-		t.Fatalf("waiting for %s: %v", what, err)
-	}
-}
-
-// runLogged runs cmd and logs its output under its arguments.
-func runLogged(t testing.TB, cmd *exec.Cmd) (string, error) {
-	t.Helper()
-	out, err := cmd.CombinedOutput()
-	t.Logf("%s %s:\n%s", filepath.Base(cmd.Path), strings.Join(cmd.Args[1:], " "), out)
-	return string(out), err
-}
-
-// startVMConfig starts a VM of c as it is, which a test made from another VM's configuration, and
-// stops it when the test ends.
-func startVMConfig(t testing.TB, c lab.VMConfig) *lab.VM {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	vm, err := lab.StartVM(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { vm.Stop() })
-	return vm
-}
-
-// consoleFont is the test images' console font, with which the tests read a VM's screen.
-func consoleFont(t *testing.T) *lab.Font {
-	t.Helper()
-	f, err := lab.ReadPSF(os.Getenv("CHALKLAB_CONSOLE_FONT"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
-// screenText is the text on the VM's screen, a line per row.
-func screenText(vm *lab.VM, font *lab.Font) (string, error) {
-	s, err := vm.Screen()
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(font.Text(s), "\n"), nil
-}
-
-// waitForScreen waits until the screen shows re and returns the last match; on a timeout it fails
-// the test with the screen's text.
-func waitForScreen(t *testing.T, vm *lab.VM, font *lab.Font, re *regexp.Regexp, timeout time.Duration) []string {
-	t.Helper()
-	var text string
-	var m []string
-	err := poll(timeout, 2*time.Second, func() error {
-		var err error
-		if text, err = screenText(vm, font); err != nil {
-			return err
-		}
-		all := re.FindAllStringSubmatch(text, -1)
-		if len(all) == 0 {
-			return fmt.Errorf("the screen shows no %s", re)
-		}
-		m = all[len(all)-1]
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("%v; the screen:\n%s", err, text)
-	}
-	return m
 }

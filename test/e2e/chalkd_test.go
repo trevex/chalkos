@@ -17,6 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -24,10 +25,7 @@ import (
 var chalkdEnv = []string{"CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES"}
 
 // node is a VM whose chalkd is reachable from the host.
-type node struct {
-	vm   *lab.VM
-	addr string
-}
+type node = labtest.Node
 
 // startNode boots a VM with a user-mode NIC that forwards a host port to chalkd, besides the
 // forwards the configuration has.
@@ -38,7 +36,7 @@ func startNode(t testing.TB, c lab.VMConfig) *node {
 		t.Fatal(err)
 	}
 	c.Forwards = append([]lab.Forward{{Host: port, Guest: 50000}}, c.Forwards...)
-	return &node{vm: bootVM(t, c), addr: fmt.Sprintf("127.0.0.1:%d", port)}
+	return &node{VM: bootVM(t, c), Addr: fmt.Sprintf("127.0.0.1:%d", port)}
 }
 
 func readSecrets() (clustersecrets.Secrets, error) {
@@ -91,7 +89,7 @@ func chalkdInfo(n *node, timeout time.Duration) (*nodev1.InfoResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := client.Dial(n.addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
+	c, err := client.Dial(n.Addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +105,7 @@ func chalkdInfo(n *node, timeout time.Duration) (*nodev1.InfoResponse, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("chalkd at %s did not answer: %w", n.addr, err)
+		return nil, fmt.Errorf("chalkd at %s did not answer: %w", n.Addr, err)
 	}
 	return info, nil
 }
@@ -130,7 +128,7 @@ func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName strin
 	}
 	args = append(args, "--secrets", os.Getenv("CHALKLAB_SECRETS"))
 	if n != nil {
-		args = append(args, "--address", n.addr)
+		args = append(args, "--address", n.Addr)
 	}
 	return runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
 }
@@ -141,7 +139,7 @@ func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...strin
 	t.Helper()
 	args = append(args, "--fleet", fleetPath(fleetName), "--config", config)
 	if n != nil {
-		args = append(args, "--address", n.addr)
+		args = append(args, "--address", n.Addr)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -203,7 +201,7 @@ func dialInstalled(n *node, name string, cert *tls.Certificate) (*client.Conn, e
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(ca)
-	return client.Dial(n.addr, client.Options{Verify: client.ByCA(pool, name), Certificate: cert})
+	return client.Dial(n.Addr, client.Options{Verify: client.ByCA(pool, name), Certificate: cert})
 }
 
 func info(c *client.Conn) error {
@@ -219,7 +217,7 @@ func info(c *client.Conn) error {
 // connection of its own. Any other answer is tried again until the timeout, and then returned.
 func refusesAnonymous(n *node, timeout time.Duration) error {
 	return poll(timeout, 2*time.Second, func() error {
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", n.addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", n.Addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
 		if err != nil {
 			return err
 		}
@@ -228,7 +226,7 @@ func refusesAnonymous(n *node, timeout time.Duration) error {
 			return err
 		}
 		if _, err = conn.Read(make([]byte, 1)); err == nil || !strings.Contains(err.Error(), "remote error: tls: certificate required") {
-			return fmt.Errorf("chalkd at %s did not refuse a client without a certificate: %v", n.addr, err)
+			return fmt.Errorf("chalkd at %s did not refuse a client without a certificate: %v", n.Addr, err)
 		}
 		return nil
 	})

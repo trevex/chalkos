@@ -48,12 +48,10 @@ rec {
     CHALKLAB_CONSOLE_FONT = "${pkgs.kbd}/share/consolefonts/default8x16.psfu.gz";
   };
 
-  # The variables of every e2e test: they install nodes with the real chalkctl, from the test
-  # clusters' fixtures.
-  e2eVars = {
-    CHALKLAB_CHALKCTL = pkgs.lib.getExe pkgs.chalkos.chalkctl;
-    CHALKLAB_SECRETS = "${chalkPkgs.test-secrets}/secrets.json";
-    CHALKLAB_FIXTURES = "${../../test/fixtures/clusters}";
+  # The secrets and fixtures of the test clusters, which the e2e checks install nodes from.
+  e2e = {
+    secrets = "${chalkPkgs.test-secrets}/secrets.json";
+    fixtures = ../../test/fixtures/clusters;
   };
 
   # The variables that name the image directories the e2e tests boot.
@@ -65,8 +63,4 @@ rec {
     CHALKLAB_INSTALLER_DIR = chalkPkgs.test-installer;
     CHALKLAB_GENERIC_INSTALLER_DIR = chalkPkgs.installer;
   };
-
-  # The variables of an e2e test: those of every Go test and every e2e test, the image
-  # directories of the variables names lists, and the further variables extra.
-  e2eEnv = names: extra: vars // e2eVars // pkgs.lib.getAttrs names imageDirs // extra;
 }
