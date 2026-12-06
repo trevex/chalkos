@@ -429,13 +429,42 @@ func TestLeaderElected(t *testing.T) {
 	l := labtest.StartLab(t, dir, "acmedb", filepath.Join(fixtures, "lab/lab.yaml"))
 	fleet := filepath.Join(l.State, "chalkos.yaml")
 	labtest.WaitFor(t, 5*time.Minute, "a leader", func() error {
-		out, err := labtest.Chalkctl(t, "node", "hook", "db-1", "leader", "--fleet", fleet)
+		out, err := labtest.ChalkctlAt(t, nil, fleet, "node", "hook", "db-1", "leader")
 		if err != nil || !strings.Contains(out, "OK") {
 			return fmt.Errorf("no leader yet: %v", err)
 		}
 		return nil
 	})
 }
+```
+
+`labtest.ChalkctlAt` runs chalkctl with the fleet documents and the secrets file, and with a node
+given, at that node's address. Beside chalkctl, a test reaches a node's API directly:
+`labtest.ClientCertificate` issues a client certificate of a role from the test secrets' OS CA,
+`labtest.DialNode` connects to an installed node with it, verifying the node by name, and
+`labtest.WaitForNode` waits until an installed node answers.
+
+The nodes reach the host at `10.0.2.2` on their user-mode network. `labtest.StartNTP` answers NTP
+there on port 12300, which a TimeSync of the lab's nodes names, so their clocks synchronise:
+
+```yaml
+apiVersion: time.chalkos.dev/v1alpha1
+kind: TimeSync
+metadata: {name: time}
+spec:
+  dhcp: false
+  servers: [{host: 10.0.2.2, nts: false, port: 12300}]
+```
+
+Do not route `10.0.2.2` through another node: chalkctl's connections to the nodes' forwarded
+ports come from it too, so a node that routes it elsewhere answers chalkctl on the wrong link. A
+test that needs a listener of its own behind another node forwards a guest address of its own to
+it with `chalklab create --guest-forward`, which `labtest.StartLab` passes on, and routes that
+address instead:
+
+```go
+ln, _ := net.Listen("tcp", "127.0.0.1:0")
+l := labtest.StartLab(t, dir, "acmedb", labFile, "--guest-forward", "10.0.2.100:8080="+ln.Addr().String())
 ```
 
 The flake defines the check from the images, the Go module and the fixtures. chalklab boots
@@ -447,8 +476,8 @@ images of the `kvm` platform, so mkImages's list holds one, `db-kvm` here:
   checks.${system} = chalkos.lib.testsOf images // {
     e2e-cluster = chalkos.lib.e2eCheck {
       name = "acmedb-e2e-cluster";
-      src = ./.;
-      vendorHash = "sha256-...";
+      # The flavor's buildGoModule package, whose source holds ./test/e2e.
+      goPackage = acmedb;
       package = "./test/e2e";
       run = "^TestLeaderElected$";
       images.ACMEDB_KVM_IMAGE_DIR = images.db-kvm;
@@ -466,8 +495,10 @@ images of the `kvm` platform, so mkImages's list holds one, `db-kvm` here:
 | `name` | The check's derivation name. |
 | `run` | The `-test.run` pattern of the tests to run. |
 | `secrets` | The secrets file chalklab creates the lab with, `CHALKLAB_SECRETS`. |
-| `src`, `vendorHash`, `package` | The Go module and the package of the tests, which the check builds with `go test -c`; `package` defaults to `./test/e2e`. |
-| `program` | A test program already built, as a package with `meta.mainProgram`, in place of `src`. |
+| `package` | The package of the tests, which the check builds with `go test -c`; `./test/e2e` by default. |
+| `goPackage` | The flavor's own `buildGoModule` package, whose source holds `package`: the check builds the tests from its source and vendored modules, so the flavor keeps one `vendorHash`. |
+| `src`, `vendorHash` | A Go module to build the tests from in place of `goPackage`, with its own vendor hash. |
+| `program` | A test program already built, as a package with `meta.mainProgram`, in place of the above. |
 | `images` | Each image directory by the variable the tests read it from. |
 | `fixtures` | The directory of `CHALKLAB_FIXTURES`, which `labtest.Setup` copies, linking the images where `images.json` says. |
 | `tools`, `vars` | Further programs on the check's `PATH` and further variables. |

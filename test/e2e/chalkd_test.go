@@ -3,7 +3,6 @@ package e2e
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"net"
 	"os"
@@ -14,11 +13,8 @@ import (
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
-	"github.com/chalkos-dev/chalkos/pkg/client"
-	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // chalkdEnv is what tests that talk to chalkd need besides the firmware and an image.
@@ -39,39 +35,18 @@ func startNode(t testing.TB, c lab.VMConfig) *node {
 	return &node{VM: bootVM(t, c), Addr: fmt.Sprintf("127.0.0.1:%d", port)}
 }
 
-func readSecrets() (clustersecrets.Secrets, error) {
-	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
-	if err != nil {
-		return clustersecrets.Secrets{}, err
-	}
-	return clustersecrets.Read(data, nil)
-}
-
-// clientCertificate issues a client certificate of the role from the test OS CA.
-func clientCertificate(t *testing.T, role pki.Role) *tls.Certificate {
-	t.Helper()
-	cert, err := issueClientCertificate(role)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cert
-}
-
-func issueClientCertificate(role pki.Role) (*tls.Certificate, error) {
-	s, err := readSecrets()
-	if err != nil {
-		return nil, err
-	}
-	ck, err := pki.IssueClient(s.OSCA, string(role), role, time.Hour, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	pair, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
-	if err != nil {
-		return nil, err
-	}
-	return &pair, nil
-}
+// The node helpers of package labtest, under the names the tests use.
+var (
+	readSecrets            = labtest.ReadSecrets
+	clientCertificate      = labtest.ClientCertificate
+	issueClientCertificate = labtest.IssueClientCertificate
+	chalkdInfo             = labtest.ChalkdInfo
+	dialNode               = labtest.DialNode
+	dialInstalled          = labtest.DialInstalled
+	waitForNode            = labtest.WaitForNode
+	installedNodeAnswers   = labtest.InstalledNodeAnswers
+	info                   = labtest.Info
+)
 
 // waitForChalkd polls chalkd until it answers Info, as a node in maintenance mode does once it
 // booted, and returns the answer.
@@ -82,32 +57,6 @@ func waitForChalkd(t *testing.T, n *node, timeout time.Duration) *nodev1.InfoRes
 		t.Fatal(err)
 	}
 	return info
-}
-
-func chalkdInfo(n *node, timeout time.Duration) (*nodev1.InfoResponse, error) {
-	cert, err := issueClientCertificate(pki.RoleAdmin)
-	if err != nil {
-		return nil, err
-	}
-	c, err := client.Dial(n.Addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
-	if err != nil {
-		return nil, err
-	}
-	var info *nodev1.InfoResponse
-	err = poll(timeout, 2*time.Second, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		resp, err := c.Info(ctx, &nodev1.InfoRequest{})
-		if err != nil {
-			return err
-		}
-		info = resp
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("chalkd at %s did not answer: %w", n.Addr, err)
-	}
-	return info, nil
 }
 
 // chalkctl runs the chalkctl binary for the node, or for the cluster when n is nil, against the
@@ -123,14 +72,11 @@ func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, 
 // chalkctlContext is chalkctl ended when ctx is.
 func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
+	fleet := ""
 	if fleetName != "" {
-		args = append(args, "--fleet", fleetPath(fleetName))
+		fleet = fleetPath(fleetName)
 	}
-	args = append(args, "--secrets", os.Getenv("CHALKLAB_SECRETS"))
-	if n != nil {
-		args = append(args, "--address", n.Addr)
-	}
-	return runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
+	return labtest.ChalkctlAtContext(ctx, t, n, fleet, args...)
 }
 
 // chalkctlWith runs chalkctl for the node, or for the cluster when n is nil, with a client file
@@ -179,38 +125,6 @@ func installFrom(t *testing.T, n *node, name, fleetName string) error {
 
 var fingerprintRE = regexp.MustCompile(`certificate fingerprint ([0-9a-f]{64})`)
 
-// dialNode connects to an installed node as a client with the certificate, verifying the node
-// by the test OS CA and its name.
-func dialNode(t *testing.T, n *node, name string, cert *tls.Certificate) *client.Conn {
-	t.Helper()
-	c, err := dialInstalled(n, name, cert)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
-func dialInstalled(n *node, name string, cert *tls.Certificate) (*client.Conn, error) {
-	s, err := readSecrets()
-	if err != nil {
-		return nil, err
-	}
-	ca, err := pki.ParseCertificate([]byte(s.OSCA.Certificate))
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	pool.AddCert(ca)
-	return client.Dial(n.Addr, client.Options{Verify: client.ByCA(pool, name), Certificate: cert})
-}
-
-func info(c *client.Conn) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	_, err := c.Info(ctx, &nodev1.InfoRequest{})
-	return err
-}
-
 // refusesAnonymous reports nil once chalkd refuses a client without a certificate with TLS's
 // certificate required alert. In TLS 1.3 the client's handshake ends before chalkd checks for a
 // certificate, so a call sees the alert only as a broken connection at times; this reads it on a
@@ -230,27 +144,4 @@ func refusesAnonymous(n *node, timeout time.Duration) error {
 		}
 		return nil
 	})
-}
-
-// waitForNode waits until the installed node serves its node certificate.
-func waitForNode(t *testing.T, n *node, name string) {
-	t.Helper()
-	if err := installedNodeAnswers(n, name); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func installedNodeAnswers(n *node, name string) error {
-	cert, err := issueClientCertificate(pki.RoleAdmin)
-	if err != nil {
-		return err
-	}
-	c, err := dialInstalled(n, name, cert)
-	if err != nil {
-		return err
-	}
-	if err := poll(2*time.Minute, 2*time.Second, func() error { return info(c) }); err != nil {
-		return fmt.Errorf("the installed node %s did not answer: %w", name, err)
-	}
-	return nil
 }

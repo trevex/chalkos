@@ -1,4 +1,4 @@
-package e2e
+package labtest
 
 import (
 	"encoding/binary"
@@ -7,18 +7,26 @@ import (
 	"time"
 )
 
-// ntpPort is where the test's NTP server listens on the host. The nodes reach it at 10.0.2.2,
-// the host's address on their user-mode network, as the fixtures' TimeSync names it; NTP's
-// own port needs privileges the test has not.
-const ntpPort = 12300
+// NTPPort is where StartNTP's server listens on the host. The nodes reach it at NTPAddress, the
+// host's address on their user-mode network, as a TimeSync names it with this port; NTP's own
+// port needs privileges a test has not.
+const NTPPort = 12300
 
-// testNTP is the address of the test's NTP server, as a node's status names the server it follows.
-const testNTP = "10.0.2.2"
+// NTPAddress is the host's address on the VMs' user-mode network, where StartNTP's server answers
+// them, as a node's status names the server it follows. A node must not route this address
+// elsewhere: the connections of chalkctl through a forwarded port come from it too, so a node that
+// routes it through another node answers chalkctl on the wrong link. To reach a listener of the
+// test through another node, forward a guest address of its own to it with chalklab create
+// --guest-forward GUEST=HOST, such as 10.0.2.100:8080=127.0.0.1:<port>, and route that one.
+const NTPAddress = "10.0.2.2"
 
-// startNTP answers NTP requests with the host's clock, as a stratum 1 server, until the test ends.
-func startNTP(t *testing.T) {
+// StartNTP answers NTP requests on NTPPort of the host's loopback interface with the host's clock,
+// as a stratum 1 server, until the test ends. A node's TimeSync names it as
+//
+//	servers: [{host: 10.0.2.2, nts: false, port: 12300}]
+func StartNTP(t *testing.T) {
 	t.Helper()
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: ntpPort})
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: NTPPort})
 	if err != nil {
 		t.Fatal(err)
 	}
