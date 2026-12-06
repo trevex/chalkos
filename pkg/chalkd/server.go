@@ -281,7 +281,7 @@ func Offline(paths Paths) *Server {
 var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceInfoProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	nodev1connect.NodeServiceDisksProcedure:             {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-	nodev1connect.NodeServiceContractProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleReader},
+	nodev1connect.NodeServiceContractProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
 	nodev1connect.NodeServiceInstallProcedure:           {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceEnrollSecureBootProcedure:  {Modes: rpc.MaintenanceOnly, Role: pki.RoleAdmin},
 	nodev1connect.NodeServiceSecureBootDriversProcedure: {Modes: rpc.MaintenanceOnly, Role: pki.RoleReader},

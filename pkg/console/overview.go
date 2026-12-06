@@ -11,8 +11,8 @@ import (
 )
 
 // overview is the Overview tab: what chalkctl status prints, without the fleet documents'
-// comparisons, which the console has no fleet documents for, and without the flavors' sections,
-// which their own tabs show.
+// comparisons, which the console has no fleet documents for, and without the flavor's section,
+// which its own tab shows.
 type overview struct {
 	info   Source[*nodev1.InfoResponse]
 	status Source[*nodev1.StatusResponse]

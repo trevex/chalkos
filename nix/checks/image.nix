@@ -432,16 +432,18 @@ in
         ' $dir/metadata.json
         # The test image carries the fixture hook program as the chalktest flavor: its directory
         # holds the checked hook table, and the descriptor of the flavor's commands, whose
-        # operation greet calls echo.
-        jq -e '.flavor == "chalktest" and (.hooks | keys) == ["echo", "peek", "refuse", "settle", "token"]' \
+        # operation greet calls echo, and of its status hooks.
+        jq -e '.flavor == "chalktest" and (.hooks | keys) == ["check-delivery", "echo", "peek", "refuse", "settle", "status", "status-admin", "token"]
+          and .hooks["status-admin"].role == "admin"' \
           $dir/hooks.json >/dev/null || {
           echo "error: the test image's hooks.json is not the chalktest fixture's" >&2
           exit 1
         }
         jq -e '.flavor == "chalktest" and .commands.names == ["chalktest", "ct"]
           and .operations.greet.steps[0].hook == "echo"
-          and .operations.greet.steps[0].args.message == "args.text"' $dir/orchestration.json >/dev/null || {
-          echo "error: the test image's orchestration.json does not give the chalktest flavor's greet" >&2
+          and .operations.greet.steps[0].args.message == "args.text"
+          and .status == {"hook": "status", "admin": "status-admin"}' $dir/orchestration.json >/dev/null || {
+          echo "error: the test image's orchestration.json does not give the chalktest flavor's greet and status hooks" >&2
           exit 1
         }
         # metadata.json names the OS CA the image carries, the test secrets'.

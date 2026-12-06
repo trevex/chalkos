@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"sync"
 	"time"
@@ -20,10 +19,12 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/hook/display"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
 	"github.com/trevex/chalkos/pkg/statusview"
 )
 
@@ -83,28 +84,16 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 	return statusview.Write(a.stdout, r.status, r.options)
 }
 
-// statusRead is what status read of a node: its Status and Info, the section of its flavor, the
-// options statusview writes the status with and the problems the status shows.
+// statusRead is what status read of a node: its Status and Info, the options statusview writes
+// the status with, the section of its flavor among them, and the problems the status shows.
 type statusRead struct {
-	name   string
-	status *nodev1.StatusResponse
-	info   *nodev1.InfoResponse
-	// flavor is the section of the node's flavor; nil when chalkctl reads no status of it.
-	flavor   *flavorSection
+	name     string
+	status   *nodev1.StatusResponse
+	info     *nodev1.InfoResponse
 	options  statusview.Options
 	problems []string
 	// compared is set when fleet documents compare the node.
 	compared bool
-}
-
-// flavorSection is a flavor's section of a node's status, by the flavor's name.
-type flavorSection struct {
-	name string
-	// err says why the flavor's status could not be read; nil when it was.
-	err error
-	sdkflavor.Section
-	// write writes the section as chalkctl status prints it.
-	write func(w io.Writer) error
 }
 
 // readStatus reads the status of the node t over conn, with the section of the flavor its Info
@@ -119,26 +108,13 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		return nil, err
 	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
-	if p, ok := pluginOf[flavor.Plugin](a.flavors, info.GetFlavor()); ok {
-		if s, ok := p.Flavor().(sdkflavor.Status); ok {
-			r.flavor = readFlavor(ctx, t, conn, p, s)
-		}
-	}
 	r.options = statusview.Options{
 		Node:         t.name,
 		Fleet:        nodeFleet{c: t.cluster, name: t.name},
 		ModulePolicy: info.ModulePolicy,
-		Flavor: func(w io.Writer) error {
-			if r.flavor == nil {
-				return nil
-			}
-			return r.flavor.write(w)
-		},
+		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor()),
 	}
 	r.problems = statusview.Problems(st, r.options)
-	if r.flavor != nil {
-		r.problems = append(r.problems, r.flavor.Problems...)
-	}
 	// A retired name in the fleet documents is never issued again; the node has to go.
 	if t.creds.secrets != nil && !t.cluster.Partial() && t.secrets.IsRetired(t.name) {
 		r.problems = append(r.problems, "retired")
@@ -146,33 +122,46 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 	return r, nil
 }
 
-// readFlavor reads the section of the plugin p's flavor through its SDK flavor s, which the
-// plugin writes when it is a flavor.StatusWriter.
-func readFlavor(ctx context.Context, t *target, conn *client.Conn, p flavor.Plugin, s sdkflavor.Status) *flavorSection {
-	name := p.Flavor().Name()
-	section, err := s.ReadStatus(ctx, conn)
+// readFlavor reads the section of the node's flavor from the status hooks its image's descriptor
+// names: status.hook, then status.admin when chalkctl has the admin role. It is nil for an image
+// without a status hook. A hook the node could not answer stops the read, and its error shows
+// after the blocks read before it, as chalkd's own sections do.
+func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) *statusview.Flavor {
+	if name == "" {
+		return nil
+	}
+	f := &statusview.Flavor{Name: name}
+	c, err := conn.Contract(ctx, &nodev1.ContractRequest{})
 	if err != nil {
-		// A flavor's section the node could not answer shows in its place, as chalkd's own do.
-		return unreadFlavor(name, client.Describe(err, t.hints()))
+		f.Err = client.Describe(err, t.hints())
+		return f
 	}
-	write := func(io.Writer) error { return nil }
-	if w, ok := p.(flavor.StatusWriter); ok {
-		write = func(out io.Writer) error { return w.WriteStatus(out, section) }
+	hooks, err := display.HooksOf(c.GetOrchestration())
+	switch {
+	case err != nil:
+		f.Err = err
+		return f
+	case hooks.Hook == "":
+		return nil
 	}
-	return &flavorSection{name: name, Section: section, write: write}
-}
-
-// unreadFlavor is the section of the flavor called name, whose status could not be read for err.
-func unreadFlavor(name string, err error) *flavorSection {
-	return &flavorSection{
-		name:    name,
-		err:     err,
-		Section: sdkflavor.Section{Problems: []string{name + " unknown"}},
-		write: func(w io.Writer) error {
-			_, werr := fmt.Fprintln(w, statusview.SectionErrorLine(name, err.Error()))
-			return werr
-		},
+	names := []string{hooks.Hook}
+	if hooks.Admin != "" && t.creds.role().Allows(pki.RoleAdmin) {
+		names = append(names, hooks.Admin)
 	}
+	for _, h := range names {
+		answer, err := hookcall.Call(ctx, conn, hookcall.Request{Hook: h, Run: "chalkctl-status", Step: "status/" + t.name + "/" + h, Target: t.name})
+		if err != nil {
+			f.Err = client.Describe(err, t.hints())
+			return f
+		}
+		s, err := display.Decode(answer.Facts)
+		if err != nil {
+			f.Err = fmt.Errorf("%s: %w", h, err)
+			return f
+		}
+		f.Blocks = append(f.Blocks, s.Blocks...)
+	}
+	return f
 }
 
 // statusJSON is a node's status as status -o json prints it.
@@ -194,9 +183,12 @@ type statusJSON struct {
 	// Info and Status are the node's answers to the node API's Info and Status, in protojson.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
-	// FlavorStatus is the status of the node's flavor, which Info names, in protojson.
-	FlavorStatus json.RawMessage `json:"flavorStatus,omitempty"`
-	// FlavorError says why the flavor's status could not be read; FlavorStatus is left out then.
+	// FlavorStatus is the section of the node's flavor, which Info names: the blocks its status
+	// hooks answered, of the display schema status.chalkos.dev/v1. Left out for an image without
+	// a status hook.
+	FlavorStatus *display.Status `json:"flavorStatus,omitempty"`
+	// FlavorError says why a status hook could not be read; FlavorStatus holds the blocks read
+	// before it.
 	FlavorError string `json:"flavorError,omitempty"`
 }
 
@@ -217,14 +209,13 @@ func (r *statusRead) json() (statusJSON, error) {
 	if s.Status, err = flavor.ProtoJSON(r.status); err != nil {
 		return statusJSON{}, err
 	}
-	if f := r.flavor; f != nil {
-		switch {
-		case f.err != nil:
-			s.FlavorError = f.err.Error()
-		case f.Message != nil:
-			if s.FlavorStatus, err = flavor.ProtoJSON(f.Message); err != nil {
-				return statusJSON{}, err
-			}
+	if f := r.options.Flavor; f != nil {
+		s.FlavorStatus = &display.Status{Blocks: f.Blocks}
+		if s.FlavorStatus.Blocks == nil {
+			s.FlavorStatus.Blocks = []display.Block{}
+		}
+		if f.Err != nil {
+			s.FlavorError = f.Err.Error()
 		}
 	}
 	return s, nil

@@ -73,7 +73,8 @@ func (n *hookNode) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRe
 	return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: `echoed "hi"`, Facts: facts, CallId: req.CallId}, nil
 }
 
-// hookTableOf is the hooks.json of the fixture's hooks as an image of the chalktest flavor holds it.
+// hookTableOf is the hooks.json of the fixture's hooks as an image of the chalktest flavor holds it:
+// status-admin of the admin role, the others of the reader role.
 func hookTableOf(t *testing.T) string {
 	t.Helper()
 	entries := map[string]any{}
@@ -82,7 +83,11 @@ func hookTableOf(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries[s.Name] = map[string]any{"program": []string{"/nix/store/aaaa-fixture/bin/fixture"}, "role": "reader", "schema": json.RawMessage(data)}
+		role := hook.RoleReader
+		if s.Name == "status-admin" {
+			role = hook.RoleAdmin
+		}
+		entries[s.Name] = map[string]any{"program": []string{"/nix/store/aaaa-fixture/bin/fixture"}, "role": role, "schema": json.RawMessage(data)}
 	}
 	data, err := json.Marshal(map[string]any{"apiVersion": hook.TableAPIVersion, "flavor": "chalktest", "hooks": entries})
 	if err != nil {
@@ -148,7 +153,7 @@ func TestNodeHook(t *testing.T) {
 	}
 
 	err := ta.run(context.Background(), ta.args([]string{"node", "hook", "n1", "nope"}, addr))
-	if err == nil || !strings.Contains(err.Error(), "n1 has no hook nope (it has: check-delivery, echo, peek, refuse, settle, token)") {
+	if err == nil || !strings.Contains(err.Error(), "n1 has no hook nope (it has: check-delivery, echo, peek, refuse, settle, status, status-admin, token)") {
 		t.Errorf("an unknown hook: %v", err)
 	}
 }

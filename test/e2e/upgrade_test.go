@@ -59,8 +59,11 @@ func TestUpgrade(t *testing.T) {
 		"var_boots":       "1",
 	})
 	waitForNode(t, n, "chalklab")
-	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "image "+base[:12]+", booted from chalkos_1.efi\n") {
-		t.Errorf("status after the install: %v", err)
+	// The chalktest flavor's section comes from its status hooks, status-admin's too: the
+	// secrets file grants the admin role.
+	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "image "+base[:12]+", booted from chalkos_1.efi\n") ||
+		!strings.Contains(out, "fixture: answering on chalklab\nhooks:\n") || !strings.Contains(out, "credentials: the fixture holds none\n") {
+		t.Errorf("status after the install: %v\n%s", err, out)
 	}
 	t.Logf("installed after %v", time.Since(start).Round(time.Second))
 	t.Run("module-policy", func(t *testing.T) { modulePolicy(t, n) })

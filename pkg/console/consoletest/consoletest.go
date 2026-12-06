@@ -46,6 +46,13 @@ type Client struct {
 	// Lines are the journal Logs streams; LogsErr fails it.
 	Lines   []string
 	LogsErr error
+	// ContractResp is the image's contract, ContractErr fails its read.
+	ContractResp *nodev1.ContractResponse
+	ContractErr  error
+	// Hooks are the facts each hook answers by name; a hook without them fails NotFound. HookErrs
+	// fail hooks by name.
+	Hooks    map[string]map[string]any
+	HookErrs map[string]error
 	// ActionErr fails the actions. ActionBlock, when set, holds each action until it is closed.
 	ActionErr   error
 	ActionBlock chan struct{}
@@ -110,6 +117,25 @@ func (c *Client) Diagnostic(_ context.Context, name string, args map[string]stri
 		return nil, connect.Errorf(connect.CodeNotFound, "the image declares no diagnostic %q", name)
 	}
 	return []byte(out), nil
+}
+
+func (c *Client) Contract(context.Context) (*nodev1.ContractResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ContractResp, c.ContractErr
+}
+
+func (c *Client) Hook(_ context.Context, name string) (map[string]any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.HookErrs[name]; err != nil {
+		return nil, err
+	}
+	facts, ok := c.Hooks[name]
+	if !ok {
+		return nil, connect.Errorf(connect.CodeNotFound, "the image has no hook %s", name)
+	}
+	return facts, nil
 }
 
 // Logs streams Lines, filtered to those that name unit, then waits for ctx.
@@ -263,6 +289,23 @@ func Normal() *Client {
 		},
 		Lines: slices.Clone(Lines),
 	}
+}
+
+// Flavored is Normal of the chalktest flavor, whose status hooks answer a line, a table and a
+// problem, and a line for the admin.
+func Flavored() *Client {
+	c := Normal()
+	c.InfoResp.Flavor = "chalktest"
+	c.ContractResp = &nodev1.ContractResponse{Flavor: "chalktest", Orchestration: []byte(`{"flavor": "chalktest", "status": {"hook": "status", "admin": "status-admin"}}`)}
+	c.Hooks = map[string]map[string]any{
+		"status": {"blocks": []any{
+			map[string]any{"line": "fixture: answering on n1"},
+			map[string]any{"line": "hooks:", "table": map[string]any{"columns": []any{"HOOK", "EFFECT"}, "rows": []any{[]any{"echo", "read"}, []any{"settle", "write"}}}},
+			map[string]any{"line": "peer n2: unreachable", "problem": true},
+		}},
+		"status-admin": {"blocks": []any{map[string]any{"line": "credentials: the fixture holds none"}}},
+	}
+	return c
 }
 
 // Maintenance is a node in maintenance mode: chalkd serves no status, and of its disks only the

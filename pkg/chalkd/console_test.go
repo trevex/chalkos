@@ -79,7 +79,7 @@ func with(codes, more map[string]connect.Code) map[string]connect.Code {
 func TestConsoleAuthorisation(t *testing.T) {
 	reads := map[string]connect.Code{
 		"Info": 0, "Disks": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound,
-		"Contract": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
+		"Contract": 0, "ApplyConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 		"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Upgrade": connect.CodePermissionDenied,
 		"Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
 	}
@@ -100,7 +100,7 @@ func TestConsoleAuthorisation(t *testing.T) {
 		{"maintenance", maintenance, true, map[string]connect.Code{
 			"Info": 0, "Disks": 0, "Logs": 0, "Diagnostics": 0, "Reboot": 0, "Shutdown": 0,
 			"Status": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition,
-			"Contract": connect.CodePermissionDenied, "Install": connect.CodePermissionDenied, "SecureBootDrivers": connect.CodePermissionDenied}},
+			"Contract": 0, "Install": connect.CodePermissionDenied, "SecureBootDrivers": connect.CodePermissionDenied}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := newTestServer(t, tc.mode, vda)

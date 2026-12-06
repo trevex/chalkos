@@ -8,6 +8,8 @@ import (
 	"io"
 	"strings"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/client"
@@ -34,13 +36,37 @@ type Client interface {
 	// ClearFence removes the node's fencing token, also one the node cannot read, so calls
 	// without a token are admitted again.
 	ClearFence(ctx context.Context) error
+	// Contract reads the contract of the image the node runs, whose descriptor names its
+	// flavor's status hooks.
+	Contract(ctx context.Context) (*nodev1.ContractResponse, error)
+	// Hook runs a read hook of the image's flavor without arguments and returns its facts. An
+	// answer other than OK is an error with the hook's message.
+	Hook(ctx context.Context, name string) (map[string]any, error)
 }
 
 // NewClient is the Client of the node conn reaches.
-func NewClient(conn *client.Conn) Client { return nodeClient{node: conn.NodeServiceClient} }
+func NewClient(conn *client.Conn) Client {
+	return nodeClient{node: conn.NodeServiceClient, hooks: hookv1connect.NewHookServiceClient(conn.RPC())}
+}
 
 type nodeClient struct {
-	node nodev1connect.NodeServiceClient
+	node  nodev1connect.NodeServiceClient
+	hooks hookv1connect.HookServiceClient
+}
+
+func (c nodeClient) Contract(ctx context.Context) (*nodev1.ContractResponse, error) {
+	return c.node.Contract(ctx, &nodev1.ContractRequest{})
+}
+
+func (c nodeClient) Hook(ctx context.Context, name string) (map[string]any, error) {
+	resp, err := c.hooks.Run(ctx, &hookv1.RunRequest{Hook: name, Run: "console", Step: "console/" + name, Attempt: 1})
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetResult() != hookv1.RunResponse_RESULT_OK {
+		return nil, fmt.Errorf("%s answered %s: %s", name, resp.GetResult(), resp.GetMessage())
+	}
+	return resp.GetFacts().AsMap(), nil
 }
 
 func (c nodeClient) Info(ctx context.Context) (*nodev1.InfoResponse, error) {

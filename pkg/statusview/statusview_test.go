@@ -2,8 +2,8 @@ package statusview
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +13,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/golden"
+	"github.com/trevex/chalkos/pkg/hook/display"
 )
 
 // fakeFleet says what chalkctl's fleet documents say of a node, in words the test can find.
@@ -81,12 +82,21 @@ func richStatus() *nodev1.StatusResponse {
 	}
 }
 
+// richFlavor is a flavor's section with a table and a problem.
+func richFlavor() *Flavor {
+	return &Flavor{Name: "chalktest", Blocks: []display.Block{
+		{Line: "bgp:", Table: &display.Table{
+			Columns: []string{"VRF", "PEER", "NEIGHBOR", "STATE"},
+			Rows:    [][]string{{"default", "fabric", "eth1", "Established"}, {"tenant", "transit", "203.0.113.254", "Active"}},
+		}, Problem: true},
+		{Line: "resolver: running"},
+		{Line: "resolver guest: not running: unbound@guest.service is inactive", Problem: true},
+	}}
+}
+
 func TestWrite(t *testing.T) {
 	var b bytes.Buffer
-	err := Write(&b, richStatus(), Options{Node: "n1", Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Flavor: func(w io.Writer) error {
-		_, err := fmt.Fprintln(w, "flavor section")
-		return err
-	}})
+	err := Write(&b, richStatus(), Options{Node: "n1", Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}, Flavor: richFlavor()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,11 +320,12 @@ func TestWriteActivation(t *testing.T) {
 
 // The problems of a status are those its lines show, in their order, and none for a healthy node.
 func TestProblems(t *testing.T) {
-	got := Problems(richStatus(), Options{Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}})
+	got := Problems(richStatus(), Options{Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}, Flavor: richFlavor()})
 	want := []string{
 		"trial rollback failed", "trial record unreadable", "config not the fleet documents'", "boot not found healthy yet",
 		"upgrade to deaddeaddead failed", "image not the fleet documents'", "module policy tampered", "volume data missing",
-		"disk data not found", "output motd failed", "certificate node expires in 20 days",
+		"disk data not found", "output motd failed", "bgp", "resolver guest: not running: unbound@guest.service is inactive",
+		"certificate node expires in 20 days",
 		"certificate client share unreadable: parse the client share", "unit backup.service not on its current materials",
 		"unit demo.service failed",
 	}
@@ -333,5 +344,20 @@ func TestProblems(t *testing.T) {
 		if got := SummaryLine("n1", p); got != want {
 			t.Errorf("SummaryLine(%q) = %q, want %q", p, got, want)
 		}
+	}
+}
+
+// A flavor whose status could not be read shows why after what it read, and counts as a problem.
+func TestWriteFlavorError(t *testing.T) {
+	f := &Flavor{Name: "chalktest", Blocks: []display.Block{{Line: "fixture: answering"}}, Err: errors.New("status-admin needs the admin role")}
+	var b bytes.Buffer
+	if err := Write(&b, &nodev1.StatusResponse{}, Options{Flavor: f}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "fixture: answering\nchalktest unknown: status-admin needs the admin role\n"; !strings.Contains(b.String(), want) {
+		t.Errorf("status:\n%s\nwant it to hold %q", b.String(), want)
+	}
+	if got := Problems(&nodev1.StatusResponse{Boot: &nodev1.BootStatus{Blessed: true}}, Options{Flavor: f}); !slices.Equal(got, []string{"chalktest unknown"}) {
+		t.Errorf("problems = %q", got)
 	}
 }

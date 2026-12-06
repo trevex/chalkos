@@ -12,6 +12,7 @@
     "volume data missing",
     "disk data not found",
     "output unbound-conf failed",
+    "peer n2: unreachable",
     "certificate node expires in 20 days",
     "certificate chalktest share unreadable: parse the chalktest share",
     "unit kea-dhcp4@guest.service failed"
@@ -157,5 +158,42 @@
       "version": "9c0ffee12345abcd",
       "since": "2026-11-12T08:00:00Z"
     }
+  },
+  "flavorStatus": {
+    "blocks": [
+      {
+        "line": "fixture: answering on n1"
+      },
+      {
+        "line": "hooks:",
+        "table": {
+          "columns": [
+            "HOOK",
+            "EFFECT"
+          ],
+          "rows": [
+            [
+              "echo",
+              "read"
+            ],
+            [
+              "settle",
+              "write"
+            ],
+            [
+              "refuse",
+              "read"
+            ]
+          ]
+        }
+      },
+      {
+        "line": "peer n2: unreachable",
+        "problem": true
+      },
+      {
+        "line": "credentials: the fixture holds none"
+      }
+    ]
   }
 }

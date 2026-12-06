@@ -40,13 +40,6 @@ type Commands interface {
 	Title() string
 }
 
-// StatusWriter is a plugin that writes its flavor's section of chalkctl status, which the SDK
-// flavor's sdkflavor.Status reads. chalkctl asks the plugin of the flavor a node's Info names.
-type StatusWriter interface {
-	// WriteStatus writes the section as chalkctl status prints it.
-	WriteStatus(w io.Writer, s sdkflavor.Section) error
-}
-
 // CutoffWarning is a plugin whose cluster's own software accepts credentials of a node that a
 // cutoff can't refuse, as Kubernetes's API server accepts kubelet client certificates.
 // chalkctl asks the plugin of the flavor of the cluster whose fleet documents list the node.

@@ -19,9 +19,10 @@ The examples use the database flavor `acmedb` again, whose nodes run one leader 
     This release checks a descriptor when the image builds, ships it in the image's contract, and
     runs it in `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl config apply`: facts,
     changes, roles, order, phases, constraints, consistency, flags, disruption gates, cluster
-    health and `expectDegraded`. chalkd runs the node health hooks in each boot's health check. The
-    plan hook and status columns are declared and checked; the engine runs them from a later
-    release on. `chalkctl node hook` runs each hook by hand.
+    health and `expectDegraded`. chalkd runs the node health hooks in each boot's health check, and
+    `chalkctl status` and the console run the status hooks. The plan hook and status columns are
+    declared and checked; the engine runs them from a later release on. `chalkctl node hook` runs
+    each hook by hand.
 
 ## Declare the hooks and the descriptor
 
@@ -150,6 +151,7 @@ quorum = chalkosLib.hook {
 | `plan` | the hook that splits a change into stages |
 | `flags` | typed run flags, set with `--set <flavor>.<flag>=<value>` |
 | `status.columns` | columns of `chalkctl status`, each CEL over `node` |
+| `status.hook`, `status.admin` | the read hooks whose facts are the flavor's section of `chalkctl status` and its tab on the console, as [Status](#status) describes |
 
 The phases are `beforeReboot` and `ready` around a reboot, `afterReboot` with actions that complete
 it, and `beforeDelivery` and `delivered` around a delivery without a reboot. A gate calls a read
@@ -233,6 +235,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | `done` reasons are reasons the hook declares | image build |
 | `changes` do not read each other in a cycle | image build |
 | an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |
+| `status.hook` and `status.admin` are read hooks that need no argument, give facts of the display schema and take the reader and the admin role; `status.admin` comes with `status.hook` | image build |
 
 The image's build runs each hook program's `Describe` and `chalkd hooks describe` for the built-in
 hooks in the build sandbox, then `chalkd orchestration check`. Nothing it builds is read back into
@@ -773,6 +776,109 @@ func plan(ctx context.Context, c hook.Call, a planArgs) hook.Result[planFacts] {
 	return hook.OK(stagesFor(a), "")
 }
 ```
+
+## Status
+
+A flavor's section of `chalkctl status`, and its tab on the console, come from a read hook the
+descriptor names as `status.hook`. The hook answers facts of the display schema
+`status.chalkos.dev/v1`, which chalkos owns: a list of blocks, each a line with an optional table
+under it and a `problem` flag. chalkctl and the console render the blocks of every flavor the same
+way, so a flavor ships no rendering code.
+
+What readers must not see goes into a second hook of the admin role, named as `status.admin`.
+chalkctl calls it only with an admin certificate, such as the one it issues from the secrets file,
+and adds its blocks after those of `status.hook`. The console runs as root and always calls it.
+
+```nix title="modules/acmedb.nix"
+{ chalkosLib, config, pkgs, ... }:
+let
+  hooks = config.chalkos.hooks;
+  program = pkgs.callPackage ./hooks { };
+in
+{
+  chalkos.hooks = {
+    status = chalkosLib.hook { inherit program; role = "reader"; };
+    status-admin = chalkosLib.hook { inherit program; role = "admin"; };
+  };
+  chalkos.orchestration.status = {
+    hook = hooks.status;
+    admin = hooks.status-admin;
+  };
+}
+```
+
+A hook written in Go answers a `display.Status` of `pkg/hook/display`, whose schema `Describe`
+derives:
+
+```go
+hook.Read("status", func(ctx context.Context, c hook.Call, _ hook.None) hook.Result[display.Status] {
+	voters, err := readVoters(ctx)
+	if err != nil {
+		return hook.OK(display.Status{Blocks: []display.Block{
+			{Line: "replication: unknown: " + err.Error(), Problem: true},
+		}}, "")
+	}
+	s := display.Status{Blocks: []display.Block{{Line: "leader: " + voters.Leader}}}
+	table := &display.Table{Columns: []string{"VOTER", "LAG"}}
+	for _, v := range voters.List {
+		table.Rows = append(table.Rows, []string{v.Name, strconv.FormatInt(v.LagBytes, 10)})
+	}
+	s.Blocks = append(s.Blocks, display.Block{Line: "replication:", Table: table, Problem: voters.Lagging()})
+	return hook.OK(s, "")
+}),
+```
+
+Its facts on a node whose voter `db3` lags:
+
+```json
+{"blocks": [
+  {"line": "leader: db1"},
+  {"line": "replication:",
+   "table": {"columns": ["VOTER", "LAG"], "rows": [["db1", "0"], ["db2", "0"], ["db3", "73400320"]]},
+   "problem": true}
+]}
+```
+
+`chalkctl status` prints the blocks after the output table, each table under its line and
+indented, and names each problem block in the summary line by its line, without the colon that
+ends it:
+
+```text
+$ chalkctl status db3
+db3: 1 problem: replication
+...
+leader: db1
+replication:
+  VOTER  LAG
+  db1    0
+  db2    0
+  db3    73400320
+certificates:
+...
+```
+
+A status hook that fails, answers `RETRY` or `DENIED`, or gives facts that are not of the display
+schema shows as `<flavor> unknown: <error>` after the blocks read before it, and counts as the
+problem `<flavor> unknown`. `chalkctl status -o json` prints the blocks as `flavorStatus`.
+
+A hook in another language declares the display schema as its facts schema, word for word, since
+the image's build compares the two:
+
+```json
+{"type": "object", "additionalProperties": false, "required": ["blocks"],
+ "properties": {"blocks": {"type": ["array", "null"], "items": {
+   "type": "object", "additionalProperties": false, "required": ["line"],
+   "properties": {
+     "line": {"type": "string"},
+     "problem": {"type": "boolean"},
+     "table": {"type": "object", "additionalProperties": false, "required": ["columns", "rows"],
+       "properties": {
+         "columns": {"type": ["array", "null"], "items": {"type": "string"}},
+         "rows": {"type": ["array", "null"], "items": {"type": ["array", "null"], "items": {"type": "string"}}}}}}}}}}
+```
+
+The `chalktest` fixture flavor of chalkos's test images declares both hooks, in
+`modules/testing/hooks.nix` and `test/fixtures/hooks/fixture`.
 
 ## Next steps
 

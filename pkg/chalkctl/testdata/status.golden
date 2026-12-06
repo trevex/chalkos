@@ -1,4 +1,4 @@
-n1: 13 problems: trial rollback failed, trial record unreadable, config not the fleet documents', staged config not the fleet documents', boot not found healthy yet, upgrade to deaddeaddead failed, image not the fleet documents', volume data missing, disk data not found, output unbound-conf failed, certificate node expires in 20 days, certificate chalktest share unreadable: parse the chalktest share, unit kea-dhcp4@guest.service failed
+n1: 14 problems: trial rollback failed, trial record unreadable, config not the fleet documents', staged config not the fleet documents', boot not found healthy yet, upgrade to deaddeaddead failed, image not the fleet documents', volume data missing, disk data not found, output unbound-conf failed, peer n2: unreachable, certificate node expires in 20 days, certificate chalktest share unreadable: parse the chalktest share, unit kea-dhcp4@guest.service failed
 config 3fa9c1e2b7d04e5f (not the fleet documents'; the node takes no delivery until chalkctl config rollback n1 removes the record of a config's trial that cannot be read)
 config 3fa9c1e2b7d04e5f on trial until 2026-11-13T15:04:00Z: it rolls back to config 77aa01bc23de45f6 unless config confirm confirms it; its health check leaves out late.service; an attempt to roll the config back failed and is tried again each minute: output demo failed
 the record of a config's trial cannot be read: parse chalkd/trial: unexpected end of JSON input; other changes are refused until config rollback restores the previous config
@@ -21,6 +21,14 @@ disk data: no disk matches the selector serial=S64DNF0R
 OUTPUT        HASH          STATE
 bird-conf     abababababab  rendered
 unbound-conf  none          failed: its renderer failed (exit 2); see the node's journal
+fixture: answering on n1
+hooks:
+  HOOK    EFFECT
+  echo    read
+  settle  write
+  refuse  read
+peer n2: unreachable
+credentials: the fixture holds none
 certificates:
   node             expires 2027-10-08  expires in 20 days; renew it with chalkctl node renew n1
   chalktest share  expiry unknown      unreadable: parse the chalktest share

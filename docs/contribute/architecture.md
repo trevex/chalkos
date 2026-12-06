@@ -61,9 +61,8 @@ the plugins from its `main`, and chalkos's own mains pass none:
 | Program | The flavor's plugin | Passed to |
 | --- | --- | --- |
 | chalkd | a `pkg/chalkd/flavor` plugin: the flavor's API, loops, hooks, commands and actions | `daemon.Main` in the flavor's chalkd `main` |
-| chalkctl | a `pkg/chalkctl/flavor` plugin: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `chalkctl.New` in the flavor's chalkctl `main` |
+| chalkctl | a `pkg/chalkctl/flavor` plugin: commands, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `chalkctl.New` in the flavor's chalkctl `main` |
 | SDK | a `pkg/sdk/flavor` flavor: the facts of its images, its linked validators, the documents a node gets, its rotations, its part of a revocation and the expiry of its CAs | embedded by the chalkctl plugin; passed by other clients to `pkg/sdk` |
-| Console | a `console.Tab`: the flavor's tab | `console.Options.Tabs` in the flavor's console `main` |
 
 Common code names no flavor. `pkg/sdk` asks the flavors its caller passes, `pkg/fleet` takes its
 filters from chalkctl's plugins through `pkg/sdk`, and `pkg/identity` keeps each flavor's part
