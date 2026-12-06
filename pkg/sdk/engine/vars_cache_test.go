@@ -2,13 +2,12 @@ package engine
 
 import (
 	"reflect"
-	"strings"
-	"sync"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -96,31 +95,27 @@ func TestObserveAsksContractOfANewImage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
 		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
-		var mu sync.Mutex
-		contracts := map[string]int{}
-		c.OnRequest = func(node, procedure string) {
-			if strings.HasSuffix(procedure, "/Contract") {
-				mu.Lock()
-				defer mu.Unlock()
-				contracts[node]++
+		contracts := func() int {
+			n := 0
+			for _, ev := range c.History() {
+				if ev.Kind == simnode.KindRequest && ev.Node == "db-1" && ev.Procedure == "Contract" {
+					n++
+				}
 			}
+			return n
 		}
 		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d))); err != nil {
 			t.Fatal(err)
 		}
 		before, _ := e.seenAs("db-1")
-		mu.Lock()
-		asked := contracts["db-1"]
-		mu.Unlock()
+		asked := contracts()
 		if asked == 0 || before.Bundle == nil {
 			t.Fatalf("the plan read db-1's contract %d times, bundle %v", asked, before.Bundle)
 		}
 
 		e.refresh(t.Context())
 		after, _ := e.seenAs("db-1")
-		mu.Lock()
-		again := contracts["db-1"]
-		mu.Unlock()
+		again := contracts()
 		if again != asked {
 			t.Errorf("a read of db-1, which runs the same image, asked for its contract again")
 		}
@@ -143,11 +138,9 @@ func TestObserveAsksContractOfANewImage(t *testing.T) {
 		n.Running, n.Orchestration, n.Hooks, n.FlavorFacts = root(7), other, acmeHooks(t), anyFacts
 		unlock()
 		e.refresh(t.Context())
-		mu.Lock()
-		if contracts["db-1"] != asked+1 {
-			t.Errorf("db-1 runs another image: asked for its contract %d times, want %d", contracts["db-1"], asked+1)
+		if got := contracts(); got != asked+1 {
+			t.Errorf("db-1 runs another image: asked for its contract %d times, want %d", got, asked+1)
 		}
-		mu.Unlock()
 		now, _ := e.seenAs("db-1")
 		if now.Bundle == nil || now.Bundle.Digest == before.Bundle.Digest {
 			t.Errorf("db-1's bundle after it runs another image: %v, the one before %v", now.Bundle, before.Bundle)

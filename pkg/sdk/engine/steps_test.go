@@ -13,8 +13,8 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -433,7 +433,7 @@ func TestFailedHoldCompletes(t *testing.T) {
 func TestDescriptorAndGoPolicySideBySide(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target"}]}}`)
-		nodes := append(acmeNodes(1, "db-1"), &enginetest.Node{Name: "cp1", Flavor: "test", Running: root(1), Version: "v1"})
+		nodes := append(acmeNodes(1, "db-1"), &simnode.Node{Name: "cp1", Flavor: "test", Running: root(1), Version: "v1"})
 		c, e, out := acmeLab(t, d, nodes...)
 		l := &lab{t: t}
 		l.gate = func(_ context.Context, _ Exec, node string) error {
@@ -1035,7 +1035,7 @@ func TestSuppliedObservationsAreReadAgain(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
 				d := acmeDescriptor(t, `"consistency": [{"name": "voters", "rule": "cluster.nodes.all(n, n.role.voter)", "message": "'a node is no voter'"}]`)
 				nodes := acmeNodes(3, "")
-				c := enginetest.New("lab", nil, acmeHooks(t), nodes...)
+				c := simnode.New("lab", nil, acmeHooks(t), nodes...)
 				_, e, out := acmeLab(t, d)
 				e.Nodes, e.Dial = c, c.Dial
 				// The front end reads db-3 before the plan, while its image carries no descriptor.

@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -79,16 +79,16 @@ func TestRecoverCallsNoHook(t *testing.T) {
 func TestRollbackFollowsItsImage(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		setup  func(t *testing.T, nodes []*enginetest.Node, other []byte)
+		setup  func(t *testing.T, nodes []*simnode.Node, other []byte)
 		target bool
 	}{
-		{"run by another node", func(t *testing.T, nodes []*enginetest.Node, other []byte) {
+		{"run by another node", func(t *testing.T, nodes []*simnode.Node, other []byte) {
 			nodes[2].Running, nodes[2].Orchestration, nodes[2].Hooks = root(2), other, acmeHooks(t)
 		}, true},
-		{"staged on one node", func(t *testing.T, nodes []*enginetest.Node, other []byte) {
+		{"staged on one node", func(t *testing.T, nodes []*simnode.Node, other []byte) {
 			nodes[0].Staged, nodes[0].StagedOrchestration, nodes[0].StagedHooks = root(2), other, acmeHooks(t)
 		}, true},
-		{"no contract of it", func(*testing.T, []*enginetest.Node, []byte) {}, false},
+		{"no contract of it", func(*testing.T, []*simnode.Node, []byte) {}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
@@ -148,7 +148,7 @@ func TestUpgradeIntroducesADescriptor(t *testing.T) {
 		for _, n := range nodes {
 			n.Config = databaseDoc(3)
 		}
-		c := enginetest.New("lab", nil, acmeHooks(t), nodes...)
+		c := simnode.New("lab", nil, acmeHooks(t), nodes...)
 		_, e, out := acmeLab(t, d)
 		e.Nodes, e.Dial = c, c.Dial
 		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
@@ -164,11 +164,11 @@ func TestUpgradeIntroducesADescriptor(t *testing.T) {
 // nothing apart: an upgrade to them goes ahead.
 func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		c := enginetest.New("lab", nil, acmeHooks(t), acmeNodes(2, "")...)
+		c := simnode.New("lab", nil, acmeHooks(t), acmeNodes(2, "")...)
 		_, e, out := acmeLab(t, nil)
 		e.Nodes, e.Dial = c, c.Dial
-		req := acmeUpgrade(c, enginetest.Image{ImageName: "acme-2", Root: root(2), Hooks: acmeHooks(t)})
-		req.Images["db-2"] = enginetest.Image{ImageName: "acme-3", Root: root(3), Hooks: enginetest.Table(t, "acmedb", readHook[none, acmeFacts]("facts"))}
+		req := acmeUpgrade(c, simnode.Image{ImageName: "acme-2", Root: root(2), Hooks: acmeHooks(t)})
+		req.Images["db-2"] = simnode.Image{ImageName: "acme-3", Root: root(3), Hooks: simnode.Table(t, "acmedb", readHook[none, acmeFacts]("facts"))}
 		if _, err := e.Plan(t.Context(), req); err != nil {
 			t.Errorf("%v\n%s", err, out)
 		}

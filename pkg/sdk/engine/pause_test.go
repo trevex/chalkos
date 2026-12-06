@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -22,7 +22,7 @@ const drainAndUncordon = `"phases": {"beforeReboot": {"actions": [{"hook": "drai
 
 // pauseLab is acmeLab of three healthy nodes whose descriptor has clusterHealth and the fields
 // given, with the time each line was said.
-func pauseLab(t *testing.T, fields string) (*enginetest.Cluster, []*enginetest.Node, *Engine, *timedLines, []byte) {
+func pauseLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, *Engine, *timedLines, []byte) {
 	t.Helper()
 	d := acmeDescriptor(t, clusterHealth+", "+fields)
 	nodes := acmeNodes(3, "")
@@ -66,7 +66,7 @@ func (o *timedLines) index(prefix string) int {
 
 // degradeAt has health turn unhealthy, with the node down, when the hook answers on the node,
 // for how long, or until the test ends.
-func degradeAt(t *testing.T, c *enginetest.Cluster, nodes []*enginetest.Node, hookName, node string, how time.Duration) {
+func degradeAt(t *testing.T, c *simnode.Cluster, nodes []*simnode.Node, hookName, node string, how time.Duration) {
 	c.OnCall = func(h, n string) {
 		if h != hookName || n != node {
 			return
@@ -326,7 +326,7 @@ func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (st
 // unsentReboot is a cluster whose node's next call after its reboot was dispatched is stopped
 // before it leaves the client, as a stop that comes then.
 type unsentReboot struct {
-	c *enginetest.Cluster
+	c *simnode.Cluster
 	MemoryStore
 	node   string
 	cancel context.CancelFunc
@@ -490,8 +490,8 @@ func TestPauseBeforeHold(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
 		nodes[1].Pull = 30 * time.Second
-		c.OnEvent = func(ev string) {
-			if ev != "pull db-2" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind != simnode.KindPull || ev.Node != "db-2" {
 				return
 			}
 			c.OnEvent = nil

@@ -9,7 +9,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 )
 
 // The acmedb flavor's hooks, as the spec's examples write them.
@@ -47,7 +47,7 @@ func writeHook[A any](name string, opts ...hook.Option) hook.Handler {
 
 // acmeHooks is acmedb's hook table.
 func acmeHooks(t *testing.T) []byte {
-	return enginetest.Table(t, "acmedb",
+	return simnode.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
 		readHook[none, healthFacts]("health", hook.Reasons("LAGGING")),
 		readHook[excludingArgs, none]("quorum", hook.Reasons("LAGGING")),
@@ -86,14 +86,14 @@ func acmeDescriptor(t *testing.T, fields string) []byte {
 
 // acmeNodes are db-1… of acmedb, running the root hash 1…, voters, with db-2 the leader unless
 // leader names another.
-func acmeNodes(n int, leader string) []*enginetest.Node {
+func acmeNodes(n int, leader string) []*simnode.Node {
 	if leader == "" {
 		leader = "db-2"
 	}
-	var nodes []*enginetest.Node
+	var nodes []*simnode.Node
 	for i := range n {
 		name := "db-" + string(rune('1'+i))
-		nodes = append(nodes, &enginetest.Node{
+		nodes = append(nodes, &simnode.Node{
 			Name: name, Running: root(1), Version: "v1",
 			Facts: map[string]any{"member": true, "leader": name == leader},
 		})
@@ -102,9 +102,9 @@ func acmeNodes(n int, leader string) []*enginetest.Node {
 }
 
 // acmeLab is a cluster of the nodes whose images carry the descriptor, with an engine of it.
-func acmeLab(t *testing.T, descriptor []byte, nodes ...*enginetest.Node) (*enginetest.Cluster, *Engine, *lines) {
+func acmeLab(t *testing.T, descriptor []byte, nodes ...*simnode.Node) (*simnode.Cluster, *Engine, *lines) {
 	t.Helper()
-	c := enginetest.New("lab", descriptor, acmeHooks(t), nodes...)
+	c := simnode.New("lab", descriptor, acmeHooks(t), nodes...)
 	var out lines
 	e := &Engine{
 		Nodes: c, Executor: "test", Say: out.say, Warn: out.say, Dial: c.Dial, FrontEnd: testFrontEnd{},
@@ -114,12 +114,12 @@ func acmeLab(t *testing.T, descriptor []byte, nodes ...*enginetest.Node) (*engin
 }
 
 // acmeImage is the image of root hash 2… whose bundle is the descriptor's.
-func acmeImage(t *testing.T, descriptor []byte) enginetest.Image {
-	return enginetest.Image{ImageName: "acme-2", Root: root(2), Orchestration: descriptor, Hooks: acmeHooks(t)}
+func acmeImage(t *testing.T, descriptor []byte) simnode.Image {
+	return simnode.Image{ImageName: "acme-2", Root: root(2), Orchestration: descriptor, Hooks: acmeHooks(t)}
 }
 
 // acmeUpgrade is the request that upgrades the names, else every node, to the image.
-func acmeUpgrade(c *enginetest.Cluster, img Image, names ...string) Request {
+func acmeUpgrade(c *simnode.Cluster, img Image, names ...string) Request {
 	all := c.Cluster().NodeNames()
 	if len(names) == 0 {
 		names = all
@@ -165,7 +165,7 @@ func resumeIn(ctx context.Context, e *Engine, req Request) (*Record, error) {
 }
 
 // callsOf are the cluster's hook calls of the hook, as "quorum on db-2 for db-1 …".
-func callsOf(c *enginetest.Cluster, hookName string) []string {
+func callsOf(c *simnode.Cluster, hookName string) []string {
 	var out []string
 	for _, call := range c.Calls() {
 		if strings.HasPrefix(call, hookName+" on ") {
@@ -176,7 +176,7 @@ func callsOf(c *enginetest.Cluster, hookName string) []string {
 }
 
 // reboots are the nodes rebooted, in order.
-func reboots(c *enginetest.Cluster) []string {
+func reboots(c *simnode.Cluster) []string {
 	var out []string
 	for _, ev := range c.Events() {
 		if name, ok := strings.CutPrefix(ev, "reboot "); ok {

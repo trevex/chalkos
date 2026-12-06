@@ -13,8 +13,8 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -154,8 +154,8 @@ func TestUnclearedPinStopsTheWrite(t *testing.T) {
 		nodes := acmeNodes(3, "")
 		c, e, out := acmeLab(t, d, nodes...)
 		// db-2's next call after db-1 is staged does not leave the client.
-		c.OnEvent = func(ev string) {
-			if ev == "stage db-1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindStage && ev.Node == "db-1" {
 				nodes[1].Unreached = 1
 			}
 		}
@@ -280,7 +280,7 @@ func TestSettleOfTwoHealthsTogether(t *testing.T) {
 // waveNodes reach a node whose status call puts it in the run's current wave, as a wave that
 // starts while a look asks it.
 type waveNodes struct {
-	c    *enginetest.Cluster
+	c    *simnode.Cluster
 	e    *Engine
 	node string
 }
