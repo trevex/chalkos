@@ -707,4 +707,6 @@ func plan(ctx context.Context, c hook.Call, a planArgs) hook.Result[planFacts] {
 
 - [Write a hook](write-a-hook.md) shows the hooks this page orchestrates, and how to run one on a
   node with `chalkctl node hook`.
+- [Test orchestration](test-an-extension.md#test-orchestration) runs a descriptor and its hooks
+  against a fake cluster and compares the run's trail with a golden file.
 - The [extension API](../reference/extension-api.md#orchestration) lists every option.
