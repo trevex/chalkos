@@ -355,8 +355,9 @@ type Program struct {
 	Place Place
 	Expr  string
 	prg   cel.Program
-	// reads are the configs whose documents the expression reads.
+	// reads are the configs whose documents the expression reads; out the type it gives.
 	reads configReads
+	out   *types.Type
 }
 
 type programKey struct {
@@ -427,7 +428,7 @@ func (c *Compiled) program(place Place, op, expr string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep())}
+	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep()), out: checked.OutputType()}
 	c.byKey[key] = p
 	return p, nil
 }

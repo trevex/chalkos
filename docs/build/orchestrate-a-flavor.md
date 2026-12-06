@@ -629,11 +629,14 @@ names of arguments and outputs, the output types, and every expression's type, i
 
 ## Plan hooks
 
-A `plan` hook splits an upgrade or a delivery into stages. The engine calls it once per run, after
-the run took its fence, and again when `--resume` continues the run. For an upgrade it runs from
-the target image: on the first coordinator, by name, that runs it, or else on the first
-coordinator the run upgrades, where the engine staged it first, with `staged: true`. A delivery's
-runs from the running image of the first coordinator, by name.
+A `plan` hook splits an upgrade or a delivery into stages. The engine calls it for each flavor of
+the run whose descriptor names one, after the run took its fence, and again when `--resume`
+continues the run; a `RETRY` answer is asked again after its delay. For an upgrade it runs on the
+first coordinator, by name, whose running image carries the descriptor the run follows: the same
+descriptor and hook table, compared by digest, though the image's root hash may differ from the
+target's. Without one, it runs on the first coordinator the run upgrades, where the engine staged
+the target image first, with `staged: true`. A delivery's runs from the running image of the first
+coordinator, by name.
 [Upgrades](../how-it-works/node/upgrades.md#stages-from-a-plan-hook) says which node it runs on.
 
 ```nix

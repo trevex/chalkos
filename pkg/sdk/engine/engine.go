@@ -901,7 +901,7 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	e.wave++
 	e.ran++
 	// The facts a descriptor reads are read once per wave; the plan read them for the first, and
-	// a stage's start for its own.
+	// a stage of a plan's start, also the first's, for its own.
 	if e.wave > 1 {
 		e.refresh(ctx)
 	}
@@ -1124,7 +1124,8 @@ func cancelled(err error) bool {
 func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
 	e.rec.State, e.rec.Reason = state, reason
-	if i := min(e.at, len(e.rec.Plan)-1); i >= 0 {
+	// A stage the run finished keeps its state, as one a refused resume kept does.
+	if i := min(e.at, len(e.rec.Plan)-1); i >= 0 && e.rec.Plan[i].State != Succeeded {
 		e.rec.Plan[i].State = state
 	}
 	e.rec.Open = nil

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"cel.dev/cel-go/common/types"
 )
 
 // Plan is what a descriptor's plan hook answers as its facts: the stages a run takes its nodes
@@ -108,8 +110,15 @@ func DecodePlan(data []byte) (*Plan, error) {
 	return &p, nil
 }
 
-// Check compiles the expression of place, as Eval does on first use, and returns its error.
-func (c *Compiled) Check(place Place, expr string) error {
-	_, err := c.program(place, "", expr)
-	return err
+// CheckBool compiles the expression of place, as Eval does on first use, and refuses one that
+// gives no bool; one of dynamic type is left to Bool.
+func (c *Compiled) CheckBool(place Place, expr string) error {
+	p, err := c.program(place, "", expr)
+	if err != nil {
+		return err
+	}
+	if out := p.out; !out.IsExactType(types.BoolType) && !out.IsExactType(types.DynType) {
+		return fmt.Errorf("%s gives %s, not a bool", expr, out)
+	}
+	return nil
 }

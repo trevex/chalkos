@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -46,7 +47,7 @@ func stagesDescriptor(t *testing.T, holdNote string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := orchestration.Check(b); len(problems) > 0 {
+	if problems := orchestration.Check(b, nil); len(problems) > 0 {
 		t.Fatalf("the descriptor does not check: %q", problems)
 	}
 	return []byte(d)
@@ -325,7 +326,9 @@ func TestResumeReplans(t *testing.T) {
 		name, stages, err string
 	}{
 		{"same plan", coordinatorsStage + ", " + workersStage, ""},
-		{"changed plan", workersStage, "the plan changed since run lab-"},
+		{"changed plan", workersStage, ": coordinators, workers → workers; run the command again without --resume"},
+		{"changed order", coordinatorsStage + `, {"name": "workers", "select": "!role.coordinator", "image": "desired", "order": [{"select": "true", "maxParallel": 1}]}`,
+			": coordinators, workers → coordinators, workers; run the command again without --resume"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
@@ -353,7 +356,7 @@ func TestResumeReplans(t *testing.T) {
 				req.Resume = first
 				rec, err := resumeIn(t.Context(), e2, req)
 				if tc.err != "" {
-					if err == nil || !strings.HasPrefix(err.Error(), tc.err) || !strings.HasSuffix(err.Error(), ": coordinators, workers → workers; run the command again without --resume") {
+					if err == nil || !strings.HasPrefix(err.Error(), "the plan changed since run lab-") || !strings.HasSuffix(err.Error(), tc.err) {
 						t.Errorf("err = %v", err)
 					}
 					return
@@ -438,6 +441,128 @@ func TestRefusedReplanKeepsTheNodes(t *testing.T) {
 		}
 		if nr := resumedNode(rec, "cp1"); nr == nil || nr.State != was.State || nr.Step != was.Step || nr.Held != was.Held {
 			t.Errorf("cp1 after the refused resume %+v, was %+v", nr, was)
+		}
+		// The refused resume keeps the run's stages, so the next resume compares with them too.
+		if got := stageNames(rec.Plan); got != "coordinators, workers" {
+			t.Errorf("stages after the refused resume: %s", got)
+		}
+		_, e3, _ := acmeLab(t, d)
+		e3.Nodes, e3.Dial, e3.Store = c, c.Dial, e.Store
+		req.Resume = rec
+		if _, err := resumeIn(t.Context(), e3, req); err == nil || !strings.HasSuffix(err.Error(), ": coordinators, workers → workers; run the command again without --resume") {
+			t.Errorf("second resume: err = %v", err)
+		}
+	})
+}
+
+// A stage's requires reads the cluster as the stage starts, also the first stage's: a fact that
+// changed after the plan read it counts.
+func TestFirstStageReadsTheClusterAgain(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := `{"name": "all", "select": "true", "image": "desired", "requires": "cluster.nodes.all(n, !n.status.acmedb.leader)"}`
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		c, e, out, req := stagesLab(t, d, stages, nodes...)
+		rec, err := e.Plan(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock := c.Lock()
+		nodes[0].Facts = map[string]any{"member": true, "leader": false}
+		unlock()
+		ctx, _, err := e.Start(t.Context(), rec)
+		if err == nil {
+			err = e.Run(ctx)
+		}
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+}
+
+// A stage with rules does not read what a node reported before: a node of the flavor the run
+// read and cannot read as the stage starts fails it.
+func TestStageFailsOnAnUnreadNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := coordinatorsStage + `, {"name": "workers", "select": "!role.coordinator", "image": "desired", "requires": "cluster.nodes.all(n, n.status.acmedb.member)"}`
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d), stagesNode(t, "w2", 1, d)}
+		c, e, _, req := stagesLab(t, d, stages, nodes...)
+		req.Nodes = []string{"cp1", "w1"}
+		delete(req.Images, "w2")
+		c.OnEvent = func(ev string) {
+			if ev == "reboot cp1" {
+				nodes[2].Down = true
+			}
+		}
+		_, err := runAll(t, e, req)
+		if err == nil || !strings.HasPrefix(err.Error(), "stage workers: ") || !strings.Contains(err.Error(), "w2") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"cp1"}) {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// A stage rule that gives no bool is refused before the first stage starts.
+func TestStageRuleOfAnotherType(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		c, e, _, req := stagesLab(t, d, coordinatorsStage+`, {"name": "workers", "select": "!role.coordinator", "image": "desired", "requires": "1"}`,
+			stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+		_, err := runAll(t, e, req)
+		if err == nil || err.Error() != "the plan of acmedb: stage workers: requires: 1 gives int, not a bool" {
+			t.Errorf("err = %v", err)
+		}
+		if got := reboots(c); len(got) != 0 {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// A node a resumed run left held, in a stage its done now skips, keeps its record in the rest
+// stage: the resume releases it from the hold it is in.
+func TestDoneStageKeepsAHeldNode(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		stages := `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"}, ` + workersStage
+		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		c, e, out, req := stagesLab(t, d, stages, nodes...)
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev string) {
+			if ev == "reboot cp1" {
+				cancel()
+			}
+		}
+		first, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		c.OnEvent = nil
+		was := *resumedNode(first, "cp1")
+		unlock := c.Lock()
+		nodes[0].Facts = map[string]any{"member": true, "leader": false}
+		unlock()
+		_, e2, out2 := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		var kept *NodeRecord
+		e2.Say = func(format string, args ...any) {
+			out2.say(format, args...)
+			if strings.HasPrefix(fmt.Sprintf(format, args...), "stage 1  coordinators  skipped: done") {
+				r := *e2.rec.Plan[len(e2.rec.Plan)-1].Nodes["cp1"]
+				kept = &r
+			}
+		}
+		req.Resume = first
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
+			t.Fatalf("%v\n%s", err, out2)
+		}
+		if kept == nil || kept.Held != was.Held || kept.Holds != was.Holds || kept.Step != was.Step || kept.Expect == nil {
+			t.Errorf("cp1 in the rest stage %+v, was %+v", kept, was)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"cp1", "w1"}) {
+			t.Errorf("reboots %q", got)
 		}
 	})
 }

@@ -107,8 +107,9 @@ func sameStage(a, b Stage) bool {
 		Stage, Select, Requires, Done, Image string
 		Versions                             map[string]any
 		Config                               *orchestration.StageConfig
+		Order                                []orchestration.Wave
 	}
-	return sameJSON(def{a.Stage, a.Select, a.Requires, a.Done, a.Image, a.Versions, a.Config}, def{b.Stage, b.Select, b.Requires, b.Done, b.Image, b.Versions, b.Config})
+	return sameJSON(def{a.Stage, a.Select, a.Requires, a.Done, a.Image, a.Versions, a.Config, a.Order}, def{b.Stage, b.Select, b.Requires, b.Done, b.Image, b.Versions, b.Config, b.Order})
 }
 
 // stageNames are the stages' names, as "control-plane, addons", or "none".
@@ -285,7 +286,7 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 		if x.expr == "" {
 			continue
 		}
-		if err := p.c.Check(x.place, x.expr); err != nil {
+		if err := p.c.CheckBool(x.place, x.expr); err != nil {
 			return Stage{}, fmt.Errorf("%s: %w", x.what, err)
 		}
 	}
@@ -294,7 +295,7 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 			if x.expr == "" {
 				continue
 			}
-			if err := p.c.Check(orchestration.PlaceOrder, x.expr); err != nil {
+			if err := p.c.CheckBool(orchestration.PlaceOrder, x.expr); err != nil {
 				return Stage{}, fmt.Errorf("order[%d].%s: %w", i, x.what, err)
 			}
 		}
@@ -336,7 +337,7 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 		e.nodes[name].first = first[name]
 	}
 	st := e.stageOf(s.Name, waves, picked)
-	st.Select, st.Requires, st.Done, st.Versions, st.Config, st.Image = s.Select, s.Requires, s.Done, s.Versions, s.Config, s.Image
+	st.Select, st.Requires, st.Done, st.Versions, st.Config, st.Image, st.Order = s.Select, s.Requires, s.Done, s.Versions, s.Config, s.Image, s.Order
 	return st, nil
 }
 
@@ -400,8 +401,12 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	if p == nil && st.Stage != orchestration.RestStage {
 		return false, nil
 	}
-	if e.ran > 0 {
-		e.refresh(ctx)
+	if p == nil {
+		if e.ran > 0 {
+			e.refresh(ctx)
+		}
+	} else if err := e.readStage(ctx, p, st); err != nil {
+		return false, err
 	}
 	number := e.at + 1
 	skip := func(why string) (bool, error) {
@@ -491,11 +496,45 @@ func (e *Engine) toRest(names []string) {
 		e.rec.Plan = e.rec.Plan[:last]
 		e.planners = e.planners[:last]
 	}
+	// A node keeps its record, as a resumed run left it, held or rebooting.
+	kept := map[string]*NodeRecord{}
+	for _, st := range e.rec.Plan[e.at:] {
+		for name, nr := range st.Nodes {
+			if slices.Contains(rest, name) && kept[name] == nil {
+				kept[name] = nr
+			}
+		}
+	}
 	skipped := &e.rec.Plan[e.at]
 	for _, name := range names {
 		delete(skipped.Nodes, name)
 	}
 	skipped.Waves = [][]string{}
-	e.rec.Plan = append(e.rec.Plan, e.restStage(rest))
+	st := e.restStage(rest)
+	maps.Copy(st.Nodes, kept)
+	e.rec.Plan = append(e.rec.Plan, st)
 	e.planners = append(e.planners, nil)
+}
+
+// readStage reads the cluster again as the stage starts, for its done, requires and the
+// descriptor's constraints: a node of p's flavor the run read before and cannot read now fails
+// the stage, rather than have a rule read what the node reported before. A stage without rules
+// reads it as each wave does.
+func (e *Engine) readStage(ctx context.Context, p *descriptorPolicy, st *Stage) error {
+	if st.Done == "" && st.Requires == "" && len(p.d.Constraints) == 0 {
+		if e.ran > 0 {
+			e.refresh(ctx)
+		}
+		return nil
+	}
+	for _, name := range e.clusterNames() {
+		o, seen := e.seenAs(name)
+		if seen && o.Info.GetFlavor() != p.flavor {
+			continue
+		}
+		if _, err := e.Observe(ctx, name, true); err != nil && seen {
+			return fmt.Errorf("stage %s: %w", st.Stage, err)
+		}
+	}
+	return nil
 }

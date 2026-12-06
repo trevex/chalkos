@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -54,6 +55,14 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
 	rec.Plans = old.Plans
 	keepNodes(rec, old)
+	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which
+	// must start with them, replaces them; a refused one leaves them for the next resume.
+	if slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
+		var err error
+		if rec.Plan, err = clonePlan(old.Plan); err != nil {
+			return ctx, taken, err
+		}
+	}
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
 	e.mu.Unlock()
@@ -361,4 +370,14 @@ func (e *Engine) resumeReboot(name string, nr *NodeRecord, st *nodev1.StatusResp
 	n.rebooted = &bootTarget{image: image, root: root, before: nr.Expect.NotBootID, same: e.req.Kind == KindReboot}
 	n.held = nr.Held
 	return nil
+}
+
+// clonePlan is a copy of plan that shares nothing with it.
+func clonePlan(plan []Stage) ([]Stage, error) {
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return nil, err
+	}
+	var out []Stage
+	return out, json.Unmarshal(data, &out)
 }

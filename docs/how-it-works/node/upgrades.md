@@ -608,7 +608,7 @@ takes its fence, the engine calls the hook once, on one node:
 
 | Run | Node | Image the hook runs from |
 |---|---|---|
-| upgrade | the first coordinator, by name, that runs the descriptor the run follows | its running image |
+| upgrade | the first coordinator, by name, whose running image carries the descriptor the run follows, compared by digest | its running image |
 | upgrade, when no coordinator runs it | the first coordinator, by name, that the run upgrades, else the run's first node, once the engine staged the target image there | the staged image |
 | delivery | the first coordinator of the flavor, by name, else its first node | its running image |
 
@@ -658,7 +658,8 @@ chalkctl: plan refused by acmedb/plan on cp1 (acmedb/DOWNGRADE_UNSUPPORTED): acm
 ```
 
 When the plan ran from an image the engine staged, that node keeps the image staged, and the
-refusal doesn't say that nothing was changed.
+refusal doesn't say that nothing was changed. The staged image replaced the image the node kept in
+its inactive slot, so `chalkctl upgrade --rollback` no longer boots that image on the node.
 
 The record keeps each stage with what the hook answered of it, its state, why it was skipped, and
 how often the run planned (`plans`). `chalkctl runs describe` lists the stages before the nodes:

@@ -183,6 +183,8 @@ type Stage struct {
 	// Config and Image are what the stage gives its nodes: Image is "running" or "desired".
 	Config *orchestration.StageConfig `json:"config,omitempty"`
 	Image  string                     `json:"image,omitempty"`
+	// Order is the stage's own order, which made its waves; the descriptor's when empty.
+	Order []orchestration.Wave `json:"order,omitempty"`
 }
 
 // The deliveries of a stage.
