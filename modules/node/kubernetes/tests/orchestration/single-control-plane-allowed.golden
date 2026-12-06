@@ -1,0 +1,12 @@
+wave 1: cp1
+cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"
+cluster: health OK
+cluster: settle 1m: OK
+cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"
+cp1: beforeReboot action drain on cp1: OK ""
+cp1: rebooting into 010101010101
+cp1: ready gate node-ready on cp1: OK ""
+cp1: runs 010101010101, found healthy
+cp1: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+run Succeeded

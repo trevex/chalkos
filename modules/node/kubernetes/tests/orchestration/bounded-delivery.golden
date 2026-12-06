@@ -1,0 +1,40 @@
+stage control-plane
+wave 1: cp1
+wave 2: cp2
+wave 3: cp3
+stage nodes
+wave 1: w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+stage 1  control-plane  live  cp1 → cp2 → cp3
+cluster: settle 1m: OK
+cp1: beforeDelivery gate etcd-quorum on cp2: OK ""
+cp1: delivering config 0c506b74 on trial until 2000-01-01T00:11:00Z
+cp1 runs config 0c506b74 on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp1: waiting for kubernetes to serve with the config
+cp1: delivered gate components-current on cp1: OK ""
+cp1: waiting for a new connection and the node's health to confirm config 0c506b74
+cp1 keeps config 0c506b74: the trial is confirmed
+cluster: settle 1m: OK
+cp2: beforeDelivery gate etcd-quorum on cp1: OK ""
+cp2: delivering config 0c506b74 on trial until 2000-01-01T00:12:00Z
+cp2 runs config 0c506b74 on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp2: waiting for kubernetes to serve with the config
+cp2: delivered gate components-current on cp2: OK ""
+cp2: waiting for a new connection and the node's health to confirm config 0c506b74
+cp2 keeps config 0c506b74: the trial is confirmed
+cluster: settle 1m: OK
+cp3: beforeDelivery gate etcd-quorum on cp1: OK ""
+cp3: delivering config 0c506b74 on trial until 2000-01-01T00:13:00Z
+cp3 runs config 0c506b74 on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp3: waiting for kubernetes to serve with the config
+cp3: delivered gate components-current on cp3: OK ""
+cp3: waiting for a new connection and the node's health to confirm config 0c506b74
+cp3 keeps config 0c506b74: the trial is confirmed
+cluster: settle 1m: OK
+stage 2  nodes  live  w1
+w1 runs config b0c24a3f
+w1: waiting for kubernetes to serve with the config
+w1: delivered gate components-current on w1: OK ""
+cluster: settle 1m: OK
+run Succeeded

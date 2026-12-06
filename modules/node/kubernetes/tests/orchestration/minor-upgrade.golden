@@ -1,0 +1,79 @@
+stage control-plane
+wave 1: cp1
+wave 2: cp2
+wave 3: cp3
+stage kubelets
+wave 1: cp1
+wave 2: cp2
+wave 3: cp3
+wave 4: w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+stage 1  control-plane  live  cp1 → cp2 → cp3
+cluster: settle 1m: OK
+cp1: beforeDelivery gate etcd-quorum on cp2: OK ""
+cp1: delivering config aa844fcf on trial until 2000-01-01T00:11:00Z
+cp1 runs config aa844fcf on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp1: waiting for kubernetes to serve with the config
+cp1: delivered gate components-current on cp1: OK ""
+cp1: waiting for a new connection and the node's health to confirm config aa844fcf
+cp1 keeps config aa844fcf: the trial is confirmed
+cluster: settle 1m: OK
+cp2: beforeDelivery gate etcd-quorum on cp1: OK ""
+cp2: delivering config aa844fcf on trial until 2000-01-01T00:12:00Z
+cp2 runs config aa844fcf on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp2: waiting for kubernetes to serve with the config
+cp2: delivered gate components-current on cp2: OK ""
+cp2: waiting for a new connection and the node's health to confirm config aa844fcf
+cp2 keeps config aa844fcf: the trial is confirmed
+cluster: settle 1m: OK
+cp3: beforeDelivery gate etcd-quorum on cp1: OK ""
+cp3: delivering config aa844fcf on trial until 2000-01-01T00:13:00Z
+cp3 runs config aa844fcf on trial; it rolls back to config 62c230af by itself unless confirmed within 10m0s
+cp3: waiting for kubernetes to serve with the config
+cp3: delivered gate components-current on cp3: OK ""
+cp3: waiting for a new connection and the node's health to confirm config aa844fcf
+cp3 keeps config aa844fcf: the trial is confirmed
+cluster: settle 1m: OK
+stage 2  kubelets  reboot  cp1 → cp2 → cp3 → w1
+cp1: installing k8s-1.38, which it pulls from registry.test/k8s-1.38
+cp1: installed k8s-1.38, staged as chalkos_2.efi
+cp1: beforeReboot gate etcd-quorum on cp2: OK ""
+cp1: beforeReboot action drain on cp1: OK ""
+cp1: activated k8s-1.38, which boots next as chalkos_2+3.efi
+cp1: rebooting into k8s-1.38
+cp1: ready gate node-ready on cp1: OK ""
+cp1: runs k8s-1.38, found healthy
+cp1: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+cp2: installing k8s-1.38, which it pulls from registry.test/k8s-1.38
+cp2: installed k8s-1.38, staged as chalkos_2.efi
+cp2: beforeReboot gate etcd-quorum on cp1: OK ""
+cp2: beforeReboot action drain on cp1: OK ""
+cp2: activated k8s-1.38, which boots next as chalkos_2+3.efi
+cp2: rebooting into k8s-1.38
+cp2: ready gate node-ready on cp2: OK ""
+cp2: runs k8s-1.38, found healthy
+cp2: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+cp3: installing k8s-1.38, which it pulls from registry.test/k8s-1.38
+cp3: installed k8s-1.38, staged as chalkos_2.efi
+cp3: beforeReboot gate etcd-quorum on cp1: OK ""
+cp3: beforeReboot action drain on cp1: OK ""
+cp3: activated k8s-1.38, which boots next as chalkos_2+3.efi
+cp3: rebooting into k8s-1.38
+cp3: ready gate node-ready on cp3: OK ""
+cp3: runs k8s-1.38, found healthy
+cp3: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+w1: installing k8s-1.38, which it pulls from registry.test/k8s-1.38
+w1: installed k8s-1.38, staged as chalkos_2.efi
+w1: beforeReboot action drain on cp1: OK ""
+w1: activated k8s-1.38, which boots next as chalkos_2+3.efi
+w1: rebooting into k8s-1.38
+w1: ready gate node-ready on w1: OK ""
+w1: runs k8s-1.38, found healthy
+w1: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+upgraded 4 nodes to k8s-1.38
+run Succeeded

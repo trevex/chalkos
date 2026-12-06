@@ -1,0 +1,19 @@
+# A node's documents in the orchestration tests, from test/fixtures/clusters/chalklab-ha's, with the
+# fields the descriptor reads: the Node's type, the Cluster's images.apiServer and the Flannel spec.
+apiVersion: kubernetes.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec: {type: control-plane}
+---
+apiVersion: kubernetes.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: default}
+spec:
+  images:
+    apiServer: registry.k8s.io/kube-apiserver:v1.37.3
+---
+apiVersion: kubernetes.chalkos.dev/v1alpha1
+kind: Flannel
+metadata: {name: default}
+spec:
+  mtu: null

@@ -1,0 +1,20 @@
+wave 1: cp1, cp2
+wave 2: cp3, w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+cluster: settle 1m: OK
+cp1 runs config 9e5418cc
+cp1: waiting for kubernetes to serve with the config
+cp1: delivered gate components-current on cp1: OK ""
+cp2 runs config 9e5418cc
+cp2: waiting for kubernetes to serve with the config
+cp2: delivered gate components-current on cp2: OK ""
+cluster: settle 1m: OK
+cp3 runs config 9e5418cc
+cp3: waiting for kubernetes to serve with the config
+cp3: delivered gate components-current on cp3: OK ""
+w1 runs config cab33f9d
+w1: waiting for kubernetes to serve with the config
+w1: delivered gate components-current on w1: OK ""
+cluster: settle 1m: OK
+run Succeeded

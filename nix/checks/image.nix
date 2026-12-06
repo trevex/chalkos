@@ -486,9 +486,9 @@ in
         touch $out
       '';
 
-  # The tests of chalkos.tests of the test image, the router image with every feature, without
-  # each of the features an image may leave out and without all six, and the image of the
-  # examples' extensions, as nix flake check runs an image's tests: the router's examples, the
+  # The tests of chalkos.tests of the test image, the Kubernetes image, the router image with
+  # every feature, without each of the features an image may leave out and without all six, and
+  # the image of the examples' extensions, as nix flake check runs an image's tests: the router's examples, the
   # networkd, chrony and Greeting examples, and those of the Hardware and bird-conf outputs
   # render, pass the outputs' checks and the validators accept them.
   image-tests = pkgs.linkFarm "chalkos-image-tests" (
@@ -501,6 +501,8 @@ in
             modules = [ ../../modules/testing/orchestration.nix ];
           }).config;
         router = router.config;
+        # The Kubernetes image, whose descriptor's orchestration tests run with its other tests.
+        kubernetes = testing.k8s-metal.nixos.config;
         inherit examples;
       }
       // lib.mapAttrs' (without: c: lib.nameValuePair "router-without-${without}" c) routerWithout

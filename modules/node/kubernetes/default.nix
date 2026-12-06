@@ -54,6 +54,7 @@ in
     ./ceph.nix
     ./kubevirt.nix
     ./longhorn.nix
+    ./orchestration.nix
     ./nvidia.nix
     ./bgp
     ./registry

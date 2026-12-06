@@ -1,0 +1,1 @@
+plan refused: etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile; pass --allow-disruption to go ahead

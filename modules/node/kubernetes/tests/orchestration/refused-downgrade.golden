@@ -1,0 +1,7 @@
+wave 1: cp1
+wave 2: cp2
+wave 3: cp3
+wave 4: w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+run Failed: plan refused by kubernetes/plan on cp1 (kubernetes.chalkos.dev/DOWNGRADE_UNSUPPORTED): images.apiServer: v1.36.7 is older than the API server 1.37 that cp1 runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set kubernetes.allowDowngrade=true only to undo an upgrade that some control planes have not reached; nothing was changed

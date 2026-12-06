@@ -1,0 +1,48 @@
+wave 1: cp1
+wave 2: cp2
+wave 3: cp3
+wave 4: w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+cluster: settle 1m: OK
+cp1: installing k8s-2, which it pulls from registry.test/k8s-2
+cp1: installed k8s-2, staged as chalkos_2.efi
+cp1: beforeReboot gate etcd-quorum on cp2: OK ""
+cp1: beforeReboot action drain on cp1: OK ""
+cp1: activated k8s-2, which boots next as chalkos_2+3.efi
+cp1: rebooting into k8s-2
+cp1: ready gate node-ready on cp1: OK ""
+cp1: runs k8s-2, found healthy
+cp1: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+cp2: installing k8s-2, which it pulls from registry.test/k8s-2
+cp2: installed k8s-2, staged as chalkos_2.efi
+cp2: beforeReboot gate etcd-quorum on cp1: OK ""
+cp2: beforeReboot action drain on cp1: OK ""
+cp2: activated k8s-2, which boots next as chalkos_2+3.efi
+cp2: rebooting into k8s-2
+cp2: ready gate node-ready on cp2: OK ""
+cp2: runs k8s-2, found healthy
+cp2: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+cp3: installing k8s-2, which it pulls from registry.test/k8s-2
+cp3: installed k8s-2, staged as chalkos_2.efi
+cp3: beforeReboot gate etcd-quorum on cp1: OK ""
+cp3: beforeReboot action drain on cp1: OK ""
+cp3: activated k8s-2, which boots next as chalkos_2+3.efi
+cp3: rebooting into k8s-2
+cp3: ready gate node-ready on cp3: OK ""
+cp3: runs k8s-2, found healthy
+cp3: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+w1: installing k8s-2, which it pulls from registry.test/k8s-2
+w1: installed k8s-2, staged as chalkos_2.efi
+w1: beforeReboot action drain on cp1: OK ""
+w1: activated k8s-2, which boots next as chalkos_2+3.efi
+w1: rebooting into k8s-2
+w1: ready gate node-ready on w1: OK ""
+w1: runs k8s-2, found healthy
+w1: afterReboot action uncordon on cp1: OK ""
+cluster: settle 1m: OK
+upgraded 4 nodes to k8s-2
+run Succeeded
