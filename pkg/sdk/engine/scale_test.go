@@ -33,6 +33,12 @@ package engine
 // cluster into each evaluation, not the transport. An in-memory transport would save at most
 // the transport's ~11 % CPU and its share of GC, about a fifth, and would not reach the 1 s
 // budget; the engine's variable building and call volume would.
+//
+// Since the engine makes roles and cluster variables once per read of the nodes, converts only
+// the variables an expression names and asks for a contract only of a new image, the same runs
+// take: upgrade of 100 nodes 3.8 s (400 rpc/node, 16 M allocs), of 300 nodes 26.6 s (940
+// rpc/node), delivery of 100 nodes 3.5 s. The roles and CEL are 2 % of CPU now; enginetest's
+// gzip is 33 %, connect 24 %, GC 17 %, the fake nodes 10 %.
 
 import (
 	"context"
