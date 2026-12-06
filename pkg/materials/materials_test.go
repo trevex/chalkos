@@ -71,6 +71,8 @@ func TestValidate(t *testing.T) {
 			"material nodeCA: the name is core material's"},
 		{"nodeCA leaf", func(d *Declarations) { d.Leaves[NodeCA] = d.Leaves["replication"] },
 			"leaf nodeCA: the name is core material's"},
+		{"node material", func(d *Declarations) { d.Materials[Node] = Material{Type: Random, Bytes: 32} },
+			"material node: the name is core material's"},
 		{"material and leaf of one name", func(d *Declarations) { d.Leaves["clusterToken"] = d.Leaves["replication"] },
 			"leaf clusterToken: a material has the name already"},
 		{"group of a material's name", func(d *Declarations) {

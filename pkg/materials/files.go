@@ -417,14 +417,28 @@ func Read(dir, name string) (Files, error) {
 // is when the unit's files last changed.
 func GrantDir(runDir, unit string) string { return filepath.Join(runDir, "materials", unit) }
 
+// NodeFiles are the node's own certificate as the pseudo-material Node: its chain and its key, from
+// data, which holds both in PEM, as chalkd keeps them.
+func NodeFiles(data []byte) (Files, error) {
+	cert, key, err := splitPEM(data)
+	switch {
+	case err != nil:
+		return Files{}, fmt.Errorf("the node certificate: %w", err)
+	case len(cert) == 0 || len(key) == 0:
+		return Files{}, errors.New("the node certificate holds no certificate and key")
+	}
+	return Files{Type: Leaf, Cert: cert, Key: key}, nil
+}
+
 // Grant gives each unit of grants the files of the materials it names, copied from the materials
-// below dir to runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit
-// loads with LoadCredential=material:<that directory>. Every granted unit gets its directory,
+// below dir, and of node, the node's own certificate, for a unit granted Node, to
+// runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit loads with
+// LoadCredential=material:<that directory>. node is read only when a unit is granted Node. Every granted unit gets its directory,
 // empty while the node holds none of its materials, as systemd refuses to start a unit whose
 // credential path is missing; the directory of a unit no longer granted is removed. It returns the
 // units whose copies changed, in name order: they read their credentials when they start, so the
 // caller restarts them.
-func Grant(runDir string, grants map[string][]string, dir string) (changed []string, err error) {
+func Grant(runDir string, grants map[string][]string, dir string, node func() (Files, error)) (changed []string, err error) {
 	// Every unit gets its materials from one generation.
 	held, err := Open(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -451,9 +465,18 @@ func Grant(runDir string, grants map[string][]string, dir string) (changed []str
 		}
 		files := map[string][]byte{}
 		for _, name := range grants[unit] {
-			f, err := held.Read(name)
+			var f Files
+			var err error
+			if name == Node {
+				f, err = node()
+			} else {
+				f, err = held.Read(name)
+			}
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
+			}
+			if err != nil {
+				return nil, err
 			}
 			for file, data := range f.files() {
 				files[name+"."+file] = data

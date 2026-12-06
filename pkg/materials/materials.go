@@ -53,6 +53,10 @@ var Types = []Type{X509CA, SigningKey, NamedSymmetricKey, Random}
 // NodeCA is the one core material a flavor may share, and only with its key.
 const NodeCA = "nodeCA"
 
+// Node is the pseudo-material of the node's own certificate and key, which a unit may be granted
+// to talk to other nodes of its cluster as the node does; no material takes its name.
+const Node = "node"
+
 // Declarations are an image's secrets.json.
 type Declarations struct {
 	APIVersion string              `json:"apiVersion"`
@@ -222,7 +226,7 @@ func (d Declarations) Validate() error {
 			return fmt.Errorf("grantTo %s: a unit name ends in .service", unit)
 		}
 		for _, name := range d.GrantTo[unit] {
-			if !d.declared(name) {
+			if name != Node && !d.declared(name) {
 				return fmt.Errorf("grantTo %s: %s is declared neither as a material nor as a leaf", unit, name)
 			}
 		}
@@ -231,8 +235,8 @@ func (d Declarations) Validate() error {
 }
 
 func validName(what, name string) error {
-	if name == NodeCA {
-		return fmt.Errorf("%s nodeCA: the name is core material's", what)
+	if name == NodeCA || name == Node {
+		return fmt.Errorf("%s %s: the name is core material's", what, name)
 	}
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("%s %q: a name starts with a lower-case letter and holds letters and digits", what, name)

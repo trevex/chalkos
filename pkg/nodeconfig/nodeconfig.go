@@ -161,14 +161,21 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 }
 
 // GrantMaterials gives each unit the image grants materials to the files of those the node holds,
-// below RunDir/materials/<unit>, as materials.Grant lays them out, and returns the units whose
-// files changed.
+// and the node's own certificate and key to a unit granted materials.Node, below
+// RunDir/materials/<unit>, as materials.Grant lays them out, and returns the units whose files
+// changed.
 func (l Loader) GrantMaterials() ([]string, error) {
 	grants, err := l.grants()
 	if err != nil {
 		return nil, err
 	}
-	changed, err := materials.Grant(l.RunDir, grants, l.Materials)
+	changed, err := materials.Grant(l.RunDir, grants, l.Materials, func() (materials.Files, error) {
+		data, err := os.ReadFile(l.NodeCertificate)
+		if err != nil {
+			return materials.Files{}, err
+		}
+		return materials.NodeFiles(data)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("grant the materials: %w", err)
 	}

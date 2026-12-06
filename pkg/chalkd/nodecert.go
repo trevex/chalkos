@@ -34,6 +34,27 @@ type NodeCertificate struct {
 	trust   atomic.Pointer[trust]
 	// write replaces atomicfile.WriteFile for the trust's files in tests; nil uses it.
 	write func(path string, data []byte, perm fs.FileMode) error
+	// changed, when set, is called once the certificate or the trust changed, with certificate
+	// set for a new certificate, after the change is in use.
+	changed atomic.Pointer[func(certificate bool)]
+}
+
+// OnChange has f called once the certificate or the trust changed, with certificate set for a
+// new certificate, outside the store's lock.
+func (n *NodeCertificate) OnChange(f func(certificate bool)) { n.changed.Store(&f) }
+
+// notify calls the function OnChange gave, if any.
+func (n *NodeCertificate) notify(certificate bool) {
+	if f := n.changed.Load(); f != nil {
+		(*f)(certificate)
+	}
+}
+
+// PublicTrust is trust.json's content for the node's trust, as nodetrust reads it.
+func (n *NodeCertificate) PublicTrust() trustlists.File {
+	b := n.Trust()
+	return trustlists.File{Cluster: b.GetCluster(), NodeCA: string(b.GetNodeCa()), Generation: b.GetGeneration(),
+		Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired())}
 }
 
 // trust is what the node trusts: a bundle of OS CAs, the one that issues first, as a pool too; the
@@ -260,32 +281,41 @@ func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 // cluster, node CAs and lists and then the OS CAs are written to STATE before they are used, so a
 // restart keeps them.
 func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
+	changed, err := n.replaceTrust(b, keep...)
+	if changed {
+		n.notify(false)
+	}
+	return err
+}
+
+// replaceTrust is ReplaceTrust, and reports whether the trust changed.
+func (n *NodeCertificate) replaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) (bool, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	t, err := n.verifyTrust(b, keep...)
 	if err != nil {
-		return refusedTrust{err}
+		return false, refusedTrust{err}
 	}
 	file, err := TrustFileOf(t.proto())
 	if err != nil {
-		return err
+		return false, err
 	}
 	old := n.trust.Load()
 	if held, err := TrustFileOf(old.proto()); err == nil && t.bundle == old.bundle && bytes.Equal(file, held) {
-		return nil
+		return false, nil
 	}
 	// trust.json goes first: a node that stops between the two writes loads the new node CAs with
 	// the old OS CAs, which issued them in every phase of a rotation, as the OS CA's finish keeps
 	// the new OS CA among the old ones. The other order would pair a node CA of the old OS CA with
 	// the new one alone, which chalkd refuses to start with.
 	if err := n.writeFile(n.trustPath, file, 0o644); err != nil {
-		return fmt.Errorf("record the node's trust: %w", err)
+		return false, fmt.Errorf("record the node's trust: %w", err)
 	}
 	if err := n.writeFile(n.caPath, []byte(t.bundle), 0o644); err != nil {
-		return fmt.Errorf("record the OS CAs: %w", err)
+		return false, fmt.Errorf("record the OS CAs: %w", err)
 	}
 	n.trust.Store(t)
-	return nil
+	return true, nil
 }
 
 // writeFile writes a file of STATE atomically; tests make it fail.
@@ -391,6 +421,14 @@ func (n *NodeCertificate) Replace(chain, key string, now time.Time) error {
 // and reports false once from was replaced in the meantime, as by a certificate chalkctl
 // delivered, which is newer than what was asked for. A nil from replaces whatever is current.
 func (n *NodeCertificate) ReplaceFrom(from *x509.Certificate, chain, key string, now time.Time) (bool, error) {
+	replaced, err := n.replaceFrom(from, chain, key, now)
+	if replaced {
+		n.notify(true)
+	}
+	return replaced, err
+}
+
+func (n *NodeCertificate) replaceFrom(from *x509.Certificate, chain, key string, now time.Time) (bool, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if from != nil && n.Current().Leaf != from {

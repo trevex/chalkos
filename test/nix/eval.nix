@@ -1307,6 +1307,21 @@ in
         (acmedb [ { chalkos.secrets.grantTo."acmedb.service" = [ "nope" ]; } ]);
     expected = true;
   };
+  # A unit may be granted node, the node's own certificate, which no material may be called.
+  testGrantToNode = {
+    expr = {
+      grant = refuses "chalkos.secrets.grantTo.acmedb.service: node is declared" (acmedb [
+        { chalkos.secrets.grantTo."acmedb.service" = [ "node" ]; }
+      ]);
+      material = refuses "chalkos.secrets.materials.node: the name is core material's" (acmedb [
+        { chalkos.secrets.materials.node.type = "random"; }
+      ]);
+    };
+    expected = {
+      grant = false;
+      material = true;
+    };
+  };
   # A unit granted materials loads them as credentials from the directory chalkd writes for it, and
   # the image's build checks that it runs something.
   testGrantToAddsTheCredentials = {
