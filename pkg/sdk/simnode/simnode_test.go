@@ -3,6 +3,7 @@ package simnode
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -478,7 +479,7 @@ func TestAnswerDownFromRecordAndBooting(t *testing.T) {
 		if got, err := quorum(alice, "db-3"); err != nil || got != "RESULT_RETRY" {
 			t.Errorf("quorum for db-3: %s, %v; want the script's RETRY", got, err)
 		}
-		if want := (Call{Node: "db-1", Hook: "quorum", Target: "db-2", Executor: "alice", Attempt: 3}); len(calls) != 2 || calls[0] != want {
+		if want := (Call{Node: "db-1", Hook: "quorum", Target: "db-2", Executor: "alice", Attempt: 3, Args: map[string]any{}}); len(calls) != 2 || !reflect.DeepEqual(calls[0], want) {
 			t.Errorf("Answer heard %+v, want %+v first", calls, want)
 		}
 

@@ -1,0 +1,56 @@
+# The model of acmedb, the fixture flavor: voters, one leader, a quorum gate, a leader transfer,
+# drain and uncordon, and a health hook. A rebooted voter needs 20s to catch up.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Model
+flavor: acmedb
+state:
+  cluster:
+    leader: ""
+  node:
+    member: true
+    drained: false
+    catchingUp: false
+hooks:
+  facts:
+    - facts: '{"member": node.member, "leader": cluster.leader == node.name}'
+  quorum:
+    - when: 'voters.filter(n, n.up && !n.catchingUp && n.name != args.excluding).size() * 2 <= voters.size()'
+      answer: DENIED LAGGING
+      message: '"too few voters without " + args.excluding'
+  leader-transfer:
+    - when: 'cluster.leader != args.away'
+      answer: OK
+    - when: 'voters.exists(n, n.up && n.name != args.away)'
+      set:
+        cluster.leader: 'voters.filter(n, n.up && n.name != args.away)[0].name'
+      answer: OK
+    - answer: DENIED NOT_NOW
+      message: '"no other voter is up"'
+  drain:
+    - set: {node.drained: 'true'}
+  uncordon:
+    - set: {node.drained: 'false'}
+  health:
+    - when: 'voters.exists(n, !n.up || n.catchingUp)'
+      answer: DENIED LAGGING
+      message: 'voters.filter(n, !n.up || n.catchingUp).map(n, n.name).join(", ") + " behind"'
+events:
+  reboot:
+    - when: 'cluster.leader == node.name'
+      set: {cluster.leader: '""'}
+    - after: 5s
+      when: 'cluster.leader == ""'
+      set: {cluster.leader: 'voters.filter(n, n.up)[0].name'}
+  boot:
+    - set: {node.catchingUp: 'true'}
+    - after: 20s
+      set: {node.catchingUp: 'false'}
+let:
+  voters: 'nodes.filter(n, n.member)'
+invariants:
+  - name: quorum
+    always: 'voters.filter(n, n.up || n.faulted).size() * 2 > voters.size()'
+  - name: leader-not-drained
+    always: 'cluster.leader == "" || !nodes.exists(n, n.name == cluster.leader && n.drained)'
+  - name: a pause happened
+    sometimes: 'run.state == "Paused"'

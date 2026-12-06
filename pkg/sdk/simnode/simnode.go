@@ -426,13 +426,21 @@ func (c *Cluster) record(e Event) {
 }
 
 // Call is a hook call a node runs, as Cluster.Answer sees it: the node, the hook, the node the
-// call is for, the executor whose view sent it, whether it runs the staged image's hook, and the
-// caller's attempt.
+// call is for, the executor whose view sent it, whether it runs the staged image's hook, the
+// caller's attempt and the call's arguments.
 type Call struct {
 	Node, Hook, Target, Executor string
 	Staged                       bool
 	Attempt                      uint32
+	Args                         map[string]any
 }
+
+// Rebooting reports whether the node is down for a reboot: from the reboot until its boot came
+// up, or for good when it hangs. The cluster's lock is held.
+func (n *Node) Rebooting() bool { return n.down }
+
+// Trial reports whether a config trial is open on the node. The cluster's lock is held.
+func (n *Node) Trial() bool { return n.trial != nil }
 
 // answer is Answer's answer to call, if any. The lock is held.
 func (c *Cluster) answer(call Call) (string, bool) {

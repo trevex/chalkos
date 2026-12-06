@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -32,7 +33,15 @@ type Result struct {
 	trails         map[string]string
 	records        map[string]*engine.Record
 	history        map[string][]simnode.Event
+	// model is the scenario's model, compiled, states each cluster's model state after each
+	// change, and sometimes the model's sometimes invariants that held.
+	model     *compiled
+	states    map[string][]snapshot
+	sometimes map[string]bool
 }
+
+// Sometimes reports, for each sometimes invariant of the model, whether it held at some point.
+func (r *Result) Sometimes() map[string]bool { return r.sometimes }
 
 // Trail is the run's trail: the waves of its stages as it planned them, "wave <n>: <nodes>",
 // each preceded by "stage <name>" when it has several stages, then each line the run said, then
@@ -105,9 +114,25 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 			t.Fatalf("scenario %s: %v", sc.Name, err)
 		}
 		problems = rt.simulate(t.Context())
+		res.model, res.states, res.sometimes = w.model, map[string][]snapshot{}, map[string]bool{}
 		for name, c := range rt.clusters {
 			res.history[name] = c.History()
+			unlock := c.Lock()
+			if ms := rt.models[name]; ms != nil {
+				res.states[name] = slices.Clone(ms.snapshots)
+			}
+			unlock()
 		}
+		rt.mu.Lock()
+		maps.Copy(res.sometimes, rt.sometimes)
+		if w.model != nil {
+			for _, inv := range w.model.m.Invariants {
+				if inv.Sometimes != "" {
+					res.sometimes[inv.Name] = rt.sometimes[inv.Name]
+				}
+			}
+		}
+		rt.mu.Unlock()
 	})
 	return res, problems
 }

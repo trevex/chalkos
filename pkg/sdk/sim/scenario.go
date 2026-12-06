@@ -15,6 +15,10 @@
 // checked against the scenario's nodes, hooks, runs and executors before the simulation, and one
 // that never fired is reported after it.
 //
+// A flavor's Model answers its hooks from CEL rules over state it keeps per cluster and node,
+// reacts to the nodes' events and checks invariants after every event; a scenario's scripted
+// answers override it for the calls they match.
+//
 // A scenario's expectations state facts the simulation must show, such as a hook called before
 // an event, the order of events, the waves, the nodes rebooted or how a run ended; Result.Expect
 // checks the same expectations from Go. A golden file keeps the trails, which go test -update
@@ -58,10 +62,14 @@ type Scenario struct {
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
 	// Bundle is the directory of the bundle under test, its orchestration.json and hooks.json,
 	// which every image carries unless it names its own.
-	Bundle   string    `yaml:"bundle,omitempty" json:"bundle,omitempty"`
-	Clusters []Cluster `yaml:"clusters" json:"clusters"`
-	Images   []Image   `yaml:"images,omitempty" json:"images,omitempty"`
-	Runs     []Run     `yaml:"runs" json:"runs"`
+	Bundle string `yaml:"bundle,omitempty" json:"bundle,omitempty"`
+	// ModelFile is the file of the flavor's Model, which Load reads into Model; a Scenario built
+	// in Go sets Model.
+	ModelFile string    `yaml:"model,omitempty" json:"model,omitempty"`
+	Model     *Model    `yaml:"-" json:"-"`
+	Clusters  []Cluster `yaml:"clusters" json:"clusters"`
+	Images    []Image   `yaml:"images,omitempty" json:"images,omitempty"`
+	Runs      []Run     `yaml:"runs" json:"runs"`
 	// Hooks script hooks' answers, Health the cluster health hooks', Faults what goes wrong.
 	Hooks  []Answer `yaml:"hooks,omitempty" json:"hooks,omitempty"`
 	Health []Health `yaml:"health,omitempty" json:"health,omitempty"`
@@ -81,7 +89,9 @@ type Cluster struct {
 	Image string `yaml:"image,omitempty" json:"image,omitempty"`
 	// Config is the file of the documents every node runs and is given, unless it names its own.
 	Config string `yaml:"config,omitempty" json:"config,omitempty"`
-	Nodes  []Node `yaml:"nodes" json:"nodes"`
+	// State sets the model's state of the cluster, beside its defaults.
+	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
+	Nodes []Node         `yaml:"nodes" json:"nodes"`
 }
 
 // Node is a node of a cluster, or with Group a group of nodes that share the rest of its fields.
@@ -98,6 +108,8 @@ type Node struct {
 	// them for the hooks they name, as a cluster health hook's or a plan hook's.
 	Facts     map[string]any            `yaml:"facts,omitempty" json:"facts,omitempty"`
 	HookFacts map[string]map[string]any `yaml:"hookFacts,omitempty" json:"hookFacts,omitempty"`
+	// State sets the model's state of the node, beside its defaults.
+	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
 }
 
 // Group generates nodes: Count of them, named by the format Name with their number from 1, as
@@ -229,6 +241,11 @@ func Load(path string) (Scenario, error) {
 		return Scenario{}, fmt.Errorf("%s: %w", path, err)
 	}
 	sc.resolve(filepath.Dir(path))
+	if sc.ModelFile != "" {
+		if sc.Model, err = LoadModel(sc.ModelFile); err != nil {
+			return Scenario{}, fmt.Errorf("%s: model: %w", path, err)
+		}
+	}
 	return sc, nil
 }
 
@@ -259,6 +276,7 @@ func (sc *Scenario) resolve(dir string) {
 	}
 	join(&sc.Bundle)
 	join(&sc.Golden)
+	join(&sc.ModelFile)
 	for i := range sc.Images {
 		join(&sc.Images[i].Bundle)
 	}
@@ -312,6 +330,8 @@ func loadBundle(dir string) (*bundle, error) {
 type world struct {
 	under  *bundle
 	images map[string]*bundle
+	// model is the scenario's model, compiled; nil without one.
+	model *compiled
 	// health are the cluster health hooks of every bundle.
 	health    map[string]bool
 	nodes     map[string][]string
@@ -516,6 +536,26 @@ func (sc Scenario) world() (*world, error) {
 		}
 		w.trigger(&e, path+".at", f.At)
 	}
+	model := sc.Model
+	if model == nil && sc.ModelFile != "" {
+		if model, err = LoadModel(sc.ModelFile); err != nil {
+			e.add("model", "%v", err)
+		}
+	}
+	if model != nil {
+		c, err := model.compile(w.hooks, under.table.Flavor)
+		if err != nil {
+			e = append(e, err)
+		}
+		w.model = c
+	}
+	for i, c := range sc.Clusters {
+		path := fmt.Sprintf("clusters[%d]", i)
+		w.state(&e, path+".state", c.State, func(m *Model) map[string]any { return m.State.Cluster }, model)
+		for j, n := range c.Nodes {
+			w.state(&e, fmt.Sprintf("%s.nodes[%d].state", path, j), n.State, func(m *Model) map[string]any { return m.State.Node }, model)
+		}
+	}
 	for i, x := range sc.Expect {
 		w.expectation(&e, fmt.Sprintf("expect[%d]", i), x)
 	}
@@ -523,6 +563,22 @@ func (sc Scenario) world() (*world, error) {
 		return nil, errors.Join(e...)
 	}
 	return w, nil
+}
+
+// state checks that a scenario's state sets only what the model declares.
+func (w *world) state(e *errs, path string, state map[string]any, declared func(*Model) map[string]any, m *Model) {
+	if len(state) == 0 {
+		return
+	}
+	if m == nil {
+		e.add(path, "state needs a model")
+		return
+	}
+	for k := range state {
+		if _, ok := declared(m)[k]; !ok {
+			e.add(path+"."+k, "the model's state declares no %s", k)
+		}
+	}
 }
 
 // names are the names of the cluster's nodes, groups expanded, and the errors of its node
