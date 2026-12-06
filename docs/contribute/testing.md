@@ -269,7 +269,8 @@ test or a group of them:
 | `e2e-install` | An install in place after the enrolment of Secure Boot keys, with a second disk. | 1 |
 | `e2e-installer` | The installer installs onto a disk that holds an LVM volume group, three times. | 1 |
 | `e2e-iso` | The installer's ISO, signed as chalkbuild signs it, boots and enrols Secure Boot keys. | 1 |
-| `e2e-upgrade` | Upgrades through a mirror with credentials, a rollback, and a fallback from an image that never turns healthy. | 1 |
+| `e2e-upgrade` | Upgrades through a mirror with credentials, a rollback, a fallback from an image that never turns healthy, and the module policy. | 1 |
+| `e2e-core` | A cluster of two nodes of the `chalktest` flavor that chalklab runs: NTP, node certificate renewal, OS CA and node CA rotation, and revocation. | 2 |
 
 `e2e-image` runs two tests. The first boots the unsigned test image, installs it in place and
 checks the store, the root, STATE, VAR and the console's keymap and font. It then boots the node
@@ -283,7 +284,16 @@ a data disk, before and after a reset.
 store is on the disk, and continued on the disk from a registry the test serves, with the node's
 credentials. `e2e-upgrade` pulls each upgrade through a mirror endpoint that asks for credentials,
 rolls back, takes an operator's upgrade with a pending config, and falls back from an image that
-never turns healthy.
+never turns healthy. Its first boot also tries, as root, to load a kernel module from outside the
+image, which the test hands to the node on a disk of its own: IPE refuses it, and the node's status
+shows the module policy as enforced.
+
+`e2e-core` creates a lab of two nodes, c1 and c2, through chalklab, which installs them. Their
+clocks follow the test's NTP server; each renews its node certificate with `chalkctl node renew`;
+the OS CA rotates through its phases, and the nodes refuse a client of the old OS CA after the
+finish; the node CA rotates, and c1 refuses a node certificate of the old one; and `chalkctl node
+revoke c2` has c1 refuse c2's node certificate and chalkctl refuse to renew c2, until
+`chalkctl node unrevoke c2` lets it back.
 
 A test of several phases runs them in order as subtests, and a failed phase stops the rest.
 
@@ -297,6 +307,7 @@ share. The `ci-tiers` check fails when a file of `test/e2e/*_test.go` has no row
 | `install_test.go` | `TestInstallInPlace` | `e2e-install` |
 | `installer_test.go` | `TestInstallerInstallsOntoLVMDisk`, `TestInstallerISOBoots` | `e2e-installer`, `e2e-iso` |
 | `upgrade_test.go` | `TestUpgrade` | `e2e-upgrade` |
+| `core_test.go`, `lab_test.go`, `ntp_test.go` | `TestCoreCluster`, creating a lab through chalklab, the test's NTP server | `e2e-core` |
 | `helpers_test.go`, `chalkd_test.go` | `TestMain`, starting a node's VM, reaching its chalkd and running chalkctl | every check |
 | `registry_test.go` | registries the tests serve, of chalkos images | `e2e-installer`, `e2e-upgrade` |
 
@@ -328,10 +339,11 @@ Every check builds with `nix build`, and a change runs the checks of the parts i
 | Modules in `modules/` or `lib/` | `eval`, `eval-kinds`, `image-tests`, `noexec-mounts`, `unit-sandbox`, and the build and end-to-end checks of what the module does |
 | `examples/extensions` | `example-extensions`, `image-tests` |
 | Kernel modules, closure, image size | `kernel-modules`, `image-size`, `bootspec`, `no-shell`, `no-shell-calls` |
-| The module policy: `pkg/modulepolicy`, `modules/node/base/module-policy.nix` | `module-policy`, `kernel-modules`, `go-unit` |
+| The module policy: `pkg/modulepolicy`, `modules/node/base/module-policy.nix` | `module-policy`, `kernel-modules`, `go-unit`, `e2e-upgrade` |
 | Mount options, exec paths and units' sandboxes: `modules/node/base/exec-paths.nix`, `chalkosLib.internal.noExec` | `noexec-mounts`, `unit-sandbox`, `eval` |
 | An image's checker: `pkg/imagecheck`, `chalkd check` | `image-checker`, `go-unit`, `go-lint`, `e2e-upgrade` |
-| The node's clock: `modules/node/time.nix`, the `TimeSync` kind | `chrony-dhcp`, `eval`, `eval-kinds`, `image-tests` |
+| The node's clock: `modules/node/time.nix`, the `TimeSync` kind | `chrony-dhcp`, `eval`, `eval-kinds`, `image-tests`, `e2e-core` |
+| Trust, certificates, rotations and revocation: `pkg/pki`, `pkg/clustersecrets`, `pkg/sdk/rotation`, `chalkctl rotate`, `node renew`, `node revoke` | `go-unit`, `go-lint`, `e2e-core` |
 | OCI images: `pkg/ociimage`, `pkg/chalkbuild` | `go-unit`, `go-lint`, `image-oci`, `e2e-installer`, `e2e-upgrade` |
 | The console: `pkg/console`, `cmd/chalkos-console` | `go-unit`, `go-lint`, `e2e-image` |
 | Status: `pkg/statusview` | `go-unit`, `go-lint`, and its golden files in `testdata/` |
