@@ -11,11 +11,11 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/rules"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -125,7 +125,7 @@ func (s *Server) dryRun(ctx context.Context, r applyRequest) (*nodev1.ApplyConfi
 	for _, e := range p.Effects {
 		plan.Effects = append(plan.Effects, &nodev1.PlannedEffect{Name: e.Name, FiredBy: e.FiredBy, Actions: e.Actions})
 	}
-	resp := &nodev1.ApplyConfigResponse{Plan: plan, Warnings: warnings}
+	resp := &nodev1.ApplyConfigResponse{Plan: plan, Warnings: append(d.warnings, warnings...)}
 	resp.Changes = append(resp.Changes, storageChanges(d.machine.changes)...)
 	if r.try > 0 {
 		if err := checkSecondTrial(second); err != nil {
@@ -180,8 +180,8 @@ type delivery struct {
 	osCA string
 	// materials writes the delivered materials on STATE; nil without materials.
 	materials func(stateDir string) error
-	// commits are what the image's flavor changes, as it planned the delivery.
-	commits []flavor.Commit
+	// warnings are what the image's delivery check warned of.
+	warnings []string
 	// held is set for a delivery of the config the slot runs already, which writes the slot no
 	// more: it applies the config and takes the effects, as the end of a trial's rollback does.
 	held bool
@@ -242,14 +242,16 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if err := s.checkMaterialsTrust(m.Materials, m.Trust); err != nil {
 		return nil, err
 	}
-	var docs config.Documents
-	if !d.keep {
-		docs = r.next.Documents
+	// The image's delivery check sees what the delivery changes before the rules do.
+	check := hook.Delivery{Phase: hook.PhaseApply, DryRun: m.DryRun, Materials: deliveryMaterials(m.Materials),
+		Trust: hook.DeliveryTrust{Cluster: s.cluster(m.Trust), Replaced: m.Trust != nil, OSCA: d.osCA}, NodeCertificate: len(m.NodeCertificate) > 0}
+	if found {
+		check.Running = deliveryConfig(prev.Version, prev.Documents)
 	}
-	if d.commits, err = flavor.Plan(ctx, flavor.ActiveHooks[flavor.Delivery](s.Plugins), flavor.Planned{
-		Materials: m.Materials, Identity: d.identity.data, Documents: docs, OSCA: d.osCA, Trust: m.Trust != nil,
-		ForceRenewals: s.RenewOnApplyConfig,
-	}); err != nil {
+	if !d.keep {
+		check.Config = deliveryConfig(r.next.Version, r.next.Documents)
+	}
+	if d.warnings, err = s.checkDelivery(ctx, s.runningHooks(), name, check); err != nil {
 		return nil, err
 	}
 	// What the rules, validators, effects and outputs read of the delivery and of the running slot.
@@ -377,16 +379,6 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		if err := s.Loader.Apply(d.identity.data); err != nil {
 			return nil, fmt.Errorf("apply the identity: %w", err)
 		}
-		for _, c := range d.commits {
-			if c.Config == nil {
-				continue
-			}
-			activation.step("apply flavor config")
-			if err := c.Config(); err != nil {
-				s.failedPartWay(ctx, d.fx, m.FallbackSecret)
-				return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
-			}
-		}
 	}
 	if len(m.NodeCertificate) > 0 {
 		activation.step("replace node certificate")
@@ -404,16 +396,6 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		}
 		var err error
 		if granted, err = s.Loader.GrantMaterials(); err != nil {
-			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
-			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
-		}
-	}
-	for _, c := range d.commits {
-		if c.State == nil {
-			continue
-		}
-		activation.step("apply flavor state")
-		if err := c.State(s.Paths.StateDir); err != nil {
 			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
@@ -448,17 +430,12 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	}
 	// A delivery without config, as a rotation's, renews nothing: forced renewals would restart
 	// services on top of the restarts the rotation waits for. Renewals come after the loops started
-	// again, which would end a renewal under way. The flavors plan their own renewals alike.
+	// again, which would end a renewal under way.
 	if s.RenewOnApplyConfig && !d.keep && s.Renewal != nil && s.Renewal.Renew != nil {
 		log.Print("renewing the node certificate, as this test image does after each config")
 		s.Renewal.Force()
 	}
-	for _, c := range d.commits {
-		if c.Applied != nil {
-			c.Applied()
-		}
-	}
-	resp := &nodev1.ApplyConfigResponse{RestartedUnits: restarted, Warnings: warnings}
+	resp := &nodev1.ApplyConfigResponse{RestartedUnits: restarted, Warnings: append(d.warnings, warnings...)}
 	resp.Changes = append(resp.Changes, storageChanges(d.machine.changes)...)
 	return resp, nil
 }

@@ -215,12 +215,13 @@ covers an executor that lost an answer and asks again. chalkd removes results ol
 when it starts and once a day after that, and the run directories they leave empty unless a result
 is being written into one.
 
-Two reasons tell a caller's mistake from a hook's failure. Both are `chalkos.dev` reasons:
+These reasons tell a caller's mistake from a hook's failure. All are `chalkos.dev` reasons:
 
 | Reason | Code | When |
 | --- | --- | --- |
 | `HOOK_ARGS` | `INVALID_ARGUMENT` | The image declares no such hook, the arguments do not match its schema, the call ID is malformed, or a write hook's run and step are missing, too long, or hold another hook's result. The hook did not run. |
 | `HOOK_FAILED` | `INTERNAL` | The hook ran and failed: its program exited non-zero, ran past its timeout or answered after it, printed no response or more than one, or answered against its schema. The metadata names the call ID, whose journal holds the hook's log. |
+| `DELIVERY_BUSY` | `ABORTED` | `ApplyConfig` or `Install` only: the image's delivery check answered `RESULT_RETRY`. Nothing changed. The metadata names the hook and `retryAfter`, a Go duration after which the caller delivers again. |
 
 A hook that answers `RESULT_DENIED` has not failed. The call succeeds, and the answer carries the
 reason and the last lines of the hook's log.

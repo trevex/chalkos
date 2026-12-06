@@ -644,7 +644,9 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	if err != nil || p == nil {
 		return err
 	}
-	resp, err := conn.ApplyConfig(client.Unbounded(ctx), p.req)
+	resp, err := client.ApplyConfigWaiting(client.Unbounded(ctx), conn, p.req, func(why string, _ time.Duration) {
+		fmt.Fprintf(a.stdout, "%s: waiting: %s\n", t.name, why)
+	})
 	if err != nil {
 		if f.dryRun && refusedByNode(err) {
 			return &flavor.NodeError{Node: t.name, Err: err, Refused: true}

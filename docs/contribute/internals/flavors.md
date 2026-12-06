@@ -82,7 +82,7 @@ and to the SDK otherwise.
 | Revocation | `Revoker`; the lists themselves are core, in `pkg/clustersecrets` | chalkctl's `CutoffWarning` says what a cutoff leaves valid in the cluster's own software; chalkctl keeps `--ignore-revoked` and the secrets file's pending revocations. |
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
-| Deliveries | none: chalkctl cuts every node's materials from the image's declarations | chalkd's `Delivery` checks a delivery and the materials it carries. |
+| Deliveries | none: chalkctl cuts every node's materials from the image's declarations | none: the image's delivery check, a hook of `chalkos.nodeHooks.deliveryCheck`, checks a delivery and the materials it carries. |
 | Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
 | Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine`, or the image's descriptor | chalkctl's `Options` registers the policy's flags of `upgrade`, `node reboot` and `config apply`. |
 
@@ -103,7 +103,6 @@ chalkd that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk` but 
 | --- | --- |
 | `Health` | Its check of a new boot's health. |
 | `Certificates` | Its certificates and trusted CAs in Status. |
-| `Delivery` | Its check of a delivery and of the materials it carries, what applying it writes, and its part of the identity. |
 | `nodeconfig.Writer` | What it writes from the running slot's documents, at boot and after each delivery. |
 | `Issuer` | The issuing of node certificates on renewal. |
 | `NodeFacts` | The facts of the running image and of an image's files; the SDK flavor's `ImageFacts` reads an image's contract and adds the translator. |

@@ -5,7 +5,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -17,8 +16,7 @@ type delivered struct {
 	section storage.Section
 }
 
-// parseIdentity reads an identity and has every flavor of chalkd check its part of it, a check that
-// passes without that part: the identity may be for another image, as an upgrade's slot is.
+// parseIdentity reads an identity and checks its storage section.
 func (s *Server) parseIdentity(data string) (delivered, error) {
 	var id identity.Identity
 	if err := json.Unmarshal([]byte(data), &id); err != nil {
@@ -29,11 +27,6 @@ func (s *Server) parseIdentity(data string) (delivered, error) {
 	}
 	if err := id.Storage.Validate(); err != nil {
 		return delivered{}, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
-	}
-	for _, p := range flavor.All[flavor.Delivery](s.Plugins) {
-		if err := p.CheckIdentity([]byte(data)); err != nil {
-			return delivered{}, err
-		}
 	}
 	return delivered{data: []byte(data), section: id.Storage}, nil
 }

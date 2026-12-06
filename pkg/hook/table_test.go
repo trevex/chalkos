@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 )
@@ -139,5 +143,60 @@ func TestHooksTakeTheNodeRole(t *testing.T) {
 func TestParseTableRefusesTrailingData(t *testing.T) {
 	if _, err := ParseTable([]byte(tableJSON + "{}")); err == nil || !strings.Contains(err.Error(), "data after the JSON value") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// withDeliveryCheck is tableJSON with a delivery check called check-delivery, edited by fn, as
+// the image's delivery check.
+func withDeliveryCheck(t *testing.T, fn func(schema *hookv1.HookSchema)) []byte {
+	t.Helper()
+	s := DeliveryCheck("check-delivery", nil).Schema()
+	if fn != nil {
+		fn(s)
+	}
+	schema, err := protojson.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return edit(t, func(m map[string]any) {
+		var raw map[string]any
+		if err := json.Unmarshal(schema, &raw); err != nil {
+			t.Fatal(err)
+		}
+		m["hooks"].(map[string]any)["check-delivery"] = map[string]any{
+			"program": []any{"/nix/store/aaaa-acmedb-hooks/bin/acmedb-hooks"}, "role": "operator", "schema": raw}
+		m["points"] = map[string]any{"deliveryCheck": "check-delivery"}
+	})
+}
+
+func TestParseTableDeliveryCheck(t *testing.T) {
+	table, err := ParseTable(withDeliveryCheck(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if table.Points.DeliveryCheck != "check-delivery" {
+		t.Errorf("the delivery check is %q", table.Points.DeliveryCheck)
+	}
+	if table, err := ParseTable([]byte(tableJSON)); err != nil || table.Points.DeliveryCheck != "" {
+		t.Errorf("a table without points: %v, %v", table, err)
+	}
+	for name, tc := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"an unknown hook": {edit(t, func(m map[string]any) { m["points"] = map[string]any{"deliveryCheck": "nope"} }),
+			"the delivery check nope is no hook of the table"},
+		"a write hook": {withDeliveryCheck(t, func(s *hookv1.HookSchema) { s.Effect = hookv1.HookSchema_EFFECT_WRITE }),
+			"the delivery check check-delivery writes; a delivery check reads alone"},
+		"other arguments": {withDeliveryCheck(t, func(s *hookv1.HookSchema) { s.Args = mustStruct(map[string]any{"type": "object"}) }),
+			"the delivery check check-delivery takes arguments of its own; it takes delivery.chalkos.dev/v1, as hook.DeliveryCheck declares them"},
+		"a long timeout": {withDeliveryCheck(t, func(s *hookv1.HookSchema) { s.Timeout = durationpb.New(3 * time.Minute) }),
+			"the delivery check check-delivery may run 3m0s; a delivery check runs 2m0s at most"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseTable(tc.data); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

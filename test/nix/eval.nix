@@ -463,6 +463,23 @@ in
       builtin = false;
     };
   };
+  # The delivery check is a hook of chalkos.hooks.
+  testDeliveryCheckIsAHook = {
+    expr =
+      fails
+        (acme [
+          acmeFlavor
+          {
+            chalkos.hooks.x = flakeLib.hook { program = "/bin/x"; };
+            chalkos.nodeHooks.deliveryCheck = {
+              name = "y";
+              builtin = false;
+              program = "/bin/y";
+            };
+          }
+        ]).environment.etc."chalkos/hooks.json".source;
+    expected = true;
+  };
   # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is an
   # attribute error, which builtins.tryEval cannot catch: the test shows the attribute is missing.
   testMisspeltHookFails = {

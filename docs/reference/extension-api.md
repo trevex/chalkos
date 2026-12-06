@@ -245,7 +245,7 @@ The options within each, by their path below `chalkos.diagnostics`:
 
 ## Orchestration { #orchestration }
 
-The hooks of the image's flavor and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.
+The hooks of the image's flavor, those chalkd itself calls, and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.
 
 ### `chalkos.hooks` { #chalkoshooks }
 
@@ -267,6 +267,20 @@ The options within each, by their path below `chalkos.hooks`:
 | `<name>.program`{ #chalkoshooksprogram } | list of a program and its arguments, command or package or null | `null` | The hook program, built with pkg/hook, which serves every hook of its Describe. |
 | `<name>.role`{ #chalkoshooksrole } | one of `reader`, `operator`, `admin`, `node` | `"operator"` | The role a caller of the hook needs; `node` is the other nodes' of the cluster, which the hook learns from the call's `peer`. |
 | `<name>.sandbox`{ #chalkoshookssandbox } | map of boolean or signed integer or string or list of string | `{ CapabilityBoundingSet = [ "" ]; ExecPaths = [ "/nix/store" ]; LockPersonality = true; MemoryDenyWriteExecute = true; NoExecPaths = [ "/" ]; NoNewPrivileges = true; PrivateDevices = true; PrivateTmp = true; ProtectClock = true; ProtectControlGroups = true; ProtectHome = true; ProtectHostname = true; ProtectKernelLogs = true; ProtectKernelModules = true; ProtectKernelTunables = true; ProtectSystem = "strict"; RestrictAddressFamilies = [ "AF_UNIX" ]; RestrictNamespaces = true; RestrictRealtime = true; RestrictSUIDSGID = true; SystemCallArchitectures = "native"; SystemCallFilter = [ "@system-service" ]; }` | The program's systemd service settings, on top of chalkd's floor for hooks. |
+
+### `chalkos.nodeHooks.deliveryCheck` { #chalkosnodehooksdeliverycheck }
+
+Type: attribute set or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+
+The hook of `chalkos.hooks` that chalkd calls before a delivery changes the node: config,
+materials or trust delivered to the running image, config for a staged or upgraded image,
+run from that image's store, and an install. The hook is a delivery check, as
+`hook.DeliveryCheck` builds one: it reads alone, takes the delivery as its arguments and runs
+2 minutes at most. `RESULT_OK` lets the delivery go on, `RESULT_DENIED` refuses it with the
+hook's reason, and `RESULT_RETRY` refuses it as busy (`chalkos.dev/DELIVERY_BUSY`), which
+chalkctl delivers again after the delay. A hook that fails refuses the delivery too.
+
+Example: `config.chalkos.hooks.check-delivery`
 
 ### `chalkos.orchestration` { #chalkosorchestration }
 

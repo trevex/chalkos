@@ -54,6 +54,10 @@ var (
 	// names no run or step, or one too long or not valid as a name, or the step holds the result
 	// of another hook. The metadata names the hook (hook).
 	HookArgs = Reason{Core, "HOOK_ARGS"}
+	// DeliveryBusy: the image's delivery check answered that the node cannot take the delivery
+	// yet; nothing changed, and the caller tries again. The metadata names the hook (hook) and
+	// when to try again (retryAfter, a Go duration).
+	DeliveryBusy = Reason{Core, "DELIVERY_BUSY"}
 )
 
 // String is domain/NAME, such as storage.chalkos.dev/NO_FALLBACK_SECRET; NAME alone without a

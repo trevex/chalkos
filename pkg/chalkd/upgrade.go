@@ -16,6 +16,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/esp"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/imagepart"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -212,7 +213,8 @@ type slotWrite struct {
 // the machine. Config chalkos-config could not apply, which would leave boot counting to fall
 // back, is refused, and so are storage changes that take a reset or a reinstall. recorded, when
 // set, is the storage a delivery to the running image records first, which the image checks
-// against and plans its changes on top of; nil plans on what STATE records. The caller holds s.mu.
+// against and plans its changes on top of; nil plans on what STATE records. The image's delivery
+// check, run from its store, has the last word. The caller holds s.mu.
 func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform string, rootHash []byte, docs []config.Document, secret string, recorded *storage.Section) (slotWrite, error) {
 	_, running, _, err := s.runningSlot()
 	if err != nil {
@@ -226,6 +228,19 @@ func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform s
 	if err != nil {
 		return slotWrite{}, err
 	}
+	// The image's own delivery check, run from its store, sees the config as the image keeps it.
+	src, err := imageHooks(st, system)
+	if err != nil {
+		return slotWrite{}, err
+	}
+	checked, err := s.checkDelivery(ctx, src, name, hook.Delivery{
+		Phase: hook.PhaseStaged, Config: deliveryConfig(next.Version, next.Documents),
+		Running: deliveryConfig(running.Version, running.Documents), Trust: s.heldTrust(),
+	})
+	if err != nil {
+		return slotWrite{}, err
+	}
+	warnings = append(warnings, checked...)
 	d, err := s.parseIdentity(string(next.Identity))
 	if err != nil {
 		return slotWrite{}, err
