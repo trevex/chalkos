@@ -60,7 +60,7 @@ the plugins from its `main`, and chalkos's own mains pass none:
 
 | Program | The flavor's plugin | Passed to |
 | --- | --- | --- |
-| chalkd | a `pkg/chalkd/flavor` plugin: the flavor's API, loops, hooks, commands and actions | `daemon.Main` in the flavor's chalkd `main` |
+| chalkd | a `pkg/chalkd/flavor` plugin: the flavor's API, loops, hooks and actions | `daemon.Main` in the flavor's chalkd `main` |
 | chalkctl | a `pkg/chalkctl/flavor` plugin: commands, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `chalkctl.New` in the flavor's chalkctl `main` |
 | SDK | a `pkg/sdk/flavor` flavor: the facts of its images, its linked validators, the documents a node gets, its rotations, its part of a revocation and the expiry of its CAs | embedded by the chalkctl plugin; passed by other clients to `pkg/sdk` |
 
