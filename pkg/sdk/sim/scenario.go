@@ -19,6 +19,11 @@
 // reacts to the nodes' events and checks invariants after every event; a scenario's scripted
 // answers override it for the calls they match.
 //
+// Built-in invariants hold in every simulation unless a scenario disables them: runs make
+// progress and end, the simulation does not deadlock, a run takes the nodes of one wave at a
+// time, a crashed executor reaches no node, and no node is left held without a run's record
+// naming it. A break is a problem of the simulation.
+//
 // A scenario's expectations state facts the simulation must show, such as a hook called before
 // an event, the order of events, the waves, the nodes rebooted or how a run ended; Result.Expect
 // checks the same expectations from Go. A golden file keeps the trails, which go test -update
@@ -78,6 +83,12 @@ type Scenario struct {
 	// which go test -update rewrites.
 	Expect []Expectation `yaml:"expect,omitempty" json:"expect,omitempty"`
 	Golden string        `yaml:"golden,omitempty" json:"golden,omitempty"`
+	// Disable turns built-in invariants off by name, each with the reason why.
+	Disable map[string]string `yaml:"disable,omitempty" json:"disable,omitempty"`
+	// Stall is how long a run may change nothing, DefaultStall when zero; Horizon how long it may
+	// take to end, DefaultHorizon when zero.
+	Stall   time.Duration `yaml:"stall,omitempty" json:"stall,omitempty"`
+	Horizon time.Duration `yaml:"horizon,omitempty" json:"horizon,omitempty"`
 }
 
 // Cluster is a simulated cluster: its nodes, the image they run and the documents they are
@@ -558,6 +569,17 @@ func (sc Scenario) world() (*world, error) {
 	}
 	for i, x := range sc.Expect {
 		w.expectation(&e, fmt.Sprintf("expect[%d]", i), x)
+	}
+	for name, why := range sc.Disable {
+		if !slices.Contains(builtins, name) {
+			e.add("disable."+name, "no built-in invariant %s among %v", name, builtins)
+		}
+		if why == "" {
+			e.add("disable."+name, "says why it is off")
+		}
+	}
+	if sc.Stall < 0 || sc.Horizon < 0 {
+		e.add("stall", "stall and horizon are not negative")
 	}
 	if len(e) > 0 {
 		return nil, errors.Join(e...)
