@@ -142,6 +142,9 @@ type Node struct {
 	Pull time.Duration
 	// DeactivateFails makes DeactivateImage fail.
 	DeactivateFails bool
+	// Fence is the fence the node holds when New serves it, as a run that took it left it; none
+	// when nil.
+	Fence *nodev1.Fence
 	// Boot replaces the cluster's Boot for this node when set.
 	Boot simrand.Range
 	// DownFrom makes the node unreachable from the executors it names, as a network cut between
@@ -200,6 +203,7 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 			n.Flavor = c.table.Flavor
 		}
 		n.c, n.answered, n.results, n.requests = c, map[string]int{}, map[[2]string]*hookv1.RunResponse{}, map[string]int{}
+		n.fence = n.Fence
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, nodeService{n: n})
 		hookv1connect.RegisterHookServiceHandler(server, hookService{n})

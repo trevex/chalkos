@@ -68,7 +68,7 @@ func TestCrashProblems(t *testing.T) {
 		t.Error("a crash before any run")
 	}
 	sc.Runs[1].Resume = "nope"
-	if err := sc.Validate(); err == nil || !strings.Contains(err.Error(), "runs[1].resume: no run nope before it to resume") {
+	if err := sc.Validate(); err == nil || !strings.Contains(err.Error(), "runs[1].resume: no run nope before it, nor a cluster from a record, to resume") {
 		t.Errorf("a resume of no run: %v", err)
 	}
 }

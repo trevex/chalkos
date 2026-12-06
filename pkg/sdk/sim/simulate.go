@@ -113,7 +113,7 @@ type simOptions struct {
 // simulateWith is simulate with options.
 func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string) {
 	t.Helper()
-	w, err := sc.world()
+	sc, w, err := sc.expanded()
 	if err != nil {
 		t.Fatalf("scenario %s: %v", sc.Name, err)
 	}
@@ -212,6 +212,9 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 			}
 			nodes = append(nodes, sn)
 		}
+	}
+	if rec := w.records[c.Name]; rec != nil {
+		fromRecord(nodes, rec, images)
 	}
 	cl := simnode.New(c.Name, w.under.orch, w.under.hooks, nodes...)
 	for _, img := range sc.Images {
