@@ -199,6 +199,125 @@ An effect whose `when` reads a fact gets that fact from the test's `facts`, and 
 the state before the change. A fact the test leaves out reads as null, and a fact the image does
 not declare fails the evaluation.
 
+## Test orchestration
+
+An image of a flavor with a descriptor, as [Orchestrate a flavor](orchestrate-a-flavor.md)
+declares it, tests its runs with `chalkosLib.orchestrationTest`. The test runs the engine against a
+fake cluster of nodes that run the image: the nodes answer the node API and the image's hooks from
+the test's script, and the run takes no real time. The test then compares the run's trail with a
+golden file. It needs no node and no VM.
+
+Take an `acmedb` descriptor whose voters change one at a time, the leader last. Before a reboot a
+`quorum` gate runs on another voter, and `leader-transfer` and `drain` run on the node. After the
+reboot `uncordon` runs on the node. A cluster health hook `health` runs on a voter. This test
+upgrades three voters. `leader-transfer` answers `RETRY` once on the leader, `db-2`, and cluster
+health turns `DENIED` once while the run goes on:
+
+```nix
+chalkos.tests.upgrade-order = chalkosLib.orchestrationTest {
+  run = "upgrade";
+  image.name = "acmedb-2";
+  nodes = {
+    db-1 = { config = ./tests/db.yaml; status.acmedb = { member = true; leader = false; }; };
+    db-2 = { config = ./tests/db.yaml; status.acmedb = { member = true; leader = true; }; };
+    db-3 = { config = ./tests/db.yaml; status.acmedb = { member = true; leader = false; }; };
+  };
+  hooks.leader-transfer.db-2 = [ "RETRY" "OK" ];
+  health = lib.replicate 14 "OK" ++ [ "DENIED LAGGING db-3 is behind" "OK" ];
+  expect = ./tests/upgrade-order.golden;
+};
+```
+
+`run` is `upgrade`, which gives every node `image`, `reboot`, which reboots `node`, or `deliver`,
+which delivers every node its `config`. Each node has its `config`, the YAML or JSON file of its
+documents, `running` for documents it runs that differ from `config`, and `status.<flavor>`, the
+facts its facts hook answers. `hooks.<hook>.<node>` lists a hook's answers on a node in order, and
+the last one repeats: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`,
+`FAILED [message]` or `HANG`, which never answers. A hook without answers answers `OK`.
+`health` lists the answers of the cluster health hooks, one per look, and a look comes every
+`health.interval`. Each node takes the list from its first entry, so a hook that moves to another
+node, as an `on.anyOf` hook does when its node is unreachable, starts the list again there.
+`image.facts` and a node's `image` are the flavor facts of the image, which the descriptor reads as
+`node.image`. The test gives them to the engine as a `google.protobuf.Struct`, so write them with
+the field names the flavor's facts message has in protojson, in lower camel case. `set`, `allowDisruption`, `allowDegraded` and
+`maxUnavailable` are the run's flags. The
+[extension API](../reference/extension-api.md#chalkostestsorchestration) lists each field.
+
+The trail is the waves the run planned, each line the run says and the state it ended in. This is
+`tests/upgrade-order.golden`:
+
+```text
+wave 1: db-1
+wave 2: db-3
+wave 3: db-2
+cluster: health OK
+cluster: settle 1m: OK
+db-1: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-1: installed acmedb-2, staged as chalkos_2.efi
+db-1: beforeReboot gate quorum on db-2: OK ""
+db-1: beforeReboot action drain on db-1: OK ""
+db-1: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-1: rebooting into acmedb-2
+db-1: runs acmedb-2, found healthy
+db-1: afterReboot action uncordon on db-1: OK ""
+cluster: settle 1m: OK
+db-3: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-3: installed acmedb-2, staged as chalkos_2.efi
+db-3: beforeReboot gate quorum on db-1: OK ""
+db-3: beforeReboot action drain on db-3: OK ""
+db-3: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-3: rebooting into acmedb-2
+db-3: runs acmedb-2, found healthy
+db-3: afterReboot action uncordon on db-3: OK ""
+cluster: health DENIED acmedb/LAGGING "db-3 is behind"
+run: paused: ClusterDegraded at a safe point (after db-3); resumes 1m after the cluster is healthy
+cluster: health OK
+cluster: settle 1m: OK
+run: resumed
+cluster: settle 1m: OK
+db-2: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-2: installed acmedb-2, staged as chalkos_2.efi
+db-2: beforeReboot gate quorum on db-1: OK ""
+db-2: beforeReboot action leader-transfer on db-2: RETRY 0s ""
+db-2: beforeReboot action leader-transfer on db-2: OK ""
+db-2: beforeReboot action drain on db-2: OK ""
+db-2: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-2: rebooting into acmedb-2
+db-2: runs acmedb-2, found healthy
+db-2: afterReboot action uncordon on db-2: OK ""
+cluster: settle 1m: OK
+upgraded 3 nodes to acmedb-2
+run Succeeded
+```
+
+The health hook's `DENIED` paused the run after `db-3`. The run resumed once health stayed `OK`
+for `settle`. In a wave whose nodes change at once, the lines of each node come together, in
+the wave's order, so the trail is the same on every run.
+
+To write the golden file the first time, declare the test with an empty file, run the check, and
+read the trail the failure names. When it is the run you want, copy it:
+
+```console
+$ touch tests/upgrade-order.golden && git add tests/upgrade-order.golden
+$ nix build .#checks.x86_64-linux.node-metal
+…
+orchestration test upgrade-order failed:
+--- FAIL: TestScript (0.17s)
+    main_test.go:33: the trail differs from expect.golden (-golden +trail):
+        +wave 1: db-1
+        …
+to take its trail, with FILE the file of chalkos.tests.upgrade-order.orchestration.expect:
+  cp /nix/store/2lm3…-chalkos-orchestration-result-upgrade-order/trail FILE
+$ cp /nix/store/2lm3…-chalkos-orchestration-result-upgrade-order/trail tests/upgrade-order.golden
+```
+
+An image without `chalkos.orchestration` refuses an orchestration test, and a test has `config`
+or `orchestration`, not both:
+
+```text
+error: chalkos.tests.upgrade-order: an orchestration test needs chalkos.orchestration
+```
+
 ## nix flake check runs the tests
 
 Each image `mkImages` returns carries its tests as `tests`. `chalkos.lib.testsOf` collects them by
@@ -297,5 +416,6 @@ It ends with `all checks passed!`. After
 
 - [React to changes](react-to-changes.md) for the effects a change takes.
 - [Validate config with a program](validate-config.md) for the refusals a validator gives.
+- [Orchestrate a flavor](orchestrate-a-flavor.md) for the descriptor an orchestration test runs.
 - [Test and roll out an image](test-and-roll-out.md) takes the tested image to the nodes.
 - The [extension API](../reference/extension-api.md#chalkostests) for every field of a test.

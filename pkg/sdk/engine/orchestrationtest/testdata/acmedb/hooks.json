@@ -1,0 +1,157 @@
+{
+  "apiVersion": "hooks.chalkos.dev/v1",
+  "flavor": "acmedb",
+  "hooks": {
+    "drain": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "drain",
+        "effect": "EFFECT_WRITE",
+        "args": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "timeout": "30s"
+      }
+    },
+    "facts": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "facts",
+        "effect": "EFFECT_READ",
+        "args": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "properties": {
+            "leader": {
+              "type": "boolean"
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "leader",
+            "member"
+          ],
+          "type": "object"
+        },
+        "timeout": "30s"
+      }
+    },
+    "health": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "health",
+        "effect": "EFFECT_READ",
+        "args": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "timeout": "30s",
+        "reasons": [
+          "LAGGING"
+        ]
+      }
+    },
+    "leader-transfer": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "leader-transfer",
+        "effect": "EFFECT_WRITE",
+        "args": {
+          "additionalProperties": false,
+          "properties": {
+            "away": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "away"
+          ],
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "timeout": "30s",
+        "reasons": [
+          "NOT_NOW"
+        ]
+      }
+    },
+    "quorum": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "quorum",
+        "effect": "EFFECT_READ",
+        "args": {
+          "additionalProperties": false,
+          "properties": {
+            "excluding": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "excluding"
+          ],
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "timeout": "30s",
+        "reasons": [
+          "LAGGING"
+        ]
+      }
+    },
+    "uncordon": {
+      "program": [
+        "/nix/store/aaaa-acmedb-hooks/bin/hooks"
+      ],
+      "role": "reader",
+      "schema": {
+        "name": "uncordon",
+        "effect": "EFFECT_WRITE",
+        "args": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "facts": {
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "timeout": "30s"
+      }
+    }
+  }
+}

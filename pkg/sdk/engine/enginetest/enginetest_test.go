@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -180,6 +182,62 @@ func TestFakeStagedHooks(t *testing.T) {
 		}
 		if err := run(false); !client.IsReason(err, reason.HookArgs) {
 			t.Errorf("the staged image's hook on the running image: %v", err)
+		}
+	})
+}
+
+// A node's contract gives the flavor facts of the image it runs, which a reboot into its staged
+// image swaps with the staged one's; a bare RETRY retries after no delay.
+func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		facts := func(v string) *anypb.Any {
+			a, err := anypb.New(structpb.NewStringValue(v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		}
+		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb", ok("quorum")),
+			&Node{Name: "db-1", Running: []byte{1}, FlavorFacts: facts("one"), Script: map[string][]string{"quorum": {"RETRY"}}})
+		c.Images = []Image{{ImageName: "two", Root: []byte{2}, FlavorFacts: facts("two")}}
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		var running []string
+		var retry *hookv1.RunResponse
+		err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			contract := func() error {
+				resp, err := conn.Contract(ctx, &nodev1.ContractRequest{})
+				if err == nil {
+					var v structpb.Value
+					err = resp.FlavorFacts.UnmarshalTo(&v)
+					running = append(running, v.GetStringValue())
+				}
+				return err
+			}
+			if err := contract(); err != nil {
+				return err
+			}
+			c.Nodes["db-1"].Staged, c.Nodes["db-1"].Active, c.Nodes["db-1"].StagedFlavorFacts = []byte{2}, true, c.Images[0].FlavorFacts
+			if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+				return err
+			}
+			if err := contract(); err != nil {
+				return err
+			}
+			var err error
+			retry, err = hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "quorum", Attempt: 1})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(running, []string{"one", "two"}) {
+			t.Errorf("the running image's facts were %q, want one, then two", running)
+		}
+		if retry.Result != hookv1.RunResponse_RESULT_RETRY || retry.RetryAfter != nil {
+			t.Errorf("a bare RETRY answers %v after %v", retry.Result, retry.RetryAfter)
+		}
+		if c.Images[0].Facts() != c.Images[0].FlavorFacts {
+			t.Error("an image's Facts are not its FlavorFacts")
 		}
 	})
 }

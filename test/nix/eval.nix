@@ -609,6 +609,115 @@ in
       };
     };
   };
+  # An orchestration test needs the image's descriptor, and chalkos-rules runs only the config
+  # tests: the image's own.
+  testOrchestrationTestNeedsADescriptor =
+    let
+      test.chalkos.tests.upgrade = flakeLib.orchestrationTest {
+        run = "upgrade";
+        nodes.db-1 = {
+          config = ../../modules/node/examples/networkd/none.yaml;
+          status.acmedb.member = true;
+        };
+        set.acmedb.maxLag = 5;
+        expect = ../../modules/node/examples/networkd/none.yaml;
+      };
+      jsonOf = c: c.system.build.chalkosTestsJSON.text;
+    in
+    {
+      expr = {
+        withoutDescriptor = fails (
+          jsonOf (acme [
+            acmeFlavor
+            test
+          ])
+        );
+        withDescriptor = fails (
+          jsonOf (acme [
+            acmeFlavor
+            acmeDescriptor
+            test
+          ])
+        );
+        tests =
+          lib.attrNames
+            (builtins.fromJSON (
+              builtins.unsafeDiscardStringContext (
+                jsonOf (acme [
+                  acmeFlavor
+                  acmeDescriptor
+                  test
+                ])
+              )
+            )).tests;
+      };
+      expected = {
+        withoutDescriptor = true;
+        withDescriptor = false;
+        tests = [
+          "chrony-empty"
+          "chrony-servers"
+          "networkd-none"
+          "networkd-static"
+          "networkd-vlan"
+        ];
+      };
+    };
+  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes.
+  testTestTakesConfigOrOrchestration =
+    let
+      config = ../../modules/node/examples/networkd/none.yaml;
+      refused =
+        test:
+        fails
+          (acme [
+            acmeFlavor
+            acmeDescriptor
+            { chalkos.tests.t = test; }
+          ]).system.build.chalkosTestsJSON.text;
+      inherit
+        (flakeLib.orchestrationTest {
+          run = "deliver";
+          nodes.db-1.config = config;
+          expect = config;
+        })
+        orchestration
+        ;
+    in
+    {
+      expr = {
+        neither = refused { };
+        both = refused { inherit config orchestration; };
+        config = refused { inherit config; };
+        orchestration = refused { inherit orchestration; };
+        rebootWithoutNode = refused {
+          orchestration = orchestration // {
+            run = "reboot";
+          };
+        };
+        rebootOfAnother = refused {
+          orchestration = orchestration // {
+            run = "reboot";
+            node = "db-2";
+          };
+        };
+        reboot = refused {
+          orchestration = orchestration // {
+            run = "reboot";
+            node = "db-1";
+          };
+        };
+      };
+      expected = {
+        neither = true;
+        both = true;
+        config = false;
+        orchestration = false;
+        rebootWithoutNode = true;
+        rebootOfAnother = true;
+        reboot = false;
+      };
+    };
   # A node health hook is a hook alone or a step with arguments over the booting node. A step with
   # a place evaluates, and the check derivation refuses it: node health hooks take no on.
   testNodeHealthSteps = {
