@@ -135,6 +135,22 @@ func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName strin
 	return runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
 }
 
+// chalkctlWith runs chalkctl for the node, or for the cluster when n is nil, with a client file
+// instead of the secrets file, which chalkctl refuses beside it.
+func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
+	t.Helper()
+	args = append(args, "--fleet", fleetPath(fleetName), "--config", config)
+	if n != nil {
+		args = append(args, "--address", n.addr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...)
+	// No secrets file is at hand.
+	cmd.Dir = t.TempDir()
+	return runLogged(t, cmd)
+}
+
 // installInPlace waits for the node's maintenance boot and installs it in place.
 func installInPlace(t *testing.T, n *node, name string) {
 	t.Helper()

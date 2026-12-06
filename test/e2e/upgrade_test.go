@@ -25,7 +25,6 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk"
-	sdkflavors "github.com/trevex/chalkos/pkg/sdk/flavors"
 )
 
 // TestUpgrade installs the signed test image under Secure Boot and upgrades it step by step to the
@@ -288,8 +287,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	flavors := sdkflavors.Builtin()
-	set, err := fleet.Load(ctx, fleetFile, flavors.NodeDocuments)
+	set, err := fleet.Load(ctx, fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +312,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Cluster: nc.Cluster, Documents: nc.Documents, Secrets: secrets, Flavors: flavors, Image: a.Reference}); err != nil {
+	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Cluster: nc.Cluster, Documents: nc.Documents, Secrets: secrets, Image: a.Reference}); err != nil {
 		t.Fatal(err)
 	}
 }
