@@ -600,8 +600,10 @@ func (c *haCluster) rolloutControlPlane(ctx context.Context, cs kubernetes.Inter
 // rollingUpgrade upgrades two control planes to the HA upgrade image with an operator's client
 // file: the VIP's holder, so the VIP moves, and one other, one at a time. Meanwhile an API server
 // answers every five seconds, and no Node is other than Ready but the one chalkctl reboots, from
-// "rebooting into" until it found it healthy again. The upgraded ones boot the image as
-// chalkos_2.efi; the third keeps chalkos_1.efi.
+// "rebooting into" until it found it healthy again. Once the first is back, the link of the one the
+// run upgrades last goes down: its etcd member stops answering, so the run pauses for the cluster's
+// health before that node, and resumes once the link is up again. The upgraded ones boot the
+// image as chalkos_2.efi; the third keeps chalkos_1.efi.
 func (c *haCluster) rollingUpgrade(ctx context.Context) {
 	t := c.t
 	t.Helper()
@@ -637,11 +639,15 @@ func (c *haCluster) rollingUpgrade(ctx context.Context) {
 	type window struct{ from, to time.Time }
 	var mu sync.Mutex
 	reboots := map[string]*window{}
+	// cut holds when the link of the last node went down, until its reboot started.
+	cut := map[string]*window{}
+	within := func(w *window, at time.Time) bool {
+		return w != nil && !at.Before(w.from) && (w.to.IsZero() || !at.After(w.to))
+	}
 	rebooting := func(name string, at time.Time) bool {
 		mu.Lock()
 		defer mu.Unlock()
-		w := reboots[name]
-		return w != nil && !at.Before(w.from) && (w.to.IsZero() || !at.After(w.to))
+		return within(reboots[name], at) || within(cut[name], at)
 	}
 
 	// Every five seconds, from any API server that answers: no Node but a rebooting one may be
@@ -717,6 +723,14 @@ func (c *haCluster) rollingUpgrade(ctx context.Context) {
 	cmd.Stdout, cmd.Stderr = pw, pw
 	var out strings.Builder
 	var order []string
+	// The run pauses once the last node's link is down, and resumes once it is up again.
+	last := upgraded[len(upgraded)-1]
+	var paused, resumed bool
+	setLink := func(up bool) {
+		if err := c.nodes[last].vm.SetLink(up); err != nil {
+			t.Errorf("the link of %s up %v: %v", last, up, err)
+		}
+	}
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
@@ -730,11 +744,29 @@ func (c *haCluster) rollingUpgrade(ctx context.Context) {
 			if name, ok := strings.CutSuffix(line, ": rebooting into "+next); ok {
 				reboots[name] = &window{from: now}
 				order = append(order, name)
+				if w := cut[name]; w != nil && w.to.IsZero() {
+					w.to = now
+				}
 			}
+			first := false
 			if name, ok := strings.CutSuffix(line, ": runs "+next+", found healthy"); ok && reboots[name] != nil {
 				reboots[name].to = now
+				first = len(order) == 1 && cut[last] == nil
+				if first {
+					cut[last] = &window{from: now}
+				}
 			}
+			pause := strings.HasPrefix(line, "run: paused: ClusterDegraded") && !paused
+			paused = paused || pause
+			resumed = resumed || paused && line == "run: resumed"
 			mu.Unlock()
+			// The link changes off the reader, which keeps reading the run's lines meanwhile.
+			switch {
+			case first:
+				go setLink(false)
+			case pause:
+				go setLink(true)
+			}
 		}
 		io.Copy(io.Discard, pr)
 	}()
@@ -746,9 +778,13 @@ func (c *haCluster) rollingUpgrade(ctx context.Context) {
 	<-watched
 	t.Logf("the longest the leases of nodes not rebooting went unrenewed: %v", longest)
 	if err != nil {
+		setLink(true)
 		t.Fatalf("the rolling upgrade: %v", err)
 	}
 	t.Logf("the rolling upgrade took %v", time.Since(started).Round(time.Second))
+	if !paused || !resumed {
+		t.Errorf("the run paused %v and resumed %v while the link of %s was down, want both", paused, resumed, last)
+	}
 	for _, p := range problems {
 		t.Errorf("during the rolling upgrade %s", p)
 	}
