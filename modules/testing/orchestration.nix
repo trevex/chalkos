@@ -104,6 +104,9 @@ in
     expect = ./orchestration/reboot.golden;
   };
 
+  # The same reboot as a simulation of the scenarios of ./orchestration.
+  chalkos.tests.fixture-simulation = chalkosLib.simulation { scenarios = ./orchestration; };
+
   chalkos.tests.fixture-rotate = chalkosLib.orchestrationTest {
     run = "rotate";
     target = "fixture";

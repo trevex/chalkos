@@ -1,0 +1,19 @@
+# The fixture's reboot of node-1 as a simulation: the trail is the orchestration test's.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: fixture-reboot
+clusters:
+  - name: lab
+    config: node.yaml
+    nodes:
+      - {name: node-1}
+      - {name: node-2}
+runs:
+  - {name: reboot, cluster: lab, kind: reboot, nodes: [node-1]}
+hooks:
+  - {hook: settle, on: node-1, answers: [RETRY 1s settling, OK settled]}
+golden: reboot.golden
+expect:
+  - called: {hook: echo, target: node-1, before: reboot node-1}
+  - called: {hook: settle, on: node-1, times: 2}
+  - run: {name: reboot, state: Succeeded}

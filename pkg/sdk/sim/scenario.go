@@ -320,7 +320,7 @@ func Load(path string) (Scenario, error) {
 	if err != nil {
 		return Scenario{}, fmt.Errorf("%s: %w", path, err)
 	}
-	sc.resolve(filepath.Dir(path))
+	sc.Resolve(filepath.Dir(path))
 	if sc.ModelFile != "" {
 		if sc.Model, err = LoadModel(sc.ModelFile); err != nil {
 			return Scenario{}, fmt.Errorf("%s: model: %w", path, err)
@@ -347,8 +347,9 @@ func Decode(data []byte) (Scenario, error) {
 	return sc, nil
 }
 
-// resolve makes the scenario's relative paths relative to dir.
-func (sc *Scenario) resolve(dir string) {
+// Resolve makes the scenario's relative paths relative to dir, as Load does with the file's
+// directory.
+func (sc *Scenario) Resolve(dir string) {
 	join := func(p *string) {
 		if *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(dir, *p)
