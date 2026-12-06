@@ -30,8 +30,10 @@ const (
 	Terminates = "terminates"
 	// Deadlock holds when the simulation never blocks with nothing left to wake it.
 	Deadlock = "deadlock"
-	// MaxUnavailable holds when the nodes a run has taken at once, held or activated and
-	// rebooting, are of one wave.
+	// MaxUnavailable holds when the nodes a run has taken at once, from its hold's first action
+	// until it is up again (Holding, Activating or Rebooting), are of one wave. A node that is up
+	// and only waits for its release does not count: a resume walks the steps of the nodes it
+	// finished again, releasing them once more, which the nodes answer from their replays.
 	MaxUnavailable = "maxUnavailable"
 	// DeadExecutors holds when no request reaches a node from an executor after its crash.
 	DeadExecutors = "deadExecutors"
@@ -157,7 +159,7 @@ func (rt *runtime) taken(run string, rec *engine.Record) {
 		for k, wave := range st.Waves {
 			for _, name := range wave {
 				n := st.Nodes[name]
-				if n != nil && (n.Held || n.State == engine.Activating || n.State == engine.Rebooting) {
+				if n != nil && (n.State == engine.Holding || n.State == engine.Activating || n.State == engine.Rebooting) {
 					waves[k+1] = true
 					nodes = append(nodes, name)
 				}
@@ -198,7 +200,7 @@ func (rt *runtime) dead(cluster string, e simnode.Event) {
 func (rt *runtime) orphans() {
 	rt.mu.Lock()
 	records := map[string][]*engine.Record{}
-	for _, r := range rt.sc.Runs {
+	for _, r := range rt.sc.runs() {
 		if rec := rt.res.records[r.Name]; rec != nil {
 			records[r.Cluster] = append(records[r.Cluster], rec)
 		}

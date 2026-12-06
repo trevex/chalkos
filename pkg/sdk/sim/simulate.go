@@ -211,9 +211,9 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 
 // run plans, starts and runs r on the cluster, through view, its executor's, with the record in
 // store, and gives its trail and final record.
-func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engine.Store, r Run, said func(string)) (string, *engine.Record) {
-	out := lines{said: said}
-	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}, Store: store}
+func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCtl, r Run) (string, *engine.Record) {
+	out := ctl.out
+	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}, Store: ctl.rec, Lease: ctl.lease}
 	all := c.Cluster().NodeNames()
 	nodes := r.Nodes
 	if len(nodes) == 0 {
@@ -234,12 +234,25 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engi
 			}
 		}
 	}
+	if r.Resume != "" {
+		old, _, err := ctl.rec.Load(ctx)
+		if err != nil || !old.Unfinished() {
+			out.say("nothing to resume: the store of executor %s keeps no unfinished run (%v)", r.executor(), err)
+			return out.trail(nil), old
+		}
+		req.Resume = old
+	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
 		out.say("plan refused: %v", err)
 		return out.trail(nil), nil
 	}
-	if ctx, _, err = e.Start(ctx, rec); err == nil {
+	if r.Resume != "" {
+		ctx, _, err = e.Resume(ctx, rec)
+	} else {
+		ctx, _, err = e.Start(ctx, rec)
+	}
+	if err == nil {
 		err = e.Run(ctx)
 	}
 	rec = e.Record()
@@ -258,18 +271,29 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engi
 type lines struct {
 	mu    sync.Mutex
 	lines []string
-	// said, when set, hears each line.
+	// said, when set, hears each line; dead, once set by a crash, drops them.
 	said func(string)
+	dead bool
 }
 
 func (l *lines) say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.dead {
+		return
+	}
 	if l.said != nil {
 		l.said(line)
 	}
+	l.lines = append(l.lines, line)
+}
+
+// kill ends the trail at a crash, after which the executor says nothing.
+func (l *lines) kill() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.lines = append(l.lines, line)
+	l.dead = true
 }
 
 // trail is the waves of rec's stages and the lines the run said, each line ending in a newline.

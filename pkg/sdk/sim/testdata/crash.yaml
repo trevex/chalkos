@@ -1,0 +1,32 @@
+# The acmedb upgrade of upgrade.yaml whose executor crashes right after db-3 took its activation,
+# and a resume of it ten minutes later, as section 9 of the design shows it.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: crash-resume
+bundle: ../../engine/orchestrationtest/testdata/acmedb
+clusters:
+  - name: lab
+    config: db.yaml
+    nodes:
+      - {name: db-1, facts: {member: true, leader: false}}
+      - {name: db-2, facts: {member: true, leader: true}}
+      - {name: db-3, facts: {member: true, leader: false}}
+images:
+  - name: acmedb-2
+runs:
+  - name: first
+    cluster: lab
+    executor: alice
+    kind: upgrade
+    image: acmedb-2
+    crash: activate db-3
+  - name: again
+    executor: alice
+    resume: first
+    at: crash alice +10m
+expect:
+  - run: {name: first, state: Running}
+  - run: {name: again, state: Succeeded, resumed: true}
+  - called: {hook: drain, on: db-3, times: 1}
+  - rebooted: [db-1, db-2, db-3]
+  - order: [activate db-3, crash alice, resume first, reboot db-3]
