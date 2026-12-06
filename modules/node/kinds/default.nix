@@ -310,11 +310,9 @@ let
   badNames = lib.filter (kind: builtins.match "[A-Z][A-Za-z0-9]*" kind == null) (lib.attrNames cfg);
   takenNames = lib.filter (kind: lib.elem kind api.networkdKinds) (lib.attrNames cfg);
   reservedGroups = lib.filter (kind: cfg.${kind}.group == api.groups.networkd) (lib.attrNames cfg);
-  chalkosGroups = lib.filter (
-    kind:
-    !cfg.${kind}.builtin
-    && (cfg.${kind}.group == "chalkos.dev" || lib.hasSuffix ".chalkos.dev" cfg.${kind}.group)
-  ) (lib.attrNames cfg);
+  chalkosGroups = lib.filter (kind: !cfg.${kind}.builtin && api.coreGroup cfg.${kind}.group) (
+    lib.attrNames cfg
+  );
   # What is wrong with the kinds' names and groups.
   nameProblems =
     map (
@@ -329,7 +327,7 @@ let
     ) reservedGroups
     ++ map (
       kind:
-      "chalkos.kinds.${kind}: the groups chalkos.dev and *.chalkos.dev are reserved for chalkos's own kinds"
+      "chalkos.kinds.${kind}: the group ${cfg.${kind}.group} is reserved: chalkos.dev and its subdomains hold chalkos's own kinds, except ${lib.concatStringsSep " and " api.flavorGroups} and their subdomains, which the chalkos project keeps for its flavors"
     ) chalkosGroups;
   kinds = refuse nameProblems (
     lib.mapAttrsToList (kind: k: {

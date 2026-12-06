@@ -57,7 +57,8 @@ spec:
 ## chalkos's kinds live in the group chalkos.dev
 
 chalkos's own kinds live in the group `chalkos.dev` and its subdomains, all at version
-`v1alpha1`. [Config kinds](../../reference/kinds.md) lists every field of each, generated from the
+`v1alpha1`. The project keeps two subtrees for its own flavors: `nos.chalkos.dev` for chalknos and
+`k8s.chalkos.dev` for chalk8s, each with its subdomains, whose kinds the flavors' modules declare. [Config kinds](../../reference/kinds.md) lists every field of each, generated from the
 schemas. Every image accepts these:
 
 | Kind | Group | Per node | What it holds |
