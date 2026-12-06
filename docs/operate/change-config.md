@@ -198,7 +198,7 @@ node. [Orchestrate a flavor](../build/orchestrate-a-flavor.md) describes the des
 A node whose image declares managed materials, such as a flavor's CAs and keys, holds the ones its
 role receives from the secrets file, as
 [Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes.
-`chalkctl install` gives the node its first set. `config apply` reads the materials the node
+`chalkctl install` gives the node none: its first `config apply` gives it its first set. `config apply` reads the materials the node
 reports in its status and delivers its materials with the config when the node:
 
 - holds none;

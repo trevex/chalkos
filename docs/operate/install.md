@@ -240,9 +240,10 @@ chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<
 
 When reading the console is impractical, `--insecure` accepts any certificate and prints
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console
-afterwards. chalkctl sends the node its config, certificates and secrets, and the materials its
+afterwards. chalkctl sends the node its config, certificates and secrets, but not the materials its
 image declares for its role, as
-[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes. It refuses a node that is installed already, with
+[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes: the
+node gets them with its cluster's next `chalkctl config apply`. It refuses a node that is installed already, with
 `node1 at <address> is installed already`.
 
 !!! note "A retired name is refused, and a revoked name installs"

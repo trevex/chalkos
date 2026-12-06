@@ -21,7 +21,6 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 	"github.com/trevex/chalkos/pkg/storage"
 )
 
@@ -117,17 +116,12 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if err != nil {
 		return nil, err
 	}
-	ms, err := sdkmaterials.For(r.Flavors, r.Secrets, r.Cluster, r.Declarations, r.Node, r.Documents, now)
-	if err != nil {
-		return nil, err
-	}
 	return &nodev1.InstallHeader{
 		Config:          d.Text,
 		Trust:           trust,
 		NodeCertificate: []byte(cert.Certificate),
 		NodeKey:         []byte(cert.Key),
 		FallbackSecret:  fallback,
-		Materials:       ms,
 	}, nil
 }
 

@@ -1114,9 +1114,8 @@ What an install delivers: the node's credentials and config, the target and the 
 | `config` | string | The node's config: YAML documents separated by ---. The image the node boots checks them as a set, fills in their defaults and translates them into what the node applies at boot, which STATE keeps with them: in place the running image, or the pulled image's own checker once its store is in the inactive slot, and from the installer the image's own checker, once its store is on the target disk. Required. |
 | `contract` | ImageContract, oneof origin | The contract of an image whose parts follow the header as chunks. Installer only: in place, chalkd checks the config against the running image or the pulled one. |
 | `source` | ImageSource, oneof origin | An image in a registry by digest, which the node pulls with the credentials of the Registry of its host in config. Its contract layer holds the image's contract, and the request carries nothing after the header. In place, an image the node runs already is installed as without a source. |
-| `materials` | Materials | The node's materials, cut from the secrets file for its role, which the node keeps on STATE. |
 
-Field types: [TrustBundle](#message-trustbundle), [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource), [Materials](#message-materials).
+Field types: [TrustBundle](#message-trustbundle), [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource).
 
 ### Material { #message-material }
 
