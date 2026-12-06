@@ -105,6 +105,16 @@ func DecodePlan(data []byte) (*Plan, error) {
 		case s.Image != ImageRunning && s.Image != ImageDesired:
 			return nil, fmt.Errorf("stage %s: image %q; it is %q or %q", s.Name, s.Image, ImageRunning, ImageDesired)
 		}
+		if s.Config != nil {
+			patched := map[[2]string]bool{}
+			for _, p := range s.Config.Patches {
+				k := [2]string{p.Kind, p.Name}
+				if patched[k] {
+					return nil, fmt.Errorf("stage %s patches %s %s twice", s.Name, p.Kind, p.Name)
+				}
+				patched[k] = true
+			}
+		}
 		seen[s.Name] = true
 	}
 	return &p, nil

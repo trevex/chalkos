@@ -30,8 +30,9 @@ import (
 // images, decides whether the run delivers config, asks for fallback secrets and the
 // confirmation, and prints what the config changes as the engine stages each node's image.
 type upgradeRun struct {
-	noDelivery
-	a *app
+	// live delivers config alone, as a stage of the run's plan gives it.
+	live *applyFront
+	a    *app
 	// reach reaches the cluster's nodes, and out prints the run's lines.
 	reach nodeSet
 	out   *printer
@@ -65,6 +66,24 @@ var _ engine.FrontEnd = (*upgradeRun)(nil)
 func (r *upgradeRun) BeforeStage(ctx context.Context, conn *client.Conn, name string) error {
 	_, err := r.configChanges(ctx, conn, name)
 	return err
+}
+
+// Version, Delivery, Applied and Finish deliver config alone, as a stage of the run's plan gives
+// it on the image a node runs, as config apply does.
+func (r *upgradeRun) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
+	return r.live.Version(ctx, conn, name)
+}
+
+func (r *upgradeRun) Delivery(ctx context.Context, conn *client.Conn, name string, try time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
+	return r.live.Delivery(ctx, conn, name, try)
+}
+
+func (r *upgradeRun) Applied(name string, resp *nodev1.ApplyConfigResponse) {
+	r.live.Applied(name, resp)
+}
+
+func (r *upgradeRun) Finish(ctx context.Context, name string, err error) error {
+	return r.live.Finish(ctx, name, err)
 }
 
 // Progress prints how much of an image chalkctl sent, on a terminal.
@@ -291,7 +310,9 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
 		store:   store, poolImages: poolImages,
 	}
+	r.live = &applyFront{a: a, f: applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s: s, prepared: map[string]*prepared{}}
 	r.e = a.engine(s, r, out)
+	r.live.f.patches = r.e.Patches
 	if f.recovery {
 		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
 	}

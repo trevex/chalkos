@@ -21,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
@@ -53,10 +54,21 @@ type applyConfigFlags struct {
 	until applyStep
 	// options are the flags of the flavors' engine options; run those of the run's orchestration.
 	options optionFlags
+	// patches are the merge patches of the stage of the run's plan a node is in, which its
+	// delivery gives it on its running documents in place of the fleet documents' config.
+	patches func(node string) []orchestration.StagePatch
 	run     runFlags
 	// resume continues the cluster's unfinished delivery; changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
+}
+
+// stagePatches are the merge patches the run's stage gives the node; none without.
+func (f applyConfigFlags) stagePatches(node string) []orchestration.StagePatch {
+	if f.patches == nil {
+		return nil
+	}
+	return f.patches(node)
 }
 
 // unkept are the flags given that a run's record keeps no value of, which a resume cannot give
@@ -312,7 +324,7 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 	if err != nil {
 		return err
 	}
-	front.f.ordered = e.Ordered()
+	front.f.ordered, front.f.patches = e.Ordered(), e.Patches
 	if ctx, err = a.startRun(ctx, e, rec, s, store, "config apply", resumed != nil); err == nil {
 		err = e.Run(ctx)
 	}
@@ -347,7 +359,7 @@ func (fr *applyFront) Version(ctx context.Context, conn *client.Conn, name strin
 	if err != nil {
 		return "", err
 	}
-	d, _, err := fr.s.cluster.deliveryFor(ctx, name, ct)
+	d, _, err := fr.s.cluster.stageDeliveryFor(ctx, conn, name, ct, fr.f.stagePatches(name))
 	return d.Version, err
 }
 
@@ -515,7 +527,7 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	if err != nil {
 		return nil, err
 	}
-	d, _, err := t.cluster.deliveryFor(ctx, t.name, c)
+	d, _, err := t.cluster.stageDeliveryFor(ctx, conn, t.name, c, f.stagePatches(t.name))
 	if err != nil {
 		return nil, err
 	}

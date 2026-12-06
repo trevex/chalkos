@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/fleet"
@@ -17,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -59,6 +61,13 @@ func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 // a refusal; a node the fleet documents lack is an error. It returns the documents it checked too,
 // with the values of their Secrets resolved.
 func (c *cluster) deliveryFor(ctx context.Context, name string, ct sdk.Contract) (sdk.Delivery, []config.Document, error) {
+	return c.stageDeliveryFor(ctx, nil, name, ct, nil)
+}
+
+// stageDeliveryFor is deliveryFor of the config a run's stage gives the node: with patches, the
+// documents the node runs, read on conn, with the patches merged in, as
+// engine.IntermediateDocuments makes them.
+func (c *cluster) stageDeliveryFor(ctx context.Context, conn *client.Conn, name string, ct sdk.Contract, patches []orchestration.StagePatch) (sdk.Delivery, []config.Document, error) {
 	if err := c.samePlatform(name, ct.Platform); err != nil {
 		return sdk.Delivery{}, nil, err
 	}
@@ -66,11 +75,21 @@ func (c *cluster) deliveryFor(ctx context.Context, name string, ct sdk.Contract)
 	if err != nil {
 		return sdk.Delivery{}, nil, err
 	}
-	d, err := sdk.Check(ctx, ct, nc.Name, nc.Documents)
+	docs := nc.Documents
+	if len(patches) > 0 {
+		running, err := slotConfig(ctx, conn, false)
+		if err != nil {
+			return sdk.Delivery{}, nil, flavor.Named(name, err)
+		}
+		if docs, err = engine.IntermediateDocuments(running, nc.Documents, patches); err != nil {
+			return sdk.Delivery{}, nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("the config of %s's stage: %w", name, err), Named: true, Refused: true}
+		}
+	}
+	d, err := sdk.Check(ctx, ct, nc.Name, docs)
 	if err != nil {
 		return sdk.Delivery{}, nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("the config of %s: %w", name, err), Named: true, Refused: true}
 	}
-	return d, nc.Documents, nil
+	return d, docs, nil
 }
 
 // imageContractOf is the contract of the node's image in the fleet documents, read once.

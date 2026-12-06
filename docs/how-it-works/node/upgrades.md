@@ -621,8 +621,9 @@ image doesn't give fails the expression that reads it with `no such key`.
 The hook gets every node of the flavor with its running and desired config and image facts and its
 facts hook's answer, and answers with stages, as [Orchestrate a
 flavor](../../build/orchestrate-a-flavor.md#plan-hooks) describes. Each stage takes the run's
-nodes that its `select` holds for and no earlier stage took, in waves of its `order`. A last stage,
-`rest`, takes the nodes no stage took, in the waves a run without a plan has. `chalkctl upgrade`
+nodes that its `select` holds for, in waves of its `order`; a node may be in several stages, as a
+config stage and then an image stage. A last stage, `rest`, takes the nodes that no stage gives
+what the run gives them, in the waves a run without a plan has. `chalkctl upgrade`
 lists the nodes it upgrades before the run takes its fence; the stages come after, and the engine
 says each one as it starts, so the order they give can differ from that list.
 
@@ -640,16 +641,35 @@ upgraded 5 nodes to acme-2
 A stage starts once the cluster settled after the wave before it. The engine reads the cluster
 again, then looks at the stage in this order:
 
-1. When its `done` holds, the stage is skipped, `skipped: done`, and its nodes move to the rest
-   stage. A node there that runs what the run gives it, found healthy and released, needs nothing.
-2. When its `requires` does not hold, the run fails before the stage's first node:
+1. When its `done` holds, the stage is skipped, `skipped: done`. When the stage gives its nodes
+   what the run gives them, those no later stage gives it move to the rest stage. A node there
+   that runs what the run gives it, found healthy and released, needs nothing.
+2. When a `constraints` rule does not hold over the cluster as the stage leaves it, the run fails:
+   `stage config: constraint small: the Database grows past 4`. Each node of the stage counts
+   with the image and config the stage gives it, merge patches applied to the documents it runs,
+   and the other nodes as they run.
+3. When its `requires` does not hold, the run fails before the stage's first node:
    `stage workers requires cluster.nodes.all(n, !n.status.acmedb.leader), which does not hold`.
    The engine checks it once and doesn't retry it.
 
-An upgrade's stages give their nodes the desired image with the run's config, and a delivery's give
-the desired config on the running image, through the same steps as a run without a plan. A stage
-whose nodes all run what it gives runs all the same: a node still held, or whose boot was not
-found healthy yet, is waited for and released.
+A stage that gives the desired image upgrades its nodes with the run's config. A stage on the
+running image delivers its config alone, without a reboot, as `chalkctl config apply` does:
+through the `beforeDelivery` and `delivered` phases, a coordinator on trial and confirmed before
+the next node. That config is the desired one, or the stage's merge patches applied to the
+documents the node runs, which `chalkctl` reads with the admin role. The record names each node's
+delivery class in its stage, `reboot` or `live`; a node that runs the stage's image already is
+`live`. A stage whose nodes all run what it gives runs all the same: a node still held, or whose
+boot was not found healthy yet, is waited for and released.
+
+```text
+$ chalkctl upgrade
+plan: acmedb/plan on cp1 (running image), descriptor sha256:41c0b2e9d1a7…
+stage 1  wal-format  live  cp1 → w1 w2
+cp1: delivering config 9e1f… on trial until 2026-12-05T14:20:00Z
+…
+stage 2  replicas  reboot  w1 → w2
+…
+```
 
 A `DENIED` answer refuses the run before any node changes:
 
@@ -670,9 +690,9 @@ stage 1 coordinators (reboot): succeeded
 stage 2 workers (reboot): failed
 ```
 
-`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. The
-stages the run finished run again, which leaves their nodes as they are, unless their `done`
-holds. A plan that changed refuses the resume before the record changes, so each node keeps where
+`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. It
+goes on with the first stage the run did not finish, so a stage of intermediate config does not
+deliver it again over the nodes' newer config. A plan that changed refuses the resume before the record changes, so each node keeps where
 the run left it:
 
 ```text

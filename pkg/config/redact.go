@@ -267,3 +267,13 @@ func hideValue(v any) any {
 	}
 	return nil
 }
+
+// HidesSecrets tells whether Redact hides values of d: a Secret, or a document that embeds core v1
+// Secret objects with values. A redacted copy of such a document does not hold what d holds.
+func (d Document) HidesSecrets() bool {
+	if d.IsSecret() {
+		return true
+	}
+	_, changed := hideEmbedded(d.Object)
+	return changed
+}

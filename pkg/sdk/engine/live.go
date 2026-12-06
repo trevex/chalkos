@@ -138,9 +138,10 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 		e.say("%s: delivering config %s on trial until %s", n.name, d.Version, deadline.UTC().Format(time.RFC3339))
 	}
 	// The record keeps the version, so a resume refuses another, also for a run of one node, whose
-	// plan did not read it.
+	// plan did not read it; a stage's intermediate config is the plan's, not the run's.
+	patched := len(e.Patches(n.name)) > 0
 	e.mu.Lock()
-	if e.rec != nil {
+	if e.rec != nil && !patched {
 		if e.rec.Inputs.Documents == nil {
 			e.rec.Inputs.Documents = map[string]string{}
 		}
