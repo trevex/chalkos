@@ -15,18 +15,14 @@ let
   image = chalkosLib.internal.imageText config.chalkos.image.name;
 
   # What is wrong with the kinds of an effect, each prefixed with `where`: a kind the image does
-  # not declare, Secret or a withheld kind. A Secret's values count for the kinds whose secretRef
-  # fields name them, and a withheld kind's documents stay in the node's stored config.
+  # not declare, or Secret. A Secret's values count for the kinds whose secretRef fields name
+  # them. An effect fires on a withheld kind's documents as on any other's.
   effectKindProblems =
     where: kinds:
     let
       withheld = lib.filter (k: config.chalkos.kinds.${k}.withheld or false) kinds;
     in
     lib.optional (lib.elem "Secret" kinds) "${where}: an effect does not fire on Secret documents; it fires on the kinds whose secretRef fields name them"
-    ++ map (
-      k:
-      "${where}: an effect does not fire on ${k} documents; the kind is withheld, and a when rule reads them"
-    ) withheld
     ++ kindProblems config.chalkos.kinds where (lib.subtractLists ([ "Secret" ] ++ withheld) kinds);
 
   units = lib.types.listOf lib.types.str;

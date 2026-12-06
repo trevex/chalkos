@@ -1,6 +1,7 @@
 package slot
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,7 +20,9 @@ import (
 // replacing the directory removes what an earlier write left. Each granted unit's secret values go
 // to runDir/credentials/<unit>/<secret>.<key>, readable by root alone, which the unit loads with
 // LoadCredential=secret:<dir>. Every granted unit gets its directory, even empty, because systemd
-// refuses to start a unit whose credential path is missing.
+// refuses to start a unit whose credential path is missing. A unit granted a withheld kind gets
+// its documents whole as runDir/documents/<unit>/<Kind>.<name>.json, readable by root alone,
+// which it loads with LoadCredential=document:<dir>.
 func WriteRuntime(runDir string, docs []config.Document, schemas *schema.Schemas, units map[string][]string) error {
 	creds, err := credentials(docs, schemas, units)
 	if err != nil {
@@ -41,7 +44,55 @@ func WriteRuntime(runDir string, docs []config.Document, schemas *schema.Schemas
 			return err
 		}
 	}
+	withheld, err := withheldDocuments(docs, schemas, units)
+	if err != nil {
+		return err
+	}
+	if len(withheld) == 0 {
+		return nil
+	}
+	root = filepath.Join(runDir, "documents")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	for _, unit := range slices.Sorted(maps.Keys(withheld)) {
+		if err := syncFiles(filepath.Join(root, unit), withheld[unit]); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// withheldDocuments returns, by unit, the files of the documents of the withheld kinds it is
+// granted, <Kind>.<name>.json each; a unit granted a withheld kind of which the config holds no
+// document gets none, and a unit granted no withheld kind is left out.
+func withheldDocuments(docs []config.Document, schemas *schema.Schemas, units map[string][]string) (map[string]map[string][]byte, error) {
+	if schemas == nil {
+		return nil, nil
+	}
+	withheld := map[string]bool{}
+	for _, k := range schemas.Kinds() {
+		withheld[k.Kind] = withheld[k.Kind] || k.Withheld
+	}
+	out := map[string]map[string][]byte{}
+	for unit, kinds := range units {
+		if !slices.ContainsFunc(kinds, func(k string) bool { return withheld[k] }) {
+			continue
+		}
+		files := map[string][]byte{}
+		for _, d := range docs {
+			if !withheld[d.Kind] || !slices.Contains(kinds, d.Kind) {
+				continue
+			}
+			data, err := json.Marshal(d.Object)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", d, err)
+			}
+			files[d.Kind+"."+d.Name+".json"] = append(data, '\n')
+		}
+		out[unit] = files
+	}
+	return out, nil
 }
 
 // ReadRuntime returns the documents WriteRuntime wrote below runDir/config, ordered by apiVersion,

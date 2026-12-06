@@ -182,3 +182,36 @@ func TestCredentialSecretsStaysInTheDirectory(t *testing.T) {
 		t.Errorf("a reference with / read %q", v)
 	}
 }
+
+// A unit granted a withheld kind gets its documents whole as files of runDir/documents/<unit>,
+// readable by root alone, which it loads as credentials; other units get no such directory.
+func TestWriteRuntimeGivesWithheldDocumentsToGrantedUnits(t *testing.T) {
+	run := t.TempDir()
+	units := map[string][]string{"demo": {"Demo"}, "bundler": {"Bundle"}}
+	withBundle := set + `---
+apiVersion: bundle.example.org/v1alpha1
+kind: Bundle
+metadata: {name: manifests}
+spec: {objects: [{apiVersion: v1, kind: Secret, metadata: {name: s}, data: {k: dg==}}]}
+`
+	if err := WriteRuntime(run, parse(t, withBundle), withheldSchemas(t), units); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(run, "documents", "bundler", "Bundle.manifests.json")
+	if got := readFile(t, file); !strings.Contains(got, `"data":{"k":"dg=="}`) {
+		t.Errorf("the Bundle the unit gets = %s, want the embedded Secret whole", got)
+	}
+	if m := mode(t, filepath.Dir(file)); m != 0o700 {
+		t.Errorf("documents mode = %v, want 0700", m)
+	}
+	if _, err := os.Stat(filepath.Join(run, "documents", "demo")); !os.IsNotExist(err) {
+		t.Errorf("a unit of no withheld kind got documents: %v", err)
+	}
+	// The Bundle removed, the unit's directory stays, empty.
+	if err := WriteRuntime(run, parse(t, set), withheldSchemas(t), units); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(file)); err != nil || len(entries) != 0 {
+		t.Errorf("after the Bundle went: %v, %v", entries, err)
+	}
+}

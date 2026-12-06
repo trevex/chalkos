@@ -49,7 +49,7 @@ type Definition struct {
 
 // ReadServices reads the image's services.json, refusing a grant to a name that cannot name a
 // directory of the unit's credentials and a grant of Secret; an image without one grants no unit a
-// kind. contract.Load refuses the withheld kinds, which the schemas declare.
+// kind. A unit granted a withheld kind gets its documents as credentials.
 func ReadServices(path string) (map[string]Service, error) {
 	return jsonfile.ReadDefs(path, "service", func(unit string, s Service) error {
 		switch {

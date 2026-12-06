@@ -135,9 +135,9 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesWithheldKinds refuses a granted unit, an output and a validator of Vault, a kind
-// the schemas withhold, whose documents and the values their secretRefs name stay with chalkd, and
-// a unit granted Secret or of a name that is no unit's.
+// TestLoadRefusesWithheldKinds refuses an output and a validator of Vault, a kind the schemas
+// withhold, whose documents reach only the units granted it, and a unit granted Secret or of a
+// name that is no unit's.
 func TestLoadRefusesWithheldKinds(t *testing.T) {
 	dir := newWithheldDir(t, map[string]string{
 		ServicesFile:   `{"demo": {"kinds": ["TimeSync", "Vault"]}, "secrets": {"kinds": ["Secret"]}, "..": {"kinds": []}}`,
@@ -157,8 +157,10 @@ func TestLoadRefusesWithheldKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = Load(dir)
+	if err != nil && strings.Contains(err.Error(), ServicesFile) {
+		t.Errorf("a unit granted Vault is refused: %v", err)
+	}
 	for _, want := range []string{
-		filepath.Join(dir, ServicesFile) + ": service demo: the image withholds Vault documents",
 		filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Vault documents",
 		filepath.Join(dir, ValidatorsFile) + ": validator demo: the image withholds Vault documents",
 	} {

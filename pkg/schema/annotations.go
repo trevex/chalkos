@@ -32,6 +32,9 @@ const (
 	uniqueKeyword = "x-chalkos-unique"
 	// rulesKeyword lists a field's change rules.
 	rulesKeyword = "x-chalkos-rules"
+	// embeddedObjectKeyword marks an object of its own apiVersion, kind and metadata embedded in a
+	// spec, such as a Kubernetes manifest, which may be a Secret: true.
+	embeddedObjectKeyword = "x-chalkos-embedded-object"
 	// fixedKeyword marks a field that every node of a cluster holds alike: FixedCluster.
 	fixedKeyword = "x-chalkos-fixed"
 	// networkdSectionKeyword and networkdKeyKeyword are a networkd unit's section and key as
@@ -56,6 +59,8 @@ type Annotations struct {
 	Unique []Unique
 	// Rules are the field's change rules, from x-chalkos-rules.
 	Rules []Rule
+	// EmbeddedObject tells that the node is an embedded object, from x-chalkos-embedded-object.
+	EmbeddedObject bool
 	// Fixed is FixedCluster for a field that every node of a cluster holds alike, from
 	// x-chalkos-fixed; empty for any other.
 	Fixed string
@@ -235,6 +240,11 @@ func decodeAnnotations(obj map[string]any, root bool) (Annotations, error) {
 			a.Unique, err = decodeUnique(v)
 		case rulesKeyword:
 			a.Rules, err = decodeRules(v)
+		case embeddedObjectKeyword:
+			if v != true {
+				err = errors.New("is not true")
+			}
+			a.EmbeddedObject = true
 		case fixedKeyword:
 			if v != FixedCluster {
 				err = fmt.Errorf("is not %q", FixedCluster)

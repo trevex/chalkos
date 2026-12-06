@@ -153,6 +153,7 @@ in
       prefix
       portRange
       imageReference
+      embeddedObject
       ;
   };
 

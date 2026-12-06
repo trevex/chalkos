@@ -170,8 +170,8 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 }
 
 // checkWithheld refuses an output or a validator that reads the documents of a kind the schemas
-// declare withheld, and a unit granted one, since the node keeps those documents, and the values
-// their secretRefs name, for chalkd alone.
+// declare withheld: the node keeps those documents from the world-readable config and gives them
+// only to the units granted the kind, as credentials.
 func (c *Contract) checkWithheld() error {
 	withheld := map[string]bool{}
 	for _, k := range c.Schemas.Kinds() {
@@ -182,7 +182,7 @@ func (c *Contract) checkWithheld() error {
 	check := func(file, what, name string, kinds []string) {
 		for _, kind := range kinds {
 			if withheld[kind] {
-				errs = append(errs, fmt.Errorf("%s: %s %s: the image withholds %s documents from its units and programs", filepath.Join(c.Dir, file), what, name, kind))
+				errs = append(errs, fmt.Errorf("%s: %s %s: the image withholds %s documents from its programs; grant the kind to a unit, which gets them as credentials", filepath.Join(c.Dir, file), what, name, kind))
 			}
 		}
 	}
@@ -191,9 +191,6 @@ func (c *Contract) checkWithheld() error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Validators)) {
 		check(ValidatorsFile, string(outputs.RoleValidator), name, c.Validators[name].Inputs)
-	}
-	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
-		check(ServicesFile, "service", name, c.Services[name].Kinds)
 	}
 	return errors.Join(errs...)
 }

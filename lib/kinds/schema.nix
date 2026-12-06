@@ -144,6 +144,27 @@ let
         }
         // lib.optionalAttrs (t.chalkosRef.reserved != [ ]) { inherit (t.chalkosRef) reserved; };
       }
+    else if n == types.embeddedObject.name then
+      {
+        type = "object";
+        properties = {
+          apiVersion = {
+            type = "string";
+            minLength = 1;
+          };
+          kind = {
+            type = "string";
+            minLength = 1;
+          };
+          metadata.type = "object";
+        };
+        required = [
+          "apiVersion"
+          "kind"
+          "metadata"
+        ];
+        "x-chalkos-embedded-object" = true;
+      }
     else if n == types.portRange.name then
       {
         anyOf = [
@@ -747,25 +768,30 @@ rec {
         inOptional = false;
       } "${at}.spec" spec;
     in
-    envelope {
-      inherit
-        kind
-        group
-        version
-        multiple
-        rules
-        description
-        withheld
-        ;
-      spec =
-        specSchema
-        // lib.optionalAttrs (unique != [ ]) {
-          "x-chalkos-unique" = uniqueSchema "${at}.unique" "${at}.spec" specSchema unique;
-        }
-        // lib.optionalAttrs (specRules != [ ]) {
-          "x-chalkos-rules" = rulesSchema "${at}.specRules" specRules;
-        };
-    };
+    # The units would read an embedded Secret in the world-readable config; a withheld kind's
+    # documents reach only the units granted it, as credentials.
+    if !withheld && embedsObjects specSchema then
+      throw "${at}: its spec embeds objects, which may hold Secrets, so the kind sets withheld = true"
+    else
+      envelope {
+        inherit
+          kind
+          group
+          version
+          multiple
+          rules
+          description
+          withheld
+          ;
+        spec =
+          specSchema
+          // lib.optionalAttrs (unique != [ ]) {
+            "x-chalkos-unique" = uniqueSchema "${at}.unique" "${at}.spec" specSchema unique;
+          }
+          // lib.optionalAttrs (specRules != [ ]) {
+            "x-chalkos-rules" = rulesSchema "${at}.specRules" specRules;
+          };
+      };
 
   fileName =
     {
@@ -775,6 +801,16 @@ rec {
       ...
     }:
     "${group}_${version}_${kind}.json";
+
+  # Whether a schema, a JSON value, holds an embedded object anywhere below it.
+  embedsObjects =
+    v:
+    if lib.isAttrs v then
+      v ? "x-chalkos-embedded-object" || lib.any embedsObjects (lib.attrValues v)
+    else if lib.isList v then
+      lib.any embedsObjects v
+    else
+      false;
 
   # The references of a schema, a JSON value: every x-chalkos-ref below it, in no particular order.
   refsOf =

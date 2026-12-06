@@ -91,6 +91,14 @@ rec {
       }
     );
 
+  # An object of its own apiVersion, kind and metadata embedded in a spec, such as a Kubernetes
+  # manifest, which a flavor's service applies as it is. It may be a Secret, so a kind whose spec
+  # embeds one must be withheld.
+  embeddedObject = lib.types.attrsOf lib.types.anything // {
+    name = "chalkosEmbeddedObject";
+    description = "embedded object with apiVersion, kind and metadata";
+  };
+
   # An IPv4 or IPv6 address, which the rules read with ip(), and an address range, which they read
   # with cidr(). The schema converter gives them the formats ip and cidr, which chalkctl and chalkd
   # check with the parsers of ip() and cidr() and refuse what they read but the outputs may not,

@@ -72,7 +72,7 @@ func TestKinds(t *testing.T) {
 		"Rack":   {groups: []string{"rack.example.org"}, documents: 1},
 		"Site":   {groups: []string{"site.example.org"}, documents: 0},
 		"Secret": {groups: []string{"chalkos.dev"}, documents: 0},
-		"Bundle": {groups: []string{"bundle.example.org"}, documents: 1, withheld: true},
+		"Bundle": {groups: []string{"bundle.example.org"}, documents: 0, withheld: true},
 	}
 	got := map[string]kindInfo{}
 	for k, v := range kinds {
@@ -111,5 +111,21 @@ func TestWithoutConfig(t *testing.T) {
 	s.run = filepath.Join(t.TempDir(), "none")
 	if docs, err := documents(t, s, "Rack", ""); err != nil || len(docs) != 0 {
 		t.Errorf("Rack = %v, %v; want no documents", docs, err)
+	}
+}
+
+// In a unit granted Bundle, chalkcfg reads its documents from the unit's credentials, never from
+// /run.
+func TestGrantedWithheldKind(t *testing.T) {
+	s := testNode(t)
+	s.credentials = t.TempDir()
+	writeFile(t, filepath.Join(s.credentials, "document_Bundle.addons.json"),
+		`{"apiVersion":"bundle.example.org/v1alpha1","kind":"Bundle","metadata":{"name":"addons"},"spec":{"objects":[{"apiVersion":"v1","kind":"Secret","metadata":{"name":"s"},"data":{"k":"dg=="}}]}}`+"\n")
+	docs, err := documents(t, s, "Bundle", "")
+	if err != nil || len(docs) != 1 || docs[0].Name != "addons" {
+		t.Errorf("Bundle = %v, %v; want addons alone", docs, err)
+	}
+	if _, err := documents(t, testNode(t), "Bundle", ""); err == nil || !strings.Contains(err.Error(), "printed only in a unit granted the kind") {
+		t.Errorf("outside a granted unit: %v", err)
 	}
 }

@@ -56,6 +56,7 @@ The options within each, by their path below `chalkos.kinds`:
 | `<name>.unique.*.by`{ #chalkoskindsuniqueby } | non-empty (list of (non-empty string or (submodule))) | required | Fields of the spec whose values together no two documents share. Example: `[ "from" "to" ]` |
 | `<name>.unique.*.hint`{ #chalkoskindsuniquehint } | string or null | `null` | What to do instead, which ends the refusal. Example: `"give each pair of zones one policy"` |
 | `<name>.version`{ #chalkoskindsversion } | string matching <code>v&#91;0&#45;9&#93;&#43;&#40;&#40;alpha&#124;beta&#41;&#91;0&#45;9&#93;&#43;&#41;&#63;</code> | required | API version of the kind. An incompatible change to the spec is a new version. Example: `"v1alpha1"` |
+| `<name>.withheld`{ #chalkoskindswithheld } | boolean | `false` | Whether the node keeps the kind's documents out of the world-readable config below /run/chalkos/config: only the units granted the kind get them, whole, as the credentials `document_<Kind>.<name>.json`, and no output or validator reads them; an effect fires on their changes. A kind whose spec embeds an object of `chalkosLib.types.embeddedObject`, which may be a Secret, must set it. The kind's schema declares it as `withheld` in its `x-chalkos-kind`. |
 
 Example of `<name>.get`:
 
@@ -92,7 +93,8 @@ Config kinds the unit reads, by name: attributes of `chalkos.kinds`, or networkd
 `dir`, networkd's below `/run/chalkos/config/networkd.chalkos.dev`, and `chalkcfg` is
 on the unit's `PATH`. The values their `secretRef` fields name are the unit's
 credentials `secret_<secret>.<key>`. A grant never restarts the unit: an effect of
-`chalkos.effects` does.
+`chalkos.effects` does. The documents of a withheld kind are not in its `dir` but the
+unit's credentials `document_<Kind>.<name>.json`, whole.
 
 Example: `[ "Peer" ]`
 
@@ -752,6 +754,7 @@ without notice.
 | `chalkosLib.types.prefix`{ #chalkoslibtypesprefix } | — | Type of a field that holds an address range: an address, a slash and a prefix length of at most 32 for IPv4 or 128 for IPv6. Its schema has `format: cidr`, which chalkctl and chalkd check. Rules read the value with `cidr()`. |
 | `chalkosLib.types.portRange`{ #chalkoslibtypesportrange } | — | Type of a field that holds a port from 1 to 65535, as a number, or a range of ports, as the string `"<first>-<last>"`. Its schema has `format: port-range` for the string: chalkctl and chalkd refuse a range whose first port is higher than its last. |
 | `chalkosLib.types.imageReference`{ #chalkoslibtypesimagereference } | — | Type of a field that holds a container image reference: a registry, a repository and a tag, a digest or both, as `registry.example/app:v1.2.3@sha256:<digest>`. Its schema has `format: image-reference`, which chalkctl and chalkd check. |
+| `chalkosLib.types.embeddedObject`{ #chalkoslibtypesembeddedobject } | — | Type of a field that holds an object of its own `apiVersion`, `kind` and `metadata`, such as a Kubernetes manifest, which a flavor's service applies as it is. Its schema has `x-chalkos-embedded-object`. An embedded object may be a Secret, so the build refuses a kind whose spec embeds one unless the kind sets `withheld = true`: its documents then reach only the units granted the kind, as credentials, and the rules, effects and chalkctl read each embedded Secret's `data` and `stringData` as their SHA-256. |
 | `chalkosLib.render.template`{ #chalkoslibrendertemplate } | a path ending in `.tmpl` | Renderer of a Go `text/template` into one file, named as the template less `.tmpl`; a missing or null key prints as nothing. |
 | `chalkosLib.render.jq`{ #chalkoslibrenderjq } | a path ending in `.jq` | Renderer of a jq program into one file, named as the program less `.jq`; a string is written raw. |
 | `chalkosLib.render.documents`{ #chalkoslibrenderdocuments } | a list of kind names | Renderer of the documents of those kinds as they are, each as `<Kind>/<name>.json`. |

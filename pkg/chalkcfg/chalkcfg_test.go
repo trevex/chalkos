@@ -106,7 +106,7 @@ func TestGetFails(t *testing.T) {
 		{[]string{"get", "Rack", "other"}, 1, `chalkcfg: the node has no Rack named "other"` + "\n"},
 		{[]string{"get", "Rack", "../Rack/rack"}, 1, `chalkcfg: the node has no Rack named "../Rack/rack"`},
 		{[]string{"get", "Secret"}, 1, "chalkcfg: Secrets are never printed: a service gets"},
-		{[]string{"get", "Bundle"}, 1, "chalkcfg: Bundle documents are never printed"},
+		{[]string{"get", "Bundle"}, 1, "chalkcfg: Bundle documents are printed only in a unit granted the kind"},
 		{[]string{"get", "Rack", "rack", "-o", "jsonpath={.spec.nope}"}, 1, "chalkcfg: Rack rack: nope is not found\n"},
 		{[]string{"get", "Rack", "rack", "-o", "jsonpath={.spec["}, 1, "chalkcfg: the jsonpath expression {.spec[: unterminated array\n"},
 		{[]string{"get", "Rack", "rack", "-o", "go-template={{.spec.nope}}"}, 1, `map has no entry for key "nope"`},

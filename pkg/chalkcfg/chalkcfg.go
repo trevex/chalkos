@@ -2,6 +2,7 @@ package chalkcfg
 
 import (
 	"context"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -16,7 +17,7 @@ const (
 
 // NewCommand returns chalkcfg's root command, which reads the documents of the node it runs on.
 func NewCommand() *cobra.Command {
-	return newCommand(store{run: runDir, schemas: schemasDir})
+	return newCommand(store{run: runDir, schemas: schemasDir, credentials: os.Getenv("CREDENTIALS_DIRECTORY")})
 }
 
 func newCommand(s store) *cobra.Command {
