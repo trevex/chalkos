@@ -76,6 +76,9 @@ const (
 	NodeServiceFenceProcedure = "/chalkos.node.v1.NodeService/Fence"
 	// NodeServiceUpdateTrustProcedure is the procedure name of the NodeService's UpdateTrust RPC.
 	NodeServiceUpdateTrustProcedure = "/chalkos.node.v1.NodeService/UpdateTrust"
+	// NodeServiceIssueNodeCertificateProcedure is the procedure name of the NodeService's
+	// IssueNodeCertificate RPC.
+	NodeServiceIssueNodeCertificateProcedure = "/chalkos.node.v1.NodeService/IssueNodeCertificate"
 )
 
 var (
@@ -238,6 +241,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("UpdateTrust"),
 			Procedure:  NodeServiceUpdateTrustProcedure,
+		}
+	})
+	nodeServiceIssueNodeCertificateSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("IssueNodeCertificate"),
+			Procedure:  NodeServiceIssueNodeCertificateProcedure,
 		}
 	})
 )
@@ -437,6 +447,15 @@ type NodeServiceClient interface {
 	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
 	// It is fenced like every call that changes the node. Available in normal mode to admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
+	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+	// this node holds among its materials: for the names of the calling node's own certificate,
+	// whatever the request names. A node renews its certificate through it when it holds no node CA
+	// of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
+	// issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
+	// signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
+	// name the node's trust issues no certificate for. A node of another cluster, and one its trust
+	// revokes, cannot call it. Available in normal mode to nodes.
+	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 
 // NewNodeServiceClient constructs a client for the chalkos.node.v1.NodeService service. Multiple
@@ -739,6 +758,15 @@ type NodeServiceHandler interface {
 	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
 	// It is fenced like every call that changes the node. Available in normal mode to admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
+	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+	// this node holds among its materials: for the names of the calling node's own certificate,
+	// whatever the request names. A node renews its certificate through it when it holds no node CA
+	// of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
+	// issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
+	// signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
+	// name the node's trust issues no certificate for. A node of another cluster, and one its trust
+	// revokes, cannot call it. Available in normal mode to nodes.
+	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 
 // RegisterNodeServiceHandler registers svc as the chalkos.node.v1.NodeService implementation on
@@ -769,6 +797,7 @@ func RegisterNodeServiceHandler(server *connect.Server, svc NodeServiceHandler) 
 		connect.Method{Spec: nodeServiceShutdownSpec(), Handler: adapter.shutdown},
 		connect.Method{Spec: nodeServiceFenceSpec(), Handler: adapter.fence},
 		connect.Method{Spec: nodeServiceUpdateTrustSpec(), Handler: adapter.updateTrust},
+		connect.Method{Spec: nodeServiceIssueNodeCertificateSpec(), Handler: adapter.issueNodeCertificate},
 	)
 }
 
@@ -924,6 +953,10 @@ func (UnimplementedNodeServiceHandler) Fence(context.Context, *v1.FenceRequest) 
 
 func (UnimplementedNodeServiceHandler) UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.UpdateTrust is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.IssueNodeCertificate is not implemented")
 }
 
 type nodeServiceClient struct {
@@ -1109,6 +1142,14 @@ func (c *nodeServiceClient) Fence(ctx context.Context, req *v1.FenceRequest) (*v
 func (c *nodeServiceClient) UpdateTrust(ctx context.Context, req *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error) {
 	var res v1.UpdateTrustResponse
 	if err := c.client.CallUnary(ctx, nodeServiceUpdateTrustSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) IssueNodeCertificate(ctx context.Context, req *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error) {
+	var res v1.IssueNodeCertificateResponse
+	if err := c.client.CallUnary(ctx, nodeServiceIssueNodeCertificateSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1370,6 +1411,18 @@ func (h nodeServiceHandler) updateTrust(ctx context.Context, _ connect.Spec, str
 		return err
 	}
 	res, err := h.svc.UpdateTrust(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) issueNodeCertificate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.IssueNodeCertificateRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.IssueNodeCertificate(ctx, &req)
 	if err != nil {
 		return err
 	}

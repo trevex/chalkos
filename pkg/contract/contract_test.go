@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/trevex/chalkos/pkg/config"
 )
 
 const builtin = "../../test/fixtures/kinds/builtin"
@@ -271,5 +273,32 @@ func TestLoadRefusesWithheldKindOfOneVersion(t *testing.T) {
 	want := filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Vault documents"
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v\nwant one with %q", err, want)
+	}
+}
+
+func TestLoadNodeCertificate(t *testing.T) {
+	c, err := Load(newDir(t, map[string]string{
+		NodeCertificateFile: `{"renewVia": {"endpoint": "'api-' + node.name", "port": "chalkd"}}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	via := c.NodeCertificate.RenewVia
+	if via == nil || via.Port != "chalkd" {
+		t.Fatalf("renewVia %+v", via)
+	}
+	if name, err := via.Endpoint(config.Redact(nil), "n1"); err != nil || name != "api-n1" {
+		t.Errorf("Endpoint = %q, %v", name, err)
+	}
+	if c, err := Load(newDir(t, nil)); err != nil || c.NodeCertificate.RenewVia != nil {
+		t.Errorf("without the file: %+v, %v", c.NodeCertificate, err)
+	}
+	for file, want := range map[string]string{
+		`{"renewVia": {"endpoint": "1", "port": ""}}`:                "yields int, not string",
+		`{"renewVia": {"endpoint": "'a'", "port": "", "host": "x"}}`: "unknown field",
+	} {
+		if _, err := Load(newDir(t, map[string]string{NodeCertificateFile: file})); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", file, err, want)
+		}
 	}
 }

@@ -541,5 +541,25 @@
     ],
     "readOnly": false,
     "type": "attribute set of boolean"
+  },
+  "chalkos.nodeCertificate.renewVia": {
+    "declarations": [
+      {
+        "name": "modules/node/node-certificate.nix",
+        "url": "https://example.org/modules/node/node-certificate.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "null"
+    },
+    "description": "Where a node renews its node certificate.",
+    "loc": [
+      "chalkos",
+      "nodeCertificate",
+      "renewVia"
+    ],
+    "readOnly": false,
+    "type": "null or submodule"
   }
 }

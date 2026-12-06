@@ -463,6 +463,22 @@ in
       builtin = false;
     };
   };
+  # renewVia names the Endpoint a node renews through, as chalkd reads it.
+  testRenewVia = {
+    expr =
+      builtins.fromJSON
+        (acme [
+          {
+            chalkos.nodeCertificate.renewVia.endpoint = flakeLib.cel "'issuers'";
+          }
+        ]).environment.etc."chalkos/node-certificate.json".text;
+    expected = {
+      renewVia = {
+        endpoint = "'issuers'";
+        port = "chalkd";
+      };
+    };
+  };
   # The delivery check is a hook of chalkos.hooks.
   testDeliveryCheckIsAHook = {
     expr =

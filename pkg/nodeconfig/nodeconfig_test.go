@@ -2,7 +2,6 @@ package nodeconfig
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -235,43 +234,6 @@ func TestMaterialsAreGrantedAtBoot(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(l.RunDir, "materials", "acmedb.service", "clusterToken.value")); got != "token" {
 		t.Errorf("acmedb.service's clusterToken = %q", got)
-	}
-}
-
-// recordingFlavor records the documents the loader has it write from, and fails with err.
-type recordingFlavor struct {
-	calls int
-	docs  config.Documents
-	err   error
-}
-
-func (r *recordingFlavor) WriteConfig(docs config.Documents) error {
-	r.calls++
-	r.docs = docs
-	return r.err
-}
-
-// The image's flavor writes from the slot's documents, none for a slot without them, and its
-// error fails the load.
-func TestLoadHasTheFlavorWriteItsConfig(t *testing.T) {
-	l, _ := newTestLoader(t)
-	writeSlot(t, l, running, nodeIdentity, loaderConfig)
-	r := &recordingFlavor{}
-	l.Writer = r
-	if err := l.Load(); err != nil {
-		t.Fatal(err)
-	}
-	if r.calls != 1 || len(r.docs) == 0 {
-		t.Errorf("the flavor wrote %d times from %d documents, want once from the slot's", r.calls, len(r.docs))
-	}
-
-	writeSlot(t, l, running, nodeIdentity, "")
-	r.err = errors.New("no cluster")
-	if err := l.LoadConfig(); err == nil || !strings.Contains(err.Error(), "no cluster") {
-		t.Errorf("err = %v, want the flavor's", err)
-	}
-	if r.calls != 2 || r.docs != nil {
-		t.Errorf("without documents the flavor wrote %d times from %v, want twice, the second from none", r.calls, r.docs)
 	}
 }
 

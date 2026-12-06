@@ -204,6 +204,32 @@ file. yq reads the input from standard input. For the `Hardware` above, the file
 [Program output](../reference/extension-runtime.md#program-output) lists what the program may
 write, and where.
 
+## Render a flavor's files from the config and the image
+
+A flavor writes what its services derive from the config as outputs too. chalkd renders every
+output at boot, before services start, and at each delivery, so a flavor's service always finds
+the files of the config the node runs. A renderer reads the documents of its `inputs`, redacted,
+and no other file of the running image: give it the image's own files in its arguments, as store
+paths, which the image carries.
+
+```nix
+chalkos.outputs.acmedb-cluster = {
+  inputs = [ "Cluster" "Node" "Endpoint" ];
+  render = [
+    "${acmedb}/bin/acmedb" "render" "cluster"
+    "--image" "${acmedbImageFacts}"   # a file of the image's store
+  ];
+};
+chalkos.effects.acmedb-cluster = {
+  outputs = [ "acmedb-cluster" ];
+  reload = [ "acmedb-agent.service" ];
+};
+```
+
+The renderer fails, and the delivery is refused, when the config gives no cluster. A value the
+service needs from a Secret is a credential of its unit, through a
+[grant](read-config.md), never part of an output, whose files every unit can read.
+
 ## Refuse a config from the renderer
 
 A schema and the change rules check what a document's fields hold. A renderer can check more,

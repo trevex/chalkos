@@ -96,9 +96,36 @@ lives one hour and exists only in memory.
 ## Who renews a node certificate
 
 chalkd checks its node certificate about hourly on every node in normal mode. Once two thirds of
-its lifetime have passed, the certificate is due. An image whose flavor plugin issues node
-certificates then renews it through the plugin, and any other image reports it. chalkos's own
-images carry no such plugin.
+its lifetime have passed, the certificate is due, and chalkd renews it in the first way that
+applies:
+
+1. The node holds its cluster's node CA with its key, as a flavor's `chalkos.secrets.shares` gives
+   it to some of a cluster's nodes. chalkd checks that its own certificate is not revoked and that
+   its name is still issued, and signs the renewal itself.
+2. The image names, in `chalkos.nodeCertificate.renewVia`, an `Endpoint` to renew through. chalkd
+   asks chalkd at the Endpoint's addresses, in order, never its host name, presenting its current
+   certificate, and accepts only a peer of its own cluster. That node signs with the node CA it
+   holds through `NodeService.IssueNodeCertificate`, for the names of the caller's current
+   certificate, whatever the request names.
+3. Otherwise the node reports it, as below.
+
+```nix
+# A flavor whose control planes hold the node CA; its workers renew through the API endpoint.
+chalkos.secrets.shares = [
+  { to = cel "role.controlPlane"; key = [ "nodeCA" ]; }
+];
+chalkos.nodeCertificate.renewVia = {
+  endpoint = cel ''config["acme.example/v1"].Cluster["main"].spec.endpoint.name'';
+  port = "chalkd";
+};
+```
+
+```text
+chalkd[812]: node certificate renewed
+```
+
+A renewal that fails keeps the current certificate and tries again after a minute, then up to
+hourly; the status shows `renewal failing: <why>; expires <date>`.
 
 On a cluster whose flavor holds no node CA, chalkctl renews instead. Every run of
 [`config apply`](../../reference/cli/chalkctl_config_apply.md),
@@ -107,7 +134,8 @@ On a cluster whose flavor holds no node CA, chalkctl renews instead. Every run o
 whose certificate is due a new one from the cluster's node CA, after the node's other steps.
 `chalkctl node renew --cluster <cluster>` renews every due node of a cluster without a run.
 
-A node whose image carries no issuing plugin does not renew its node certificate by itself.
+A node that holds no node CA, on an image that names no Endpoint to renew through, does not renew
+its node certificate by itself.
 Once the certificate is due, chalkd logs `node certificate is due for renewal and expires <time>; nothing on this node renews it` once,
 and the status shows the line above with the expiry date, or `expired on` after it.
 [`chalkctl node renew`](../../reference/cli/chalkctl_node_renew.md) issues a new certificate from
@@ -274,8 +302,9 @@ alone.
   issued before it, and rotating a CA refuses every certificate it issued.
 - The CAs are not renewed automatically. A CA in its last year shows in the status, the node CA
   in its last 18 months, and a rotation replaces it.
-- Nodes whose image carries no issuing flavor plugin renew their node certificates only when
-  chalkctl runs on their cluster with the secrets file, or through `chalkctl node renew`.
+- Nodes that hold no node CA, on an image that names no Endpoint to renew through, renew their
+  node certificates only when chalkctl runs on their cluster with the secrets file, or through
+  `chalkctl node renew`.
 - Recovering a node whose certificate expired trusts the node's old key.
 - A node that holds its cluster's node CA, as a flavor may have it, lets an attacker who takes it
   over issue node certificates of that cluster, but no client certificate of the node API and no

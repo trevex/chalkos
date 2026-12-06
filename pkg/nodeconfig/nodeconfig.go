@@ -1,6 +1,7 @@
 // Package nodeconfig applies the running image's config slot on the node: it writes the identity
 // as /run/chalkos/node.json and sets the hostname, writes the documents for the units granted
-// config kinds, has the flavor derive its files and, at boot, renders the image's outputs.
+// config kinds and, at boot, renders the image's outputs. A flavor derives its files from the
+// documents as outputs, which render at boot and at every delivery.
 package nodeconfig
 
 import (
@@ -26,13 +27,6 @@ import (
 	"github.com/trevex/chalkos/pkg/uki"
 )
 
-// Writer writes what the image's flavor derives from the running slot's documents, such as a file
-// the flavor's chalkd plugin reads.
-type Writer interface {
-	// WriteConfig writes it from docs; nil for a slot without documents.
-	WriteConfig(docs config.Documents) error
-}
-
 // Loader applies config slots. It holds where it reads the slots, the running image's contract,
 // and where it writes the identity, documents, credentials and outputs. Tests point the paths at
 // temporary directories.
@@ -50,8 +44,6 @@ type Loader struct {
 	// root, and its validators, whose programs Render runs too.
 	Contract    *contract.Contract
 	SetHostname func(string) error
-	// Writer writes what the image's flavor derives from the documents; nil on a plain image.
-	Writer Writer
 	// Render runs the programs of the outputs and of the validators. NodeCertificate is the node
 	// certificate on STATE, whose subject is the node's name, which renderers read.
 	Render          outputs.Renderer
@@ -140,7 +132,7 @@ func (l Loader) readSlot() (slot.Stored, error) {
 
 // LoadConfig writes the running image's slot for the units that read it: documents without
 // Secrets below RunDir/config and each granted unit's secret values below
-// RunDir/credentials/<unit>. The image's flavor then writes what it derives from the documents.
+// RunDir/credentials/<unit>.
 func (l Loader) LoadConfig() error {
 	stored, err := l.readSlot()
 	if err != nil {
@@ -164,18 +156,8 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 		return err
 	}
 	// Units start after the config is written, so a changed grant restarts nothing here.
-	if _, err := l.GrantMaterials(); err != nil {
-		return err
-	}
-	var docs config.Documents
-	if len(stored.Documents) > 0 {
-		docs = stored.Documents
-	}
-	var errs []error
-	if l.Writer != nil {
-		errs = append(errs, l.Writer.WriteConfig(docs))
-	}
-	return errors.Join(errs...)
+	_, err := l.GrantMaterials()
+	return err
 }
 
 // GrantMaterials gives each unit the image grants materials to the files of those the node holds,
