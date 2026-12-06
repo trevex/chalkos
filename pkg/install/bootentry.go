@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 var (

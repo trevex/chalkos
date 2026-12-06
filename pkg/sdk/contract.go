@@ -4,15 +4,15 @@ import (
 	"context"
 	"fmt"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/config"
-	imagecontract "github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // Contract is what an image accepts as config: the platform it was built for, the schemas of its

@@ -12,11 +12,11 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/api/check/v1/checkv1connect"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/rules"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/check/v1/checkv1connect"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // maxFactRequest bounds a fact's request: its input holds the config twice, the next and the old,

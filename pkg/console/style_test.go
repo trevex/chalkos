@@ -3,7 +3,7 @@ package console_test
 import (
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console"
 )
 
 func TestWrap(t *testing.T) {

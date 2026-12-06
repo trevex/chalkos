@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // preflight checks, before the run starts, what the descriptors of its flavors require: the

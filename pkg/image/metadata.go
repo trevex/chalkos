@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Provenance is the revision and tag the metadata.json in dir names, when the image directory

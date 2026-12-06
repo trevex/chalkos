@@ -12,9 +12,9 @@ import (
 	"go.yaml.in/yaml/v4"
 	"k8s.io/client-go/util/jsonpath"
 
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // output is a parsed --output: the format, and the expression or template of jsonpath and

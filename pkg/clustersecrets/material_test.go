@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 func TestGenerateValue(t *testing.T) {

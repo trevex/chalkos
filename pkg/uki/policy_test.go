@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 func TestPolicySlot(t *testing.T) {

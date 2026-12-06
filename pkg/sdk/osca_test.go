@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // TestCheckImageOSCA passes an image without an OS CA and one that carries the OS CA the secrets

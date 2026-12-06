@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 )
 
 // Run runs r until the test ends and returns a function that waits for r's next check and

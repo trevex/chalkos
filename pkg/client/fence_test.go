@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 // A token reads as cluster/generation, the cluster being the text before the last slash, and

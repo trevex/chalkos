@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // ApplyLinks has udev read its rules and the Link documents' .link files again, and replays the

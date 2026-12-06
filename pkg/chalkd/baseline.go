@@ -10,11 +10,11 @@ import (
 	"os"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // baseline is what the effects compare a delivery with while an earlier one is not applied whole:

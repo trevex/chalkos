@@ -14,11 +14,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/uki"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // RollbackConfig delivers the running image's previous config again. Like ApplyConfig it waits for

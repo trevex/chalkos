@@ -12,9 +12,9 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/pki"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // checkConsole fails t when perms let the console call a procedure that needs the admin or the

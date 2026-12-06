@@ -18,17 +18,17 @@ import (
 	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // revocationLab is a rotationLab whose chalktest flavor has a revoke phase.

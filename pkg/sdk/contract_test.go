@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // An artifact's contract carries the image's orchestration.json and hooks.json and their digest.

@@ -13,15 +13,15 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/rules"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // vetoes is a validator's program that refuses a Demo named second, and writes the names it read

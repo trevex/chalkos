@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // exitFenced is chalkctl's exit status when another run took over the cluster, EX_TEMPFAIL.

@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/bringup"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
-	"github.com/trevex/chalkos/pkg/sdk/phase"
-	"github.com/trevex/chalkos/pkg/sdk/rotation"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/bringup"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/phase"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
 // bringUp brings cluster c up from nothing with pkg/sdk/bringup, as chalkctl config apply does

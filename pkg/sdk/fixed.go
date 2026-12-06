@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // FixedChange is a change of a field that every node of a cluster holds alike, as an image's

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // output writes the step's value as the output o: to the path Outputs names, else its file's

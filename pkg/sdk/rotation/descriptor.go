@@ -10,12 +10,12 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/hookcall"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
 // descriptorRotations runs the rotation of a material or group that its flavor's descriptor

@@ -12,7 +12,7 @@ package checkv1connect
 import (
 	connect "connectrpc.com/connect/v2"
 	context "context"
-	v1 "github.com/trevex/chalkos/pkg/api/check/v1"
+	v1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 	sync "sync"
 )
 

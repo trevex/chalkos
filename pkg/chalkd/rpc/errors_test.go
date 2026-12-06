@@ -10,8 +10,8 @@ import (
 	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 type domainError struct{ error }

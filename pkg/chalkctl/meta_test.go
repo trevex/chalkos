@@ -10,15 +10,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
-	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd"
+	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // commands are the commands of chalkctl's tree other than groups, by their names below chalkctl.

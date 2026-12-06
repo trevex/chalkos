@@ -13,7 +13,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/trevex/chalkos/pkg/api/hook/v1;hookv1";
+option go_package = "github.com/chalkos-dev/chalkos/pkg/api/hook/v1;hookv1";
 
 // HookService runs the hooks of the image's flavor: Go hooks built into chalkd's flavor plugin and
 // hook programs the image ships. Fleet tools drive flavor behaviour through it; none links flavor

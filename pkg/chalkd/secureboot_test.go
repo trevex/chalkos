@@ -20,13 +20,13 @@ import (
 	"connectrpc.com/connect/v2"
 	"golang.org/x/sys/unix"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/secureboot/secureboottest"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot/secureboottest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 // testEnrolKeys are new Secure Boot keys and their directory.

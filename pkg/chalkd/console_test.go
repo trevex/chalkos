@@ -12,9 +12,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/contract"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
 )
 
 // shortDir is a temporary directory whose path leaves room for a socket's name: a socket's path

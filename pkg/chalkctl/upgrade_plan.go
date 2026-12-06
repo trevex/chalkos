@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // upgradeGroup is the nodes that get one image: the image given, or the one an image directory of

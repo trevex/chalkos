@@ -10,9 +10,9 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
 // SignLayout copies the OCI layout in, as chalkbuild oci writes it, to the new directory out with

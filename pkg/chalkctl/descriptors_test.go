@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // chalktestDescriptor is the descriptor of the test images' chalktest flavor: its commands and

@@ -14,14 +14,14 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/reason"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // hookSource is where a hook runs from: the running image, with zero store and system, or the

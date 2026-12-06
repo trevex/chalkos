@@ -3,7 +3,7 @@ package rules
 import (
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // A rule's bare reason takes the API group of its kind; a domain/NAME reason keeps its domain,

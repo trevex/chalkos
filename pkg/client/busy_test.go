@@ -7,9 +7,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/testwait"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // busyNode answers busy the first busy calls, then applies.

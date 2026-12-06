@@ -145,7 +145,7 @@ in
           --arg name ${lib.escapeShellArg name} \
           --arg tag ${lib.escapeShellArg tag} \
           --arg created ${lib.escapeShellArg created} \
-          --arg namespace ${lib.escapeShellArg "https://github.com/trevex/chalkos/spdx/${name}/${tag}/${lib.substring 11 32 toplevel.outPath}"} \
+          --arg namespace ${lib.escapeShellArg "https://github.com/chalkos-dev/chalkos/spdx/${name}/${tag}/${lib.substring 11 32 toplevel.outPath}"} \
           -f ${toSPDX} >"$out"
       '';
 

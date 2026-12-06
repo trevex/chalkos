@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/golden"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 type transferArgs struct {

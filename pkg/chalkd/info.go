@@ -7,11 +7,11 @@ import (
 	"os"
 	"slices"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/uki"
-	"github.com/trevex/chalkos/pkg/version"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/version"
 )
 
 func (s *Server) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {

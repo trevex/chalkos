@@ -23,7 +23,7 @@ rest.
 You need:
 
 - The flake of [Your first image flake](first-image.md).
-- chalkbuild, from `nix shell github:trevex/chalkos#chalkbuild` or from
+- chalkbuild, from `nix shell github:chalkos-dev/chalkos#chalkbuild` or from
   `chalkos.packages.${system}.chalkbuild` in the cluster flake's dev shell.
 - Push access to a registry, with credentials that `docker login` stored in docker's config or a
   credential helper. chalkbuild reads them from there.

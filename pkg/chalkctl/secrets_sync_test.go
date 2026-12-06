@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	imagecontract "github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/sdk"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
+	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // acmedbDeclarations are a third party's image's: a cluster token, and with ca a replication CA.

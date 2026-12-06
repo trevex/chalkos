@@ -19,7 +19,7 @@ each command.
 1. Clone the repository and enter its development shell. The first run downloads the toolchain:
 
     ```sh
-    git clone https://github.com/trevex/chalkos
+    git clone https://github.com/chalkos-dev/chalkos
     cd chalkos
     nix develop
     ```
@@ -63,7 +63,7 @@ each command.
 Clone the repository and enter its development shell:
 
 ```sh
-git clone https://github.com/trevex/chalkos
+git clone https://github.com/chalkos-dev/chalkos
 cd chalkos
 nix develop
 ```

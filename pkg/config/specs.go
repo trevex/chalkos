@@ -1,8 +1,8 @@
 package config
 
 import (
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // API versions of the kinds chalkos declares itself.

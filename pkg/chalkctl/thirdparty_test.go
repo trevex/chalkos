@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 type acmeFlavor struct{}

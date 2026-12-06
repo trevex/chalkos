@@ -33,7 +33,7 @@ env:
 
 jobs:
   update:
-    if: github.repository == 'trevex/chalkos'
+    if: github.repository == 'chalkos-dev/chalkos'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

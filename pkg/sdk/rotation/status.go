@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/pki"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Trusts checks that a node's status reports the entry of name with exactly the fingerprints

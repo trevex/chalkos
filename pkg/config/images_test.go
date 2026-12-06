@@ -3,8 +3,8 @@ package config
 import (
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 // workloadSchema is a kind of an extension whose spec names an image and a versioned image.

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
 // TestIssuableName refuses a retired name and a name whose cutoff lies ahead, and passes others.

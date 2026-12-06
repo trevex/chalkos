@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // NotifyContext is parent ended by SIGINT or SIGTERM, as chalkctl's main runs its commands with:

@@ -2,12 +2,12 @@ package clustersecrets
 
 import (
 	"encoding/json"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // acmeDeclarations are a third party's: a replication CA and a cluster token.

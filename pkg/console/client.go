@@ -8,11 +8,11 @@ import (
 	"io"
 	"strings"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/client"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/client"
 )
 
 // Client is what the console asks chalkd for. Tests pass a fake.

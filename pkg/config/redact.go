@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Redacted are config documents with every secret value hidden. Only Redact and the readers of

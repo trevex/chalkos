@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // The config of a stage of a run's plan whose config is merge patches is the documents the node

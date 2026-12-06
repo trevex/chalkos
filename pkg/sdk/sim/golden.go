@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/golden"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 // Trails are the trails of every run that started, in the scenario's order: a run's trail alone

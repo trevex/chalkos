@@ -15,8 +15,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // The built-in invariants, which a scenario's Disable turns off by name.

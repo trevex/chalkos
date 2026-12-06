@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // drainAndUncordon are a hold's drain and the completion action that undoes it.

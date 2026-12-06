@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // KeyPair is a Secure Boot key and its self-signed certificate.

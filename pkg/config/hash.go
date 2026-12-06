@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Hash is the hex SHA-256 of the redacted documents in canonical order. Numbers hash as FromObject

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // ErrUsage is the error of a command line the command tree does not take. Execute prints the

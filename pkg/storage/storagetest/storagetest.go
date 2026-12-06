@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // Disk is a whole disk of a test host. It reports itself as rotational.

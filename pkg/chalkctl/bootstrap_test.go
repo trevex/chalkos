@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // bootstrapPhase is a chalktest descriptor that bootstraps the cluster on the first coordinator

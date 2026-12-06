@@ -13,10 +13,10 @@ import (
 	"cel.dev/cel-go/common/types"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/hook/display"
-	"github.com/trevex/chalkos/pkg/materials"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // Problem is what a check found wrong, at the option path of the place, as

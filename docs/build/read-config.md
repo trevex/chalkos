@@ -8,7 +8,7 @@ description: "Grant a unit the config kinds it reads, and read their documents a
 This page is for an image author whose service reads a node's config documents while it runs. At
 the end a unit of the image is granted a kind, reads its documents as JSON files or through
 chalkcfg, and the image's evaluation checks each field the unit asks for. The examples use the
-`Rack` kind of the [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions),
+`Rack` kind of the [extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions),
 which records the rack and height unit a node is mounted in.
 
 ## Before you begin

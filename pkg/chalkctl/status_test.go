@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/hook/display"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/statusview"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	ctlflavor "github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
 // TestStatusWithABrokenConfig reports the rest of the status when chalkctl cannot read the node's

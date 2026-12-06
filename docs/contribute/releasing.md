@@ -24,7 +24,7 @@ section to `CHANGELOG.md`, and changes every line that `release-please-config.js
 | File | What changes |
 | --- | --- |
 | `version.nix` | The version, which the programs and the release images record. |
-| `examples/extensions/flake.nix` | The tag in the URL of the `chalkos` input, `github:trevex/chalkos/v<version>`. |
+| `examples/extensions/flake.nix` | The tag in the URL of the `chalkos` input, `github:chalkos-dev/chalkos/v<version>`. |
 | `README.md`, the [quick start](../get-started/quick-start.md), [Release your own images](../guides/release-your-images.md), [Releases](../get-started/releases.md) and [Continuous integration](ci.md) | The tag in the commands and files that name a release. |
 
 A line changes when it holds the marker `x-release-please-version`, or when it lies between the
@@ -140,7 +140,7 @@ These settings live in GitHub, not in the repository, so a maintainer makes them
 
 1. Create a GitHub App owned by the repository's owner, with no webhook and these repository
    permissions: Contents, Pull requests and Issues, each read and write. Install it on
-   `trevex/chalkos` alone. release-please acts with the App's token, because a pull request, a
+   `chalkos-dev/chalkos` alone. release-please acts with the App's token, because a pull request, a
    label or a tag that a workflow's own token creates starts no workflow, and the release pull
    request must run CI. The workflows of [Dependency updates](dependencies.md) use the same App
    for the same reason.

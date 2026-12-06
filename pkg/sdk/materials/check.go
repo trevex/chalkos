@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // CheckDeclared is the preflight of a command that delivers to a cluster's nodes: it refuses

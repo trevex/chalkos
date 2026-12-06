@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 // refuse is a shell command that prints a report refusing the Demo of the name at spec.name.

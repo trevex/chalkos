@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 const builtin = "../../test/fixtures/kinds/builtin"

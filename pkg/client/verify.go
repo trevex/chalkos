@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Verifier checks the certificate a node presents. ByFingerprint, AnyCertificate, ByCA,

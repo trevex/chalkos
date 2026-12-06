@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/pki"
-	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	rotationtest "github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // nodeWithCertificate serves s with the node certificate in a store it can replace.

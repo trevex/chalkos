@@ -54,7 +54,7 @@ program. Download it, the checksums and the signature bundles, and check the pro
 `SHA256SUMS`:
 
 ```sh
-release=https://github.com/trevex/chalkos/releases/download/<tag>
+release=https://github.com/chalkos-dev/chalkos/releases/download/<tag>
 curl -fL -O "$release/chalkctl-linux-amd64" -O "$release/chalkctl-linux-amd64.sigstore.json" \
   -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.sigstore.json"
 sha256sum --check --ignore-missing SHA256SUMS
@@ -66,7 +66,7 @@ the checksums and the program:
 ```sh
 for file in SHA256SUMS chalkctl-linux-amd64; do
   cosign verify-blob "$file" --bundle "$file.sigstore.json" \
-    --certificate-identity https://github.com/trevex/chalkos/.github/workflows/release.yml@refs/heads/main \
+    --certificate-identity https://github.com/chalkos-dev/chalkos/.github/workflows/release.yml@refs/heads/main \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 done
 ```
@@ -87,7 +87,7 @@ With Nix, chalkctl is the package `chalkctl` of the chalkos flake, built for `x8
 it from a shell that has it on the `PATH`:
 
 ```sh
-nix shell github:trevex/chalkos/<tag>#chalkctl
+nix shell github:chalkos-dev/chalkos/<tag>#chalkctl
 chalkctl --help
 ```
 

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 var readyProbe = &Readiness{

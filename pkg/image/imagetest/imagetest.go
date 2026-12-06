@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/fatfs"
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/fatfs"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 // Image describes a test image. Its store repeats Seed, Name and Platform over 300 blocks, so

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
 // createKeys creates the lab's test Secure Boot keys, PK, KEK and db, in dir, as chalkctl

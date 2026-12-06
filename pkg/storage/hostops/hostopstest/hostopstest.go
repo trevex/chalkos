@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Fake keeps the host's mounts and device-mapper volumes in maps. Each operation first runs its

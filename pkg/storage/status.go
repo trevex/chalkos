@@ -3,7 +3,7 @@ package storage
 import (
 	"encoding/json"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // Status records what chalkos-storage did at boot, for chalkd to report; it is written to

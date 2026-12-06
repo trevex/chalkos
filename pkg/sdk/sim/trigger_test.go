@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // A trigger's text reads back as it was written, into a typed selector.

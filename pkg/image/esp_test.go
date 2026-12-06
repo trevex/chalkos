@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/fatfs"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/fatfs"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 // newESP makes an empty ESP with /EFI/BOOT and /EFI/Linux in dir and returns it opened, with an

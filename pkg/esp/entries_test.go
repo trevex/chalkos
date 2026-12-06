@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 // TestGeneration reads an entry's generation from its ID, with or without the tries counter the

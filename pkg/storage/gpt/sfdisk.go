@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/poll"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // DefaultLockWait is how long Sfdisk waits for a disk's lock when LockWait is zero.

@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
 // fileStore is the secrets file as a rotation's Store.

@@ -12,7 +12,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/trevex/chalkos/pkg/imagepart"
+	"github.com/chalkos-dev/chalkos/pkg/imagepart"
 )
 
 // manifestTimeout bounds the fetch of a pulled image's manifest and header from all its sources;

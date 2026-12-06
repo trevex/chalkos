@@ -233,6 +233,6 @@ rewrites golden files.
 An image declares its simulations with `chalkosLib.simulation { scenarios; model; goldens;
 explore.seeds; }`, which `nix flake check` runs over the image's own bundle, and
 `system.build.chalksim` is chalksim with that bundle preset. Go tests call `sim.Simulate`,
-`sim.Explore`, `sim.Shrink` and `sim.CrashSweep` of `github.com/trevex/chalkos/pkg/sdk/sim`.
+`sim.Explore`, `sim.Shrink` and `sim.CrashSweep` of `github.com/chalkos-dev/chalkos/pkg/sdk/sim`.
 
 Sources: `pkg/sdk/sim`, `pkg/sdk/simnode`, `pkg/sdk/sim/cmd` and `modules/node/runtime/tests.nix`.

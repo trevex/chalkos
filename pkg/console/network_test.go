@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // The Network tab shows the links but the loopback, the default routes and the DNS servers.

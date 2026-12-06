@@ -11,11 +11,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/facts"
-	"github.com/trevex/chalkos/pkg/install"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/facts"
+	"github.com/chalkos-dev/chalkos/pkg/install"
 )
 
 // A fact a rule reads that cannot be loaded refuses the config, without a reason, as it may load

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // nodeCertificateDir writes an installed node's chalkd directory with a certificate for n1.

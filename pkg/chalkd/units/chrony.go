@@ -13,11 +13,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/systemctl"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
 // ChronyDHCP writes the time servers DHCP announced, from networkd's state of each link below

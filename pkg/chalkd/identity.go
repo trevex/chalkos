@@ -5,9 +5,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // delivered is an identity as it arrives, with what chalkd reads from it.

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // membersFacts are what acmedb's members hook gives.

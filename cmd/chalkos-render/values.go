@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 // internalError is a guard's error. The schemas, rules and validators refuse its cause before

@@ -11,9 +11,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/golden"
-	"github.com/trevex/chalkos/pkg/hook/display"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
 // fakeFleet says what chalkctl's fleet documents say of a node, in words the test can find.

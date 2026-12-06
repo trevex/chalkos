@@ -33,8 +33,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/nodetrust"
-	"github.com/trevex/chalkos/test/fixtures/agent/sock"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/test/fixtures/agent/sock"
 )
 
 type agent struct {

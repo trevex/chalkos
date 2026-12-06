@@ -8,8 +8,8 @@ package engine
 import (
 	"time"
 
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // APIVersion is the run record's schema; it changes freely until chalkos is public.

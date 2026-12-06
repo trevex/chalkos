@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // The built-in kinds' rules reach their schemas and compile: the storage kinds', Registry's and

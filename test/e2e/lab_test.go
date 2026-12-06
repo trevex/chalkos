@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
 )
 
 // runChalklab runs chalklab, with 30 minutes for a create to install the nodes, and logs what it

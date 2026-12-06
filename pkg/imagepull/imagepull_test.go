@@ -17,13 +17,13 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/trevex/chalkos/pkg/fatfs"
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/imagepull"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/fatfs"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/imagepull"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
 // buildImage writes an image directory, as an image's build lays it out, with the repart

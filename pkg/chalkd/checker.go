@@ -9,12 +9,12 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/imagecheck"
-	"github.com/trevex/chalkos/pkg/outputs"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
 )
 
 // Check is chalkd check: the image checks config for itself before it boots, as a running chalkd

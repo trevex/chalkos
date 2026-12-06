@@ -9,7 +9,7 @@ This page is for an image author who changes an extension and wants to know soon
 works. It runs the checks from the fastest to the slowest: the kinds' schemas, the tests, the
 image build, `chalkctl validate`, a dry run on a node and the upgrade. Each step catches mistakes
 the steps before it cannot. The examples use the image `node-metal` of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions).
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions).
 
 In short:
 

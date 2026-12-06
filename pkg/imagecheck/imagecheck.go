@@ -13,8 +13,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/config"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // Image is an image whose checker runs.

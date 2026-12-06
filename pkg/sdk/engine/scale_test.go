@@ -66,12 +66,12 @@ import (
 	"testing/synctest"
 	"time"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
-	"github.com/trevex/chalkos/pkg/sdk/simrand"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simrand"
 )
 
 // scaleSizes are the cluster sizes the scale benchmarks run.

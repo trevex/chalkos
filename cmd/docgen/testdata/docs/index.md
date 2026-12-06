@@ -15,7 +15,7 @@ chalkctl run acmedb rebalance --max-moves 10 # a flavor's operations are not che
 echo "$(chalkctl recovery-key w1)"
 echo "key: $(chalkctl recovery-key w2 --fleet "$(pwd)")"
 nix run .#chalkctl -- status cp1 --config client.json
-nix run github:trevex/chalkos#chalklab -- create --lab lab.yaml
+nix run github:chalkos-dev/chalkos#chalklab -- create --lab lab.yaml
 sudo -E chalkctl status cp2
 sudo -u root chalkctl status cp3
 env FOO=1 chalkctl status cp4

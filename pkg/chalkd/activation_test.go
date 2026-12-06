@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/testwait"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 func TestApplyReportsStoredAndActivatedVersionsAndResumes(t *testing.T) {

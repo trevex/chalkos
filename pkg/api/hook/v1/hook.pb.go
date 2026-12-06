@@ -14,7 +14,7 @@
 package hookv1
 
 import (
-	v1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	v1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -916,7 +916,7 @@ const file_chalkos_hook_v1_hook_proto_rawDesc = "" +
 	"\vEFFECT_READ\x10\x01\x12\x10\n" +
 	"\fEFFECT_WRITE\x10\x022O\n" +
 	"\vHookService\x12@\n" +
-	"\x03Run\x12\x1b.chalkos.hook.v1.RunRequest\x1a\x1c.chalkos.hook.v1.RunResponseB2Z0github.com/trevex/chalkos/pkg/api/hook/v1;hookv1b\x06proto3"
+	"\x03Run\x12\x1b.chalkos.hook.v1.RunRequest\x1a\x1c.chalkos.hook.v1.RunResponseB7Z5github.com/chalkos-dev/chalkos/pkg/api/hook/v1;hookv1b\x06proto3"
 
 var (
 	file_chalkos_hook_v1_hook_proto_rawDescOnce sync.Once

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // pendingSince is when the lab's nodes stored their pending config.

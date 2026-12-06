@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // The Overview shows what chalkctl status prints, without the fleet documents' comparisons.

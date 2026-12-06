@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 func TestUntilPasses(t *testing.T) {

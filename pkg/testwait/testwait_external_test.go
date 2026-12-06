@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // A package other than testwait waits in a bubble through the exported API alone: a timer of an

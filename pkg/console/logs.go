@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 // The Logs tab keeps the last maxLogLines lines of the journal, asks for the last replayLines when

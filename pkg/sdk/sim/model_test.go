@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // modelLab is testdata/model-upgrade.yaml without its expectations, for a test to change.

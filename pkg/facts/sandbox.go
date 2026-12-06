@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/command"
 )
 
 // Sandbox runs command facts as transient units, in command.Hardened as root without network, with

@@ -3,7 +3,7 @@ package main
 import (
 	"io"
 
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 // printRefusal prints r to w, standard output, as a report of refusals, with the runes

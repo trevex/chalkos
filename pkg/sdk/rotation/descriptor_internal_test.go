@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // A target the descriptor declares a rotation of runs as declared, one it does not generically. A

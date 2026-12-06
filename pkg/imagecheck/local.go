@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 )
 
 // Local runs a checker in this process: Check is the function chalkd check runs, which Local calls

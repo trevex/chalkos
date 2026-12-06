@@ -10,11 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/storeslot"
-	"github.com/trevex/chalkos/pkg/upgrade"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/storeslot"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // FromParts installs the node onto the target disk from the node's image's parts, continuing

@@ -5,7 +5,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/chalkcfg"
+	"github.com/chalkos-dev/chalkos/pkg/chalkcfg"
 )
 
 func main() {

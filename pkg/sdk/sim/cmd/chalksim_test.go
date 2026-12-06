@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/sdk/sim"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sim"
 )
 
 // TestChalksim runs the command its arguments after -- give.

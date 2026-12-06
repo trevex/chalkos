@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
 // TableAPIVersion is the version of an image's hooks.json.

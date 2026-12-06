@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/nodetrust"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // publishTimeout bounds the restarts that follow a new node certificate.

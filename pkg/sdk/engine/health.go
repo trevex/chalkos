@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // DefaultHealthInterval is how often a run looks at its cluster's health when the descriptor

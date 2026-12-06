@@ -4,9 +4,9 @@ import (
 	"context"
 	"log"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/modulepolicy"
-	"github.com/trevex/chalkos/pkg/tool"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/modulepolicy"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // modulePolicyStates maps the verdicts to the API's states.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 func TestGenerateStartsTheLists(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // FromDirectory is the chalkos image of an image directory as nix build makes it. It refuses

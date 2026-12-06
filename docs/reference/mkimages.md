@@ -14,7 +14,7 @@ A flake calls mkImages and exposes the images to build:
 
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:trevex/chalkos";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos";
 
   outputs =
     { chalkos, ... }:
@@ -195,7 +195,7 @@ The arguments `chalkos.lib.mkImages` takes, each checked as a module option.
 
 ### `images` { #images }
 
-Type: list of submodule · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: list of submodule · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 The images, each built with mkImage from the arguments shared by every image and its
 own `name`, `platform` and `modules`. Two images of one name are refused.
@@ -227,7 +227,7 @@ The options within each, by their path below `images`:
 
 ### `installer.modules` { #installermodules }
 
-Type: list of module · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: list of module · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 NixOS modules of the installer: systemd-networkd with static addresses, VLANs and
 bonds for the machines it boots on, further kernel module groups and firmware,
@@ -236,7 +236,7 @@ goes into the image, matched by MAC address or interface name.
 
 ### `modules` { #modules }
 
-Type: list of module · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: list of module · Default: `[ ]` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 NixOS modules every image carries, after its platform's modules and before its own.
 The installer does not carry them: it holds no config, so the extensions that read
@@ -244,13 +244,13 @@ config have nothing to do there; `installer.modules` are its own.
 
 ### `nixpkgs` { #nixpkgs }
 
-Type: any · Default: the nixpkgs chalkos is tested against · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: any · Default: the nixpkgs chalkos is tested against · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 nixpkgs whose `lib.nixosSystem` evaluates the images and whose packages they are built from. chalkos's own programs are built with chalkos's Go toolchain, whichever nixpkgs this is.
 
 ### `osCA` { #osca }
 
-Type: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 Public part of the cluster's secrets (`secrets.pub.json` from `chalkctl gen secrets`,
 version 4), whose OS CA every image and the installer carry, so
@@ -261,7 +261,7 @@ Example: `./secrets.pub.json`
 
 ### `revision` { #revision }
 
-Type: string or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: string or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 The git revision the images are built from, which every image directory's and the
 installer's `metadata.json` record and chalkctl shows beside an image's root hash. It
@@ -272,7 +272,7 @@ Example: `self.rev or self.dirtyRev or null`
 
 ### `specialArgs` { #specialargs }
 
-Type: map of any · Default: `{ }` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: map of any · Default: `{ }` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 Arguments every image's NixOS modules receive besides NixOS's own, such as a flake's inputs. `chalkosLib` is chalkos's own and refused.
 
@@ -280,13 +280,13 @@ Example: `{ inherit inputs; }`
 
 ### `system` { #system }
 
-Type: string · Default: `"x86_64-linux"` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: string · Default: `"x86_64-linux"` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 Platform the images are built for, as Nix names it.
 
 ### `tag` { #tag }
 
-Type: string or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/trevex/chalkos/blob/main/lib/images-arguments.nix)
+Type: string or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 The git tag the images are built from, such as a release's, recorded and shown like
 `revision`. Nix cannot read git tags, so whatever builds a release passes it.

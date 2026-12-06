@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // The flavor's tab shows the blocks of its status hooks, status.admin's too, as chalkctl status

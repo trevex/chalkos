@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/imageref"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // normalisers turn a string into the form it compares in, and refuse a string they cannot read,

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // A merge patch follows RFC 7386: null deletes, objects merge, anything else replaces.

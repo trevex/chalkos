@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // ConfigVersion is the version of the client file this package reads and writes.

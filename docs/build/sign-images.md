@@ -34,7 +34,7 @@ You need:
 
 - An image directory, as [Your first image flake](first-image.md) builds it into
   `images/node-metal`.
-- chalkctl and chalkbuild. chalkbuild comes from `nix shell github:trevex/chalkos#chalkbuild`, or
+- chalkctl and chalkbuild. chalkbuild comes from `nix shell github:chalkos-dev/chalkos#chalkbuild`, or
   from `chalkos.packages.${system}.chalkbuild` in the cluster flake's dev shell.
 
 Plan the keys once for the cluster's lifetime.

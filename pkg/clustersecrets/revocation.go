@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/trustlists"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
 // The lists' types are trustlists', which chalkd and the cluster registry refuse by.

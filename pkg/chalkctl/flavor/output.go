@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 )
 
 // Output is the format a read command prints in, as -o, --output gives it.

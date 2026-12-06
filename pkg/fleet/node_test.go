@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // homelab is fleet documents of a control plane and a worker that share cluster/ and run the

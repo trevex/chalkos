@@ -19,8 +19,8 @@ import (
 	"text/template"
 	"text/template/parse"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 const usage = `usage: chalkos-render template TEMPLATE FILE

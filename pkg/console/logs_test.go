@@ -10,9 +10,9 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // The Logs tab follows the journal of the boot and marks the errors.
@@ -112,7 +112,7 @@ func TestLogsUnprintable(t *testing.T) {
 	c := consoletest.Normal()
 	c.Lines = []string{
 		"2026-11-13T11:53:15+00:00 node1 chalkd[612]: panic: boom",
-		"2026-11-13T11:53:15+00:00 node1 chalkd[612]: \t/build/source/pkg/chalkd/server.go:412 +0x1d4 github.com/trevex/chalkos/pkg/chalkd.(*Server).Logs",
+		"2026-11-13T11:53:15+00:00 node1 chalkd[612]: \t/build/source/pkg/chalkd/server.go:412 +0x1d4 github.com/chalkos-dev/chalkos/pkg/chalkd.(*Server).Logs",
 		"2026-11-13T11:53:16+00:00 node1 demo[700]: \x1b[31mred\x1b[0m\x1b[2J and \x07 a bell",
 	}
 	tm := consoletest.Start(t, console.New(c, consoletest.Options()))

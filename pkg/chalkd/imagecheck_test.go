@@ -10,11 +10,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/imagecheck"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/storage"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // recording runs the checker as run does and keeps the input of each run.

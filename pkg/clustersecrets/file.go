@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 var (

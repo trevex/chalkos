@@ -13,10 +13,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/networkdschema"
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/networkdschema"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // The x-chalkos-* keywords a kind's schema may hold. compile decodes them strictly and refuses a

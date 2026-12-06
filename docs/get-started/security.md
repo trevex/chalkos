@@ -69,7 +69,7 @@ lists the packages of its NixOS system and its kernel with their versions, licen
 The [OpenSSF Scorecard](https://scorecard.dev/) checks the repository's supply-chain practices
 each week and on each push to `main`: branch protection, pinned dependencies, signed releases,
 token permissions of the workflows and more. The
-[results](https://scorecard.dev/viewer/?uri=github.com/trevex/chalkos) are public, and the
+[results](https://scorecard.dev/viewer/?uri=github.com/chalkos-dev/chalkos) are public, and the
 README's badge shows the score.
 
 ## Security Insights

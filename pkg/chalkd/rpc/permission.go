@@ -3,8 +3,8 @@
 package rpc
 
 import (
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/pki"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Permission is where a procedure may be called, the least role it needs, whether the console

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/askpassword/askpasswordtest"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword/askpasswordtest"
 )
 
 func TestParse(t *testing.T) {

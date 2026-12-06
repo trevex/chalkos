@@ -1,5 +1,5 @@
 # The images a release of chalkos publishes, by the name of the repository each is pushed to below
-# ghcr.io/trevex/chalkos: <repository>-<platform> for each kind of image below, on metal and KVM.
+# ghcr.io/chalkos-dev/chalkos: <repository>-<platform> for each kind of image below, on metal and KVM.
 # Each is mkImage's image, with its repository and tag besides: the tag is v<version> of
 # version.nix, which the images record as their tag, with the commit's revision. They carry no OS
 # CA, so in maintenance mode they accept any client until they are installed, and are unsigned:
@@ -13,7 +13,7 @@
 let
   inherit (self.lib) version;
   tag = "v${version}";
-  registry = "ghcr.io/trevex/chalkos";
+  registry = "ghcr.io/chalkos-dev/chalkos";
   platforms = [
     "metal"
     "kvm"
@@ -26,7 +26,7 @@ let
     in
     "${d 0 4 date}-${d 4 2 date}-${d 6 2 date}T${d 8 2 date}:${d 10 2 date}:${d 12 2 date}Z";
   annotations = {
-    "org.opencontainers.image.source" = "https://github.com/trevex/chalkos";
+    "org.opencontainers.image.source" = "https://github.com/chalkos-dev/chalkos";
     "org.opencontainers.image.licenses" = "Apache-2.0";
   }
   // lib.optionalAttrs (self ? lastModifiedDate) {

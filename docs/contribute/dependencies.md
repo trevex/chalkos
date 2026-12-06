@@ -176,7 +176,7 @@ log. It needs network access to the Go module proxy.
 Renovate runs as the Mend Renovate GitHub App, which a maintainer installs once:
 
 1. Install the [Mend Renovate App](https://github.com/apps/renovate) and give it access to
-   `trevex/chalkos` alone.
+   `chalkos-dev/chalkos` alone.
 2. Renovate reads `.github/renovate.json5` from `main` and runs once the file is there. Its
    first run opens the Dependency Dashboard issue, which lists the updates as awaiting the
    schedule until the next Monday morning. Tick an update's box on the dashboard to have

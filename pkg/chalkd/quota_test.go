@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 )
 
 // peerContext is the context of a call of the client certificate raw.

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Revocation is a cutoff: node and client certificates of Name issued before IssuedBefore (by

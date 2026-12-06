@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 const rootHash = "a334de1f08f79f925c9c65187238eb212b5f408c378f0f3a361ee8d395c94ddd"

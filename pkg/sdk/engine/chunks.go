@@ -4,7 +4,7 @@ import (
 	"errors"
 	"io"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 // ChunkSize is how much of an image one install or upgrade message carries.

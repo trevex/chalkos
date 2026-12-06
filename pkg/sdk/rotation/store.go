@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
 // ErrConflict is the error of a Store's Save when the stored secrets changed since the Load that

@@ -8,11 +8,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/filecopy"
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/filecopy"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
 // SignDirectory copies the image directory in to the new directory out, signs the UKI and boot

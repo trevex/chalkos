@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/secureboot/secureboottest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot/secureboottest"
 )
 
 // TestSecurebootNew writes the keys named after their directory and prints how to sign images

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // An executor that crashes right after db-3 took its activation leaves its record Running; a

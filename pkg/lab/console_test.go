@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 var factRE = regexp.MustCompile(`CHALKTEST (\w+)=(\S*)`)

@@ -19,7 +19,7 @@ The config kinds an image accepts, and the kinds a unit reads.
 
 ### `chalkos.kinds` { #chalkoskinds }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/kinds/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kinds/default.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/kinds/default.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/kinds/default.nix)
 
 Config kinds the image accepts, by kind name. A node's config is a set of documents of
 these kinds; chalkctl and chalkd validate each against the kind's schema.
@@ -86,7 +86,7 @@ Example of `<name>.specRules`:
 
 ### `systemd.services.<name>.chalkos.kinds` { #systemdserviceschalkoskinds }
 
-Type: list of string · Default: `[ ]` · Declared in: [modules/node/runtime/grants.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/grants.nix)
+Type: list of string · Default: `[ ]` · Declared in: [modules/node/runtime/grants.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/grants.nix)
 
 Config kinds the unit reads, by name: attributes of `chalkos.kinds`, or networkd's
 `Network`, `NetDev` and `Link`. The documents of a kind of `chalkos.kinds` are in its
@@ -104,7 +104,7 @@ The values a node reads at a delivery, which change rules and effects compare.
 
 ### `chalkos.facts` { #chalkosfacts }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/kinds/facts.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kinds/facts.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/kinds/facts.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/kinds/facts.nix)
 
 Facts about the node that change rules read as `facts.<name>`, each from a file or a
 command. chalkd loads a fact when a rule first reads it and keeps it for the delivery: a
@@ -127,7 +127,7 @@ The programs that check a node's documents at each delivery, before the outputs 
 
 ### `chalkos.validators` { #chalkosvalidators }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/validators.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/validators.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/validators.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/validators.nix)
 
 Programs that check a node's documents for what the kinds' schemas and change rules do not
 see, such as what several documents mean together, by a name of the validator's own. chalkd
@@ -150,7 +150,7 @@ The files a node renders from its documents at each delivery.
 
 ### `chalkos.outputs` { #chalkosoutputs }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/outputs.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/outputs.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/outputs.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/outputs.nix)
 
 Config files of the node's services, by a name of the output's own, each rendered from
 documents by a program of the image's store. chalkd renders and checks every output
@@ -177,7 +177,7 @@ What a delivery does to units when outputs, documents or facts change.
 
 ### `chalkos.effects` { #chalkoseffects }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/effects.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/effects.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/effects.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/effects.nix)
 
 What a delivery does to the node's services, by a name of the effect's own. Once a
 delivery is applied, chalkd takes every effect one of whose `outputs` changed, the
@@ -211,7 +211,7 @@ The read-only commands a client of the node API runs on a node with chalkctl nod
 
 ### `chalkos.diagnostics` { #chalkosdiagnostics }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/diagnostics.nix](https://github.com/trevex/chalkos/blob/main/modules/node/diagnostics.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/diagnostics.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/diagnostics.nix)
 
 Read-only commands of the image that a client of the node API runs with
 `chalkctl node diag`, by names of the form `[a-z][a-z0-9-]*`. chalkd checks the caller's
@@ -250,7 +250,7 @@ The hooks of the image's flavor, those chalkd itself calls, and its orchestratio
 
 ### `chalkos.hooks` { #chalkoshooks }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/orchestration.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/orchestration.nix)
 
 The hooks of the image's flavor by name: programs built with `pkg/hook`. Their argument and
 facts schemas, effects and
@@ -271,7 +271,7 @@ The options within each, by their path below `chalkos.hooks`:
 
 ### `chalkos.nodeHooks.deliveryCheck` { #chalkosnodehooksdeliverycheck }
 
-Type: attribute set or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+Type: attribute set or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/orchestration.nix)
 
 The hook of `chalkos.hooks` that chalkd calls before a delivery changes the node: config,
 materials or trust delivered to the running image, config for a staged or upgraded image,
@@ -285,7 +285,7 @@ Example: `config.chalkos.hooks.check-delivery`
 
 ### `chalkos.orchestration` { #chalkosorchestration }
 
-Type: submodule or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
+Type: submodule or null · Default: `null` · Declared in: [modules/node/orchestration.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/orchestration.nix)
 
 The flavor's orchestration descriptor: its roles, waves, health, phases, constraints,
 consistency rules, flags, plan hook and rotations, checked against `chalkos.hooks` when the image
@@ -487,7 +487,7 @@ The configs an image's tests give it and what the image should make of them, whi
 
 ### `chalkos.tests` { #chalkostests }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/tests.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/tests.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/tests.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/tests.nix)
 
 Tests of the image, by a name of the test's own. A config test is a config a node could be
 given, and what the image makes of it, the files its outputs render, the refusals it gives
@@ -553,7 +553,7 @@ Example of `<name>.refusals`:
 
 ### `chalkos.testsOnBuild` { #chalkostestsonbuild }
 
-Type: boolean · Default: `false` · Declared in: [modules/node/runtime/tests.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/tests.nix)
+Type: boolean · Default: `false` · Declared in: [modules/node/runtime/tests.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/runtime/tests.nix)
 
 Whether the image directory's build runs the tests of `chalkos.tests` and fails when one
 does. The tests change neither the image's content nor its root hash; without this,
@@ -565,7 +565,7 @@ The files a flavor adds to its image's directory, which chalkctl reads with the 
 
 ### `chalkos.imageDirectory.annotations` { #chalkosimagedirectoryannotations }
 
-Type: map of string · Default: `{ }` · Declared in: [modules/node/base/image-directory.nix](https://github.com/trevex/chalkos/blob/main/modules/node/base/image-directory.nix)
+Type: map of string · Default: `{ }` · Declared in: [modules/node/base/image-directory.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/base/image-directory.nix)
 
 Annotations of the image's OCI manifest by key, which `metadata.json` records and
 `chalkbuild oci` writes into the manifest. The image sets
@@ -588,7 +588,7 @@ The flavor an image carries and its facts, which its flavor module sets.
 
 ### `chalkos.flavor` { #chalkosflavor }
 
-Type: string or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/trevex/chalkos/blob/main/modules/node/flavor.nix)
+Type: string or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/flavor.nix)
 
 The flavor the image carries, which its flavor module sets; null for a plain image. An image
 carries one flavor at most.
@@ -597,7 +597,7 @@ Example: `"chalktest"`
 
 ### `chalkos.flavorFacts` { #chalkosflavorfacts }
 
-Type: map of any or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/trevex/chalkos/blob/main/modules/node/flavor.nix)
+Type: map of any or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/flavor.nix)
 
 The facts of the image's flavor: a JSON object the image carries as
 /etc/chalkos/flavor-facts.json and its contract as `flavor-facts.json`, which a node's
@@ -612,7 +612,7 @@ The materials a flavor's clusters hold in the secrets file, the leaves issued fr
 
 ### `chalkos.secrets.grantTo` { #chalkossecretsgrantto }
 
-Type: map of list of string · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+Type: map of list of string · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/secrets.nix)
 
 The materials and leaves each unit, by its name such as `acmedb.service`, reads as systemd
 credentials: each file of a material is the credential `material_<name>.<file>`, such as
@@ -624,7 +624,7 @@ chalkd restarts the unit once the certificate is renewed. The node's public trus
 
 ### `chalkos.secrets.leaves` { #chalkossecretsleaves }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/secrets.nix)
 
 Certificates issued for each node that receives them, from an x509-ca material, when
 materials are delivered. They are never stored in the secrets file.
@@ -644,7 +644,7 @@ The options within each, by their path below `chalkos.secrets.leaves`:
 
 ### `chalkos.secrets.materials` { #chalkossecretsmaterials }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/secrets.nix)
 
 Managed materials of the image's flavor by name, which `chalkctl secrets sync` generates
 for each cluster and keeps in the secrets file. A name starts with a lower-case letter and
@@ -666,7 +666,7 @@ The options within each, by their path below `chalkos.secrets.materials`:
 
 ### `chalkos.secrets.shares` { #chalkossecretsshares }
 
-Type: list of submodule · Default: `[ ]` · Declared in: [modules/node/secrets.nix](https://github.com/trevex/chalkos/blob/main/modules/node/secrets.nix)
+Type: list of submodule · Default: `[ ]` · Declared in: [modules/node/secrets.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/secrets.nix)
 
 What the nodes each share's `to` selects receive: materials with their keys (`key`), their
 certificates or public keys alone (`trust`), and leaves issued for each node (`leaves`).
@@ -686,7 +686,7 @@ How the image's nodes renew their node certificates when they hold no node CA.
 
 ### `chalkos.nodeCertificate.renewVia` { #chalkosnodecertificaterenewvia }
 
-Type: submodule or null · Default: `null` · Declared in: [modules/node/node-certificate.nix](https://github.com/trevex/chalkos/blob/main/modules/node/node-certificate.nix)
+Type: submodule or null · Default: `null` · Declared in: [modules/node/node-certificate.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/node-certificate.nix)
 
 Where a node of the image that holds no node CA renews its node certificate: chalkd at an
 Endpoint, which signs it with the node CA it holds, through
@@ -713,7 +713,7 @@ The certificates and trusted keys of the image's services that a node reports in
 
 ### `chalkos.certificates` { #chalkoscertificates }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/trevex/chalkos/blob/main/modules/node/status-files.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/status-files.nix)
 
 Certificates the image's services keep, by the name Status reports each under: its expiry,
 fingerprint and a warning once less than a third of its lifetime remains. The node reports
@@ -729,7 +729,7 @@ The options within each, by their path below `chalkos.certificates`:
 
 ### `chalkos.trusts` { #chalkostrusts }
 
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/trevex/chalkos/blob/main/modules/node/status-files.nix)
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/status-files.nix)
 
 What the image's services trust, by the name Status reports each under: the fingerprints of
 the certificates and public keys of its files.

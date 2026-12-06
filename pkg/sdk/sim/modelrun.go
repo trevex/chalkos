@@ -9,7 +9,7 @@ import (
 
 	"cel.dev/cel-go/common/types"
 
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // modelState is a cluster's model state under simulation, which only the holder of the

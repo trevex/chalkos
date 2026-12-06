@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // Program is one call of a hook program.

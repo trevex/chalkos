@@ -5,7 +5,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/upgrade"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // fakeSlots stand in for the boot disk's image slots. Each call goes to the function set for it,

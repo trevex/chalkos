@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // greetingSchema is a Greeting kind whose message is refused when longer than 12 characters, or

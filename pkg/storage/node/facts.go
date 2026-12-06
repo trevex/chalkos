@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // The facts chalkos-storage reports to the storage rules about the machine's disks and keyslots;

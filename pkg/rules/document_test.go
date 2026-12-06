@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // laneSpec is the spec of Lane, the kind Zone's rules look documents up of.

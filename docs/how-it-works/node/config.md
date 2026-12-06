@@ -86,7 +86,7 @@ An image declares only the kinds its modules bring. An extension adds kinds of i
 outside `chalkos.dev`, declared in the NixOS modules of an image, as
 [Declare a config kind](../../build/declare-a-kind.md) shows. Their documents go into the same files
 as chalkos's. The `Rack` kind of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) records
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) records
 where a node is mounted, and the example's node file holds one:
 
 ```yaml

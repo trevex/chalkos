@@ -412,7 +412,7 @@ unset CHALKOSCONFIG CHALKOSFLEET
 
 ## What next
 
-- [`examples/extensions`](https://github.com/trevex/chalkos/tree/main/examples/extensions) holds
+- [`examples/extensions`](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) holds
   this extension beside a second one, `Rack`, whose rule reads a fact about the node.
 - [How an extension fits together](index.md#how-an-extension-fits-together) shows where each part
   runs and which parts can refuse a delivery.

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/modulepolicy"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/uki"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/modulepolicy"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 var policyRoot = strings.Repeat("ab", 32)

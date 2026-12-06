@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // Trigger is when something happens in a simulation: at a virtual time since the start, or a

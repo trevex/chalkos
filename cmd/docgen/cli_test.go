@@ -189,7 +189,7 @@ func TestSiteLinks(t *testing.T) {
 	docs := t.TempDir()
 	os.MkdirAll(filepath.Join(docs, "how-it-works", "node"), 0o755)
 	os.WriteFile(filepath.Join(docs, "how-it-works", "node", "upgrades.md"), []byte("---\ntitle: \"Upgrades\"\n---\n\n# Upgrades\n\n## A rolled-back node stops the run\n\n## The `chalkd` [slot](x.md) writes { #slot-writes }\n"), 0o644)
-	in := "See https://trevex.github.io/chalkos/how-it-works/node/upgrades/ and\nhttps://trevex.github.io/chalkos/how-it-works/node/upgrades/#a-rolled-back-node-stops-the-run,\nhttps://trevex.github.io/chalkos/how-it-works/node/upgrades/#slot-writes."
+	in := "See https://chalkos.dev/how-it-works/node/upgrades/ and\nhttps://chalkos.dev/how-it-works/node/upgrades/#a-rolled-back-node-stops-the-run,\nhttps://chalkos.dev/how-it-works/node/upgrades/#slot-writes."
 	want := "See [Upgrades](../../how-it-works/node/upgrades.md) and\n[A rolled-back node stops the run](../../how-it-works/node/upgrades.md#a-rolled-back-node-stops-the-run),\n[The chalkd slot writes](../../how-it-works/node/upgrades.md#slot-writes)."
 	got, err := siteLinks(in, docs)
 	if err != nil {
@@ -199,8 +199,8 @@ func TestSiteLinks(t *testing.T) {
 		t.Errorf("siteLinks =\n%s\nwant\n%s", got, want)
 	}
 	for _, bad := range []string{
-		"https://trevex.github.io/chalkos/how-it-works/node/gone/",
-		"https://trevex.github.io/chalkos/how-it-works/node/upgrades/#gone",
+		"https://chalkos.dev/how-it-works/node/gone/",
+		"https://chalkos.dev/how-it-works/node/upgrades/#gone",
 	} {
 		if _, err := siteLinks(bad, docs); err == nil {
 			t.Errorf("siteLinks(%s) found a page", bad)

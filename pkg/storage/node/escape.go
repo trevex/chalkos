@@ -3,7 +3,7 @@ package node
 import (
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // escapePath escapes an absolute path for use in a unit name, as `systemd-escape --path` does.

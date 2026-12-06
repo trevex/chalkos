@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/cli/clitest"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // run runs chalkcfg with args on s and returns its stdout, stderr and exit status.

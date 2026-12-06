@@ -11,7 +11,7 @@ import (
 	"cel.dev/cel-go/common/cost"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // A rule's cost limit. The build estimates a rule's cost with the sizes its kind's schema bounds

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/esp"
-	"github.com/trevex/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
 // TestPrevious finds the image a rollback boots: of the image's entries below the booted one's

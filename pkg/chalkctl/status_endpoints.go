@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // endpointTimeout bounds each step of an endpoint check: the TCP connection and the TLS

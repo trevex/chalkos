@@ -344,7 +344,7 @@ func prose(text string) string {
 // terminal: the page's path below the docs directory without .md, and an anchor. A section's index
 // page has a URL that looks like a page's of that name, so help links the pages of a section and
 // not its index.
-var siteLink = regexp.MustCompile(`https://trevex\.github\.io/chalkos/((?:[a-z0-9-]+/)*)(#[a-z0-9-]+)?`)
+var siteLink = regexp.MustCompile(`https://chalkos\.dev/((?:[a-z0-9-]+/)*)(#[a-z0-9-]+)?`)
 
 // siteLinks makes the links of help to the site links to its pages in docs, titled by the heading
 // the anchor names or else by the page's title. A page or anchor that does not exist is an error.

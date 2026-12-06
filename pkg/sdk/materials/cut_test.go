@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
 var (

@@ -8,7 +8,7 @@ description: "Declare a config kind in a NixOS module, so each node's YAML carri
 This page is for an image author whose service needs a value that differs from node to node. At
 the end the image declares a kind of its own, each node's YAML holds documents of that kind, and
 chalkctl refuses a misspelled field before anything reaches a node. The examples use the
-`Hardware` kind of the [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions),
+`Hardware` kind of the [extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions),
 which records a node's server vendor and model.
 
 ## Before you begin
@@ -385,7 +385,7 @@ removal.
 
 ## Compare with the extensions example's kinds
 
-The [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) declares
+The [extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) declares
 two kinds:
 
 - `hardware.nix` declares `Hardware`, the server's vendor, model and asset tag. An

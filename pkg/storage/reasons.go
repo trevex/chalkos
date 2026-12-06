@@ -1,8 +1,8 @@
 package storage
 
 import (
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // ReasonNoFallbackSecret is why a node refuses a new TPM2-encrypted volume that needs the fallback

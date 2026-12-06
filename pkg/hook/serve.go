@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
 // maxRequest bounds the ProgramRequest a program reads.

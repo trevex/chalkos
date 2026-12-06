@@ -3,10 +3,10 @@ version: v2
 plugins:
   - local: protoc-gen-go
     out: .
-    opt: module=github.com/trevex/chalkos
+    opt: module=github.com/chalkos-dev/chalkos
   - local: protoc-gen-connect-go
     out: .
-    opt: module=github.com/trevex/chalkos
+    opt: module=github.com/chalkos-dev/chalkos
   # The API's reference page: the node API and each flavor's, on one page.
   - local: protoc-gen-doc
     out: docs/reference

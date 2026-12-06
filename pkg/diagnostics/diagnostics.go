@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // MaxOutput is the most chalkd sends of what a run prints, on standard output and error together.

@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // FromJSON is the document a JSON object holds, its numbers kept as json.Number so no digit is

@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 func main() {

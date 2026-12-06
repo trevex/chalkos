@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
 // The acmedb flavor's hooks, as spec examples write them.

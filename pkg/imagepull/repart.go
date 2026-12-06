@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
 // repartSeed is the seed an image's build runs systemd-repart with: the default of NixOS's

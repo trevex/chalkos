@@ -35,7 +35,7 @@ jobs:
   # an older one. A merged release pull request whose run is cancelled is released by the next
   # push to main or by starting this workflow by hand without dry-run.
   release-please:
-    if: github.repository == 'trevex/chalkos' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run))
+    if: github.repository == 'chalkos-dev/chalkos' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run))
     runs-on: ubuntu-latest
     concurrency:
       group: release-please
@@ -511,7 +511,7 @@ jobs:
             echo '  --predicate-type https://cyclonedx.org/bom'
             echo '```'
             echo
-            echo "[Releases](https://trevex.github.io/chalkos/get-started/releases/) describes each step."
+            echo "[Releases](https://chalkos.dev/get-started/releases/) describes each step."
           } >section.md
           cat section.md >>"$GITHUB_STEP_SUMMARY"
       # A run that publishes again replaces the section it added before.

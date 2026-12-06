@@ -3,7 +3,7 @@ package config
 import (
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Set is a node's whole config: every document valid against the image's schemas, with schema

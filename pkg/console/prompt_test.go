@@ -10,10 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/askpassword/askpasswordtest"
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword/askpasswordtest"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // promptOptions are the test options with the requests of dir and a clock the test moves on;

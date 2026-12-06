@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
 // imagesFleet is fleet documents whose pools name each image: an image directory relative to the

@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // ReasonOf finds a detailed error's reason deep in a tree, and a node's ReasonDetail in a connect

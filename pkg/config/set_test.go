@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 const builtinSchemas = "../../test/fixtures/kinds/builtin"

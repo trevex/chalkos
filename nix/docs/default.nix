@@ -79,7 +79,7 @@ let
 
   # Declarations link to the repository rather than to the store path of the flake's source.
   root = toString ../../.;
-  repository = "https://github.com/trevex/chalkos/blob/main";
+  repository = "https://github.com/chalkos-dev/chalkos/blob/main";
   linkDeclarations =
     opt:
     opt

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/imagecheck"
-	"github.com/trevex/chalkos/pkg/reason"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // noFacts are the facts of a node with none: every fact is null.

@@ -12,12 +12,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
-	"github.com/trevex/chalkos/pkg/upgrade"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // TestStatusReportsTheBoot reads the boot from the ESP: the entry booted and whether it was

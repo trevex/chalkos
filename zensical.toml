@@ -3,9 +3,9 @@
 [project]
 site_name = "chalkos"
 site_description = "A toolkit that builds API-driven, immutable Linux distributions from NixOS modules, with Secure Boot, a TPM and A/B upgrades"
-site_url = "https://trevex.github.io/chalkos/"
-repo_url = "https://github.com/trevex/chalkos"
-repo_name = "trevex/chalkos"
+site_url = "https://chalkos.dev/"
+repo_url = "https://github.com/chalkos-dev/chalkos"
+repo_name = "chalkos-dev/chalkos"
 docs_dir = "docs"
 site_dir = "site"
 extra_css = ["stylesheets/chalkos.css"]

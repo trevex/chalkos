@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 // report is a shell command that prints a report of refusals of Demo documents, each "<name>

@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // Service is a unit granted config kinds, as /etc/chalkos/services.json records it: chalkd

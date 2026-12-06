@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 // TestParseTable counts sizes in the table's sectors, which older sfdisk versions do not name:

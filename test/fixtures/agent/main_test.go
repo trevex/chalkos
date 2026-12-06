@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/trevex/chalkos/test/fixtures/agent/sock"
+	"github.com/chalkos-dev/chalkos/test/fixtures/agent/sock"
 )
 
 // The status names the Manifests granted as credentials, the reloads and the facts output, and

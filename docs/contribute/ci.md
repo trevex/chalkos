@@ -249,7 +249,7 @@ sets up the caches for the jobs of both workflows.
 
 `nix/release.nix` builds the images a release of chalkos publishes, the flake output
 `releaseImages`. Each kind of image that its list `kinds` names gets one image on metal and one on
-KVM, named `<repository>-<platform>` after the repository below `ghcr.io/trevex/chalkos/` that a
+KVM, named `<repository>-<platform>` after the repository below `ghcr.io/chalkos-dev/chalkos/` that a
 release pushes it to. The list is empty at present: a release publishes chalkctl, chalkbuild, the
 installer and their SBOMs, and no node image. Whether a flavorless base image is published is
 decided later. Kubernetes and router images built with chalkos come from

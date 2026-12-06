@@ -244,6 +244,6 @@ builds the image's schemas and provides nixfmt.
 ## Publishing
 
 The workflow `.github/workflows/docs.yml` builds `.#docs` on every push to `main` and deploys
-the result to GitHub Pages, at <https://trevex.github.io/chalkos/>. It runs no other check, so a
+the result to GitHub Pages, at <https://chalkos.dev/>. It runs no other check, so a
 change is checked locally before it is merged. The documentation is not versioned: the site
 describes `main`.

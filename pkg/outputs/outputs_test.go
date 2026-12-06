@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // script writes an executable shell script and returns its path; it reads its input on stdin and

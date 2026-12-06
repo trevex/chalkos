@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // enterGuard is how long a prompt ignores Enter after it comes on screen, so an Enter meant for

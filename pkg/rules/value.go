@@ -6,7 +6,7 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // A StringRule is a CEL expression over the config a node runs and the node that gives a string,

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // Stored is the config an image's slot on STATE keeps.

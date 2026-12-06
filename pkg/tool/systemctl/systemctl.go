@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Show returns the properties props of units, each unit's in the order given, or of the manager

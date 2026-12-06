@@ -10,10 +10,10 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/hook/hooktest"
-	"github.com/trevex/chalkos/test/fixtures/hooks/fixture"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook/hooktest"
+	"github.com/chalkos-dev/chalkos/test/fixtures/hooks/fixture"
 )
 
 func TestMain(m *testing.M) {

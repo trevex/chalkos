@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/imagesign"
-	"github.com/trevex/chalkos/pkg/lab"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/imagesign"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // TestMain denies io_uring to the QEMU the tests start, as chalklab does, and copies the fixtures.

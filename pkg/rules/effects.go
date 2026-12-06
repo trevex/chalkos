@@ -5,7 +5,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // An EffectRule is the rule of an effect, as the image's effects.json declares it: a CEL

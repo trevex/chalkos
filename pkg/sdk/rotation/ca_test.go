@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/sdk/rotation"
-	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // The node CA's rotation runs in one go: every node trusts the new node CA besides the old one at

@@ -7788,7 +7788,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\bShutdown\x12 .chalkos.node.v1.ShutdownRequest\x1a!.chalkos.node.v1.ShutdownResponse\x12F\n" +
 	"\x05Fence\x12\x1d.chalkos.node.v1.FenceRequest\x1a\x1e.chalkos.node.v1.FenceResponse\x12X\n" +
 	"\vUpdateTrust\x12#.chalkos.node.v1.UpdateTrustRequest\x1a$.chalkos.node.v1.UpdateTrustResponse\x12s\n" +
-	"\x14IssueNodeCertificate\x12,.chalkos.node.v1.IssueNodeCertificateRequest\x1a-.chalkos.node.v1.IssueNodeCertificateResponseB2Z0github.com/trevex/chalkos/pkg/api/node/v1;nodev1b\x06proto3"
+	"\x14IssueNodeCertificate\x12,.chalkos.node.v1.IssueNodeCertificateRequest\x1a-.chalkos.node.v1.IssueNodeCertificateResponseB7Z5github.com/chalkos-dev/chalkos/pkg/api/node/v1;nodev1b\x06proto3"
 
 var (
 	file_chalkos_node_v1_node_proto_rawDescOnce sync.Once

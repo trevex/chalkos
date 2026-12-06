@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/imageref"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // UnpinnedImages names each image reference in the documents that has a tag but no digest.

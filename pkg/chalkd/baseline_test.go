@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // The baseline records the hashes of the kinds the node ran, which a retry compares with.

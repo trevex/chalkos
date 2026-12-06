@@ -18,7 +18,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/trevex/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
 // Registry serves an empty registry from memory until the test ends and returns its host,

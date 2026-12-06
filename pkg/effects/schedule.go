@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Readiness is a read-only, image-owned probe run before an effect. Exit 75 asks

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // fixedAcross refuses the config of the node name, as the fleet documents give it, when it

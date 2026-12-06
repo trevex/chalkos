@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // networkFixture holds the schemas of networkd's Network and NetDev kinds, as an image generates

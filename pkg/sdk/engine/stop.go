@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // Stopper asks the runs whose context carries it to stop at their next safe point: between two

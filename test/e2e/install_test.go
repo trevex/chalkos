@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/lab"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // consoleFacts say that the console runs on tty1 without restarting and the getty it replaces does

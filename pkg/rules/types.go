@@ -13,7 +13,7 @@ import (
 	"cel.dev/cel-go/common/types"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // SchemaTypes are the CEL types of JSON Schemas, as rules read a kind's documents and descriptors

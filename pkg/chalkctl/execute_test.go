@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/cli/clitest"
+	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 )
 
 // execute runs args as the chalkctl program does and returns its exit status.

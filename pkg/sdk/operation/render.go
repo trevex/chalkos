@@ -4,7 +4,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // rendered is a render step's text.

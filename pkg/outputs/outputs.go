@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 const (

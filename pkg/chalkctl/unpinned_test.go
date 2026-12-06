@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/chalkd"
-	imagecontract "github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd"
+	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // unpinnedDemo is the warning of the Demo document withUnpinnedImage gives n1, whose image names

@@ -6,7 +6,7 @@ description: "How to contribute to chalkos: what a change needs and where to sta
 # Contribute
 
 These pages are for contributors who change chalkos itself. chalkos takes changes as pull requests
-against `main` on [GitHub](https://github.com/trevex/chalkos). A change is ready when it carries
+against `main` on [GitHub](https://github.com/chalkos-dev/chalkos). A change is ready when it carries
 its tests, the documentation it affects, formatted code, and passing flake checks for what it
 touches.
 

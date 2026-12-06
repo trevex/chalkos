@@ -51,7 +51,7 @@ Boot, you also need:
   enrolment. A machine whose firmware is in Setup Mode gets them from
   [`chalkctl secureboot enroll`](#enrol-the-secure-boot-keys) before the install;
 - chalkbuild on the machine that holds `keys/db.key`, from
-  `nix shell github:trevex/chalkos#chalkbuild` or the cluster flake's development shell.
+  `nix shell github:chalkos-dev/chalkos#chalkbuild` or the cluster flake's development shell.
 
 A physical machine boots the installer from a USB stick larger than the installer ISO, about
 450 MiB, or from a BMC that mounts an ISO as virtual media.
@@ -128,7 +128,7 @@ The `.iso` boots from a CD, from virtual media and written to a USB stick. The `
 system as a plain disk image, for machines that boot better from one. The installer takes its
 addresses by DHCP and SLAAC; [Customise the installer](../build/customise-installer.md) gives it
 static addresses, VLANs, bonds or extra drivers. Use the cluster's installer: the generic one of
-the chalkos flake, `github:trevex/chalkos#installer`, has no OS CA and accepts any client, as the
+the chalkos flake, `github:chalkos-dev/chalkos#installer`, has no OS CA and accepts any client, as the
 release's does.
 
 Sign a copy of the installer's directory, its raw image and its ISO, with the same key as the

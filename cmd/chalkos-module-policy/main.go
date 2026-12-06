@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/modulepolicy"
+	"github.com/chalkos-dev/chalkos/pkg/modulepolicy"
 )
 
 const usage = `usage: chalkos-module-policy load

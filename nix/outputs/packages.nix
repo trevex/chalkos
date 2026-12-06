@@ -16,7 +16,7 @@ let
     program.overrideAttrs (
       final: old: {
         ldflags = old.ldflags ++ [
-          "-X github.com/trevex/chalkos/pkg/version.Revision=${self.rev or self.dirtyRev or "unknown"}"
+          "-X github.com/chalkos-dev/chalkos/pkg/version.Revision=${self.rev or self.dirtyRev or "unknown"}"
         ];
         passthru = old.passthru // {
           sbom = sbom.program final.finalPackage;

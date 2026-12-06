@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 // poolSchema is an extension kind as the kinds module writes it, with a uniqueness declaration of
