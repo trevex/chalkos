@@ -93,8 +93,10 @@ when it does not hold them yet or holds older ones: another cluster's, or anothe
 material other than its leaves. --materials delivers them, fresh leaves included, even when the
 node holds them and its config is unchanged. A node whose certificate was issued before its
 name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, which delivers
-to it but renews no certificate of it, with a warning, and a cluster whose fleet documents list a
-retired name gets nothing. The cluster's pending revocations run first.
+to it but renews no node certificate of it, with a warning, and a cluster whose fleet documents
+list a retired name gets nothing. The cutoff covers the node certificate alone: a revoked node
+that gets its materials with --ignore-revoked, as with --materials, gets fresh leaves, which the
+cluster's own software accepts. The cluster's pending revocations run first.
 
 ## Flags
 
