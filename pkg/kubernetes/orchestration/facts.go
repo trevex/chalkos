@@ -76,16 +76,16 @@ func Facts(st *kubernetesv1.StatusResponse, etcd NodeEtcd) NodeFacts {
 	for _, p := range st.GetControlPlaneStaticPods() {
 		switch p.GetName() {
 		case "kube-controller-manager":
-			f.Versions.ControllerManager = releaseOf(p.GetImage())
+			f.Versions.ControllerManager = Release(p.GetImage())
 		case "kube-scheduler":
-			f.Versions.Scheduler = releaseOf(p.GetImage())
+			f.Versions.Scheduler = Release(p.GetImage())
 		}
 	}
 	return f
 }
 
-// releaseOf is the release an image reference's tag names, as 1.37.3; "" without one.
-func releaseOf(ref string) string {
+// Release is the release an image reference's tag names, as 1.37.3; "" without one.
+func Release(ref string) string {
 	r, err := imageref.Parse(ref)
 	if err != nil {
 		return ""

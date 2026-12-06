@@ -1,0 +1,942 @@
+{
+  "apiVersions": [
+    "hook.chalkos.dev/v1"
+  ],
+  "hooks": [
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "apiServers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "node": {
+                  "type": "string"
+                },
+                "ready": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "node",
+                "ready",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "ready": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "ready"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "apiServers",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "name": "api-servers",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "components-current",
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteEmptyDir": {
+            "type": "boolean"
+          },
+          "node": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_WRITE",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "evicted": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "marked": {
+            "type": "boolean"
+          },
+          "unmanaged": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "evicted",
+          "kept",
+          "marked",
+          "unmanaged"
+        ],
+        "type": "object"
+      },
+      "name": "drain",
+      "reasons": [
+        "kubernetes.chalkos.dev/EMPTYDIR_VOLUMES",
+        "kubernetes.chalkos.dev/DRAIN_FAILED",
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "600s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "etcd": {
+            "additionalProperties": false,
+            "properties": {
+              "clusterId": {
+                "type": "string"
+              },
+              "leader": {
+                "type": "string"
+              },
+              "learners": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "healthy": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "unhealthy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "healthy",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "voters": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "healthy": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "unhealthy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "healthy",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "clusterId",
+              "leader",
+              "learners",
+              "voters"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "etcd"
+        ],
+        "type": "object"
+      },
+      "name": "etcd-health",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "type": "boolean"
+          },
+          "leader": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "effect": "EFFECT_WRITE",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "etcd-leave",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_A_MEMBER",
+        "kubernetes.chalkos.dev/QUORUM_AT_RISK",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "300s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "clusterId": {
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "leader": {
+                  "type": "boolean"
+                },
+                "learner": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "peerUrls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "unhealthy": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "leader",
+                "learner",
+                "name",
+                "peerUrls"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clusterId",
+          "members"
+        ],
+        "type": "object"
+      },
+      "name": "etcd-members",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "reboot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node",
+          "reboot"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "etcd-quorum",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "type": "boolean"
+          },
+          "leader": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "member"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_WRITE",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "leader": {
+                "type": "boolean"
+              },
+              "learner": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "peerUrls": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "unhealthy": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "leader",
+              "learner",
+              "name",
+              "peerUrls"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      },
+      "name": "etcd-remove-member",
+      "reasons": [
+        "kubernetes.chalkos.dev/QUORUM_AT_RISK",
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/MEMBER_NOT_FOUND",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "addonsApplied": {
+            "type": "boolean"
+          },
+          "controlPlaneCurrent": {
+            "type": "boolean"
+          },
+          "etcd": {
+            "additionalProperties": false,
+            "properties": {
+              "clusterId": {
+                "type": "string"
+              },
+              "healthy": {
+                "type": "boolean"
+              },
+              "leader": {
+                "type": "boolean"
+              },
+              "learner": {
+                "type": "boolean"
+              },
+              "member": {
+                "type": "boolean"
+              },
+              "voter": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "clusterId",
+              "healthy",
+              "leader",
+              "learner",
+              "member",
+              "voter"
+            ],
+            "type": "object"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "nodeReady": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "versions": {
+            "additionalProperties": false,
+            "properties": {
+              "apiServer": {
+                "type": "string"
+              },
+              "controllerManager": {
+                "type": "string"
+              },
+              "kubelet": {
+                "type": "string"
+              },
+              "scheduler": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiServer",
+              "controllerManager",
+              "kubelet",
+              "scheduler"
+            ],
+            "type": "object"
+          },
+          "vip": {
+            "additionalProperties": false,
+            "properties": {
+              "holder": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "holder"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "addonsApplied",
+          "controlPlaneCurrent",
+          "etcd",
+          "kind",
+          "nodeReady",
+          "phase",
+          "versions",
+          "vip"
+        ],
+        "type": "object"
+      },
+      "name": "facts",
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "node-ready",
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "additionalProperties": false,
+            "properties": {
+              "allowDowngrade": {
+                "type": "boolean"
+              },
+              "deleteEmptyDir": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "allowDowngrade",
+              "deleteEmptyDir"
+            ],
+            "type": "object"
+          },
+          "nodes": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "desired": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "config": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "documents": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "apiVersion": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "spec": {
+                                "additionalProperties": {},
+                                "type": [
+                                  "object",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "apiVersion",
+                              "kind",
+                              "name",
+                              "spec"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "documents",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "image": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "imageJson": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "config",
+                    "image"
+                  ],
+                  "type": "object"
+                },
+                "running": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "config": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "documents": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "apiVersion": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "spec": {
+                                "additionalProperties": {},
+                                "type": [
+                                  "object",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "apiVersion",
+                              "kind",
+                              "name",
+                              "spec"
+                            ],
+                            "type": "object"
+                          },
+                          "type": [
+                            "array",
+                            "null"
+                          ]
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "documents",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "image": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "imageJson": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "config",
+                    "image"
+                  ],
+                  "type": "object"
+                },
+                "status": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "addonsApplied": {
+                      "type": "boolean"
+                    },
+                    "controlPlaneCurrent": {
+                      "type": "boolean"
+                    },
+                    "etcd": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "clusterId": {
+                          "type": "string"
+                        },
+                        "healthy": {
+                          "type": "boolean"
+                        },
+                        "leader": {
+                          "type": "boolean"
+                        },
+                        "learner": {
+                          "type": "boolean"
+                        },
+                        "member": {
+                          "type": "boolean"
+                        },
+                        "voter": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "clusterId",
+                        "healthy",
+                        "leader",
+                        "learner",
+                        "member",
+                        "voter"
+                      ],
+                      "type": "object"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "nodeReady": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "versions": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "apiServer": {
+                          "type": "string"
+                        },
+                        "controllerManager": {
+                          "type": "string"
+                        },
+                        "kubelet": {
+                          "type": "string"
+                        },
+                        "scheduler": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "apiServer",
+                        "controllerManager",
+                        "kubelet",
+                        "scheduler"
+                      ],
+                      "type": "object"
+                    },
+                    "vip": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "holder": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "holder"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "addonsApplied",
+                    "controlPlaneCurrent",
+                    "etcd",
+                    "kind",
+                    "nodeReady",
+                    "phase",
+                    "versions",
+                    "vip"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "desired",
+                "running",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "flags",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_READ",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "stages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "config": {
+                  "type": "string"
+                },
+                "done": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "requires": {
+                  "type": "string"
+                },
+                "select": {
+                  "type": "string"
+                },
+                "versions": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "config",
+                "image",
+                "name",
+                "select"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "stages"
+        ],
+        "type": "object"
+      },
+      "name": "plan",
+      "reasons": [
+        "kubernetes.chalkos.dev/VERSIONS_DIFFER",
+        "kubernetes.chalkos.dev/MAJOR_DIFFERS",
+        "kubernetes.chalkos.dev/MINOR_SKIPPED",
+        "kubernetes.chalkos.dev/DOWNGRADE_UNSUPPORTED",
+        "kubernetes.chalkos.dev/KUBELET_NEWER",
+        "kubernetes.chalkos.dev/KUBELET_TOO_OLD",
+        "kubernetes.chalkos.dev/VERSION_UNKNOWN"
+      ],
+      "timeout": "30s"
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "effect": "EFFECT_WRITE",
+      "facts": {
+        "additionalProperties": false,
+        "properties": {
+          "uncordoned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "uncordoned"
+        ],
+        "type": "object"
+      },
+      "name": "uncordon",
+      "reasons": [
+        "kubernetes.chalkos.dev/NOT_ETCD_MEMBER",
+        "kubernetes.chalkos.dev/REFUSED"
+      ],
+      "timeout": "30s"
+    }
+  ]
+}

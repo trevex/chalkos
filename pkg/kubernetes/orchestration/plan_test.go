@@ -69,7 +69,7 @@ func planOf(nodes []runs, named []string, tag string, images map[string]string) 
 func answer[F any](t *testing.T, r hook.Result[F]) *hookv1.RunResponse {
 	t.Helper()
 	h := hook.Read("test", func(_ context.Context, _ hook.Call, _ hook.None) hook.Result[F] { return r },
-		hook.Reasons(QuorumAtRisk, DowngradeUnsupported, MinorSkipped, MajorDiffers, KubeletNewer, KubeletTooOld, VersionsDiffer, VersionUnknown))
+		hook.Reasons(DowngradeUnsupported, MinorSkipped, MajorDiffers, KubeletNewer, KubeletTooOld, VersionsDiffer, VersionUnknown))
 	resp, err := h.Run(context.Background(), hook.Call{}, &structpb.Struct{})
 	if err != nil {
 		t.Fatal(err)

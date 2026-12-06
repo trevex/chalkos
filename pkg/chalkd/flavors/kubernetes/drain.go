@@ -193,7 +193,7 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 		slices.Sort(names)
 	}
 	if len(emptyDir) > 0 && !deleteEmptyDir {
-		return drained{}, &drainError{connect.CodeFailedPrecondition, fmt.Errorf("pods %s have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to evict them", strings.Join(emptyDir, ", "))}
+		return drained{}, &drainError{connect.CodeFailedPrecondition, emptyDirError(emptyDir)}
 	}
 	// failing holds why the last eviction of a pod not evicted yet failed, and budget whether a
 	// PodDisruptionBudget refused it.
@@ -273,6 +273,14 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 		}
 	}
 	return d, nil
+}
+
+// emptyDirError refuses a drain of a node with pods with emptyDir volumes, as namespace/name,
+// which an eviction would delete the data of.
+type emptyDirError []string
+
+func (e emptyDirError) Error() string {
+	return fmt.Sprintf("pods %s have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to evict them", strings.Join(e, ", "))
 }
 
 // evictionRefusal returns the HTTP status of an eviction the API server answered, and whether
