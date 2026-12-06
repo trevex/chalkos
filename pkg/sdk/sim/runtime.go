@@ -13,6 +13,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simrand"
 )
 
 // runtime is a scenario under simulation: its clusters, the triggers that wait to fire, the
@@ -63,6 +64,13 @@ type runtime struct {
 	// last side effect each node accepted, by cluster and node.
 	runLocks map[string]chan struct{}
 	fences   map[[2]string]uint64
+	// explore is the simulation's exploration, nil without one; runOf the run under way of each
+	// executor, by cluster; total the runs the simulation waits for, which a crash's resume adds
+	// to; done is closed once the simulation ended.
+	explore *exploring
+	runOf   map[[2]string]Run
+	total   int
+	done    chan struct{}
 }
 
 // timed is an action due at a virtual time since the start.
@@ -100,12 +108,13 @@ type countKey struct {
 }
 
 // newRuntime builds the scenario's clusters and registers its triggers.
-func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
+func newRuntime(sc Scenario, w *world, res *Result, opts simOptions) (*runtime, error) {
 	rt := &runtime{sc: sc, w: w, res: res, clusters: map[string]*simnode.Cluster{}, wake: make(chan struct{}, 1),
 		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}, sometimes: map[string]bool{},
 		crashed: map[[2]string]bool{}, running: map[[2]string]*runWatch{},
 		stores: map[[2]string]*engine.MemoryStore{}, ctls: map[string]*runCtl{},
 		runLocks: map[string]chan struct{}{}, fences: map[[2]string]uint64{},
+		runOf: map[[2]string]Run{}, done: make(chan struct{}),
 		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
 	for _, img := range sc.Images {
 		rt.imageNames[string(img.root())] = img.Name
@@ -120,11 +129,27 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 		}
 		cl.OnEvent = rt.onEvent(c.Name)
 		cl.Answer = rt.answer
+		cl.Seed = opts.seed
+		cl.Boot, cl.Latency = span(sc.Boot), span(sc.Latency)
+		if opts.explore != nil {
+			// An exploration draws latencies and boot times, so concurrent calls finish at
+			// instants the seed orders.
+			if len(sc.Latency) == 0 {
+				cl.Latency = simrand.Range{Min: time.Millisecond, Max: 40 * time.Millisecond}
+			}
+			if len(sc.Boot) == 0 {
+				cl.Boot = simrand.Range{Min: 30 * time.Second, Max: 90 * time.Second}
+			}
+		}
 		if w.model != nil {
 			rt.models[c.Name] = newModelState(w.model.m, c)
 		}
 		rt.clusters[c.Name] = cl
 	}
+	if opts.explore != nil {
+		rt.explore = &exploring{seed: opts.seed, rates: opts.explore.Faults, counts: map[string]int{}}
+	}
+	rt.total = len(sc.Runs)
 	for i, r := range sc.runs() {
 		ctl := &runCtl{stopper: engine.NewStopper(), lease: &lease{}}
 		rt.ctls[r.Name] = ctl
@@ -242,6 +267,7 @@ func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 		rt.signal()
 		rt.dead(cluster, e)
 		rt.fenced(cluster, e)
+		rt.inject(cluster, e)
 		if e.Executor != "" && e.Kind != simnode.KindRequest && e.Kind != simnode.KindHook && e.Kind != KindRun {
 			rt.mu.Lock()
 			w := rt.running[[2]string{cluster, e.Executor}]
@@ -284,6 +310,9 @@ func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 // cluster held.
 func (rt *runtime) answer(call simnode.Call) (string, bool) {
 	if a, ok := rt.scripted(call); ok {
+		return a, true
+	}
+	if a, ok := rt.injected(call); ok {
 		return a, true
 	}
 	if rt.w.model != nil {
@@ -401,6 +430,7 @@ func (rt *runtime) start(r Run) {
 	}
 	w := &runWatch{last: time.Now(), kinds: map[string]bool{}}
 	rt.running[key] = w
+	rt.runOf[key] = r
 	// A crashed executor's next run is a new process, whose requests are no dead executor's.
 	delete(rt.crashed, key)
 	ctx, cancel := context.WithCancel(rt.ctx)
@@ -434,6 +464,7 @@ func (rt *runtime) start(r Run) {
 		rt.res.trails[r.Name], rt.res.records[r.Name] = trail, rec
 		ctl.ended = true
 		delete(rt.running, key)
+		delete(rt.runOf, key)
 		rt.active--
 		rt.ended++
 		rt.mu.Unlock()
@@ -503,6 +534,11 @@ func (rt *runtime) simulate(ctx context.Context) []string {
 	for _, t := range rt.timed {
 		rt.after(t.at, t.act)
 	}
+	ticking := rt.tick()
+	defer func() {
+		close(rt.done)
+		ticking.Wait()
+	}()
 	for _, act := range rt.starts {
 		rt.do(act)
 	}
@@ -510,10 +546,14 @@ func (rt *runtime) simulate(ctx context.Context) []string {
 		// Every other goroutine waits now, on a timer or for good.
 		synctest.Wait()
 		rt.mu.Lock()
-		done := rt.ended == len(rt.sc.Runs)
+		done := rt.ended == rt.total
 		idle := rt.active == 0 && rt.pending == 0
+		pending := rt.pending
 		rt.mu.Unlock()
-		if done || idle && !rt.booting() {
+		// The simulation ends once every run ended, or none can start any more; then once the
+		// actions still due happened, as the end of a fault, for a bubble ends without
+		// goroutines that wait.
+		if (done || idle && !rt.booting()) && pending == 0 {
 			break
 		}
 		<-rt.wake
