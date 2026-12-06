@@ -13,6 +13,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -65,9 +66,12 @@ type Request struct {
 	// secrets record a rotation of another target in that cluster.
 	Target clustersecrets.Target
 	// Declarations are what the images of the target's cluster declare, which a begin generates
-	// the new values from and the driver finds the rotator of the target by; nil for the OS CA
-	// and the node CA.
+	// the new values from; nil for the OS CA and the node CA.
 	Declarations *materials.Declarations
+	// Bundle is the orchestration descriptor and hook table of the images of the target's
+	// cluster: a rotation its descriptor declares of the target runs as declared, and the target
+	// rotates generically without one. Nil for an image without a descriptor.
+	Bundle *orchestration.Bundle
 	// Begin starts a rotation of Target when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
 	Begin bool
@@ -199,8 +203,8 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // conflict. As a defence, a Step loads the Store again before each batch of deliveries, and once
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
-	// Flavors are the flavors the caller knows: they run the rotations of the targets they claim,
-	// give the nodes' roles their materials are cut for and say which nodes hold the node CA.
+	// Flavors are the flavors the caller knows: they give the nodes' roles their materials are
+	// cut for and say which nodes hold the node CA.
 	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
@@ -219,6 +223,9 @@ type Driver struct {
 
 	mu sync.Mutex
 	m  memo
+	// fake, when set, runs every target in place of its rotation, as the tests' fakes of the
+	// rotation machinery set it.
+	fake rotations
 }
 
 // memo is what a Driver remembers between Steps, of one rotation. A Driver that lost it sends a
@@ -322,12 +329,12 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case rot != nil && rot.Target != t.Name:
 		return progressOf(s), &clustersecrets.ErrRotationRuns{Target: clustersecrets.TargetOf(cluster, rot), Phase: rot.Phase}
 	}
-	rotator := rotatorOf(d.Flavors, t, req.Declarations, rot)
-	if rotator == nil {
-		if _, err := t.Materials(req.Declarations); err != nil {
-			return progressOf(s), err
-		}
-		return progressOf(s), fmt.Errorf("nothing rotates %s: none of the flavors passed claims it, and the images of cluster %s declare no material or group of the name", t, cluster)
+	rotator, err := rotatorOf(req.Bundle, t, req.Declarations, rot)
+	if d.fake != nil {
+		rotator, err = d.fake, nil
+	}
+	if err != nil {
+		return progressOf(s), err
 	}
 	if rk := rotationKeyOf(rot); rk != d.m.rotation {
 		d.m = memo{rotation: rk}
@@ -477,7 +484,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 }
 
 // gate is the pause after r's applied phase that proceed does not pass; nil without one.
-func gate(ctx context.Context, rotator Rotations, r *Run, proceed Proceed) (*Gate, error) {
+func gate(ctx context.Context, rotator rotations, r *Run, proceed Proceed) (*Gate, error) {
 	rot := r.rot
 	if !rotator.PausesAfter(r.Target(), rot.Phase) {
 		return nil, nil

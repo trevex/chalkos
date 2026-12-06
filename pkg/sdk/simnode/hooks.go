@@ -105,7 +105,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 		unlock = c.Lock()
 		return nil, ctx.Err()
 	}
-	resp, err := parseAnswer(answer, table.Flavor)
+	resp, err := ParseAnswer(answer, table.Flavor)
 	if err != nil {
 		return nil, err
 	}
@@ -132,9 +132,10 @@ func hookFacts(s *hookv1.HookSchema) bool {
 	return len(s.GetFacts().GetFields()["properties"].GetStructValue().GetFields()) > 0
 }
 
-// parseAnswer reads a script's answer: "OK [message]", "RETRY [<delay> [message]]", "DENIED
-// <REASON> [message]", a reason without a domain in the flavor's, or "FAILED [message]".
-func parseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
+// ParseAnswer reads a script's answer: "OK [message]", "RETRY [<delay> [message]]", "DENIED
+// <REASON> [message]", a reason without a domain in the flavor's, or "FAILED [message]", which
+// is the error chalkd gives a failed hook. rotationtest's nodes answer from scripts with it too.
+func ParseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
 	word, rest, _ := strings.Cut(answer, " ")
 	switch word {
 	case "OK":

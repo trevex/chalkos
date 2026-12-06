@@ -20,11 +20,13 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // rotationLab is a cluster of fake nodes and chalkctl with its secrets file.
@@ -742,7 +744,7 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Rotation: clustersecrets.Rotation{Target: clustersecrets.TargetOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
 	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
-	if err := (&rotation{a: &app{}}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
+	if err := stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 }
@@ -757,7 +759,7 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 	pe := &sdkrotation.PhaseError{Target: osCA, Rotation: rot, Started: true, Err: errors.New("no answer")}
-	if err := (&rotation{a: &app{}}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+	if err := stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
 	resume := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedSwitch}
@@ -932,5 +934,34 @@ func TestRotateTargetCompletion(t *testing.T) {
 	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile, Cluster: "lab"})
 	if err != nil || slices.Contains(out, "os-ca") || !slices.Contains(out, "lab/cas") {
 		t.Errorf("targets of --cluster lab: %q, %v", out, err)
+	}
+}
+
+// A rotation the images' descriptor declares runs the flavor's hooks: gate on every node in turn,
+// and at the pause after the accept the lines notes answers, before the command that continues.
+func TestRotateDeclaredRotation(t *testing.T) {
+	l := newRotationLab(t)
+	read := func(name string) hook.Handler {
+		return hook.Read(name, func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
+	}
+	table := simnode.Table(t, secretstest.Flavor, read("current"), read("notes"))
+	desc := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "rotations": {"tokenKey":
+		{"gate": {"hook": "current"}, "pauseAfter": ["accept"], "notes": {"hook": "notes", "on": {"anyOf": "true"}}}}}`
+	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), desc)
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "hooks.json"), string(table))
+	}
+	l.Nodes["cp1"].Script = map[string][]string{"notes": {"OK recreate the Secret s1"}}
+	if err := l.rotate("lab/tokenKey"); err != nil {
+		t.Fatalf("rotate: %v\n%s", err, l.ta.stdout)
+	}
+	out := l.ta.stdout.String()
+	for _, want := range []string{"  cp1: gate current on cp1: OK", "recreate the Secret s1\nContinue with chalkctl rotate lab/tokenKey --resume."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if l.phase() != "accept applied" {
+		t.Errorf("phase %q, want the accept applied", l.phase())
 	}
 }

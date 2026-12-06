@@ -5,17 +5,6 @@ import (
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// hooks are the plugins that implement the hook T, in their order.
-func hooks[T any](plugins []flavor.Plugin) []T {
-	var list []T
-	for _, p := range plugins {
-		if h, ok := p.(T); ok {
-			list = append(list, h)
-		}
-	}
-	return list
-}
-
 // pluginOf is the plugin of the flavor a node's Info names as the hook T; false for a plain image,
 // a flavor chalkctl lacks and a plugin without the hook.
 func pluginOf[T any](plugins []flavor.Plugin, name string) (T, bool) {
