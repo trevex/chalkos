@@ -20,7 +20,7 @@ func apiClientLab(t *testing.T) *side {
 	return k
 }
 
-// TestStatusReusesTheAPIClient reads a control plane's status, and with it the revoked nodes,
+// TestStatusReusesTheAPIClient reads a control plane's status, and with it the retired names,
 // with one client and one certificate for its API server, and builds another for a new share.
 func TestStatusReusesTheAPIClient(t *testing.T) {
 	k := apiClientLab(t)
@@ -31,7 +31,7 @@ func TestStatusReusesTheAPIClient(t *testing.T) {
 			t.Fatal(err)
 		}
 		if st.RevokedNodesError == "" {
-			t.Fatal("the revoked nodes were read without an API server")
+			t.Fatal("the retired names were read without an API server")
 		}
 		return k.api
 	}

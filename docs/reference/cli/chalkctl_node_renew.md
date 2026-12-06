@@ -18,15 +18,10 @@ start, so chalkctl trusts the node's old key: someone holding a leaked, expired 
 and sitting in its network path could receive the new certificate in its place. That is inherent
 to recovering a node; renewing node certificates before they expire avoids it.
 
-A node revoked with chalkctl node revoke is refused, as is any node while a flavor cannot say
-which nodes are revoked: in a Kubernetes cluster the control planes are asked first, and one
-whose own certificate expired cannot answer. --ignore-revoked renews without asking whether to:
-it reads which nodes are revoked beforehand, and after the delivery, also a failed one, has a
-control plane refresh the revocation of the node if it was revoked, so that it stays revoked
-until the new certificate expires. A node dropped from the list in between is revoked again.
-When the refresh fails, the command fails, naming what to run, and the secrets file records the
-revocation as not refreshed: chalkctl prunes no revoked node while it does, and rotate, node
-prune-revoked and the next command run with --ignore-revoked refresh it first.
+A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
+is refused, and so is every node of a cluster whose fleet documents list a retired name.
+--ignore-revoked renews a revoked node all the same: the cutoff moves past the new certificate in
+the secrets file, so the node stays revoked, and the other nodes get the moved cutoff.
 
 The command needs the secrets file.
 
@@ -38,7 +33,7 @@ The command needs the secrets file.
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
-| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Renew without asking whether the node is revoked. |
+| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Renew a node whose certificate its name's cutoff revokes; the cutoff moves past the new certificate, so it stays revoked. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 

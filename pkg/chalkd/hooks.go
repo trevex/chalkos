@@ -198,8 +198,8 @@ func noHook(table *hook.Table, name string) string {
 	return fmt.Sprintf("the image declares no hook %s; it declares %s", name, strings.Join(slices.Sorted(maps.Keys(table.Hooks)), ", "))
 }
 
-// hookRole refuses a caller without the role the hook needs. The console, which runs as root,
-// passes.
+// hookRole refuses a caller without the role the hook needs: a node peer reaches only hooks of
+// the node role, and only it does. The console, which runs as root, passes.
 func hookRole(ctx context.Context, name string, need pki.Role) error {
 	if onConsole(ctx) {
 		return nil
@@ -423,7 +423,7 @@ func (c hookCall) builtin(ctx context.Context, preq *hookv1.ProgramRequest, line
 	deadline := preq.Deadline.AsTime()
 	return handler.Run(ctx, hook.Call{ID: c.id, Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step,
 		Target: r.Target, Self: preq.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline,
-		Log: slog.New(slog.NewJSONHandler(lines, nil))}, r.Args)
+		Peer: rpc.Peer(ctx), Log: slog.New(slog.NewJSONHandler(lines, nil))}, r.Args)
 }
 
 // program runs a hook program, or a staged image's built-in hook through that image's chalkd, as

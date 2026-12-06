@@ -2,15 +2,23 @@ package kubernetes
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
+
+	"google.golang.org/protobuf/types/known/structpb"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
-	kubernetesview "github.com/trevex/chalkos/pkg/statusview/flavors/kubernetes"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
+)
+
+var (
+	_ sdkflavor.Revoker       = Flavor{}
+	_ sdkflavor.NodeCAHolders = Flavor{}
 )
 
 // StatusFunc reads the state of a node's Kubernetes.
@@ -28,93 +36,51 @@ func StatusVia(call func(ctx context.Context, name string, fn func(conn *client.
 	}
 }
 
-// RevokedNodes reads the revoked nodes by name from the first of the control planes whose
-// status lists them. A control plane that was never bootstrapped keeps no list, so a cluster
-// whose control planes all answer and none of which was bootstrapped has revoked no node yet: the
-// list is then nil. Otherwise the list is unknown while no control plane gives it: one does not
-// when it does not answer, left etcd or lost its etcd data, or cannot read the list. The error
-// then names why each did not.
-func RevokedNodes(ctx context.Context, controlPlanes []string, status StatusFunc) (map[string]*kubernetesv1.RevokedNode, error) {
-	var why []string
-	bootstrapped := false
-	for _, name := range controlPlanes {
-		k, err := status(ctx, name)
-		if errors.Is(err, ErrNoKubernetes) {
-			why = append(why, fmt.Sprintf("%s: is not bootstrapped: no Kubernetes", name))
-			continue
+// NodeCAHolders are the control planes.
+func (Flavor) NodeCAHolders(c sdkflavor.Cluster) []string {
+	names, _ := NodesOf(c, k8s.KindControlPlane, "")
+	return names
+}
+
+// Revoke has the first control plane that answers add a retired name to the names the API
+// server's admission policy refuses, through its revoke hook, and returns the line that says
+// what the hook did. A cutoff needs nothing from Kubernetes: a node reinstalled under its name
+// keeps it. A cluster without control planes has no API server to tell.
+func (Flavor) Revoke(ctx context.Context, nodes sdkflavor.Nodes, e sdkflavor.Entry) (string, error) {
+	if !e.Retired {
+		return "", nil
+	}
+	controlPlanes, err := NodesOf(nodes.Cluster(), k8s.KindControlPlane, "")
+	if err != nil || len(controlPlanes) == 0 {
+		return "", err
+	}
+	args, err := structpb.NewStruct(map[string]any{"node": e.Name, "retired": true})
+	if err != nil {
+		return "", err
+	}
+	// A write hook's result is kept under its run and step, so each call names a run of its own:
+	// a revocation run again, as a pending one, runs the hook again.
+	var id [8]byte
+	rand.Read(id[:])
+	req := hookcall.Request{Hook: k8s.RevokeHook, Cluster: nodes.Cluster().Name(), Run: "revoke-" + hex.EncodeToString(id[:]), Step: "revoke/" + e.Name, Target: e.Name, Args: args}
+	var answer *hookcall.Answer
+	// A node that is no control plane serving etcd, or whose API server does not answer yet,
+	// leaves the hook to the next control plane.
+	next := func(err error) bool {
+		if _, ok := errors.AsType[*hookcall.Retry](err); ok {
+			return true
 		}
-		if err != nil {
-			bootstrapped = bootstrapped || !notInstalledYet(err)
-			why = append(why, sdkflavor.Named(name, err).Error())
-			continue
+		if d, ok := errors.AsType[*hookcall.Denied](err); ok {
+			return d.Done([]string{k8s.ReasonNotAControlPlane.String()})
 		}
-		switch {
-		case !EverBootstrapped(k):
-			why = append(why, fmt.Sprintf("%s: is not bootstrapped: %s", name, k.State))
-			continue
-		case k.Phase != kubernetesv1.Phase_PHASE_BOOTSTRAPPED:
-			why = append(why, name+": "+k.State)
-		case k.RevokedNodesError != "":
-			why = append(why, fmt.Sprintf("%s: %s", name, k.RevokedNodesError))
-		default:
-			list := map[string]*kubernetesv1.RevokedNode{}
-			for _, n := range k.RevokedNodes {
-				list[n.Name] = n
-			}
-			return list, nil
-		}
-		bootstrapped = true
+		return TryNextControlPlane(err)
 	}
-	if !bootstrapped {
-		return nil, nil
+	via, err := nodes.ViaFirst(ctx, controlPlanes, next, func(conn *client.Conn) (err error) {
+		answer, err = hookcall.Call(ctx, conn, req)
+		return err
+	})
+	if err != nil {
+		return "", err
 	}
-	return nil, fmt.Errorf("no control-plane node said which nodes are revoked (%s)", strings.Join(why, "; "))
-}
-
-// NotInstalledYet is the error of a control plane that did not answer as an installed node, as
-// before it is installed: RevokedNodes counts it among those not bootstrapped, as a value or a
-// pointer.
-type NotInstalledYet struct{ Err error }
-
-func (n NotInstalledYet) Error() string { return n.Err.Error() }
-func (n NotInstalledYet) Unwrap() error { return n.Err }
-
-// notInstalledYet reports whether err is a NotInstalledYet or a pointer to one.
-func notInstalledYet(err error) bool {
-	return errors.As(err, new(NotInstalledYet)) || errors.As(err, new(*NotInstalledYet))
-}
-
-// EverBootstrapped reports whether a control plane of the Kubernetes status was bootstrapped,
-// whether or not it serves now.
-func EverBootstrapped(k *kubernetesv1.StatusResponse) bool {
-	switch k.GetPhase() {
-	case kubernetesv1.Phase_PHASE_BOOTSTRAPPED, kubernetesv1.Phase_PHASE_ETCD_DATA_MISSING, kubernetesv1.Phase_PHASE_LEFT:
-		return true
-	}
-	return false
-}
-
-// RevokedRoomAdvice says, naming no client's commands, how to make room in a control plane's list
-// of revoked nodes, as the flavor's Prune passes it to PrunedLines.
-const RevokedRoomAdvice = "drop the expired revocations, or rotate the OS CA and the Kubernetes CA, each to its finish, which drops the nodes revoked before both"
-
-// FillLine says how full the revoked nodes' list is, as a share of the room the admission policy
-// leaves it, and past 80% how to make room: makeRoom, such as RevokedRoomAdvice.
-func FillLine(length, capacity uint32, makeRoom string) string {
-	p, warn := kubernetesview.RevokedFill(length, capacity)
-	line := fmt.Sprintf("the revoked nodes fill %d%% of their room", p)
-	if warn && makeRoom != "" {
-		line += "; " + makeRoom
-	}
-	return line
-}
-
-// PrunedLines say which nodes a prune dropped from the revoked nodes, and how full their list is
-// after it, as FillLine says with makeRoom.
-func PrunedLines(resp *kubernetesv1.PruneRevokedResponse, makeRoom string) string {
-	dropped := "dropped no node from the revoked nodes"
-	if len(resp.Pruned) > 0 {
-		dropped = fmt.Sprintf("dropped %s from the revoked nodes, which nothing lets back in: %s", strs.Count(len(resp.Pruned), "node"), strings.Join(resp.Pruned, ", "))
-	}
-	return dropped + "\n" + FillLine(resp.ListLength, resp.ListCapacity, makeRoom)
+	return fmt.Sprintf("%s on %s: %s", k8s.RevokeHook, via, answer.Message), nil
 }

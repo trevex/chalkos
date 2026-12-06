@@ -87,8 +87,8 @@ func TestParseTableRefuses(t *testing.T) {
 			"hook facts: both builtin and a program"},
 		"neither": {func(m map[string]any) { delete(hookOf(m, "facts"), "builtin") },
 			"hook facts: neither builtin nor a program"},
-		"a role": {func(m map[string]any) { hookOf(m, "facts")["role"] = "node" },
-			`hook facts: the role "node" is none of reader, operator and admin`},
+		"a role": {func(m map[string]any) { hookOf(m, "facts")["role"] = "root" },
+			`hook facts: the role "root" is none of reader, operator, admin and node`},
 		"a relative program": {func(m map[string]any) { hookOf(m, "caught-up")["program"] = []string{"bin/x"} },
 			`hook caught-up: the program "bin/x" is not an absolute path`},
 		"another name": {func(m map[string]any) { hookOf(m, "facts")["schema"].(map[string]any)["name"] = "other" },
@@ -116,6 +116,22 @@ func TestParseTableRefuses(t *testing.T) {
 				t.Errorf("error %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// TestProgramHookCannotTakeTheNodeRole checks that only a built-in hook may be called by nodes:
+// chalkd hands a built-in hook the caller's certificate, which a program never gets.
+func TestProgramHookCannotTakeTheNodeRole(t *testing.T) {
+	_, err := ParseTable(edit(t, func(m map[string]any) { hookOf(m, "caught-up")["role"] = RoleNode }))
+	if want := "hook caught-up: only a built-in hook can take the node role"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error %v, want %q", err, want)
+	}
+	table, err := ParseTable(edit(t, func(m map[string]any) { hookOf(m, "facts")["role"] = RoleNode }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry, _, _ := table.Hook("facts"); entry.Role != RoleNode {
+		t.Errorf("facts takes the role %q, want node", entry.Role)
 	}
 }
 

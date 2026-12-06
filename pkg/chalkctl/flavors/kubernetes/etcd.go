@@ -26,12 +26,6 @@ func throughControlPlane(h flavor.Host, ctx context.Context, f viaFlags, skip st
 	}, call)
 }
 
-// throughControlPlaneLast is throughControlPlane, but asks the control plane last after the
-// others rather than never.
-func throughControlPlaneLast(h flavor.Host, ctx context.Context, f viaFlags, last string, call func(conn *client.Conn) error) error {
-	return throughOrdered(h, ctx, f, func(names []string) []string { return sdkkubernetes.OthersFirst(names, last) }, call)
-}
-
 // bareNeedsVia refuses a bare --address without --via: Host.Nodes and Host.Fence refuse one
 // too, but this error names --via.
 func bareNeedsVia(f viaFlags) error {

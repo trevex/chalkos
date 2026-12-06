@@ -1,8 +1,9 @@
 // Package registry is chalkos's OCI registry: distribution's registry handlers with its
 // filesystem storage, served over TLS with the node certificate. A certificate of the OS CA reads,
 // a node's or a client's of any role; one of the admin role writes and deletes, and collects
-// garbage, which runs on request alone: nothing deletes an image on its own. A Unix socket on the
-// node serves reads without a certificate, to whoever its file mode lets connect.
+// garbage, which runs on request alone: nothing deletes an image on its own. A certificate the
+// node's revocation list or retired names refuse does neither, as chalkd refuses it. A Unix
+// socket on the node serves reads without a certificate, to whoever its file mode lets connect.
 package registry
 
 import (
@@ -35,6 +36,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/trustlists"
 )
 
 // GCPath is where an admin's POST collects garbage.
@@ -57,9 +59,11 @@ type Config struct {
 	// Storage is the directory of the images.
 	Storage string
 	// Certificate holds the node certificate's chain and its key, as chalkd's node.pem does; CA
-	// the OS CAs client certificates are verified by. The registry reads both once, at New; its
-	// unit restarts it when chalkd replaces them.
-	Certificate, CA string
+	// the OS CAs client certificates are verified by. Trust is chalkd's trust.json, whose
+	// revocation list and retired names, verified against the OS CAs, refuse certificates by
+	// name as chalkd does; empty, the registry refuses none. The registry reads them once, at
+	// New; its unit restarts it when chalkd replaces one.
+	Certificate, CA, Trust string
 }
 
 // Server is the registry, an http.Handler served with TLSConfig.
@@ -75,12 +79,14 @@ type Server struct {
 	cert       tls.Certificate
 	// roots are the OS CAs every request's client certificate is verified against again.
 	roots atomic.Pointer[x509.CertPool]
+	// lists refuse the certificates of revoked and retired names.
+	lists trustlists.Lists
 }
 
 // New is the registry of c. Deletion is on, so explicit deletes work. No blob descriptor cache
 // is configured, so a blob a collection removed is uploaded again rather than found in a cache.
 func New(ctx context.Context, c Config) (*Server, error) {
-	cert, roots, err := loadCredentials(c.Certificate, c.CA)
+	cert, roots, lists, err := loadCredentials(c.Certificate, c.CA, c.Trust)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +117,7 @@ func New(ctx context.Context, c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: cert}
+	s := &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: cert, lists: lists}
 	s.roots.Store(roots)
 	return s, nil
 }
@@ -173,7 +179,8 @@ func (s *Server) serveRead(w http.ResponseWriter, r *http.Request) {
 // request, as chalkd does: the handshake's verification would otherwise last as long as the
 // client keeps the connection. On a failure the connection closes, so the client's next one takes
 // a new handshake. pki.ClientRole makes a certificate of the node CA a node's, whatever its
-// Organization, so no node writes.
+// Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's or
+// client's, does nothing.
 func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, need pki.Role) (int, error) {
 	needs := what + " the registry needs a client certificate of the admin role"
 	if need == pki.RoleReader {
@@ -186,6 +193,10 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 	if err != nil {
 		w.Header().Set("Connection", "close")
 		return http.StatusUnauthorized, fmt.Errorf("%s; this one does not verify: %w", needs, err)
+	}
+	if err := s.lists.Refuses(chains[0][0]); err != nil {
+		w.Header().Set("Connection", "close")
+		return http.StatusForbidden, fmt.Errorf("%s; this one is revoked: %w", needs, err)
 	}
 	role, ok := pki.ClientRole(chains)
 	if !ok || !(role.Allows(need) || need == pki.RoleReader && role == pki.RoleNode) {

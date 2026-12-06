@@ -56,9 +56,9 @@ func OpenWait(w Wait, path string) (*File, []byte, error) {
 	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
 }
 
-// Close releases the file's lock.
+// Close releases the file's lock; a nil File holds none.
 func (f *File) Close() error {
-	if f.lock == nil {
+	if f == nil || f.lock == nil {
 		return nil
 	}
 	err := f.lock.Close()

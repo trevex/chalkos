@@ -91,9 +91,12 @@ it at once.
 A node whose image declares managed materials gets them, cut from the secrets file for its role,
 when it does not hold them yet or holds older ones: another cluster's, or another value of a
 material other than its leaves. --materials delivers them, fresh leaves included, even when the
-node holds them and its config is unchanged. Materials are refused to a node revoked with chalkctl
-node revoke, and while the flavor cannot say which nodes are revoked; --ignore-revoked delivers
-them without asking, then refreshes the revocation of a revoked node as node renew does.
+node holds them and its config is unchanged. A node whose certificate was issued before its
+name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, which delivers
+to it but renews no node certificate of it, with a warning, and a cluster whose fleet documents
+list a retired name gets nothing. The cutoff covers the node certificate alone: a revoked node
+that gets its materials with --ignore-revoked, as with --materials, gets fresh leaves, which the
+cluster's own software accepts. The cluster's pending revocations run first.
 
 ## Flags
 
@@ -110,7 +113,7 @@ them without asking, then refreshes the revocation of a revoked node as node ren
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-readiness`{ #flag-ignore-readiness } | boolean | `false` | Make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue. |
-| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Deliver materials without asking whether the node is revoked. |
+| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Deliver to a node whose certificate its name's cutoff revokes; it stays revoked. |
 | `--ignore-unit`{ #flag-ignore-unit } | list of string | — | With --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores. |
 | `--materials`{ #flag-materials } | boolean | `false` | Deliver the nodes' materials, fresh leaves included, even when they hold them and their config is unchanged. |
 | `--max-pause`{ #flag-max-pause } | duration | `30m0s` | How long the run may pause for its cluster's health before it stops, paused, for --resume to continue. |

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 // twoClusters is a file with the Kubernetes clusters lab and db-a at store version 9.
@@ -83,6 +84,79 @@ func TestMergeOfTheOSCA(t *testing.T) {
 	}
 	if err := got.Validate(); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestMergeCarriesTheTrust keeps the trust generation and the lists in the core part: a core run's
+// revocation is merged with them, and a cluster's node CA rotation moves the generation past
+// fresh's, also when another cluster's rotation moved it meanwhile.
+func TestMergeCarriesTheTrust(t *testing.T) {
+	fresh := twoClusters(t)
+	run, _ := fresh.Clone()
+	read := Part(run, "")
+	if _, err := run.Revoke("cp2", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if Part(run, "") == read {
+		t.Fatal("a revocation left the core part as it was")
+	}
+	got, err := Merge(fresh, run, "", read, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.CutoffOf("cp2"); !ok || got.TrustGeneration != run.TrustGeneration {
+		t.Errorf("the merge lost the revocation (generation %d, want %d)", got.TrustGeneration, run.TrustGeneration)
+	}
+	if err := got.Validate(); err != nil {
+		t.Error(err)
+	}
+
+	fresh = twoClusters(t)
+	lab, _ := fresh.Clone()
+	read = Part(lab, "lab")
+	if err := begin(&lab, TargetNodeCA, "lab", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := begin(&fresh, TargetNodeCA, "db-a", now); err != nil {
+		t.Fatal(err)
+	}
+	got, err = Merge(fresh, lab, "lab", read, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TrustGeneration != lab.TrustGeneration || got.TrustGeneration < fresh.TrustGeneration {
+		t.Errorf("merged generation %d, the run's %d, fresh's %d", got.TrustGeneration, lab.TrustGeneration, fresh.TrustGeneration)
+	}
+}
+
+// TestMergeKeepsTheLongestClientLifetime merges the longest client lifetime by its maximum: a
+// cluster's run never lowers what a client issued meanwhile raised.
+func TestMergeKeepsTheLongestClientLifetime(t *testing.T) {
+	fresh := twoClusters(t)
+	run, _ := fresh.Clone()
+	read := Part(run, "lab")
+	fresh.RaiseClientLifetime(48 * time.Hour)
+	got, err := Merge(fresh, run, "lab", read, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(got.LongestClientLifetime) != 48*time.Hour {
+		t.Errorf("a cluster's run merged the lifetime to %v, want fresh's 48h", time.Duration(got.LongestClientLifetime))
+	}
+
+	fresh = twoClusters(t)
+	run, _ = fresh.Clone()
+	read = Part(run, "")
+	run.RaiseClientLifetime(72 * time.Hour)
+	if Part(run, "") == read {
+		t.Fatal("the lifetime is not in the core part")
+	}
+	got, err = Merge(fresh, run, "", read, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(got.LongestClientLifetime) != 72*time.Hour {
+		t.Errorf("a core run merged the lifetime to %v, want the run's 72h", time.Duration(got.LongestClientLifetime))
 	}
 }
 

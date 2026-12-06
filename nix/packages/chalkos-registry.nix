@@ -9,6 +9,8 @@ buildGoProgram {
     ../../pkg/registry
     # The roles of client certificates, and the OS CAs' bundle.
     ../../pkg/pki
+    # The revocation list and retired names of chalkd's trust.json.
+    ../../pkg/trustlists
   ];
   ldflags = [
     "-s"

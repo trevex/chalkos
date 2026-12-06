@@ -49,6 +49,7 @@ in
     ./registries.nix
     ./firewall.nix
     ./host.nix
+    ./hooks.nix
     ./kernel.nix
     ./kinds.nix
     ./ceph.nix

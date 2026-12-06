@@ -181,7 +181,7 @@ func (k *side) serveControlPlane(ctx context.Context, c k8s.Cluster, cfg *rest.C
 	return ctx.Err()
 }
 
-// approveServing approves kubelet serving certificates of cluster c, enforces the revoked nodes'
+// approveServing approves kubelet serving certificates of cluster c, enforces the retired names'
 // admission policy and labels the node's own Node until ctx ends.
 func (k *side) approveServing(ctx context.Context, c k8s.Cluster, cfg *rest.Config) {
 	client, err := kubernetes.NewForConfig(cfg)
@@ -210,7 +210,7 @@ func (k *side) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (
 	if err != nil {
 		return 0, err
 	}
-	// The revoked nodes' admission policy is not among the objects: the approver applies it from
+	// The retired names' admission policy is not among the objects: the approver applies it from
 	// the list as it changes and retries it apart, so a policy that fails holds back no add-on.
 	a, err := kapply.NewApplier(cfg)
 	if err != nil {

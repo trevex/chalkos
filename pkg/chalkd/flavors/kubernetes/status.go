@@ -56,7 +56,7 @@ func (p preparation) problem() string {
 	return ""
 }
 
-// statusTimeout bounds each read of the status from the API server, the revoked nodes and the
+// statusTimeout bounds each read of the status from the API server, the retired names and the
 // Node apart.
 const statusTimeout = 5 * time.Second
 

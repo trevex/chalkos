@@ -100,7 +100,7 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/sdk/engine/enginetest` | a cluster of fake nodes for the engine, served in the test's process: the node API, and HookService answering each hook from a script | `pkg/sdk/engine`, `pkg/sdk/engine/orchestrationtest` |
 | `pkg/sdk/engine/orchestrationtest` | a cluster of an image's flavor for an orchestration test: the engine runs a script's run against `enginetest` nodes in a synctest bubble and gives the run's trail; its test binary is `chalkos-orchestration-test` | `chalkos.tests` orchestration tests |
 | `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and materials it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
-| `pkg/sdk/flavors/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes flavor: the materials it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the revoked nodes and the rotation steps | `pkg/sdk/flavors/kubernetes`, `pkg/chalkctl` |
+| `pkg/sdk/flavors/kubernetes/kuberotationtest` | a rotationtest node's Kubernetes flavor: the materials it holds, its kubelet's certificates and the Kubernetes API a control plane answers, including etcd's members, the retired names and the rotation steps | `pkg/sdk/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/kubernetes/kubetest` | a cluster and its images, a node, and the `Cluster` and `Node` documents that describe them | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/kubernetes/etcd/etcdtest` | etcd members in the test's process, with mutual TLS from a test CA | `pkg/chalkd/flavors/kubernetes`, `pkg/chalkctl` |
 | `pkg/router/derive/derivetest` | a router's documents as its outputs and validator take them, and the scenarios both test | `cmd/chalkos-render`, `pkg/router` |
@@ -389,9 +389,10 @@ chalklab. Its phases:
 - reboot: the control plane reboots and serves a new certificate, and the networking works again.
 - renewals: node certificates renew in place, and the cluster registry serves the renewed one.
 - rotations: the OS CA, the Kubernetes CAs, the service-account key and the encryption key rotate.
-- revocation: the revoked worker's kubelet is denied, unrevoking it needs `--force`, and it
-  registers again after a reboot.
 - restart: the worker shuts down through its guest agent, and `chalklab start` starts it alone.
+- revocation: the control plane refuses a node certificate of the worker issued before its
+  cutoff, the secrets file from before the revocation is refused as stale, and once the worker's
+  name is retired, its kubelet's writes are denied and its install is refused.
 
 `TestKubernetesHA` runs three control planes of an IPv6-only cluster behind a VIP. Its phases:
 

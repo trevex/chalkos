@@ -151,6 +151,48 @@ func (ta *testApp) readSecrets(t *testing.T) clustersecrets.Secrets {
 	return s
 }
 
+// saveSecrets writes ta.secrets to the test cluster's secrets file.
+func (ta *testApp) saveSecrets(t *testing.T) {
+	t.Helper()
+	data, err := ta.secrets.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+}
+
+// readOnlySecrets copies the test cluster's secrets file into a directory chalkctl can't write, as
+// the Nix store is, so neither the file nor its lock can be created there, and returns its path.
+func readOnlySecrets(t *testing.T, ta *testApp) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secrets.json")
+	writeFile(t, path, string(data))
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	return path
+}
+
+// changeSecrets changes the test cluster's secrets file with change, as another command would.
+func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Secrets) error) {
+	t.Helper()
+	s := ta.readSecrets(t)
+	if err := change(&s); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+}
+
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
 	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)

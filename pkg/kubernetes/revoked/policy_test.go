@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types/ref"
@@ -32,14 +31,11 @@ func policySpec(t *testing.T, l List) map[string]any {
 	return asJSON(t, policy)["spec"].(map[string]any)
 }
 
-// TestPolicy: the policy names the revoked nodes inline and takes no parameters, so
+// TestPolicy: the policy names the retired names inline and takes no parameters, so
 // it never waits for an informer; it looks at every write by a node and fails closed. The binding
 // has no parameters either.
 func TestPolicy(t *testing.T) {
-	p, b := Policy(List{
-		"w2": time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC),
-		"w1": {},
-	})
+	p, b := Policy(List{"w1", "w2"})
 	policy := asJSON(t, p)
 	wantMeta := map[string]any{"name": "chalkos-revoked-nodes"}
 	if policy["apiVersion"] != "admissionregistration.k8s.io/v1" || policy["kind"] != "ValidatingAdmissionPolicy" ||
@@ -57,7 +53,7 @@ func TestPolicy(t *testing.T) {
 		}}},
 		"matchConditions": []any{map[string]any{"name": "node", "expression": `request.userInfo.username.startsWith("system:node:")`}},
 		"variables": []any{
-			map[string]any{"name": "revoked", "expression": `{"w1": "at an unknown time", "w2": "since 2026-10-23T10:00:00Z"}`},
+			map[string]any{"name": "retired", "expression": `["w1", "w2"]`},
 			map[string]any{"name": "node", "expression": "request.userInfo.username.substring(12)"},
 		},
 	}
@@ -81,22 +77,18 @@ func TestPolicy(t *testing.T) {
 	if !reflect.DeepEqual(binding["spec"], wantBinding) {
 		t.Errorf("binding's spec = %v, want %v", binding["spec"], wantBinding)
 	}
-	// With no node revoked the map is empty and denies nothing.
-	if got := policySpec(t, nil)["variables"].([]any)[0].(map[string]any)["expression"]; got != "{}" {
-		t.Errorf("no revoked nodes: %v, want {}", got)
+	// With no name retired the list is empty and denies nothing.
+	if got := policySpec(t, nil)["variables"].([]any)[0].(map[string]any)["expression"]; got != "[]" {
+		t.Errorf("no retired names: %v, want []", got)
 	}
 }
 
 // TestPolicyEvaluates evaluates the policy's expressions as the API server does, in
-// CEL with the Kubernetes strings library and optional types: a revoked node is denied with its
-// revocation time, any other node is admitted, and a name that needs escaping stays one string.
+// CEL with the Kubernetes strings library and optional types: a node of a retired name is denied,
+// any other node is admitted, and a name that needs escaping stays one string.
 func TestPolicyEvaluates(t *testing.T) {
 	odd := "w\"3\\\nä\x00} "
-	spec := policySpec(t, List{
-		"w1": time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC),
-		"w2": {},
-		odd:  time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
-	})
+	spec := policySpec(t, List{"w1", "w2", odd})
 	expr := func(list []any, i int, field string) string { return list[i].(map[string]any)[field].(string) }
 	match := expr(spec["matchConditions"].([]any), 0, "expression")
 	list := expr(spec["variables"].([]any), 0, "expression")
@@ -129,7 +121,7 @@ func TestPolicyEvaluates(t *testing.T) {
 		}
 		return out, nil
 	}
-	revokedNodes, err := eval(t, list, map[string]any{})
+	retired, err := eval(t, list, map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +131,9 @@ func TestPolicyEvaluates(t *testing.T) {
 		admitted bool
 		message  string
 	}{
-		"revoked node":           {"system:node:w1", true, false, "node w1 is revoked since 2026-10-23T10:00:00Z"},
-		"revoked at a bad time":  {"system:node:w2", true, false, "node w2 is revoked at an unknown time"},
-		"name that needs quotes": {"system:node:" + odd, true, false, "node " + odd + " is revoked since 2026-10-24T00:00:00Z"},
+		"retired node":           {"system:node:w1", true, false, "node w1 is retired"},
+		"another retired node":   {"system:node:w2", true, false, "node w2 is retired"},
+		"name that needs quotes": {"system:node:" + odd, true, false, "node " + odd + " is retired"},
 		"other node":             {"system:node:w3", true, true, ""},
 		"node with a prefix":     {"system:node:w10", true, true, ""},
 		"not a node":             {"w1", false, true, ""},
@@ -161,7 +153,7 @@ func TestPolicyEvaluates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			vars["variables"] = map[string]any{"node": n, "revoked": revokedNodes}
+			vars["variables"] = map[string]any{"node": n, "retired": retired}
 			admitted, err := eval(t, validation, vars)
 			if err != nil || admitted.Value() != tc.admitted {
 				t.Fatalf("admitted = %v, %v; want %v", admitted, err, tc.admitted)
@@ -177,8 +169,8 @@ func TestPolicyEvaluates(t *testing.T) {
 	}
 }
 
-// TestPolicyEvaluatesEmpty compiles every expression of the policy without revoked
-// nodes, the message's too, and admits every node with the empty map.
+// TestPolicyEvaluatesEmpty compiles every expression of the policy without retired names, the
+// message's too, and admits every node with the empty list.
 func TestPolicyEvaluatesEmpty(t *testing.T) {
 	spec := policySpec(t, nil)
 	expr := func(list []any, field string) string { return list[0].(map[string]any)[field].(string) }
@@ -209,27 +201,25 @@ func TestPolicyEvaluatesEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, ok := list.Value().(map[ref.Val]ref.Val); !ok || len(m) != 0 {
-		t.Fatalf("the list evaluates to %v, want an empty map", list.Value())
+	if l, ok := list.Value().([]ref.Val); !ok || len(l) != 0 {
+		t.Fatalf("the list evaluates to %v, want an empty list", list.Value())
 	}
-	vars := map[string]any{"variables": map[string]any{"node": "w1", "revoked": list}}
+	vars := map[string]any{"variables": map[string]any{"node": "w1", "retired": list}}
 	admitted, _, err := programs["validation"].Eval(vars)
 	if err != nil || admitted.Value() != true {
 		t.Errorf("admitted = %v, %v; want true", admitted, err)
 	}
-	// The message is evaluated for denied nodes alone, which an empty map has none of.
-	if _, _, err := programs["message"].Eval(vars); err == nil {
-		t.Error("the message evaluated for a node the map does not name")
+	if msg, _, err := programs["message"].Eval(vars); err != nil || msg.Value() != "node w1 is retired" {
+		t.Errorf("message = %v, %v", msg, err)
 	}
 }
 
-// TestLiteralLength counts the map literal's code points, which the API server limits.
+// TestLiteralLength counts the list literal's code points, which the API server limits.
 func TestLiteralLength(t *testing.T) {
 	if got := LiteralLength(nil); got != 2 {
 		t.Errorf("LiteralLength(nil) = %d, want 2", got)
 	}
-	l := List{"wä": time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)}
-	if got, want := LiteralLength(l), len(`{"wä": "since 2026-10-23T10:00:00Z"}`)-1; got != want {
+	if got, want := LiteralLength(List{"wä", "w1"}), len(`["wä", "w1"]`)-1; got != want {
 		t.Errorf("LiteralLength = %d, want %d", got, want)
 	}
 	if MaxLiteralLength >= 100_000 {

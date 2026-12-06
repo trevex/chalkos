@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/schema"
@@ -167,131 +166,27 @@ type Role struct {
 	Held string
 }
 
-// Revocation is a flavor that lists revoked nodes: it refuses to hand them what the secrets
-// issue, refreshes their revocations once a command handed them something anyway, says which
-// nodes hold the node CA, and prunes the list after a rotation.
-type Revocation interface {
-	// Revoked reads through nodes which of names the flavor lists as revoked, as Revoked with
-	// Listed and Since set. With install, names are nodes about to be installed, which are not
-	// asked; a name whose list can be read only once its node is installed comes back with Later
-	// set. The error says why the list cannot be read.
-	Revoked(ctx context.Context, nodes Nodes, names []string, install bool) ([]Revoked, error)
-	// Refresh lists rs as revoked now, through nodes, and returns what it refreshed, for its caller
-	// to word. It returns those it did not refresh, Listed when it read that they are revoked, and
-	// a *NotRefreshedError naming them. On a partial cluster it refreshes none: it returns them
-	// all with a *PartialClusterError.
-	Refresh(ctx context.Context, nodes Nodes, rs []Revoked) (refreshed []Refreshed, failed []Revoked, err error)
-	// Admit refuses to hand node what does says, such as "config apply delivers it a Kubernetes
-	// share", with a *RevokedError while the flavor lists it as revoked and an
-	// *UnknownRevokedError while no node says which nodes are. With install, node is about to be
-	// installed.
-	Admit(ctx context.Context, nodes Nodes, node, does string, install bool) error
-	// NodeCAHolders are the cluster's nodes that hold the node CA and renew node certificates
-	// with it.
+// NodeCAHolders is a flavor some of whose nodes hold the node CA and renew node certificates
+// with it, as Kubernetes's control planes do.
+type NodeCAHolders interface {
+	// NodeCAHolders are the cluster's nodes that hold the node CA.
 	NodeCAHolders(c Cluster) []string
-	// Prune drops the revoked nodes the finished rotation of target left nothing to let back in,
-	// and returns a line saying what it dropped; "" when the target prunes nothing.
-	Prune(ctx context.Context, nodes Nodes, target clustersecrets.Target) (string, error)
 }
 
-// Revoked is a node whose revocation a flavor is to refresh once it was handed certificates or CA
-// material while revoked.
-type Revoked struct {
-	Node string
-	// Listed is set when the flavor listed the node as revoked before it was handed what it got;
-	// otherwise whether it was revoked is unknown.
-	Listed bool
-	// Later is set when whether the node is revoked can be read only once it is back from its
-	// install.
-	Later bool
-	// Since is when a Listed node was revoked; zero when the flavor does not know.
-	Since time.Time
+// Revoker is a flavor's part of a revocation: what the cluster's own software must refuse beyond
+// chalkd, such as Kubernetes's admission of retired node names.
+type Revoker interface {
+	// Revoke applies the entry through nodes, which reach the cluster under the command's fence,
+	// and returns a line that says what it did; "" for an entry the flavor needs nothing for.
+	Revoke(ctx context.Context, nodes Nodes, e Entry) (string, error)
 }
 
-// Refreshed is a revocation Refresh refreshed.
-type Refreshed struct {
-	Node string
-	// Again is set when the node was no longer listed, so Refresh revoked it again: the list
-	// dropped it, as a prune does, or it was unrevoked, after it was handed what it got.
-	Again bool
-	// Since is when the node is revoked from now on.
-	Since time.Time
+// Entry is a revocation as a flavor sees it: a cutoff (Retired false) or a retired name.
+type Entry struct {
+	Name         string
+	IssuedBefore time.Time
+	Retired      bool
 }
-
-// RevokedSince says when a node was revoked, as "since 2026-12-02T10:41:07Z"; "at an unknown
-// time" for the zero time.
-func RevokedSince(t time.Time) string {
-	if t.IsZero() {
-		return "at an unknown time"
-	}
-	return "since " + t.UTC().Format(time.RFC3339)
-}
-
-// RevokedError is Admit's refusal of a node the flavor lists as revoked.
-type RevokedError struct {
-	// Node is the node refused.
-	Node string
-	// Since is when it was revoked; zero when the flavor does not know.
-	Since time.Time
-	// Does is what Admit was asked to let the node have, as Admit's does says it.
-	Does string
-}
-
-func (e *RevokedError) Error() string {
-	return fmt.Sprintf("%s is revoked %s, and %s only once it is unrevoked", e.Node, RevokedSince(e.Since), e.Does)
-}
-
-// UnknownRevokedError is Admit's refusal while no node says which nodes are revoked.
-type UnknownRevokedError struct {
-	Err  error
-	Does string
-}
-
-func (e *UnknownRevokedError) Error() string {
-	return fmt.Sprintf("%v; %s only once one does", e.Err, e.Does)
-}
-
-func (e *UnknownRevokedError) Unwrap() error { return e.Err }
-
-// NotRefreshedError is Refresh's error: the revocations it could not refresh, each with why,
-// and the nodes for which no node said whether they are revoked, with the error of that read.
-type NotRefreshedError struct {
-	Failed     []RefreshFailure
-	Unknown    []string
-	UnknownErr error
-}
-
-// RefreshFailure is a revocation Refresh could not refresh, with why.
-type RefreshFailure struct {
-	Node string
-	Err  error
-}
-
-func (e *NotRefreshedError) Error() string {
-	var msgs []string
-	if len(e.Unknown) > 0 {
-		msg := fmt.Sprintf("whether %v are revoked is unknown, so their revocations were not refreshed", e.Unknown)
-		if e.UnknownErr != nil {
-			msg = e.UnknownErr.Error() + "; " + msg
-		}
-		msgs = append(msgs, msg)
-	}
-	if len(e.Failed) > 0 {
-		var nodes, why []string
-		for _, f := range e.Failed {
-			nodes, why = append(nodes, f.Node), append(why, f.Err.Error())
-		}
-		msgs = append(msgs, fmt.Sprintf("the revocations of %v were not refreshed (%v)", nodes, why))
-	}
-	return strings.Join(msgs, "\n")
-}
-
-// PartialClusterError is the error of a call that needs the documents of a cluster known without
-// them, as chalkctl knows one without fleet documents.
-type PartialClusterError struct{ Err error }
-
-func (e *PartialClusterError) Error() string { return e.Err.Error() }
-func (e *PartialClusterError) Unwrap() error { return e.Err }
 
 // ClusterChecks is a flavor that checks a cluster's nodes together.
 type ClusterChecks interface {

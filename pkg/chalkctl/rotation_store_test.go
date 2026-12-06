@@ -209,7 +209,7 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	}
 }
 
-// A record of what was done, as the revocations a phase did not refresh, is written although the
+// A record of what was done, as the cluster's pending revocations that ran, is written although the
 // command's context ended, as on Ctrl-C, while another command held the file's lock.
 func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	ta := newTestApp(t)
@@ -226,7 +226,7 @@ func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
-			s.RecordRefreshes("lab", nil, []clustersecrets.Unrefreshed{{Node: "w1", Listed: true}}, time.Now())
+			s.RecordPending("lab", []clustersecrets.PendingRevocation{{Name: "w1", Retired: true}}, time.Now())
 			return nil
 		})
 	}()
@@ -235,7 +235,7 @@ func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("the record after the context ended: %v", err)
 	}
-	if got := ta.readSecrets(t).PendingOf("lab"); len(got) != 1 || got[0].Node != "w1" {
+	if got := ta.readSecrets(t).PendingOf("lab"); len(got) != 1 || got[0].Name != "w1" {
 		t.Errorf("the file records %v", got)
 	}
 }

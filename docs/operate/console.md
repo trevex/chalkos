@@ -187,7 +187,7 @@ and goes back to chalkd's journal once chalkd sends it.
 ## Kubernetes shows the node's part in the cluster
 
 Images with the Kubernetes flavor add a Kubernetes tab. Once the node is installed, it shows the
-flavor's section of `chalkctl status`, the revoked nodes a control plane lists, and the pods on the
+flavor's section of `chalkctl status`, the retired names a control plane lists, and the pods on the
 node that do not run:
 
 ```text

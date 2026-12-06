@@ -12,11 +12,13 @@ import (
 
 	"github.com/spf13/pflag"
 
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
 
@@ -40,6 +42,7 @@ func (p *printer) say(format string, args ...any) {
 // engine is an orchestration engine of the nodes s reaches, with chalkctl's flavors, timings and
 // output: progress through out, warnings on standard error.
 func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Engine {
+	generation, secrets := s.creds.trustGeneration()
 	return &engine.Engine{
 		Nodes: s, Flavors: a.sdk, Executor: a.executor, FrontEnd: front,
 		Say: out.say,
@@ -58,8 +61,24 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 			return conn, nil
 		},
 		Poll: a.poll(), Grace: a.unhealthyGrace, GateWait: rolloutQuorumWait, TrialEnd: trialEnd,
-		Renewer: s.renewer(),
+		Renewer: s.renewer(), TrustGeneration: generation, Secrets: secrets, Trust: s.catchUpTrust(),
 	}
+}
+
+// catchUpTrust is the trust bundle a command gives the nodes s reaches that report an older trust
+// generation than the secrets file's, as a node that missed a revocation's push. It is nil with a
+// client file, which holds no lists, while the file records a rotation, whose steps move each
+// node's trust in their order, and when the file has no bundle for the cluster, as one of several
+// clusters without fleet documents.
+func (s nodeSet) catchUpTrust() *nodev1.TrustBundle {
+	if s.creds == nil || s.creds.secrets == nil || s.creds.secrets.Rotating() {
+		return nil
+	}
+	bundle, err := sdk.TrustBundleOf(*s.creds.secrets, secretsCluster(s.cluster, *s.creds.secrets))
+	if err != nil {
+		return nil
+	}
+	return bundle
 }
 
 // renewer issues node certificates from the node CA of the cluster s reaches, for a run to renew
@@ -84,22 +103,54 @@ func (s nodeSet) renewer() engine.Renewer {
 			return nil
 		}
 	}
-	return nodeRenewer{s}
+	return nodeRenewer{s: s}
 }
 
 // nodeRenewer issues node certificates from the node CA of its cluster.
-type nodeRenewer struct{ s nodeSet }
+type nodeRenewer struct {
+	s nodeSet
+	// ignoreRevoked skips a revoked node's renewal, as a run with --ignore-revoked reaches it,
+	// where the run otherwise fails the node.
+	ignoreRevoked bool
+}
 
-func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+// Renew refuses a node whose current certificate was issued before its name's cutoff, as
+// checkCutoff refuses to reach it: a revoked node gets no certificate that passes the cutoff. With
+// ignoreRevoked it skips the node's renewal instead. The certificate is the one the node
+// authenticates with, not the dates its status reports, which a revoked node could make up.
+func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
 	names, err := r.s.cluster.certNames(node)
 	if err != nil {
+		return nil, nil, err
+	}
+	if cutoff, ok := r.s.creds.secrets.CutoffOf(node); ok {
+		var issued time.Time
+		if err := r.s.Call(ctx, node, func(conn *client.Conn) error {
+			if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
+				return err
+			}
+			issued = pki.IssuedAt(conn.PeerCertificates()[0])
+			return nil
+		}); err != nil {
+			return nil, nil, err
+		}
+		if issued.Before(cutoff) && r.ignoreRevoked {
+			return nil, nil, &engine.NotRenewed{Reason: node + " is revoked; its certificate is not renewed (--ignore-revoked)"}
+		}
+		if issued.Before(cutoff) {
+			return nil, nil, fmt.Errorf("%s is revoked: its certificate was issued %s, before the cutoff %s; a run renews no revoked node's certificate",
+				node, issued.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
+		}
+	}
+	now := time.Now()
+	if err := sdk.IssuableName(*r.s.creds.secrets, node, now); err != nil {
 		return nil, nil, err
 	}
 	nodeCA, err := r.s.creds.secrets.NodeCAOf(r.s.cluster.name)
 	if err != nil {
 		return nil, nil, err
 	}
-	cert, err := pki.IssueNode(nodeCA, names, time.Now())
+	cert, err := pki.IssueNode(nodeCA, names, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,16 +158,24 @@ func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, erro
 }
 
 // openRun takes the run lock of the cluster s reaches for a run of the command what, as
-// "node reboot". The caller closes the store once the run ended.
+// "node reboot". The caller closes the store once the run ended. A cluster whose fleet documents
+// list a retired name runs nothing.
 func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileStore, error) {
+	if s.creds != nil && s.creds.secrets != nil {
+		if err := retiredListed(s.cluster, *s.creds.secrets); err != nil {
+			return nil, err
+		}
+	}
 	return a.openRuns(f, runsName(s.cluster), fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()))
 }
 
 // startRun starts e's run of rec, whose record store keeps, under a new fence over every node of
 // the cluster s reaches, and names on standard error the nodes whose fence chalkctl could not read
 // or another executor raised. A new run names the unfinished run it replaces; with resume, the run
-// continues the unfinished run its request names. The returned context carries the token.
-func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, store *engine.FileStore, what string, resume bool) (context.Context, error) {
+// continues the unfinished run its request names. The returned context carries the token. The
+// cluster's pending revocations run once the run holds its token, and those that succeed leave
+// the secrets file sf names.
+func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, sf flavor.SecretsFlags, store *engine.FileStore, what string, resume bool) (context.Context, error) {
 	e.Store = store
 	var (
 		taken engine.Taken
@@ -137,6 +196,8 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.sayUnread(taken)
 	a.sayNewer(taken)
+	a.sayTrustUpdated(taken, e.TrustGeneration)
+	a.runPending(ctx, s, func(names []string) error { return a.clearPending(ctx, sf, s, names) })
 	return ctx, nil
 }
 

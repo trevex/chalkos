@@ -37,19 +37,12 @@ file then stays locked for the command's life, and --recipient can change the ag
 --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
 tell when another rotation of the same cluster runs: run one at a time.
 
-Nodes revoked with chalkctl node revoke are skipped and named; rotate stops while a flavor cannot
-say which nodes are revoked, as when no Kubernetes control plane answers, unless none was
-bootstrapped yet. --ignore-revoked rotates every node, revoked or not; after each phase it
-refreshes the revocations of those read as revoked before it, so they stay revoked until what
-they got expires. A phase whose refresh fails is applied, but rotate fails and names what to run,
-and the secrets file records the revocations not refreshed. Every run refreshes the recorded ones
-first. Without --ignore-revoked, it skips and names a node whose revocation is still recorded,
-though the revoked nodes may have dropped it, and while one is recorded the finish prunes
-nothing. Remove revoked nodes from the fleet documents first. --finish refuses while a target asks
-to wait, as the service-account key does until the cluster's token lifetime has passed since its
-switch; --finish --now finishes all the same. Once every node confirmed the finish of a rotation
-of the OS CA or the Kubernetes CAs, a Kubernetes control plane drops from the revoked nodes those
-whose certificates expired and those revoked before both CAs; rotate warns if it cannot.
+Nodes whose names are retired, and nodes whose certificates were issued before their names'
+cutoffs, are skipped and named; a node whose name has a cutoff waits until its certificate can be
+read. --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet
+documents first. Each cluster's pending revocations run first. --finish refuses while a target
+asks to wait, as the service-account key does until the cluster's token lifetime has passed since
+its switch; --finish --now finishes all the same.
 
 The command needs the secrets file.
 
@@ -62,7 +55,7 @@ The command needs the secrets file.
 | `--finish`{ #flag-finish } | boolean | `false` | Remove the old value from every node and the secrets file. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
-| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Rotate every node, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase. |
+| `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Rotate every node of the cluster, revoked and retired ones included. |
 | `--now`{ #flag-now } | boolean | `false` | With --finish, finish now although the target asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
 | `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |

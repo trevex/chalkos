@@ -395,23 +395,22 @@ var deniedEverything = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Disks": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied,
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
 	"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented,
-	"RenewNodeCertificate": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
+	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
 	"DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
-	"RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
-	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
+	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
 }
 
 // nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
-// API, and the unimplemented RPCs of the flavors, RenewNodeCertificate among them.
+// API, the unimplemented RPCs of the flavors, and HookService.Run, which admits it to hooks of the
+// node role alone; the test image declares none.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
-	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
+	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented,
 	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented,
-	"UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
-	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
-	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
+	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
+	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
+	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument,
 }
 
 // clientWithOrganization issues a client certificate with the Organization given, bypassing the
@@ -580,8 +579,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = k.EtcdRemoveMember(ctx, &kubernetesv1.EtcdRemoveMemberRequest{Member: "cp2"})
 	case "EtcdLeave":
 		_, err = k.EtcdLeave(ctx, &kubernetesv1.EtcdLeaveRequest{})
-	case "RenewNodeCertificate":
-		_, err = k.RenewNodeCertificate(ctx, &kubernetesv1.RenewNodeCertificateRequest{})
 	case "RotationStep":
 		_, err = k.RotationStep(ctx, &kubernetesv1.RotationStepRequest{Step: kubernetesv1.RotationStep_ROTATION_STEP_COUNT_ENCRYPTED})
 	case "Logs":
@@ -605,10 +602,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = k.DrainNode(ctx, &kubernetesv1.DrainNodeRequest{Node: "w1"})
 	case "UncordonNode":
 		_, err = k.UncordonNode(ctx, &kubernetesv1.UncordonNodeRequest{Node: "w1"})
-	case "RevokeNode":
-		_, err = k.RevokeNode(ctx, &kubernetesv1.RevokeNodeRequest{Node: "w1"})
-	case "UnrevokeNode":
-		_, err = k.UnrevokeNode(ctx, &kubernetesv1.UnrevokeNodeRequest{Node: "w1"})
 	case "Diagnostics":
 		_, err = c.Diagnostics(ctx, &nodev1.DiagnosticsRequest{})
 	case "RunDiagnostic":
@@ -667,7 +660,7 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "DeactivateImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
 				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
 				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
 				"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented, "Routes": connect.CodeUnimplemented,
 				"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument},
 			// A request without a header is refused after authorisation, an upgrade with config for
@@ -675,14 +668,14 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "DeactivateImage": connect.CodeInvalidArgument, "Bootstrap": connect.CodeUnimplemented,
 				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented,
 				"Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented,
-				"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
-				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
+				"GetConfig": connect.CodePermissionDenied,
+				"Fence":     0, "HookRun": connect.CodeInvalidArgument},
 			// An empty request and a reset without config are refused after authorisation; refusing
 			// them means the call got through.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
-				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument, "RevokeNode": connect.CodeUnimplemented,
-				"UnrevokeNode": connect.CodeUnimplemented, "Fence": 0, "HookRun": connect.CodeInvalidArgument},
+				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
+				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument,
+				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// A certificate of the OS CA without a role's Organization grants nothing.
 			unknownOrganization: deniedEverything,
 			noOrganization:      deniedEverything,
@@ -695,7 +688,7 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "EtcdMembers": connect.CodeUnimplemented, "HookRun": connect.CodeFailedPrecondition},
 			// A header without a target is refused after authorisation.
 			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented, "Upgrade": connect.CodeFailedPrecondition, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition,
 				"Fence": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			unknownOrganization: {"Info": connect.CodePermissionDenied, "Install": connect.CodePermissionDenied, "HookRun": connect.CodeFailedPrecondition},
 		}},

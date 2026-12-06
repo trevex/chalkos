@@ -26,9 +26,9 @@ type Cluster struct {
 	// Rotation records the rotation of the cluster's node CA or of materials that runs, if one
 	// does.
 	Rotation *Rotation `json:"rotation,omitempty"`
-	// PendingRevocations are the revocations a command run with --ignore-revoked did not
-	// refresh, in node order. They outlast a rotation, as commands outside one refresh too.
-	PendingRevocations []Unrefreshed `json:"pendingRevocations,omitempty"`
+	// PendingRevocations are the revocations whose flavor part failed on the cluster, in name
+	// order. The cluster's next command runs them again first.
+	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
 }
 
 // String names the cluster's flavor and materials and never prints a key or a value.
@@ -93,6 +93,7 @@ func (s *Secrets) AddCluster(name, flavor string, now time.Time) error {
 		s.Clusters = map[string]*Cluster{}
 	}
 	s.Clusters[name] = &Cluster{Flavor: flavor, NodeCA: material}
+	s.raiseTrust()
 	return nil
 }
 
@@ -128,11 +129,12 @@ func (s Secrets) NodeCABundle(cluster string) (string, error) {
 	return trustBundle(nodeCA.Current.CertKey(), accepted), nil
 }
 
-// SetNodeCA gives the cluster the node CA, accepting no other.
+// SetNodeCA gives the cluster the node CA, accepting no other, and raises the trust generation.
 func (s *Secrets) SetNodeCA(cluster string, ca pki.CertKey) {
 	s.own()
 	if c := s.Clusters[cluster]; c != nil {
 		c.NodeCA = nodeCAMaterial(ca)
+		s.raiseTrust()
 	}
 }
 

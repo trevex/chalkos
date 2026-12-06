@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -14,10 +13,9 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
-	"github.com/trevex/chalkos/pkg/pki"
 )
 
-// policyList is the map of revoked nodes the applied policy names.
+// policyList is the list of retired names the applied policy names.
 func policyList(t *testing.T, cs *fake.Clientset) string {
 	t.Helper()
 	p, err := cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(context.Background(), revoked.Name, metav1.GetOptions{})
@@ -25,15 +23,15 @@ func policyList(t *testing.T, cs *fake.Clientset) string {
 		t.Fatal(err)
 	}
 	for _, v := range p.Spec.Variables {
-		if v.Name == "revoked" {
+		if v.Name == "retired" {
 			return v.Expression
 		}
 	}
-	t.Fatalf("the policy names no revoked nodes: %v", p.Spec.Variables)
+	t.Fatalf("the policy names no retired names: %v", p.Spec.Variables)
 	return ""
 }
 
-// TestEnforceRevoked applies the policy with the nodes listed now, and its binding without
+// TestEnforceRevoked applies the policy with the names listed now, and its binding without
 // parameters, as chalkd.
 func TestEnforceRevoked(t *testing.T) {
 	ctx := context.Background()
@@ -41,19 +39,18 @@ func TestEnforceRevoked(t *testing.T) {
 	if err := EnforceRevoked(ctx, cs); err != nil {
 		t.Fatal(err)
 	}
-	if got := policyList(t, cs); got != "{}" {
-		t.Errorf("without revoked nodes the policy names %s", got)
+	if got := policyList(t, cs); got != "[]" {
+		t.Errorf("without retired names the policy names %s", got)
 	}
-	at := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
 	for _, name := range []string{"w1", "w2"} {
-		if _, err := revoked.Revoke(ctx, cs, name, at, pki.LeafValidity); err != nil {
+		if _, err := revoked.Add(ctx, cs, name, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := EnforceRevoked(ctx, cs); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := policyList(t, cs), `{"w1": "since 2026-10-23T10:00:00Z", "w2": "since 2026-10-23T10:00:00Z"}`; got != want {
+	if got, want := policyList(t, cs), `["w1", "w2"]`; got != want {
 		t.Errorf("the policy names %s, want %s", got, want)
 	}
 	p, _ := cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(ctx, revoked.Name, metav1.GetOptions{})
@@ -70,11 +67,11 @@ func TestEnforceRevoked(t *testing.T) {
 }
 
 // TestEnforceRevokedFollowsChanges applies the policy again when another control plane changed
-// the list while the policy was applied, so the last policy applied names the nodes listed last.
+// the list while the policy was applied, so the last policy applied names the names listed last.
 func TestEnforceRevokedFollowsChanges(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
-	if _, err := revoked.Revoke(ctx, cs, "w1", time.Now(), pki.LeafValidity); err != nil {
+	if _, err := revoked.Add(ctx, cs, "w1", nil); err != nil {
 		t.Fatal(err)
 	}
 	changed := false
@@ -89,7 +86,7 @@ func TestEnforceRevokedFollowsChanges(t *testing.T) {
 			return true, nil, err
 		}
 		cm := obj.(*corev1.ConfigMap)
-		cm.Data["w2"] = "2026-10-23T10:00:00Z"
+		cm.Data[revoked.Key] = `{"names":["w1","w2"]}`
 		return false, nil, cs.Tracker().Update(gvr, cm, revoked.Namespace)
 	})
 	if err := EnforceRevoked(ctx, cs); err != nil {

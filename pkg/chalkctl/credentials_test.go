@@ -15,6 +15,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -105,6 +106,64 @@ func TestConfigNew(t *testing.T) {
 		args := append([]string{"client", "new", "--out", filepath.Join(ta.dir, "bad.json")}, bad...)
 		if err := ta.run(context.Background(), args); err == nil {
 			t.Errorf("client new %v: accepted", bad)
+		}
+	}
+}
+
+// TestClientNewRefusesARetiredName issues no client file for a retired name, which nodes refuse.
+func TestClientNewRefusesARetiredName(t *testing.T) {
+	ta := newTestApp(t)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Retire("mallory")
+		return err
+	})
+	out := filepath.Join(ta.dir, "mallory.json")
+	err := ta.run(context.Background(), []string{"client", "new", "--name", "mallory", "--role", "admin", "--out", out})
+	if want := "mallory is retired; a retired name can't be issued again"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("client new = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("client new wrote a file for a retired name")
+	}
+}
+
+// TestClientNewRecordsTheLongestLifetime raises the longest client lifetime the secrets file
+// records with a longer --ttl, and never lowers it, so a prune keeps cutoffs a client outlives.
+func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
+	ta := newTestApp(t)
+	issue := func(ttl string) {
+		t.Helper()
+		out := filepath.Join(ta.dir, "dash-"+ttl+".json")
+		if err := ta.run(context.Background(), []string{"client", "new", "--name", "dash", "--role", "reader", "--ttl", ttl, "--out", out}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issue("17520h")
+	s := ta.readSecrets(t)
+	if got := time.Duration(s.LongestClientLifetime); got != 17520*time.Hour {
+		t.Fatalf("recorded %v after a two-year client, want 17520h", got)
+	}
+	version := s.StoreVersion
+	issue("24h")
+	if s := ta.readSecrets(t); time.Duration(s.LongestClientLifetime) != 17520*time.Hour || s.StoreVersion != version {
+		t.Errorf("a shorter client changed the file: lifetime %v, store version %d → %d", time.Duration(s.LongestClientLifetime), version, s.StoreVersion)
+	}
+}
+
+// TestClientNewWithAReadOnlySecretsFile issues every role's default client from a secrets file
+// it can't write: a prune keeps a cutoff as long as a node's certificate lives anyway, which no
+// default client lifetime exceeds, so there is nothing to record.
+func TestClientNewWithAReadOnlySecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	if err := os.Chmod(ta.dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ta.dir, 0o755) })
+	out := t.TempDir()
+	for role := range clientValidity {
+		path := filepath.Join(out, string(role)+".json")
+		if err := ta.run(context.Background(), []string{"client", "new", "--name", "ops", "--role", string(role), "--out", path}); err != nil {
+			t.Errorf("client new --role %s: %v", role, err)
 		}
 	}
 }

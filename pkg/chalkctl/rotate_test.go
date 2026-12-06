@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/kubernetes"
@@ -69,7 +67,12 @@ func newRotationLab(t *testing.T) *rotationLab {
 // newRotationLabOf builds a lab of the nodes.
 func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	t.Helper()
-	ta := newTestApp(t)
+	return newRotationLabWith(t, newTestApp(t), nodes)
+}
+
+// newRotationLabWith builds a lab of the nodes with the test app ta.
+func newRotationLabWith(t *testing.T, ta *testApp, nodes []testNode) *rotationLab {
+	t.Helper()
 	ta.pollInterval = 5 * time.Millisecond
 	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
 	// The images of the cluster's flavor, from which chalkctl reads what each node's materials are
@@ -83,7 +86,6 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 		specs = append(specs, kuberotationtest.Spec{Name: n.name, Kind: n.kind})
 	}
 	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, specs), t: t, ta: ta}
-	l.RefreshedAt = refreshedAt
 	l.Failing = l.failing
 	return l
 }
@@ -499,12 +501,17 @@ func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	}
 }
 
-// TestRotateSkipsRevokedNodes leaves the nodes the first control plane that answers lists as
-// revoked out of every phase, and names them.
+// TestRotateSkipsRevokedNodes leaves a node whose certificate was issued before its name's cutoff
+// out of every phase, and names it; a name no node has is left alone.
 func TestRotateSkipsRevokedNodes(t *testing.T) {
 	l := newRotationLab(t)
-	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}, {Name: "gone"}}
-	l.RevokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused"}
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		if _, err := s.Revoke("w1", "", time.Now().Add(time.Hour)); err != nil {
+			return err
+		}
+		_, err := s.Revoke("gone", "", time.Now())
+		return err
+	})
 	if err := l.rotate("os-ca"); err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +522,7 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 	out := l.ta.stdout.String()
-	if strings.Count(out, "skipping w1: revoked since 2026-10-23T12:00:00Z\n") != 2 || strings.Contains(out, "gone") {
+	if strings.Count(out, "skipping w1: revoked: its certificate was issued ") != 2 || strings.Contains(out, "gone") {
 		t.Errorf("stdout does not skip w1 alone in each run:\n%s", out)
 	}
 	for _, e := range l.TakeEvents() {
@@ -528,103 +535,17 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
-// TestRotateRefusesWithoutRevokedNodes starts no rotation while no control plane says which
-// nodes are revoked, and needs no control plane on a cluster without Kubernetes.
-func TestRotateRefusesWithoutRevokedNodes(t *testing.T) {
-	l := newRotationLab(t)
-	l.RevokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused"}
-	l.Nodes["cp2"].Down = true
-	err := l.rotate("os-ca")
-	if err == nil || !strings.Contains(err.Error(), "revoked nodes") || !strings.Contains(err.Error(), "; rotate runs only once one does, so it never hands a certificate to a revoked node, or with --ignore-revoked") || !strings.Contains(err.Error(), "cp1: ") || !strings.Contains(err.Error(), "connection refused") || !strings.Contains(err.Error(), "cp2: ") {
-		t.Errorf("err = %v, want a refusal naming both control planes", err)
-	}
-	if l.phase() != "" {
-		t.Errorf("the secrets file records %q, want no rotation", l.phase())
-	}
-	if events := l.TakeEvents(); len(events) != 0 {
-		t.Errorf("the refused rotation asked the nodes %v", events)
-	}
-
-	plain := newRotationLab(t)
-	plain.ta.fleetFile = writeNodes(t, plain.ta.dir, []testNode{{"n1", "", "plain-metal"}}, nil)
-	writeImageDir(t, filepath.Join(plain.ta.dir, "images", "plain-metal"), "plain-metal", "metal", testRootHash, false)
-	for name := range plain.Nodes {
-		if name != "n1" {
-			plain.Nodes[name].Down = true
-			delete(plain.Addrs, name)
-		}
-	}
-	if err := plain.rotate("os-ca"); err != nil {
-		t.Fatal(err)
-	}
-	if plain.phase() != "accept applied" || strings.Contains(plain.ta.stdout.String(), "skipping") {
-		t.Errorf("without Kubernetes the secrets file records %q:\n%s", plain.phase(), plain.ta.stdout)
-	}
-}
-
-// TestRotateBeforeBootstrap takes a cluster whose control planes all answer and none of which is
-// bootstrapped to have no revoked nodes; one that does not answer leaves that unknown.
-func TestRotateBeforeBootstrap(t *testing.T) {
-	l := newRotationLab(t)
-	l.States = map[string]string{"cp1": "no share", "cp2": "waiting for the first control plane"}
-	if err := l.rotate("os-ca"); err != nil {
-		t.Fatal(err)
-	}
-	if l.phase() != "accept applied" {
-		t.Errorf("the secrets file records %q", l.phase())
-	}
-
-	down := newRotationLab(t)
-	down.States = map[string]string{"cp1": "no share"}
-	down.Nodes["cp2"].Down = true
-	err := down.rotate("os-ca")
-	if err == nil || !strings.Contains(err.Error(), "cp1: is not bootstrapped") || !strings.Contains(err.Error(), "cp2: ") {
-		t.Errorf("err = %v, want a refusal naming both control planes", err)
-	}
-}
-
-// TestRotateReadsRevokedNodesBeforeEachPhase skips a node revoked while a phase ran in the phases
-// after it.
-func TestRotateReadsRevokedNodesBeforeEachPhase(t *testing.T) {
-	l := newRotationLab(t)
-	if err := l.rotate("os-ca"); err != nil {
-		t.Fatal(err)
-	}
-	// The switch delivers the control planes their shares; w1 is revoked meanwhile.
-	l.OnShare = func(string) {
-		l.Mu.Lock()
-		defer l.Mu.Unlock()
-		l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
-	}
-	l.TakeEvents()
-	if err := l.rotate("os-ca", "--resume"); err != nil {
-		t.Fatal(err)
-	}
-	if l.phase() != "refresh applied" {
-		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
-	}
-	if out := l.ta.stdout.String(); strings.Count(out, "skipping w1: revoked since 2026-10-23T12:00:00Z\n") != 1 {
-		t.Errorf("stdout does not skip w1 once:\n%s", out)
-	}
-	for _, e := range l.TakeEvents() {
-		if strings.HasPrefix(e, "w1 ") {
-			t.Errorf("the rotation asked w1 after its revocation: %s", e)
-		}
-	}
-}
-
-// TestRotateIgnoreRevoked rotates every node, as while no control plane can say which nodes are
-// revoked, and warns that revoked nodes in the fleet documents take part. Each run applies its
-// phases and then fails, as no revocation could be refreshed after them.
+// TestRotateIgnoreRevoked rotates every node, the revoked ones too, and warns that revoked nodes
+// in the fleet documents take part.
 func TestRotateIgnoreRevoked(t *testing.T) {
 	l := newRotationLab(t)
-	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1"}}
-	l.RevokedErr = map[string]string{"cp1": "read the revoked nodes: connection refused", "cp2": "read the revoked nodes: connection refused"}
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("w1", "", time.Now().Add(time.Hour))
+		return err
+	})
 	for _, args := range [][]string{{"os-ca", "--ignore-revoked"}, {"os-ca", "--resume", "--ignore-revoked"}} {
-		err := l.rotate(args...)
-		if err == nil || !strings.Contains(err.Error(), "no control-plane node said which nodes are revoked") ||
-			!strings.Contains(err.Error(), "which of cp1, cp2, n1 and w1 are revoked is unknown") || !strings.Contains(err.Error(), "chalkctl node revoke <node> --refresh") {
-			t.Errorf("%v: err = %v, want the refresh's failure", args, err)
+		if err := l.rotate(args...); err != nil {
+			t.Fatalf("%v: %v", args, err)
 		}
 	}
 	if l.phase() != "refresh applied" {
@@ -636,13 +557,9 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 2 {
 		t.Errorf("w1 trusts %d OS CAs, want both", len(fps))
 	}
-	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents receives"
-	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove revoked nodes from the fleet documents first") {
+	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the fleet documents receives"
+	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove them from the fleet documents first") {
 		t.Errorf("stderr = %q, want the warning once a run", got)
-	}
-	// Without it, the rotation stops and names the flag.
-	if err := l.rotate("os-ca", "--finish"); err == nil || !strings.Contains(err.Error(), "--ignore-revoked") {
-		t.Errorf("err = %v, want a refusal naming --ignore-revoked", err)
 	}
 }
 
@@ -806,11 +723,14 @@ func TestAgainKeepsNow(t *testing.T) {
 	}
 }
 
-// A node the flavors list as revoked needs no address: rotate leaves it out before it reaches any
-// node, so fleet documents that names no address of it, without --address, rotates.
-func TestRotateNeedsNoAddressOfARevokedNode(t *testing.T) {
+// A node whose name is retired needs no address: rotate leaves it out before it reaches any node,
+// so fleet documents that name no address of it, without --address, rotate.
+func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	l := newRotationLab(t)
-	l.Revoked = []*kubernetesv1.RevokedNode{{Name: "w1", RevokedAt: timestamppb.New(revokedAt)}}
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Retire("w1")
+		return err
+	})
 	data, err := os.ReadFile(l.ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
@@ -865,7 +785,6 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
 		{Name: "cp1", Kind: kubernetes.KindControlPlane}, {Name: "w1", Kind: kubernetes.KindWorker}, {Name: "n1", Cluster: "edge"},
 	}), t: t, ta: ta}
-	l.RefreshedAt = refreshedAt
 	for _, args := range [][]string{{"os-ca"}, {"os-ca", "--resume"}, {"os-ca", "--finish"}} {
 		if err := l.rotate(args...); err != nil {
 			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
@@ -921,7 +840,6 @@ func TestRotateCASOfOneOfTwoKubernetesClusters(t *testing.T) {
 	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
 		{Name: "cp1", Kind: kubernetes.KindControlPlane, Cluster: "lab2"}, {Name: "w1", Kind: kubernetes.KindWorker, Cluster: "lab2"},
 	}), t: t, ta: ta}
-	l.RefreshedAt = refreshedAt
 	before := ta.secrets
 	for _, args := range [][]string{{"lab2/cas"}, {"lab2/cas", "--resume"}, {"lab2/cas", "--finish"}} {
 		if err := l.rotate(args...); err != nil {

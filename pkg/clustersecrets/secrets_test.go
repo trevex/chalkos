@@ -461,6 +461,17 @@ func TestReadRefusesOtherVersions(t *testing.T) {
 	}
 }
 
+// A file without a trust generation predates it, and is refused as a file of another format is.
+func TestReadRefusesAFileWithoutTrustGeneration(t *testing.T) {
+	s := generate(t)
+	s.TrustGeneration = 0
+	data, _ := s.Encode()
+	_, err := Read(data, noIdentities)
+	if want := "trustGeneration is missing; this file predates the trust generation, so generate new secrets with chalkctl gen secrets"; err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("Read = %v, want %q", err, want)
+	}
+}
+
 func TestReadPublicRefusesOtherVersions(t *testing.T) {
 	_, err := ReadPublic([]byte(`{"version": 3, "osCA": {"certificate": ""}, "kubernetes": {}}`))
 	if want := "the public secrets file is version 3; chalkos reads version 4 only"; err == nil || err.Error() != want {

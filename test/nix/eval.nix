@@ -552,6 +552,61 @@ in
       both = true;
     };
   };
+  # Only a built-in hook takes the node role: chalkd hands it the caller's certificate.
+  testProgramHookCannotTakeTheNodeRole = {
+    expr = {
+      program =
+        fails
+          (acme [
+            acmeFlavor
+            {
+              chalkos.hooks.x = flakeLib.hook {
+                program = "/bin/x";
+                role = "node";
+              };
+            }
+          ]).environment.etc;
+      builtin =
+        fails
+          (acme [
+            acmeFlavor
+            {
+              chalkos.hooks.x = flakeLib.hook {
+                builtin = true;
+                role = "node";
+              };
+            }
+          ]).chalkos.hooks.x.role;
+    };
+    expected = {
+      program = true;
+      builtin = false;
+    };
+  };
+  # A Kubernetes image declares the hook through which workers renew their node certificates, and
+  # no orchestration descriptor.
+  testKubernetesIssueNodeCertificateHook = {
+    expr = {
+      inherit (w.chalkos.hooks.issue-node-certificate) builtin role;
+      descriptor = w.environment.etc ? "chalkos/orchestration.json";
+    };
+    expected = {
+      builtin = true;
+      role = "node";
+      descriptor = false;
+    };
+  };
+  # A Kubernetes image declares the hook through which chalkctl shuts out a retired node name,
+  # which only an admin calls.
+  testKubernetesRevokeHook = {
+    expr = {
+      inherit (w.chalkos.hooks.revoke) builtin role;
+    };
+    expected = {
+      builtin = true;
+      role = "admin";
+    };
+  };
   # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is an
   # attribute error, which builtins.tryEval cannot catch: the test shows the attribute is missing.
   testMisspeltHookFails = {

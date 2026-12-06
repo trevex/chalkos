@@ -645,10 +645,14 @@ kubectl scale machinedeployment lab-workers --replicas 2
 ```
 
 A new worker installs and joins as the first did, in about four minutes. Scaling down deletes a
-Machine, and its pre-terminate hook revokes the worker's node through a control plane before CAPK
-deletes the VM, as
+Machine, and its pre-terminate hook retires the worker's name before CAPK deletes the VM, as
 [Removing Machines](https://github.com/trevex/cluster-api-provider-chalkos#removing-machines)
-describes. A revoked node can no longer renew its certificates or change anything in the cluster.
+describes. A control plane does that with its built-in hook `revoke`, a write hook that needs the
+admin role: it adds the retired name to the API server's admission policy and deletes the name's
+Node, so the old kubelet can neither register again nor write anything in the cluster, as
+[A retired name's kubelet can write nothing](../how-it-works/kubernetes/certificates.md#a-retired-names-kubelet-can-write-nothing)
+explains. The external Cluster API provider needs an update to call `revoke` in place of the node
+API's removed `RevokeNode`.
 
 ### Scale the control plane to three
 
@@ -658,7 +662,7 @@ kubectl scale chalkoscontrolplane lab --replicas 3
 
 The control plane takes an odd number of replicas. It adds one Machine at a time, each after the
 one before it joined etcd, about three minutes each. Scaling back to one removes Machines one at a
-time, oldest first, and each leaves etcd before its node is revoked.
+time, oldest first, and each leaves etcd before `revoke` retires its name.
 [Run a highly available control plane](../kubernetes/ha-control-plane.md) explains etcd's quorum on chalkos.
 
 ### Upgrade

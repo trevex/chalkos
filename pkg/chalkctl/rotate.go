@@ -55,7 +55,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
 	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
 	fs.BoolVar(&f.now, "now", false, "with --finish, finish now although the target asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch")
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node, revoked ones included, as while no flavor can say which are revoked, and refresh the revoked ones' revocations after each phase")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the cluster, revoked and retired ones included")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
 }
@@ -163,8 +163,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	defer file.Close()
 	r.store = &fileStore{a: a, ctx: ctx, file: file, cluster: t.Cluster, resume: "chalkctl rotate " + t.String() + " --resume"}
 	if f.ignoreRevoked {
-		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked node, so a revoked node still in the fleet documents "+
-			"receives the new value and certificates of it like any other, and each phase then refreshes its revocation; remove revoked nodes from the fleet documents first")
+		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the fleet documents "+
+			"receives the new value and certificates of it like any other; remove them from the fleet documents first")
 	}
 	// A new rotation of materials names a material or group the cluster's images declare, before
 	// any node's fence is raised; a resume or a finish goes by the materials the record names.
@@ -191,9 +191,9 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
-	// What an earlier run did not refresh is refreshed first, so the finish prunes after it.
-	if err := r.refreshRevoked(ctx); err != nil {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: %v\n", err)
+	// Each cluster's pending revocations run first.
+	if err := r.runPending(ctx); err != nil {
+		return err
 	}
 	return r.run(ctx, req)
 }
@@ -209,12 +209,8 @@ type rotation struct {
 	store *fileStore
 	// timeout bounds each wait for a node; poll is the time between two steps that wait.
 	timeout, poll time.Duration
-	// ignoreRevoked rotates every node of the fleet documents and refreshes the revoked ones'
-	// revocations after each phase: pending are those the phase that runs handed something.
+	// ignoreRevoked rotates every node of the fleet documents, the revoked and retired ones too.
 	ignoreRevoked bool
-	pending       refreshes
-	// unrefreshed is why the last refresh of the revocations failed, with --ignore-revoked.
-	unrefreshed error
 }
 
 // rotationPart is a cluster whose nodes take part in a rotation.
@@ -350,31 +346,22 @@ func (r *rotation) request(f rotateFlags) (sdkrotation.Request, error) {
 	return req, nil
 }
 
-// run steps the rotation until it pauses, a guard holds it, a node stops it or it ends. It fails
-// while the last refresh of the revocations failed.
+// run steps the rotation until it pauses, a guard holds it, a node stops it or it ends.
 func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	nodes, err := r.rotationNodes()
 	if err != nil {
 		return err
 	}
 	req.Declarations = r.parts[0].declarations
-	d := &sdkrotation.Driver{Flavors: r.parts[0].cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call, BeforePhase: r.beforePhase}
-	err = r.steps(ctx, d, nodes, req)
-	// A run that ends while a phase waits, as on Ctrl-C, handed out what the phase delivered too;
-	// a refresh that fails, as with ctx ended, records the revocations as not refreshed.
-	if r.pending != nil {
-		r.unrefreshed = r.refreshRevoked(ctx)
-	}
-	return errors.Join(err, r.unrefreshed)
+	d := &sdkrotation.Driver{Flavors: r.parts[0].cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call}
+	return r.steps(ctx, d, nodes, req)
 }
 
-// steps is run but for the refresh of the revocations: it steps again at once while the rotation
-// moves on, and after the poll while it waits for nodes.
+// steps steps again at once while the rotation moves on, and after the poll while it waits for
+// nodes.
 func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdkrotation.Node, req sdkrotation.Request) error {
 	waits := nodeWaits{timeout: r.timeout, silence: min(10*r.poll, r.timeout), since: map[string]*waited{}}
 	for {
-		// The finish prunes no revoked node while the last refresh of the revocations failed.
-		req.KeepRevoked = r.unrefreshed != nil
 		p, err := d.Step(ctx, r.store, nodes, req)
 		for _, w := range p.Warnings {
 			fmt.Fprintf(r.a.stderr, "chalkctl: warning: %s\n", w)
@@ -382,10 +369,6 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 		var stop error
 		if err == nil {
 			stop = waits.stop(p.WaitingFor.Nodes)
-		}
-		// A phase handed out what it delivered to some nodes also when it stopped.
-		if r.pending != nil && (p.Saved == sdkrotation.TransitionApplied || err != nil || stop != nil) {
-			r.unrefreshed = r.refreshRevoked(ctx)
 		}
 		switch {
 		case err != nil:
@@ -428,15 +411,6 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	}
 	if advice != "" {
 		r.Say("%s", advice)
-	}
-	for _, w := range f.PruneFailed {
-		fmt.Fprintf(r.a.stderr, "chalkctl: warning: %s; once that is fixed, prune them with chalkctl node prune-revoked\n", w)
-	}
-	for _, line := range f.Pruned {
-		for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-			line = a.PrunedLine(f.Target.Cluster, line)
-		}
-		r.Say("%s", line)
 	}
 }
 
@@ -489,13 +463,9 @@ func (r *rotation) stepError(err error, again string) error {
 	return stopped(pe.Target, pe.Rotation, r.advised(pe.Err, again), again)
 }
 
-// advised is err with the advice chalkctl and its plugins give for it: a rotation refused for
-// want of the revoked nodes also runs with --ignore-revoked. again is the command that repeats
-// the Step.
+// advised is err with the advice chalkctl's plugins give for it. again is the command that
+// repeats the Step.
 func (r *rotation) advised(err error, again string) error {
-	if re, ok := errors.AsType[*sdkrotation.RevokedError](err); ok {
-		err = fmt.Errorf("%w; rotate runs only once one does, so it never hands a certificate to a revoked node, or with --ignore-revoked", re.Err)
-	}
 	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
 		err = a.StepError(err, again)
 	}
@@ -644,32 +614,6 @@ func (r *rotation) call(ctx context.Context, s clustersecrets.Secrets, n sdkrota
 	return nodes.Call(ctx, n.Name, fn)
 }
 
-// beforePhase reads, with --ignore-revoked, which of the nodes that take part the flavors list as
-// revoked, before a phase hands them what it delivers. It adds to those pending, which the refresh
-// after the phase applied covers: an applied phase that hands a node added late something reads
-// them again before it.
-func (r *rotation) beforePhase(ctx context.Context, s clustersecrets.Secrets, names []string) {
-	if !r.ignoreRevoked {
-		return
-	}
-	for _, p := range r.parts {
-		nodes, err := r.nodeSet(p, s)
-		if err != nil {
-			// The refresh after the phase fails the same way, and the run with it.
-			return
-		}
-		var in []string
-		for _, name := range names {
-			if p.cluster.node(name) == nil {
-				in = append(in, name)
-			}
-		}
-		if len(in) > 0 {
-			r.pending = r.pending.with(r.a.revokedBefore(r.ctxOf(ctx, p), nodes, in, false))
-		}
-	}
-}
-
 // ctxOf is ctx with the token of the part's cluster for the OS CA's rotation.
 func (r *rotation) ctxOf(ctx context.Context, p *rotationPart) context.Context {
 	if r.target.IsOSCA() {
@@ -678,47 +622,24 @@ func (r *rotation) ctxOf(ctx context.Context, p *rotationPart) context.Context {
 	return ctx
 }
 
-// refreshRevoked refreshes the pending revocations, those of the revoked nodes the phase that ran
-// last handed what it delivers, so that pruning keeps them listed while it is valid, and those the
-// secrets file records as not refreshed, cluster by cluster; it records which are left and clears
-// the pending ones. Its error, while one is left, is the run's when it follows a phase: the
-// refresh covers what every earlier phase handed out too, so it is the last refresh's that counts.
-func (r *rotation) refreshRevoked(ctx context.Context) error {
-	pending := r.pending
-	r.pending = nil
-	var errs []error
+// runPending runs each cluster's pending revocations under its fence, and clears from the secrets
+// file those that succeed.
+func (r *rotation) runPending(ctx context.Context) error {
 	for _, p := range r.parts {
-		s := r.store.file.secrets
-		mine := refreshes{}
-		for flavor, rs := range pending {
-			for _, rv := range rs {
-				if p.cluster.node(rv.Node) == nil {
-					mine[flavor] = append(mine[flavor], rv)
+		s, err := r.nodeSet(p, r.store.file.secrets)
+		if err != nil {
+			return err
+		}
+		r.a.runPending(r.ctxOf(ctx, p), s, func(names []string) error {
+			return r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
+				for _, name := range names {
+					s.ClearPending(p.cluster.name, name)
 				}
-			}
-		}
-		rec := recordedIn(s, secretsCluster(p.cluster, s))
-		if len(mine) == 0 && len(rec.list) == 0 {
-			continue
-		}
-		nodes, err := r.nodeSet(p, s)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		tried, left, err := r.a.refreshRevocations(r.ctxOf(ctx, p), nodes, mine, rec)
-		now := time.Now()
-		if s.RecordRefreshes(rec.cluster, tried, left, now) {
-			if serr := r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error { s.RecordRefreshes(rec.cluster, tried, left, now); return nil }); serr != nil {
-				errs = append(errs, errors.Join(err, serr))
-				continue
-			}
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%w\n%s", err, recordedNote))
-		}
+				return nil
+			})
+		})
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // publicFile names the public half of the secrets file.

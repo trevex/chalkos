@@ -230,6 +230,11 @@ service NodeService {
   // executor holds any more. Available in normal mode to operators. The console may call it while
   // the image allows the console's actions.
   rpc Fence(FenceRequest) returns (FenceResponse);
+  // UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+  // revocation needs. The node keeps the highest list versions and generation it has seen,
+  // refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+  // It is fenced like every call that changes the node. Available in normal mode to admins.
+  rpc UpdateTrust(UpdateTrustRequest) returns (UpdateTrustResponse);
 }
 
 // The mode chalkd serves the node in.
@@ -580,9 +585,8 @@ message ImageChunk {
 // The response of Install, which the node sends before it reboots.
 message InstallResponse {}
 
-// The managed materials a node of a cluster receives, as its image's shares declare them.
-// What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
-// peer only with a certificate from that node CA.
+// What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
+// fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
 message TrustBundle {
   // PEM, the OS CA that issues first, then those accepted.
   bytes os_ca = 1;
@@ -590,8 +594,58 @@ message TrustBundle {
   string cluster = 2;
   // PEM, the cluster's node CA first, then those accepted while it rotates.
   bytes node_ca = 3;
+  // The secrets file's trust generation: it moves with every OS CA and node CA rotation phase,
+  // node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
+  // secrets file.
+  uint64 generation = 4;
+  // The revocation list: certificates refused by name and issuance time. It is signed by an OS
+  // CA of os_ca; a node keeps the highest version it has seen.
+  SignedList revocations = 5;
+  // The retired names, refused for good and never issued again; signed and kept like
+  // revocations.
+  SignedList retired = 6;
 }
 
+// A list and the OS CA's signature over its bytes.
+message SignedList {
+  // The list's version, which every change raises; the list's JSON names it too.
+  uint64 version = 1;
+  // The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
+  // {"version", "names": [...]}.
+  bytes list = 2;
+  // ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key.
+  bytes signature = 3;
+}
+
+// The request of UpdateTrust.
+message UpdateTrustRequest {
+  // The bundle of the node's cluster, as a delivery carries it.
+  TrustBundle trust = 1;
+}
+
+// The response of UpdateTrust.
+message UpdateTrustResponse {
+  // What the node holds once it took the bundle: the higher of each list it held and was given.
+  TrustState state = 1;
+  // Connections closed because the lists now refuse their peer, as "cp2 (2 connections)".
+  repeated string closed = 2;
+}
+
+// What a node trusts and refuses, as it holds it.
+message TrustState {
+  // The cluster the node belongs to.
+  string cluster = 1;
+  // The highest trust generation the node has been given.
+  uint64 generation = 2;
+  // The version of the revocation list the node holds.
+  uint64 revocations_version = 3;
+  // The version of the retired names the node holds.
+  uint64 retired_version = 4;
+  // SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
+  string node_ca_fingerprint = 5;
+}
+
+// The managed materials a node of a cluster receives, as its image's shares declare them.
 message Materials {
   // The cluster the materials are of.
   string cluster = 1;
@@ -979,6 +1033,8 @@ message StatusResponse {
   Fence fence = 18;
   // The materials the node holds; unset when it holds none.
   MaterialsStatus materials = 19;
+  // What the node trusts and refuses; unset on an installer and on a node of no cluster.
+  TrustState trust_state = 20;
 }
 
 // A config on trial, which the node rolls back by itself at the deadline unless ConfirmConfig
@@ -1581,10 +1637,9 @@ message SectionError {
 //     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
 //   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
 //     secret, and the request sent none.
-//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
-//     node: the admission policy's map of revoked nodes would grow longer than the API server
-//     compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's
-//     PruneRevoked, which chalkctl node prune-revoked calls, makes room.
+//   - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the retired names' list has no room for another
+//     name: the admission policy's list of retired names would grow longer than the API server
+//     compiles. The Kubernetes flavor's revoke hook denies so.
 //   - kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY: the node is an etcd member of a cluster
 //     already: it bootstrapped the cluster or joined it. Bootstrap refuses so with
 //     FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the

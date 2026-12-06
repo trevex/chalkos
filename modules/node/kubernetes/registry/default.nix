@@ -34,11 +34,13 @@ let
   # leave it alone, and every packet the node receives has it cleared, so a network plugin of
   # the cluster's own (cni.provider "none") must not use it.
   mark = "0x04000000";
-  # chalkd's node certificate and the OS CAs, which root alone may read; the unit gets copies as
-  # its credentials node.pem and ca.crt.
+  # chalkd's node certificate, the OS CAs and the node's trust, whose lists refuse revoked and
+  # retired names, which root alone may read; the unit gets copies as its credentials node.pem,
+  # ca.crt and trust.json.
   credentials = {
     "node.pem" = "/state/chalkd/node.pem";
     "ca.crt" = "/state/chalkd/ca.crt";
+    "trust.json" = "/state/chalkd/trust.json";
   };
   storage = "/var/lib/chalkos-registry";
   # The socket that serves reads without a certificate, to the registry's group alone.
@@ -145,9 +147,9 @@ in
     users.groups.chalkos-registry.gid = 333;
 
     # The registry serves on the nodes with a rendered port alone, as a user of its own without
-    # capabilities. It reads the node certificate and the OS CAs once, from its credentials, and
-    # keeps its images in its state directory. Its runtime directory holds the socket of reads,
-    # which its group may reach. A Volume may be mounted there: the unit starts
+    # capabilities. It reads the node certificate, the OS CAs and the node's trust once, from its
+    # credentials, and keeps its images in its state directory. Its runtime directory holds the
+    # socket of reads, which its group may reach. A Volume may be mounted there: the unit starts
     # after the mount, and systemd gives the directory, and everything below it when its owner
     # differs, to the unit's user before it starts, so a fresh file system is the registry's too.
     # Nothing it stores runs as a program, even where an exec path or a Volume would allow it.
@@ -198,8 +200,9 @@ in
         };
     };
 
-    # chalkd replaces the node certificate when it renews it, and the OS CAs when they rotate,
-    # each by a rename; the registry, which read them once, starts again with the new ones. A
+    # chalkd replaces the node certificate when it renews it, the OS CAs when they rotate and the
+    # trust when its lists change, each by a rename; the registry, which read them once, starts
+    # again with the new ones. A
     # node that serves no registry runs none, which try-restart leaves stopped.
     systemd.paths.chalkos-registry-credentials-changed = {
       wantedBy = [ "multi-user.target" ];

@@ -350,7 +350,7 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "chalkos sets no other authenticator") || !strings.Contains(err.Error(), "RBAC") {
 		t.Errorf("oidc-issuer-url: err = %v, want the missing authenticator and RBAC named", err)
 	}
-	// NodeRestriction keeps kubelets to their own Node, and the revoked nodes' policy needs
+	// NodeRestriction keeps kubelets to their own Node, and the retired names' policy needs
 	// ValidatingAdmissionPolicy.
 	for _, list := range []string{"NodeRestriction", "PodSecurity, NodeRestriction", "ValidatingAdmissionPolicy"} {
 		for _, name := range []string{"disable-admission-plugins", "disable_admission_plugins"} {

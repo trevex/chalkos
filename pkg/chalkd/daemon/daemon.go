@@ -537,7 +537,7 @@ func (d daemon) serve() error {
 	go announceAddresses(ctx, srv.CurrentFingerprint)
 	// The Logs streams end once chalkd stops, as nothing they hold needs to finish.
 	srv.Stopping = ctx
-	api := httpServer(srv.Handler(), chalkd.TLSConfig(creds.getCertificate(), creds.clientCAs))
+	api := apiServer(srv, chalkd.TLSConfig(creds.getCertificate(), creds.clientCAs))
 	servers := []*http.Server{api}
 	served := make(chan error, 1)
 	go func() { served <- api.ServeTLS(ln, "", "") }()
@@ -601,6 +601,16 @@ func httpServer(h http.Handler, cfg *tls.Config) *http.Server {
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 	}
+}
+
+// apiServer serves srv's API on the network, tracking its connections so a trust that refuses a
+// peer closes the peer's connections.
+func apiServer(srv *chalkd.Server, cfg *tls.Config) *http.Server {
+	open := &conns{}
+	srv.CloseRefused = open.closeRefused
+	hs := httpServer(srv.Handler(), cfg)
+	hs.ConnState = open.state
+	return hs
 }
 
 // announceAddresses prints the node's addresses with the fingerprint whenever either changes, so

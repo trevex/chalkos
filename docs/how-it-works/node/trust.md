@@ -53,8 +53,8 @@ The table lists each stage, what checks it and what happens when the check fails
 | Store | dm-verity, on every read | The root hash in the UKI's `usrhash=` | The block fails to read. A store of another image has other partition UUIDs, so the UKI does not boot it. |
 | Kernel modules | IPE, on every load | The store's root hash and the initrd, in a policy signed with the db key | The kernel refuses the module and logs an audit record. |
 | STATE, VAR and encrypted volumes | The TPM, in the initrd | PCR 7 at install | The console asks for the fallback, the recovery key or a password. With fallback `none`, a volume can only be recreated empty, and a node whose STATE or VAR does not unlock has to be reinstalled. |
-| A client of the node API | chalkd, on every request | The OS CAs the node trusts at that moment | The handshake or the call fails. |
-| A node peer of the node API | chalkd, on every request | The node CAs of the node's cluster | The call fails as unauthenticated, and chalkd logs the peer and its issuer. |
+| A client of the node API | chalkd, on every request | The OS CAs the node trusts at that moment, then the revocation lists | The handshake or the call fails. |
+| A node peer of the node API | chalkd, on every request | The node CAs of the node's cluster, then the revocation lists | The call fails as unauthenticated, and chalkd logs the peer and its issuer. |
 
 [dm-verity ties every block of the store to the UKI](image.md#dm-verity-ties-every-block-of-the-store-to-the-uki),
 [The UKI is checked against db and dbx before anything runs it](image.md#the-uki-is-checked-against-db-and-dbx-before-anything-runs-it)
@@ -90,16 +90,21 @@ lists what changes the register.
 
 ## The trust bundle names the node's cluster
 
-What a node trusts arrives as one trust bundle: the OS CAs, the cluster the node belongs to and
-that cluster's node CAs, the one that issues first and, while it rotates, the one accepted besides
-it. `chalkctl install` delivers it with the node's certificate, and a rotation delivers a new one.
-chalkd keeps the OS CAs in `/state/chalkd/ca.crt`, which containerd and the cluster registry read,
-and the cluster with its node CAs in `/state/chalkd/trust.json`:
+What a node trusts arrives as one trust bundle: the OS CAs, the cluster the node belongs to,
+that cluster's node CAs, the trust generation and the two revocation lists. The node CAs are the
+one that issues first and, while it rotates, the one accepted besides it. `chalkctl install`
+delivers the bundle with the node's certificate, every config delivery carries it, and
+`chalkctl node revoke` and a rotation push a new one. chalkd keeps the OS CAs in
+`/state/chalkd/ca.crt`, which containerd and the cluster registry read, and the rest in
+`/state/chalkd/trust.json`:
 
 ```json
 {
   "cluster": "lab",
-  "nodeCA": "-----BEGIN CERTIFICATE-----\n..."
+  "nodeCA": "-----BEGIN CERTIFICATE-----\n...",
+  "generation": 8,
+  "revocations": {"version": 2, "list": "eyJ2ZXJzaW9uIjoyLC...", "signature": "MEUCIQ..."},
+  "retired": {"version": 1, "list": "eyJ2ZXJzaW9uIjoxLC...", "signature": "MEQCIF..."}
 }
 ```
 
@@ -111,6 +116,133 @@ certificate from one of the bundle's node CAs, so a node of one cluster cannot a
 another whose node CA the same OS CA signed.
 [A node accepts node peers of its own cluster alone](certificates.md#a-node-accepts-node-peers-of-its-own-cluster-alone)
 shows the refusal.
+
+## Revocation lists refuse certificates by name
+
+The secrets file holds two lists, and every node holds a copy of each:
+
+- The revocations: a cutoff per name, `issuedBefore`, with an optional reason. A node or client
+  certificate of that name issued before the cutoff is refused. One issued later passes, so a
+  machine reinstalled under its name gets a new certificate and is let in. Issue times are whole
+  seconds, so the cutoff is the second after the revoke's: a certificate issued within the revoke's
+  second is refused too, and the name gets its next certificate a second later at the earliest.
+  The cutoff comes from the clock of the machine that runs `chalkctl node revoke`, and a
+  certificate's issue time from its issuer's clock, so a certificate issued less than their clock
+  skew before the revoke can pass it.
+- The retired names: names that are never issued a certificate again. A certificate of a retired
+  name is refused whenever it was issued.
+
+```json
+{"version": 2, "entries": [
+  {"name": "w1", "issuedBefore": "2026-12-04T09:14:00Z", "reason": "disk replaced; reinstalling"}
+]}
+```
+
+```json
+{"version": 1, "names": ["w7"]}
+```
+
+Each list is kept as its JSON bytes, a version and a signature of the OS CA's key over those bytes.
+A node takes a list only when the signature verifies under an OS CA it trusts, so neither a
+control plane nor anyone in the network path can forge or shorten one. It keeps the higher version
+of each list it has seen, so an older copy changes nothing. The OS CA's rotation signs both lists
+anew at its switch, without a new version. A node refuses a trust bundle whose OS CAs do not
+verify a list it keeps over the bundle's, so the lists it holds always verify after a restart.
+
+A certificate's issuance time is not stored anywhere. Every chalkos issuer backdates `NotBefore`
+by exactly one hour, for clocks that run behind, so the issuance time is `NotBefore` plus one hour.
+[`chalkctl node certificate`](../../reference/cli/chalkctl_node_certificate.md) prints it:
+
+```console
+$ chalkctl node certificate cp2
+subject     CN=cp2,O=node
+issuer      CN=chalkos node CA lab 2026-12
+notBefore   2026-12-02T08:15:03Z   (backdated 1h for clock skew)
+issuedAt    2026-12-02T09:15:03Z   (notBefore + 1h)
+notAfter    2027-12-02T09:15:03Z   renewal from 2027-08-02T17:15:03Z
+```
+
+### chalkd checks the lists on every request and closes refused connections
+
+chalkd verifies the client certificate of every request, so a new call on an open connection is
+checked against the lists the node holds at that moment, as a new connection is. A refused call
+fails as unauthenticated, and chalkd logs the peer:
+
+```text
+chalkd[812]: rejected peer w1 (issuer chalkos node CA lab 2026-12): issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
+```
+
+A call admitted before the list arrived, such as a stream of `Logs` or an install, would outlive
+that check. So when a newer list arrives, chalkd closes every open connection whose certificate
+the list now refuses, and logs it:
+
+```text
+chalkd[812]: closed 2 connections authenticated as w1: issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
+```
+
+Issuers check the lists too. A control plane's `issue-node-certificate` hook, a control plane that
+renews its own certificate, and chalkctl refuse a retired name, and a name whose cutoff lies in the
+future, which a new certificate would not pass. `chalkctl install` refuses a retired name.
+
+### chalkctl node revoke pushes the lists to every node
+
+[`chalkctl node revoke`](../../reference/cli/chalkctl_node_revoke.md),
+[`chalkctl node unrevoke`](../../reference/cli/chalkctl_node_unrevoke.md) and
+[`chalkctl node prune-revoked`](../../reference/cli/chalkctl_node_prune-revoked.md) change the
+lists in the secrets file. Each takes the run lock of every cluster of the fleet documents, signs
+the changed list, raises the trust generation and pushes the new trust bundle to every node that
+answers, with the node API's `UpdateTrust`:
+
+```console
+$ chalkctl node revoke w1 --reason "disk replaced; reinstalling"
+revocations v2: certificates of w1 issued before 2026-12-04T09:14:00Z are revoked
+trust generation 7 → 8
+pushed to 3 of 4 nodes (w5: unreachable; it gets the lists with its next delivery)
+chalkd closed 2 connections authenticated as w1 (on cp1, cp2)
+```
+
+A node that does not answer gets the lists with the next delivery that reaches it. A command that
+runs over the cluster, such as `chalkctl config apply`, `chalkctl upgrade` or `chalkctl node
+reboot`, and every revoke, unrevoke and prune, first gives each node that reports an older trust
+generation than the secrets file the file's lists, and names it:
+
+```text
+w5 gets trust generation 8, which it lacked
+```
+
+A node that refuses them fails the command. While the secrets file records a rotation, the
+rotation's own steps move each node's trust instead.
+
+`chalkctl node prune-revoked` drops a cutoff once every certificate it refuses has expired: a node
+certificate's year after the cutoff, or longer when `chalkctl client new` issued a client
+certificate for longer. The secrets file records the longest `--ttl` it issued as
+`longestClientLifetime`.
+[Revoke a node's old certificates](../../operate/add-remove-nodes.md#revoke-a-nodes-old-certificates) shows the commands.
+
+## The trust generation refuses a stale secrets file
+
+The secrets file carries `trustGeneration`, a counter that moves on with every change of what
+nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and
+every change of the lists. Every delivery and push hands the nodes the generation, and a node keeps
+the highest one it has seen.
+
+Before a command changes anything, chalkctl reads the generation every node of the run holds and
+compares it with the secrets file's:
+
+| The secrets file's generation | chalkctl |
+| --- | --- |
+| equal to the highest a node holds | proceeds |
+| higher | proceeds; the deliveries carry the newer bundle |
+| lower | refuses: the secrets file is stale |
+
+A lower generation means another copy of the secrets file went on with a rotation or a revocation.
+Delivering from the older copy would hand the nodes CAs or lists they replaced, so chalkctl refuses
+before anything is delivered:
+
+```console
+$ chalkctl config apply --cluster lab
+chalkctl: the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. A rotation or revocation finished with a newer copy of secrets.age; use that copy. Nothing was delivered
+```
 
 ## The signing keys never reach a node
 
@@ -202,9 +334,10 @@ Microsoft's UEFI CA signed unseal the keys as well, as the
 
 The node key is a file. Root on the node, or anyone who unlocks STATE, can copy it and act as
 the node on the API. On a Kubernetes node, the copy can also renew the certificate before it
-expires, so expiry alone does not end it. `chalkctl node revoke` stops the renewals, and the copy
-then works until its certificate expires or the OS CA is rotated. A key that the TPM
-generates and keeps cannot leave the TPM, and only that TPM could sign the TLS handshakes.
+expires, so expiry alone does not end it. `chalkctl node revoke` refuses every certificate of the
+name issued before its cutoff, the copy's included, on every node whose chalkd holds the new list.
+A key that the TPM generates and keeps cannot leave the TPM, and only that TPM could sign the TLS
+handshakes.
 
 ### No one outside the node can verify what it booted
 

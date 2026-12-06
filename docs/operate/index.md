@@ -86,7 +86,7 @@ storage, registries and the tasks that recur.
 
     ---
 
-    Add a node to the fleet documents and install it, reinstall a node, take it out of the cluster for good, or reuse its name
+    Add a node to the fleet documents and install it, reinstall a node, revoke its old certificates, or retire its name for good
 
 -   __[Upgrade nodes](upgrade.md)__
 

@@ -11,12 +11,14 @@ import (
 	"crypto/tls"
 	"io"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -45,19 +47,13 @@ type StatusWriter interface {
 	WriteStatus(w io.Writer, s sdkflavor.Section) error
 }
 
-// RevocationAdvice is a plugin whose SDK flavor lists revoked nodes, as an sdkflavor.Revocation:
-// it words the SDK flavor's revocation errors and what its Refresh did with chalkctl's commands.
-// chalkctl asks the plugin of the flavor whose Revocation it called.
-type RevocationAdvice interface {
-	// RevocationError is err, an error of the SDK flavor's Revocation, with the commands and flags
-	// that resolve it; err itself for another error.
-	RevocationError(err error) error
-	// RefreshedLine is the line that says what the SDK flavor's Refresh did to a revocation,
-	// naming chalkctl's commands.
-	RefreshedLine(r sdkflavor.Refreshed) string
-	// UnrefreshedError refuses what does says to node while the secrets file records its
-	// revocation as not refreshed.
-	UnrefreshedError(node, does string) error
+// CutoffWarning is a plugin whose cluster's own software accepts credentials of a node that a
+// cutoff can't refuse, as Kubernetes's API server accepts kubelet client certificates.
+// chalkctl asks the plugin of the flavor of the cluster whose fleet documents list the node.
+type CutoffWarning interface {
+	// CutoffWarning warns of what still accepts name's credentials issued before cutoff in the
+	// cluster, whose node's image declares d; "" when nothing does.
+	CutoffWarning(cluster, name string, cutoff time.Time, d *materials.Declarations) string
 }
 
 // Options is a plugin that adds flags to the commands that run the orchestration engine, whose
@@ -101,7 +97,7 @@ type Host interface {
 	// fences the nodes of read hold, the nodes the command calls, for a command that changes the
 	// cluster: every call made with the returned context carries the token. Nil read reads every
 	// node the flags reach. one is the node a bare --address reaches, as Nodes's via; what names
-	// the command in the lock, such as "node revoke". done releases the lock once the command
+	// the command in the lock, such as "etcd leave". done releases the lock once the command
 	// ended.
 	Fence(ctx context.Context, f NodeFlags, one, what string, read []string) (_ context.Context, done func(), err error)
 	// Secrets reads the secrets file the flags name.
@@ -110,16 +106,6 @@ type Host interface {
 	// for a service of the nodes other than chalkd: their client certificate, and the OS CAs as
 	// the roots it verifies the nodes' certificates by. role is the role the credentials grant.
 	ClientTLS(ctx context.Context, f NodeFlags) (config *tls.Config, role pki.Role, err error)
-	// RetryRefresh refreshes again, through the flavor of the cluster of nodes and through nodes,
-	// the revocations the secrets file records as not refreshed for the cluster, only node's when
-	// node is set, and records which are left. Its error names those left. Without the secrets
-	// file, as with a client file, it does nothing.
-	RetryRefresh(ctx context.Context, f NodeFlags, nodes sdkflavor.Nodes, node string) error
-	// Unrevoked drops the revocation of node from those the secrets file records as not refreshed
-	// for the cluster the flags name, once the node was unrevoked. Its error says why the record
-	// may still hold it, as when the secrets file comes from standard input. Without the secrets
-	// file, as with a client file, it does nothing.
-	Unrevoked(ctx context.Context, f NodeFlags, node string) error
 }
 
 // Cluster is what chalkctl knows of the cluster from its fleet documents. Its Documents are the

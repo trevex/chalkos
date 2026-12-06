@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk"
 )
 
 type nodeRenewFlags struct {
@@ -40,7 +41,7 @@ func (a *app) nodeRenewCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRenew(ctx, f, pos) })
 	f.node.Register(cmd.Flags())
 	f.node.RegisterRuns(cmd.Flags())
-	cmd.Flags().BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "renew without asking whether the node is revoked")
+	cmd.Flags().BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "renew a node whose certificate its name's cutoff revokes; the cutoff moves past the new certificate, so it stays revoked")
 	return cmd
 }
 
@@ -97,7 +98,10 @@ func servedCertificate(ctx context.Context, s nodeSet, name string) (*x509.Certi
 // delivers it, one node after the other, as a one-off over those nodes; due says the certificates
 // were due, and with it each renewal names when.
 func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names []string, due bool) error {
-	// With --ignore-revoked the revocations are refreshed through the other nodes too.
+	if err := retiredListed(s.cluster, *s.creds.secrets); err != nil {
+		return err
+	}
+	// With --ignore-revoked a moved cutoff is pushed to the other nodes too.
 	read := names
 	if f.ignoreRevoked {
 		read = s.names()
@@ -120,16 +124,12 @@ func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names
 
 // renewNode renews the node t's certificate.
 func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bool) error {
-	var before refreshes
-	if f.ignoreRevoked {
-		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
-	} else {
-		if err := a.admitAll(ctx, t, "node renew issues it a node certificate", false); err != nil {
-			return err
-		}
-	}
 	names, err := t.cluster.certNames(t.name)
 	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if err := sdk.IssuableName(t.secrets, t.name, now); err != nil {
 		return err
 	}
 	conn, err := dialNode(t, true)
@@ -137,29 +137,46 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		return err
 	}
 	defer conn.Close()
+	if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
+		return flavor.Named(t.name, err)
+	}
+	revoked, err := checkCutoff(ctx, t, conn, f.ignoreRevoked)
+	if err != nil {
+		return err
+	}
 	nodeCA, err := t.secrets.NodeCAOf(t.cluster.name)
 	if err != nil {
 		return err
 	}
-	var dueFrom time.Time
-	if due {
-		if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
-			return flavor.Named(t.name, err)
-		}
-		dueFrom = pki.RenewAt(conn.PeerCertificates()[0])
-	}
-	cert, err := pki.IssueNode(nodeCA, names, time.Now())
+	dueFrom := pki.RenewAt(conn.PeerCertificates()[0])
+	cert, err := pki.IssueNode(nodeCA, names, now)
 	if err != nil {
 		return err
+	}
+	if revoked != nil {
+		// The cutoff moves past the new certificate before the node gets it.
+		leaf, err := pki.ParseCertificate([]byte(cert.Certificate))
+		if err != nil {
+			return err
+		}
+		if _, err := a.moveCutoff(ctx, f.node.Secrets, t, pki.IssuedAt(leaf)); err != nil {
+			return err
+		}
+		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
+		// they get it first; one that does not answer gets it with its next delivery.
+		r, err := a.pushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
+		if err != nil {
+			return err
+		}
+		r.say(a)
+		if err := r.refused(); err != nil {
+			return err
+		}
 	}
 	err = a.deliverNodeCertificate(ctx, conn, t, cert)
 	// The renewal is reported once the node took the certificate.
 	if err == nil && due {
 		fmt.Fprintf(a.stdout, "renewed %s: its certificate was due from %s\n", t.name, dueFrom.UTC().Format(time.RFC3339))
-	}
-	if f.ignoreRevoked {
-		// The certificate may have reached the node although its delivery failed.
-		err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, before, recordedOf(t)))
 	}
 	return err
 }

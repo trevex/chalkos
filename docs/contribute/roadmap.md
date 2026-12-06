@@ -110,11 +110,10 @@ These limits hold in the current code, grouped by area.
   the node's disks.
   [Chain of trust](../how-it-works/node/trust.md#whoever-controls-the-tpm-controls-the-disk-keys)
   compares bare metal and virtual machines.
-- Single certificates are not revoked. A client file stays valid until it expires or the OS CA is
-  rotated with [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md), which retires every
-  client file of the old OS CA. With the Kubernetes flavor,
-  [`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) shuts out one node by name.
-  Rotations run when an admin starts them, not on a schedule.
+- Single certificates are not revoked.
+  [`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) refuses every certificate of a
+  name issued before a cutoff, and [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md) every
+  certificate of the old CA. Rotations run when an admin starts them, not on a schedule.
 - chalkos writes no Secure Boot variable on an installed node: it applies no dbx updates and
   changes no keys there. Such a change alters PCR 7, so the node's next boot asks for its recovery
   key. No setting makes a node refuse to install without Secure Boot.

@@ -5,6 +5,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/trevex/chalkos/pkg/image"
 	"github.com/trevex/chalkos/pkg/imagesign"
 	"github.com/trevex/chalkos/pkg/lab"
+	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema"
 )
 
@@ -360,6 +362,30 @@ func waitFor(t *testing.T, timeout time.Duration, what string, check func() erro
 	if err := poll(timeout, 5*time.Second, check); err != nil {
 		t.Fatalf("waiting for %s: %v", what, err)
 	}
+}
+
+// nodeCertificate issues a node certificate for name, issued at issued, from the node CA of the
+// cluster in the secrets file CHALKLAB_SECRETS names, as the node itself would present it to a
+// peer.
+func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.Certificate {
+	t.Helper()
+	s, err := readSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCA, err := s.NodeCAOf(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &pair
 }
 
 // runLogged runs cmd and logs its output under its arguments.

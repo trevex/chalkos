@@ -74,6 +74,8 @@ const (
 	NodeServiceShutdownProcedure = "/chalkos.node.v1.NodeService/Shutdown"
 	// NodeServiceFenceProcedure is the procedure name of the NodeService's Fence RPC.
 	NodeServiceFenceProcedure = "/chalkos.node.v1.NodeService/Fence"
+	// NodeServiceUpdateTrustProcedure is the procedure name of the NodeService's UpdateTrust RPC.
+	NodeServiceUpdateTrustProcedure = "/chalkos.node.v1.NodeService/UpdateTrust"
 )
 
 var (
@@ -229,6 +231,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("Fence"),
 			Procedure:  NodeServiceFenceProcedure,
+		}
+	})
+	nodeServiceUpdateTrustSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods().ByName("UpdateTrust"),
+			Procedure:  NodeServiceUpdateTrustProcedure,
 		}
 	})
 )
@@ -424,6 +433,11 @@ type NodeServiceClient interface {
 	// executor holds any more. Available in normal mode to operators. The console may call it while
 	// the image allows the console's actions.
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
+	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+	// revocation needs. The node keeps the highest list versions and generation it has seen,
+	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+	// It is fenced like every call that changes the node. Available in normal mode to admins.
+	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 }
 
 // NewNodeServiceClient constructs a client for the chalkos.node.v1.NodeService service. Multiple
@@ -722,6 +736,11 @@ type NodeServiceHandler interface {
 	// executor holds any more. Available in normal mode to operators. The console may call it while
 	// the image allows the console's actions.
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
+	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+	// revocation needs. The node keeps the highest list versions and generation it has seen,
+	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+	// It is fenced like every call that changes the node. Available in normal mode to admins.
+	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 }
 
 // RegisterNodeServiceHandler registers svc as the chalkos.node.v1.NodeService implementation on
@@ -751,6 +770,7 @@ func RegisterNodeServiceHandler(server *connect.Server, svc NodeServiceHandler) 
 		connect.Method{Spec: nodeServiceSecureBootDriversSpec(), Handler: adapter.secureBootDrivers},
 		connect.Method{Spec: nodeServiceShutdownSpec(), Handler: adapter.shutdown},
 		connect.Method{Spec: nodeServiceFenceSpec(), Handler: adapter.fence},
+		connect.Method{Spec: nodeServiceUpdateTrustSpec(), Handler: adapter.updateTrust},
 	)
 }
 
@@ -902,6 +922,10 @@ func (UnimplementedNodeServiceHandler) Shutdown(context.Context, *v1.ShutdownReq
 
 func (UnimplementedNodeServiceHandler) Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.Fence is not implemented")
+}
+
+func (UnimplementedNodeServiceHandler) UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.node.v1.NodeService.UpdateTrust is not implemented")
 }
 
 type nodeServiceClient struct {
@@ -1079,6 +1103,14 @@ func (c *nodeServiceClient) Shutdown(ctx context.Context, req *v1.ShutdownReques
 func (c *nodeServiceClient) Fence(ctx context.Context, req *v1.FenceRequest) (*v1.FenceResponse, error) {
 	var res v1.FenceResponse
 	if err := c.client.CallUnary(ctx, nodeServiceFenceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *nodeServiceClient) UpdateTrust(ctx context.Context, req *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error) {
+	var res v1.UpdateTrustResponse
+	if err := c.client.CallUnary(ctx, nodeServiceUpdateTrustSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1328,6 +1360,18 @@ func (h nodeServiceHandler) fence(ctx context.Context, _ connect.Spec, stream co
 		return err
 	}
 	res, err := h.svc.Fence(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h nodeServiceHandler) updateTrust(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateTrustRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateTrust(ctx, &req)
 	if err != nil {
 		return err
 	}

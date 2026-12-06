@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -74,6 +75,58 @@ func TestInstallInPlace(t *testing.T) {
 	}
 	if string(got.CA) != ta.secrets.OSCA.Certificate {
 		t.Error("the OS CA was not sent")
+	}
+}
+
+// TestInstallInPlaceWithAReadOnlySecretsFile installs from a secrets file chalkctl can't write, as
+// one in the Nix store: checking the file again before the install only reads it.
+func TestInstallInPlaceWithAReadOnlySecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s := sdktest.Maintenance()
+	installs := 0
+	s.InPlace = func(context.Context, install.Request, []byte) error { installs++; return nil }
+	addr := ta.startNode(t, s)
+	path := readOnlySecrets(t, ta)
+	if err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure", "--secrets", path}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if installs != 1 {
+		t.Errorf("installed %d times, want once", installs)
+	}
+}
+
+// TestInstallRefusesARetiredName installs no node of a retired name: its certificate would be
+// refused everywhere.
+func TestInstallRefusesARetiredName(t *testing.T) {
+	ta := newTestApp(t)
+	if _, err := ta.secrets.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	ta.saveSecrets(t)
+	s := sdktest.Maintenance()
+	called := false
+	s.InPlace = func(context.Context, install.Request, []byte) error { called = true; return nil }
+	addr := ta.startNode(t, s)
+	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, addr))
+	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
+	}
+	if called {
+		t.Error("installed a retired node")
+	}
+}
+
+// TestInstallInPlaceRefusesAStaleSecretsFile names a secrets file older than the trust of the
+// installed node it reaches stale, rather than only that the node is installed.
+func TestInstallInPlaceRefusesAStaleSecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	file, node := newerTrust(t, ta, s)
+	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, addr))
+	want := fmt.Sprintf("the secrets file is stale: trust generation %d is older than %d, which n1 holds", file, node)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
 	}
 }
 
@@ -358,5 +411,67 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	// The installer writes the node's materials.
 	if share, ok := installedMaterials(t, checked.State); !ok || share.Node() != "n1" {
 		t.Errorf("the materials the install writes: %v, for %q", ok, share.Node())
+	}
+}
+
+// wipingInstall is a node in maintenance mode that runs the installer, an image directory for it,
+// and the arguments of an install of n1 onto it with --wipe-disk; installs counts what the
+// installer received.
+func wipingInstall(t *testing.T, ta *testApp, extra ...string) (args []string, installs *int) {
+	t.Helper()
+	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
+	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
+	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
+	s := sdktest.Maintenance()
+	s.Installer = true
+	installs = new(int)
+	s.FromParts = func(_ context.Context, req install.PartsRequest) error {
+		*installs++
+		_, err := io.Copy(io.Discard, req.Parts)
+		return err
+	}
+	addr := ta.startNode(t, s)
+	return ta.args(append([]string{"install", "n1", "--fingerprint", s.Fingerprint, "--image", imageDir, "--wipe-disk"}, extra...), addr), installs
+}
+
+// TestInstallRefusesARetirementCommittedMeanwhile checks the secrets file again before the
+// installer gets the header: a retirement committed while the install ran, here while it asked to
+// wipe the disk, would otherwise leave the installed node with lists from before it, which no
+// trust update reaches in maintenance mode.
+func TestInstallRefusesARetirementCommittedMeanwhile(t *testing.T) {
+	ta := newTestApp(t)
+	args, installs := wipingInstall(t, ta)
+	ta.ask = func(context.Context, string) (string, error) {
+		ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+			_, err := s.Retire("n1")
+			return err
+		})
+		return "n1", nil
+	}
+	err := ta.run(context.Background(), args)
+	if want := "the secrets file moved on to trust generation "; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
+	}
+	if *installs != 0 {
+		t.Error("installed a node retired during the install")
+	}
+}
+
+// TestInstallIgnoreRevokedConfirmsBeforeTheCutoff asks to wipe the disk before it moves the
+// revoked node's cutoff: a declined install leaves the cutoff where it was.
+func TestInstallIgnoreRevokedConfirmsBeforeTheCutoff(t *testing.T) {
+	ta := newTestApp(t)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now().Add(-time.Minute))
+		return err
+	})
+	before, _ := ta.readSecrets(t).CutoffOf("n1")
+	args, installs := wipingInstall(t, ta, "--ignore-revoked")
+	ta.ask = func(context.Context, string) (string, error) { return "no", nil }
+	if err := ta.run(context.Background(), args); err == nil {
+		t.Fatal("a declined install succeeded")
+	}
+	if after, _ := ta.readSecrets(t).CutoffOf("n1"); !after.Equal(before) || *installs != 0 {
+		t.Errorf("cutoff %v → %v, %d installs; want the cutoff kept and nothing installed", before, after, *installs)
 	}
 }

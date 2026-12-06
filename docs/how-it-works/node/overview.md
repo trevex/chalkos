@@ -166,19 +166,19 @@ recovers is reinstalled from the installer.
 
 ## Rotation replaces a CA across the cluster
 
-A certificate stays valid until it expires or its CA is removed, so removing the CA is how a
-client file is revoked. With the Kubernetes flavor, `chalkctl node revoke` shuts out one node by
-name instead. `chalkctl rotate` replaces a CA or key across the cluster in four phases. Each
-node confirms a phase before the next one starts, so no node ever presents a certificate that
-another node does not trust yet. Renewal needs no rotation: it issues a node a new certificate
-from the same CA before the old one expires. [Certificates](certificates.md) explains renewal,
-rotation and revocation.
+A certificate stays valid until it expires, its CA is removed, or the revocation lists refuse it.
+`chalkctl node revoke` refuses the certificates of one name, a node's or a client's, on every node
+of the fleet. Removing a CA refuses every certificate it issued. `chalkctl rotate` replaces a CA
+or key across the cluster in four phases. Each node confirms a phase before the next one starts,
+so no node ever presents a certificate that another node does not trust yet. Renewal needs no
+rotation: it issues a node a new certificate from the same CA before the old one expires.
+[Certificates](certificates.md) explains renewal, rotation and revocation.
 
-!!! note "With the Kubernetes flavor, chalkctl node revoke shuts out one node"
+!!! note "With the Kubernetes flavor, the API server refuses a retired name"
 
-    A revoked node's certificates renew no more, and the API server denies its kubelet every
-    write.
-    [Revoking a node cuts off its writes and renewals](../kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals)
+    The API server reads no revocation list. A retired name's kubelet is denied every write
+    through an admission policy, and a cutoff leaves the kubelet's client certificates valid.
+    [Revocation reaches Kubernetes through retired names](../kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
     lists what revocation leaves open.
 
 ## What chalkos does not do
@@ -194,8 +194,7 @@ rotation and revocation.
   installing does not check that Secure Boot is on. The
   [Security model's limits](security.md#limits) say who enrols them otherwise.
 - chalkctl never builds or signs images and never runs Nix.
-- Nothing revokes a single client certificate or kubeconfig. One works until it expires or its CA
-  is rotated out, as
-  [A client file is revoked by rotating its CA](certificates.md#a-client-file-is-revoked-by-rotating-its-ca)
-  explains. With the Kubernetes flavor, `chalkctl node revoke` shuts out a node's writes and renewals
-  by name.
+- Nothing revokes a single certificate or a kubeconfig. A cutoff refuses every certificate of a
+  name issued before it, as
+  [A revocation list refuses certificates by name](certificates.md#a-revocation-list-refuses-certificates-by-name)
+  explains, and a kubeconfig works until it expires or the Kubernetes CA is rotated out.

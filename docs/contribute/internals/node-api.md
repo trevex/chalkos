@@ -123,7 +123,7 @@ node cordoned.
 
 Each node keeps its own fence, and nothing spreads a token from one node to another. An executor
 fences, before it acts, every node it may act through and every node its cluster-level effects
-reach: for Kubernetes, every control plane it may send `DrainNode`, `RevokeNode` or an etcd call
+reach: for Kubernetes, every control plane it may send `DrainNode`, the hook `revoke` or an etcd call
 to, and every node whose membership or workloads those calls change. A node it never fenced still
 admits the older executor.
 

@@ -336,8 +336,9 @@ The response of Status: the state of an installed node.
 | `errors` | list of SectionError | The sections of the status the node could not read, each with why: their fields are left empty, and the other sections answer all the same. Empty while every section was read. |
 | `fence` | Fence | The newest fence the node accepted; unset until the first. |
 | `materials` | MaterialsStatus | The materials the node holds; unset when it holds none. |
+| `trust_state` | TrustState | What the node trusts and refuses; unset on an installer and on a node of no cluster. |
 
-Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus).
+Field types: [DiskStatus](#message-diskstatus), [VolumeStatus](#message-volumestatus), [CertificateStatus](#message-certificatestatus), [TimeStatus](#message-timestatus), [TrustStatus](#message-truststatus), [BootStatus](#message-bootstatus), [OutputStatus](#message-outputstatus), [ConfigTrial](#message-configtrial), [PendingConfig](#message-pendingconfig), [ConfigActivation](#message-configactivation), [SectionError](#message-sectionerror), [Fence](#message-fence), [MaterialsStatus](#message-materialsstatus), [TrustState](#message-truststate).
 
 ### Logs { #method-logs }
 
@@ -789,6 +790,36 @@ The response of Fence.
 
 Field types: [Fence](#message-fence).
 
+### UpdateTrust { #method-updatetrust }
+
+UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
+revocation needs. The node keeps the highest list versions and generation it has seen,
+refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
+It is fenced like every call that changes the node. Available in normal mode to admins.
+
+Request: UpdateTrustRequest. Response: UpdateTrustResponse.
+
+#### UpdateTrustRequest { #message-updatetrustrequest }
+
+The request of UpdateTrust.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `trust` | TrustBundle | The bundle of the node's cluster, as a delivery carries it. |
+
+Field types: [TrustBundle](#message-trustbundle).
+
+#### UpdateTrustResponse { #message-updatetrustresponse }
+
+The response of UpdateTrust.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `state` | TrustState | What the node holds once it took the bundle: the higher of each list it held and was given. |
+| `closed` | list of string | Connections closed because the lists now refuse their peer, as "cp2 (2 connections)". |
+
+Field types: [TrustState](#message-truststate).
+
 ## Messages { #messages }
 
 These messages are held by fields of other messages.
@@ -1111,7 +1142,7 @@ The digest of a material a node holds.
 
 ### Materials { #message-materials }
 
-
+The managed materials a node of a cluster receives, as its image's shares declare them.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
@@ -1246,10 +1277,9 @@ the error. Clients match on domain and reason, never on the message. The node's 
     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
     secret, and the request sent none.
-  - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the revoked nodes' list has no room for another
-    node: the admission policy's map of revoked nodes would grow longer than the API server
-    compiles. RevokeNode refuses so with FAILED_PRECONDITION. The Kubernetes flavor's
-    PruneRevoked, which chalkctl node prune-revoked calls, makes room.
+  - kubernetes.chalkos.dev/REVOKED_LIST_FULL: the retired names' list has no room for another
+    name: the admission policy's list of retired names would grow longer than the API server
+    compiles. The Kubernetes flavor's revoke hook denies so.
   - kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY: the node is an etcd member of a cluster
     already: it bootstrapped the cluster or joined it. Bootstrap refuses so with
     FAILED_PRECONDITION; a caller that bootstraps the first control plane once treats the
@@ -1293,6 +1323,16 @@ A UEFI driver the firmware measured into PCR 2.
 | `sha256` | bytes | The SHA-256 Authenticode digest of the driver's image. |
 | `device_path` | string | Where the firmware found the image, as UEFI writes device paths, such as PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff), or the size of a path of other nodes. |
 
+### SignedList { #message-signedlist }
+
+A list and the OS CA's signature over its bytes.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `version` | uint64 | The list's version, which every change raises; the list's JSON names it too. |
+| `list` | bytes | The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or {"version", "names": [...]}. |
+| `signature` | bytes | ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key. |
+
 ### StagedSlot { #message-stagedslot }
 
 The config slot of the image staged in the inactive slot, as config delivered to the running
@@ -1325,15 +1365,31 @@ How the node keeps its clock, as chrony reports it.
 
 ### TrustBundle { #message-trustbundle }
 
-The managed materials a node of a cluster receives, as its image's shares declare them.
-What a node trusts: the OS CAs, its cluster and its cluster's node CA. chalkd accepts a node
-peer only with a certificate from that node CA.
+What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
+fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `os_ca` | bytes | PEM, the OS CA that issues first, then those accepted. |
 | `cluster` | string | The cluster the node belongs to. |
 | `node_ca` | bytes | PEM, the cluster's node CA first, then those accepted while it rotates. |
+| `generation` | uint64 | The secrets file's trust generation: it moves with every OS CA and node CA rotation phase, node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale secrets file. |
+| `revocations` | SignedList | The revocation list: certificates refused by name and issuance time. It is signed by an OS CA of os_ca; a node keeps the highest version it has seen. |
+| `retired` | SignedList | The retired names, refused for good and never issued again; signed and kept like revocations. |
+
+Field types: [SignedList](#message-signedlist).
+
+### TrustState { #message-truststate }
+
+What a node trusts and refuses, as it holds it.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `cluster` | string | The cluster the node belongs to. |
+| `generation` | uint64 | The highest trust generation the node has been given. |
+| `revocations_version` | uint64 | The version of the revocation list the node holds. |
+| `retired_version` | uint64 | The version of the retired names the node holds. |
+| `node_ca_fingerprint` | string | SHA-256 of the DER of the cluster's current node CA, in lower-case hex. |
 
 ### TrustStatus { #message-truststatus }
 
@@ -1595,14 +1651,14 @@ The definition is `api/chalkos/kubernetes/v1/kubernetes.proto`, package `chalkos
 ## KubernetesService { #kubernetesservice }
 
 KubernetesService is the API of the node's Kubernetes side. Each method's comment names the
-modes it is available in and the least role a client certificate needs, as on NodeService.
-Only nodes call RenewNodeCertificate, with the node role. On an image without the Kubernetes
-flavor every method fails with UNIMPLEMENTED, before the mode and the role are checked.
+modes it is available in and the least role a client certificate needs, as on NodeService. On
+an image without the Kubernetes flavor every method fails with UNIMPLEMENTED, before the mode
+and the role are checked.
 
 ### Status { #kubernetes-method-status }
 
 Status reports the state of the node's Kubernetes: its part in the cluster, its preparation,
-its etcd membership, its Node, VIPs, control plane and the revoked nodes. Available in normal
+its etcd membership, its Node, VIPs, control plane and the retired names. Available in normal
 mode to readers, on images with the Kubernetes flavor. The console may call it.
 
 Request: StatusRequest. Response: StatusResponse.
@@ -1626,8 +1682,8 @@ The response of Status: the state of the node's Kubernetes.
 | `vip` | string | On a bootstrapped control-plane node of a cluster with VIPs: "holder" while the node holds them, "standby" otherwise. Empty on other nodes. |
 | `control_plane` | string | On a bootstrapped control-plane node: "current" once its API server and etcd serve the certificates the node holds now and the API server answers ready, otherwise what is not so, such as "the API server serves certificates the node replaced". Empty on other nodes. |
 | `control_plane_current` | bool | Whether control_plane is "current": the node's API server and etcd serve the certificates the node holds now and the API server answers ready. False on other nodes. |
-| `revoked_nodes` | list of RevokedNode | On a bootstrapped control-plane node: the nodes revoked in the cluster, in name order, as the ConfigMap kube-system/chalkos-revoked-nodes lists them. Empty when none is revoked, and when they could not be read, which revoked_nodes_error tells apart. |
-| `revoked_nodes_error` | string | On a bootstrapped control-plane node: why the revoked nodes could not be read; empty when they were. |
+| `revoked_nodes` | list of RevokedNode | On a bootstrapped control-plane node: the retired node names, in name order, as the ConfigMap kube-system/chalkos-revoked-nodes lists them and the API server's admission policy chalkos-revoked-nodes refuses them. Empty when none is retired, and when they could not be read, which revoked_nodes_error tells apart. |
+| `revoked_nodes_error` | string | On a bootstrapped control-plane node: why the retired names could not be read; empty when they were. |
 | `api_server_version` | string | The Kubernetes version of the API server the node's running config names, from the tag of the Cluster document's images.apiServer, such as 1.37.2. Every node reports it, a worker too, whose config names the cluster's API server as the control planes' does. |
 | `kubelet_version` | string | The release of the running image's kubelet, as its image.json names it, such as 1.37.1. |
 | `control_plane_pods` | string | On a bootstrapped control-plane node: "current" once the static pods of kube-apiserver, kube-controller-manager and kube-scheduler run the images the node's running config names and are Ready, as their mirror pods in kube-system show it; otherwise what is not so, such as "kube-scheduler runs registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2" or "kube-apiserver is not Ready". Empty on other nodes. |
@@ -1638,8 +1694,8 @@ The response of Status: the state of the node's Kubernetes.
 | `pods_error` | string | Why the node's pods could not be read; empty when they were. |
 | `pods_not_running_total` | uint32 | How many pods on the node do not run, of which pods_not_running lists the first 20. |
 | `addons_applied` | bool | On a bootstrapped control-plane node: whether the control plane's loop applied chalkos's add-ons and the objects of the Addon documents since the loop started. The loop starts when chalkd starts and when the loops restart, as after a change to the cluster's settings; the field is false from then until the loop, or one stopped while a bootstrap waited for it, applied them. It stays true through a reload for a changed share or config, also before the loop applied the changed objects, and when the loop fails later. False on other nodes. |
-| `revoked_list_length` | uint32 | On a bootstrapped control-plane node: the length of the admission policy's map of the revoked nodes, in code points, as RevokeNodeResponse.list_length counts it; 0 when they could not be read. |
-| `revoked_list_capacity` | uint32 | On a bootstrapped control-plane node: the length revoked_list_length may reach before RevokeNode refuses new nodes, with the reason REVOKED_LIST_FULL. 0 on other nodes. |
+| `revoked_list_length` | uint32 | On a bootstrapped control-plane node: the length of the admission policy's list of the retired names, in code points, as the API server counts an expression's length; 0 when they could not be read. |
+| `revoked_list_capacity` | uint32 | On a bootstrapped control-plane node: the length revoked_list_length may reach before the revoke hook refuses new names, with the reason REVOKED_LIST_FULL. 0 on other nodes. |
 | `control_plane_static_pods` | list of ControlPlanePod | On a bootstrapped control-plane node: the static pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd, in that order, as their mirror pods in kube-system show them; control_plane_pods sums up the first three. Empty on other nodes, and when the pods could not be read, which control_plane_pods tells. |
 
 Field types: [Phase](#kubernetes-enum-phase), [RevokedNode](#kubernetes-message-revokednode), [NodePod](#kubernetes-message-nodepod), [ControlPlanePod](#kubernetes-message-controlplanepod).
@@ -1768,31 +1824,6 @@ The response of EtcdLeave, once the node is out of etcd.
 
 No fields.
 
-### RenewNodeCertificate { #kubernetes-method-renewnodecertificate }
-
-RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
-the names of the node certificate it authenticated with. It answers on control-plane nodes
-and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
-flavor.
-
-Request: RenewNodeCertificateRequest. Response: RenewNodeCertificateResponse.
-
-#### RenewNodeCertificateRequest { #kubernetes-message-renewnodecertificaterequest }
-
-The request of RenewNodeCertificate.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `certificate_request` | bytes | PKCS #10 certificate request (DER) signed with the node's new key, which never leaves the node. Only its key is used; the names come from the caller's certificate. |
-
-#### RenewNodeCertificateResponse { #kubernetes-message-renewnodecertificateresponse }
-
-The response of RenewNodeCertificate.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `certificate_chain` | bytes | The new node certificate followed by the certificate of the node CA that issued it (PEM). |
-
 ### RotationStep { #kubernetes-method-rotationstep }
 
 RotationStep runs a step of a CA or key rotation that the node's Kubernetes side carries
@@ -1887,100 +1918,6 @@ The response of UncordonNode.
 | ----- | ---- | ----------- |
 | `uncordoned` | bool | Whether the node was cordoned for an upgrade and is schedulable again. |
 
-### RevokeNode { #kubernetes-method-revokenode }
-
-RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
-kube-system/chalkos-revoked-nodes, applies the API server's admission policy
-chalkos-revoked-nodes, which then denies the node's writes, and deletes its Node object.
-Control planes then refuse to renew its node certificate. A node revoked already keeps the
-time of its first revocation, unless refresh lists it as revoked now. A call that fails after
-listing the node says so; calling again finishes it. A node not revoked yet is refused with
-FAILED_PRECONDITION and the reason REVOKED_LIST_FULL while the policy's map of revoked nodes
-would grow too long for the API server to compile with it; PruneRevoked makes room. It
-answers on bootstrapped control-plane nodes. Available in normal mode to admins, on images
-with the Kubernetes flavor. The call is fenced.
-
-Request: RevokeNodeRequest. Response: RevokeNodeResponse.
-
-#### RevokeNodeRequest { #kubernetes-message-revokenoderequest }
-
-The request of RevokeNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `node` | string | The node's name in Kubernetes, which its node certificate carries too. |
-| `refresh` | bool | Whether the node, revoked already, is listed as revoked now in place of its earlier time, as after it was handed certificates while revoked: its entry then lasts until those expire too. A node not revoked is refused with NOT_FOUND and stays unlisted. |
-
-#### RevokeNodeResponse { #kubernetes-message-revokenoderesponse }
-
-The response of RevokeNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `revoked_at` | google.protobuf.Timestamp | When the node was revoked: now, or at an earlier revocation. |
-| `node_deleted` | bool | Whether the call deleted the node's Node object; false when the cluster had none. |
-| `list_length` | uint32 | The length of the admission policy's map of revoked nodes after the call, in code points, as the API server counts an expression's length. |
-| `list_capacity` | uint32 | The length list_length may reach: RevokeNode refuses a new node, with the reason REVOKED_LIST_FULL, that would make the map longer. |
-
-### UnrevokeNode { #kubernetes-method-unrevokenode }
-
-UnrevokeNode removes a node from the revoked nodes and applies the admission policy without
-it, so a node of that name may join again. The old node's certificates work again too, unless
-the CAs they chain to were rotated after the revocation: the call is refused with
-FAILED_PRECONDITION while the OS CA or the Kubernetes CA predates it, unless forced. A call
-that fails after removing the node says so; calling again applies the policy. It answers on
-bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor. The call is fenced.
-
-Request: UnrevokeNodeRequest. Response: UnrevokeNodeResponse.
-
-#### UnrevokeNodeRequest { #kubernetes-message-unrevokenoderequest }
-
-The request of UnrevokeNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `node` | string | The node's name in Kubernetes. |
-| `force` | bool | Whether the node is unrevoked although the CAs its old certificates chain to predate the revocation. |
-
-#### UnrevokeNodeResponse { #kubernetes-message-unrevokenoderesponse }
-
-The response of UnrevokeNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `revoked_at` | google.protobuf.Timestamp | When the node was revoked; unset when the time it is listed with cannot be read, which counts every CA as made before the revocation. |
-| `stale_cas` | list of string | The CAs issued before the revocation, by the names chalkctl rotate takes: os-ca, kubernetes-ca. The old node's certificates work again until they expire or these CAs are rotated. Empty when both were rotated after the revocation. |
-
-### PruneRevoked { #kubernetes-method-prunerevoked }
-
-PruneRevoked drops from the revoked nodes those nothing lets back in: the nodes whose
-certificates have all expired, and those revoked before every OS CA and Kubernetes CA the
-control plane trusts was made, whose certificates chain to no trusted CA. It then applies the
-admission policy again. Only this call drops revoked nodes. Control planes finish a rotation
-one after another, so call it while no rotation of the OS CA or the Kubernetes CA runs, as
-once every node confirmed the finish of one, which chalkctl rotate --finish does. It answers
-on bootstrapped control-plane nodes. Available in normal mode to admins, on images with the
-Kubernetes flavor. The call is fenced.
-
-Request: PruneRevokedRequest. Response: PruneRevokedResponse.
-
-#### PruneRevokedRequest { #kubernetes-message-prunerevokedrequest }
-
-The request of PruneRevoked.
-
-No fields.
-
-#### PruneRevokedResponse { #kubernetes-message-prunerevokedresponse }
-
-The response of PruneRevoked.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `pruned` | list of string | The nodes the call dropped from the revoked nodes, in name order. |
-| `list_length` | uint32 | The length of the admission policy's map of revoked nodes after the call, in code points, as the API server counts an expression's length. |
-| `list_capacity` | uint32 | The length list_length may reach: RevokeNode refuses a new node, with the reason REVOKED_LIST_FULL, that would make the map longer. |
-
 ## Messages of chalkos.kubernetes.v1 { #kubernetes-messages }
 
 These messages are held by fields of other messages.
@@ -2042,21 +1979,19 @@ A pod on the node that does not run.
 The error detail of a request that needs an etcd member, from a control-plane node that is
 none, as before it joined the cluster or after it left etcd. The request fails with
 FAILED_PRECONDITION, and another control-plane node may answer it. EtcdMembers,
-EtcdRemoveMember, RotationStep, DrainNode, UncordonNode, RevokeNode, UnrevokeNode and
-PruneRevoked give it. EtcdLeave gives it for a node that is no
-member or left etcd already: there it means the node has nothing to leave, and asking another
-node does not help.
+EtcdRemoveMember, RotationStep, DrainNode and UncordonNode give it. EtcdLeave gives it for a
+node that is no member or left etcd already: there it means the node has nothing to leave, and
+asking another node does not help.
 
 No fields.
 
 ### RevokedNode { #kubernetes-message-revokednode }
 
-A node revoked in the cluster.
+A retired node name of the cluster.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `name` | string | The node's name in Kubernetes. |
-| `revoked_at` | google.protobuf.Timestamp | When the node was revoked; unset when the time it is listed with cannot be read. |
 
 ## Enums of chalkos.kubernetes.v1 { #kubernetes-enums }
 

@@ -176,20 +176,23 @@ lists.
 
 ## A node's access ends with its certificate
 
-A node's certificate stays valid until it expires or its CA is rotated out, and no node keeps a
-list of revoked nodes. On a cluster without Kubernetes, a node renews its certificate only through
-`chalkctl node renew`, so not renewing it is how it is revoked. `chalkctl rotate os-ca` cuts it off
-at once.
+A node's certificate stays valid until it expires, its CA is rotated out, or the revocation lists
+refuse it. `chalkctl node revoke` sets a cutoff for the node's name, and every node of the fleet
+then refuses the certificates of that name issued before it. `chalkctl node revoke --retire`
+refuses every certificate of the name and keeps it from being issued again.
+[Revocation lists refuse certificates by name](trust.md#revocation-lists-refuse-certificates-by-name)
+explains the lists. `chalkctl rotate os-ca` refuses every certificate of the old OS CA.
 
 Control planes hold the node CA's key on their disks. A former control plane, or a stolen copy of
-its disk, can still issue node certificates until a rotation of `os-ca` retires that node CA.
+its disk, can still issue node certificates of new names until a rotation of the cluster's
+`node-ca`, or of `os-ca`, retires that node CA.
 
-!!! note "With the Kubernetes flavor, chalkctl node revoke shuts out a node by name"
+!!! note "With the Kubernetes flavor, a retired name is refused by the API server too"
 
-    `chalkctl node revoke` adds the node's name to a list in the cluster's Kubernetes API. Control
-    planes then refuse to renew its certificates, and the API server denies its kubelet every
-    write.
-    [Revoking a node cuts off its writes and renewals](../kubernetes/certificates.md#revoking-a-node-cuts-off-its-writes-and-renewals)
+    The API server reads no revocation list. A retired name goes into an admission policy that
+    denies its kubelet every write, and a cutoff leaves the kubelet's client certificates valid
+    until they expire.
+    [Revocation reaches Kubernetes through retired names](../kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
     explains the mechanism and what it leaves open.
 
 ## A node in maintenance mode is trusted by its fingerprint
@@ -385,8 +388,8 @@ the section that explains it. The rows on pods and control planes need the Kuber
 | A reader client file | Status, information, disks, the journal and the reader diagnostics of every node. The journal may quote config values, never Secret values. | The role in its certificate; its lifetime, a year by default; a rotation of `os-ca`. | [Roles and credentials](../../reference/access.md) |
 | An operator client file | A reader's access, and reboots, shutdowns, image rollbacks, operator diagnostics and upgrades without config. With Secure Boot, only to images signed with the db key. | The role; Secure Boot; 90 days by default; a rotation of `os-ca`. | [Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed) |
 | An admin client file | Every method of every node: reads and delivers config, resets volumes, bootstraps and rotates. With the Kubernetes flavor, `Addon` documents apply objects to the cluster. No CA key, so it issues no certificate of the cluster. It still installs a node in maintenance mode, with a CA of its own that the node then trusts. | 30 days by default; a rotation of `os-ca`. | [Clients authenticate with the secrets file or a client file](#clients-authenticate-with-the-secrets-file-or-a-client-file), [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
-| A node certificate | `RenewNodeCertificate` on a control plane, for its own name. No other method. | The role `node`; `chalkctl node revoke`; a rotation of `os-ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
-| Root on a worker | The node key, the disk keys through the TPM, the kubelet's credentials and the Secrets of the pods bound to the node, and the node's registry credentials. No CA key. | `chalkctl node revoke`, then rotations of `os-ca` and `cas`. | [Revocation leaves reads and the certificates valid](../kubernetes/certificates.md#revocation-leaves-reads-and-the-certificates-valid) |
+| A node certificate | The hooks of the role `node` on the nodes of its own cluster: with the Kubernetes flavor, `issue-node-certificate` on a control plane, for its own name. No other method. | The role `node`; the node CAs of its cluster; `chalkctl node revoke`; a rotation of the cluster's `node-ca` or of `os-ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
+| Root on a worker | The node key, the disk keys through the TPM, the kubelet's credentials and the Secrets of the pods bound to the node, and the node's registry credentials. No CA key. | `chalkctl node revoke`; with the Kubernetes flavor, `--retire` or a rotation of the cluster's `cas` for the kubelet's credentials. | [A retired name's reads and certificates stay valid](../kubernetes/certificates.md#a-retired-names-reads-and-certificates-stay-valid) |
 | Root on a control plane, or its unlocked disk | A worker's reach, and the node CA and every Kubernetes CA key: node certificates and full access to the cluster's Kubernetes. | Rotations of `os-ca` and `cas`. | [Kubernetes certificates](../kubernetes/certificates.md#limits) |
 | A stolen disk | Nothing: the disk is sealed to its machine's TPM. | The TPM and PCR 7. | [Chain of trust](trust.md#whoever-controls-the-tpm-controls-the-disk-keys) |
 | A stolen machine | Its disks unlock under the same PCR 7: for any image signed with the db key and, when db holds Microsoft's UEFI CA, for binaries it signed. | dbx entries for the old images; enrolling with `--option-roms` in place of `--microsoft`, into a db that holds no Microsoft CA: enrolment appends to db, so certificates the firmware kept stay, and `chalkctl secureboot enroll` lists them as db before. | [Limits](#limits) |
@@ -408,11 +411,12 @@ the section that explains it. The rows on pods and control planes need the Kuber
 - A platform key that someone enrolled through an installer without an OS CA, with `--skip-checks` if
   their keys do not start the installer, leaves the firmware trusting only what they sign.
   Clearing the keys in the firmware setup undoes it.
-- There is no certificate revocation list. A leaked client file or kubeconfig stays valid until it
-  expires or its CA is rotated, as [Certificates](certificates.md#a-client-file-is-revoked-by-rotating-its-ca)
-  explains. The default lifetimes keep that time short for the files that grant the most: a day
-  for a kubeconfig and 30 days for an admin client file. With the Kubernetes flavor, revoking a
-  node shuts out that node alone, with the gaps listed under [Revocation leaves reads and the certificates valid](../kubernetes/certificates.md#revocation-leaves-reads-and-the-certificates-valid).
+- The revocation lists refuse certificates by name, on chalkd alone. A leaked client file is
+  refused once its name is revoked, as [Certificates](certificates.md#a-revocation-list-refuses-certificates-by-name)
+  explains, but a leaked kubeconfig stays valid until it expires or the Kubernetes CA is rotated.
+  The default lifetimes keep that time short for the files that grant the most: a day for a
+  kubeconfig and 30 days for an admin client file. With the Kubernetes flavor, retiring a node's
+  name shuts out its kubelet, with the gaps listed under [A retired name's reads and certificates stay valid](../kubernetes/certificates.md#a-retired-names-reads-and-certificates-stay-valid).
 - The console asks nobody for a credential. Anyone at the machine's keyboard, or with its BMC,
   reads what the console shows and uses its actions, unless the image turns the actions off.
 - The TPM unseals without a PIN for every boot under the same Secure Boot state, so a machine

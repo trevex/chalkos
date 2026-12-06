@@ -220,6 +220,11 @@ type Server struct {
 	ConsoleActions bool
 	// Stopping ends once chalkd stops, and the Logs streams with it; nil never ends.
 	Stopping context.Context
+	// CloseRefused closes the open connections whose peer certificate check refuses and names
+	// their peers with how many each lost, as "cp2 (2 connections)"; nil closes none. A trust whose
+	// lists refuse a peer cuts what the per-request check never sees again: streams already
+	// admitted and idle connections.
+	CloseRefused func(check func(*x509.Certificate) error) []string
 
 	// clock is the time client certificates are verified at; nil is the system clock.
 	clock func() time.Time
@@ -301,7 +306,8 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceRollbackImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
 	// console clears it with Fence, as only the console may.
-	nodev1connect.NodeServiceFenceProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceFenceProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
+	nodev1connect.NodeServiceUpdateTrustProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Console: rpc.ConsoleDenied},
 }
 
 // dryRunRequest reports whether req is an ApplyConfig dry run, which changes nothing.
@@ -321,6 +327,9 @@ type gate struct {
 	// authorize, for a procedure with Permission.Unfenced, refuses a request its caller may not
 	// make before the authorizer admits the request's token, so the caller cannot raise the fence.
 	authorize func(ctx context.Context, req any) error
+	// nodePeers admits a node peer too, whatever Permission.Role: the handler checks what it
+	// may call, as HookService.Run admits it to hooks of the node role alone.
+	nodePeers bool
 }
 
 // gates are the permissions of the node API and of every plugin's API. The authorizer
@@ -336,7 +345,7 @@ func (s *Server) gates() map[string]gate {
 		// A write hook is admitted by its fence once the request names it, and once its caller
 		// has the hook's role; a read hook unfenced. Run checks each hook's own role again.
 		Fenced: true, Unfenced: s.readHook,
-	}, imageflavor.None, s.hookFenceRole}
+	}, imageflavor.None, s.hookFenceRole, true}
 	for _, plugin := range s.Plugins.All() {
 		for procedure, p := range plugin.Permissions() {
 			g[procedure] = gate{Permission: p, flavor: plugin.Flavor().Name()}
@@ -360,7 +369,8 @@ func onConsole(ctx context.Context) bool {
 // unverifiedKey holds why a client certificate no longer verifies.
 type unverifiedKey struct{}
 
-// refusedPeerKey holds why a node peer of another cluster is refused.
+// refusedPeerKey holds why a verified peer is refused: a node of another cluster, or one the
+// node's lists refuse.
 type refusedPeerKey struct{}
 
 // Handler serves the node API and every plugin's API. Roles come from the client
@@ -384,19 +394,16 @@ func (s *Server) Handler() http.Handler {
 				break
 			}
 			role, _ = pki.ClientRole(chains)
-			// A node peer is one of the node's own cluster: the OS CA signs every cluster's node CA.
-			if role == pki.RoleNode && s.Certificate != nil {
-				if err := s.Certificate.CheckNodePeer(chains[0]); err != nil {
-					issuer := ""
-					if len(chains[0]) > 1 {
-						issuer = chains[0][1].Subject.CommonName
-					}
-					log.Printf("rejected peer %s (issuer %s): %v", chains[0][0].Subject.CommonName, issuer, err)
-					w.Header().Set("Connection", "close")
-					ctx = context.WithValue(ctx, refusedPeerKey{}, err)
-					role = ""
-					break
+			if err := s.checkPeer(role, chains[0]); err != nil {
+				issuer := ""
+				if len(chains[0]) > 1 {
+					issuer = chains[0][1].Subject.CommonName
 				}
+				log.Printf("rejected peer %s (issuer %s): %v", chains[0][0].Subject.CommonName, issuer, err)
+				w.Header().Set("Connection", "close")
+				ctx = context.WithValue(ctx, refusedPeerKey{}, err)
+				role = ""
+				break
 			}
 			ctx = rpc.WithPeer(ctx, chains[0][0])
 		case s.AnyClient:
@@ -404,6 +411,21 @@ func (s *Server) Handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, roleKey{}, role)))
 	})
+}
+
+// checkPeer refuses a verified client the node's trust refuses besides: a node peer of another
+// cluster, as the OS CA signs every cluster's node CA, and any peer the revocation list or the
+// retired names refuse. A server without a node certificate, in maintenance mode, checks neither.
+func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
+	if s.Certificate == nil {
+		return nil
+	}
+	if role == pki.RoleNode {
+		if err := s.Certificate.CheckNodePeer(chain); err != nil {
+			return err
+		}
+	}
+	return s.Certificate.CheckRevoked(chain[0])
 }
 
 // ConsoleHandler serves the node API and every plugin's API to the console, on chalkd's
@@ -492,7 +514,7 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
 	role, _ := ctx.Value(roleKey{}).(pki.Role)
-	if !role.Allows(r.Role) {
+	if !role.Allows(r.Role) && (!r.nodePeers || role != pki.RoleNode) {
 		return connect.Errorf(connect.CodePermissionDenied, "%s needs the %s role", procedure, r.Role)
 	}
 	return nil

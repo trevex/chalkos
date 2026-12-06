@@ -253,19 +253,16 @@ image declares for its role, such as its
 [Kubernetes materials](../how-it-works/kubernetes/overview.md#the-kubernetes-materials-hold-the-secrets-of-a-node). It refuses a node that is installed already, with
 `cp1 at <address> is installed already`.
 
-!!! note "With the Kubernetes flavor, a revoked name is refused"
+!!! note "A retired name is refused, and a revoked name installs"
 
-    chalkctl asks the other control planes of the fleet documents for the revoked nodes, and refuses
-    a name that `chalkctl node revoke` revoked, with `cp3 is revoked since <time>, and install
-    installs cp3 only once chalkctl node unrevoke cp3 lets it back in, or with --ignore-revoked`. It
-    also refuses while control planes were bootstrapped and none says which nodes are revoked. A
-    control plane that does not answer as an installed node, such as one in maintenance mode or
-    switched off, counts as not installed yet, so the cluster's first nodes install while the others
-    wait. `--ignore-revoked` installs without asking, then refreshes the revocation of a revoked
-    name, reading the list the same way. A control plane installed while no other one was
-    bootstrapped may hold the list itself, so the secrets file records its revocation as not
-    refreshed until a later command, such as `chalkctl node prune-revoked`, reads it from there.
-    [Reuse a removed node's name](add-remove-nodes.md#reuse-a-removed-nodes-name) frees the name.
+    chalkctl refuses a name that `chalkctl node revoke --retire` retired before it reaches the
+    machine, with `cp3 is retired; a retired name can't be issued again. Give the machine a new
+    name`. A name with a cutoff, which `chalkctl node revoke` sets, installs: the install issues
+    its certificate after the cutoff, so the reinstalled node is let in. `--ignore-revoked` keeps
+    the name revoked instead: the cutoff moves past the new certificate, and chalkctl pushes the
+    moved cutoff to the other nodes.
+    [Revoke a node's old certificates](add-remove-nodes.md#revoke-a-nodes-old-certificates)
+    describes both.
 
 The installer gets the image as well. For an image in a registry it pulls the image itself, as the
 end of this section describes. Otherwise chalkctl sends it the image, from the directory of the

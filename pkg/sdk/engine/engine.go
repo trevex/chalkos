@@ -147,7 +147,7 @@ type FrontEnd interface {
 	// Applied receives the answer to a delivery that went through, which chalkctl prints.
 	Applied(node string, resp *nodev1.ApplyConfigResponse)
 	// Finish ends node's delivery with err, nil once it went through, and returns the error it
-	// ends with, as chalkctl refreshes revocations whatever happened.
+	// ends with.
 	Finish(ctx context.Context, node string, err error) error
 }
 
@@ -199,6 +199,14 @@ type Engine struct {
 	// Renewer issues node certificates the run renews before a node's other steps; nil renews
 	// none, as for a cluster whose flavor renews them.
 	Renewer Renewer
+	// TrustGeneration and Secrets are the trust generation and the name of the secrets file the
+	// run delivers from, which Start and Resume refuse while a node holds a newer generation, as
+	// TakeRequest says; zero, as with a client file, checks nothing.
+	TrustGeneration uint64
+	Secrets         string
+	// Trust is the secrets file's trust bundle that Start and Resume give the nodes reporting an
+	// older generation, as TakeRequest says; nil gives none.
+	Trust *nodev1.TrustBundle
 	// Poll is the time between two looks at a node waited for (3s); Grace how long a settled boot
 	// may stay unhealthy before the wait for it stops (1m); GateWait how long gates are retried
 	// (1m, at most Request.Timeout); TrialEnd how long a confirmation and the wait for a trial's
@@ -638,7 +646,8 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	if err := e.allowed(ctx); err != nil {
 		return ctx, Taken{}, err
 	}
-	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: rec.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease()})
+	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: rec.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease(),
+		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust})
 	if err != nil {
 		return ctx, taken, err
 	}

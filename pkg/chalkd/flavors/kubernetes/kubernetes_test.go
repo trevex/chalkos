@@ -707,7 +707,7 @@ func TestApproverRunsWhileObjectsFail(t *testing.T) {
 	}
 }
 
-// The add-ons are applied whether or not the revoked nodes' admission policy can be: the
+// The add-ons are applied whether or not the retired names' admission policy can be: the
 // approver applies the policy and reports its failures apart, so an API server that refuses the
 // policy, here by answering nothing but its readiness, still gets the add-ons.
 func TestApplyOnceLeavesTheRevokedNodesToTheApprover(t *testing.T) {

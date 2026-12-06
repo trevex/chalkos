@@ -2,7 +2,7 @@
 // Addon documents it leaves to the control planes, the share it issues a node, the calls to a
 // node's Kubernetes flavor, such as its bootstrap and its etcd membership, admin kubeconfigs, and
 // the rotations of the Kubernetes CAs, the service-account key and the encryption key, and the
-// revoked nodes they leave out.
+// admission of retired node names.
 package kubernetes
 
 import (

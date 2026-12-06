@@ -36,6 +36,18 @@ type Registry struct {
 // that breaks or holds some requests does.
 func Start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
+	return start(t, osCA, ipv6, wrap, nil, ips...)
+}
+
+// StartTrusting is Start on 127.0.0.1 with trust as the node's trust.json, whose lists refuse
+// certificates.
+func StartTrusting(t testing.TB, osCA pki.CertKey, trust []byte) *Registry {
+	t.Helper()
+	return start(t, osCA, false, nil, trust)
+}
+
+func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, trust []byte, ips ...net.IP) *Registry {
+	t.Helper()
 	now := time.Now()
 	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
 	if err != nil {
@@ -53,6 +65,12 @@ func Start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) ht
 	}
 	if err := os.WriteFile(c.CA, []byte(osCA.Certificate), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if trust != nil {
+		c.Trust = filepath.Join(dir, "trust.json")
+		if err := os.WriteFile(c.Trust, trust, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := &Registry{NodeCA: nodeCA, roots: x509.NewCertPool()}
 	r.roots.AppendCertsFromPEM([]byte(osCA.Certificate))

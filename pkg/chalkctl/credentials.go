@@ -25,8 +25,10 @@ import (
 // credentials are what chalkctl authenticates to nodes with and verifies them by: an admin
 // certificate it issues itself from the secrets file, or a client file's certificate.
 type credentials struct {
-	// secrets is set when the credentials come from the secrets file.
-	secrets *clustersecrets.Secrets
+	// secrets is set when the credentials come from the secrets file, and secretsName then names
+	// the file, as a refusal of a stale one does; empty for one from standard input.
+	secrets     *clustersecrets.Secrets
+	secretsName string
 	// config is set, with the path it was read from, when they come from a client file.
 	config     *client.Config
 	configPath string
@@ -77,7 +79,23 @@ func (a *app) loadSecretCredentials(ctx context.Context, s flavor.SecretsFlags) 
 	if err != nil {
 		return nil, err
 	}
-	return secretCredentials(secrets)
+	c, err := secretCredentials(secrets)
+	if err != nil {
+		return nil, err
+	}
+	if path, _ := a.secretsPath(ctx, s); path != "-" {
+		c.secretsName = filepath.Base(path)
+	}
+	return c, nil
+}
+
+// trustGeneration is the trust generation of the secrets file and its name, which a command
+// refuses to deliver from while a node holds a newer generation; zero for a client file.
+func (c *credentials) trustGeneration() (uint64, string) {
+	if c == nil || c.secrets == nil {
+		return 0, ""
+	}
+	return c.secrets.TrustGeneration, c.secretsName
 }
 
 // expiresSoon is whether a client file's certificate is in the last third of its lifetime, when
@@ -189,11 +207,21 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if err != nil {
 		return err
 	}
+	// Nodes refuse a retired name's certificates, and one issued before a cutoff that lies ahead.
+	now := time.Now()
+	if err := sdk.IssuableName(secrets, f.name, now); err != nil {
+		return err
+	}
 	ttl := f.ttl
 	if ttl == 0 {
 		ttl = clientValidity[pki.Role(f.role)]
 	}
-	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, time.Now())
+	if ttl > secrets.CutoffLifetime() {
+		if err := a.raiseClientLifetime(ctx, f.secrets, ttl); err != nil {
+			return err
+		}
+	}
+	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, now)
 	if err != nil {
 		return err
 	}
@@ -225,5 +253,31 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "wrote %s for %s with the %s role; its certificate expires on %s\n", path, f.name, f.role, leaf.NotAfter.UTC().Format(time.DateOnly))
+	return nil
+}
+
+// raiseClientLifetime records ttl in the secrets file sf names as the longest client lifetime,
+// before the certificate is issued, when it outlives the cutoffs node prune-revoked keeps: a
+// cutoff stays until every certificate it refuses has expired. clientNew calls it only then, so a
+// default client is issued from a secrets file it can't write. A file read from standard input can't
+// be written back, so a lifetime it does not record is only warned about.
+func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, ttl time.Duration) error {
+	path, err := a.secretsPath(ctx, sf)
+	if err != nil {
+		return err
+	}
+	if path == "-" {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: the secrets file from standard input can't record the client's lifetime of %v; node prune-revoked may drop a cutoff of this client before its certificate expires\n", ttl)
+		return nil
+	}
+	_, err = a.updateSecrets(ctx, sf, func(s *clustersecrets.Secrets) error {
+		if !s.RaiseClientLifetime(ttl) {
+			return errUnchanged
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("record the client's lifetime in the secrets file: %w", err)
+	}
 	return nil
 }

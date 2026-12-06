@@ -71,6 +71,10 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	now := time.Now()
 	resp.Certificates = s.certificates(now)
 	resp.Trust = s.trust()
+	// An installer, which belongs to no cluster, reports no trust state.
+	if s.Certificate != nil {
+		resp.TrustState = s.Certificate.TrustState()
+	}
 	if c, ok := flavor.Active[flavor.Certificates](s.Plugins); ok {
 		certs, trust := c.Certificates(ctx, now)
 		resp.Certificates = append(resp.Certificates, certs...)

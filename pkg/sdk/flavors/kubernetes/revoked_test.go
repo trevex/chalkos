@@ -2,86 +2,132 @@ package kubernetes
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// RevokedNodes counts a control plane whose image has no Kubernetes flavor among those not
-// bootstrapped: alone it leaves the list empty, beside one that gives the list it is passed over.
-func TestRevokedNodesWithoutTheKubernetesFlavor(t *testing.T) {
-	read := &kubernetesv1.StatusResponse{State: "bootstrapped", Phase: kubernetesv1.Phase_PHASE_BOOTSTRAPPED,
-		RevokedNodes: []*kubernetesv1.RevokedNode{{Name: "w1"}}}
-	status := func(_ context.Context, name string) (*kubernetesv1.StatusResponse, error) {
-		switch name {
-		case "read":
-			return read, nil
-		case "down":
-			return nil, errors.New("connection refused")
-		}
-		return nil, fmt.Errorf("%s: %w", name, ErrNoKubernetes)
-	}
-	if list, err := RevokedNodes(context.Background(), []string{"router"}, status); err != nil || len(list) != 0 {
-		t.Errorf("without the flavor: %v, %v; want no revoked node", list, err)
-	}
-	if list, err := RevokedNodes(context.Background(), []string{"router", "read"}, status); err != nil || list["w1"] == nil {
-		t.Errorf("beside a control plane that reads them: %v, %v; want w1", list, err)
-	}
-	_, err := RevokedNodes(context.Background(), []string{"router", "down"}, status)
-	if err == nil || !strings.Contains(err.Error(), "router: is not bootstrapped: no Kubernetes") || !strings.Contains(err.Error(), "down: connection refused") {
-		t.Errorf("beside one that is down: %v, want a refusal naming both", err)
-	}
+// hookNodes reach, for each node, a server on a socket whose HookService records each call and
+// answers with the node's answer; a node without a server does not answer.
+type hookNodes struct {
+	cluster sdkflavor.Cluster
+	sockets map[string]string
+	mu      sync.Mutex
+	calls   []*hookv1.RunRequest
 }
 
-// A control plane that is not installed yet counts among those not bootstrapped, whether its
-// error is a NotInstalledYet or a pointer to one.
-func TestRevokedNodesBeforeInstall(t *testing.T) {
-	for _, notInstalled := range []error{NotInstalledYet{Err: errors.New("no answer")}, &NotInstalledYet{Err: errors.New("no answer")}} {
-		status := func(context.Context, string) (*kubernetesv1.StatusResponse, error) {
-			return nil, fmt.Errorf("cp1: %w", notInstalled)
-		}
-		if list, err := RevokedNodes(context.Background(), []string{"cp1"}, status); err != nil || len(list) != 0 {
-			t.Errorf("%T: %v, %v; want no revoked node", notInstalled, list, err)
-		}
-	}
+// hookNode is a node's HookService.
+type hookNode struct {
+	hookv1connect.UnimplementedHookServiceHandler
+	nodes  *hookNodes
+	answer *hookv1.RunResponse
 }
 
-// A control plane that left etcd or lost its etcd data gives no list and says why by its state.
-func TestRevokedNodesNamesTheStateOfOneThatGivesNoList(t *testing.T) {
-	status := func(_ context.Context, name string) (*kubernetesv1.StatusResponse, error) {
-		return &kubernetesv1.StatusResponse{State: "etcd data missing: restore etcd or reinstall the node", Phase: kubernetesv1.Phase_PHASE_ETCD_DATA_MISSING}, nil
-	}
-	_, err := RevokedNodes(context.Background(), []string{"cp1"}, status)
-	if err == nil || !strings.Contains(err.Error(), "cp1: etcd data missing: restore etcd or reinstall the node") {
-		t.Errorf("err = %v, want the control plane's state", err)
-	}
+func (h hookNode) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	h.nodes.mu.Lock()
+	defer h.nodes.mu.Unlock()
+	h.nodes.calls = append(h.nodes.calls, req)
+	return h.answer, nil
 }
 
-// The lines after a prune name the nodes dropped and say how full the list is, with how to make
-// room past 80%.
-func TestPrunedLines(t *testing.T) {
-	for _, tc := range []struct {
-		resp *kubernetesv1.PruneRevokedResponse
-		want string
-	}{
-		{&kubernetesv1.PruneRevokedResponse{ListLength: 2, ListCapacity: 90_000},
-			"dropped no node from the revoked nodes\nthe revoked nodes fill 0% of their room"},
-		{&kubernetesv1.PruneRevokedResponse{Pruned: []string{"w1", "w2"}, ListLength: 45_000, ListCapacity: 90_000},
-			"dropped 2 nodes from the revoked nodes, which nothing lets back in: w1, w2\nthe revoked nodes fill 50% of their room"},
-		{&kubernetesv1.PruneRevokedResponse{Pruned: []string{"w1"}, ListLength: 81_000, ListCapacity: 90_000},
-			"dropped 1 node from the revoked nodes, which nothing lets back in: w1\nthe revoked nodes fill 90% of their room; " + RevokedRoomAdvice},
-	} {
-		if got := PrunedLines(tc.resp, RevokedRoomAdvice); got != tc.want {
-			t.Errorf("PrunedLines(%v) = %q, want %q", tc.resp, got, tc.want)
+func newHookNodes(t *testing.T, c sdkflavor.Cluster, answers map[string]*hookv1.RunResponse) *hookNodes {
+	t.Helper()
+	// A socket's path is at most 107 bytes, which t.TempDir's names of long tests pass.
+	dir, err := os.MkdirTemp("", "hooks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	nodes := &hookNodes{cluster: c, sockets: map[string]string{}}
+	for name, answer := range answers {
+		server := connect.NewServer()
+		hookv1connect.RegisterHookServiceHandler(server, hookNode{nodes: nodes, answer: answer})
+		mux := http.NewServeMux()
+		connecthttp.Mount(mux, server)
+		path := filepath.Join(dir, name)
+		ln, err := net.Listen("unix", path)
+		if err != nil {
+			t.Fatal(err)
 		}
+		srv := &http.Server{Handler: mux}
+		go srv.Serve(ln)
+		t.Cleanup(func() { srv.Close() })
+		nodes.sockets[name] = path
 	}
-	if strings.Contains(RevokedRoomAdvice, "chalkctl") {
-		t.Errorf("RevokedRoomAdvice names a client's command: %q", RevokedRoomAdvice)
+	return nodes
+}
+
+func (n *hookNodes) Cluster() sdkflavor.Cluster { return n.cluster }
+
+func (n *hookNodes) Call(_ context.Context, node string, fn func(conn *client.Conn) error) error {
+	path, ok := n.sockets[node]
+	if !ok {
+		return connect.NewError(connect.CodeUnavailable, node+" does not answer")
 	}
-	if got := FillLine(81_000, 90_000, ""); got != "the revoked nodes fill 90% of their room" {
-		t.Errorf("FillLine without advice = %q", got)
+	conn := client.DialSocket(path)
+	defer conn.Close()
+	return fn(conn)
+}
+
+func (n *hookNodes) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return sdkflavor.ViaFirst(ctx, n.Call, names, next, fn)
+}
+
+// labCluster is a fakeCluster called lab.
+type labCluster struct{ fakeCluster }
+
+func (labCluster) Name() string { return "lab" }
+
+// Revoke calls the revoke hook for a retired name on the first control plane that answers, and
+// calls nothing for a cutoff.
+func TestRevokerRetiresOnlyRetiredNames(t *testing.T) {
+	c := labCluster{fakeCluster{types: map[string]string{"cp1": k8s.KindControlPlane, "cp2": k8s.KindControlPlane, "w7": k8s.KindWorker}}}
+	ok := &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: "w7 added to the admission-policy list"}
+	nodes := newHookNodes(t, c, map[string]*hookv1.RunResponse{"cp2": ok, "w7": ok})
+	line, err := Flavor{}.Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "w7", Retired: true})
+	if err != nil || line != "revoke on cp2: w7 added to the admission-policy list" {
+		t.Fatalf("Revoke = %q, %v", line, err)
+	}
+	if len(nodes.calls) != 1 {
+		t.Fatalf("calls %v", nodes.calls)
+	}
+	req := nodes.calls[0]
+	args := req.Args.AsMap()
+	if req.Hook != k8s.RevokeHook || req.Cluster != "lab" || args["node"] != "w7" || args["retired"] != true || !strings.HasPrefix(req.Run, "revoke-") || req.Step != "revoke/w7" {
+		t.Errorf("call %v", req)
+	}
+	if line, err := (Flavor{}).Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "cp1"}); err != nil || line != "" || len(nodes.calls) != 1 {
+		t.Errorf("a cutoff: %q, %v; calls %v", line, err, nodes.calls)
+	}
+	// A control plane that is no etcd member leaves the hook to the next one; a refusal is the
+	// hook's message with its reason.
+	notCP := &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "not a control plane", Reason: &nodev1.ReasonDetail{Domain: k8s.ReasonNotAControlPlane.Domain, Reason: k8s.ReasonNotAControlPlane.Name}}
+	nodes = newHookNodes(t, c, map[string]*hookv1.RunResponse{"cp1": notCP, "cp2": ok})
+	if line, err := (Flavor{}).Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "w7", Retired: true}); err != nil || line != "revoke on cp2: w7 added to the admission-policy list" {
+		t.Errorf("past a node that is no control plane: %q, %v", line, err)
+	}
+	denied := &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "the list is full", Reason: &nodev1.ReasonDetail{Domain: k8s.ReasonRevokedListFull.Domain, Reason: k8s.ReasonRevokedListFull.Name}}
+	nodes = newHookNodes(t, c, map[string]*hookv1.RunResponse{"cp1": denied})
+	if _, err := (Flavor{}).Revoke(t.Context(), nodes, sdkflavor.Entry{Name: "w7", Retired: true}); err == nil || err.Error() != "cp1: revoke denied it: kubernetes.chalkos.dev/REVOKED_LIST_FULL: the list is full" {
+		t.Errorf("denied: %v", err)
+	}
+	// A cluster without control planes has no API server to tell.
+	c = labCluster{fakeCluster{types: map[string]string{"w1": k8s.KindWorker}}}
+	if line, err := (Flavor{}).Revoke(t.Context(), newHookNodes(t, c, nil), sdkflavor.Entry{Name: "w1", Retired: true}); err != nil || line != "" {
+		t.Errorf("without control planes: %q, %v", line, err)
 	}
 }

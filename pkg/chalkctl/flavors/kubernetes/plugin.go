@@ -1,6 +1,6 @@
-// Package kubernetes is chalkctl's Kubernetes flavor: the bootstrap, kubeconfig, etcd, cluster
-// registry and node revocation commands, and the Kubernetes hooks of status, delivery, engine
-// options and rotation advice, and the SDK flavor's rotations.
+// Package kubernetes is chalkctl's Kubernetes flavor: the bootstrap, kubeconfig, etcd and cluster
+// registry commands, and the Kubernetes hooks of status, delivery, engine options, rotation advice
+// and the cutoff warning, and the SDK flavor's rotations.
 package kubernetes
 
 import (
@@ -31,11 +31,9 @@ var (
 // Title is the Kubernetes flavor's, which titles its commands in chalkctl's help.
 func (*Plugin) Title() string { return "Kubernetes" }
 
-// Commands are bootstrap, kubeconfig, etcd and registry, and node revoke, node unrevoke and node
-// prune-revoked.
+// Commands are bootstrap, kubeconfig, etcd and registry.
 func (*Plugin) Commands(h flavor.Host) map[string][]*cobra.Command {
 	return map[string][]*cobra.Command{
-		"":     {bootstrapCommand(h), kubeconfigCommand(h), etcdCommand(h), registryCommand(h)},
-		"node": {nodeRevokeCommand(h), nodeUnrevokeCommand(h), nodePruneRevokedCommand(h)},
+		"": {bootstrapCommand(h), kubeconfigCommand(h), etcdCommand(h), registryCommand(h)},
 	}
 }

@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -58,20 +59,15 @@ type Cluster struct {
 	// StaleRewrite makes the rewrite leave the objects under the first encryption key there, as
 	// when a control plane still encrypts with the old key.
 	StaleRewrite bool
-	// Revoked are the nodes the control planes list as revoked; RevokedErr says, by control
-	// plane, why one could not read them.
+	// Revoked are the retired names the control planes' admission policy refuses; RevokedErr
+	// says, by control plane, why one could not read them.
 	Revoked    []*kubernetesv1.RevokedNode
 	RevokedErr map[string]string
 	// States makes control planes report a Kubernetes state other than bootstrapped.
 	States map[string]string
-	// Pruned are the nodes PruneRevoked drops; PruneErr, when set, is its error.
-	Pruned   []string
-	PruneErr error
-	// RefreshErr, when set, is the error of every refresh of a revocation; OnRefresh, when set,
-	// runs first, with Mu held. RefreshedAt is when a refresh or a new revocation is dated.
-	RefreshErr  error
-	OnRefresh   func(node string)
-	RefreshedAt time.Time
+	// RevokeErr, when set, is the error of every call of a control plane's revoke hook, as of one
+	// whose API server does not answer.
+	RevokeErr error
 }
 
 // Node is a fake chalkd node's Kubernetes flavor: the materials it holds and the fingerprints of the
@@ -93,9 +89,10 @@ var _ rotationtest.Flavor = (*Node)(nil)
 // FlavorName is the Kubernetes flavor's.
 func (n *Node) FlavorName() string { return flavor.Kubernetes }
 
-// Register registers the Kubernetes API beside the node API.
+// Register registers the Kubernetes API and the hooks beside the node API.
 func (n *Node) Register(server *connect.Server) {
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, n)
+	hookv1connect.RegisterHookServiceHandler(server, hooks{n: n})
 }
 
 // ApplyFlavor applies the node's materials. Control planes issue their kubelet's client certificate
@@ -230,53 +227,40 @@ func (n *Node) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersReque
 	return &kubernetesv1.EtcdMembersResponse{Members: members}, nil
 }
 
-// PruneRevoked reports the Cluster's Pruned, or PruneErr when set.
-func (n *Node) PruneRevoked(context.Context, *kubernetesv1.PruneRevokedRequest) (*kubernetesv1.PruneRevokedResponse, error) {
-	if err := n.Refuse(); err != nil {
-		return nil, err
-	}
-	n.c.Record(n.Name + " prune revoked")
-	n.c.Mu.Lock()
-	defer n.c.Mu.Unlock()
-	if n.c.PruneErr != nil {
-		return nil, n.c.PruneErr
-	}
-	return &kubernetesv1.PruneRevokedResponse{Pruned: n.c.Pruned, ListLength: 2, ListCapacity: 90_000}, nil
+// hooks is a control plane's HookService: its revoke hook adds a retired name to the Cluster's
+// Revoked, as the admission policy's list, and answers a cutoff with nothing to do.
+type hooks struct {
+	hookv1connect.UnimplementedHookServiceHandler
+	n *Node
 }
 
-// RevokeNode refreshes the revocation of a node the Cluster lists as revoked, which it lists as
-// revoked at RefreshedAt from then on, or revokes one again, as a refresh does for a node dropped
-// from the list since it was read.
-func (n *Node) RevokeNode(_ context.Context, req *kubernetesv1.RevokeNodeRequest) (*kubernetesv1.RevokeNodeResponse, error) {
+func (h hooks) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	n := h.n
 	if err := n.Refuse(); err != nil {
 		return nil, err
 	}
-	if !req.Refresh {
-		n.c.Record(n.Name + " revoke " + req.Node)
-		n.c.Mu.Lock()
-		defer n.c.Mu.Unlock()
-		n.c.Revoked = append(n.c.Revoked, &kubernetesv1.RevokedNode{Name: req.Node, RevokedAt: timestamppb.New(n.c.RefreshedAt)})
-		return &kubernetesv1.RevokeNodeResponse{RevokedAt: timestamppb.New(n.c.RefreshedAt)}, nil
+	if req.Hook != k8s.RevokeHook || n.Kind != k8s.KindControlPlane {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "no hook "+req.Hook)
 	}
-	n.c.Record(n.Name + " refresh " + req.Node)
+	node, retired := req.Args.GetFields()["node"].GetStringValue(), req.Args.GetFields()["retired"].GetBoolValue()
+	n.c.Record(fmt.Sprintf("%s revoke %s retired=%v", n.Name, node, retired))
 	n.c.Mu.Lock()
 	defer n.c.Mu.Unlock()
-	if n.c.OnRefresh != nil {
-		n.c.OnRefresh(req.Node)
+	if n.c.RevokeErr != nil {
+		return nil, n.c.RevokeErr
 	}
-	if n.c.RefreshErr != nil {
-		return nil, n.c.RefreshErr
+	ok := func(msg string) (*hookv1.RunResponse, error) {
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: msg}, nil
 	}
-	for i, r := range n.c.Revoked {
-		if r.Name == req.Node {
-			// The list is replaced, not changed, as a status already returned may hold it.
-			list := slices.Clone(n.c.Revoked)
-			list[i] = &kubernetesv1.RevokedNode{Name: r.Name, RevokedAt: timestamppb.New(n.c.RefreshedAt)}
-			n.c.Revoked = list
-			return &kubernetesv1.RevokeNodeResponse{RevokedAt: timestamppb.New(n.c.RefreshedAt)}, nil
-		}
+	switch {
+	case !retired:
+		return ok("a cutoff needs nothing from Kubernetes")
+	case slices.ContainsFunc(n.c.Revoked, func(r *kubernetesv1.RevokedNode) bool { return r.Name == node }):
+		return ok(node + " is in the admission-policy list already")
 	}
-	return nil, connect.NewError(connect.CodeNotFound, "node "+req.Node+" is not revoked")
+	// The list is replaced, not changed, as a status already returned may hold it.
+	n.c.Revoked = append(slices.Clone(n.c.Revoked), &kubernetesv1.RevokedNode{Name: node})
+	return ok(node + " added to the admission-policy list")
 }
 
 // RotationStep answers a control plane's rotation step: it renews the kubelet serving
@@ -376,10 +360,9 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		t.Fatal(err)
 	}
 	c := &Cluster{
-		Nodes:       map[string]*Node{},
-		Encrypted:   map[string]uint64{k.EncryptionKeyName: 3},
-		FirstKey:    k.EncryptionKeyName,
-		RefreshedAt: time.Now(),
+		Nodes:     map[string]*Node{},
+		Encrypted: map[string]uint64{k.EncryptionKeyName: 3},
+		FirstKey:  k.EncryptionKeyName,
 	}
 	var specs []rotationtest.Spec
 	for _, spec := range nodes {

@@ -48,19 +48,15 @@ func (p *Plugin) Register(server *connect.Server) {
 
 func (p *Plugin) Permissions() map[string]rpc.Permission {
 	return map[string]rpc.Permission{
-		kubernetesv1connect.KubernetesServiceStatusProcedure:               {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-		kubernetesv1connect.KubernetesServiceBGPStatusProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-		kubernetesv1connect.KubernetesServiceBootstrapProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceEtcdMembersProcedure:          {Modes: rpc.NormalOnly, Role: pki.RoleReader},
-		kubernetesv1connect.KubernetesServiceEtcdRemoveMemberProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceEtcdLeaveProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceRenewNodeCertificateProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleNode},
-		kubernetesv1connect.KubernetesServiceRotationStepProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceDrainNodeProcedure:            {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
-		kubernetesv1connect.KubernetesServiceUncordonNodeProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
-		kubernetesv1connect.KubernetesServiceRevokeNodeProcedure:           {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServiceUnrevokeNodeProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
-		kubernetesv1connect.KubernetesServicePruneRevokedProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+		kubernetesv1connect.KubernetesServiceStatusProcedure:           {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+		kubernetesv1connect.KubernetesServiceBGPStatusProcedure:        {Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+		kubernetesv1connect.KubernetesServiceBootstrapProcedure:        {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+		kubernetesv1connect.KubernetesServiceEtcdMembersProcedure:      {Modes: rpc.NormalOnly, Role: pki.RoleReader},
+		kubernetesv1connect.KubernetesServiceEtcdRemoveMemberProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+		kubernetesv1connect.KubernetesServiceEtcdLeaveProcedure:        {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+		kubernetesv1connect.KubernetesServiceRotationStepProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true},
+		kubernetesv1connect.KubernetesServiceDrainNodeProcedure:        {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
+		kubernetesv1connect.KubernetesServiceUncordonNodeProcedure:     {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	}
 }
 

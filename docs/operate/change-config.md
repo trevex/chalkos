@@ -231,10 +231,10 @@ refuses those first:
 chalkctl: w1 holds materials of store version 320, newer than the secrets file's 318; use the current secrets file
 ```
 
-On a Kubernetes cluster, chalkctl refuses to deliver materials to a node that
-[`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) revoked, and while no control
-plane says which nodes are revoked. `--ignore-revoked` delivers them without asking, then
-refreshes the revocation of a revoked node, as `chalkctl node renew` does.
+chalkctl refuses to deliver to a node whose certificate was issued before the cutoff that
+[`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) set for its name, and delivers
+nothing to a cluster whose fleet documents list a retired name. `--ignore-revoked` delivers to the
+revoked node all the same.
 
 ## Deliver config to a staged image
 

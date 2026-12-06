@@ -310,7 +310,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
 		store:   store, poolImages: poolImages,
 	}
-	r.live = &applyFront{a: a, f: applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s: s, prepared: map[string]*prepared{}}
+	r.live = &applyFront{a: a, f: applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s: s}
 	r.e = a.engine(s, r, out)
 	r.live.f.patches = r.e.Patches
 	if f.recovery {
@@ -547,7 +547,7 @@ func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 		}
 		defer store.Close()
 	}
-	ctx, err := r.a.startRun(ctx, r.e, rec, r.reach, store, "upgrade", r.store != nil)
+	ctx, err := r.a.startRun(ctx, r.e, rec, r.reach, r.flags.Secrets, store, "upgrade", r.store != nil)
 	if err == nil {
 		err = r.e.Run(ctx)
 	}

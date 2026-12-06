@@ -292,3 +292,23 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 		t.Errorf("the node certificate is not lab's node CA's: %v", err)
 	}
 }
+
+func TestTrustBundleCarriesTheLists(t *testing.T) {
+	s := secretstest.Kubernetes(t, "lab", time.Now())
+	if _, err := s.Revoke("cp2", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := sdk.TrustBundleOf(s, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.GetGeneration() != s.TrustGeneration || b.GetGeneration() == 0 {
+		t.Errorf("generation %d, want %d", b.GetGeneration(), s.TrustGeneration)
+	}
+	if r := b.GetRevocations(); r.GetVersion() != 2 || string(r.GetList()) != string(s.Revocations.List) || string(r.GetSignature()) != string(s.Revocations.Signature) {
+		t.Errorf("revocations %v", r)
+	}
+	if r := b.GetRetired(); r.GetVersion() != 1 || string(r.GetList()) != string(s.Retired.List) {
+		t.Errorf("retired %v", r)
+	}
+}

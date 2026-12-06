@@ -544,20 +544,20 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 // encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
 // beside the secrets file could change.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
-	return a.openSecretsFile(ctx, s, change)
+	return a.openSecretsFile(ctx, s, change, true)
 }
 
-// openSecretsPerWrite is openSecrets for a rotation: a file changed in place is read under its
-// lock, which a write of another command delays it for, and is not held after, so rotations of
-// other clusters write between its saves; each save locks it again. A file written elsewhere, as
-// with --out or from standard input, stays locked for the command's life as openSecrets locks it.
+// openSecretsPerWrite is openSecrets for a rotation: a file changed in place is read without its
+// lock, as every write replaces it in one step, so rotations of other clusters write between its
+// saves; each save locks it, and a command that changes nothing never does, so it runs from a
+// file it can't write, as one in the Nix store. A file written elsewhere, as with --out or from
+// standard input, stays locked for the command's life as openSecrets locks it.
 func (a *app) openSecretsPerWrite(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
-	f, err := a.openSecretsFile(ctx, s, change)
-	if err != nil || f.file == nil || !f.inPlace() {
+	f, err := a.openSecretsFile(ctx, s, change, change.out != "")
+	if err != nil || f.file != nil || !f.inPlace() {
 		return f, err
 	}
-	f.file.Close()
-	f.file, f.perWrite, f.flags = nil, true, s
+	f.perWrite, f.flags = true, s
 	return f, nil
 }
 
@@ -569,7 +569,9 @@ func (a *app) secretsWait(ctx context.Context, path string) clustersecrets.Wait 
 	}}
 }
 
-func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
+// openSecretsFile is openSecrets; without lock, a file at a path is read without taking its lock,
+// which the file then does not hold.
+func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change changeFlags, lock bool) (*secretsFile, error) {
 	path, err := a.secretsPath(ctx, s)
 	if err != nil {
 		return nil, err
@@ -596,7 +598,13 @@ func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change
 	// The file is locked also with --out: a second command would read a rotation's state while
 	// the first one moves it on, and drive the nodes from it. A command that finds it locked, as
 	// by a rotation's write, waits.
-	file, data, err := clustersecrets.OpenWait(a.secretsWait(ctx, path), path)
+	var file *clustersecrets.File
+	var data []byte
+	if lock {
+		file, data, err = clustersecrets.OpenWait(a.secretsWait(ctx, path), path)
+	} else if data, err = os.ReadFile(path); err != nil {
+		err = fmt.Errorf("read the secrets file: %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}

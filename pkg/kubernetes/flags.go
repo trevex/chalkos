@@ -30,7 +30,7 @@ var overridableAPIServerFlags = []string{"kubelet-preferred-address-types", "pro
 
 // requiredAdmissionPlugins are the admission plugins disable-admission-plugins must not name:
 // NodeRestriction keeps kubelets to their own Node and pods, and ValidatingAdmissionPolicy runs
-// the revoked nodes' policy.
+// the retired names' policy.
 var requiredAdmissionPlugins = []string{"NodeRestriction", "ValidatingAdmissionPolicy"}
 
 // protectedAPIServerFlag tells whether extra flags must not set the API server's flag name:

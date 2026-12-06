@@ -11,7 +11,7 @@ import (
 
 var _ flavor.StatusWriter = (*Plugin)(nil)
 
-// WriteStatus writes the node's part in its cluster and the revoked nodes a control plane lists.
+// WriteStatus writes the node's part in its cluster and the retired names a control plane lists.
 func (*Plugin) WriteStatus(w io.Writer, s sdkflavor.Section) error {
 	return kubernetesview.Write(w, s.Message.(*kubernetesv1.StatusResponse))
 }

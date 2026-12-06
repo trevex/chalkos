@@ -37,7 +37,7 @@ type applyConfigFlags struct {
 	dryRun bool
 	// materials delivers the nodes' materials, fresh leaves included, even when they hold them.
 	materials bool
-	// ignoreRevoked delivers materials without asking whether the node is revoked.
+	// ignoreRevoked delivers to a node whose certificate its name's cutoff revokes.
 	ignoreRevoked bool
 	// ignoreReadiness makes failed runtime readiness checks warnings.
 	ignoreReadiness bool
@@ -111,7 +111,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	registerPasswordFile(fs, &f.passwordFile)
 	fs.BoolVar(&f.materials, "materials", false, "deliver the nodes' materials, fresh leaves included, even when they hold them and their config is unchanged")
-	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "deliver materials without asking whether the node is revoked")
+	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "deliver to a node whose certificate its name's cutoff revokes; it stays revoked")
 	fs.BoolVar(&f.ignoreReadiness, "ignore-readiness", false, "make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue")
 	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
 	fs.BoolVar(&f.diff, "diff", false, "print the diff against the node's config and change nothing; the node checks nothing")
@@ -194,15 +194,13 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		if err != nil {
 			return err
 		}
-		// --diff sends nothing, so it takes no token; --ignore-revoked refreshes revocations
-		// through the other nodes too.
+		if err := retiredListed(t.cluster, t.secrets); err != nil {
+			return err
+		}
+		// --diff sends nothing, so it takes no token.
 		if f.staged && !f.diff {
-			read := []string{t.name}
-			if f.ignoreRevoked {
-				read = t.nodes.names()
-			}
 			var fz *fencing
-			if ctx, fz, err = a.oneOff(ctx, t.nodes, f.node.NodeFlags, "config apply --staged", read...); err != nil {
+			if ctx, fz, err = a.oneOff(ctx, t.nodes, f.node.NodeFlags, "config apply --staged", t.name); err != nil {
 				return err
 			}
 			defer fz.Close()
@@ -308,8 +306,12 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 // deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
 // the flavors' options: a new run, or with resumed the continuation of that unfinished run.
 func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
-	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil, prepared: map[string]*prepared{}}
+	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil}
 	e := a.engine(s, front, &printer{w: a.stdout})
+	if r, ok := e.Renewer.(nodeRenewer); ok {
+		r.ignoreRevoked = f.ignoreRevoked
+		e.Renewer = r
+	}
 	req := engine.Request{
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
 		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
@@ -325,7 +327,7 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 		return err
 	}
 	front.f.ordered, front.f.patches = e.Ordered(), e.Patches
-	if ctx, err = a.startRun(ctx, e, rec, s, store, "config apply", resumed != nil); err == nil {
+	if ctx, err = a.startRun(ctx, e, rec, s, f.node.Secrets, store, "config apply", resumed != nil); err == nil {
 		err = e.Run(ctx)
 	}
 	return a.runEnded(err, e, s, f.node.NodeFlags, "config apply "+strings.Join(names, " "))
@@ -339,10 +341,6 @@ type applyFront struct {
 	// one is set for a new delivery to one node, which --try refuses when it runs the config; a
 	// resumed run's node may run the config its own trial delivered.
 	one bool
-	// mu guards prepared, the deliveries prepared, by node, which a wave of several nodes
-	// prepares side by side, and the refreshes of revocations their ends write.
-	mu       sync.Mutex
-	prepared map[string]*prepared
 }
 
 var (
@@ -403,9 +401,6 @@ func (fr *applyFront) Delivery(ctx context.Context, conn *client.Conn, name stri
 	if err != nil {
 		return nil, engine.DeliveredConfig{}, err
 	}
-	fr.mu.Lock()
-	fr.prepared[name] = p
-	fr.mu.Unlock()
 	return p.req, engine.DeliveredConfig{Version: p.d.Version, Running: p.st.ConfigVersion}, nil
 }
 
@@ -415,21 +410,8 @@ func (fr *applyFront) Applied(name string, resp *nodev1.ApplyConfigResponse) {
 	fr.a.warnDelivery(name, resp)
 }
 
-// Finish refreshes the revocations of a delivery that handed out payloads with
-// --ignore-revoked, which may reach the node although the delivery failed.
-func (fr *applyFront) Finish(ctx context.Context, name string, err error) error {
-	fr.mu.Lock()
-	defer fr.mu.Unlock()
-	p := fr.prepared[name]
-	if p == nil || !p.refresh {
-		return err
-	}
-	t, terr := fr.s.target(name)
-	if terr != nil {
-		return errors.Join(err, terr)
-	}
-	return errors.Join(err, fr.a.refreshAndRecord(ctx, fr.f.node.Secrets, t.nodes, p.before, recordedOf(t)))
-}
+// Finish ends the delivery with its error.
+func (*applyFront) Finish(_ context.Context, _ string, err error) error { return err }
 
 // dryRunConfig has each node of names check the fleet documents' config as its delivery, in turn,
 // and prints what each delivery would change. A refusing node does not stop the others. It changes
@@ -495,23 +477,19 @@ func refusedByNode(err error) bool {
 // each password and its confirmation stay together.
 var prompting sync.Mutex
 
-// prepared is a delivery chalkctl prepared for a node: its request, the config it delivers, the
-// node's status before it, and the revocations to refresh once the delivery ended.
+// prepared is a delivery chalkctl prepared for a node: its request, the config it delivers and
+// the node's status before it.
 type prepared struct {
-	req    *nodev1.ApplyConfigRequest
-	d      sdk.Delivery
-	st     *nodev1.StatusResponse
-	before refreshes
-	// refresh is set when the delivery hands out materials with --ignore-revoked, so the flavors
-	// refresh the revocations once it ended.
-	refresh bool
+	req *nodev1.ApplyConfigRequest
+	d   sdk.Delivery
+	st  *nodev1.StatusResponse
 }
 
 // prepareDelivery prepares the delivery of the fleet documents' config to the node t over conn: it
 // checks the config against the node's image and its rules, prints what it changes, asks for the
-// fallback secret, cuts the node's materials when they changed or --materials asks for them,
-// admits them, and builds the request. f.try is the delivery's
-// trial. With --diff it prints the diff and returns nil.
+// fallback secret, cuts the node's materials when they changed or --materials asks for them, and
+// builds the request. A node whose certificate a cutoff revokes is refused unless
+// --ignore-revoked. f.try is the delivery's trial. With --diff it prints the diff and returns nil.
 func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target, conn *client.Conn) (*prepared, error) {
 	// The staged image is the fleet documents' image for the node; the node checks the config
 	// against it again, and without one holds the config pending for the next upgrade's image.
@@ -550,6 +528,11 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 			}
 		}
 		if err := a.checkDeclared(t.cluster, t.creds.secrets, imageLabel(name, rootHash), c); err != nil {
+			return nil, err
+		}
+	}
+	if !f.diff && !f.dryRun {
+		if _, err := checkCutoff(ctx, t, conn, f.ignoreRevoked); err != nil {
 			return nil, err
 		}
 	}
@@ -638,16 +621,6 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	if f.dryRun {
 		ms = nil
 	}
-	handsOut := ms != nil
-	var before refreshes
-	switch {
-	case handsOut && f.ignoreRevoked:
-		before = a.revokedBefore(ctx, t.nodes, []string{t.name}, false)
-	case handsOut:
-		if err := a.admitAll(ctx, t, "config apply delivers it materials", false); err != nil {
-			return nil, err
-		}
-	}
 	req := &nodev1.ApplyConfigRequest{
 		Config: d.Text, FallbackSecret: fallback, Materials: ms,
 		Staged: f.staged, DryRun: f.dryRun, IgnoreReadiness: f.ignoreReadiness,
@@ -655,7 +628,7 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 	if f.try > 0 {
 		req.IgnoreUnits = f.ignoreUnits
 	}
-	return &prepared{req: req, d: d, st: st, before: before, refresh: handsOut && f.ignoreRevoked}, nil
+	return &prepared{req: req, d: d, st: st}, nil
 }
 
 // deliverConfig delivers the fleet documents' config to the node t with --staged, or with --dry-run
@@ -670,12 +643,6 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	p, err := a.prepareDelivery(ctx, f, t, conn)
 	if err != nil || p == nil {
 		return err
-	}
-	if p.refresh {
-		// The payloads may reach the node although the delivery fails.
-		defer func() {
-			err = errors.Join(err, a.refreshAndRecord(ctx, f.node.Secrets, t.nodes, p.before, recordedOf(t)))
-		}()
 	}
 	resp, err := conn.ApplyConfig(client.Unbounded(ctx), p.req)
 	if err != nil {

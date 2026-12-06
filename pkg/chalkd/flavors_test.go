@@ -42,7 +42,7 @@ func TestInfoAndContractNameTheFlavor(t *testing.T) {
 }
 
 // kubernetesRPCs are the RPCs of the Kubernetes flavor.
-var kubernetesRPCs = []string{"KubernetesStatus", "Bootstrap", "EtcdMembers", "EtcdRemoveMember", "EtcdLeave", "RotationStep", "DrainNode", "UncordonNode", "RevokeNode", "UnrevokeNode"}
+var kubernetesRPCs = []string{"KubernetesStatus", "Bootstrap", "EtcdMembers", "EtcdRemoveMember", "EtcdLeave", "RotationStep", "DrainNode", "UncordonNode"}
 
 // An RPC of a flavor the image lacks is unimplemented in either mode, before the mode and the role
 // are checked; on an image with the flavor, the mode and the role decide as before.
