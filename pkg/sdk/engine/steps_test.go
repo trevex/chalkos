@@ -646,7 +646,7 @@ func TestReadyGatesEndAtTheirTimeout(t *testing.T) {
 		c, e, out := acmeLab(t, d, nodes...)
 		start := time.Now()
 		_, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
-		if err == nil || !strings.Contains(err.Error(), "its ready gates did not pass within 1m0s") {
+		if err == nil || !strings.Contains(err.Error(), "waiting for db-1's ready gate: its ready gates did not pass within 1m0s") {
 			t.Fatalf("err = %v\n%s", err, out)
 		}
 		if waited := time.Since(start); waited > 3*time.Minute {

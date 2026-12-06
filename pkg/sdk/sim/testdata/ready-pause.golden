@@ -1,0 +1,47 @@
+wave 1: db-1
+wave 2: db-3
+wave 3: db-2
+cluster: health OK
+cluster: settle 1m: OK
+db-1: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-1: installed acmedb-2, staged as chalkos_2.efi
+db-1: beforeReboot gate quorum on db-2: OK ""
+db-1: beforeReboot action drain on db-1: OK ""
+db-1: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-1: rebooting into acmedb-2
+db-1: ready gate quorum on db-1: DENIED acmedb/LAGGING "db-1 is behind"
+db-1: quorum on db-1 denied it: acmedb/LAGGING: db-1 is behind
+run: paused: GateTimeout at a safe point (at db-1's ready gate); resumes 1m after the cluster is healthy
+cluster: settle 1m: OK
+run: resumed
+db-1: quorum on db-1 denied it: acmedb/LAGGING: db-1 is behind
+run: paused: GateTimeout at a safe point (at db-1's ready gate); resumes 1m after the cluster is healthy
+cluster: settle 1m: OK
+run: resumed
+db-1: ready gate quorum on db-1: OK ""
+db-1: runs acmedb-2, found healthy
+db-1: afterReboot action uncordon on db-1: OK ""
+cluster: settle 1m: OK
+db-3: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-3: installed acmedb-2, staged as chalkos_2.efi
+db-3: beforeReboot gate quorum on db-1: OK ""
+db-3: beforeReboot action drain on db-3: OK ""
+db-3: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-3: rebooting into acmedb-2
+db-3: ready gate quorum on db-3: OK ""
+db-3: runs acmedb-2, found healthy
+db-3: afterReboot action uncordon on db-3: OK ""
+cluster: settle 1m: OK
+db-2: installing acmedb-2, which it pulls from registry.test/acmedb-2
+db-2: installed acmedb-2, staged as chalkos_2.efi
+db-2: beforeReboot gate quorum on db-1: OK ""
+db-2: beforeReboot action leader-transfer on db-2: OK ""
+db-2: beforeReboot action drain on db-2: OK ""
+db-2: activated acmedb-2, which boots next as chalkos_2+3.efi
+db-2: rebooting into acmedb-2
+db-2: ready gate quorum on db-2: OK ""
+db-2: runs acmedb-2, found healthy
+db-2: afterReboot action uncordon on db-2: OK ""
+cluster: settle 1m: OK
+upgraded 3 nodes to acmedb-2
+run Succeeded

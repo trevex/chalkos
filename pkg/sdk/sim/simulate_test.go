@@ -88,3 +88,13 @@ func TestGroupedLines(t *testing.T) {
 		t.Errorf("grouped:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A ready gate that pauses on its timeout pauses the acmedb upgrade at db-1's ready gate, with db-1
+// held on its new image, and the run goes on once the gate passes.
+func TestSimulateReadyPause(t *testing.T) {
+	sc, err := Load(filepath.Join("testdata", "ready-pause.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	Simulate(t, sc)
+}

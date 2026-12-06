@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
@@ -152,11 +153,27 @@ func TestCheck(t *testing.T) {
 		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},
-		"pause after the hold": {func(d *Descriptor, _ map[string]hook.Handler) {
+		// The ready gates pause the run once they outlast the timeout they name.
+		"ready pauses on its timeout": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["ready"]
+			p.OnTimeout, p.Timeout = "pause", Duration(10*time.Minute)
+			d.Phases["ready"] = p
+		}, nil},
+		"ready pauses without a timeout": {func(d *Descriptor, _ map[string]hook.Handler) {
 			p := d.Phases["ready"]
 			p.OnTimeout = "pause"
 			d.Phases["ready"] = p
-		}, []string{"chalkos.orchestration.phases.ready.onTimeout: only beforeReboot and beforeDelivery pause on a timeout"}},
+		}, []string{"chalkos.orchestration.phases.ready.timeout: ready pauses on a timeout it names; give its gates a positive timeout"}},
+		"ready pauses on a negative timeout": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["ready"]
+			p.OnTimeout, p.Timeout = "pause", Duration(-time.Minute)
+			d.Phases["ready"] = p
+		}, []string{"chalkos.orchestration.phases.ready.timeout: ready pauses on a timeout it names; give its gates a positive timeout"}},
+		"pause after the hold": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["delivered"]
+			p.OnTimeout = "pause"
+			d.Phases["delivered"] = p
+		}, []string{"chalkos.orchestration.phases.delivered.onTimeout: only beforeReboot, beforeDelivery and ready pause on a timeout"}},
 		"cluster health on target": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{Target: true}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a cluster health hook runs on.anyOf or on.each"}},

@@ -143,7 +143,7 @@ quorum = chalkosLib.hook {
 | `order` | waves: `select`, `maxParallel` (the run's `--max-unavailable` when unset), an optional `when` over `change` |
 | `health.node` | hooks chalkd runs on the booting node during its boot health check |
 | `health.cluster`, `expect`, `settle`, `interval`, `tolerate` | the cluster's health: hooks whose facts `expect` reads |
-| `phases.<phase>` | `gates`, `actions`, `timeout`, `onTimeout` (`pause` or `fail`; `pause` only for `beforeReboot` and `beforeDelivery`) and `expectDegraded` |
+| `phases.<phase>` | `gates`, `actions`, `timeout`, `onTimeout` (`pause` or `fail`; `pause` only for `beforeReboot`, `beforeDelivery` and `ready`, which then needs a `timeout`) and `expectDegraded` |
 | `constraints` | CEL rules with messages over the state a change leaves |
 | `consistency` | CEL rules over every node's desired documents of a cluster |
 | `plan` | the hook that splits a change into stages |
@@ -182,7 +182,7 @@ run as a whole. Element by element:
 | `flags` | typed from `--set <flavor>.<flag>=<value>`, refused when the descriptor has no such flag |
 | `health.cluster`, `expect`, `tolerate` | looked at in preflight and every `interval`; a degraded cluster refuses the run, unless `--allow-degraded`, and pauses it at its next safe point |
 | `settle` | waited for before the run's first wave and after each: health OK for that long |
-| `onTimeout = "pause"` | pauses the run before the node's hold at a gate's timeout, and runs the phase again once health settled |
+| `onTimeout = "pause"` | pauses the run before the node's hold at a gate's timeout, and runs the phase again once health settled; in `ready`, pauses the run at the rebooted node's ready gate, with the node held on its new image, and asks the gates again once health settled |
 | `expectDegraded` | keeps a degradation its `when` matches from pausing the run, for at most `for` |
 
 ## The descriptor
@@ -318,6 +318,31 @@ versions:
 | `a < b`, `a == b`, … | comparisons by major, minor and patch: `version("1.37.3") < version("1.37.10")` |
 | `a.minorsTo(b)` | how many minors `b` is newer than `a`, within one major |
 | `string(v)` | the version without its leading `v` |
+
+## Pause at the ready gate
+
+A ready gate checks a rebooted node before the run takes the next one. When the node's boot is
+healthy but its service waits on something outside the cluster, such as a router whose upstream
+peer is down, a failed run would leave the operator to find out why. With `onTimeout = "pause"`,
+the run pauses at the node's ready gate instead: the node stays held on its new image, the record
+says Paused with the reason `GateTimeout` and the gate's last answer, and the gates are asked again
+once the cluster's health settled. A `ready` phase that pauses names its `timeout`:
+
+```nix
+phases.ready = {
+  gates = [ (hooks.routing.on on.target { }) ];
+  timeout = "10m";
+  onTimeout = "pause";
+};
+```
+
+```text
+r1: ready gate routing on r1: RETRY 5s "sessions not established: fabric (eth1) Idle"
+run: paused: GateTimeout at a safe point (at r1's ready gate); resumes 30s after the cluster is healthy
+```
+
+Pauses longer than `--max-pause` stop the run Paused there, and `chalkctl upgrade --resume` waits
+for the node's ready gates again, without another reboot.
 
 ## Disruption gates and flags
 

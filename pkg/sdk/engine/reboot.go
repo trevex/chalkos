@@ -862,7 +862,7 @@ func (e *Engine) heldForActivation(ctx context.Context, n *node, t bootTarget, e
 func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) error {
 	n.held = held
 	e.expectFrom(n, Ready)
-	if err := e.waitHealthy(ctx, n, t); err != nil {
+	if err := e.waitReady(ctx, n, t); err != nil {
 		return err
 	}
 	if err := e.mark(ctx, n, NodeReady, "ready"); err != nil {
@@ -875,6 +875,46 @@ func (e *Engine) release(ctx context.Context, n *node, t bootTarget, held bool) 
 		return n.stillHeld(err)
 	}
 	return nil
+}
+
+// readyFailure is a look whose boot is healthy but whose ready gates did not pass, which the wait's
+// error names as its ready gate's.
+type readyFailure struct{ err error }
+
+func (r readyFailure) Error() string { return r.err.Error() }
+func (r readyFailure) Unwrap() error { return r.err }
+
+// readyTimedOut is the error of a wait whose ready gates did not pass within the phase's timeout,
+// under OnTimeoutPause: obs is the gates' last answer.
+type readyTimedOut struct {
+	err error
+	obs HealthObservation
+}
+
+func (r *readyTimedOut) Error() string { return r.err.Error() }
+func (r *readyTimedOut) Unwrap() error { return r.err }
+
+// waitReady waits for the node's healthy boot of t, as waitHealthy does. A ready gate that times out
+// in a ready phase that pauses on its timeout pauses the run at the node's ready gate, which holds
+// the node, and asks the gates again once the cluster health settled, until the pauses lasted
+// MaxPause, which stops the run Paused there; --resume waits for the node again.
+func (e *Engine) waitReady(ctx context.Context, n *node, t bootTarget) error {
+	where := fmt.Sprintf("at %s's ready gate", n.name)
+	var since time.Time
+	for {
+		err := e.waitHealthy(ctx, n, t)
+		rt, timedOut := errors.AsType[*readyTimedOut](err)
+		if !timedOut {
+			return err
+		}
+		if since.IsZero() {
+			since = time.Now()
+		}
+		rt.obs.Since = since
+		if err := e.pause(ctx, PausedGateTimeout, rt.obs, where, e.maxPause()-time.Since(since)); err != nil {
+			return n.stillHeld(err)
+		}
+	}
 }
 
 // ready checks, through the node's ready gates, that it serves its flavor's cluster again. A
@@ -924,8 +964,13 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	var readyFrom time.Time
 	var readyBoot string
 	var readyTimeout time.Duration
+	var readyPauses bool
+	// lastAnswer is the ready gates' last answer, which a pause at the ready gate records: a look
+	// at the timeout ends with the timeout's deadline rather than with an answer.
+	var lastAnswer error
 	if _, ok := n.policy.(*descriptorPolicy); ok {
-		readyTimeout = n.policy.Phase(Ready).Timeout
+		spec := n.policy.Phase(Ready)
+		readyTimeout, readyPauses = spec.Timeout, spec.OnTimeout == OnTimeoutPause
 	}
 	look := func(ctx context.Context) error {
 		var st *nodev1.StatusResponse
@@ -974,8 +1019,15 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 			}
 			notReady = e.ready(rctx, n)
 			cancel()
+			if _, answered := errors.AsType[hookAnswer](notReady); answered {
+				lastAnswer = notReady
+			}
 			if readyTimeout > 0 && !time.Now().Before(readyFrom.Add(readyTimeout)) {
-				return poll.Permanent{Err: fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, cmp.Or(notReady, errors.New("they passed after it")))}
+				err := fmt.Errorf("its ready gates did not pass within %v: %w", readyTimeout, cmp.Or(notReady, errors.New("they passed after it")))
+				if readyPauses && notReady != nil {
+					return poll.Permanent{Err: &readyTimedOut{err: err, obs: gateAnswer(cmp.Or(lastAnswer, notReady))}}
+				}
+				return poll.Permanent{Err: readyFailure{err}}
 			}
 		}
 		if readyCheck && notReady == nil {
@@ -1034,7 +1086,18 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 			// boot before may still answer.
 			return errors.New("it reported no boot ID before its reboot, so its boot cannot be told from the boot before")
 		}
-		return notReady
+		if notReady != nil {
+			// A gate's RETRY that asks for a look after the ready phase's deadline is looked at again
+			// at the deadline, which then times the gates out, rather than once the wait's timeout
+			// has run out: a phase that pauses on its timeout pauses the run.
+			if l, later := errors.AsType[poll.Later](notReady); later && readyTimeout > 0 && !readyFrom.IsZero() {
+				if left := time.Until(readyFrom.Add(readyTimeout)); l.After > left {
+					return readyFailure{poll.Later{After: left, Err: notReady}}
+				}
+			}
+			return readyFailure{notReady}
+		}
+		return nil
 	}
 	err := poll.Until(ctx, "", e.timeout(), e.poll(), func(ctx context.Context) error {
 		err := look(ctx)
@@ -1047,6 +1110,12 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	case unhealthy != nil:
 		return unhealthy
 	case err != nil:
+		if rt, ok := errors.AsType[*readyTimedOut](err); ok {
+			return rt
+		}
+		if _, ok := errors.AsType[readyFailure](err); ok {
+			return e.releaseOnStop(ctx, n, fmt.Errorf("waiting for %s's ready gate: %w", n.name, err))
+		}
 		return e.releaseOnStop(ctx, n, fmt.Errorf("%s: waiting for %s to be found healthy: %w", n.name, t.image, err))
 	}
 	if n.uncounted {

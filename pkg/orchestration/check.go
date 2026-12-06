@@ -160,9 +160,13 @@ func (c *checks) phases(d *Descriptor) {
 		switch p.OnTimeout {
 		case "", "fail":
 		case "pause":
-			// A run pauses at a node's safe point, which only the holds' phases start at.
-			if slices.Contains(Phases, name) && name != "beforeReboot" && name != "beforeDelivery" {
-				c.add(at+".onTimeout", "only beforeReboot and beforeDelivery pause on a timeout")
+			// A run pauses at a node's safe point, which the holds' phases start at, or with the node
+			// held at its ready gate, once its ready gates outlast their timeout.
+			if slices.Contains(Phases, name) && name != "beforeReboot" && name != "beforeDelivery" && name != "ready" {
+				c.add(at+".onTimeout", "only beforeReboot, beforeDelivery and ready pause on a timeout")
+			}
+			if name == "ready" && p.Timeout <= 0 {
+				c.add(at+".timeout", "ready pauses on a timeout it names; give its gates a positive timeout")
 			}
 		default:
 			c.add(at+".onTimeout", "%q; it is pause or fail", p.OnTimeout)

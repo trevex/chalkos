@@ -138,7 +138,7 @@ let
           ]
         );
         default = null;
-        description = "What a timeout does: pause the run or fail the node; fail when null. Only beforeReboot and beforeDelivery pause.";
+        description = "What a timeout does: pause the run or fail the node; fail when null. Only beforeReboot, beforeDelivery and ready pause, ready with a `timeout`: its pause holds the rebooted node on its new image.";
       };
       expectDegraded = mkOption {
         type = types.nullOr (
