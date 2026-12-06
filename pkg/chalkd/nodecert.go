@@ -271,8 +271,9 @@ func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 // such as the caller's client certificate; one that names another cluster than the node's; or one
 // none of whose node CAs issued the node's certificate; or one with a list no OS CA of it signed.
 // Of each list and of the trust generation the node keeps the newer of what it holds and what
-// came. The node's cluster, node CAs and lists and then the OS CAs are written to STATE before
-// they are used, so a restart keeps them.
+// came; a bundle whose OS CAs do not verify a list the node keeps is refused as well. The node's
+// cluster, node CAs and lists and then the OS CAs are written to STATE before they are used, so a
+// restart keeps them.
 func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -337,8 +338,17 @@ func (n *NodeCertificate) verifyTrust(b *nodev1.TrustBundle, keep ...*x509.Certi
 	// The node keeps the newest of what it holds and what came: a bundle cut from an older
 	// secrets file takes back no revocation.
 	held := n.trust.Load()
+	came := t.lists
 	t.lists = t.lists.newer(held.lists)
 	t.generation = max(t.generation, held.generation)
+	// A list kept over the bundle's must verify under the bundle's OS CAs too, as an OS CA's
+	// finish drops the one that signed it: trust.json holds them together, and a node loads it
+	// only when they verify.
+	if t.revocations != came.revocations || t.retired != came.retired {
+		if _, err := trustOf(t.proto()); err != nil {
+			return nil, fmt.Errorf("the node keeps newer lists than the bundle's: %w", err)
+		}
+	}
 	if cluster := n.Cluster(); cluster != "" && t.cluster != cluster {
 		return nil, fmt.Errorf("the node belongs to cluster %s; a node moves to another cluster by a reinstall", cluster)
 	}

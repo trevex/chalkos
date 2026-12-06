@@ -97,6 +97,56 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 	}
 }
 
+// TestTrustRefusesOSCAsThatDropTheKeptListsSigner checks that a bundle whose lists are older than
+// the node's is refused when its OS CAs do not verify the lists the node keeps, as the node could
+// not load trust.json after a restart; the bundle with the lists signed anew is taken.
+func TestTrustRefusesOSCAsThatDropTheKeptListsSigner(t *testing.T) {
+	c := newCreds(t)
+	dir := nodeCertificateDir(t, c)
+	n, err := LoadNodeCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pki.NewOSCA(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherNodeCA, err := pki.NewNodeCA(other, "lab", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := &nodev1.TrustBundle{
+		OsCa: []byte(pki.Bundle(c.ca.Certificate, other.Certificate)), Cluster: "lab",
+		NodeCa: []byte(pki.Bundle(c.nodeCA.Certificate, otherNodeCA.Certificate)),
+	}
+	if err := n.ReplaceTrust(withLists(both, 5, revocationsOf(t, c.ca, 13), retiredOf(t, c.ca, 4))); err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := pki.IssueNode(otherNodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	only := &nodev1.TrustBundle{OsCa: []byte(other.Certificate), Cluster: "lab", NodeCa: []byte(otherNodeCA.Certificate)}
+	before := n.Trust()
+	err = n.ReplaceTrust(withLists(only, 6, revocationsOf(t, other, 12), retiredOf(t, other, 4)))
+	want := "revocations v13: the list's signature does not verify under any trusted OS CA"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("ReplaceTrust: %v, want a refusal with %q", err, want)
+	}
+	if !proto.Equal(n.Trust(), before) {
+		t.Error("a refused bundle changed the node's trust")
+	}
+	if err := n.ReplaceTrust(withLists(only, 6, revocationsOf(t, other, 13), retiredOf(t, other, 4))); err != nil {
+		t.Fatalf("the bundle with the lists signed anew: %v", err)
+	}
+	if _, err := LoadNodeCertificate(dir); err != nil {
+		t.Errorf("after a restart: %v", err)
+	}
+}
+
 // TestTrustRefusesAnUnsignedList checks that a list no OS CA of the bundle signed refuses the
 // whole bundle, and that a trust.json holding one does not load.
 func TestTrustRefusesAnUnsignedList(t *testing.T) {

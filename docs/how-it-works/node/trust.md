@@ -141,7 +141,8 @@ Each list is kept as its JSON bytes, a version and a signature of the OS CA's ke
 A node takes a list only when the signature verifies under an OS CA it trusts, so neither a
 control plane nor anyone in the network path can forge or shorten one. It keeps the higher version
 of each list it has seen, so an older copy changes nothing. The OS CA's rotation signs both lists
-anew at its switch, without a new version.
+anew at its switch, without a new version. A node refuses a trust bundle whose OS CAs do not
+verify a list it keeps over the bundle's, so the lists it holds always verify after a restart.
 
 A certificate's issuance time is not stored anywhere. Every chalkos issuer backdates `NotBefore`
 by exactly one hour, for clocks that run behind, so the issuance time is `NotBefore` plus one hour.
