@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -110,7 +108,7 @@ type Constraint interface {
 	Name() string
 	// CheckImages refuses an upgrade in which a node, by name, installs an image of the facts that
 	// breaks the bound against what the cluster's nodes run.
-	CheckImages(ctx context.Context, x Exec, facts map[string]*anypb.Any) error
+	CheckImages(ctx context.Context, x Exec, facts map[string][]byte) error
 	// Changes says how delivering the cluster's config to node changes what the bound compares,
 	// against running, the node's config, as "the API server from 1.37.1 to 1.37.2"; "" for
 	// none.

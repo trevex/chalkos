@@ -1,11 +1,10 @@
 // Package identity holds a node's identity: the form its config translates to, which the node
-// applies at boot from identity.json in its config slot. Each flavor keeps an opaque part below
-// Flavors. It imports only the storage section of chalkos, so every package on the node may use it.
+// applies at boot from identity.json in its config slot. A flavor keeps no part of it: its
+// services read its own kinds. It imports only the storage section of chalkos, so every package on
+// the node may use it.
 package identity
 
 import (
-	"encoding/json"
-	"fmt"
 	"maps"
 	"net/netip"
 	"slices"
@@ -22,40 +21,6 @@ type Identity struct {
 	Network  map[string]any `json:"network"`
 	// Storage is how the node partitions, encrypts and mounts its disks.
 	Storage storage.Section `json:"storage"`
-	// Flavors are the part of the identity the image's flavor adds, by flavor name; a flavor that
-	// adds nothing has no entry. The JSON key stays layers, the key of the identities nodes
-	// already keep in their config slots.
-	Flavors map[string]json.RawMessage `json:"layers"`
-}
-
-// SetFlavor stores v as the part of the flavor called name, replacing what the flavor had. It
-// refuses a v that encodes as null, such as a nil pointer: a flavor without a part has no entry.
-func (id *Identity) SetFlavor(name string, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Errorf("the identity's %s part: %w", name, err)
-	}
-	if string(data) == "null" {
-		return fmt.Errorf("the identity's %s part is null; a flavor without a part sets none", name)
-	}
-	if id.Flavors == nil {
-		id.Flavors = map[string]json.RawMessage{}
-	}
-	id.Flavors[name] = data
-	return nil
-}
-
-// Flavor decodes the part of the flavor called name into v and tells whether the identity has
-// one; v stays as it is when it has none.
-func (id Identity) Flavor(name string, v any) (bool, error) {
-	data, ok := id.Flavors[name]
-	if !ok {
-		return false, nil
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return true, fmt.Errorf("the identity's %s part: %w", name, err)
-	}
-	return true, nil
 }
 
 // StaticAddresses returns the addresses of the node's networkd networks, in network name order,

@@ -518,34 +518,6 @@ func TestApplyConfigRefusesAnInvalidSet(t *testing.T) {
 	}
 }
 
-// TestApplyConfigOnAnImageWithFacts translates config with the running image's flavor facts.
-func TestApplyConfigOnAnImageWithFacts(t *testing.T) {
-	s, _ := configServer(t)
-	withFacts(t, s, `{"version": 1}`)
-	if _, err := sendConfig(s, nextConfig); err != nil {
-		t.Fatal(err)
-	}
-	var id identity.Identity
-	if err := json.Unmarshal([]byte(identityOf(t, s)), &id); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(id.Flavors["chalktest"]); got != `{"version":1}` {
-		t.Errorf("the identity's chalktest part = %s, want the facts", got)
-	}
-}
-
-func TestApplyConfigRefusesMalformedImageFacts(t *testing.T) {
-	s, r := configServer(t)
-	withFacts(t, s, `{"version": 1`)
-	_, err := sendConfig(s, nextConfig)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "the image's flavor facts") {
-		t.Fatalf("err = %v, want a failure naming the image's flavor facts", err)
-	}
-	if len(r.Calls) != 0 {
-		t.Errorf("ran %v", r.Calls)
-	}
-}
-
 // TestApplyConfigFailingRestartNamesTheUnits: the error names the units still to restart, for an
 // operator who does not deliver the config again: every unit of the systemctl call that failed,
 // which does not tell which of them failed. A failed call does not stop the others.

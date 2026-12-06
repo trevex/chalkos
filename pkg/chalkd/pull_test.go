@@ -17,10 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
@@ -306,7 +304,7 @@ func pulledInstall(t *testing.T, host, docs string) *nodev1.InstallHeader {
 	root := strings.Repeat("ab", 32)
 	md := `{"schemaVersion": 0, "id": "chalkos", "name": "worker-metal", "platform": "metal", "rootHash": "` + root + `", "kinds": []}`
 	img := ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"},
-		ociimage.Contract{Metadata: []byte(md), Schemas: fixtureSchemas(t), Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}, Facts: map[string][]byte{"chalktest": []byte(`{"version": 1}`)}})
+		ociimage.Contract{Metadata: []byte(md), Schemas: fixtureSchemas(t), Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}, FlavorFacts: []byte(`{"version": 1}`)})
 	ref := ocitest.Push(t, img, host+"/lab/worker-metal:v1")
 	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
 	h.Config = endpointConfig + "---\n" + docs
@@ -325,7 +323,6 @@ func TestInstallPullsTheImage(t *testing.T) {
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
-	s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 	var got install.PartsRequest
 	var pulled []byte
 	s.FromParts = func(_ context.Context, req install.PartsRequest) error {

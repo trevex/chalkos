@@ -607,17 +607,9 @@ Example:
 }
 ```
 
-### `chalkos.imageDirectory.facts` { #chalkosimagedirectoryfacts }
-
-Type: map of path · Default: `{ }` · Declared in: [modules/node/base/image-directory.nix](https://github.com/trevex/chalkos/blob/main/modules/node/base/image-directory.nix)
-
-The facts of the image's flavor by flavor name, each a JSON file the image directory holds as
-`facts/<flavor>.json`. chalkctl reads them with the schemas and checks config against both,
-as a node does against those of its image. A flavor without facts sets none.
-
 ## Flavor { #flavor }
 
-The flavor an image carries, which its flavor module sets.
+The flavor an image carries and its facts, which its flavor module sets.
 
 ### `chalkos.flavor` { #chalkosflavor }
 
@@ -627,6 +619,17 @@ The flavor the image carries, which its flavor module sets; null for a plain ima
 carries one flavor at most.
 
 Example: `"chalktest"`
+
+### `chalkos.flavorFacts` { #chalkosflavorfacts }
+
+Type: map of any or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/trevex/chalkos/blob/main/modules/node/flavor.nix)
+
+The facts of the image's flavor: a JSON object the image carries as
+/etc/chalkos/flavor-facts.json and its contract as `flavor-facts.json`, which a node's
+`Contract` serves and orchestration expressions read as `node.image`. Null for a flavor
+without facts. It needs `chalkos.flavor`.
+
+Example: `{ kubernetes = "1.37.3"; }`
 
 ## Managed secrets { #managed-secrets }
 

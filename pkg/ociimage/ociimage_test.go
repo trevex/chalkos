@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -153,7 +152,7 @@ func TestContractTar(t *testing.T) {
 		Metadata:    []byte(`{"schemaVersion": 0}`),
 		Schemas:     map[string][]byte{"b.json": []byte("b"), "a.json": []byte("a")},
 		Definitions: map[string][]byte{"00-esp.conf": []byte("esp")},
-		Facts:       map[string][]byte{"demo": []byte("{}")},
+		FlavorFacts: []byte("{}"),
 		Secrets:     []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1"}`),
 	}
 	data, err := c.Tar()
@@ -175,7 +174,7 @@ func TestContractTar(t *testing.T) {
 			t.Errorf("%s: %+v", h.Name, h)
 		}
 	}
-	if want := []string{"facts/demo.json", "metadata.json", "repart.d/00-esp.conf", "schemas/a.json", "schemas/b.json", "secrets.json"}; !slices.Equal(names, want) {
+	if want := []string{"flavor-facts.json", "metadata.json", "repart.d/00-esp.conf", "schemas/a.json", "schemas/b.json", "secrets.json"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
 	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
@@ -254,23 +253,6 @@ func TestContractOrchestration(t *testing.T) {
 	}
 }
 
-// TestContractReadFile reads a layer's facts by their name in the image's directory, and nothing
-// for a layer without facts or for another name.
-func TestContractReadFile(t *testing.T) {
-	c := ociimage.Contract{Metadata: []byte("{}"), Facts: map[string][]byte{"demo": []byte(`{"version": "1.37.1"}`)}}
-	if data, err := c.ReadFile("facts/demo.json"); err != nil || string(data) != `{"version": "1.37.1"}` {
-		t.Errorf("facts/demo.json = %q, %v", data, err)
-	}
-	for _, name := range []string{"metadata.json", "facts/other.json", "demo.json", "facts/demo"} {
-		if _, err := c.ReadFile(name); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s: %v, want fs.ErrNotExist", name, err)
-		}
-	}
-	if _, err := (ociimage.Contract{}).ReadFile("facts/demo.json"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the facts of an image without any: %v, want fs.ErrNotExist", err)
-	}
-}
-
 // TestParseContract skips directories and files outside the contract, and refuses a link and a
 // contract without metadata.json.
 func TestParseContract(t *testing.T) {
@@ -295,37 +277,16 @@ func TestParseContract(t *testing.T) {
 		t.Errorf("ParseContract = %+v, %v", c, err)
 	}
 	for name, entries := range map[string][]*tar.Header{
-		"is no regular file":                                    append(valid, &tar.Header{Typeflag: tar.TypeSymlink, Name: "schemas/b.json", Linkname: "/etc/passwd"}),
-		"the contract has no metadata":                          valid[1:],
-		"holds metadata.json twice":                             append(valid, reg("metadata.json")),
-		"holds hooks.json twice":                                append(valid, reg("hooks.json"), reg("hooks.json")),
-		"holds secrets.json twice":                              append(valid, reg("secrets.json"), reg("secrets.json")),
-		"holds facts/test.json twice":                           append(valid, reg("facts/test.json"), reg("facts/test.json")),
-		`"facts/.json", the facts of a layer whose name is not`: append(valid, reg("facts/.json")),
-		`"facts/Demo.json", the facts of a layer whose name`:    append(valid, reg("facts/Demo.json")),
+		"is no regular file":            append(valid, &tar.Header{Typeflag: tar.TypeSymlink, Name: "schemas/b.json", Linkname: "/etc/passwd"}),
+		"the contract has no metadata":  valid[1:],
+		"holds metadata.json twice":     append(valid, reg("metadata.json")),
+		"holds hooks.json twice":        append(valid, reg("hooks.json"), reg("hooks.json")),
+		"holds secrets.json twice":      append(valid, reg("secrets.json"), reg("secrets.json")),
+		"holds flavor-facts.json twice": append(valid, reg("flavor-facts.json"), reg("flavor-facts.json")),
 	} {
 		if _, err := ociimage.ParseContract(bytes.NewReader(tarOf(entries...))); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("ParseContract = %v, want %q", err, name)
 		}
-	}
-}
-
-// TestReadContractDirRefusesFactsWithoutALayerName refuses an image directory whose facts/ holds
-// .json, which names no layer.
-func TestReadContractDirRefusesFactsWithoutALayerName(t *testing.T) {
-	dir := t.TempDir()
-	imagetest.WriteDir(t, dir, nodeImage)
-	if _, err := ociimage.ReadContractDir(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "facts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "facts", ".json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ociimage.ReadContractDir(dir); err == nil || !strings.Contains(err.Error(), `"facts/.json", the facts of a layer whose name`) {
-		t.Errorf("ReadContractDir = %v, want the facts of a layer without a name refused", err)
 	}
 }
 

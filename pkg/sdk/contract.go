@@ -3,9 +3,6 @@ package sdk
 import (
 	"context"
 	"fmt"
-	"slices"
-
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/check"
@@ -31,9 +28,8 @@ type Contract struct {
 	Name string
 	// Image holds the schemas, whose files a node is sent, and their rules.
 	Image *imagecontract.Contract
-	// Facts are the facts of the image's flavor as the image holds them; nil on an image whose
-	// flavor has none.
-	Facts *anypb.Any
+	// Facts are the image's flavor-facts.json; nil on an image whose flavor has none.
+	Facts []byte
 	// Orchestration and Hooks are the image's orchestration.json and hooks.json, nil without
 	// them, and DescriptorDigest their joint digest, empty without either.
 	Orchestration, Hooks []byte
@@ -41,37 +37,30 @@ type Contract struct {
 	// Secrets is the image's secrets.json, the managed materials its flavor declares; nil for an
 	// image without one, and empty, not nil, for an empty one, which Declarations refuses.
 	Secrets []byte
-	// target is what the facts give config's translation, without the platform.
-	target config.Target
 	// flavors are the flavors NewContract was given, which link their validators to the checks.
 	flavors flavor.Set
 }
 
-// NewContract is the contract of the image with the facts of its flavor, which one of the flavors
-// must claim when they are not nil. The contract keeps the flavors for its checks.
-func NewContract(flavors flavor.Set, image *imagecontract.Contract, facts *anypb.Any) (Contract, error) {
-	c := Contract{Image: image, Facts: facts, Secrets: image.Secrets, flavors: flavors}
-	if facts != nil {
-		switch claimed, err := flavors.Target(facts, &c.target); {
-		case err != nil:
-			return Contract{}, err
-		case !claimed:
-			return Contract{}, fmt.Errorf("the image's contract carries facts of type %s, which none of the flavors given claims", facts.GetTypeUrl())
-		}
-	}
-	// Every node of the image copies the target; clipped, a translator one appends lands in an
-	// array of its own.
-	c.target.Translators = slices.Clip(c.target.Translators)
-	return c, nil
+// NewContract is the contract of the image, with its flavor's facts as the image's contract holds
+// them. The contract keeps the flavors for its checks.
+func NewContract(flavors flavor.Set, image *imagecontract.Contract) Contract {
+	return Contract{Image: image, Facts: image.FlavorFacts, Secrets: image.Secrets, flavors: flavors}
 }
 
-// SchemaContract is the contract of an image of the schemas and the facts of its flavor.
-func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts *anypb.Any) (Contract, error) {
+// SchemaContract is the contract of an image of the schemas and the facts of its flavor, its
+// flavor-facts.json; nil for none.
+func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts []byte) (Contract, error) {
 	image, err := imagecontract.FromSchemas(schemas)
 	if err != nil {
 		return Contract{}, err
 	}
-	return NewContract(flavors, image, facts)
+	if facts != nil {
+		if err := imagecontract.CheckFlavorFacts(facts); err != nil {
+			return Contract{}, err
+		}
+		image.FlavorFacts = facts
+	}
+	return NewContract(flavors, image), nil
 }
 
 // NodeContract asks the node conn reaches for the contract of the image it runs; name is how its
@@ -113,8 +102,7 @@ func (c Contract) Checker() (check.Image, error) {
 	if err != nil {
 		return check.Image{}, fmt.Errorf("the image's rules: %w", err)
 	}
-	t := c.target
-	t.Platform = c.Platform
+	t := config.Target{Platform: c.Platform}
 	var linked check.Linked
 	for _, p := range flavor.Hooks[flavor.Validators](c.flavors) {
 		linked = append(linked, p.Validators(c.Image.Schemas)...)
@@ -125,11 +113,7 @@ func (c Contract) Checker() (check.Image, error) {
 // ArtifactContract is the contract of the contract layer of an image in a registry, built for the
 // platform its header names.
 func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error) {
-	facts, err := flavors.ContractFacts(a.Contract.ReadFile)
-	if err != nil {
-		return Contract{}, err
-	}
-	c, err := SchemaContract(flavors, a.Contract.Schemas, facts)
+	c, err := SchemaContract(flavors, a.Contract.Schemas, a.Contract.FlavorFacts)
 	if err != nil {
 		return Contract{}, fmt.Errorf("%s: %w", a.Reference, err)
 	}

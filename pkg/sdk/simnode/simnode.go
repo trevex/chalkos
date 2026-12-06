@@ -41,7 +41,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
@@ -127,7 +126,7 @@ type Node struct {
 	Orchestration, Hooks []byte
 	// FlavorFacts are the flavor facts of the image it runs, StagedFlavorFacts those of its staged
 	// image, as its contract gives them.
-	FlavorFacts, StagedFlavorFacts *anypb.Any
+	FlavorFacts, StagedFlavorFacts []byte
 	// Script scripts each hook's answers on this node, in order, as "OK", "OK message", "RETRY",
 	// "RETRY 2s", "DENIED REASON message", "FAILED message", which fails the call with
 	// HOOK_FAILED, or "HANG", which never answers; the last one repeats. A hook without a script
@@ -515,7 +514,7 @@ type Image struct {
 	// Orchestration and Hooks are its orchestration.json and hooks.json.
 	Orchestration, Hooks []byte
 	// FlavorFacts are the image's flavor facts.
-	FlavorFacts *anypb.Any
+	FlavorFacts []byte
 }
 
 // Name is the image's name.
@@ -536,7 +535,7 @@ func (Image) Size() uint64 { return 0 }
 func (Image) Stream() (io.Reader, func(), error) { return nil, nil, errors.New("pulled") }
 
 // Facts are the image's FlavorFacts.
-func (i Image) Facts() *anypb.Any { return i.FlavorFacts }
+func (i Image) Facts() []byte { return i.FlavorFacts }
 
 // Origin is where the image comes from, its reference in registry.test.
 func (i Image) Origin() string { return "registry.test/" + i.ImageName }

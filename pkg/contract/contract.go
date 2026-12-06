@@ -20,6 +20,7 @@
 package contract
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -52,6 +53,9 @@ const (
 	// SecretsFile is materials.File, named here so chalkos-rules, which loads contracts, does not
 	// link the materials package.
 	SecretsFile = "secrets.json"
+	// FlavorFactsFile is the facts of the image's flavor: a JSON object, which orchestration
+	// expressions read as node.image.
+	FlavorFactsFile = "flavor-facts.json"
 )
 
 // Contract is an image's contract, loaded and checked. It is safe for concurrent use.
@@ -67,6 +71,9 @@ type Contract struct {
 	Diagnostics map[string]diagnostics.Definition
 	// Secrets is the image's secrets.json as the file holds it; nil for an image without one.
 	Secrets []byte
+	// FlavorFacts is the image's flavor-facts.json as the file holds it; nil for an image whose
+	// flavor has none.
+	FlavorFacts []byte
 	// NodeCertificate is how the image's nodes renew their node certificates.
 	NodeCertificate NodeCertificate
 	// StatusFiles are the certificates and trusted keys of the image's services that Status
@@ -156,6 +163,8 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 		c.Secrets, err = nil, nil
 	}
 	errs = append(errs, err)
+	c.FlavorFacts, err = ReadFlavorFacts(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+	errs = append(errs, err)
 	c.NodeCertificate, err = readNodeCertificate(filepath.Join(dir, NodeCertificateFile))
 	errs = append(errs, err)
 	c.StatusFiles, err = readStatusFiles(filepath.Join(dir, StatusFilesFile))
@@ -205,4 +214,29 @@ func FromSchemas(files map[string][]byte) (*Contract, error) {
 	}
 	c := &Contract{Schemas: s}
 	return c, nil
+}
+
+// ReadFlavorFacts reads an image's flavor-facts.json through read, which takes a file name of the
+// image's contract, and checks that it holds a JSON object; nil for an image without the file.
+func ReadFlavorFacts(read func(name string) ([]byte, error)) ([]byte, error) {
+	data, err := read(FlavorFactsFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckFlavorFacts(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", FlavorFactsFile, err)
+	}
+	return data, nil
+}
+
+// CheckFlavorFacts refuses flavor facts that are not a JSON object.
+func CheckFlavorFacts(data []byte) error {
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+		return fmt.Errorf("the flavor's facts are not a JSON object")
+	}
+	return nil
 }

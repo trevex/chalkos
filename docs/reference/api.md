@@ -141,7 +141,7 @@ The response of Contract: the config contract of the image the node runs.
 | `schemas` | map of bytes | The image's schemas by file name, as /etc/chalkos/schemas holds them. |
 | `image` | string | The image's name, as its os-release names it. |
 | `platform` | string | The platform the image was built for, as its os-release names it. |
-| `flavor_facts` | google.protobuf.Any | The facts of the image's flavor, which config is translated with; unset for an image whose flavor has none and for a plain image. |
+| `flavor_facts` | bytes | The facts of the image's flavor, its flavor-facts.json: a JSON object that orchestration expressions read as node.image. Empty for an image whose flavor has none and for a plain image. |
 | `flavor` | string | The flavor the image carries, such as "chalktest"; empty for a plain image. |
 | `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
 | `hooks` | bytes | The image's hooks.json; empty without hooks. |
@@ -1046,7 +1046,7 @@ The contract of the image an installer writes, as its image directory holds it.
 | ----- | ---- | ----------- |
 | `system_definitions` | map of string | The image's repart definitions of the system region (ESP, slots A and B, STATE) by file name, which the installer lays out the target disk with. Each image chooses its partition sizes, so the installer's own may not fit. |
 | `schemas` | map of bytes | The image's schemas by file name, as its image directory's schemas/ holds them, which the installer translates the config with to lay out the target disk. |
-| `flavor_facts` | google.protobuf.Any | The facts of the image's flavor; unset for an image whose flavor has none. |
+| `flavor_facts` | bytes | The facts of the image's flavor, its flavor-facts.json; empty for an image whose flavor has none. |
 | `orchestration` | bytes | The image's orchestration.json; empty without a descriptor. |
 | `hooks` | bytes | The image's hooks.json; empty without hooks. |
 | `secrets` | bytes or unset | The image's secrets.json, as ContractResponse.secrets. |

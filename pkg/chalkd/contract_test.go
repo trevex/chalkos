@@ -10,7 +10,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/contract"
@@ -56,9 +55,8 @@ func TestContract(t *testing.T) {
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.FlavorFacts == nil {
 		t.Fatalf("flavor facts = %v, %v; want the flavor's", resp.GetFlavorFacts(), err)
 	}
-	var facts wrapperspb.StringValue
-	if err := resp.FlavorFacts.UnmarshalTo(&facts); err != nil || facts.Value != `{"version": 1}` {
-		t.Errorf("flavor facts = %q, %v", facts.Value, err)
+	if string(resp.FlavorFacts) != `{"version": 1}` {
+		t.Errorf("flavor facts = %s", resp.FlavorFacts)
 	}
 }
 

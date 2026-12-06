@@ -23,7 +23,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -821,7 +820,7 @@ type releaseOrder labPolicy
 
 func (releaseOrder) Name() string { return "release" }
 
-func (releaseOrder) CheckImages(context.Context, engine.Exec, map[string]*anypb.Any) error {
+func (releaseOrder) CheckImages(context.Context, engine.Exec, map[string][]byte) error {
 	return nil
 }
 

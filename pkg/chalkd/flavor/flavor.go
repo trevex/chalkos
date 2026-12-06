@@ -18,7 +18,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/spf13/cobra"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/hook"
@@ -87,19 +86,6 @@ type Health interface {
 	// Health checks the flavor's services. checked is false while the flavor runs nothing to check
 	// yet, such as a flavor whose services have not started; the common checks decide then.
 	Health(ctx context.Context) (checked bool, err error)
-}
-
-// NodeFacts is a plugin whose flavor's images carry facts config is translated with: what
-// chalkd reads from the node's own files. The facts of a contract, and the translation they
-// give, are the SDK flavor's sdkflavor.ImageFacts.
-type NodeFacts interface {
-	// RunningFacts are the running image's facts; nil for an image without them. chalkd asks the
-	// active plugin.
-	RunningFacts() (*anypb.Any, error)
-	// SystemFacts reads an image's facts from its NixOS system: read takes a path within that
-	// system. chalkd check asks every plugin, for the image it checks config for, whose
-	// system is not the one the sandbox runs.
-	SystemFacts(read func(path string) ([]byte, error)) (*anypb.Any, error)
 }
 
 // Commands is a plugin that adds chalkd subcommands, run as chalkd <flavor> <name>. chalkd adds

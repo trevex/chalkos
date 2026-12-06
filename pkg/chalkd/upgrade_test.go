@@ -22,10 +22,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagepart"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -515,14 +513,13 @@ func TestStageConfigRefuses(t *testing.T) {
 	}{
 		"an unknown kind":           {withoutDemo, "", "", `does not accept kind "Demo"`},
 		"an unknown delivered kind": {withoutDemo, "", baseConfig, `does not accept kind "Demo"`},
-		"broken flavor facts":       {fixtureSchemas(t), `{"version": `, "", "the image's chalktest facts"},
+		"broken flavor facts":       {fixtureSchemas(t), `{"version": `, "", "not a JSON object"},
 		"no schemas":                {nil, "", "", "the image's schemas"},
 		"a VAR of another size":     {fixtureSchemas(t), "", strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), "VAR: size 1G instead of filling its disk; only a reinstall of n1 carries it out"},
 		"unparsable config":         {fixtureSchemas(t), "", "kind: [", "parse the config"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := configServer(t)
-			s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 			_, err := s.stageConfig(context.Background(), imageWith(t, s, tc.schemas, tc.facts), "/nix/store/x", "metal", newImage, tc.config, "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)

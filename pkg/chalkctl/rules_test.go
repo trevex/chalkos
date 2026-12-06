@@ -4,11 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/config"
-	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/sdk"
 )
 
@@ -47,24 +43,16 @@ func greeting(message string) string {
 }
 
 // schemasContract is the contract of an image of the schema files and the flavor facts given.
-func schemasContract(t *testing.T, files map[string][]byte, facts *anypb.Any) (sdk.Contract, error) {
+func schemasContract(t *testing.T, files map[string][]byte, facts []byte) (sdk.Contract, error) {
 	t.Helper()
-	image, err := imagecontract.FromSchemas(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sdk.NewContract(nil, image, facts)
+	return sdk.SchemaContract(nil, files, facts)
 }
 
-// A contract whose facts no flavor chalkctl knows claims is refused.
-func TestNewContractRefusesUnknownFacts(t *testing.T) {
-	other, err := anypb.New(&nodev1.InfoRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, other)
-	if err == nil || !strings.Contains(err.Error(), "carries facts of type type.googleapis.com/chalkos.node.v1.InfoRequest, which none of the flavors given claims") {
-		t.Errorf("NewContract = %v, want a refusal", err)
+// A contract whose flavor facts are no JSON object is refused.
+func TestSchemaContractRefusesFactsOfNoObject(t *testing.T) {
+	_, err := schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, []byte(`[1]`))
+	if err == nil || !strings.Contains(err.Error(), "not a JSON object") {
+		t.Errorf("SchemaContract = %v, want a refusal", err)
 	}
 }
 

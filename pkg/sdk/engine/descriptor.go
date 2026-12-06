@@ -10,9 +10,6 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -39,15 +36,10 @@ func (e *Engine) contractOf(ctx context.Context, conn *client.Conn, staged bool)
 	return b, imageFacts(resp.FlavorFacts), nil
 }
 
-// imageFacts are an image's flavor facts as JSON, as a descriptor's node.image reads them,
-// without their type, and facts given as a google.protobuf.Struct are its fields; nil without
-// facts, or for facts of a type this program does not link.
-func imageFacts(a *anypb.Any) map[string]any {
-	if a == nil {
-		return nil
-	}
-	data, err := protojson.Marshal(a)
-	if err != nil {
+// imageFacts are an image's flavor-facts.json as a descriptor's node.image reads them, numbers
+// kept exact; nil without facts, or for facts that are no JSON object.
+func imageFacts(data []byte) map[string]any {
+	if data == nil {
 		return nil
 	}
 	var m map[string]any
@@ -56,11 +48,6 @@ func imageFacts(a *anypb.Any) map[string]any {
 	if dec.Decode(&m) != nil {
 		return nil
 	}
-	if a.MessageIs((*structpb.Struct)(nil)) {
-		m, _ = m["value"].(map[string]any)
-		return m
-	}
-	delete(m, "@type")
 	return m
 }
 

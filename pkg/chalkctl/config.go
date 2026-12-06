@@ -36,14 +36,7 @@ func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	facts, err := flavors.ContractFacts(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
-	if err != nil {
-		return sdk.Contract{}, err
-	}
-	c, err := sdk.NewContract(flavors, image, facts)
-	if err != nil {
-		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
-	}
+	c := sdk.NewContract(flavors, image)
 	for name, to := range map[string]*[]byte{orchestration.File: &c.Orchestration, hook.TableFile: &c.Hooks} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

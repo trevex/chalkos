@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
@@ -608,7 +606,7 @@ func (e *Engine) checkImages(ctx context.Context) error {
 	if e.req.Recover {
 		return nil
 	}
-	facts := map[string]*anypb.Any{}
+	facts := map[string][]byte{}
 	for name, n := range e.nodes {
 		if n.image != nil && n.image.Facts() != nil {
 			facts[name] = n.image.Facts()

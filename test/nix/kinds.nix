@@ -2611,33 +2611,37 @@ in
         object = true;
       };
     };
-  # A plain image's directory holds no flavor's facts.
-  testPlainImageDirectoryHasNoFacts = {
-    expr = plainImage.chalkos.imageDirectory.facts;
-    expected = { };
-  };
-  # A flavor's name is a file name in facts/: lower-case letters, digits and dashes.
-  testImageDirectoryRefusesFactsOfABadFlavorName = {
-    expr =
-      map
-        (
-          flavor:
-          refuses "names the flavor \"${flavor}\"; a flavor's name is" (worker [
-            { chalkos.imageDirectory.facts.${flavor} = ./kinds.nix; }
-          ])
-        )
-        [
-          "edge-2"
-          ""
-          "Edge"
-          "a/b"
-        ];
-    expected = [
-      false
-      true
-      true
-      true
-    ];
+  # A plain image carries no flavor facts; a flavor's are /etc/chalkos/flavor-facts.json and the
+  # contract's flavor-facts.json; facts without a flavor are refused.
+  testFlavorFacts = {
+    expr = {
+      plain = plainImage.environment.etc ? "chalkos/flavor-facts.json";
+      facts =
+        builtins.fromJSON
+          (worker [
+            {
+              chalkos.flavor = "acme";
+              chalkos.flavorFacts.version = "1.2";
+            }
+          ]).environment.etc."chalkos/flavor-facts.json".text;
+      contract =
+        (worker [
+          {
+            chalkos.flavor = "acme";
+            chalkos.flavorFacts.version = "1.2";
+          }
+        ]).chalkos.imageDirectory.contractFiles
+          ? "flavor-facts.json";
+      withoutFlavor = refuses "sets chalkos.flavorFacts, but carries no flavor" (worker [
+        { chalkos.flavorFacts.version = "1.2"; }
+      ]);
+    };
+    expected = {
+      plain = false;
+      facts.version = "1.2";
+      contract = true;
+      withoutFlavor = true;
+    };
   };
   # The command get builds: the image's chalkcfg get with the kind, a name of metadata.name's
   # pattern, and the jsonpath of a path or an output.

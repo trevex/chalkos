@@ -30,10 +30,8 @@ import (
 
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/imagepart"
@@ -405,14 +403,13 @@ func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.C
 func TestInstallFromPartsWithConfig(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
-	s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 	var got install.PartsRequest
 	var checked install.Checked
 	s.FromParts = checkedFromParts(imageWith(t, s, fixtureSchemas(t), `{"version": 1}`), &got, &checked)
 	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
 	h.Config = endpointConfig
 	contractOf(h).Schemas = fixtureSchemas(t)
-	contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1}`)
+	contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
 	share := labMaterials(t, false, "n1")
 	h.Materials = share
 	declared, err := json.Marshal(secretstest.Declarations())
@@ -431,9 +428,6 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	var id identity.Identity
 	if err := json.Unmarshal(checked.Config.Identity, &id); err != nil || id.Platform != "metal" {
 		t.Errorf("identity = %s, %v", checked.Config.Identity, err)
-	}
-	if part := string(id.Flavors["chalktest"]); part != `{"version":1}` {
-		t.Errorf("the identity's chalktest part = %s, want the image's facts", part)
 	}
 	if checked.Config.Version != hashOf(t, endpointConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
@@ -579,13 +573,9 @@ func TestInstallRefusesConfig(t *testing.T) {
 			h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal"}
 		}, "schemas"},
 		"without config": {false, func(h *nodev1.InstallHeader) { h.Config = "" }, "the header delivers no config"},
-		"from the installer with invalid flavor facts": {true, func(h *nodev1.InstallHeader) {
-			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1`)
-		}, "the image's chalktest facts"},
 		"from the installer with a schema outside schemas/": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1}`)
+			contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
 			contractOf(h).Schemas = map[string][]byte{"../x.json": []byte("{}")}
 		}, `"../x.json" is not the name of a schema file`},
 		// The materials are checked against the image's declarations before the disk changes.
@@ -603,7 +593,6 @@ func TestInstallRefusesConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, _ := newTestServer(t, maintenance, vda)
 			s.Installer = c.installer
-			s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 			writeSchemas(t, s)
 			s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed in place"); return nil }
 			s.FromParts = func(context.Context, install.PartsRequest) error { t.Error("installed onto the disk"); return nil }
