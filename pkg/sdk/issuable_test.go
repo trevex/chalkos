@@ -10,7 +10,7 @@ import (
 // TestIssuableName refuses a retired name and a name whose cutoff lies ahead, and passes others.
 func TestIssuableName(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	s := secretstest.Kubernetes(t, "lab", now)
+	s := secretstest.Cluster(t, "lab", now)
 	if _, err := s.Retire("w7"); err != nil {
 		t.Fatal(err)
 	}

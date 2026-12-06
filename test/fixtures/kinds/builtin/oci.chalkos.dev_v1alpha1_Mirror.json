@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The mirror endpoints that chalkd and containerd try, in order, before a registry itself.",
+  "description": "The mirror endpoints that chalkd tries, in order, before a registry itself.",
   "properties": {
     "apiVersion": {
       "const": "oci.chalkos.dev/v1alpha1"
@@ -26,7 +26,7 @@
       "additionalProperties": false,
       "properties": {
         "endpoints": {
-          "description": "URLs of the mirror's endpoints, which chalkd and containerd try in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2 as containerd takes it. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.",
+          "description": "URLs of the mirror's endpoints, which chalkd tries in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.",
           "examples": [
             [
               "https://mirror.example.com"

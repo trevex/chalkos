@@ -2,7 +2,7 @@
 
 ```sh
 chalkctl instal cp1
-chalkctl etcd membres
+chalkctl config aply
 chalkctl install cp1 --fingerprnt 00ff
 chalklab create --lab
 chalkctl install cp1 -insecure

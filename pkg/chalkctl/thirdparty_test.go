@@ -10,7 +10,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkctl"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	chalkctlflavors "github.com/trevex/chalkos/pkg/chalkctl/flavors"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -31,18 +30,16 @@ func (acme) Commands(h flavor.Host) map[string][]*cobra.Command {
 
 // chalkctl built with a third flavor lists its command in a help group titled by the flavor.
 func TestNewWithAThirdPartyFlavor(t *testing.T) {
-	root := chalkctl.New(chalkctl.Options{Flavors: append(chalkctlflavors.Builtin(), acme{})})
+	root := chalkctl.New(chalkctl.Options{Flavors: []flavor.Plugin{acme{}}})
 	var out bytes.Buffer
 	root.SetOut(&out)
 	root.SetArgs([]string{"--help"})
 	if status := chalkctl.Execute(context.Background(), root); status != 0 {
 		t.Fatalf("--help exits with %d", status)
 	}
-	// The group follows those of chalkctl's own flavors, in the order of the flavors given.
 	const group = "Acme:\n  acme-backup  Back up the cluster's databases\n\n"
-	help := out.String()
-	if i, k := strings.Index(help, group), strings.Index(help, "Kubernetes:\n"); i < 0 || k < 0 || i < k {
-		t.Errorf("help lacks the Acme group after the Kubernetes group:\n%s", help)
+	if help := out.String(); !strings.Contains(help, group) {
+		t.Errorf("help lacks the Acme group:\n%s", help)
 	}
 }
 

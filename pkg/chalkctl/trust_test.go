@@ -20,7 +20,7 @@ import (
 // beginRotation starts rotating kind in the test cluster's secrets file.
 func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 	t.Helper()
-	if err := ta.secrets.BeginRotation(kind, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
+	if err := ta.secrets.BeginRotation(kind, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	data, err := ta.secrets.Encode()

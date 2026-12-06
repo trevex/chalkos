@@ -303,9 +303,6 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 	if err := ta.run(context.Background(), without("storage", "reset", "n1", "var")); err == nil || !strings.Contains(err.Error(), "fleet documents") {
 		t.Errorf("storage reset: %v, want a refusal naming the fleet documents", err)
 	}
-	if err := ta.run(context.Background(), []string{"etcd", "members", "--config", reader}); err == nil || !strings.Contains(err.Error(), "--via") {
-		t.Errorf("etcd members: %v, want a refusal naming --via", err)
-	}
 }
 
 // TestClientFileOfAnotherCluster names the client file and the side that failed when a TLS
@@ -316,7 +313,7 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
-	foreign := secretstest.Kubernetes(t, "lab", time.Now())
+	foreign := secretstest.Cluster(t, "lab", time.Now())
 	clientFile := func(file, trusted string) string {
 		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.OSCA, trusted, time.Hour, time.Now())
 		if err != nil {

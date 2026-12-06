@@ -25,10 +25,10 @@ func tokenDeclarations() *materials.Declarations {
 }
 
 // newTokenCluster serves the nodes of cluster db-a, whose images declare tokenDeclarations, beside
-// the Kubernetes cluster lab.
+// the chalktest cluster lab.
 func newTokenCluster(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver, []rotation.Node) {
 	t.Helper()
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Declarations: tokenDeclarations()}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +135,8 @@ func TestHoldersCheckedEveryStep(t *testing.T) {
 // The OS CA's rotation runs on the nodes of every cluster: each trusts its own cluster's node CA,
 // and gets a certificate of it.
 func TestOSCARotationOverEveryCluster(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
-	if err := s.AddCluster("edge", "router", time.Now()); err != nil {
+	s := secretstest.Cluster(t, "lab", time.Now())
+	if err := s.AddCluster("edge", "plain", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "cp1"}, {Name: "r1", Cluster: "edge"}})

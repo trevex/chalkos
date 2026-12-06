@@ -18,8 +18,6 @@ const (
 	Networkd = "test/fixtures/config/networkd/schemas"
 	// Image holds that of the Demo extension kind, whose token is a secretRef.
 	Image = "test/fixtures/kinds/image/schemas"
-	// Router holds those of the router kinds.
-	Router = "test/fixtures/kinds/router"
 )
 
 // Path is the path of rel, a path relative to the repository's root: the first directory up

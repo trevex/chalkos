@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-// twoClusters is a file with the Kubernetes clusters lab and db-a at store version 9.
+// twoClusters is a file with the chalktest clusters lab and db-a at store version 9.
 func twoClusters(t *testing.T) Secrets {
 	t.Helper()
 	s := generate(t)
-	addDeclared(t, &s, "db-a", "kubernetes", kubernetesDeclarations())
+	addDeclared(t, &s, "db-a", "chalktest", testDeclarations())
 	s.StoreVersion = 9
 	return s
 }
@@ -34,7 +34,7 @@ func TestMergeTakesTheRunsCluster(t *testing.T) {
 	fresh := twoClusters(t)
 	run, _ := fresh.Clone()
 	read := Part(run, "lab")
-	if err := begin(&run, "serviceAccountKey", "lab", now); err != nil {
+	if err := begin(&run, "tokenKey", "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	// Another writer changed db-a and the core since the run read the file.

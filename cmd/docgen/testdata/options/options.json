@@ -19,61 +19,41 @@
     "readOnly": false,
     "type": "string"
   },
-  "chalkos.cni.provider": {
+  "chalkos.kernel.preempt": {
     "declarations": [
       {
-        "name": "modules/node/kubernetes.nix",
-        "url": "https://example.org/modules/node/kubernetes.nix"
+        "name": "modules/node/base/kernel.nix",
+        "url": "https://example.org/modules/node/base/kernel.nix"
       }
     ],
     "default": {
       "_type": "literalExpression",
-      "text": "\"flannel\""
+      "text": "\"voluntary\""
     },
-    "description": "The CNI.",
+    "description": "The kernel's preemption model.",
     "loc": [
       "chalkos",
-      "cni",
-      "provider"
+      "kernel",
+      "preempt"
     ],
     "readOnly": false,
-    "type": "one of \"flannel\", \"none\""
+    "type": "one of \"none\", \"voluntary\""
   },
-  "chalkos.kubernetes.enable": {
+  "chalkos.forwarding.enable": {
     "declarations": [
       {
-        "name": "modules/node/kubernetes.nix",
-        "url": "https://example.org/modules/node/kubernetes.nix"
-      }
-    ],
-    "default": {
-      "_type": "literalExpression",
-      "text": "true"
-    },
-    "description": "Whether the image runs Kubernetes.",
-    "loc": [
-      "chalkos",
-      "kubernetes",
-      "enable"
-    ],
-    "readOnly": false,
-    "type": "boolean"
-  },
-  "chalkos.router.enable": {
-    "declarations": [
-      {
-        "name": "modules/node/router/default.nix",
-        "url": "https://example.org/modules/node/router/default.nix"
+        "name": "modules/node/network.nix",
+        "url": "https://example.org/modules/node/network.nix"
       }
     ],
     "default": {
       "_type": "literalExpression",
       "text": "false"
     },
-    "description": "Whether the image carries the router flavor.",
+    "description": "Whether the node forwards packets between its interfaces.",
     "loc": [
       "chalkos",
-      "router",
+      "forwarding",
       "enable"
     ],
     "readOnly": false,

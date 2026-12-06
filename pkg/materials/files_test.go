@@ -24,8 +24,8 @@ func delivered() *nodev1.Materials {
 		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey), Accepted: [][]byte{[]byte(testCert)}},
 		{Name: "clusterToken", Type: "random", Current: []byte("token")},
 		{Name: "encryptionKey", Type: "named-symmetric-key", Current: []byte("0123456789abcdef"), CurrentName: "k-1", Accepted: [][]byte{[]byte(`{"name":"k-0","key":"MDEyMw=="}`)}},
-		{Name: "kubeletClient", Type: "leaf", Leaf: []byte(testCert + testKey)},
-		{Name: "serviceAccountKey", Type: "signing-key", Current: []byte(testPub)},
+		{Name: "client", Type: "leaf", Leaf: []byte(testCert + testKey)},
+		{Name: "tokenKey", Type: "signing-key", Current: []byte(testPub)},
 	}}
 }
 
@@ -58,11 +58,11 @@ func TestWriteAndRead(t *testing.T) {
 	want := []string{
 		". -rwx------",
 		"ca -rwx------", "ca/accepted.pem -r--------", "ca/cert.pem -r--------", "ca/key.pem -r--------",
+		"client -rwx------", "client/cert.pem -r--------", "client/key.pem -r--------",
 		"clusterToken -rwx------", "clusterToken/value -r--------",
 		"encryptionKey -rwx------", "encryptionKey/accepted.json -r--------", "encryptionKey/key -r--------", "encryptionKey/name -r--------",
-		"kubeletClient -rwx------", "kubeletClient/cert.pem -r--------", "kubeletClient/key.pem -r--------",
 		"materials.json -r--------",
-		"serviceAccountKey -rwx------", "serviceAccountKey/pub.pem -r--------",
+		"tokenKey -rwx------", "tokenKey/pub.pem -r--------",
 	}
 	if got := files(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("files = %q, want %q", got, want)
@@ -177,11 +177,11 @@ func TestOpenReadsOneGeneration(t *testing.T) {
 	const newKey = "-----BEGIN PRIVATE KEY-----\nMAQ=\n-----END PRIVATE KEY-----\n"
 	next := &nodev1.Materials{Cluster: "lab", StoreVersion: 8, Materials: []*nodev1.Material{
 		{Name: "ca", Type: "x509-ca", Current: []byte(newCert + newKey)},
-		{Name: "kubeletClient", Type: "leaf", Leaf: []byte(newCert + newKey)},
+		{Name: "client", Type: "leaf", Leaf: []byte(newCert + newKey)},
 	}}
 	written, leafReads := false, 0
 	readHook = func(file string) {
-		if file != filepath.Join("kubeletClient", "cert.pem") && file != filepath.Join("kubeletClient", "key.pem") {
+		if file != filepath.Join("client", "cert.pem") && file != filepath.Join("client", "key.pem") {
 			return
 		}
 		// The second leaf file: the first one was read from the old generation, whichever the
@@ -199,12 +199,12 @@ func TestOpenReadsOneGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !written {
-		t.Fatal("the snapshot read no second kubelet client file")
+		t.Fatal("the snapshot read no second client file")
 	}
 	if s.Index.StoreVersion != 8 {
 		t.Errorf("the snapshot holds store version %d, want the new generation's 8", s.Index.StoreVersion)
 	}
-	for _, name := range []string{"ca", "kubeletClient"} {
+	for _, name := range []string{"ca", "client"} {
 		f, err := s.Read(name)
 		if err != nil {
 			t.Fatal(err)

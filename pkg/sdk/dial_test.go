@@ -109,7 +109,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 // A node in maintenance mode, whose certificate no OS CA issued, is not installed, as it answers
 // unverified, and the error keeps the verification's failure.
 func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
-	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	secrets := secretstest.Cluster(t, "lab", time.Now())
 	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.OSCA, pki.CertKey{}, "", nil).Addr
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
@@ -128,7 +128,7 @@ func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 // neither installed under another name nor in maintenance mode.
 func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	addr, _, _ := serveNormal(t)
-	other := secretstest.Kubernetes(t, "lab", time.Now())
+	other := secretstest.Cluster(t, "lab", time.Now())
 	cert, err := sdk.AdminCertificate(other, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 
 func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
 	addr := serveMaintenanceWithOSCA(t)
-	other := secretstest.Kubernetes(t, "lab", time.Now())
+	other := secretstest.Cluster(t, "lab", time.Now())
 	cert, err := sdk.AdminCertificate(other, "chalkctl", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func serveMaintenanceWithOSCA(t *testing.T) string {
 // node's own certificate, not who calls it.
 func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets.Secrets) {
 	t.Helper()
-	secrets = secretstest.Kubernetes(t, "lab", time.Now())
+	secrets = secretstest.Cluster(t, "lab", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
 	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "n1", nil)
 	return node.Addr, node.Fingerprint, secrets
@@ -248,7 +248,7 @@ func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets
 // A node whose certificate another cluster's node CA issued, under the same OS CA, is refused as
 // a node of the cluster dialled.
 func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
-	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	secrets := secretstest.Cluster(t, "lab", time.Now())
 	if err := secrets.AddCluster("edge", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
 // The install header carries the trust bundle of the node's cluster, whose node CA issues the
 // node's certificate.
 func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
-	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	secrets := secretstest.Cluster(t, "lab", time.Now())
 	d := sdk.Delivery{}
 	d.Identity.Storage.Fallback = storage.FallbackNone
 	h, err := sdk.NewInstallHeader(sdk.InstallRequest{Secrets: secrets, Cluster: "lab", Node: "n1"}, d)
@@ -294,7 +294,7 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 }
 
 func TestTrustBundleCarriesTheLists(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if _, err := s.Revoke("cp2", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}

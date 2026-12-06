@@ -49,7 +49,7 @@ func TestAddCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddCluster("lab", "kubernetes", now); err != nil {
+	if err := s.AddCluster("lab", "chalktest", now); err != nil {
 		t.Fatal(err)
 	}
 	nodeCA, _, err := labNodeCA(t, s).Parse()
@@ -62,16 +62,16 @@ func TestAddCluster(t *testing.T) {
 	if err := pki.ValidateNodeCA(labNodeCA(t, s), s.OSCA.Certificate); err != nil {
 		t.Errorf("the node CA: %v", err)
 	}
-	if err := s.AddCluster("edge", "router", now); err != nil {
+	if err := s.AddCluster("edge", "plain", now); err != nil {
 		t.Fatal(err)
 	}
-	if s.Clusters["edge"].Flavor != "router" {
+	if s.Clusters["edge"].Flavor != "plain" {
 		t.Errorf("edge's flavor = %q", s.Clusters["edge"].Flavor)
 	}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	err = s.AddCluster("lab", "kubernetes", now)
+	err = s.AddCluster("lab", "chalktest", now)
 	if want := "the secrets file holds the cluster lab already"; err == nil || err.Error() != want {
 		t.Errorf("adding lab again: %v, want %q", err, want)
 	}
@@ -110,7 +110,7 @@ func TestAddClusterGivesEachClusterItsNodeCA(t *testing.T) {
 
 func TestValidateRefusesANodeCANamingAnotherCluster(t *testing.T) {
 	s := generate(t)
-	if err := s.AddCluster("edge", "router", now); err != nil {
+	if err := s.AddCluster("edge", "plain", now); err != nil {
 		t.Fatal(err)
 	}
 	other, err := pki.NewNodeCA(s.OSCA, "lab", now)
@@ -158,7 +158,7 @@ func TestValidateMaterial(t *testing.T) {
 
 func TestPublicHoldsCertificatesAlone(t *testing.T) {
 	s := generate(t)
-	if err := s.AddCluster("edge", "router", now); err != nil {
+	if err := s.AddCluster("edge", "plain", now); err != nil {
 		t.Fatal(err)
 	}
 	s.Clusters["edge"].Materials = map[string]*Material{"token": {Type: "random", Current: Value{Value: []byte("a token of the edge")}}}
@@ -166,12 +166,11 @@ func TestPublicHoldsCertificatesAlone(t *testing.T) {
 	if pub.Version != 4 || pub.OSCA.Certificate != s.OSCA.Certificate || pub.OSCA.Key != "" {
 		t.Errorf("public OS CA = %v", pub.OSCA)
 	}
-	k := kube(t, s)
 	lab := pub.Clusters["lab"]
 	if lab.NodeCA != labNodeCA(t, s).Certificate || pub.Clusters["edge"].NodeCA != s.Clusters["edge"].NodeCA.Current.Certificate {
 		t.Error("the public half lacks a cluster's node CA")
 	}
-	if len(lab.Materials) != 4 || lab.Materials["ca"] != k.CA.Certificate || lab.Materials["kubeletServingCA"] != k.KubeletServingCA.Certificate {
+	if len(lab.Materials) != 4 || lab.Materials["ca"] != labMaterial(s, "ca").Current.Certificate || lab.Materials["servingCA"] != labMaterial(s, "servingCA").Current.Certificate {
 		t.Errorf("the public materials of lab = %v, want the four CA certificates", lab.Materials)
 	}
 	if len(pub.Clusters["edge"].Materials) != 0 {
@@ -185,21 +184,20 @@ func TestPublicHoldsCertificatesAlone(t *testing.T) {
 		t.Errorf("the public half holds a key: %s", data)
 	}
 	read, err := ReadPublic(data)
-	if err != nil || read.Clusters["lab"].Materials["etcdCA"] != k.EtcdCA.Certificate {
+	if err != nil || read.Clusters["lab"].Materials["storeCA"] != labMaterial(s, "storeCA").Current.Certificate {
 		t.Errorf("ReadPublic = %v, %v", read, err)
 	}
 }
 
 func TestStringRedacts(t *testing.T) {
 	s := generate(t)
-	if err := s.AddCluster("edge", "router", now); err != nil {
+	if err := s.AddCluster("edge", "plain", now); err != nil {
 		t.Fatal(err)
 	}
 	s.Clusters["edge"].Materials = map[string]*Material{"token": {Type: "random", Current: Value{Value: []byte("a token of the edge")}}}
 	out := fmt.Sprintf("%v %+v %#v %s %v %#v %v", s, s, s, s, *s.Clusters["lab"], s.Clusters["edge"], s.Clusters["edge"].Materials)
-	k := kube(t, s)
 	for _, secret := range []string{"PRIVATE KEY", string(s.RecoverySecret), base64.StdEncoding.EncodeToString(s.RecoverySecret),
-		base64.StdEncoding.EncodeToString(k.EncryptionKey), "a token of the edge", base64.StdEncoding.EncodeToString([]byte("a token of the edge"))} {
+		labMaterial(s, "encryptionKey").Current.Key, "a token of the edge", base64.StdEncoding.EncodeToString([]byte("a token of the edge"))} {
 		if strings.Contains(out, secret) {
 			t.Errorf("%s holds %q", out, secret)
 		}
@@ -502,7 +500,7 @@ func TestSecretsValidateRejectsNodeCA(t *testing.T) {
 	for name, edit := range map[string]func(s *Secrets){
 		"from another OS CA":            func(s *Secrets) { s.SetNodeCA("lab", foreign) },
 		"the OS CA itself":              func(s *Secrets) { s.SetNodeCA("lab", s.OSCA) },
-		"a Kubernetes CA":               func(s *Secrets) { s.SetNodeCA("lab", kube(t, *s).CA) },
+		"a cluster's CA":                func(s *Secrets) { s.SetNodeCA("lab", labMaterial(*s, "ca").Current.CertKey()) },
 		"without its key":               func(s *Secrets) { s.SetNodeCA("lab", pki.CertKey{Certificate: labNodeCA(t, *s).Certificate}) },
 		"under an OS CA of leaves only": func(s *Secrets) { *s = rootWithoutIntermediates },
 		"missing":                       func(s *Secrets) { s.SetNodeCA("lab", pki.CertKey{}) },
@@ -602,11 +600,6 @@ func TestFixtureSecretsAreValid(t *testing.T) {
 	}
 	if want := []string{"bgp", "ha", "lab", "routers", "test"}; !slices.Equal(s.ClusterNames(), want) {
 		t.Errorf("the clusters %v, want %v", s.ClusterNames(), want)
-	}
-	for _, c := range []string{"bgp", "ha", "lab"} {
-		if _, err := s.KubernetesOf(c); err != nil {
-			t.Errorf("%s: %v", c, err)
-		}
 	}
 	// ReadJSON validated each node CA: under the OS CA and naming its cluster.
 	for _, c := range s.ClusterNames() {

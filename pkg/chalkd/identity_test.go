@@ -15,7 +15,6 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
@@ -164,9 +163,8 @@ func apply(s *Server, identity, fallback string) (*nodev1.ApplyConfigResponse, e
 }
 
 // deliver runs what ApplyConfig runs once it has translated its config into identity, with the
-// rest of req; an empty identity keeps the node's. The storage and Kubernetes tests state the
-// identity exactly this way, with the documents of its storage section, which the storage rules
-// read.
+// rest of req; an empty identity keeps the node's. The storage tests state the identity exactly
+// this way, with the documents of its storage section, which the storage rules read.
 func deliver(ctx context.Context, s *Server, identity string, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	r := applyRequest{identity: identity, msg: req}
 	if identity != "" {
@@ -948,14 +946,14 @@ func TestFallbackCheckDevice(t *testing.T) {
 // returns that node CA.
 func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	t.Helper()
-	nodeCA := kubernetestest.NodeCA(t)
+	nodeCA := testNodeCA(t)
 	cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	write(t, filepath.Join(dir, NodeCertificateFile), cert.Certificate+cert.Key)
-	trust, err := TrustFileOf(kubernetestest.Trust(t))
+	trust, err := TrustFileOf(testTrust(t))
 	if err != nil {
 		t.Fatal(err)
 	}

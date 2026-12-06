@@ -16,17 +16,16 @@ import (
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/facts"
 	"github.com/trevex/chalkos/pkg/install"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
 // A fact a rule reads that cannot be loaded refuses the config, without a reason, as it may load
 // next time, and changes nothing.
 func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
-	s, r := clusterServer(t, k8s.KindWorker)
-	write(t, kubernetesState(s).MaterialsFact(), "{")
+	s, r := configServer(t)
+	write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{")
 	r.Calls = nil
-	_, err := sendConfig(s, workerConfig)
-	if codeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "cannot check: fact materials: ") || !strings.Contains(err.Error(), "materials.json is not JSON") {
+	_, err := sendConfig(s, nextConfig)
+	if codeOf(err) != connect.CodeFailedPrecondition || !reasonOf(err).IsZero() || !strings.Contains(err.Error(), "cannot check: fact recorded: ") || !strings.Contains(err.Error(), "storage.json is not JSON") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(r.Calls) != 0 {
@@ -42,21 +41,13 @@ func (r *stdinRecorder) Run(_ context.Context, _ facts.Command, stdin []byte, _ 
 	return []byte("null"), nil
 }
 
-// Command facts read the config with its secret values hashed, the Kubernetes Secrets an Addon
-// applies among them.
+// Command facts read the config with its secret values hashed.
 func TestCommandFactsReadSecretsHashed(t *testing.T) {
 	s, _ := configServer(t)
 	rec := &stdinRecorder{}
 	s.Facts = rec
 	writeContract(t, s, contract.FactsFile, `{"probe": {"command": ["/nix/store/x-probe/bin/probe"]}}`)
-	docs, err := config.Parse(strings.NewReader(`apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Addon
-metadata: {name: a}
-spec:
-  objects:
-  - {apiVersion: v1, kind: Secret, metadata: {name: k}, data: {token: plain-token}, stringData: {other: plain-other}}
----
-apiVersion: chalkos.dev/v1alpha1
+	docs, err := config.Parse(strings.NewReader(`apiVersion: chalkos.dev/v1alpha1
 kind: Secret
 metadata: {name: s}
 spec: {data: {token: plain-secret}}
@@ -70,28 +61,6 @@ spec: {data: {token: plain-secret}}
 	}
 	if len(rec.stdin) == 0 || strings.Contains(string(rec.stdin), "plain-") {
 		t.Errorf("the command read %s", rec.stdin)
-	}
-}
-
-// The materials fact holds the materials' kind and, under materials, each material's digest, none
-// of their certificates and keys.
-func TestMaterialsFactHoldsNoKeys(t *testing.T) {
-	s, _ := clusterServer(t, k8s.KindControlPlane)
-	f := s.factsFor(context.Background(), config.Redacted{}, config.Redacted{}, "")
-	v, err := f.Fact("materials")
-	if err != nil {
-		t.Fatal(err)
-	}
-	share, _ := v.(map[string]any)
-	digests, _ := share["materials"].(map[string]any)
-	if share["kind"] != k8s.KindControlPlane || len(share) != 2 || digests["nodeCA"] == nil {
-		t.Fatalf("share = %v, want its kind and the digest of its node CA", v)
-	}
-	for name, value := range digests {
-		h, ok := value.(string)
-		if hex, found := strings.CutPrefix(h, "sha256:"); !ok || !found || len(hex) != 64 || strings.Trim(hex, "0123456789abcdef") != "" {
-			t.Errorf("materials[%s] = %v, want a SHA-256 digest", name, value)
-		}
 	}
 }
 

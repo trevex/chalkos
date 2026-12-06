@@ -152,14 +152,14 @@ func (a *app) upgradeCommand() *cobra.Command {
 	fs.Lookup("address").Usage = nodeAddressesUsage
 	fs.StringVar(&f.image, "image", "", "image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory (default the image each node's pool names)")
 	fs.StringArrayVar(&f.pools, "pool", nil, "POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated")
-	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time")
+	fs.IntVar(&f.maxUnavailable, "max-unavailable", 1, "how many nodes upgrade at once after the nodes that act for the others, the coordinators, which upgrade one at a time")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	f.run.register(fs)
-	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy")
-	fs.BoolVar(&f.recovery, "recover", false, "recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot")
+	fs.Var(cli.Enum(&f.until, "step", untilStage, untilActivate, untilReboot), "until", "how far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot holds and reboots the node and waits until it is healthy")
+	fs.BoolVar(&f.recovery, "recover", false, "recover explicitly named nodes without cluster version checks, quorum checks or flavor holds; still validate the image and config and wait for a healthy boot")
 	fs.BoolVar(&f.retryFailed, "retry-failed", false, "install an image again, once, on nodes that fell back from it")
 	fs.BoolVar(&f.rollback, "rollback", false, "boot the image the nodes ran before their last upgrade again, which their inactive slots still hold, instead of installing an image")
-	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for each node to come back healthy and for its drain")
+	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for each node to come back healthy and for its flavor's hold")
 	registerPasswordFile(fs, &f.passwordFile)
 	fs.BoolVar(&f.diff, "diff", false, "print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role")
 	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until, --max-unavailable, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change")
@@ -314,7 +314,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	r.e = a.engine(s, r, out)
 	r.live.f.patches = r.e.Patches
 	if f.recovery {
-		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not drained or uncordoned; image and config validation and boot health checks still apply")
+		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not held or released; image and config validation and boot health checks still apply")
 	}
 	req := engine.Request{
 		Kind: engine.KindUpgrade, Until: engine.Until(f.until), MaxUnavailable: f.maxUnavailable,

@@ -24,7 +24,7 @@ const nodeIdentity = `{
   "hostname": "w1",
   "network": {},
   "storage": {},
-  "layers": {"kubernetes": {"nodeName": "w1", "labels": {"zone": "a"}, "taints": []}}
+  "layers": {"chalktest": {"nodeName": "w1", "labels": {"zone": "a"}}}
 }`
 
 func newTestLoader(t *testing.T) (Loader, *string) {

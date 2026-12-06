@@ -12,14 +12,14 @@ import (
 // Expiries reports the OS CA, the node CA and each target of x509-ca materials, a group once at
 // its earliest CA, with the renewal window of each.
 func TestExpiriesOfEveryTarget(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
-	// The etcd CA expires first of the group.
-	etcd, err := pki.NewCAFor("etcd-ca", nil, 2*365*24*time.Hour, time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
+	// The store CA expires first of the group.
+	store, err := pki.NewCAFor("store-ca", nil, 2*365*24*time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Clusters["lab"].Materials["etcdCA"].Current = clustersecrets.Value{Certificate: etcd.Certificate, Key: etcd.Key}
-	got, err := Expiries(s, "lab", secretstest.KubernetesDeclarations())
+	s.Clusters["lab"].Materials["storeCA"].Current = clustersecrets.Value{Certificate: store.Certificate, Key: store.Key}
+	got, err := Expiries(s, "lab", secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestExpiriesOfEveryTarget(t *testing.T) {
 	}{
 		{clustersecrets.Target{Name: "os-ca"}, s.OSCA.Certificate},
 		{clustersecrets.Target{Cluster: "lab", Name: "node-ca"}, secretstest.NodeCA(t, s).Certificate},
-		{clustersecrets.Target{Cluster: "lab", Name: "cas"}, etcd.Certificate},
+		{clustersecrets.Target{Cluster: "lab", Name: "cas"}, store.Certificate},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("Expiries = %+v", got)

@@ -164,8 +164,7 @@ func program(cmd []string) []string {
 // OS CA's key, into their everyday commands. disks with --address alone reaches a machine in
 // maintenance mode, which reads no default client file, so it may take --secrets.
 var readerCommands = []string{
-	"chalkctl status", "chalkctl logs", "chalkctl disks", "chalkctl node diag", "chalkctl node routes",
-	"chalkctl etcd members", "chalkctl registry list",
+	"chalkctl status", "chalkctl logs", "chalkctl disks", "chalkctl node diag",
 }
 
 // checkInvocation checks that a program has the command args name and the flags they pass, and

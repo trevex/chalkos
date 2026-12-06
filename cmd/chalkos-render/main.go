@@ -256,11 +256,6 @@ func writeJSON(out, rel string, v any) error {
 	return writeFile(out, rel, append(data, '\n'))
 }
 
-// number is n as a JSON number.
-func number[T ~uint16 | ~uint32](n T) json.Number {
-	return json.Number(strconv.FormatUint(uint64(n), 10))
-}
-
 // writeFile writes data to out/rel, which must stay below out.
 func writeFile(out, rel string, data []byte) error {
 	if !filepath.IsLocal(rel) {

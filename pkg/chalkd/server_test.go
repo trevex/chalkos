@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,17 +32,14 @@ import (
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
-	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/facts"
@@ -53,6 +51,8 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
 	"github.com/trevex/chalkos/pkg/secureboot"
 	"github.com/trevex/chalkos/pkg/storage/storagetest"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -149,43 +149,23 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	s.Facts = storageFacts{s}
 	// An image that does not run checks its config with s's own code, in the test's process.
 	s.CheckImage = imagecheck.Local{Check: s.Check}
-	writeFacts(t, s, "")
+	writeFacts(t, s)
 	writeServices(t, s, "{}")
 	writeEffects(t, s, "{}")
-	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.None)
+	s.Plugins = chalkdtest.Plugins(t, imageflavor.None)
 	return s, r
 }
 
-// writeEffects declares the effects of the Kubernetes image, which the tests carry out, and those
-// of extra, a JSON object of effects by name, at the test server's path. An effect of the
-// Kubernetes image that runs an action of a flavor s's image does not carry is left out, as an
-// image without the flavor has none; addFlavorEffects adds it once s has the flavor.
+// writeEffects declares the effects of the test image, which the tests carry out, and those of
+// extra, a JSON object of effects by name, at the test server's path. An effect of the test image
+// that runs an action of a flavor s's image does not carry is left out, as an image without the
+// flavor has none.
 func writeEffects(t *testing.T, s *Server, extra string) {
 	t.Helper()
 	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t, s.Plugins.Flavor()), extra)
 }
 
-// addFlavorEffects adds the Kubernetes image's effects that run an action of a flavor s's image
-// carries, which writeEffects left out before s had the flavor, to the effects s declares.
-func addFlavorEffects(t *testing.T, s *Server) {
-	t.Helper()
-	var declared map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(readFile(t, contractFile(s, contract.EffectsFile))), &declared); err != nil {
-		t.Fatal(err)
-	}
-	for name, raw := range chalkdtest.Effects(t, s.Plugins.Flavor()) {
-		if _, ok := declared[name]; !ok {
-			declared[name] = raw
-		}
-	}
-	data, err := json.Marshal(declared)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeContract(t, s, contract.EffectsFile, string(data))
-}
-
-// writeServices grants the kinds the Kubernetes image's units read, and those of extra, a JSON
+// writeServices grants the kinds the test image's units read, and those of extra, a JSON
 // object of grants by unit, at the test server's path.
 func writeServices(t *testing.T, s *Server, extra string) {
 	t.Helper()
@@ -251,18 +231,13 @@ func (f storageFacts) Run(ctx context.Context, c facts.Command, stdin []byte, _ 
 }
 
 // writeFacts declares the facts of the built-in kinds' rules and effects as an image does, at
-// the test server's paths; the cluster file, when given, is the one the server writes and its
-// Kubernetes flavor reads.
-func writeFacts(t *testing.T, s *Server, cluster string) {
+// the test server's paths.
+func writeFacts(t *testing.T, s *Server) {
 	t.Helper()
 	defined := map[string]facts.Definition{
-		"materials": {File: filepath.Join(s.Paths.StateDir, "kubernetes", "materials.json"), Fields: []string{"kind", "materials"}},
-		"recorded":  {File: filepath.Join(s.Paths.StateDir, "storage", "storage.json")},
-		"disks":     {Command: []string{storageCommand, "facts", "disks"}},
-		"fallback":  {Command: []string{storageCommand, "facts", "fallback"}, Inputs: []string{facts.FallbackSecret}},
-	}
-	if cluster != "" {
-		defined["cluster"] = facts.Definition{File: cluster}
+		"recorded": {File: filepath.Join(s.Paths.StateDir, "storage", "storage.json")},
+		"disks":    {Command: []string{storageCommand, "facts", "disks"}},
+		"fallback": {Command: []string{storageCommand, "facts", "fallback"}, Inputs: []string{facts.FallbackSecret}},
 	}
 	defs, err := json.Marshal(defined)
 	if err != nil {
@@ -389,28 +364,22 @@ const (
 	nodeCAAdmin = "admin organization from the node CA"
 )
 
-// deniedEverything is what a client without a role gets in normal mode; the RPCs of the
-// Kubernetes flavor, which the test image lacks, are unimplemented before any role is checked.
+// deniedEverything is what a client without a role gets in normal mode.
 var deniedEverything = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Disks": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied,
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
-	"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented,
-	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
-	"DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
-	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
-	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
+	"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "Upgrade": connect.CodePermissionDenied,
+	"GetConfig":   connect.CodePermissionDenied,
+	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
 }
 
 // nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
-// API, the unimplemented RPCs of the flavors, and HookService.Run, which admits it to hooks of the
-// node role alone; the test image declares none.
+// API, and HookService.Run, which admits it to hooks of the node role alone; the test image
+// declares none.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
-	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented,
-	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
-	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
-	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument,
+	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
+	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument,
 }
 
 // clientWithOrganization issues a client certificate with the Organization given, bypassing the
@@ -541,8 +510,6 @@ func drain[T any](s interface{ Receive() (*T, error) }) error {
 // call runs one RPC and returns its error code; 0 when it succeeded.
 func call(c *client.Conn, procedure string) connect.Code {
 	ctx := context.Background()
-	k := kubernetesv1connect.NewKubernetesServiceClient(c.RPC())
-	rt := routerv1connect.NewRouterServiceClient(c.RPC())
 	var err error
 	switch procedure {
 	case "Info":
@@ -571,16 +538,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = c.Contract(ctx, &nodev1.ContractRequest{})
 	case "Disks":
 		_, err = c.Disks(ctx, &nodev1.DisksRequest{})
-	case "Bootstrap":
-		_, err = k.Bootstrap(ctx, &kubernetesv1.BootstrapRequest{})
-	case "EtcdMembers":
-		_, err = k.EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
-	case "EtcdRemoveMember":
-		_, err = k.EtcdRemoveMember(ctx, &kubernetesv1.EtcdRemoveMemberRequest{Member: "cp2"})
-	case "EtcdLeave":
-		_, err = k.EtcdLeave(ctx, &kubernetesv1.EtcdLeaveRequest{})
-	case "RotationStep":
-		_, err = k.RotationStep(ctx, &kubernetesv1.RotationStepRequest{Step: kubernetesv1.RotationStep_ROTATION_STEP_COUNT_ENCRYPTED})
 	case "Logs":
 		var s interface {
 			Receive() (*nodev1.LogsResponse, error)
@@ -598,10 +555,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 			stream.Send(&nodev1.InstallRequest{})
 			_, err = stream.CloseAndReceive()
 		}
-	case "DrainNode":
-		_, err = k.DrainNode(ctx, &kubernetesv1.DrainNodeRequest{Node: "w1"})
-	case "UncordonNode":
-		_, err = k.UncordonNode(ctx, &kubernetesv1.UncordonNodeRequest{Node: "w1"})
 	case "Diagnostics":
 		_, err = c.Diagnostics(ctx, &nodev1.DiagnosticsRequest{})
 	case "RunDiagnostic":
@@ -615,12 +568,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 	case "RunOperatorDiagnostic":
 		// testDiagnostics's ping, which needs the operator role.
 		_, _, _, err = runDiagnostic(c, "ping", map[string]string{"address": "192.0.2.1"})
-	case "Routes":
-		_, err = rt.Routes(ctx, &routerv1.RoutesRequest{})
-	case "KubernetesStatus":
-		_, err = k.Status(ctx, &kubernetesv1.StatusRequest{})
-	case "RouterStatus":
-		_, err = rt.Status(ctx, &routerv1.StatusRequest{})
 	case "GetConfig":
 		_, err = c.GetConfig(ctx, &nodev1.GetConfigRequest{})
 	case "HookRun":
@@ -656,25 +603,16 @@ func TestAuthorisation(t *testing.T) {
 		codes map[pki.Role]map[string]connect.Code
 	}{
 		{"normal", normal, true, map[pki.Role]map[string]connect.Code{
-			// The test image has no flavor, so every flavor's RPC is unimplemented for every role.
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "DeactivateImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
-				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
-				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
-				"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented, "Routes": connect.CodeUnimplemented,
+				"Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 				"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument},
 			// A request without a header is refused after authorisation, an upgrade with config for
 			// the role.
-			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "DeactivateImage": connect.CodeInvalidArgument, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented,
-				"Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented,
-				"GetConfig": connect.CodePermissionDenied,
-				"Fence":     0, "HookRun": connect.CodeInvalidArgument},
+			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "DeactivateImage": connect.CodeInvalidArgument, "Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
+				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// An empty request and a reset without config are refused after authorisation; refusing
 			// them means the call got through.
-			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
-				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument,
+			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument,
 				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// A certificate of the OS CA without a role's Organization grants nothing.
 			unknownOrganization: deniedEverything,
@@ -685,10 +623,9 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleNode: nodeRole,
 		}},
 		{"maintenance with OS CA", maintenance, true, map[pki.Role]map[string]connect.Code{
-			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "EtcdMembers": connect.CodeUnimplemented, "HookRun": connect.CodeFailedPrecondition},
+			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			// A header without a target is refused after authorisation.
-			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented, "Upgrade": connect.CodeFailedPrecondition, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition,
+			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Upgrade": connect.CodeFailedPrecondition, "GetConfig": connect.CodeFailedPrecondition,
 				"Fence": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			unknownOrganization: {"Info": connect.CodePermissionDenied, "Install": connect.CodePermissionDenied, "HookRun": connect.CodeFailedPrecondition},
 		}},
@@ -1028,9 +965,59 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// testOSCA is the OS CA of every test server's STATE, which the node CAs of the Kubernetes
-// fixtures chain to.
-var testOSCA = kubernetestest.OSCA
+// testOSCA is the OS CA of every test server's STATE, which the node CAs of the fixtures chain to.
+var testOSCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewOSCA(time.Now()) })
+
+// nodeCAOfLab is the node CA of cluster lab, which testOSCA issued and every test node trusts.
+var nodeCAOfLab = sync.OnceValues(func() (pki.CertKey, error) {
+	osCA, err := testOSCA()
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	return pki.NewNodeCA(osCA, "lab", time.Now())
+})
+
+// testNodeCA is the node CA of cluster lab, which the OS CA of every test server issued.
+func testNodeCA(t *testing.T) pki.CertKey {
+	t.Helper()
+	ca, err := nodeCAOfLab()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
+}
+
+// testTrust is the trust bundle of a test node of cluster lab: testOSCA and testNodeCA.
+func testTrust(t *testing.T) *nodev1.TrustBundle {
+	t.Helper()
+	osCA, err := testOSCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(testNodeCA(t).Certificate)}
+}
+
+// cutMaterials are the materials node receives of the chalktest cluster lab of the secrets, as
+// secretstest.Declarations shares them to a coordinator or another node, with the node CA nodeCA
+// when it is set, issued at now.
+func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeCA pki.CertKey, coordinator bool, node string, now time.Time) *nodev1.Materials {
+	t.Helper()
+	if nodeCA.Certificate != "" {
+		sec.SetNodeCA("lab", nodeCA)
+	}
+	ms, err := sdkmaterials.Cut(sec, "lab", secretstest.Declarations(), sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Coordinator: coordinator}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
+// labMaterials are the materials node receives of a new chalktest cluster lab whose node CA is
+// testNodeCA.
+func labMaterials(t *testing.T, coordinator bool, node string) *nodev1.Materials {
+	t.Helper()
+	return cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), testNodeCA(t), coordinator, node, time.Now())
+}
 
 // codeOf is the code a handler's err answers an RPC with, as errorCodes gives it.
 func codeOf(err error) connect.Code { return domainCodes.Of(err) }

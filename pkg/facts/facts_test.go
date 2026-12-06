@@ -65,10 +65,10 @@ func write(t *testing.T, path, content string) {
 func TestRead(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "facts.json")
-	write(t, path, `{"share": {"file": "/state/kubernetes/share.json"}, "disks": {"command": ["/nix/store/x/bin/chalkos-storage", "facts", "disks"], "inputs": ["fallbackSecret"]}}`)
+	write(t, path, `{"share": {"file": "/state/demo/share.json"}, "disks": {"command": ["/nix/store/x/bin/chalkos-storage", "facts", "disks"], "inputs": ["fallbackSecret"]}}`)
 	defs, err := Read(path)
 	want := map[string]Definition{
-		"share": {File: "/state/kubernetes/share.json"},
+		"share": {File: "/state/demo/share.json"},
 		"disks": {Command: []string{"/nix/store/x/bin/chalkos-storage", "facts", "disks"}, Inputs: []string{FallbackSecret}},
 	}
 	if err != nil || !reflect.DeepEqual(defs, want) {
@@ -78,7 +78,7 @@ func TestRead(t *testing.T) {
 		t.Errorf("a missing file: %v, %v; want no facts", defs, err)
 	}
 	// The content of an image's facts.json reads the same, as from an image that does not run.
-	if parsed, err := Parse(path, []byte(`{"share": {"file": "/state/kubernetes/share.json"}, "disks": {"command": ["/nix/store/x/bin/chalkos-storage", "facts", "disks"], "inputs": ["fallbackSecret"]}}`)); err != nil || !reflect.DeepEqual(parsed, want) {
+	if parsed, err := Parse(path, []byte(`{"share": {"file": "/state/demo/share.json"}, "disks": {"command": ["/nix/store/x/bin/chalkos-storage", "facts", "disks"], "inputs": ["fallbackSecret"]}}`)); err != nil || !reflect.DeepEqual(parsed, want) {
 		t.Errorf("Parse = %+v, %v", parsed, err)
 	}
 	if _, err := Parse(path, []byte(`[]`)); err == nil {

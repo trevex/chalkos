@@ -42,23 +42,23 @@ func find(t *testing.T, ms *nodev1.Materials, name string) *nodev1.Material {
 
 func TestCutForACoordinator(t *testing.T) {
 	now := time.Now()
-	s := secretstest.Kubernetes(t, "lab", now)
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.KubernetesDeclarations(), controlPlane, now)
+	s := secretstest.Cluster(t, "lab", now)
+	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), controlPlane, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ca", "encryptionKey", "etcdCA", "frontProxyCA", "kubeletServingCA", "nodeCA", "serviceAccountKey"}
+	want := []string{"ca", "encryptionKey", "nodeCA", "proxyCA", "servingCA", "storeCA", "tokenKey"}
 	if !slices.Equal(names(got), want) || got.Cluster != "lab" || got.StoreVersion != s.StoreVersion {
 		t.Fatalf("Cut = %s %d %q, want lab %d %q", got.Cluster, got.StoreVersion, names(got), s.StoreVersion, want)
 	}
-	for _, name := range []string{"ca", "etcdCA", "frontProxyCA", "kubeletServingCA", "nodeCA"} {
+	for _, name := range []string{"ca", "nodeCA", "proxyCA", "servingCA", "storeCA"} {
 		f, err := materials.FilesOf(find(t, got, name))
 		if err != nil || len(f.Cert) == 0 || len(f.Key) == 0 {
 			t.Errorf("%s: %v, %v", name, f, err)
 		}
 	}
-	if sa := find(t, got, "serviceAccountKey"); !strings.Contains(string(sa.Current), "PRIVATE KEY") {
-		t.Errorf("serviceAccountKey holds no private key")
+	if sa := find(t, got, "tokenKey"); !strings.Contains(string(sa.Current), "PRIVATE KEY") {
+		t.Errorf("tokenKey holds no private key")
 	}
 	if enc := find(t, got, "encryptionKey"); len(enc.Current) != 32 || !strings.HasPrefix(enc.CurrentName, "chalkos-") {
 		t.Errorf("encryptionKey = %d bytes named %q", len(enc.Current), enc.CurrentName)
@@ -67,12 +67,12 @@ func TestCutForACoordinator(t *testing.T) {
 
 func TestCutForAWorker(t *testing.T) {
 	now := time.Now()
-	s := secretstest.Kubernetes(t, "lab", now)
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.KubernetesDeclarations(), worker, now)
+	s := secretstest.Cluster(t, "lab", now)
+	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), worker, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"ca", "kubeletClient", "kubeletServingCA"}; !slices.Equal(names(got), want) {
+	if want := []string{"ca", "client", "servingCA"}; !slices.Equal(names(got), want) {
 		t.Fatalf("Cut = %q, want %q", names(got), want)
 	}
 	for _, m := range got.Materials {
@@ -80,7 +80,7 @@ func TestCutForAWorker(t *testing.T) {
 			t.Errorf("%s holds a key", m.Name)
 		}
 	}
-	f, err := materials.FilesOf(find(t, got, "kubeletClient"))
+	f, err := materials.FilesOf(find(t, got, "client"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,25 +88,21 @@ func TestCutForAWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cert.Subject.CommonName != "system:node:w1" || !slices.Equal(cert.Subject.Organization, []string{"system:nodes"}) ||
+	if cert.Subject.CommonName != "node:w1" || !slices.Equal(cert.Subject.Organization, []string{"nodes"}) ||
 		!slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) || cert.NotAfter.Sub(cert.NotBefore) < 364*24*time.Hour {
-		t.Errorf("kubeletClient = %s %q %v, %s", cert.Subject.CommonName, cert.Subject.Organization, cert.ExtKeyUsage, cert.NotAfter.Sub(cert.NotBefore))
+		t.Errorf("client = %s %q %v, %s", cert.Subject.CommonName, cert.Subject.Organization, cert.ExtKeyUsage, cert.NotAfter.Sub(cert.NotBefore))
 	}
-	k, err := s.KubernetesOf("lab")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, _ := pki.ParseCertificate([]byte(k.CA.Certificate))
+	ca, _ := pki.ParseCertificate([]byte(s.Clusters["lab"].Materials["ca"].Current.Certificate))
 	if err := cert.CheckSignatureFrom(ca); err != nil {
-		t.Errorf("kubeletClient is not issued by ca: %v", err)
+		t.Errorf("client is not issued by ca: %v", err)
 	}
 }
 
 func TestCutAcceptedValues(t *testing.T) {
 	now := time.Now()
-	s := secretstest.Kubernetes(t, "lab", now)
+	s := secretstest.Cluster(t, "lab", now)
 	c, _ := s.ClusterOf("lab")
-	for _, name := range []string{"ca", "serviceAccountKey", "encryptionKey"} {
+	for _, name := range []string{"ca", "tokenKey", "encryptionKey"} {
 		m := c.Materials[name]
 		switch m.Type {
 		case materials.X509CA:
@@ -117,11 +113,11 @@ func TestCutAcceptedValues(t *testing.T) {
 			m.Accepted = []clustersecrets.Value{{Name: "chalkos", Key: m.Current.Key}}
 		}
 	}
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.KubernetesDeclarations(), controlPlane, now)
+	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), controlPlane, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ca", "serviceAccountKey", "encryptionKey"} {
+	for _, name := range []string{"ca", "tokenKey", "encryptionKey"} {
 		if len(find(t, got, name).Accepted) != 1 {
 			t.Errorf("%s carries %d accepted values, want 1", name, len(find(t, got, name).Accepted))
 		}
@@ -137,7 +133,7 @@ func TestCutAcceptedValues(t *testing.T) {
 
 func acmedbSync(t *testing.T, d *materials.Declarations) clustersecrets.Secrets {
 	t.Helper()
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: d}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +181,7 @@ func TestCutGivesARoleTheNodeLacksFalse(t *testing.T) {
 }
 
 func TestCutNeedsTheMaterials(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +196,8 @@ func TestCutNeedsTheMaterials(t *testing.T) {
 // is accepted in the accept phase, the old one after the switch, none after the finish.
 func TestCutDuringARotation(t *testing.T) {
 	now := time.Now()
-	s := secretstest.Kubernetes(t, "lab", now)
-	d := secretstest.KubernetesDeclarations()
+	s := secretstest.Cluster(t, "lab", now)
+	d := secretstest.Declarations()
 	old := s.Clusters["lab"].Materials["ca"].Current.Certificate
 	cut := func() *nodev1.Material {
 		t.Helper()

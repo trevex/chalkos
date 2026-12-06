@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/router/derive"
+	"github.com/trevex/chalkos/pkg/schema/schematest"
 )
 
 // A number of an integer value takes its integer spelling wherever it is; a fraction, plain
@@ -43,28 +43,28 @@ func TestIntegral(t *testing.T) {
 	}
 }
 
-// A VRF's table written 100.0 or 1e2 is 100 in the set, and a document read back from a slot's
-// JSON is too.
+// A Demo's replicas written 100.0 or 1e2 are 100 in the set, and a document read back from a
+// slot's JSON is too.
 func TestSetHoldsIntegersInPlainDigits(t *testing.T) {
-	s := routerImageSchemas(t)
-	for _, table := range []string{"100.0", "1e2"} {
-		set, err := NewSet(mustParse(t, minimal+routerDoc("VRF", "tenant", `{table: `+table+`}`)), s)
+	s := schematest.Load(t, schematest.Builtin, schematest.Image)
+	for _, replicas := range []string{"100.0", "1e2"} {
+		set, err := NewSet(mustParse(t, minimal+"---\napiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: a}\nspec: {name: a, replicas: "+replicas+"}\n"), s)
 		if err != nil {
-			t.Fatalf("table %s: %v", table, err)
+			t.Fatalf("replicas %s: %v", replicas, err)
 		}
-		vrf := set.Documents().Of(derive.API, "VRF")
-		if len(vrf) != 1 {
-			t.Fatalf("table %s: %d VRFs", table, len(vrf))
+		demo := set.Documents().Of("demo.example.org/v1alpha1", "Demo")
+		if len(demo) != 1 {
+			t.Fatalf("replicas %s: %d Demos", replicas, len(demo))
 		}
-		if got := vrf[0].Object["spec"].(map[string]any)["table"]; got != json.Number("100") {
-			t.Errorf("table %s: stored %#v, want 100", table, got)
+		if got := demo[0].Object["spec"].(map[string]any)["replicas"]; got != json.Number("100") {
+			t.Errorf("replicas %s: stored %#v, want 100", replicas, got)
 		}
 	}
-	d, err := FromJSON([]byte(`{"apiVersion": "router.chalkos.dev/v1alpha1", "kind": "VRF", "metadata": {"name": "tenant"}, "spec": {"table": 1.00e2}}`))
+	d, err := FromJSON([]byte(`{"apiVersion": "demo.example.org/v1alpha1", "kind": "Demo", "metadata": {"name": "a"}, "spec": {"name": "a", "replicas": 1.00e2}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Object["spec"].(map[string]any)["table"]; got != json.Number("100") {
-		t.Errorf("FromJSON: table %#v, want 100", got)
+	if got := d.Object["spec"].(map[string]any)["replicas"]; got != json.Number("100") {
+		t.Errorf("FromJSON: replicas %#v, want 100", got)
 	}
 }

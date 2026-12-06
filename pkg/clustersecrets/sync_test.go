@@ -35,7 +35,7 @@ func TestSyncAddsClustersAndMaterials(t *testing.T) {
 	s := generate(t)
 	changes, err := s.Sync([]ClusterDeclarations{
 		{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()},
-		{Name: "lab", Flavor: "kubernetes", Declarations: kubernetesDeclarations()},
+		{Name: "lab", Flavor: "chalktest", Declarations: testDeclarations()},
 	}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -104,11 +104,11 @@ func TestSyncOrphansAndDeclaresAgain(t *testing.T) {
 func TestSyncReportsChangedGenerationParameters(t *testing.T) {
 	s := generate(t)
 	before := s.Clusters["lab"].Materials["ca"]
-	changed := kubernetesDeclarations()
+	changed := testDeclarations()
 	ca := changed.Materials["ca"]
-	ca.Subject = &materials.Subject{CommonName: "kubernetes-ca"}
+	ca.Subject = &materials.Subject{CommonName: "chalktest-ca"}
 	changed.Materials["ca"] = ca
-	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "kubernetes", Declarations: changed}}, now)
+	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "chalktest", Declarations: changed}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +133,11 @@ func TestSyncReportsChangedGenerationParameters(t *testing.T) {
 func TestSyncRefusesAChangedType(t *testing.T) {
 	s := generate(t)
 	before, _ := json.Marshal(s)
-	changed := kubernetesDeclarations()
+	changed := testDeclarations()
 	changed.Materials["ca"] = materials.Material{Type: materials.SigningKey, Algorithm: "ed25519"}
 	_, err := s.Sync([]ClusterDeclarations{
 		{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()},
-		{Name: "lab", Flavor: "kubernetes", Declarations: changed},
+		{Name: "lab", Flavor: "chalktest", Declarations: changed},
 	}, now)
 	want := "cluster lab: material ca is x509-ca in the secrets file and signing-key in the image's declarations; a material keeps its type, so declare a new name"
 	if err == nil || err.Error() != want {
@@ -149,13 +149,13 @@ func TestSyncRefusesAChangedType(t *testing.T) {
 }
 
 // TestSyncRefusesAnInvalidFile refuses declarations that decode but generate a file ReadJSON
-// rejects, such as a Kubernetes encryption key of 16 bytes, and changes nothing.
+// rejects, such as a named key whose name holds a space, and changes nothing.
 func TestSyncRefusesAnInvalidFile(t *testing.T) {
 	s := generate(t)
 	before, _ := json.Marshal(s)
-	short := kubernetesDeclarations()
-	short.Materials["encryptionKey"] = materials.Material{Type: materials.NamedSymmetricKey, Bytes: 16, NameTemplate: "chalkos-{time}"}
-	_, err := s.Sync([]ClusterDeclarations{{Name: "k8s-b", Flavor: "kubernetes", Declarations: short}}, now)
+	short := testDeclarations()
+	short.Materials["encryptionKey"] = materials.Material{Type: materials.NamedSymmetricKey, Bytes: 32, NameTemplate: "chalkos {time}"}
+	_, err := s.Sync([]ClusterDeclarations{{Name: "db-b", Flavor: "chalktest", Declarations: short}}, now)
 	if err == nil || !strings.Contains(err.Error(), "encryptionKey") {
 		t.Errorf("Sync = %v, want an error naming encryptionKey", err)
 	}
@@ -167,7 +167,7 @@ func TestSyncRefusesAnInvalidFile(t *testing.T) {
 func TestSyncWithoutDeclarations(t *testing.T) {
 	s := generate(t)
 	before, _ := json.Marshal(s.Clusters["lab"])
-	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "kubernetes"}, {Name: "edge", Flavor: "router"}}, now)
+	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "chalktest"}, {Name: "edge", Flavor: "plain"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestSyncWithoutDeclarations(t *testing.T) {
 	if after, _ := json.Marshal(s.Clusters["lab"]); string(after) != string(before) {
 		t.Error("a sync without declarations changed lab")
 	}
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "edge", Flavor: "kubernetes"}}, now); err == nil {
+	if _, err := s.Sync([]ClusterDeclarations{{Name: "edge", Flavor: "chalktest"}}, now); err == nil {
 		t.Error("a cluster changed its flavor")
 	}
 }
@@ -185,14 +185,14 @@ func TestSyncWithoutDeclarations(t *testing.T) {
 func TestPrune(t *testing.T) {
 	s := generate(t)
 	s.Clusters["lab"].Materials["oldToken"] = &Material{Type: "random", Current: Value{Value: []byte("old")}, Orphaned: true}
-	changes := s.Prune("lab", kubernetesDeclarations())
+	changes := s.Prune("lab", testDeclarations())
 	if len(changes) != 1 || changes[0] != (Change{Cluster: "lab", Material: "oldToken", Type: "random", Description: "random", What: "removed"}) {
 		t.Errorf("Prune = %+v", changes)
 	}
 	if _, ok := s.Clusters["lab"].Materials["oldToken"]; ok || len(s.Clusters["lab"].Materials) != 6 {
 		t.Errorf("after the prune: %d materials", len(s.Clusters["lab"].Materials))
 	}
-	if changes := s.Prune("lab", kubernetesDeclarations()); len(changes) != 0 {
+	if changes := s.Prune("lab", testDeclarations()); len(changes) != 0 {
 		t.Errorf("a second prune: %v", changes)
 	}
 }
@@ -209,7 +209,7 @@ func TestMissing(t *testing.T) {
 	if missing[0].Type != "random" || missing[0].Description != "random, 32 bytes" || missing[1].Description != "x509-ca, CN acmedb replication" {
 		t.Errorf("Missing = %+v", missing)
 	}
-	if missing := s.Missing("lab", kubernetesDeclarations()); len(missing) != 0 {
+	if missing := s.Missing("lab", testDeclarations()); len(missing) != 0 {
 		t.Errorf("Missing of lab = %v", missing)
 	}
 	if missing := s.Missing("nope", acmeDeclarations()); len(missing) != 2 {

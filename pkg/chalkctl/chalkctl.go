@@ -81,8 +81,8 @@ type app struct {
 
 // Options are what New builds chalkctl from.
 type Options struct {
-	// Flavors are the flavors chalkctl knows, such as flavors.Builtin() of pkg/chalkctl/flavors
-	// with a program's own appended.
+	// Flavors are the flavors chalkctl knows, those a flavor's program passes; cmd/chalkctl
+	// passes none.
 	Flavors []flavor.Plugin
 	// Args is the command line the command tree will run, without the program's name, from
 	// which chalkctl adds the commands of the flavors of the fleet documents' images; nil adds

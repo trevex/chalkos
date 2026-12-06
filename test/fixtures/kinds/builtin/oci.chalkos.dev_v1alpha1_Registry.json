@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The credentials and transport of an OCI registry host, with which chalkd pulls OS images and, on images that run Kubernetes, containerd pulls container images.",
+  "description": "The credentials and transport of an OCI registry host, with which chalkd pulls OS images. A flavor that runs containers may hand them to its container runtime too.",
   "properties": {
     "apiVersion": {
       "const": "oci.chalkos.dev/v1alpha1"
@@ -26,7 +26,7 @@
       "additionalProperties": false,
       "properties": {
         "host": {
-          "description": "Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set. On images that run Kubernetes, the kubelet hands these credentials to containerd for the container images of this host, and containerd sends them to every endpoint of the host's Mirror too, over plain HTTP to an endpoint whose host is insecure. The kubelet compares the host, in lower case and with its port, case-sensitively with the image's host as the pod spec writes it, so pods name the host in lower case. An IPv6 host with credentials needs its port, 443 included, for the kubelet to match it.",
+          "description": "Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set.",
           "examples": [
             "ghcr.io"
           ],
@@ -42,7 +42,7 @@
         },
         "insecure": {
           "default": false,
-          "description": "Whether chalkd and containerd reach this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.",
+          "description": "Whether chalkd reaches this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.",
           "type": "boolean"
         },
         "password": {
@@ -97,7 +97,7 @@
             }
           ],
           "default": null,
-          "description": "User chalkd authenticates to the host as, with the password, and containerd too on images that run Kubernetes; null pulls anonymously."
+          "description": "User chalkd authenticates to the host as, with the password; null pulls anonymously."
         }
       },
       "required": [

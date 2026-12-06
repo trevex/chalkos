@@ -14,7 +14,7 @@ func TestCheck(t *testing.T) {
 	}
 	want := []string{
 		`testdata/docs/guides/bad.md:4: chalkctl instal cp1: chalkctl has no command "instal"`,
-		`testdata/docs/guides/bad.md:5: chalkctl etcd membres: chalkctl etcd has no command "membres"`,
+		`testdata/docs/guides/bad.md:5: chalkctl config aply: chalkctl config has no command "aply"`,
 		`testdata/docs/guides/bad.md:6: chalkctl install cp1 --fingerprnt 00ff: chalkctl install has no flag --fingerprnt`,
 		`testdata/docs/guides/bad.md:7: chalklab create --lab: --lab of chalklab create needs a value`,
 		`testdata/docs/guides/bad.md:8: chalkctl install cp1 -insecure: chalkctl install has no flag -insecure; long flags start with --`,
@@ -74,7 +74,7 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 		"chalklab create --lab lab.yaml --secrets secrets.json",
 		"chalkctl logs cp1 -f --unit chalkd.service",
 		"chalklab console cp1 -f=false",
-		"chalkctl etcd members --help",
+		"chalkctl config apply --help",
 		"chalkctl upgrade --max-unavailable N",
 		"chalkctl run acmedb rebalance --max-moves 10",
 		"chalkctl recovery-key w1",

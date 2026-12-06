@@ -3,33 +3,5 @@
     "kinds": [
       "TimeSync"
     ]
-  },
-  "chalkos-containerd-config": {
-    "kinds": [
-      "Cluster"
-    ]
-  },
-  "chalkos-controlplane": {
-    "kinds": [
-      "Node"
-    ]
-  },
-  "chalkos-registry-credentials": {
-    "kinds": [
-      "Registry"
-    ]
-  },
-  "chalkos-registry-mirrors": {
-    "kinds": [
-      "Mirror",
-      "Registry",
-      "ClusterRegistry",
-      "Network"
-    ]
-  },
-  "frr": {
-    "kinds": [
-      "BGPPeer"
-    ]
   }
 }

@@ -14,7 +14,7 @@ import (
 // name given that grants the admin role and expires after AdminValidity.
 func TestAdminCertificateIsAnHourOfAdmin(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	s := secretstest.Kubernetes(t, "lab", now)
+	s := secretstest.Cluster(t, "lab", now)
 	cert, err := sdk.AdminCertificate(s, "chalkctl", now)
 	if err != nil {
 		t.Fatal(err)

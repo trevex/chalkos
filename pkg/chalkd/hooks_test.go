@@ -196,7 +196,7 @@ func (hookPlugin) Hooks() []hook.Handler { return builtins() }
 func hookServer(t *testing.T) (*Server, *fixtureRunner, *fakeJournal) {
 	t.Helper()
 	s, _ := newTestServer(t, normal, vda)
-	s.Plugins = chalkdtest.Plugins(t, s, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
 	s.HookTable = hookTable(t, nil)
 	r, j := &fixtureRunner{}, &fakeJournal{}
 	s.HookRunner = r
@@ -290,7 +290,7 @@ func TestHookRunsABuiltin(t *testing.T) {
 		t.Errorf("a built-in's denial: %v, %v", denied, err)
 	}
 	// An image whose plugin lacks the hook fails it.
-	s.Plugins = chalkdtest.Plugins(t, s, hookFlavor, chalkdtest.Stub{Name: hookFlavor})
+	s.Plugins = chalkdtest.Plugins(t, hookFlavor, chalkdtest.Stub{Name: hookFlavor})
 	_, err = runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "builtin-echo", Args: args(t, map[string]any{"message": "hi"})})
 	if reasonOf(err) != reason.HookFailed || !strings.Contains(err.Error(), "chalkd has no built-in hook builtin-echo for the acmedb flavor") {
 		t.Errorf("a missing built-in: %v", err)
@@ -829,7 +829,7 @@ func TestHookWithoutTable(t *testing.T) {
 
 func TestHookStagedProgram(t *testing.T) {
 	s, _ := stagedServer(t, nil)
-	s.Plugins = chalkdtest.Plugins(t, s, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
 	r, j := &fixtureRunner{}, &fakeJournal{}
 	s.HookRunner, s.HookJournal = r, j.open
 	// The running image declares no hooks; the staged one does.
@@ -889,7 +889,7 @@ func writeTable(t *testing.T, table *hook.Table, dir string) string {
 // staged image's.
 func TestStagedHookFenced(t *testing.T) {
 	s, _ := stagedServer(t, nil)
-	s.Plugins = chalkdtest.Plugins(t, s, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
 	s.HookRunner, s.HookJournal = &fixtureRunner{}, (&fakeJournal{}).open
 	// echo reads in the running image and writes in the staged one.
 	s.HookTable = hookTable(t, nil)

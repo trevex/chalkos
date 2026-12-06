@@ -205,7 +205,7 @@ func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	public, _ := encodePublic(ta.secrets)
 	writeFile(t, publicPath, string(public))
 	rotated := ta.secrets
-	if err := rotated.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
+	if err := rotated.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := rotated.RecordApplied("", time.Now()); err != nil {
@@ -458,7 +458,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {

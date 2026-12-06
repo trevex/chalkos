@@ -128,7 +128,7 @@ func TestUpgradeResume(t *testing.T) {
 		"--allow-disruption": "--resume continues " + failed.ID + " with the inputs it recorded; --allow-disruption goes without it",
 	} {
 		args := []string{"upgrade", "--resume", flag}
-		if value := map[string]string{"--image": img, "--max-unavailable": "2", "--set": "kubernetes.deleteEmptyDir=true"}[flag]; value != "" {
+		if value := map[string]string{"--image": img, "--max-unavailable": "2", "--set": "chalktest.option=true"}[flag]; value != "" {
 			args = append(args, value)
 		}
 		if err := l.run(args...); err == nil || err.Error() != want {
@@ -259,7 +259,7 @@ func TestNodeRebootResumeDoesNotRebootAgain(t *testing.T) {
 	if err := l.run("node", "reboot", "w2", "--timeout", "1s"); err == nil {
 		t.Fatal("the reboot into a boot that is not healthy passed")
 	}
-	if got := l.takeEvents(); !slices.Equal(got, []string{"w2 drain", "w2 reboot"}) {
+	if got := l.takeEvents(); !slices.Equal(got, []string{"w2 hold", "w2 reboot"}) {
 		t.Fatalf("events %q", got)
 	}
 	l.mu.Lock()
@@ -269,8 +269,8 @@ func TestNodeRebootResumeDoesNotRebootAgain(t *testing.T) {
 	if err := l.run("node", "reboot", "w2", "--resume", "--timeout", "1m"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got := l.takeEvents(); slices.Contains(got, "w2 reboot") || slices.Contains(got, "w2 drain") || l.cordoned["w2"] {
-		t.Errorf("events %q, w2 cordoned: %v", got, l.cordoned["w2"])
+	if got := l.takeEvents(); slices.Contains(got, "w2 reboot") || slices.Contains(got, "w2 hold") || l.held["w2"] {
+		t.Errorf("events %q, w2 held: %v", got, l.held["w2"])
 	}
 	if rec := l.readRun(); rec.State != engine.Succeeded {
 		t.Errorf("record %+v", rec)

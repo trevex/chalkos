@@ -3,8 +3,6 @@ package config
 import (
 	"strings"
 	"testing"
-
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
 )
 
 // builtinDoc is a document of a built-in kind with the spec given in YAML flow style.
@@ -14,11 +12,11 @@ func builtinDoc(apiVersion, kind, name, spec string) string {
 
 // A host has one Registry and a registry one Mirror, by any of their names; a volume with a disk
 // occupies it alone, a selector key left out equal to another left out, and has a mount point of
-// its own; and a cluster names each address family once.
+// its own.
 func TestBuiltinUnique(t *testing.T) {
 	s := schemas(t)
 	volume := func(name, spec string) string { return builtinDoc(StorageAPI, "Volume", name, spec) }
-	for _, c := range []uniqueCase{
+	for _, c := range []struct{ name, yaml, want string }{
 		{"two Registry documents of one registry",
 			builtinDoc(OCIAPI, "Registry", "a", `{host: docker.io}`) + builtinDoc(OCIAPI, "Registry", "b", `{host: Index.Docker.io}`),
 			`Registry/a, Registry/b: spec.host "docker.io" is not unique; give one Registry per host`},
@@ -33,10 +31,6 @@ func TestBuiltinUnique(t *testing.T) {
 		{"two volumes of one mount point",
 			volume("a", `{size: 1G, mountPoint: /srv}`) + volume("b", `{size: 1G, mountPoint: /srv}`) + volume("c", `{size: 1G}`) + volume("d", `{size: 1G}`),
 			`Volume/a, Volume/b: spec.mountPoint "/srv" is not unique; mount each volume at a path of its own`},
-		{"a family twice",
-			builtinDoc("kubernetes.chalkos.dev/v1alpha1", "Cluster", "k", `{endpoint: {endpointRef: {name: api, port: apiserver}}, ipFamilies: [ipv6, ipv4, ipv6], images: `+kubetest.DocumentImagesWith(t, nil)+`}`) +
-				kubetest.EndpointDoc("api", kubetest.APIEndpoint),
-			`Cluster/k: spec.ipFamilies[0], spec.ipFamilies[2]: "ipv6" is not unique; name each family once`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			docs, err := Parse(strings.NewReader(minimal + c.yaml))

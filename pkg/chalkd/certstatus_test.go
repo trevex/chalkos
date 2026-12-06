@@ -3,7 +3,6 @@ package chalkd
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,12 +12,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -43,11 +38,13 @@ func certificateNames(list []*nodev1.CertificateStatus) []string {
 	return names
 }
 
-func TestStatusCertificatesOfAControlPlane(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
+// The node's certificates show without a problem until a renewal fails, which shows with the
+// certificate it renews.
+func TestStatusCertificatesShowAFailingRenewal(t *testing.T) {
+	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	st := status(t, s)
-	want := []string{"node", "OS CA", "node CA", "Kubernetes CA", "front-proxy CA", "etcd CA", "kubelet serving CA", "Kubernetes control plane", "kubelet client"}
+	want := []string{"node", "OS CA"}
 	if got := certificateNames(st.Certificates); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("certificates %v, want %v", got, want)
 	}
@@ -73,33 +70,7 @@ func TestStatusCertificatesOfAControlPlane(t *testing.T) {
 	}
 }
 
-func TestStatusCertificatesOfAWorker(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindWorker, true)
-	withNodeCertificate(t, s)
-	want := []string{"node", "OS CA", "Kubernetes CA", "kubelet serving CA", "kubelet client"}
-	if got := certificateNames(status(t, s).Certificates); strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("certificates %v, want %v", got, want)
-	}
-
-	// VAR lost the kubelet's renewed certificate and the share's expired too.
-	past := time.Now().Add(-2 * pki.LeafValidity)
-	k := secretstest.KubernetesSecrets(t, past)
-	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, pki.CertKey{}, k8s.KindWorker, "n1", past))
-	if err := os.Remove(kubernetesState(s).KubeletClient()); err != nil {
-		t.Fatal(err)
-	}
-	var kubelet *nodev1.CertificateStatus
-	for _, c := range status(t, s).Certificates {
-		if c.Name == "kubelet client" {
-			kubelet = c
-		}
-	}
-	if kubelet == nil || !strings.Contains(kubelet.Problem, "chalkctl config apply n1 --materials") {
-		t.Errorf("kubelet client: %v, want the command that delivers a new one", kubelet)
-	}
-}
-
-func TestStatusCertificatesWithoutKubernetes(t *testing.T) {
+func TestStatusCertificatesOfAPlainNode(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	st := status(t, s)
@@ -160,42 +131,6 @@ func TestStatusTime(t *testing.T) {
 	}
 }
 
-// kubeletStatus returns the status entry of the kubelet's client certificate.
-func kubeletStatus(t *testing.T, s *Server) *nodev1.CertificateStatus {
-	t.Helper()
-	for _, c := range status(t, s).Certificates {
-		if c.Name == "kubelet client" {
-			return c
-		}
-	}
-	t.Fatal("no kubelet client certificate in the status")
-	return nil
-}
-
-// The kubelet renews its certificates itself once 70 to 90 % of their lifetime passed; status
-// warns only when it fell behind.
-func TestStatusKubeletCertificatesWarnLate(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	// A CA from before the certificates it issues, so they keep their dates.
-	k := secretstest.KubernetesSecrets(t, time.Now().Add(-2*pki.LeafValidity))
-	for _, tc := range []struct {
-		issued time.Duration
-		warn   bool
-	}{
-		{-250 * 24 * time.Hour, false},
-		{-350 * 24 * time.Hour, true},
-	} {
-		ck, err := kpki.IssueKubeletClient(k.CA, "n1", time.Now().Add(tc.issued))
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, kubernetesState(s).KubeletClient(), ck.Certificate+ck.Key)
-		if got := kubeletStatus(t, s).Problem; (got != "") != tc.warn {
-			t.Errorf("issued %v ago: problem %q, want a warning %v", -tc.issued, got, tc.warn)
-		}
-	}
-}
-
 func TestStatusNamesTheOSCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	// Issued so long ago that it expires within the year; the node trusts it besides its own.
@@ -215,25 +150,6 @@ func TestStatusNamesTheOSCA(t *testing.T) {
 	}
 	if !named {
 		t.Error("the expiring OS CA's problem does not name it as the other CAs' do")
-	}
-}
-
-// Materials chalkd cannot read leave the Kubernetes certificates unknown, which status says.
-func TestStatusReportsUnreadableMaterials(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	cert := filepath.Join(kubernetesState(s).Materials(), "ca", "cert.pem")
-	if err := os.Remove(cert); err != nil {
-		t.Fatal(err)
-	}
-	write(t, cert, "not a certificate")
-	var found bool
-	for _, c := range status(t, s).Certificates {
-		if c.Name == "Kubernetes materials" && strings.Contains(c.Problem, "unreadable") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("certificates %v, want the unreadable materials", certificateNames(status(t, s).Certificates))
 	}
 }
 

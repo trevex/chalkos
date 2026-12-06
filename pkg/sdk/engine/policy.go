@@ -31,7 +31,7 @@ const (
 )
 
 // Options are a run's flavor options, by flavor and then by name, such as
-// {"kubernetes": {"allowDowntime": "true"}}; a front end fills them from its flags.
+// {"acmedb": {"allowDowntime": "true"}}; a front end fills them from its flags.
 type Options map[string]map[string]string
 
 // PolicyParams are what a flavor's policy is built with for a run.

@@ -31,8 +31,6 @@ import (
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/flavor"
@@ -40,8 +38,6 @@ import (
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/imagepart"
 	"github.com/trevex/chalkos/pkg/install"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
@@ -60,7 +56,7 @@ var installConfig = strings.Replace(baseConfig, "spec: {disk: {path: /dev/vda}}"
 // CA's, as chalkctl issues it into an install header.
 func nodeChain(t *testing.T, name string) []byte {
 	t.Helper()
-	nodeCA := kubernetestest.NodeCA(t)
+	nodeCA := testNodeCA(t)
 	cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +70,7 @@ func header(t *testing.T, target any) *nodev1.InstallHeader {
 		Config:          installConfig,
 		NodeCertificate: nodeChain(t, "n1"),
 		NodeKey:         []byte("key"),
-		Trust:           kubernetestest.Trust(t),
+		Trust:           testTrust(t),
 		FallbackSecret:  "recovery",
 	}
 	switch t := target.(type) {
@@ -112,7 +108,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != string(kubernetestest.Trust(t).OsCa) || !strings.Contains(string(got.Trust), `"cluster": "lab"`) || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
+	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != string(testTrust(t).OsCa) || !strings.Contains(string(got.Trust), `"cluster": "lab"`) || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
 		got.Section.Disks[storage.SystemDisk].Ref.Selector.Serial != "chalk-target" {
 		t.Errorf("install request = %+v", got)
 	}
@@ -130,7 +126,7 @@ func TestInstallInPlace(t *testing.T) {
 // TestInstallKeepsTheLists checks that the installer writes the header's signed lists and trust
 // generation into trust.json, and refuses a list no OS CA of the header signed.
 func TestInstallKeepsTheLists(t *testing.T) {
-	osCA, err := kubernetestest.OSCA()
+	osCA, err := testOSCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +204,7 @@ func TestInstallTakesTheNodesNameFromTheHeadersCertificate(t *testing.T) {
 // by the node CA's, which pki.IssueNode does not issue.
 func unnamedChain(t *testing.T) []byte {
 	t.Helper()
-	nodeCA := kubernetestest.NodeCA(t)
+	nodeCA := testNodeCA(t)
 	caCert, caKey, err := nodeCA.Parse()
 	if err != nil {
 		t.Fatal(err)
@@ -344,37 +340,12 @@ func TestInstallFailureCanBeRepeated(t *testing.T) {
 	}
 }
 
-// kubernetesImage gives s's running image Kubernetes: its image.json, which the Kubernetes
-// flavor reads. A node whose flavor has chalkd's own paths, as one without the flavor has, gets
-// the flavor with files in a directory of the test.
-func kubernetesImage(t *testing.T, s *Server) {
-	t.Helper()
-	if kubernetesState(s).Paths == knode.DefaultPaths() {
-		root := t.TempDir()
-		paths := kubernetestest.Paths(root, root)
-		k := kubernetesplugin.New(s, kubernetesplugin.Options{Paths: paths, ImageFile: kubernetestest.ImageFile(paths), ClusterFile: paths.Cluster})
-		s.Plugins = chalkdtest.Plugins(t, s, flavor.Kubernetes, k)
-		s.Loader.Writer = k
-	}
-	write(t, imageFileOf(s), kubernetestest.Image)
-}
-
-// workerConfig is baseConfig for a Kubernetes worker with a fixed address.
-var workerConfig = baseConfig + `---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Node
-metadata: {name: default}
-spec: {type: worker, nodeIP: {addresses: [192.168.100.21]}}
----
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: default}
-spec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: ` + kubernetestest.Images + `}
----
+// endpointConfig is baseConfig with an Endpoint.
+var endpointConfig = baseConfig + `---
 apiVersion: chalkos.dev/v1alpha1
 kind: Endpoint
 metadata: {name: api}
-spec: {addresses: [192.168.100.11], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
+spec: {addresses: [192.168.100.11], ports: [{name: https, port: 443}]}
 `
 
 func TestInstallInPlaceWithConfig(t *testing.T) {
@@ -428,23 +399,23 @@ func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.C
 	}
 }
 
-// An install from the installer lays the target out by its own translation of the config and has
-// the image's own checker check the config once its store is written: the config slot written is
-// the checker's, and the share is checked against the identity it gave, by the installer's
-// Kubernetes plugin, though the installer carries no flavor.
+// An install from the installer lays the target out by its own translation of the config, with
+// the flavor facts of the image's contract, and has the image's own checker check the config once
+// its store is written: the config slot written is the checker's, and the materials are kept.
 func TestInstallFromPartsWithConfig(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
+	s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 	var got install.PartsRequest
 	var checked install.Checked
-	s.FromParts = checkedFromParts(imageWith(t, s, fixtureSchemas(t), kubernetestest.Image), &got, &checked)
+	s.FromParts = checkedFromParts(imageWith(t, s, fixtureSchemas(t), `{"version": 1}`), &got, &checked)
 	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
-	h.Config = workerConfig
+	h.Config = endpointConfig
 	contractOf(h).Schemas = fixtureSchemas(t)
-	contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-	share := kubernetestest.Materials(t, k8s.KindWorker, "n1")
+	contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1}`)
+	share := labMaterials(t, false, "n1")
 	h.Materials = share
-	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	declared, err := json.Marshal(secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,32 +432,26 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if err := json.Unmarshal(checked.Config.Identity, &id); err != nil || id.Platform != "metal" {
 		t.Errorf("identity = %s, %v", checked.Config.Identity, err)
 	}
-	if k, ok, err := k8s.NodeIdentityOf(id); !ok || err != nil || k.NodeName != "n1" || !slices.Equal(k.NodeIPs, []string{"192.168.100.21"}) {
-		t.Errorf("Kubernetes identity = %+v, %v, %v", k, ok, err)
+	if part := string(id.Flavors["chalktest"]); part != `{"version":1}` {
+		t.Errorf("the identity's chalktest part = %s, want the image's facts", part)
 	}
-	if checked.Config.Version != hashOf(t, workerConfig) || len(checked.Config.Documents) == 0 {
+	if checked.Config.Version != hashOf(t, endpointConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
 	}
-	if len(checked.State) != 2 {
-		t.Fatalf("the check gave %d writers of STATE, want the materials' and the Kubernetes fact's", len(checked.State))
+	if len(checked.State) != 1 {
+		t.Fatalf("the check gave %d writers of STATE, want the materials'", len(checked.State))
 	}
 	state := t.TempDir()
-	for _, write := range checked.State {
-		if err := write(state); err != nil {
-			t.Fatal(err)
-		}
+	if err := checked.State[0](state); err != nil {
+		t.Fatal(err)
 	}
 	if index, err := materials.ReadIndex(filepath.Join(state, "materials")); err != nil || index.Materials["ca"].Digest != materials.Digest(share.Materials[0]) {
 		t.Errorf("the materials kept = %+v, %v", index, err)
 	}
-	if got := readFile(t, filepath.Join(state, "kubernetes", "materials.json")); !strings.Contains(got, `"kind":"worker"`) {
-		t.Errorf("materials.json = %s", got)
-	}
 }
 
-// The installer plans the materials by the plugin of the installed image's flavor alone: a plain
-// image's CA named ca is no Kubernetes material, so the Kubernetes plugin, which the installer is
-// built with, neither checks it nor records a fact of it.
+// An install from the installer of a plain image keeps the materials the image declares, here a
+// CA named ca, and records nothing else of them.
 func TestInstallFromPartsPlainImageKeepsACANamedCA(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
@@ -504,7 +469,7 @@ func TestInstallFromPartsPlainImageKeepsACANamedCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractOf(h).Secrets = declared
-	ca := kubernetestest.Materials(t, k8s.KindWorker, "n1").Materials[0]
+	ca := labMaterials(t, false, "n1").Materials[0]
 	h.Materials = &nodev1.Materials{Cluster: "lab", StoreVersion: 1, Materials: []*nodev1.Material{ca}}
 	h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal", Architecture: "x86-64", RootHash: newImage}
 
@@ -593,7 +558,7 @@ func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 func TestInstallRefusesConfig(t *testing.T) {
 	schemas := fixtureSchemas(t)
 	fromInstaller := func(h *nodev1.InstallHeader) {
-		h.Config, contractOf(h).Schemas = workerConfig, schemas
+		h.Config, contractOf(h).Schemas = endpointConfig, schemas
 		h.Target = &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Path: "/dev/vdb"}}
 		h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal"}
 	}
@@ -614,38 +579,31 @@ func TestInstallRefusesConfig(t *testing.T) {
 			h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal"}
 		}, "schemas"},
 		"without config": {false, func(h *nodev1.InstallHeader) { h.Config = "" }, "the header delivers no config"},
-		"from the installer with an invalid image.json": {true, func(h *nodev1.InstallHeader) {
+		"from the installer with invalid flavor facts": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, `{"version": "1.37.1"`)
-		}, "the image's Kubernetes facts"},
+			contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1`)
+		}, "the image's chalktest facts"},
 		"from the installer with a schema outside schemas/": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
+			contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1}`)
 			contractOf(h).Schemas = map[string][]byte{"../x.json": []byte("{}")}
 		}, `"../x.json" is not the name of a schema file`},
-		// The materials are checked against the installer's own translation before the disk changes.
-		"from the installer with materials for another node": {true, func(h *nodev1.InstallHeader) {
-			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-			contractOf(h).Secrets, _ = json.Marshal(secretstest.KubernetesDeclarations())
-			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "other")
-		}, "is for node"},
+		// The materials are checked against the image's declarations before the disk changes.
 		"from the installer with materials the image does not declare": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "n1")
+			h.Materials = labMaterials(t, false, "n1")
 		}, "which the image does not declare"},
 		"from the installer with a material delivered twice": {true, func(h *nodev1.InstallHeader) {
 			fromInstaller(h)
-			contractOf(h).FlavorFacts = factsPayload(t, kubernetestest.Image)
-			contractOf(h).Secrets, _ = json.Marshal(secretstest.KubernetesDeclarations())
-			h.Materials = kubernetestest.Materials(t, k8s.KindWorker, "n1")
+			contractOf(h).Secrets, _ = json.Marshal(secretstest.Declarations())
+			h.Materials = labMaterials(t, false, "n1")
 			h.Materials.Materials = append(h.Materials.Materials, h.Materials.Materials[0])
 		}, "the material ca is delivered twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := newTestServer(t, maintenance, vda)
 			s.Installer = c.installer
+			s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 			writeSchemas(t, s)
 			s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed in place"); return nil }
 			s.FromParts = func(context.Context, install.PartsRequest) error { t.Error("installed onto the disk"); return nil }

@@ -18,7 +18,7 @@ func TestReasonOf(t *testing.T) {
 	if r, md := ReasonOf(wrapped); r != reason.TrialRecordUnreadable || md["attempt"] != "2" {
 		t.Errorf("ReasonOf(wrapped) = %v, %v", r, md)
 	}
-	bootstrapped := reason.Reason{Domain: "kubernetes.chalkos.dev", Name: "BOOTSTRAPPED_ALREADY"}
+	bootstrapped := reason.Reason{Domain: "db.acme.example", Name: "BOOTSTRAPPED_ALREADY"}
 	d, err := NewReasonDetail(bootstrapped, map[string]string{"a": "b"})
 	if err != nil {
 		t.Fatal(err)

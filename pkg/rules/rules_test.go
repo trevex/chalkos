@@ -16,7 +16,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/refusals"
 	"github.com/trevex/chalkos/pkg/schema"
 )
@@ -109,20 +108,6 @@ func builtinDoc(t *testing.T, apiVersion, kind, name, spec string) config.Docume
 		"apiVersion": apiVersion, "kind": kind,
 		"metadata": map[string]any{"name": name}, "spec": s,
 	})
-}
-
-// replaced is docs with each of with in place of the document of its kind and name, or added.
-func replaced(docs []config.Document, with ...config.Document) []config.Document {
-	out := slices.Clone(docs)
-	for _, w := range with {
-		i := slices.IndexFunc(out, func(d config.Document) bool { return d.Kind == w.Kind && d.Name == w.Name })
-		if i < 0 {
-			out = append(out, w)
-		} else {
-			out[i] = w
-		}
-	}
-	return out
 }
 
 // wantFailures evaluates the rules over in, on the node r1 unless in names one, wants the
@@ -721,37 +706,40 @@ func TestServedOld(t *testing.T) {
 	}
 }
 
-// addonSchema is the built-in Addon kind, its objects fixed by a rule, and a rule that sees the
-// value of the Kubernetes Secrets it applies.
-func addonSchema() map[string]any {
+// bundleAPI is the group and version of the Bundle kind.
+const bundleAPI = "demo.example.org/v1alpha1"
+
+// bundleSchema is a kind that embeds objects, among them Secret objects, its objects fixed by a
+// rule, and a rule that sees the value of the Secrets it embeds.
+func bundleSchema() map[string]any {
 	objects := withRules(map[string]any{"type": "array"}, rule("self == oldSelf", "the objects are fixed"))
-	sch := kindSchema("Addon", true, object(map[string]any{"objects": objects}), []any{
+	sch := kindSchema("Bundle", true, object(map[string]any{"objects": objects}), []any{
 		rule(`documents.all(n, documents[n].spec.objects[0].data.token != "plain")`, "documents show the token"),
-		rule(`config["kubernetes.chalkos.dev/v1alpha1"].Addon.a.spec.objects[0].data.token != "plain"`, "config shows the token"),
+		rule(`config["demo.example.org/v1alpha1"].Bundle.a.spec.objects[0].data.token != "plain"`, "config shows the token"),
 	})
-	sch["properties"].(map[string]any)["apiVersion"] = map[string]any{"const": translate.API}
+	sch["properties"].(map[string]any)["apiVersion"] = map[string]any{"const": bundleAPI}
 	xk := sch["x-chalkos-kind"].(map[string]any)
-	xk["group"], xk["version"] = "kubernetes.chalkos.dev", "v1alpha1"
+	xk["group"], xk["version"] = "demo.example.org", "v1alpha1"
 	return sch
 }
 
-func addon(token string) config.Document {
-	return config.FromObject(map[string]any{"apiVersion": translate.API, "kind": "Addon",
+func bundle(token string) config.Document {
+	return config.FromObject(map[string]any{"apiVersion": bundleAPI, "kind": "Bundle",
 		"metadata": map[string]any{"name": "a"}, "spec": map[string]any{"objects": []any{
 			map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "k"},
 				"data": map[string]any{"token": token}},
 		}}})
 }
 
-// Rules see the Kubernetes Secrets an Addon applies with their values hashed, as a node serves
-// them, so a rule comparing an Addon with the running one agrees whether the running config is
+// Rules see the Secret objects a document embeds with their values hashed, as a node serves
+// them, so a rule comparing a document with the running one agrees whether the running config is
 // the node's own, redacted, or the one it serves, read back.
-func TestAddonSecretsHashed(t *testing.T) {
-	data, err := json.Marshal(addonSchema())
+func TestEmbeddedSecretsHashed(t *testing.T) {
+	data, err := json.Marshal(bundleSchema())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := schema.LoadFiles(map[string][]byte{"kubernetes.chalkos.dev_v1alpha1_Addon.json": data})
+	s, err := schema.LoadFiles(map[string][]byte{"demo.example.org_v1alpha1_Bundle.json": data})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,12 +747,12 @@ func TestAddonSecretsHashed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := []config.Document{addon("plain")}
+	next := []config.Document{bundle("plain")}
 	if failures, err := set.Evaluate(Input{Documents: config.Redact(next)}); err != nil || len(failures) != 0 {
 		t.Errorf("without a running config: failures = %v, %v", messages(failures), err)
 	}
 	for _, token := range []string{"plain", "other"} {
-		stored := []config.Document{addon(token)}
+		stored := []config.Document{bundle(token)}
 		own, err := set.Evaluate(Input{Documents: config.Redact(next), Old: config.Redact(stored)})
 		if err != nil {
 			t.Fatal(err)
@@ -781,7 +769,7 @@ func TestAddonSecretsHashed(t *testing.T) {
 			t.Errorf("running token %s: the node's own config fails %v, the served one %v; want %d", token, messages(own), messages(served), want)
 		}
 	}
-	if got := ConfigOf(config.Redact(next))[translate.API].(map[string]any)["Addon"].(map[string]any)["a"]; strings.Contains(fmt.Sprint(got), "plain") {
+	if got := ConfigOf(config.Redact(next))[bundleAPI].(map[string]any)["Bundle"].(map[string]any)["a"]; strings.Contains(fmt.Sprint(got), "plain") {
 		t.Errorf("ConfigOf shows the token: %v", got)
 	}
 }

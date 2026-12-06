@@ -13,9 +13,8 @@
     "disk data not found",
     "output unbound-conf failed",
     "certificate node expires in 20 days",
-    "certificate Kubernetes share unreadable: parse the Kubernetes share",
-    "unit kea-dhcp4@guest.service failed",
-    "control-plane pods: kube-apiserver is not Ready"
+    "certificate chalktest share unreadable: parse the chalktest share",
+    "unit kea-dhcp4@guest.service failed"
   ],
   "fleet": {
     "config": "differs",
@@ -33,7 +32,7 @@
     "image": "test-metal",
     "platform": "metal",
     "rootHash": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s=",
-    "flavor": "kubernetes",
+    "flavor": "chalktest",
     "nodeName": "n1",
     "modulePolicy": {
       "state": "MODULE_POLICY_STATE_ENFORCED",
@@ -76,8 +75,8 @@
         "problem": "expires in 20 days; renew it with chalkctl node renew <node>"
       },
       {
-        "name": "Kubernetes share",
-        "problem": "unreadable: parse the Kubernetes share"
+        "name": "chalktest share",
+        "problem": "unreadable: parse the chalktest share"
       }
     ],
     "time": {
@@ -94,7 +93,7 @@
         "issuing": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       {
-        "name": "Kubernetes CA",
+        "name": "chalktest CA",
         "fingerprints": [
           "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
           "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
@@ -158,24 +157,5 @@
       "version": "9c0ffee12345abcd",
       "since": "2026-11-12T08:00:00Z"
     }
-  },
-  "flavorStatus": {
-    "kind": "controlplane",
-    "state": "bootstrapped",
-    "nodeReady": "True",
-    "vip": "holder",
-    "controlPlane": "current",
-    "controlPlaneCurrent": true,
-    "revokedNodes": [
-      {
-        "name": "n7"
-      },
-      {
-        "name": "old-worker"
-      }
-    ],
-    "apiServerVersion": "1.37.2",
-    "kubeletVersion": "1.37.1",
-    "controlPlanePods": "kube-apiserver is not Ready"
   }
 }

@@ -19,7 +19,7 @@
         "type": {
           "anyOf": [{ "enum": ["controlplane", "worker"] }, { "type": "null" }],
           "default": null,
-          "description": "What the node is in Kubernetes.",
+          "description": "What the node is in its cluster.",
           "x-chalkos-rules": [{ "rule": "self == oldSelf", "message": "the type is fixed", "takes": "refuse" }]
         }
       }

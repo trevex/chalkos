@@ -25,7 +25,6 @@ import (
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/runner"
 	"github.com/trevex/chalkos/pkg/orchestration"
@@ -38,9 +37,30 @@ import (
 // bootUnits is what systemctl lists of the units multi-user.target and sysinit.target pull in.
 const bootUnits = "multi-user.target\n  chalkd.service\n  broken.service\n  timers.target\n  cleanup.timer\nsysinit.target\n  systemd-journald.service\n"
 
-func TestHealthWithoutKubernetes(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
-	other, _ := kubernetestest.ChalkdServing(t)
+// chalkdServing stands for chalkd: a TLS server that completes handshakes with the node's
+// certificate, whose file it returns with its address.
+func chalkdServing(t *testing.T) (addr, cert string) {
+	t.Helper()
+	self, err := pki.SelfSigned("n1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert = filepath.Join(t.TempDir(), "node.pem")
+	write(t, cert, self.Certificate+self.Key)
+	pair, err := tls.X509KeyPair([]byte(self.Certificate), []byte(self.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String(), cert
+}
+
+func TestHealthOfAPlainImage(t *testing.T) {
+	addr, cert := chalkdServing(t)
+	other, _ := chalkdServing(t)
 	units := tooltest.Rule{Prefix: "systemctl list-dependencies --all --plain --no-legend --no-pager multi-user.target sysinit.target", Out: bootUnits}
 	failed := func(names ...string) tooltest.Rule {
 		var out string
@@ -83,7 +103,7 @@ func (h healthHook) Health(context.Context) (bool, error) { return h.checked, h.
 
 // The flavor decides once it checked; until then, and on a plain image, the common checks decide.
 func TestHealthAsksTheFlavor(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	notApplied := tooltest.Rule{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}
 	for _, tc := range []struct {
 		name   string
@@ -158,7 +178,7 @@ var failedHeader = "usrhash=" + strings.Repeat("32", 32) + " generation=2"
 // TestHealthWaitReboots waits for a boot that never becomes healthy, records its journal on VAR,
 // and reboots only while the boot loader counts it and has somewhere to go.
 func TestHealthWaitReboots(t *testing.T) {
-	_, cert := kubernetestest.ChalkdServing(t)
+	_, cert := chalkdServing(t)
 	for _, tc := range []struct {
 		name   string
 		h      *Health
@@ -191,7 +211,7 @@ func TestHealthWaitReboots(t *testing.T) {
 // TestHealthWaitHealthy finds a boot healthy without rebooting, and forgets the record of a
 // failed boot once a boot the loader counts was found healthy: that image boots for good now.
 func TestHealthWaitHealthy(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	for _, tc := range []struct {
 		name   string
 		h      *Health
@@ -234,7 +254,7 @@ func TestHealthWaitEndsAtTheDeadline(t *testing.T) {
 	}()
 	h := espWith(t, "chalkos_2.efi", "chalkos_1.efi", "chalkos_2+2-1.efi")
 	r := &tooltest.Runner{Rules: []tooltest.Rule{journalRule}}
-	_, cert := kubernetestest.ChalkdServing(t)
+	_, cert := chalkdServing(t)
 	h.Run, h.Chalkd, h.NodeCertificate = r, ln.Addr().String(), cert
 	done := make(chan error, 1)
 	start := time.Now()
@@ -321,7 +341,7 @@ func TestHealthPresentsTheNodeCertificate(t *testing.T) {
 // A trial's health check leaves out its own units besides the image's, and leaves the image's
 // check as it was.
 func TestHealthCheckIgnoring(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	units := tooltest.Rule{Prefix: "systemctl list-dependencies --all --plain --no-legend --no-pager multi-user.target sysinit.target", Out: bootUnits}
 	failed := tooltest.Rule{Prefix: "systemctl list-units --state=failed", Out: "broken.service loaded failed failed Something\nchalkd.service loaded failed failed Something\n"}
 	h := &Health{Run: &tooltest.Runner{Rules: []tooltest.Rule{units, failed}}, Chalkd: addr, NodeCertificate: cert, IgnoreUnits: []string{"chalkd.service"}}
@@ -388,7 +408,7 @@ func programRequest(t *testing.T, p runner.Program) *hookv1.ProgramRequest {
 
 // A node health hook runs on the booting node after the other checks, for a run of the boot.
 func TestHealthNodeHookOK(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK", "message": "ready"}`)
 	if err := h.Check(context.Background()); err != nil {
 		t.Fatal(err)
@@ -411,7 +431,7 @@ func TestHealthNodeHookOK(t *testing.T) {
 
 // A hook's RETRY keeps the check waiting for the delay it asks.
 func TestHealthNodeHookRetry(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	retry := `{"result": "RESULT_RETRY", "retryAfter": "5s", "message": "replaying the WAL"}`
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, retry, retry, `{"result": "RESULT_OK"}`)
 	h.Interval = time.Hour
@@ -428,7 +448,7 @@ func TestHealthNodeHookRetry(t *testing.T) {
 
 // A hook's DENIED fails the boot at once, and the record of the failed boot says why.
 func TestHealthNodeHookDenied(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute,
 		`{"result": "RESULT_DENIED", "reason": {"reason": "WAL_CORRUPT"}, "message": "wal segment 0000000A unreadable"}`)
 	e := espWith(t, "chalkos_2.efi", "chalkos_1.efi", "chalkos_2+2-1.efi")
@@ -449,7 +469,7 @@ func TestHealthNodeHookDenied(t *testing.T) {
 
 // Once the flavor's own check fails, the hooks are not asked.
 func TestHealthNodeHookAfterPlugin(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
 	h.Flavor = healthHook{true, errors.New("the service is not ready")}
 	if err := h.Check(context.Background()); err == nil || err.Error() != "the service is not ready" || len(r.programs()) != 0 {
@@ -464,7 +484,7 @@ func TestHealthNodeHookAfterPlugin(t *testing.T) {
 
 // A hook has what is left of the boot's health deadline, at most its own timeout.
 func TestHealthNodeHookTimeout(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	for _, tc := range []struct {
 		name          string
 		timeout, want time.Duration
@@ -488,7 +508,7 @@ func TestHealthNodeHookTimeout(t *testing.T) {
 }
 
 func TestNodeNameOf(t *testing.T) {
-	_, cert := kubernetestest.ChalkdServing(t)
+	_, cert := chalkdServing(t)
 	if name, err := NodeNameOf(cert); err != nil || name != "n1" {
 		t.Errorf("name %q, %v", name, err)
 	}
@@ -512,7 +532,7 @@ func blockingHook(r *fixtureRunner, release <-chan struct{}) {
 // Status's checks share one run of the node health hooks and reuse its answer for a while, without
 // logging it; the boot's health check and a trial's confirmation always ask the hooks again.
 func TestHealthNodeHookRecent(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	h, r, j := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
 	testwait.Bubble(t, func(t *testing.T) {
 		looks := func() int { return len(r.programs()) }
@@ -557,7 +577,7 @@ func TestHealthNodeHookRecent(t *testing.T) {
 // A status check whose caller gives up ends the shared run for it alone: a caller that waited for
 // that run starts its own, whose answer the next check reuses.
 func TestHealthNodeHookRecentCanceled(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
 	testwait.Bubble(t, func(t *testing.T) {
 		looks := func() int { return len(r.programs()) }
@@ -593,7 +613,7 @@ func TestHealthNodeHookRecentCanceled(t *testing.T) {
 // late is waited for, and a bundle that does not load leaves each check unhealthy with the error,
 // trying again, until the wait's deadline records the boot.
 func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
-	addr, cert := kubernetestest.ChalkdServing(t)
+	addr, cert := chalkdServing(t)
 	data, err := os.ReadFile(cert)
 	if err != nil {
 		t.Fatal(err)

@@ -72,9 +72,8 @@ func TestIdentityNamesNoRole(t *testing.T) {
 	}
 }
 
-// TestSwapVolumeWithoutKubernetes takes a swap volume on a node whose image runs no Kubernetes,
-// as no kubelet refuses it there.
-func TestSwapVolumeWithoutKubernetes(t *testing.T) {
+// TestSwapVolume takes a swap volume: the core translation refuses none.
+func TestSwapVolume(t *testing.T) {
 	s, err := parseSet(t, minimal+
 		"---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: swap}\nspec: {size: 4G, format: swap}\n")
 	if err != nil {
@@ -100,7 +99,6 @@ func TestIdentityHostname(t *testing.T) {
 		"no Host":                   {"", "n1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// A node of an image without Kubernetes, which holds no Node.
 			s, err := parseSet(t, minimal+tc.docs)
 			if err != nil {
 				t.Fatal(err)

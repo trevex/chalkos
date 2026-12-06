@@ -21,7 +21,7 @@ import (
 // the nodes itself.
 func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver) {
 	t.Helper()
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	var specs []rotationtest.Spec
 	for _, name := range names {
 		specs = append(specs, rotationtest.Spec{Name: name})
@@ -237,7 +237,7 @@ func TestStepRefuses(t *testing.T) {
 	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}}); !errors.Is(err, rotation.ErrNoRotation) {
 		t.Errorf("err = %v, want ErrNoRotation", err)
 	}
-	_, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "nope"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true})
+	_, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "nope"}, Declarations: secretstest.Declarations(), Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || !strings.Contains(err.Error(), "cluster lab declares no material or group nope") || store.Secrets().Rotating() {
 		t.Errorf("err = %v, want a target nothing rotates refused and no rotation begun", err)
 	}
@@ -248,10 +248,10 @@ func TestStepRefuses(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the OS CA rotates") || store.Secrets().RotationOf("lab") != nil {
 		t.Errorf("err = %v, want the node CA's rotation refused beside the OS CA's", err)
 	}
-	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "cas"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true}); err != nil {
+	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "cas"}, Declarations: secretstest.Declarations(), Begin: true}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true})
+	_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, Declarations: secretstest.Declarations(), Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); !ok {
 		t.Errorf("err = %v, want ErrRotationRuns", err)
 	}

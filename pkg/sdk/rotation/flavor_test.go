@@ -19,7 +19,7 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// fakeFlavor runs the service-account key's rotation as a flavor would: each node applies a phase
+// fakeFlavor runs the token key's rotation as a flavor would: each node applies a phase
 // it is delivered, side by side or in turn, and the rotation pauses after its refresh.
 type fakeFlavor struct {
 	c      *rotationtest.Cluster
@@ -36,7 +36,7 @@ type fakeFlavor struct {
 	notReady map[string]bool
 }
 
-var beginKey = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}, Declarations: secretstest.KubernetesDeclarations(), Begin: true}
+var beginKey = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Declarations: secretstest.Declarations(), Begin: true}
 
 func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 	return &fakeFlavor{c: c, applied: map[string]clustersecrets.Phase{}, notReady: map[string]bool{}}
@@ -45,7 +45,7 @@ func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 func (f *fakeFlavor) Name() string { return "fake" }
 
 func (f *fakeFlavor) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
-	return t.Name == "serviceAccountKey"
+	return t.Name == "tokenKey"
 }
 
 func (f *fakeFlavor) CheckStart(context.Context, *rotation.Run) error { return nil }
@@ -245,7 +245,7 @@ func TestStepWaitsForAGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := p.WaitingFor.Guard; g == nil || g.Target.Name != "serviceAccountKey" || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
+	if g := p.WaitingFor.Guard; g == nil || g.Target.Name != "tokenKey" || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
 		t.Fatalf("guard %+v, saved %q", g, p.Saved)
 	}
 	if p.RequeueAfter <= 59*time.Minute || p.RequeueAfter > time.Hour {

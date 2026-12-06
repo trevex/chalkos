@@ -16,12 +16,10 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
@@ -77,17 +75,9 @@ func (a *app) loadAt(ctx context.Context, path string) (*cluster, error) {
 	return a.loadCluster(ctx, flavor.ClusterFlags{Fleet: path})
 }
 
-// testClusterYAML is the cluster's Kubernetes Cluster document, of the kind's defaults and the
-// endpoint https://10.0.0.10:6443, and the Endpoint it references, which the nodes share.
-const testClusterYAML = testClusterDoc + "---\n" + testEndpointYAML
-
-// testClusterDoc is the Cluster document of testClusterYAML alone.
-const testClusterDoc = `apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: default}
-spec:
-  endpoint: {endpointRef: {name: api, port: apiserver}}
-  images: ` + kubernetestest.Images + "\n"
+// testClusterYAML is the cluster's shared documents: the Endpoint api at 10.0.0.10 with the ports
+// apiserver and chalkd.
+const testClusterYAML = testEndpointYAML
 
 // testEndpointYAML is the Endpoint api at 10.0.0.10 with the ports apiserver and chalkd.
 const testEndpointYAML = `apiVersion: chalkos.dev/v1alpha1
@@ -96,25 +86,15 @@ metadata: {name: api}
 spec: {addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
 `
 
-// testFlannelYAML is a Flannel document that takes VXLAN from n1's network alone.
-const testFlannelYAML = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {vxlanSourceSubnets: [10.0.0.0/24]}\n"
-
-// closeVXLAN adds testFlannelYAML to the cluster.yaml in dir, so validate warns of no open VXLAN.
-func closeVXLAN(t *testing.T, dir string) {
-	t.Helper()
-	path := filepath.Join(dir, "cluster.yaml")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, path, string(data)+testFlannelYAML)
-}
-
 // n1's documents: its system disk of serial chalk-target and its static address.
 const (
 	n1SystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}}\n"
 	n1Network    = "apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.11/24]}}\n"
 )
+
+// n1TimeSync has n1 also take the time servers DHCP announces, which the effect chrony-dhcp
+// restarts a unit for.
+const n1TimeSync = "apiVersion: time.chalkos.dev/v1alpha1\nkind: TimeSync\nmetadata: {name: default}\nspec: {dhcp: true}\n"
 
 // testRootHash is the root hash of the test image directory's metadata.json.
 var testRootHash = strings.Repeat("ab", 32)
@@ -134,21 +114,18 @@ func writeFleet(t *testing.T, dir string, docs ...string) string {
 }
 
 // writeImageDir writes what chalkctl reads of an image directory besides the image itself:
-// metadata.json of the name, platform and root hash, the fixture schemas, and with kubernetes
-// the Kubernetes flavor and facts of an image with Kubernetes.
-func writeImageDir(t *testing.T, dir, name, platform, rootHash string, kubernetes bool) {
+// metadata.json of the name, platform and root hash, the fixture schemas, and with flavored the
+// chalktest flavor and the materials secretstest.Declarations declares.
+func writeImageDir(t *testing.T, dir, name, platform, rootHash string, flavored bool) {
 	t.Helper()
-	if kubernetes {
-		writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), testImageJSON)
-		declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	flavor := ""
+	if flavored {
+		declared, err := json.Marshal(secretstest.Declarations())
 		if err != nil {
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(dir, materials.File), string(declared))
-	}
-	flavor := ""
-	if kubernetes {
-		flavor = "kubernetes"
+		flavor = secretstest.Flavor
 	}
 	writeFile(t, filepath.Join(dir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "flavor": %q, "rootHash": %q, "kinds": []}`, name, platform, flavor, rootHash))
 	schematest.Copy(t, filepath.Join(dir, "schemas"), sdktest.Schemas...)
@@ -245,7 +222,6 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 	ta.withoutSecrets(t)
 	unencrypted := strings.Replace(n1SystemDisk, "spec: {disk: {serial: chalk-target}}", "spec: {disk: {serial: chalk-target}, encryption: {mode: none}}", 1)
 	path := writeFleet(t, ta.dir, unencrypted, n1Network)
-	closeVXLAN(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
@@ -257,55 +233,11 @@ func TestValidateWarnsOfUnencryptedState(t *testing.T) {
 	}
 	ta.stderr.Reset()
 	path = writeFleet(t, ta.dir)
-	closeVXLAN(t, ta.dir)
 	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
 		t.Fatal(err)
 	}
 	if ta.stderr.Len() != 0 {
 		t.Errorf("stderr = %q for an encrypted STATE, want nothing", ta.stderr)
-	}
-}
-
-// TestValidateWarnsOfOpenVXLAN warns of flannel's VXLAN taken from any source and suggests the
-// network of n1's static address; a Flannel document with vxlanSourceSubnets draws no warning.
-func TestValidateWarnsOfOpenVXLAN(t *testing.T) {
-	ta := newTestApp(t)
-	ta.withoutSecrets(t)
-	path := writeFleet(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
-		t.Fatal(err)
-	}
-	if want := "warning: Flannel: vxlanSourceSubnets is empty, so every node takes flannel's VXLAN from any source, " +
-		"and any host that reaches a node can send it pod traffic from forged pod addresses; set it to the networks of the " +
-		"nodes' addresses, such as vxlanSourceSubnets: [10.0.0.0/24], which covers the addresses the fleet documents give\n"; ta.stderr.String() != want {
-		t.Errorf("stderr = %q, want %q", ta.stderr, want)
-	}
-	ta.stderr.Reset()
-	closeVXLAN(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
-		t.Fatal(err)
-	}
-	if ta.stderr.Len() != 0 {
-		t.Errorf("stderr = %q with vxlanSourceSubnets, want nothing", ta.stderr)
-	}
-}
-
-// TestValidateTheCluster refuses fleet documents whose nodes hold different Cluster specs, as every
-// delivery does before it reaches a node.
-func TestValidateTheCluster(t *testing.T) {
-	dir := t.TempDir()
-	path := writeFleet(t, dir)
-	// cluster.yaml holds nothing; n1 and n2 each get a Cluster document of another endpoint.
-	writeFile(t, filepath.Join(dir, "cluster.yaml"), "")
-	cluster := "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, domain: %s, images: " + kubernetestest.Images + "}\n---\n" + testEndpointYAML
-	writeFile(t, filepath.Join(dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "a.local")}, "---\n"))
-	writeFile(t, filepath.Join(dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, fmt.Sprintf(cluster, "b.local")}, "---\n"))
-	writeFile(t, path, testFleetYAML+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
-	ta := newTestApp(t)
-	for _, args := range [][]string{{"validate", "n1"}, {"config", "apply", "n1"}} {
-		if err := ta.run(context.Background(), append(args, "--fleet", path)); err == nil || !strings.Contains(err.Error(), `the nodes hold different Cluster specs: spec.domain is "a.local" on n1, "b.local" on n2`) {
-			t.Errorf("%s of nodes of different Cluster specs = %v", args[0], err)
-		}
 	}
 }
 
@@ -322,38 +254,38 @@ func TestValidateRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 	}
 }
 
-// TestValidateKubernetes checks a Kubernetes node's config against its image's image.json as the
-// node does, and names a node whose image directory holds no image.
-func TestValidateKubernetes(t *testing.T) {
+// TestValidateEachNodesImage checks each node's config against its own image's directory, and
+// names a node whose image directory holds no image.
+func TestValidateEachNodesImage(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeNodes(t, ta.dir, []testNode{{"cp1", kubernetes.KindControlPlane, "k8s-metal"}, {"n1", "", "plain-metal"}}, nil)
-	writeImageDir(t, filepath.Join(ta.dir, "images", "k8s-metal"), "k8s-metal", "metal", testRootHash, true)
+	path := writeNodes(t, ta.dir, []testNode{{"n2", "", "node-metal"}, {"n1", "", "plain-metal"}}, nil)
+	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, false)
 	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
 	if err == nil || !strings.Contains(err.Error(), "the config of 1 node is invalid") ||
 		!strings.Contains(err.Error(), "images/plain-metal has no metadata.json; build the image or link its directory there") {
 		t.Errorf("validate without n1's image = %v", err)
 	}
-	if !strings.Contains(ta.stdout.String(), "cp1: valid for the image k8s-metal (k8s-metal on metal, root hash ") {
-		t.Errorf("stdout = %q, want cp1 valid", ta.stdout)
+	if !strings.Contains(ta.stdout.String(), "n2: valid for the image node-metal (node-metal on metal, root hash ") {
+		t.Errorf("stdout = %q, want n2 valid", ta.stdout)
 	}
 	// A plain HTTP mirror endpoint whose host has no Registry that allows it is refused.
 	mirror := "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: local}\nspec: {registry: \"localhost:5000\", endpoints: [\"http://10.0.2.100:5000\"]}\n"
-	data, _ := os.ReadFile(filepath.Join(ta.dir, "nodes", "cp1.yaml"))
-	writeFile(t, filepath.Join(ta.dir, "nodes", "cp1.yaml"), string(data)+"---\n"+mirror)
-	if err := ta.run(context.Background(), []string{"validate", "cp1", "--fleet", path}); err == nil || !strings.Contains(err.Error(), "node cp1: ") || !strings.Contains(err.Error(), "is plain HTTP, which nothing authenticates; give 10.0.2.100:5000 a Registry with insecure: true") {
+	data, _ := os.ReadFile(filepath.Join(ta.dir, "nodes", "n2.yaml"))
+	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(data)+"---\n"+mirror)
+	if err := ta.run(context.Background(), []string{"validate", "n2", "--fleet", path}); err == nil || !strings.Contains(err.Error(), "node n2: ") || !strings.Contains(err.Error(), "is plain HTTP, which nothing authenticates; give 10.0.2.100:5000 a Registry with insecure: true") {
 		t.Errorf("validate of a plain HTTP mirror = %v", err)
 	}
 }
 
-// testNode is a node of a test cluster: its name, Kubernetes kind and the name of its image.
-type testNode struct{ name, kind, image string }
+// testNode is a node of a test cluster: its name, its image's flavor, "" for a plain image, and
+// the name of its image.
+type testNode struct{ name, flavor, image string }
 
 // writeNodes writes the fleet documents of the cluster lab with the nodes, the i-th at
 // 10.0.0.<11+i> on metal with its image, whose directory images gives by name, else
 // images/<image> below dir; an image given as oci:<reference> is named by its reference in a
-// registry. The nodes of each image are the pool pool-<image>. A node of a kind gets a Kubernetes
-// Node, and the cluster is of the Kubernetes flavor when a node has a kind. The nodes
-// share testClusterYAML. It returns the path of the fleet documents.
+// registry. The nodes of each image are the pool pool-<image>. The cluster is of the flavor a
+// node's image has, if any. The nodes share testClusterYAML. It returns the path of the fleet documents.
 func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]string) string {
 	t.Helper()
 	var defined, order []string
@@ -361,9 +293,6 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 	for i, n := range nodes {
 		docs := []string{n1SystemDisk,
 			fmt.Sprintf("apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.%d/24]}}\n", 11+i)}
-		if n.kind != "" {
-			docs = append(docs, nodeDoc(n.kind))
-		}
 		writeFile(t, filepath.Join(dir, "nodes", n.name+".yaml"), strings.Join(docs, "---\n"))
 		if _, ok := listed[n.image]; !ok {
 			order = append(order, n.image)
@@ -380,8 +309,8 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 		listed[n.image] += fmt.Sprintf("    %s: {address: 10.0.0.%d, files: [nodes/%s.yaml]}\n", n.name, 11+i, n.name)
 	}
 	clusterSpec := "{files: [cluster.yaml]}"
-	if slices.ContainsFunc(nodes, func(n testNode) bool { return n.kind != "" }) {
-		clusterSpec = "{flavor: kubernetes, files: [cluster.yaml]}"
+	if i := slices.IndexFunc(nodes, func(n testNode) bool { return n.flavor != "" }); i >= 0 {
+		clusterSpec = "{flavor: " + nodes[i].flavor + ", files: [cluster.yaml]}"
 	}
 	docs := []string{
 		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n  images:\n" + strings.Join(defined, ""),
@@ -395,15 +324,10 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// nodeDoc is a Kubernetes Node document of the type.
-func nodeDoc(nodeType string) string {
-	return "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: " + nodeType + "}\n"
-}
-
 // fleetVersion is the version of n1's config as the fleet documents at path gives it.
 func fleetVersion(t *testing.T, path string) string {
 	t.Helper()
-	c, err := builtin().loadAt(context.Background(), path)
+	c, err := (&app{}).loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +387,7 @@ func TestInstallTakesItsImageFromTheFleet(t *testing.T) {
 	s.Installer = true
 	var got install.PartsRequest
 	var checked install.Checked
-	checkingFromParts(s, newCheckerStore(t, ""), &got, new([]byte), &checked)
+	checkingFromParts(s, newCheckerStore(t), &got, new([]byte), &checked)
 	addr := ta.startNode(t, s)
 	args := []string{"install", "n1", "--fingerprint", s.Fingerprint, "--fleet", path, "--address", addr}
 	if err := ta.run(context.Background(), args); err != nil {
@@ -534,7 +458,7 @@ func TestStatusComparesWithTheFleet(t *testing.T) {
 func TestAddressFromTheFleet(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFleet(t, dir)
-	c, err := builtin().loadAt(context.Background(), path)
+	c, err := (&app{}).loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +469,7 @@ func TestAddressFromTheFleet(t *testing.T) {
 		t.Errorf("address with --address = %q, %q, %v", addr, source, err)
 	}
 	writeFile(t, path, strings.Replace(testFleetYAML, "address: 10.0.0.11, ", "", 1))
-	if c, err = builtin().loadAt(context.Background(), path); err != nil {
+	if c, err = (&app{}).loadAt(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := c.address("", "n1"); err == nil || !strings.Contains(err.Error(), "name no address of n1; pass --address") {
@@ -630,7 +554,7 @@ func TestCommandsThatNeedFleetDocuments(t *testing.T) {
 // directory cannot be read.
 func TestImageLineOfAStagedImage(t *testing.T) {
 	dir := t.TempDir()
-	c, err := builtin().loadAt(context.Background(), writeFleet(t, dir))
+	c, err := (&app{}).loadAt(context.Background(), writeFleet(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -672,7 +596,7 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "images", "test-metal", "metadata.json")); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = builtin().loadAt(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
+	if c, err = (&app{}).loadAt(context.Background(), filepath.Join(dir, "chalkos.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: running}); !strings.Contains(got, "its store is not compared with its image in the fleet documents: ") || !strings.Contains(got, "has no metadata.json") {
@@ -684,8 +608,7 @@ func TestImageLineOfAStagedImage(t *testing.T) {
 const passwordSystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}, encryption: {fallback: password}}\n"
 
 // TestPartialClusterRefusals refuses, without fleet documents and with the secrets file at hand,
-// the commands that need the nodes' config or the cluster's endpoint, and etcd members without
-// --via.
+// the commands that need the nodes' config.
 func TestPartialClusterRefusals(t *testing.T) {
 	ta := newTestApp(t)
 	for _, tc := range []struct {
@@ -694,8 +617,6 @@ func TestPartialClusterRefusals(t *testing.T) {
 	}{
 		{[]string{"rotate", "os-ca"}, "rotate needs fleet documents"},
 		{[]string{"recovery-key", "n1"}, "recovery-key needs fleet documents"},
-		{[]string{"kubeconfig"}, "kubeconfig needs fleet documents"},
-		{[]string{"etcd", "members"}, "--via"},
 	} {
 		if err := ta.run(context.Background(), tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s = %v, want %q", strings.Join(tc.args, " "), err, tc.want)
@@ -714,7 +635,7 @@ func TestFleetFromEnvironment(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv(fleet.Env, path)
-	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
+	if c, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
 		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", fleet.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err != nil {
@@ -722,13 +643,13 @@ func TestFleetFromEnvironment(t *testing.T) {
 	}
 
 	t.Setenv(fleet.Env, missing)
-	if _, err := builtin().loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
+	if _, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
 	}
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
 	}
-	if c, err := builtin().loadCluster(ctx, flavor.ClusterFlags{Fleet: path}); err != nil || c.Partial() {
+	if c, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{Fleet: path}); err != nil || c.Partial() {
 		t.Errorf("loadCluster with --fleet over $%s = %+v, %v, want the lab", fleet.Env, c, err)
 	}
 	if err := ta.run(ctx, []string{"validate", "--fleet", path}); err != nil {
@@ -826,7 +747,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	}
 	// config apply compares the node it delivers to with every other node of the fleet documents,
 	// with the same function; without fleet documents it compares nothing.
-	c, err := builtin().loadAt(context.Background(), path)
+	c, err := (&app{}).loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -837,7 +758,7 @@ func TestValidateRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	if _, err := c.fixedAcross(ct, "n2", c.NodeNames()); err == nil || !strings.Contains(err.Error(), `Demo d: spec.mode is "safe" on n2 and "fast" on n1`) {
 		t.Errorf("fixedAcross = %v", err)
 	}
-	if _, err := builtin().partialCluster().fixedAcross(ct, "n2", nil); err != nil {
+	if _, err := (&app{}).partialCluster().fixedAcross(ct, "n2", nil); err != nil {
 		t.Errorf("fixedAcross on a partial cluster = %v", err)
 	}
 }
@@ -916,7 +837,7 @@ func TestFixedFieldsWarnOfAnUnreadableContract(t *testing.T) {
 				"the image of node n2 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 				"the image of node n3 cannot be read, so chalkctl compared node n1 with it only on the fields n1's image marks: ",
 			}
-			c, err := builtin().loadAt(context.Background(), path)
+			c, err := (&app{}).loadAt(context.Background(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -987,7 +908,7 @@ func TestFixedFieldsRefuseAKindDeclaredApart(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err == nil || err.Error() != "the nodes n1 and n2"+kind {
 		t.Errorf("validate = %v, want the nodes n1 and n2%s", err, kind)
 	}
-	c, err := builtin().loadAt(context.Background(), path)
+	c, err := (&app{}).loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

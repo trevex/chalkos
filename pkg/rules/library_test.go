@@ -113,7 +113,7 @@ func TestMapsIterateInKeyOrder(t *testing.T) {
 	}
 }
 
-// An address range's last address, addresses in order, and ranges of ports as the router kinds
+// An address range's last address, addresses in order, and ranges of ports as a kind may
 // write them.
 func TestLibraryAddressesAndPorts(t *testing.T) {
 	for _, tc := range []struct {

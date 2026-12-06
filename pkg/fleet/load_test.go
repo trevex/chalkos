@@ -33,7 +33,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
-  flavor: kubernetes
+  flavor: chalktest
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -76,7 +76,7 @@ func TestLoadTheSmallestFleet(t *testing.T) {
 	if got := c.NodeNames(); !slices.Equal(got, []string{"cp1", "cp2", "cp3"}) {
 		t.Fatalf("nodes %v", got)
 	}
-	if c.Spec.Flavor != "kubernetes" || s.Fleet.Spec.Secrets.File.Path != filepath.Join(dir, "secrets.age") {
+	if c.Spec.Flavor != "chalktest" || s.Fleet.Spec.Secrets.File.Path != filepath.Join(dir, "secrets.age") {
 		t.Fatalf("flavor %q, secrets %+v", c.Spec.Flavor, s.Fleet.Spec.Secrets.File)
 	}
 	if _, err := s.Cluster("edge"); err == nil || err.Error() != "the fleet has no cluster edge; its clusters are cluster" {
@@ -121,8 +121,8 @@ func TestLoadRefuses(t *testing.T) {
 			`chalkos.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster and StaticMachinePool documents of fleet.chalkos.dev/v1alpha1`},
 		"a controller kind": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: w}\nspec: {}\n")},
 			`MachinePool "w" is read by the chalkos controller; chalkctl reads Fleet, Cluster and StaticMachinePool documents`},
-		"a config document in a directory": {map[string]string{"fleet.yaml": fleetDoc("f", images), "cluster.yaml": "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {}\n"},
-			`cluster.yaml: Cluster "default" of kubernetes.chalkos.dev/v1alpha1 is a config document; reference it from files`},
+		"a config document in a directory": {map[string]string{"fleet.yaml": fleetDoc("f", images), "cluster.yaml": "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {}\n"},
+			`cluster.yaml: Host "default" of chalkos.dev/v1alpha1 is a config document; reference it from files`},
 		"another version": {map[string]string{"chalkos.yaml": strings.Replace(fleetDoc("f", images), "v1alpha1", "v1beta1", 1)},
 			`chalkos.yaml: Fleet "f" of fleet.chalkos.dev/v1beta1: chalkctl reads fleet.chalkos.dev/v1alpha1`},
 		"Fleet.spec.paused": {map[string]string{"chalkos.yaml": fleetDoc("cluster", "{paused: true}")},
@@ -290,7 +290,7 @@ func TestRotationPolicyNarrowed(t *testing.T) {
 	if !c.RotationPolicy().Auto {
 		t.Error("the cluster does not take the Fleet's rotationPolicy")
 	}
-	write(t, dir, "chalkos.yaml", strings.Replace(docs, "  flavor: kubernetes\n", "  flavor: kubernetes\n  rotationPolicy: {auto: false}\n", 1))
+	write(t, dir, "chalkos.yaml", strings.Replace(docs, "  flavor: chalktest\n", "  flavor: chalktest\n  rotationPolicy: {auto: false}\n", 1))
 	if s, err = Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,11 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,24 +26,21 @@ const builtinsDescription = "The change rules, facts, validators, outputs, effec
 const builtinsIntro = "# Built-ins\n\n" +
 	"This page is for image authors and operators who want to know why a node refused a config,\n" +
 	"what a delivery reloads and restarts, or what `chalkctl node diag` runs. It lists the change\n" +
-	"rules, facts, validators, outputs, effects and diagnostics that chalkos's own modules declare:\n" +
-	"those of every image, and those that images with Kubernetes and router images add. An extension\n" +
-	"declares more with the [Extension API](extension-api.md), and its validators, outputs, effects\n" +
-	"and diagnostics take names other than these.\n"
+	"rules, facts, validators, outputs, effects and diagnostics that chalkos's own modules declare\n" +
+	"for every image. An extension declares more with the [Extension API](extension-api.md), and its\n" +
+	"validators, outputs, effects and diagnostics take names other than these.\n"
 
 // builtinsSources closes the page of built-ins.
 const builtinsSources = "\nSources: the schemas, `facts.json`, `validators.json`, `outputs.json`, `effects.json` and\n" +
-	"`diagnostics.json` that an image holds in `/etc/chalkos`, of an image with the Kubernetes flavor,\n" +
-	"of one without a flavor and of a router image, which the node modules in `modules/node/`\n" +
-	"declare.\n"
+	"`diagnostics.json` that an image holds in `/etc/chalkos`, of an image without a flavor, which\n" +
+	"the node modules in `modules/node/` declare.\n"
 
 // The openings of the page's sections.
 const (
 	validatorsIntro = "A validator checks what several documents mean together, which no rule of one kind sees,\n" +
 		"after the change rules and before the outputs render. [Validate config with a\n" +
 		"program](../build/validate-config.md) describes them. Each table gives the kinds a validator\n" +
-		"reads and the command chalkd runs it as. `chalkctl validate` runs the validators it links, the\n" +
-		"router flavor's `router`, whose refusals the pages of [Run a router](../router/index.md) list.\n"
+		"reads and the command chalkd runs it as.\n"
 	rulesIntro = "A change rule refuses a config that breaks it before the node applies any of it.\n" +
 		"[Guard changes with rules and facts](../build/guard-changes.md) describes how rules are written\n" +
 		"and where they run. Each table holds a kind's rules: the field a field rule sits on, or `—` for\n" +
@@ -97,80 +92,37 @@ type builtinImage struct {
 	declared []schema.Kind
 }
 
-// writeBuiltins writes the built-ins page from three rules images, as
-// system.build.chalkosRulesImage lays them out: one with the Kubernetes flavor at def, one without
-// a flavor at plain and a router image's at router. The plain image's built-ins are every
-// image's; the rest belong to images with Kubernetes or router images, and one of every image that
-// the router image declares otherwise is listed again with router images.
-func writeBuiltins(page, def, plain, router string) error {
-	d, err := readBuiltinImage(def)
+// writeBuiltins writes the built-ins page from the rules image at dir, as
+// system.build.chalkosRulesImage lays it out: that of an image without a flavor, whose built-ins
+// are every image's.
+func writeBuiltins(page, dir string) error {
+	img, err := readBuiltinImage(dir)
 	if err != nil {
 		return err
 	}
-	p, err := readBuiltinImage(plain)
-	if err != nil {
-		return err
-	}
-	r, err := readBuiltinImage(router)
-	if err != nil {
-		return err
-	}
-
 	var b strings.Builder
 	b.WriteString(frontMatter("Built-ins", builtinsDescription))
 	b.WriteString(builtinsIntro)
-
-	everyRules, kubeRules, err := splitRules(d.kinds, p.kinds, "the default image")
-	if err != nil {
-		return err
-	}
-	_, routerRules, err := splitRules(r.kinds, p.kinds, "the router image")
-	if err != nil {
-		return err
-	}
 	fmt.Fprintf(&b, "\n## Change rules { #change-rules }\n\n%s", rulesIntro)
-	taken := map[string]bool{}
-	shared := sharedKindNames(d.declared, p.declared, r.declared)
-	writeRulesSection(&b, "rules-every-image", "The rules of the kinds every image accepts.", everyRules, taken, shared)
-	writeRulesSection(&b, "rules-kubernetes", "The rules of the kinds that images with Kubernetes accept, and those they add to other kinds.", kubeRules, taken, shared)
-	writeRulesSection(&b, "rules-router-images", "The rules of the kinds that router images accept, and those they add to other kinds.", routerRules, taken, shared)
-
-	parts := []error{
-		writePart(&b, "fact", "Facts", factsIntro, "declares", d, p, r, writeFacts, func(i builtinImage) map[string]facts.Definition { return i.facts }),
-		writePart(&b, "validator", "Validators", validatorsIntro, "runs", d, p, r, writeValidators, func(i builtinImage) map[string]outputs.Validator { return i.validators }),
-		writePart(&b, "output", "Outputs", outputsIntro, "renders", d, p, r, writeOutputs, func(i builtinImage) map[string]outputs.Definition { return i.outputs }),
-		writePart(&b, "effect", "Effects", effectsIntro, "declares", d, p, r, writeEffects, func(i builtinImage) map[string]effects.Definition { return i.effects }),
-		writePart(&b, "diagnostic", "Diagnostics", diagnosticsIntro, "declares", d, p, r, writeDiagnostics, func(i builtinImage) map[string]diagnostics.Definition { return i.diagnostics }),
-	}
-	if err := errors.Join(parts...); err != nil {
-		return err
-	}
+	writeRules(&b, img.kinds, sharedKindNames(img.declared))
+	writePart(&b, "fact", "Facts", factsIntro, img, writeFacts, img.facts)
+	writePart(&b, "validator", "Validators", validatorsIntro, img, writeValidators, img.validators)
+	writePart(&b, "output", "Outputs", outputsIntro, img, writeOutputs, img.outputs)
+	writePart(&b, "effect", "Effects", effectsIntro, img, writeEffects, img.effects)
+	writePart(&b, "diagnostic", "Diagnostics", diagnosticsIntro, img, writeDiagnostics, img.diagnostics)
 	b.WriteString(builtinsSources)
 	return os.WriteFile(page, []byte(b.String()), 0o644)
 }
 
-// writePart writes the section of one sort of built-in, such as "fact", under heading: those of
-// every image, which every image declares, runs or renders as verb says, those images with
-// Kubernetes add, and those router images add or declare otherwise. write writes a subsection of
-// them, and of reads the sort from an image.
-func writePart[T any](b *strings.Builder, sort, heading, intro, verb string, d, p, r builtinImage, write func(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage), of func(builtinImage) map[string]T) error {
-	every, kube, err := splitEvery(sort, of(d), of(p))
-	if err != nil {
-		return err
+// writePart writes the section of one sort of built-in, such as "fact", under heading: its
+// opening and a table of defs by name, which write writes, or None.
+func writePart[T any](b *strings.Builder, sort, heading, intro string, img builtinImage, write func(b *strings.Builder, names []string, img builtinImage), defs map[string]T) {
+	fmt.Fprintf(b, "\n## %s { #%ss }\n\n%s\n", heading, sort, intro)
+	if len(defs) == 0 {
+		b.WriteString("None.\n")
+		return
 	}
-	_, router, changed, err := split(sort, "the router image", of(r), of(p))
-	if err != nil {
-		return err
-	}
-	plural := sort + "s"
-	fmt.Fprintf(b, "\n## %s { #%s }\n\n%s", heading, plural, intro)
-	write(b, plural+"-every-image", "The "+plural+" every image "+verb+".", every, nil, d)
-	write(b, plural+"-kubernetes", "The "+plural+" images with Kubernetes add.", kube, nil, d)
-	// A built-in that both flavors' images add, such as FRR's diagnostics, takes the router
-	// section's anchor there, as its row with images with Kubernetes keeps the plain one.
-	both := slices.DeleteFunc(slices.Clone(router), func(n string) bool { return !slices.Contains(kube, n) })
-	write(b, plural+"-router-images", flavorIntro("The "+plural+" router images add", sort, "router images", changed), sortedUnion(router, changed), sortedUnion(changed, both), r)
-	return nil
+	write(b, slices.Sorted(maps.Keys(defs)), img)
 }
 
 // readBuiltinImage reads the schemas, facts.json, validators.json, outputs.json, effects.json and
@@ -219,105 +171,6 @@ func compareKinds(a, b schema.Kind) int {
 	return compareGroupKind(a.Group(), a.Kind, b.Group(), b.Kind)
 }
 
-// splitRules splits the rules of the kinds of def, the image named image, into those of every
-// image, which the plain image has as well, and those its flavor adds. A rule of the plain image
-// that def lacks fails it.
-func splitRules(def, plain []kindRules, image string) (every, added []kindRules, err error) {
-	inDefault := map[string][]builtinRule{}
-	for _, k := range def {
-		inDefault[k.kind.Kind] = k.rules
-	}
-	inPlain := map[string][]builtinRule{}
-	for _, k := range plain {
-		inPlain[k.kind.Kind] = k.rules
-		for _, r := range k.rules {
-			if !slices.Contains(inDefault[k.kind.Kind], r) {
-				return nil, nil, fmt.Errorf("the image without Kubernetes has a rule of %s that %s lacks: %s", k.kind.Kind, image, r.Rule.Rule)
-			}
-		}
-	}
-	for _, k := range def {
-		var shared, more []builtinRule
-		for _, r := range k.rules {
-			if slices.Contains(inPlain[k.kind.Kind], r) {
-				shared = append(shared, r)
-			} else {
-				more = append(more, r)
-			}
-		}
-		if len(shared) > 0 {
-			every = append(every, kindRules{k.kind, shared})
-		}
-		if len(more) > 0 {
-			added = append(added, kindRules{k.kind, more})
-		}
-	}
-	return every, added, nil
-}
-
-// split splits the built-ins of a sort of def, the image named image, into those of every image,
-// which the plain image has alike, those its flavor adds, and those of every image that its flavor
-// declares otherwise, such as an output it renders with another renderer, each by name. A
-// built-in of the plain image that def lacks fails it.
-func split[T any](sort, image string, def, plain map[string]T) (every, added, changed []string, err error) {
-	for _, name := range slices.Sorted(maps.Keys(plain)) {
-		if _, ok := def[name]; !ok {
-			return nil, nil, nil, fmt.Errorf("the image without Kubernetes has the %s %s, which %s lacks", sort, name, image)
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(def)) {
-		p, ok := plain[name]
-		switch {
-		case !ok:
-			added = append(added, name)
-		case reflect.DeepEqual(def[name], p):
-			every = append(every, name)
-		default:
-			changed = append(changed, name)
-		}
-	}
-	return every, added, changed, nil
-}
-
-// splitEvery splits the built-ins of a sort of the default image as split does. The sections of
-// every image show them as the default image declares them, so a built-in of the plain image that
-// it declares otherwise fails it.
-func splitEvery[T any](sort string, def, plain map[string]T) (every, added []string, err error) {
-	every, added, changed, err := split(sort, "the default image", def, plain)
-	if err == nil && len(changed) > 0 {
-		err = fmt.Errorf("the default image declares the %s %s otherwise than the image without Kubernetes", sort, changed[0])
-	}
-	return every, added, err
-}
-
-// flavorIntro is the opening of a flavor's section, intro without its full stop, which names the
-// built-ins of every image that the flavor's images declare otherwise.
-func flavorIntro(intro, sort, images string, changed []string) string {
-	switch len(changed) {
-	case 0:
-		return intro + "."
-	case 1:
-		return fmt.Sprintf("%s, and the %s %s of every image as %s declare it.", intro, sort, code(changed[0]), images)
-	}
-	return fmt.Sprintf("%s, and the %ss %s of every image as %s declare them.", intro, sort, andList(codes(changed), "and"), images)
-}
-
-// sortedUnion is the names of a and b, sorted.
-func sortedUnion(a, b []string) []string {
-	return slices.Sorted(slices.Values(append(slices.Clone(a), b...)))
-}
-
-// rowAnchor is the anchor of a built-in's row: <prefix>-<name>, or, for one of anchored, the
-// section's anchor and the name, such as #outputs-router-images-networkd. anchored are the
-// built-ins whose rows take the section's anchor: those of every image the section's images
-// declare otherwise, and those another flavor's section lists too.
-func rowAnchor(prefix, section, name string, anchored []string) string {
-	if slices.Contains(anchored, name) {
-		return section + "-" + name
-	}
-	return prefix + "-" + name
-}
-
 // inlineLimit is the length of the longest CEL expression a table's row holds; longer ones, and
 // those of several lines, follow the table.
 const inlineLimit = 100
@@ -333,24 +186,17 @@ func textBlock(s string) string {
 	return fence + "text\n" + strings.TrimRight(s, "\n") + "\n" + fence + "\n"
 }
 
-// writeRulesSection writes a section of change rules: a heading and a table per kind. A kind's
-// anchor is #rules-<kind>, or #<anchor>-<kind>, such as #rules-kubernetes-<kind>, for the rules a
-// flavor adds to a kind whose anchor is in taken already. A kind whose name another group's kind
-// carries takes the group in its anchor, as on the page of config kinds.
-func writeRulesSection(b *strings.Builder, anchor, intro string, kinds []kindRules, taken, shared map[string]bool) {
-	fmt.Fprintf(b, "\n### %s { #%s }\n\n", sectionHeading(anchor), anchor)
+// writeRules writes a table per kind of the change rules of kinds, under the anchor
+// #rules-<kind>. A kind whose name another group's kind carries takes the group in its anchor, as
+// on the page of config kinds.
+func writeRules(b *strings.Builder, kinds []kindRules, shared map[string]bool) {
 	if len(kinds) == 0 {
-		b.WriteString("None.\n")
+		b.WriteString("\nNone.\n")
 		return
 	}
-	b.WriteString(intro + "\n")
 	for _, k := range kinds {
 		id := "rules-" + kindAnchor(k.kind, shared)
-		if taken[id] {
-			id = anchor + "-" + kindAnchor(k.kind, shared)
-		}
-		taken[id] = true
-		fmt.Fprintf(b, "\n#### %s { #%s }\n\n", k.kind.Kind, id)
+		fmt.Fprintf(b, "\n### %s { #%s }\n\n", k.kind.Kind, id)
 		b.WriteString("| Rule | Field | Guards | Takes | Expression | Message |\n| --- | --- | --- | --- | --- | --- |\n")
 		var after []string
 		for i, r := range k.rules {
@@ -441,13 +287,9 @@ func codes(items []string) []string {
 	return out
 }
 
-// writeFacts writes a section of facts, and which of the default image's kinds and effects read
+// writeFacts writes a section of facts, and which of the image's kinds and effects read
 // each.
-func writeFacts(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage) {
-	writeSubsection(b, anchor, intro, len(names))
-	if len(names) == 0 {
-		return
-	}
+func writeFacts(b *strings.Builder, names []string, img builtinImage) {
 	b.WriteString("| Fact | Reads | Read by |\n| --- | --- | --- |\n")
 	for _, name := range names {
 		f := img.facts[name]
@@ -505,17 +347,13 @@ func writeFacts(b *strings.Builder, anchor, intro string, names, anchored []stri
 		if len(by) > 0 {
 			readBy = sentence(strings.Join(by, ", and "))
 		}
-		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n", name, strings.ToLower(rowAnchor("fact", anchor, name, anchored)), tableCell(sentence(reads)), readBy)
+		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n", name, strings.ToLower("fact-"+name), tableCell(sentence(reads)), readBy)
 	}
 }
 
 // writeOutputs writes a section of outputs.
-func writeOutputs(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage) {
+func writeOutputs(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.outputs
-	writeSubsection(b, anchor, intro, len(names))
-	if len(names) == 0 {
-		return
-	}
 	b.WriteString("| Output | Inputs | Directory | Renderer | Check |\n| --- | --- | --- | --- | --- |\n")
 	for _, name := range names {
 		o := defs[name]
@@ -524,23 +362,19 @@ func writeOutputs(b *strings.Builder, anchor, intro string, names, anchored []st
 			check = "yes"
 		}
 		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s | %s | %s |\n",
-			name, rowAnchor("output", anchor, name, anchored), strings.Join(codes(o.Inputs), ", "), code(o.Dir), tableCell(renderer(o.Render)), check)
+			name, "output-"+name, strings.Join(codes(o.Inputs), ", "), code(o.Dir), tableCell(renderer(o.Render)), check)
 	}
 }
 
 // writeValidators writes a section of validators, each with the kinds it reads and the command
 // chalkd runs it as: its program with validate and its name.
-func writeValidators(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage) {
+func writeValidators(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.validators
-	writeSubsection(b, anchor, intro, len(names))
-	if len(names) == 0 {
-		return
-	}
 	b.WriteString("| Validator | Inputs | Command |\n| --- | --- | --- |\n")
 	for _, name := range names {
 		v := defs[name]
 		command := strings.Join(append(stripArgv(v.Program), "validate", name), " ")
-		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n", name, rowAnchor("validator", anchor, name, anchored), strings.Join(codes(v.Inputs), ", "), code(command))
+		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n", name, "validator-"+name, strings.Join(codes(v.Inputs), ", "), code(command))
 	}
 }
 
@@ -560,12 +394,8 @@ func renderer(render []string) string {
 }
 
 // writeEffects writes a section of effects, each with when it fires and what it does.
-func writeEffects(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage) {
+func writeEffects(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.effects
-	writeSubsection(b, anchor, intro, len(names))
-	if len(names) == 0 {
-		return
-	}
 	b.WriteString("| Effect | Fires when | Does |\n| --- | --- | --- |\n")
 	var after []string
 	for _, name := range names {
@@ -628,19 +458,15 @@ func writeEffects(b *strings.Builder, anchor, intro string, names, anchored []st
 			does = append(does, "Runs chalkd's action "+code(e.Chalkd)+".")
 		}
 		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n",
-			name, rowAnchor("effect", anchor, name, anchored), tableCell(sentence(strings.Join(fires, ", or "))), tableCell(strings.Join(does, " ")))
+			name, "effect-"+name, tableCell(sentence(strings.Join(fires, ", or "))), tableCell(strings.Join(does, " ")))
 	}
 	b.WriteString(strings.Join(after, ""))
 }
 
 // writeDiagnostics writes a section of diagnostics, each with what it shows and runs, its
 // parameters, its role and the capabilities of its run.
-func writeDiagnostics(b *strings.Builder, anchor, intro string, names, anchored []string, img builtinImage) {
+func writeDiagnostics(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.diagnostics
-	writeSubsection(b, anchor, intro, len(names))
-	if len(names) == 0 {
-		return
-	}
 	b.WriteString("| Diagnostic | Does | Parameters | Role | Capabilities |\n| --- | --- | --- | --- | --- |\n")
 	var after []string
 	for _, name := range names {
@@ -672,7 +498,7 @@ func writeDiagnostics(b *strings.Builder, anchor, intro string, names, anchored 
 		if len(d.Capabilities) > 0 {
 			caps = strings.Join(codes(d.Capabilities), ", ")
 		}
-		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s | %s | %s |\n", name, rowAnchor("diagnostic", anchor, name, anchored), tableCell(does), tableCell(params), d.Role, caps)
+		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s | %s | %s |\n", name, "diagnostic-"+name, tableCell(does), tableCell(params), d.Role, caps)
 	}
 	b.WriteString(strings.Join(after, ""))
 }
@@ -703,29 +529,4 @@ func parameterCell(name string, p diagnostics.Parameter) string {
 		s += ", optional"
 	}
 	return s
-}
-
-// sectionHeadings are the headings of a part's sections, by their anchors less the part's name:
-// the built-ins of every image, and those images with a flavor add.
-var sectionHeadings = map[string]string{
-	"every-image":   "Every image",
-	"kubernetes":    "Images with Kubernetes",
-	"router-images": "Router images",
-}
-
-// sectionHeading is the heading of the section anchor, such as outputs-router-images.
-func sectionHeading(anchor string) string {
-	_, section, _ := strings.Cut(anchor, "-")
-	return sectionHeadings[section]
-}
-
-// writeSubsection writes the heading of a section's built-ins of every image, or of the images
-// with a flavor, and its opening.
-func writeSubsection(b *strings.Builder, anchor, intro string, n int) {
-	fmt.Fprintf(b, "\n### %s { #%s }\n\n", sectionHeading(anchor), anchor)
-	if n == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	b.WriteString(intro + "\n\n")
 }

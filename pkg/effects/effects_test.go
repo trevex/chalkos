@@ -20,12 +20,12 @@ func write(t *testing.T, content string) string {
 // Read reads each effect's triggers and actions.
 func TestRead(t *testing.T) {
 	path := write(t, `{"networkd": {"when": "facts.units != oldFacts.units", "reload": ["systemd-networkd.service"]},
-	  "kubelet": {"outputs": ["cluster"], "restart": ["kubelet.service"], "start": true, "chalkd": "kubernetes:restart"},
+	  "agent": {"outputs": ["cluster"], "restart": ["agent.service"], "start": true, "chalkd": "demo:restart"},
 	  "rack": {"kinds": ["Rack"], "restart": ["rack.service"]}}`)
 	got, err := Read(path)
 	want := map[string]Definition{
 		"networkd": {When: "facts.units != oldFacts.units", Reload: []string{"systemd-networkd.service"}},
-		"kubelet":  {Outputs: []string{"cluster"}, Restart: []string{"kubelet.service"}, Start: true, Chalkd: "kubernetes:restart"},
+		"agent":    {Outputs: []string{"cluster"}, Restart: []string{"agent.service"}, Start: true, Chalkd: "demo:restart"},
 		"rack":     {Kinds: []string{"Rack"}, Restart: []string{"rack.service"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -44,7 +44,7 @@ func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct{ effect, want string }{
 		"no trigger":             {`{"reload": ["a.service"]}`, "effect e: it has none of outputs, kinds and when"},
 		"no action":              {`{"when": "true"}`, "effect e: it restarts, reloads and runs nothing"},
-		"a unit without suffix":  {`{"when": "true", "restart": ["kubelet"]}`, `"kubelet" is no unit name`},
+		"a unit without suffix":  {`{"when": "true", "restart": ["agent"]}`, `"agent" is no unit name`},
 		"a chalkd action":        {`{"when": "true", "chalkd": "stop"}`, `chalkd is "stop", not <flavor>:<action>`},
 		"a hint without text":    {`{"when": "true", "restart": ["a.service"], "hint": {"text": ""}}`, "effect e: its hint has no text"},
 		"a hint's relative file": {`{"when": "true", "restart": ["a.service"], "hint": {"text": "x", "file": "rel"}}`, `its hint's file "rel" is no absolute path`},
@@ -53,7 +53,7 @@ func TestReadRefuses(t *testing.T) {
 		"a relative path":        {`{"when": "true", "run": ["bin/chronyc", "reload"]}`, "names bin/chronyc, which is neither"},
 		"a bare program":         {`{"when": "true", "run": ["chronyc", "reload", "sources"]}`, ""},
 		"a program of the store": {`{"outputs": ["x"], "run": ["/nix/store/x-chrony/bin/chronyc", "reload", "sources"]}`, ""},
-		"chalkd alone":           {`{"when": "true", "chalkd": "kubernetes:reload"}`, ""},
+		"chalkd alone":           {`{"when": "true", "chalkd": "demo:reload"}`, ""},
 		"kinds alone":            {`{"kinds": ["Rack"], "restart": ["a.service"]}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

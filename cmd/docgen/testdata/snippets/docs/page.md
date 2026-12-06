@@ -20,10 +20,10 @@ spec:
       hostnme: node-metal
     ```
 
-A kind no image declares, and a Kubernetes object, which is not checked:
+A kind no image declares, and an object of another API, which is not checked:
 
 ```yaml
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: storage.chalkos.dev/v1alpha1
 kind: Manifest
 metadata: {name: extra}
 spec: {}

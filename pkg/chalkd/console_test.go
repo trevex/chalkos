@@ -75,14 +75,13 @@ func with(codes, more map[string]connect.Code) map[string]connect.Code {
 
 // TestConsoleAuthorisation serves the API on the console's socket with the console role: what
 // each procedure's permission grants the console, its actions only while the image allows them,
-// and nothing else. The modes and the flavors are checked first, as for every client.
+// and nothing else. The modes are checked first, as for every client.
 func TestConsoleAuthorisation(t *testing.T) {
 	reads := map[string]connect.Code{
 		"Info": 0, "Disks": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound,
 		"Contract": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 		"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Upgrade": connect.CodePermissionDenied,
 		"Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
-		"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 	}
 	for _, tc := range []struct {
 		name    string
@@ -121,7 +120,7 @@ func TestConsoleAuthorisation(t *testing.T) {
 }
 
 // TestConsoleRunsDiagnosticsOfOperators lets the console with actions run the diagnostics of
-// readers and operators, such as the router's leases, and refuses those of admins.
+// readers and operators and refuses those of admins.
 func TestConsoleRunsDiagnosticsOfOperators(t *testing.T) {
 	f := &fakeDiagnose{}
 	s, _ := newTestServer(t, normal, vda)

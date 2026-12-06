@@ -189,7 +189,7 @@ func TestTrailOfAStoreThatHangs(t *testing.T) {
 // once it is closed; it gives up when its context ends first.
 func TestOpenFileStoreWait(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "runs")
-	first, err := OpenFileStore(dir, "lab", "chalkctl rotate lab/serviceAccountKey (pid 7)")
+	first, err := OpenFileStore(dir, "lab", "chalkctl rotate lab/tokenKey (pid 7)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestOpenFileStoreWait(t *testing.T) {
 		}
 		opened <- err
 	}()
-	if holder := <-waited; holder != "chalkctl rotate lab/serviceAccountKey (pid 7)" {
+	if holder := <-waited; holder != "chalkctl rotate lab/tokenKey (pid 7)" {
 		t.Errorf("waiting for %q", holder)
 	}
 	close(closed)
