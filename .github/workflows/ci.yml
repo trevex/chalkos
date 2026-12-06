@@ -192,7 +192,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.base_ref }}
           # The commits of release-please, which acts as the release GitHub App's bot.
-          RELEASE_BOT: 359050260+chalkreleaser[bot]@users.noreply.github.com
+          RELEASE_BOT: 365722850+chalkos-releaser[bot]@users.noreply.github.com
         run: |
           commit=$(gh api "repos/$GH_REPO/commits/$HEAD" --jq '{author: .commit.author.email, parents: [.parents[].sha]}')
           author=$(jq -r .author <<<"$commit")

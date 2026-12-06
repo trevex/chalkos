@@ -43,7 +43,7 @@ dco() {
 
 ada="Ada Lovelace <ada@example.com>"
 renovate="renovate[bot] <29139614+renovate[bot]@users.noreply.github.com>"
-bot="chalkreleaser[bot] <359050260+chalkreleaser[bot]@users.noreply.github.com>"
+bot="chalkos-releaser[bot] <365722850+chalkos-releaser[bot]@users.noreply.github.com>"
 
 signed=$(commit "$ada" "$(printf 'feat: a\n\nSigned-off-by: %s' "$ada")")
 expect pass "a commit signed off by its author" dco "$base" "$signed"
