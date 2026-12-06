@@ -104,6 +104,16 @@ type Share struct {
 	Leaves []string `json:"leaves,omitempty"`
 }
 
+// SharesKey reports whether a share gives some nodes the material name with its key.
+func (d *Declarations) SharesKey(name string) bool {
+	for _, s := range d.Shares {
+		if slices.Contains(s.Key, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // Decode reads secrets.json: its version first, then the file with no unknown field, then
 // Validate.
 func Decode(data []byte) (*Declarations, error) {

@@ -21,7 +21,7 @@ role its Organization names. A certificate whose chain passes through the node C
 | reader | a client certificate with the Organization `reader` | the methods that need reader |
 | operator | a client certificate with the Organization `operator` | the methods that need reader or operator |
 | admin | a client certificate with the Organization `admin`, or the certificate chalkctl issues itself from the secrets file | every method that needs reader, operator or admin |
-| `node` | a node certificate, which chains through a node CA of the node's own cluster | HookService.Run of the hooks whose role is `node`, such as a flavor's hook that issues node certificates, and nothing else |
+| `node` | a node certificate, which chains through a node CA of the node's own cluster | NodeService.IssueNodeCertificate, through which a node renews its certificate, and HookService.Run of the hooks whose role is `node`, and nothing else |
 
 No other role allows a hook that needs `node`, and `node` allows no other method or hook. A node
 certificate from the node CA of another cluster is refused as a peer, and so is any certificate

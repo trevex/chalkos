@@ -512,11 +512,16 @@ func (d daemon) serve() error {
 				}
 			})
 		}
-		// The issuer of the image's flavor renews the node certificate. Without one, the renewal
-		// only logs once it is due, and Status names chalkctl node renew.
+		// A node renews its certificate from the node CA it holds, or through the node its image
+		// names. An image that does neither leaves the renewal to log once it is due, and Status
+		// names chalkctl node renew.
+		renews, err := srv.Renews()
+		if err != nil {
+			return fmt.Errorf("the image's declarations of materials: %w", err)
+		}
 		var issue func(context.Context, []byte) (string, error)
-		if is, ok := flavor.Active[flavor.Issuer](srv.Plugins); ok {
-			issue = is.IssueNodeCertificate
+		if renews {
+			issue = srv.IssueOwn
 		}
 		srv.Renewal = chalkd.NewNodeRenewal(creds.node, issue)
 		go srv.Renewal.Run(ctx)

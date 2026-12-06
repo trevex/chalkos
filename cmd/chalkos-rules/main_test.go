@@ -235,3 +235,17 @@ func TestCheckValidators(t *testing.T) {
 		})
 	}
 }
+
+// The image's node-certificate.json compiles, or its build fails.
+func TestCheckNodeCertificate(t *testing.T) {
+	restarts := effect(`node.name == \"n1\"`, `facts.share != oldFacts.share`)
+	f := files(greeting(fieldRule, kindRule), lock, restarts)
+	f["node-certificate.json"] = `{"renewVia": {"endpoint": "'api'", "port": "chalkd"}}`
+	if err := checkImage(image(t, f), &bytes.Buffer{}); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	f["node-certificate.json"] = `{"renewVia": {"endpoint": "1 + 1", "port": "chalkd"}}`
+	if err := checkImage(image(t, f), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "chalkos.nodeCertificate.renewVia.endpoint") {
+		t.Errorf("check of an expression that gives no string: %v", err)
+	}
+}

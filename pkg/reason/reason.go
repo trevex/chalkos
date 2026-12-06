@@ -58,6 +58,15 @@ var (
 	// yet; nothing changed, and the caller tries again. The metadata names the hook (hook) and
 	// when to try again (retryAfter, a Go duration).
 	DeliveryBusy = Reason{Core, "DELIVERY_BUSY"}
+	// NotAnIssuer: the node holds no node CA its trust issues with, so it signs no node
+	// certificate for another node.
+	NotAnIssuer = Reason{Core, "NOT_AN_ISSUER"}
+	// BadCertificateRequest: a certificate request does not parse, is not signed with its key or
+	// is for another key than ECDSA P-256.
+	BadCertificateRequest = Reason{Core, "BAD_CERTIFICATE_REQUEST"}
+	// NotIssuable: the node's trust issues no certificate for the name: it is retired, or its
+	// revocation cutoff lies after now.
+	NotIssuable = Reason{Core, "NOT_ISSUABLE"}
 )
 
 // String is domain/NAME, such as storage.chalkos.dev/NO_FALLBACK_SECRET; NAME alone without a

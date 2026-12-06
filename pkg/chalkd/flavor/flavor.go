@@ -97,14 +97,6 @@ type Certificates interface {
 	Certificates(ctx context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus)
 }
 
-// Issuer is a plugin whose flavor issues the node's own certificate when it renews. chalkd asks
-// the active plugin.
-type Issuer interface {
-	// IssueNodeCertificate returns a node certificate for the key of the PKCS #10 request,
-	// followed by the certificate of the node CA that issued it (PEM).
-	IssueNodeCertificate(ctx context.Context, request []byte) (string, error)
-}
-
 // NodeFacts is a plugin whose flavor's images carry facts config is translated with: what
 // chalkd reads from the node's own files. The facts of a contract, and the translation they
 // give, are the SDK flavor's sdkflavor.ImageFacts.

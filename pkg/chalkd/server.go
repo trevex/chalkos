@@ -308,6 +308,8 @@ var permissions = map[string]rpc.Permission{
 	// console clears it with Fence, as only the console may.
 	nodev1connect.NodeServiceFenceProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	nodev1connect.NodeServiceUpdateTrustProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Console: rpc.ConsoleDenied},
+	// IssueNodeCertificate changes nothing on the issuer, so it takes no fence.
+	nodev1connect.NodeServiceIssueNodeCertificateProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleNode, Console: rpc.ConsoleDenied},
 }
 
 // dryRunRequest reports whether req is an ApplyConfig dry run, which changes nothing.

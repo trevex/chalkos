@@ -67,6 +67,8 @@ type Contract struct {
 	Diagnostics map[string]diagnostics.Definition
 	// Secrets is the image's secrets.json as the file holds it; nil for an image without one.
 	Secrets []byte
+	// NodeCertificate is how the image's nodes renew their node certificates.
+	NodeCertificate NodeCertificate
 
 	// The rules are compiled when first asked for, so a Contract built as a literal compiles them
 	// as one Load returns does.
@@ -150,6 +152,8 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 	if c.Secrets, err = os.ReadFile(filepath.Join(dir, SecretsFile)); errors.Is(err, fs.ErrNotExist) {
 		c.Secrets, err = nil, nil
 	}
+	errs = append(errs, err)
+	c.NodeCertificate, err = readNodeCertificate(filepath.Join(dir, NodeCertificateFile))
 	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

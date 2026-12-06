@@ -15,6 +15,7 @@
     ./flavor.nix
     ./orchestration.nix
     ./secrets.nix
+    ./node-certificate.nix
     ./upgrade.nix
   ];
 }
