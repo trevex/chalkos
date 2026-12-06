@@ -12,7 +12,6 @@
   timezone: 'Europe/Berlin',
   schedule: ['before 6am on monday'],
   prHourlyLimit: 0,
-  dependencyDashboard: true,
   labels: ['dependencies'],
   semanticCommits: 'enabled',
   // deps is release-please's patch-releasing type: an update of what chalkos ships (Go modules)
@@ -22,7 +21,7 @@
   rebaseWhen: 'behind-base-branch',
   // The commits of renovate-fixup.yml, made as the release App's bot, leave a branch Renovate's
   // own, so Renovate still rebases it.
-  gitIgnoredAuthors: ['359050260+chalkreleaser[bot]@users.noreply.github.com'],
+  gitIgnoredAuthors: ['365722850+chalkos-releaser[bot]@users.noreply.github.com'],
   // After a Go module's major update, Renovate rewrites the import paths of the code to the new
   // major's.
   postUpdateOptions: ['gomodTidy', 'gomodUpdateImportPaths'],
