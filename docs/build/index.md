@@ -125,7 +125,7 @@ YAML, the files a unit reads, the tests that check them, the effects of a change
 checks that refuse a config a node cannot run, a change of a kind between images and the
 diagnostics operators run.
 
-<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md test-an-extension.md write-a-hook.md orchestrate-a-flavor.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md -->
+<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md test-an-extension.md write-a-hook.md orchestrate-a-flavor.md write-a-flavor.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md -->
 <div class="grid cards" markdown>
 
 -   __[Write your first extension](first-extension.md)__
@@ -175,6 +175,12 @@ diagnostics operators run.
     ---
 
     Tell the engine how to upgrade and reconfigure a flavor's nodes: roles, waves, phases, health and constraints, written in Nix and checked when the image builds
+
+-   __[Write a flavor out of tree](write-a-flavor.md)__
+
+    ---
+
+    Build a flavor in a repository of its own: a service granted the node's certificate, hooks as thin clients of it, effects, the delivery check and the boot's health, on a stock chalkd
 
 -   __[React to changes](react-to-changes.md)__
 

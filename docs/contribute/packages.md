@@ -92,7 +92,7 @@ nodes, which have no logins, so it has no `completion` command.
 | `fencefile` | The file on STATE, `chalkd/fence.json`, that holds the newest fencing token a node accepted, as chalkd reads and raises it and an install seeds it. |
 | `chalkd/renewal` | Renews a certificate, or a set of them, once it is due, for the node certificate and a flavor's own; without anything to renew it with, it logs once that the certificate is due. |
 | `chalkd/units` | The commands that the units and diagnostics of the common modules run as `chalkd <command>` in place of shell scripts: `apply-links` (chalkos-links.service), `chrony-dhcp` (chalkos-chrony-dhcp.service), `chrony-reload-sources` (chrony's effect) and `tcp-connect` (the diagnostic). |
-| `flavor` | Reads the flavor an image carries from `/etc/chalkos/flavor`, for the plugin chalkd activates and the `flavor` of Info and Contract. |
+| `flavor` | Reads the flavor an image carries from `/etc/chalkos/flavor`, for the `flavor` of Info and Contract. |
 | `pki` | The OS CA and node CA and how long before their expiry a CA is warned of, client and node certificates and their checks, client roles, PEM keys and certificate bundles. |
 | `trustlists` | The revocation list and the retired names as the secrets file signs them, `trust.json`, which holds them on a node, and the check that refuses a certificate by its name, which chalkd runs. |
 | `diagnostics` | Reads the image's `diagnostics.json`, checks a call's arguments against their parameters' types, builds the command line, and runs it as a transient systemd unit with a sandbox of its own. |
