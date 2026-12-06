@@ -41,9 +41,13 @@ const (
 	// not boot, an open config trial, or that the model's HoldState holds, is named in a run's
 	// record: in its nodes, not Done, or in what it left Open.
 	NoOrphanHolds = "noOrphanHolds"
+	// Fences holds when the side effects each node accepts carry fences of generations that
+	// never go down: no executor's side effect is accepted after the node accepted a newer
+	// fence.
+	Fences = "fences"
 )
 
-var builtins = []string{Progress, Terminates, Deadlock, MaxUnavailable, DeadExecutors, NoOrphanHolds}
+var builtins = []string{Progress, Terminates, Deadlock, MaxUnavailable, DeadExecutors, NoOrphanHolds, Fences}
 
 // The defaults of a scenario's Stall and Horizon.
 const (
@@ -178,6 +182,21 @@ func sortedKeys(m map[int]bool) []int {
 	}
 	slices.Sort(ks)
 	return ks
+}
+
+// fenced checks Fences over an event of cluster, whose lock is held.
+func (rt *runtime) fenced(cluster string, e simnode.Event) {
+	if e.Fence == 0 {
+		return
+	}
+	rt.mu.Lock()
+	key := [2]string{cluster, e.Node}
+	last := rt.fences[key]
+	rt.fences[key] = max(last, e.Fence)
+	rt.mu.Unlock()
+	if e.Fence < last {
+		rt.broke(Fences, "%s accepted %q of executor %s with fence generation %d, after one of generation %d", e.Node, e, e.Executor, e.Fence, last)
+	}
 }
 
 // dead checks DeadExecutors over an event of cluster, whose lock is held.

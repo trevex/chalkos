@@ -166,11 +166,22 @@ type Run struct {
 	Stop        Trigger `yaml:"stop,omitempty" json:"stop,omitzero"`
 	Crash       Trigger `yaml:"crash,omitempty" json:"crash,omitzero"`
 	LeaseLapses Trigger `yaml:"leaseLapses,omitempty" json:"leaseLapses,omitzero"`
+	// Store is the run's store: StoreOwn, the default, an executor's own, as on a machine of its
+	// own, where only the nodes' fences arbitrate between executors; or StoreShared, the
+	// cluster's, as several processes on one machine, whose runs take the cluster's run lock in
+	// turn.
+	Store string `yaml:"store,omitempty" json:"store,omitempty"`
 	// Resume names the run this one resumes, as chalkctl --resume: it loads the record its
 	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes and flags
 	// are the resumed run's unless it sets them.
 	Resume string `yaml:"resume,omitempty" json:"resume,omitempty"`
 }
+
+// The stores of a run.
+const (
+	StoreOwn    = "own"
+	StoreShared = "shared"
+)
 
 // runs are the scenario's runs, a resume completed from the run it resumes.
 func (sc Scenario) runs() []Run {
@@ -191,6 +202,7 @@ func (sc Scenario) runs() []Run {
 				r.Kind = from.Kind
 			}
 			r.Image = cmpOr(r.Image, from.Image)
+			r.Store = cmpOr(r.Store, from.Store)
 			if r.Nodes == nil {
 				r.Nodes = from.Nodes
 			}
@@ -537,6 +549,9 @@ func (sc Scenario) world() (*world, error) {
 		case engine.KindDeliver, engine.KindRollback:
 		default:
 			e.add(path+".kind", "%q is not upgrade, reboot, deliver or rollback", r.Kind)
+		}
+		if r.Store != "" && r.Store != StoreOwn && r.Store != StoreShared {
+			e.add(path+".store", "%q is not own or shared", r.Store)
 		}
 		if r.Kind != engine.KindUpgrade && r.Image != "" {
 			e.add(path+".image", "only an upgrade takes an image")
