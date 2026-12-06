@@ -101,11 +101,12 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	c.calls = append(c.calls, fmt.Sprintf("%s (attempt %d): %s", call, req.Attempt, answer))
 	c.event("hook %s: %s", call, answer)
 	if answer == "HANG" {
-		// The node never answers: the call ends with the caller's.
+		// The node never answers: the call ends with the caller's, with the code connect gives
+		// ctx's error, deadline_exceeded once the call's deadline ran out, as chalkd's does.
 		unlock()
 		<-ctx.Done()
 		unlock = c.Lock()
-		return nil, connect.NewError(connect.CodeCanceled, ctx.Err().Error())
+		return nil, ctx.Err()
 	}
 	resp, err := parseAnswer(answer, table.Flavor)
 	if err != nil {

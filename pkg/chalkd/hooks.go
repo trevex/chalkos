@@ -175,7 +175,12 @@ func (r *stepReservations) reserve(ctx context.Context, run, step string) (relea
 		select {
 		case <-held:
 		case <-ctx.Done():
-			return nil, rpc.Errorf(connect.CodeCanceled, "wait for another call of step %s of run %s: %w", step, run, ctx.Err())
+			// A call whose deadline ran out says so, as the caller's client reads it as no answer.
+			code := connect.CodeCanceled
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				code = connect.CodeDeadlineExceeded
+			}
+			return nil, rpc.Errorf(code, "wait for another call of step %s of run %s: %w", step, run, ctx.Err())
 		}
 	}
 }
