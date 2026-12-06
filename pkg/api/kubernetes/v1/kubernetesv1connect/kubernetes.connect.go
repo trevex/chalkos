@@ -34,27 +34,12 @@ const (
 	// KubernetesServiceBootstrapProcedure is the procedure name of the KubernetesService's Bootstrap
 	// RPC.
 	KubernetesServiceBootstrapProcedure = "/chalkos.kubernetes.v1.KubernetesService/Bootstrap"
-	// KubernetesServiceEtcdMembersProcedure is the procedure name of the KubernetesService's
-	// EtcdMembers RPC.
-	KubernetesServiceEtcdMembersProcedure = "/chalkos.kubernetes.v1.KubernetesService/EtcdMembers"
-	// KubernetesServiceEtcdRemoveMemberProcedure is the procedure name of the KubernetesService's
-	// EtcdRemoveMember RPC.
-	KubernetesServiceEtcdRemoveMemberProcedure = "/chalkos.kubernetes.v1.KubernetesService/EtcdRemoveMember"
-	// KubernetesServiceEtcdLeaveProcedure is the procedure name of the KubernetesService's EtcdLeave
-	// RPC.
-	KubernetesServiceEtcdLeaveProcedure = "/chalkos.kubernetes.v1.KubernetesService/EtcdLeave"
 	// KubernetesServiceRenewNodeCertificateProcedure is the procedure name of the KubernetesService's
 	// RenewNodeCertificate RPC.
 	KubernetesServiceRenewNodeCertificateProcedure = "/chalkos.kubernetes.v1.KubernetesService/RenewNodeCertificate"
 	// KubernetesServiceRotationStepProcedure is the procedure name of the KubernetesService's
 	// RotationStep RPC.
 	KubernetesServiceRotationStepProcedure = "/chalkos.kubernetes.v1.KubernetesService/RotationStep"
-	// KubernetesServiceDrainNodeProcedure is the procedure name of the KubernetesService's DrainNode
-	// RPC.
-	KubernetesServiceDrainNodeProcedure = "/chalkos.kubernetes.v1.KubernetesService/DrainNode"
-	// KubernetesServiceUncordonNodeProcedure is the procedure name of the KubernetesService's
-	// UncordonNode RPC.
-	KubernetesServiceUncordonNodeProcedure = "/chalkos.kubernetes.v1.KubernetesService/UncordonNode"
 	// KubernetesServiceRevokeNodeProcedure is the procedure name of the KubernetesService's RevokeNode
 	// RPC.
 	KubernetesServiceRevokeNodeProcedure = "/chalkos.kubernetes.v1.KubernetesService/RevokeNode"
@@ -88,27 +73,6 @@ var (
 			Procedure:  KubernetesServiceBootstrapProcedure,
 		}
 	})
-	kubernetesServiceEtcdMembersSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("EtcdMembers"),
-			Procedure:  KubernetesServiceEtcdMembersProcedure,
-		}
-	})
-	kubernetesServiceEtcdRemoveMemberSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("EtcdRemoveMember"),
-			Procedure:  KubernetesServiceEtcdRemoveMemberProcedure,
-		}
-	})
-	kubernetesServiceEtcdLeaveSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("EtcdLeave"),
-			Procedure:  KubernetesServiceEtcdLeaveProcedure,
-		}
-	})
 	kubernetesServiceRenewNodeCertificateSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -121,20 +85,6 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("RotationStep"),
 			Procedure:  KubernetesServiceRotationStepProcedure,
-		}
-	})
-	kubernetesServiceDrainNodeSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("DrainNode"),
-			Procedure:  KubernetesServiceDrainNodeProcedure,
-		}
-	})
-	kubernetesServiceUncordonNodeSpec = sync.OnceValue(func() connect.Spec {
-		return connect.Spec{
-			StreamType: connect.StreamTypeUnary,
-			Schema:     v1.File_chalkos_kubernetes_v1_kubernetes_proto.Services().ByName("KubernetesService").Methods().ByName("UncordonNode"),
-			Procedure:  KubernetesServiceUncordonNodeProcedure,
 		}
 	})
 	kubernetesServiceRevokeNodeSpec = sync.OnceValue(func() connect.Spec {
@@ -174,23 +124,6 @@ type KubernetesServiceClient interface {
 	// is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
 	// normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
-	// EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
-	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-	// images with the Kubernetes flavor.
-	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
-	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
-	// leadership to another healthy voter first, the one the request names when it can. It is
-	// refused when the voters left would have fewer healthy members than their quorum, unless
-	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-	// admins, on images with the Kubernetes flavor. The call is fenced.
-	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
-	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
-	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
-	// first, the one the request names when it can. The node joins the cluster again only once it
-	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-	// Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
-	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes
 	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
@@ -200,23 +133,6 @@ type KubernetesServiceClient interface {
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
 	// Kubernetes flavor. The call is fenced.
 	RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error)
-	// DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
-	// eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
-	// and pods without a controller stay; they run again on the node once it is back. Pods with
-	// emptyDir volumes are evicted only when the request accepts losing that data. Pods that
-	// terminate already, as those an earlier drain evicted, are not evicted again, but the call
-	// returns only once they and the pods it evicted have stopped. A node that was cordoned already
-	// stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
-	// answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-	// with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
-	// back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
-	// time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
-	// The call is fenced.
-	DrainNode(context.Context, *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error)
-	// UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
-	// a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-	// in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
-	UncordonNode(context.Context, *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error)
 	// RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
 	// kube-system/chalkos-revoked-nodes, applies the API server's admission policy
 	// chalkos-revoked-nodes, which then denies the node's writes, and deletes its Node object.
@@ -268,23 +184,6 @@ type KubernetesServiceHandler interface {
 	// is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
 	// normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
 	Bootstrap(context.Context, *v1.BootstrapRequest) (*v1.BootstrapResponse, error)
-	// EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
-	// answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-	// images with the Kubernetes flavor.
-	EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error)
-	// EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
-	// leadership to another healthy voter first, the one the request names when it can. It is
-	// refused when the voters left would have fewer healthy members than their quorum, unless
-	// forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-	// admins, on images with the Kubernetes flavor. The call is fenced.
-	EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error)
-	// EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
-	// still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-	// unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
-	// first, the one the request names when it can. The node joins the cluster again only once it
-	// is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-	// Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
-	EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error)
 	// RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
 	// the names of the node certificate it authenticated with. It answers on control-plane nodes
 	// and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
@@ -294,23 +193,6 @@ type KubernetesServiceHandler interface {
 	// out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
 	// Kubernetes flavor. The call is fenced.
 	RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error)
-	// DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
-	// eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
-	// and pods without a controller stay; they run again on the node once it is back. Pods with
-	// emptyDir volumes are evicted only when the request accepts losing that data. Pods that
-	// terminate already, as those an earlier drain evicted, are not evicted again, but the call
-	// returns only once they and the pods it evicted have stopped. A node that was cordoned already
-	// stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
-	// answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-	// with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
-	// back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
-	// time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
-	// The call is fenced.
-	DrainNode(context.Context, *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error)
-	// UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
-	// a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-	// in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
-	UncordonNode(context.Context, *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error)
 	// RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
 	// kube-system/chalkos-revoked-nodes, applies the API server's admission policy
 	// chalkos-revoked-nodes, which then denies the node's writes, and deletes its Node object.
@@ -349,13 +231,8 @@ func RegisterKubernetesServiceHandler(server *connect.Server, svc KubernetesServ
 		connect.Method{Spec: kubernetesServiceStatusSpec(), Handler: adapter.status},
 		connect.Method{Spec: kubernetesServiceBGPStatusSpec(), Handler: adapter.bGPStatus},
 		connect.Method{Spec: kubernetesServiceBootstrapSpec(), Handler: adapter.bootstrap},
-		connect.Method{Spec: kubernetesServiceEtcdMembersSpec(), Handler: adapter.etcdMembers},
-		connect.Method{Spec: kubernetesServiceEtcdRemoveMemberSpec(), Handler: adapter.etcdRemoveMember},
-		connect.Method{Spec: kubernetesServiceEtcdLeaveSpec(), Handler: adapter.etcdLeave},
 		connect.Method{Spec: kubernetesServiceRenewNodeCertificateSpec(), Handler: adapter.renewNodeCertificate},
 		connect.Method{Spec: kubernetesServiceRotationStepSpec(), Handler: adapter.rotationStep},
-		connect.Method{Spec: kubernetesServiceDrainNodeSpec(), Handler: adapter.drainNode},
-		connect.Method{Spec: kubernetesServiceUncordonNodeSpec(), Handler: adapter.uncordonNode},
 		connect.Method{Spec: kubernetesServiceRevokeNodeSpec(), Handler: adapter.revokeNode},
 		connect.Method{Spec: kubernetesServiceUnrevokeNodeSpec(), Handler: adapter.unrevokeNode},
 		connect.Method{Spec: kubernetesServicePruneRevokedSpec(), Handler: adapter.pruneRevoked},
@@ -377,32 +254,12 @@ func (UnimplementedKubernetesServiceHandler) Bootstrap(context.Context, *v1.Boot
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.Bootstrap is not implemented")
 }
 
-func (UnimplementedKubernetesServiceHandler) EtcdMembers(context.Context, *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.EtcdMembers is not implemented")
-}
-
-func (UnimplementedKubernetesServiceHandler) EtcdRemoveMember(context.Context, *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.EtcdRemoveMember is not implemented")
-}
-
-func (UnimplementedKubernetesServiceHandler) EtcdLeave(context.Context, *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.EtcdLeave is not implemented")
-}
-
 func (UnimplementedKubernetesServiceHandler) RenewNodeCertificate(context.Context, *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.RenewNodeCertificate is not implemented")
 }
 
 func (UnimplementedKubernetesServiceHandler) RotationStep(context.Context, *v1.RotationStepRequest) (*v1.RotationStepResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.RotationStep is not implemented")
-}
-
-func (UnimplementedKubernetesServiceHandler) DrainNode(context.Context, *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.DrainNode is not implemented")
-}
-
-func (UnimplementedKubernetesServiceHandler) UncordonNode(context.Context, *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "chalkos.kubernetes.v1.KubernetesService.UncordonNode is not implemented")
 }
 
 func (UnimplementedKubernetesServiceHandler) RevokeNode(context.Context, *v1.RevokeNodeRequest) (*v1.RevokeNodeResponse, error) {
@@ -445,30 +302,6 @@ func (c *kubernetesServiceClient) Bootstrap(ctx context.Context, req *v1.Bootstr
 	return &res, nil
 }
 
-func (c *kubernetesServiceClient) EtcdMembers(ctx context.Context, req *v1.EtcdMembersRequest) (*v1.EtcdMembersResponse, error) {
-	var res v1.EtcdMembersResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceEtcdMembersSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *kubernetesServiceClient) EtcdRemoveMember(ctx context.Context, req *v1.EtcdRemoveMemberRequest) (*v1.EtcdRemoveMemberResponse, error) {
-	var res v1.EtcdRemoveMemberResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceEtcdRemoveMemberSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *kubernetesServiceClient) EtcdLeave(ctx context.Context, req *v1.EtcdLeaveRequest) (*v1.EtcdLeaveResponse, error) {
-	var res v1.EtcdLeaveResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceEtcdLeaveSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
 func (c *kubernetesServiceClient) RenewNodeCertificate(ctx context.Context, req *v1.RenewNodeCertificateRequest) (*v1.RenewNodeCertificateResponse, error) {
 	var res v1.RenewNodeCertificateResponse
 	if err := c.client.CallUnary(ctx, kubernetesServiceRenewNodeCertificateSpec(), req, &res); err != nil {
@@ -480,22 +313,6 @@ func (c *kubernetesServiceClient) RenewNodeCertificate(ctx context.Context, req 
 func (c *kubernetesServiceClient) RotationStep(ctx context.Context, req *v1.RotationStepRequest) (*v1.RotationStepResponse, error) {
 	var res v1.RotationStepResponse
 	if err := c.client.CallUnary(ctx, kubernetesServiceRotationStepSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *kubernetesServiceClient) DrainNode(ctx context.Context, req *v1.DrainNodeRequest) (*v1.DrainNodeResponse, error) {
-	var res v1.DrainNodeResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceDrainNodeSpec(), req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
-}
-
-func (c *kubernetesServiceClient) UncordonNode(ctx context.Context, req *v1.UncordonNodeRequest) (*v1.UncordonNodeResponse, error) {
-	var res v1.UncordonNodeResponse
-	if err := c.client.CallUnary(ctx, kubernetesServiceUncordonNodeSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -563,42 +380,6 @@ func (h kubernetesServiceHandler) bootstrap(ctx context.Context, _ connect.Spec,
 	return stream.Send(res)
 }
 
-func (h kubernetesServiceHandler) etcdMembers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.EtcdMembersRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.EtcdMembers(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h kubernetesServiceHandler) etcdRemoveMember(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.EtcdRemoveMemberRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.EtcdRemoveMember(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h kubernetesServiceHandler) etcdLeave(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.EtcdLeaveRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.EtcdLeave(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
 func (h kubernetesServiceHandler) renewNodeCertificate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.RenewNodeCertificateRequest
 	if err := stream.Receive(&req); err != nil {
@@ -617,30 +398,6 @@ func (h kubernetesServiceHandler) rotationStep(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.RotationStep(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h kubernetesServiceHandler) drainNode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.DrainNodeRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.DrainNode(ctx, &req)
-	if err != nil {
-		return err
-	}
-	return stream.Send(res)
-}
-
-func (h kubernetesServiceHandler) uncordonNode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
-	var req v1.UncordonNodeRequest
-	if err := stream.Receive(&req); err != nil {
-		return err
-	}
-	res, err := h.svc.UncordonNode(ctx, &req)
 	if err != nil {
 		return err
 	}

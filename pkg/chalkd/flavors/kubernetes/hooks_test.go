@@ -163,7 +163,7 @@ func TestEtcdHooks(t *testing.T) {
 	}
 }
 
-// etcd-remove-member denies what EtcdRemoveMember refused: the node's own member, an unknown one,
+// etcd-remove-member denies what the removal refuses: the node's own member, an unknown one,
 // one whose removal would break the quorum; it removes a stopped member by its ID.
 func TestEtcdRemoveMemberHook(t *testing.T) {
 	t.Parallel()
@@ -180,7 +180,7 @@ func TestEtcdRemoveMemberHook(t *testing.T) {
 	}
 }
 
-// etcd-leave takes the node out of etcd, as EtcdLeave does; a control plane that is no member is
+// etcd-leave takes the node out of etcd; a control plane that is no member is
 // denied NOT_A_MEMBER.
 func TestEtcdLeaveHook(t *testing.T) {
 	t.Parallel()
@@ -193,7 +193,7 @@ func TestEtcdLeaveHook(t *testing.T) {
 	denied(t, runHook(t, w, "etcd-leave", `{}`), korch.NotAMember, "the node is not an etcd member")
 }
 
-// drain cordons and evicts as DrainNode does and says what it did; it denies a drain of pods with
+// drain cordons and evicts and says what it did; it denies a drain of pods with
 // emptyDir volumes without deleteEmptyDir, naming the flag to set, and a timeout that is no
 // duration; uncordon makes the node schedulable again, once.
 func TestDrainHooks(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
@@ -50,7 +50,7 @@ func TestRefreshRevocation(t *testing.T) {
 // A node etcd lists by name, a voter or a learner, is refused; an empty name matches no member
 // that has not started.
 func TestEtcdMemberRefusal(t *testing.T) {
-	members := []*kubernetesv1.EtcdMember{{Name: "cp1"}, {Name: "cp2", Learner: true}, {}}
+	members := []korch.Member{{Name: "cp1"}, {Name: "cp2", Learner: true}, {}}
 	for name, want := range map[string]bool{"cp1": true, "cp2": true, "w1": false, "": false} {
 		err := sdkkubernetes.EtcdMemberRefusal(name, members)
 		if (err != nil) != want {

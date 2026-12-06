@@ -396,7 +396,7 @@ var deniedEverything = map[string]connect.Code{
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
 	"ResetVolume": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented,
 	"RenewNodeCertificate": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied,
-	"DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied,
+	"GetConfig":  connect.CodePermissionDenied,
 	"RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
@@ -406,9 +406,9 @@ var deniedEverything = map[string]connect.Code{
 // API, and the unimplemented RPCs of the flavors, RenewNodeCertificate among them.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
-	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "EtcdMembers": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
-	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-	"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented,
+	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RenewNodeCertificate": connect.CodeUnimplemented,
+	"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied,
+	"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented,
 	"UnrevokeNode": connect.CodeUnimplemented, "Diagnostics": connect.CodePermissionDenied,
 	"RunDiagnostic": connect.CodePermissionDenied, "KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented,
 	"Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
@@ -574,12 +574,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = c.Disks(ctx, &nodev1.DisksRequest{})
 	case "Bootstrap":
 		_, err = k.Bootstrap(ctx, &kubernetesv1.BootstrapRequest{})
-	case "EtcdMembers":
-		_, err = k.EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
-	case "EtcdRemoveMember":
-		_, err = k.EtcdRemoveMember(ctx, &kubernetesv1.EtcdRemoveMemberRequest{Member: "cp2"})
-	case "EtcdLeave":
-		_, err = k.EtcdLeave(ctx, &kubernetesv1.EtcdLeaveRequest{})
 	case "RenewNodeCertificate":
 		_, err = k.RenewNodeCertificate(ctx, &kubernetesv1.RenewNodeCertificateRequest{})
 	case "RotationStep":
@@ -601,10 +595,6 @@ func call(c *client.Conn, procedure string) connect.Code {
 			stream.Send(&nodev1.InstallRequest{})
 			_, err = stream.CloseAndReceive()
 		}
-	case "DrainNode":
-		_, err = k.DrainNode(ctx, &kubernetesv1.DrainNodeRequest{Node: "w1"})
-	case "UncordonNode":
-		_, err = k.UncordonNode(ctx, &kubernetesv1.UncordonNodeRequest{Node: "w1"})
 	case "RevokeNode":
 		_, err = k.RevokeNode(ctx, &kubernetesv1.RevokeNodeRequest{Node: "w1"})
 	case "UnrevokeNode":
@@ -665,23 +655,23 @@ func TestAuthorisation(t *testing.T) {
 		{"normal", normal, true, map[pki.Role]map[string]connect.Code{
 			// The test image has no flavor, so every flavor's RPC is unimplemented for every role.
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "DeactivateImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
-				"EtcdMembers": connect.CodeUnimplemented, "EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented,
-				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+
+				"RotationStep": connect.CodeUnimplemented, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied,
+				"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
 				"KubernetesStatus": connect.CodeUnimplemented, "RouterStatus": connect.CodeUnimplemented, "Routes": connect.CodeUnimplemented,
 				"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument},
 			// A request without a header is refused after authorisation, an upgrade with config for
 			// the role.
 			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "DeactivateImage": connect.CodeInvalidArgument, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RotationStep": connect.CodeUnimplemented,
-				"Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "DrainNode": connect.CodeUnimplemented, "UncordonNode": connect.CodeUnimplemented,
+				"RotationStep": connect.CodeUnimplemented,
+				"Upgrade":      connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied,
 				"GetConfig": connect.CodePermissionDenied, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
 				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// An empty request and a reset without config are refused after authorisation; refusing
 			// them means the call got through.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "Bootstrap": connect.CodeUnimplemented,
-				"EtcdRemoveMember": connect.CodeUnimplemented, "EtcdLeave": connect.CodeUnimplemented, "RenewNodeCertificate": connect.CodeUnimplemented,
-				"RotationStep": connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument, "RevokeNode": connect.CodeUnimplemented,
+				"RenewNodeCertificate": connect.CodeUnimplemented,
+				"RotationStep":         connect.CodeUnimplemented, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument, "RevokeNode": connect.CodeUnimplemented,
 				"UnrevokeNode": connect.CodeUnimplemented, "Fence": 0, "HookRun": connect.CodeInvalidArgument},
 			// A certificate of the OS CA without a role's Organization grants nothing.
 			unknownOrganization: deniedEverything,
@@ -692,10 +682,10 @@ func TestAuthorisation(t *testing.T) {
 			pki.RoleNode: nodeRole,
 		}},
 		{"maintenance with OS CA", maintenance, true, map[pki.Role]map[string]connect.Code{
-			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "EtcdMembers": connect.CodeUnimplemented, "HookRun": connect.CodeFailedPrecondition},
+			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			// A header without a target is refused after authorisation.
-			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented, "Upgrade": connect.CodeFailedPrecondition, "DrainNode": connect.CodeUnimplemented,
-				"UncordonNode": connect.CodeUnimplemented, "GetConfig": connect.CodeFailedPrecondition, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
+			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Bootstrap": connect.CodeUnimplemented, "Upgrade": connect.CodeFailedPrecondition,
+				"GetConfig": connect.CodeFailedPrecondition, "RevokeNode": connect.CodeUnimplemented, "UnrevokeNode": connect.CodeUnimplemented,
 				"Fence": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			unknownOrganization: {"Info": connect.CodePermissionDenied, "Install": connect.CodePermissionDenied, "HookRun": connect.CodeFailedPrecondition},
 		}},

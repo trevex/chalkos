@@ -10,7 +10,9 @@ import (
 	"connectrpc.com/connect/v2/connectproto"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
 )
 
 // A client moves on to the next control plane when one is unavailable or is no etcd member, and
@@ -29,6 +31,9 @@ func TestTryNextControlPlane(t *testing.T) {
 		{connect.NewError(connect.CodeUnavailable, "connection refused"), true},
 		{connect.NewError(connect.CodeDeadlineExceeded, "timeout"), true},
 		{notMember, true},
+		{&hookcall.Denied{Hook: "etcd-members", Reason: korch.NotEtcdMember, Message: "the node is not an etcd member"}, true},
+		{&hookcall.Retry{Hook: "etcd-members", Message: "etcd does not answer"}, true},
+		{&hookcall.Denied{Hook: "etcd-remove-member", Reason: korch.QuorumAtRisk, Message: "removing cp2 would leave etcd without a healthy quorum"}, false},
 		// The message alone does not tell the client to move on.
 		{connect.NewError(connect.CodeFailedPrecondition, "the node is not an etcd member; ask another control-plane node"), false},
 		{connect.NewError(connect.CodeFailedPrecondition, "removing cp2 would leave etcd without a healthy quorum; pass --ignore-quorum to remove it anyway"), false},
@@ -45,12 +50,12 @@ func TestTryNextControlPlane(t *testing.T) {
 func TestEtcdLeaveRefusedForTheLastVoter(t *testing.T) {
 	t.Parallel()
 	conn, _ := etcdMember(t)
-	err := sdkkubernetes.EtcdLeave(context.Background(), conn, false, "")
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "last voter") {
+	err := sdkkubernetes.CallEtcdHook(context.Background(), conn, "etcd-leave", "", korch.LeaveArgs{}, nil)
+	if denied, ok := errors.AsType[*hookcall.Denied](err); !ok || denied.Reason != korch.Refused || !strings.Contains(err.Error(), "last voter") {
 		t.Errorf("leaving as the last voter: %v", err)
 	}
-	resp, err := sdkkubernetes.Client(conn).EtcdMembers(context.Background(), &kubernetesv1.EtcdMembersRequest{})
-	if err != nil || len(resp.Members) != 1 {
-		t.Errorf("members after a refused leave: %v, %v", resp, err)
+	m, err := sdkkubernetes.EtcdMembers(context.Background(), conn)
+	if err != nil || len(m.Members) != 1 {
+		t.Errorf("members after a refused leave: %v, %v", m, err)
 	}
 }

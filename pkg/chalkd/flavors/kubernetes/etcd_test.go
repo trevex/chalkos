@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
@@ -28,6 +29,7 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -104,23 +106,23 @@ func memberNode(t *testing.T, others ...string) (*Plugin, *etcd.Client, map[stri
 	return s, cli, members
 }
 
-func etcdMembers(t *testing.T, s *Plugin) []*kubernetesv1.EtcdMember {
+// etcdMembers are etcd's members as the etcd-members hook answers them.
+func etcdMembers(t *testing.T, s *Plugin) []korch.Member {
 	t.Helper()
-	resp, err := s.EtcdMembers(context.Background(), &kubernetesv1.EtcdMembersRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp.Members
+	var m korch.EtcdMembers
+	answerFacts(t, runHook(t, s, "etcd-members", `{}`), &m)
+	return m.Members
 }
 
+// removeMember removes the member as the etcd-remove-member hook does, through the plugin's Go.
 func removeMember(s *Plugin, member string, force bool) error {
-	_, err := s.EtcdRemoveMember(context.Background(), &kubernetesv1.EtcdRemoveMemberRequest{Member: member, Force: force})
+	_, err := s.removeMember(context.Background(), member, force, "")
 	return err
 }
 
+// leave takes the node out of etcd as the etcd-leave hook does, through the plugin's Go.
 func leave(s *Plugin, force bool) error {
-	_, err := s.EtcdLeave(context.Background(), &kubernetesv1.EtcdLeaveRequest{Force: force})
-	return err
+	return s.leave(context.Background(), force, "")
 }
 
 // checkLeft checks that the node keeps nothing of its membership and stays out of etcd.
@@ -169,7 +171,7 @@ func TestEtcdMembers(t *testing.T) {
 		t.Fatalf("members %v", list)
 	}
 	for _, m := range list {
-		if m.Learner || m.Unhealthy != "" || len(m.PeerUrls) != 1 || m.Id == 0 {
+		if m.Learner || m.Unhealthy != "" || len(m.PeerURLs) != 1 || m.ID == "" {
 			t.Errorf("member %v, want a healthy voter", m)
 		}
 	}
@@ -513,8 +515,8 @@ func hasNotEtcdMember(err error) bool {
 	return false
 }
 
-// A node that is no etcd member refuses to list or leave etcd. A control plane says so in an error
-// detail, which tells chalkctl to ask the next one and a client that removes the node that its
+// A node that is no etcd member refuses to list or leave etcd. A control plane says so, with the
+// hook's NOT_ETCD_MEMBER or the error detail, which tells chalkctl to ask the next one and a client that removes the node that its
 // leave is done; a worker's refusal has no such detail.
 func TestEtcdNeedsMember(t *testing.T) {
 	worker, _ := kubernetesNode(t, k8s.KindWorker, true)
@@ -523,14 +525,11 @@ func TestEtcdNeedsMember(t *testing.T) {
 		s    *Plugin
 		want bool
 	}{"worker": {worker, false}, "not bootstrapped": {waiting, true}} {
-		_, err := tc.s.EtcdMembers(context.Background(), &kubernetesv1.EtcdMembersRequest{})
-		if rpc.CodeOf(err) != connect.CodeFailedPrecondition {
-			t.Errorf("members on %s: %v", name, err)
+		resp := runHook(t, tc.s, "etcd-members", `{}`)
+		if got := resp.GetReason().GetDomain() + "/" + resp.GetReason().GetReason(); resp.Result != hookv1.RunResponse_RESULT_DENIED || (got == korch.NotEtcdMember) != tc.want {
+			t.Errorf("members on %s: %s %s %q, NOT_ETCD_MEMBER wanted: %v", name, resp.Result, got, resp.Message, tc.want)
 		}
-		if got := hasNotEtcdMember(err); got != tc.want {
-			t.Errorf("members on %s: %v has the NotEtcdMember detail: %v, want %v", name, err, got, tc.want)
-		}
-		err = leave(tc.s, false)
+		err := leave(tc.s, false)
 		if rpc.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("leaving on %s: %v", name, err)
 		}
@@ -538,7 +537,7 @@ func TestEtcdNeedsMember(t *testing.T) {
 			t.Errorf("leaving on %s: %v has the NotEtcdMember detail: %v, want %v", name, err, got, tc.want)
 		}
 	}
-	// EtcdLeave gives its own text, not the default that sends the client to another node.
+	// leave gives its own text, not the default that sends the client to another node.
 	if err := leave(waiting, false); err == nil || err.Error() != "the node is not an etcd member" {
 		t.Errorf("leaving on a node that is not bootstrapped: %v, want %q", err, "the node is not an etcd member")
 	}
@@ -664,7 +663,7 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.EtcdLeave(context.Background(), &kubernetesv1.EtcdLeaveRequest{Leader: "cp3"}); err != nil {
+	if err := s.leave(context.Background(), false, "cp3"); err != nil {
 		t.Fatal(err)
 	}
 	// The hand-off itself must have moved the leadership, not an election that cp3 happened to

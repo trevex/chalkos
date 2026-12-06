@@ -119,7 +119,7 @@ sequenceDiagram
     node->>disk: write and verify the store
     node->>disk: write and check the UKI
     node->>disk: stage: UUIDs, labels, staged UKI name
-    chalkctl->>cp: DrainNode
+    chalkctl->>cp: HookService.Run drain
     cp-->>chalkctl: cordoned, pods evicted
     chalkctl->>node: ActivateImage
     node->>disk: next generation with tries
@@ -128,7 +128,7 @@ sequenceDiagram
     health->>health: chalkd, kubelet and Node healthy
     health->>disk: bless the entry
     chalkctl->>node: Status until blessed and Ready
-    chalkctl->>cp: UncordonNode
+    chalkctl->>cp: HookService.Run uncordon
     chalkctl->>chalkctl: next node
 ```
 
@@ -164,8 +164,8 @@ control plane always needs the flag.
 
 ## A control plane's chalkd drains each node
 
-Drains run on a control plane's chalkd, through the Kubernetes flavor's
-[DrainNode](../../reference/api.md#kubernetes-method-drainnode) method, because an operator's
+Drains run on a control plane's chalkd, through the Kubernetes flavor's built-in `drain`
+[hook](../../reference/api.md#hook-method-run), because an operator's
 client file carries no Kubernetes credentials. chalkd cordons the node, marks it with the
 annotation `chalkos.dev/upgrade-cordon` and evicts its pods through the eviction API, so
 PodDisruptionBudgets hold. It keeps DaemonSet pods, mirror pods, finished pods and pods without a

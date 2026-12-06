@@ -26,23 +26,6 @@ service KubernetesService {
   // is bootstrapped or holds etcd data, so no second cluster is ever initialised. Available in
   // normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
   rpc Bootstrap(BootstrapRequest) returns (BootstrapResponse);
-  // EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
-  // answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-  // images with the Kubernetes flavor.
-  rpc EtcdMembers(EtcdMembersRequest) returns (EtcdMembersResponse);
-  // EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
-  // leadership to another healthy voter first, the one the request names when it can. It is
-  // refused when the voters left would have fewer healthy members than their quorum, unless
-  // forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-  // admins, on images with the Kubernetes flavor. The call is fenced.
-  rpc EtcdRemoveMember(EtcdRemoveMemberRequest) returns (EtcdRemoveMemberResponse);
-  // EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
-  // still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-  // unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
-  // first, the one the request names when it can. The node joins the cluster again only once it
-  // is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-  // Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
-  rpc EtcdLeave(EtcdLeaveRequest) returns (EtcdLeaveResponse);
   // RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
   // the names of the node certificate it authenticated with. It answers on control-plane nodes
   // and refuses a revoked node. Available in normal mode to nodes, on images with the Kubernetes
@@ -52,23 +35,6 @@ service KubernetesService {
   // out; chalkctl rotate calls it. Available in normal mode to admins, on images with the
   // Kubernetes flavor. The call is fenced.
   rpc RotationStep(RotationStepRequest) returns (RotationStepResponse);
-  // DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
-  // eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
-  // and pods without a controller stay; they run again on the node once it is back. Pods with
-  // emptyDir volumes are evicted only when the request accepts losing that data. Pods that
-  // terminate already, as those an earlier drain evicted, are not evicted again, but the call
-  // returns only once they and the pods it evicted have stopped. A node that was cordoned already
-  // stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
-  // answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-  // with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
-  // back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
-  // time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
-  // The call is fenced.
-  rpc DrainNode(DrainNodeRequest) returns (DrainNodeResponse);
-  // UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
-  // a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-  // in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
-  rpc UncordonNode(UncordonNodeRequest) returns (UncordonNodeResponse);
   // RevokeNode cuts a node off the cluster by name: it lists the node in the ConfigMap
   // kube-system/chalkos-revoked-nodes, applies the API server's admission policy
   // chalkos-revoked-nodes, which then denies the node's writes, and deletes its Node object.
@@ -281,68 +247,9 @@ message BootstrapResponse {
 
 // The error detail of a request that needs an etcd member, from a control-plane node that is
 // none, as before it joined the cluster or after it left etcd. The request fails with
-// FAILED_PRECONDITION, and another control-plane node may answer it. EtcdMembers,
-// EtcdRemoveMember, RotationStep, DrainNode, UncordonNode, RevokeNode, UnrevokeNode and
-// PruneRevoked give it. EtcdLeave gives it for a node that is no
-// member or left etcd already: there it means the node has nothing to leave, and asking another
-// node does not help.
+// FAILED_PRECONDITION, and another control-plane node may answer it. RotationStep, RevokeNode,
+// UnrevokeNode and PruneRevoked give it.
 message NotEtcdMember {}
-
-// A member of etcd.
-message EtcdMember {
-  // The member's ID.
-  uint64 id = 1;
-  // The node's name; empty while a member that was added has not started.
-  string name = 2;
-  // URLs the other members reach the member at.
-  repeated string peer_urls = 3;
-  // Whether the member is a learner: a member without a vote, as a joining control-plane node
-  // is until it catches up.
-  bool learner = 4;
-  // Why the member did not answer; empty when it is healthy.
-  string unhealthy = 5;
-}
-
-// The request of EtcdMembers.
-message EtcdMembersRequest {}
-
-// The response of EtcdMembers.
-message EtcdMembersResponse {
-  // etcd's members, as etcd lists them.
-  repeated EtcdMember members = 1;
-}
-
-// The request of EtcdRemoveMember.
-message EtcdRemoveMemberRequest {
-  // The member's name or its ID in hex.
-  string member = 1;
-  // Whether the member is removed even when the voters left would have no healthy quorum.
-  bool force = 2;
-  // The node name of the member to hand etcd's leadership to when the member removed leads; empty
-  // hands it to the first healthy voter by name, as does a member that is no healthy voter. The
-  // removal goes ahead when the hand-off fails.
-  string leader = 3;
-}
-
-// The response of EtcdRemoveMember.
-message EtcdRemoveMemberResponse {
-  // The member that was removed, without its health.
-  EtcdMember removed = 1;
-}
-
-// The request of EtcdLeave.
-message EtcdLeaveRequest {
-  // Whether the node leaves through the other members also when its own etcd member does not
-  // answer, as on a node that lost its pinned address.
-  bool force = 1;
-  // The node name of the member to hand etcd's leadership to when the node's member leads; empty
-  // hands it to the first healthy voter by name, as does a member that is no healthy voter. The
-  // leave goes ahead when the hand-off fails.
-  string leader = 2;
-}
-
-// The response of EtcdLeave, once the node is out of etcd.
-message EtcdLeaveResponse {}
 
 // The request of RenewNodeCertificate.
 message RenewNodeCertificateRequest {
@@ -409,42 +316,6 @@ message EncryptedObjects {
   string key = 2;
   // Number of objects.
   uint64 objects = 3;
-}
-
-// The request of DrainNode.
-message DrainNodeRequest {
-  // The node's name in Kubernetes.
-  string node = 1;
-  // How long to wait for the pods to be evicted and gone, in seconds; zero waits five minutes.
-  uint32 timeout_seconds = 2;
-  // Whether pods with emptyDir volumes are evicted too, which loses their data.
-  bool delete_emptydir_data = 3;
-}
-
-// The response of DrainNode: the pods evicted and the pods that stay.
-message DrainNodeResponse {
-  // Whether the node is marked as cordoned for an upgrade, by this call or an earlier one.
-  bool marked = 1;
-  // The pods evicted, as namespace/name.
-  repeated string evicted = 2;
-  // The DaemonSet, static and finished pods, which stay on the node, as namespace/name.
-  repeated string kept = 3;
-  // The pods without a controller, which stay and which nothing starts again elsewhere, as
-  // namespace/name. The node lifecycle controller deletes them for good when the node stays down
-  // longer than their tolerations allow.
-  repeated string unmanaged = 4;
-}
-
-// The request of UncordonNode.
-message UncordonNodeRequest {
-  // The node's name in Kubernetes.
-  string node = 1;
-}
-
-// The response of UncordonNode.
-message UncordonNodeResponse {
-  // Whether the node was cordoned for an upgrade and is schedulable again.
-  bool uncordoned = 1;
 }
 
 // The request of RevokeNode.

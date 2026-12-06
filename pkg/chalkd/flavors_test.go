@@ -42,7 +42,7 @@ func TestInfoAndContractNameTheFlavor(t *testing.T) {
 }
 
 // kubernetesRPCs are the RPCs of the Kubernetes flavor.
-var kubernetesRPCs = []string{"KubernetesStatus", "Bootstrap", "EtcdMembers", "EtcdRemoveMember", "EtcdLeave", "RotationStep", "DrainNode", "UncordonNode", "RevokeNode", "UnrevokeNode"}
+var kubernetesRPCs = []string{"KubernetesStatus", "Bootstrap", "RotationStep", "RevokeNode", "UnrevokeNode"}
 
 // An RPC of a flavor the image lacks is unimplemented in either mode, before the mode and the role
 // are checked; on an image with the flavor, the mode and the role decide as before.
@@ -75,7 +75,7 @@ func TestFlavorGate(t *testing.T) {
 	if got := call(dial(t, addr, c.clients[pki.RoleReader]), "Bootstrap"); got != connect.CodePermissionDenied {
 		t.Errorf("bootstrap as a reader with the flavor: code %v, want permission denied", got)
 	}
-	if got := call(dial(t, addr, c.clients[pki.RoleAdmin]), "EtcdMembers"); got != connect.CodeFailedPrecondition {
-		t.Errorf("etcd members on a worker with the flavor: code %v, want failed precondition", got)
+	if got := call(dial(t, addr, c.clients[pki.RoleAdmin]), "RevokeNode"); got != connect.CodeFailedPrecondition {
+		t.Errorf("revoke on a worker with the flavor: code %v, want failed precondition", got)
 	}
 }

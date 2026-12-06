@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"github.com/trevex/chalkos/pkg/hook"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -349,4 +350,20 @@ func ControlPlaneCurrent(context.Context, k8s.Cluster, kpki.Secrets) error { ret
 // EmptyAPIServer is an API server that keeps no objects.
 func EmptyAPIServer(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 	return fake.NewClientset(), nil
+}
+
+// HookTable is the hook table of an image with the Kubernetes flavor,
+// test/fixtures/orchestration/kubernetes/hooks.json under the repository's root, which a test
+// gives relative to its package's directory; a test server's HookTable.
+func HookTable(t testing.TB, root string) *hook.Table {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, "test", "fixtures", "orchestration", "kubernetes", hook.TableFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := hook.ParseTable(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return table
 }

@@ -123,14 +123,6 @@ func (k *side) dialEtcd(c k8s.Cluster, share kpki.Secrets, endpoints ...string) 
 	return cli, nil
 }
 
-func memberMessage(m etcd.Member, unhealthy error) *kubernetesv1.EtcdMember {
-	msg := &kubernetesv1.EtcdMember{Id: m.ID, Name: m.Name, PeerUrls: m.PeerURLs, Learner: m.Learner}
-	if unhealthy != nil {
-		msg.Unhealthy = unhealthy.Error()
-	}
-	return msg
-}
-
 // etcdState is what the etcd hooks read: the members with their health, the member that leads and
 // the cluster's ID as 16 hex digits, as the members' statuses report them; Leader and ClusterID
 // are zero when no member answered.
@@ -170,28 +162,9 @@ func (k *side) etcdState(ctx context.Context) (etcdState, error) {
 	return st, nil
 }
 
-func (p *Plugin) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
-	st, err := p.k.etcdState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	resp := &kubernetesv1.EtcdMembersResponse{}
-	for _, m := range st.Members {
-		resp.Members = append(resp.Members, memberMessage(m, st.Unhealthy[m.ID]))
-	}
-	return resp, nil
-}
-
-func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRemoveMemberRequest) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
-	m, err := p.removeMember(ctx, req.Member, req.Force, req.Leader)
-	if err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.EtcdRemoveMemberResponse{Removed: memberMessage(m, nil)}, nil
-}
-
-// removeMember removes the etcd member, by name or ID in hex, through the node's own member, as
-// EtcdRemoveMemberRequest describes force and leader, and returns it. It holds the node's changes
+// removeMember removes the etcd member, by name or ID in hex, through the node's own member, and
+// returns it: with force also when the voters left would have no healthy quorum; when it leads,
+// handing etcd's leadership to the member leader names, or the first healthy voter. It holds the node's changes
 // and checks the call's fence first.
 func (p *Plugin) removeMember(ctx context.Context, member string, force bool, leader string) (etcd.Member, error) {
 	p.node.Changes().Lock()
@@ -283,14 +256,8 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sec
 	return append(endpoints, others...)
 }
 
-func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
-	if err := p.leave(ctx, req.Force, req.Leader); err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.EtcdLeaveResponse{}, nil
-}
-
-// leave takes the node out of etcd, as EtcdLeaveRequest describes force and leader. It holds the
+// leave takes the node out of etcd: with force through the other members also when its own member
+// does not answer, handing etcd's leadership to leader as removeMember does. It holds the
 // node's changes and checks the call's fence first.
 func (p *Plugin) leave(ctx context.Context, force bool, leader string) error {
 	p.node.Changes().Lock()
@@ -321,7 +288,7 @@ func (p *Plugin) leave(ctx context.Context, force bool, leader string) error {
 }
 
 // leaveEtcd removes the node's member through the other members, then finishes the leave.
-// leader names the member to hand etcd's leadership to, as EtcdLeaveRequest.leader does.
+// leader names the member to hand etcd's leadership to, as leave's does.
 func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped, force bool, leader string) error {
 	c, name, share := cp.cluster, cp.name, cp.share
 	// A refused leave starts the loops it stopped again.

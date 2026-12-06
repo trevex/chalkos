@@ -15,10 +15,12 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -340,19 +342,20 @@ func quorum(ctx context.Context, r *rotation.Run, name string) *rotation.NodeWai
 	wait := func(err error) *rotation.NodeWait {
 		return &rotation.NodeWait{Node: name, What: "etcd's members to be healthy", Err: err}
 	}
-	var members []*kubernetesv1.EtcdMember
+	var members []korch.Member
 	var answer error
 	err := r.Call(ctx, name, func(conn *client.Conn) error {
-		resp, err := Client(conn).EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
-		if err == nil {
-			members = resp.Members
-		}
-		answer = err
+		m, err := EtcdMembers(ctx, conn)
+		members, answer = m.Members, err
 		return err
 	})
+	_, retry := errors.AsType[*hookcall.Retry](answer)
+	_, denied := errors.AsType[*hookcall.Denied](answer)
 	switch {
-	case client.FromNode(answer) && NotEtcdMember(answer):
+	case NotEtcdMember(answer):
 		return nil
+	case retry || denied:
+		return wait(err)
 	case err != nil && (answer == nil || !client.FromNode(answer) || connect.CodeOf(answer) == connect.CodeDeadlineExceeded):
 		w := wait(err)
 		w.Unanswered = true

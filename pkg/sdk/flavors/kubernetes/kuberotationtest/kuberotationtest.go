@@ -12,8 +12,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -22,6 +25,7 @@ import (
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/flavor"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/materials"
@@ -93,9 +97,10 @@ var _ rotationtest.Flavor = (*Node)(nil)
 // FlavorName is the Kubernetes flavor's.
 func (n *Node) FlavorName() string { return flavor.Kubernetes }
 
-// Register registers the Kubernetes API beside the node API.
+// Register registers the Kubernetes API and the hooks beside the node API.
 func (n *Node) Register(server *connect.Server) {
 	kubernetesv1connect.RegisterKubernetesServiceHandler(server, n)
+	hookv1connect.RegisterHookServiceHandler(server, hooks{n})
 }
 
 // ApplyFlavor applies the node's materials. Control planes issue their kubelet's client certificate
@@ -206,28 +211,42 @@ func (n *Node) Status(ctx context.Context, _ *kubernetesv1.StatusRequest) (*kube
 	return k, nil
 }
 
-// EtcdMembers reports cp1 and cp2 as etcd's members, held as learner or unhealthy as a test's
-// Cluster.Held asks; a node held "silent" answers only once the call ends.
-func (n *Node) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
+// hooks is a node's HookService: its etcd-members hook.
+type hooks struct{ n *Node }
+
+// Run answers the etcd-members hook with cp1 and cp2 as etcd's members, held as learner or
+// unhealthy as a test's Cluster.Held asks; a node held "silent" answers only once the call ends.
+// A worker denies it NOT_ETCD_MEMBER, as chalkd does.
+func (h hooks) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	n := h.n
 	if err := n.Refuse(); err != nil {
 		return nil, err
 	}
+	if req.Hook != "etcd-members" {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "no hook %s", req.Hook)
+	}
 	if n.Kind != k8s.KindControlPlane {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "the node is a worker; ask a control-plane node")
+		domain, name, _ := strings.Cut(korch.NotEtcdMember, "/")
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Reason: &nodev1.ReasonDetail{Domain: domain, Reason: name},
+			Message: "the node is a worker; ask a control-plane node"}, nil
 	}
 	n.c.Record(n.Name + " quorum")
 	if n.c.Held("silent", n.Name) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	members := []*kubernetesv1.EtcdMember{{Name: "cp1"}, {Name: "cp2"}}
+	members := []any{map[string]any{"name": "cp1"}, map[string]any{"name": "cp2"}}
 	switch {
 	case n.c.Held("learner", ""):
-		members[1].Learner = true
+		members[1].(map[string]any)["learner"] = true
 	case n.c.Held("unhealthy", ""):
-		members[1].Unhealthy = "no answer"
+		members[1].(map[string]any)["unhealthy"] = "no answer"
 	}
-	return &kubernetesv1.EtcdMembersResponse{Members: members}, nil
+	facts, err := structpb.NewStruct(map[string]any{"members": members})
+	if err != nil {
+		return nil, err
+	}
+	return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Facts: facts}, nil
 }
 
 // PruneRevoked reports the Cluster's Pruned, or PruneErr when set.

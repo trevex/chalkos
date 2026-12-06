@@ -90,14 +90,15 @@ changing the node, it finishes. The second check matters because a call may wait
 sends `ApplyConfig` while another change holds chalkd's lock. `lab/6` arrives, raises the fence,
 and runs first. Once `lab/5`'s call takes the lock, the check refuses it with `STALE_FENCE`, and it
 changes nothing. The authoriser keeps the newest token in memory, next to the file, and puts the
-check on the call's context. A handler calls it once it holds the lock that serialises its changes:
+check on the call's context. A handler, or the Go a write hook calls, checks it once it holds the
+lock that serialises its changes, as the Kubernetes flavor's `etcd-leave` hook does:
 
 ```go
-func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
+func (p *Plugin) leave(ctx context.Context, force bool, leader string) error {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	if err := rpc.FenceStill(ctx); err != nil {
-		return nil, err // STALE_FENCE, or FENCE_REQUIRED for a call admitted without a token
+		return err // STALE_FENCE, or FENCE_REQUIRED for a call admitted without a token
 	}
 	// ...
 }
@@ -115,7 +116,7 @@ fence was raised while it waited.
 A call that waited while the console cleared the fence passes the check, and chalkd does not store
 its token again: the node holds no fence until the next call that carries one.
 
-`DrainNode` of the Kubernetes flavor waits for pods for minutes, and checks the token before each
+The Kubernetes flavor's `drain` hook waits for pods for minutes, and checks the token before each
 round of evictions. A drain whose executor was replaced stops with `STALE_FENCE` and leaves the
 node cordoned.
 
@@ -123,8 +124,8 @@ node cordoned.
 
 Each node keeps its own fence, and nothing spreads a token from one node to another. An executor
 fences, before it acts, every node it may act through and every node its cluster-level effects
-reach: for Kubernetes, every control plane it may send `DrainNode`, `RevokeNode` or an etcd call
-to, and every node whose membership or workloads those calls change. A node it never fenced still
+reach: for Kubernetes, every control plane it may call the `drain` hook, `RevokeNode` or an etcd hook
+on, and every node whose membership or workloads those calls change. A node it never fenced still
 admits the older executor.
 
 ### A fence nobody can satisfy

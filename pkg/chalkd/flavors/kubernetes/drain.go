@@ -20,7 +20,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/retry"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 )
 
@@ -30,22 +29,6 @@ const upgradeCordon = "chalkos.dev/upgrade-cordon"
 
 // defaultDrainTimeout is how long a drain waits for pods by default.
 const defaultDrainTimeout = 5 * time.Minute
-
-func (p *Plugin) DrainNode(ctx context.Context, req *kubernetesv1.DrainNodeRequest) (*kubernetesv1.DrainNodeResponse, error) {
-	d, err := p.drain(ctx, drainArgs{Node: req.Node, Timeout: time.Duration(req.TimeoutSeconds) * time.Second, DeleteEmptyDir: req.DeleteEmptydirData})
-	if err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.DrainNodeResponse{Marked: d.marked, Evicted: d.evicted, Kept: d.kept, Unmanaged: d.unmanaged}, nil
-}
-
-func (p *Plugin) UncordonNode(ctx context.Context, req *kubernetesv1.UncordonNodeRequest) (*kubernetesv1.UncordonNodeResponse, error) {
-	uncordoned, err := p.uncordon(ctx, req.Node)
-	if err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.UncordonNodeResponse{Uncordoned: uncordoned}, nil
-}
 
 // drainArgs are a drain's: the Node, how long to wait for its pods (zero waits five minutes), and
 // whether pods with emptyDir volumes are evicted too.

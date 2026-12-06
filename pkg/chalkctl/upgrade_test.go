@@ -720,65 +720,6 @@ func (n *upgradeFake) RollbackImage(_ context.Context, req *nodev1.RollbackImage
 	return &nodev1.RollbackImageResponse{Entry: fmt.Sprintf(entry, n.generation+1)}, nil
 }
 
-func (n upgradeKubernetes) EtcdMembers(context.Context, *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
-	if err := n.down(); err != nil {
-		return nil, err
-	}
-	if n.kind != kubernetes.KindControlPlane {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "the node is a worker; ask a control-plane node")
-	}
-	n.lab.record("%s members", n.name)
-	resp := &kubernetesv1.EtcdMembersResponse{}
-	n.lab.mu.Lock()
-	defer n.lab.mu.Unlock()
-	for name, node := range n.lab.nodes {
-		if node.kind == kubernetes.KindControlPlane {
-			m := &kubernetesv1.EtcdMember{Name: name}
-			if slices.Contains(n.lab.unhealthyMembers, name) {
-				m.Unhealthy = "no answer"
-			}
-			resp.Members = append(resp.Members, m)
-		}
-	}
-	return resp, nil
-}
-
-func (n upgradeKubernetes) DrainNode(_ context.Context, req *kubernetesv1.DrainNodeRequest) (*kubernetesv1.DrainNodeResponse, error) {
-	if err := n.down(); err != nil {
-		return nil, err
-	}
-	n.lab.record("%s drain", req.Node)
-	n.lab.mu.Lock()
-	defer n.lab.mu.Unlock()
-	if n.lab.stopping[req.Node] {
-		n.lab.cordoned[req.Node] = true
-		return nil, connect.Errorf(connect.CodeDeadlineExceeded, "drain %s: pods default/web still run: they did not stop; it stays cordoned", req.Node)
-	}
-	if req.DeleteEmptydirData {
-		n.lab.emptyDir[req.Node] = true
-	}
-	marked, cordoned := n.lab.cordoned[req.Node]
-	if !cordoned {
-		n.lab.cordoned[req.Node], marked = true, true
-	}
-	return &kubernetesv1.DrainNodeResponse{Marked: marked, Evicted: []string{"default/web"}, Unmanaged: []string{"default/bare"}}, nil
-}
-
-func (n upgradeKubernetes) UncordonNode(_ context.Context, req *kubernetesv1.UncordonNodeRequest) (*kubernetesv1.UncordonNodeResponse, error) {
-	if err := n.down(); err != nil {
-		return nil, err
-	}
-	n.lab.awaitDrained(req.Node)
-	n.lab.mu.Lock()
-	defer n.lab.mu.Unlock()
-	if !n.lab.cordoned[req.Node] {
-		return &kubernetesv1.UncordonNodeResponse{}, nil
-	}
-	delete(n.lab.cordoned, req.Node)
-	n.lab.events = append(n.lab.events, req.Node+" uncordon")
-	return &kubernetesv1.UncordonNodeResponse{Uncordoned: true}, nil
-}
-
 // fakeRoleKey holds the role a fake node's client certificate grants.
 type fakeRoleKey struct{}
 

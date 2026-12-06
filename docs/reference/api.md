@@ -1688,86 +1688,6 @@ The response of Bootstrap, once the add-ons are applied.
 | ----- | ---- | ----------- |
 | `applied` | uint32 | Objects applied: chalkos's add-ons and those of the node's Addon documents. |
 
-### EtcdMembers { #kubernetes-method-etcdmembers }
-
-EtcdMembers lists etcd's members as the node's own member sees them, with their health. It
-answers on control-plane nodes that are etcd members. Available in normal mode to readers, on
-images with the Kubernetes flavor.
-
-Request: EtcdMembersRequest. Response: EtcdMembersResponse.
-
-#### EtcdMembersRequest { #kubernetes-message-etcdmembersrequest }
-
-The request of EtcdMembers.
-
-No fields.
-
-#### EtcdMembersResponse { #kubernetes-message-etcdmembersresponse }
-
-The response of EtcdMembers.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `members` | list of EtcdMember | etcd's members, as etcd lists them. |
-
-Field types: [EtcdMember](#kubernetes-message-etcdmember).
-
-### EtcdRemoveMember { #kubernetes-method-etcdremovemember }
-
-EtcdRemoveMember removes another node's etcd member. A member that leads hands etcd's
-leadership to another healthy voter first, the one the request names when it can. It is
-refused when the voters left would have fewer healthy members than their quorum, unless
-forced, and for the node's own member, which EtcdLeave removes. Available in normal mode to
-admins, on images with the Kubernetes flavor. The call is fenced.
-
-Request: EtcdRemoveMemberRequest. Response: EtcdRemoveMemberResponse.
-
-#### EtcdRemoveMemberRequest { #kubernetes-message-etcdremovememberrequest }
-
-The request of EtcdRemoveMember.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `member` | string | The member's name or its ID in hex. |
-| `force` | bool | Whether the member is removed even when the voters left would have no healthy quorum. |
-| `leader` | string | The node name of the member to hand etcd's leadership to when the member removed leads; empty hands it to the first healthy voter by name, as does a member that is no healthy voter. The removal goes ahead when the hand-off fails. |
-
-#### EtcdRemoveMemberResponse { #kubernetes-message-etcdremovememberresponse }
-
-The response of EtcdRemoveMember.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `removed` | EtcdMember | The member that was removed, without its health. |
-
-Field types: [EtcdMember](#kubernetes-message-etcdmember).
-
-### EtcdLeave { #kubernetes-method-etcdleave }
-
-EtcdLeave takes the node out of etcd: it releases the VIPs, removes its own member, if etcd
-still has it, with the same quorum guard, stops its control plane, deletes its etcd data and
-unpins its addresses. A member that leads hands etcd's leadership to another healthy voter
-first, the one the request names when it can. The node joins the cluster again only once it
-is reinstalled. A bootstrapped node whose own member does not answer leaves only when forced.
-Available in normal mode to admins, on images with the Kubernetes flavor. The call is fenced.
-
-Request: EtcdLeaveRequest. Response: EtcdLeaveResponse.
-
-#### EtcdLeaveRequest { #kubernetes-message-etcdleaverequest }
-
-The request of EtcdLeave.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `force` | bool | Whether the node leaves through the other members also when its own etcd member does not answer, as on a node that lost its pinned address. |
-| `leader` | string | The node name of the member to hand etcd's leadership to when the node's member leads; empty hands it to the first healthy voter by name, as does a member that is no healthy voter. The leave goes ahead when the hand-off fails. |
-
-#### EtcdLeaveResponse { #kubernetes-message-etcdleaveresponse }
-
-The response of EtcdLeave, once the node is out of etcd.
-
-No fields.
-
 ### RenewNodeCertificate { #kubernetes-method-renewnodecertificate }
 
 RenewNodeCertificate issues the calling node a node certificate from the node CA, for exactly
@@ -1824,68 +1744,6 @@ The response of RotationStep; each step sets the fields it reports.
 | `not_waited` | list of string | The workloads restarted but not waited for, as namespace/kind/name: their rollout does not complete by itself (an OnDelete update strategy, a StatefulSet's partition, a paused Deployment). |
 
 Field types: [EncryptedObjects](#kubernetes-message-encryptedobjects).
-
-### DrainNode { #kubernetes-method-drainnode }
-
-DrainNode cordons a node of the cluster for an upgrade and evicts its pods through the
-eviction API, which keeps them within their PodDisruptionBudgets. DaemonSet pods, static pods
-and pods without a controller stay; they run again on the node once it is back. Pods with
-emptyDir volumes are evicted only when the request accepts losing that data. Pods that
-terminate already, as those an earlier drain evicted, are not evicted again, but the call
-returns only once they and the pods it evicted have stopped. A node that was cordoned already
-stays cordoned and unmarked; one this call cordons is marked chalkos.dev/upgrade-cordon. It
-answers on bootstrapped control-plane nodes. Available in normal mode to operators, on images
-with the Kubernetes flavor. An eviction refused for good, or one a PodDisruptionBudget holds
-back until the timeout, fails the call with FAILED_PRECONDITION; pods that did not stop in
-time, or whose evictions the API server kept failing, with DEADLINE_EXCEEDED.
-The call is fenced.
-
-Request: DrainNodeRequest. Response: DrainNodeResponse.
-
-#### DrainNodeRequest { #kubernetes-message-drainnoderequest }
-
-The request of DrainNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `node` | string | The node's name in Kubernetes. |
-| `timeout_seconds` | uint32 | How long to wait for the pods to be evicted and gone, in seconds; zero waits five minutes. |
-| `delete_emptydir_data` | bool | Whether pods with emptyDir volumes are evicted too, which loses their data. |
-
-#### DrainNodeResponse { #kubernetes-message-drainnoderesponse }
-
-The response of DrainNode: the pods evicted and the pods that stay.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `marked` | bool | Whether the node is marked as cordoned for an upgrade, by this call or an earlier one. |
-| `evicted` | list of string | The pods evicted, as namespace/name. |
-| `kept` | list of string | The DaemonSet, static and finished pods, which stay on the node, as namespace/name. |
-| `unmanaged` | list of string | The pods without a controller, which stay and which nothing starts again elsewhere, as namespace/name. The node lifecycle controller deletes them for good when the node stays down longer than their tolerations allow. |
-
-### UncordonNode { #kubernetes-method-uncordonnode }
-
-UncordonNode makes a node DrainNode cordoned schedulable again and removes the mark; it leaves
-a node cordoned otherwise as it is. It answers on bootstrapped control-plane nodes. Available
-in normal mode to operators, on images with the Kubernetes flavor. The call is fenced.
-
-Request: UncordonNodeRequest. Response: UncordonNodeResponse.
-
-#### UncordonNodeRequest { #kubernetes-message-uncordonnoderequest }
-
-The request of UncordonNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `node` | string | The node's name in Kubernetes. |
-
-#### UncordonNodeResponse { #kubernetes-message-uncordonnoderesponse }
-
-The response of UncordonNode.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `uncordoned` | bool | Whether the node was cordoned for an upgrade and is schedulable again. |
 
 ### RevokeNode { #kubernetes-method-revokenode }
 
@@ -2006,18 +1864,6 @@ How many objects of one resource etcd holds under one key.
 | `key` | string | The name of the key the objects are encrypted with; empty for objects stored unencrypted. |
 | `objects` | uint64 | Number of objects. |
 
-### EtcdMember { #kubernetes-message-etcdmember }
-
-A member of etcd.
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `id` | uint64 | The member's ID. |
-| `name` | string | The node's name; empty while a member that was added has not started. |
-| `peer_urls` | list of string | URLs the other members reach the member at. |
-| `learner` | bool | Whether the member is a learner: a member without a vote, as a joining control-plane node is until it catches up. |
-| `unhealthy` | string | Why the member did not answer; empty when it is healthy. |
-
 ### ImageFacts { #kubernetes-message-imagefacts }
 
 The Kubernetes facts of an image, as its contract carries them in its flavor facts.
@@ -2041,11 +1887,8 @@ A pod on the node that does not run.
 
 The error detail of a request that needs an etcd member, from a control-plane node that is
 none, as before it joined the cluster or after it left etcd. The request fails with
-FAILED_PRECONDITION, and another control-plane node may answer it. EtcdMembers,
-EtcdRemoveMember, RotationStep, DrainNode, UncordonNode, RevokeNode, UnrevokeNode and
-PruneRevoked give it. EtcdLeave gives it for a node that is no
-member or left etcd already: there it means the node has nothing to leave, and asking another
-node does not help.
+FAILED_PRECONDITION, and another control-plane node may answer it. RotationStep, RevokeNode,
+UnrevokeNode and PruneRevoked give it.
 
 No fields.
 

@@ -47,6 +47,7 @@ The Console column says whether [the console](#the-console) may call the method:
 
 | Service | Method | Least role | Served in | Console |
 | --- | --- | --- | --- | --- |
+| HookService | Run | reader, and the hook's own role | normal mode | yes |
 | NodeService | ActivateImage | operator | normal mode | |
 | NodeService | ApplyConfig | admin | normal mode | |
 | NodeService | ConfirmConfig | admin | normal mode | |
@@ -68,21 +69,26 @@ The Console column says whether [the console](#the-console) may call the method:
 | NodeService | Status | reader | normal mode | yes |
 | NodeService | Upgrade | operator; admin when the request carries config or a fallback secret | normal mode | |
 | KubernetesService | Bootstrap | admin | normal mode | |
-| KubernetesService | DrainNode | operator | normal mode | |
-| KubernetesService | EtcdLeave | admin | normal mode | |
-| KubernetesService | EtcdMembers | reader | normal mode | |
-| KubernetesService | EtcdRemoveMember | admin | normal mode | |
 | KubernetesService | RenewNodeCertificate | `node` | normal mode, on control planes | |
 | KubernetesService | RevokeNode | admin | normal mode | |
 | KubernetesService | RotationStep | admin | normal mode | |
 | KubernetesService | Status | reader | normal mode | yes |
-| KubernetesService | UncordonNode | operator | normal mode | |
 | KubernetesService | UnrevokeNode | admin | normal mode | |
 | RouterService | Routes | reader | normal mode | |
 | RouterService | Status | reader | normal mode | yes |
 
 An Upgrade with config or a fallback secret from an operator fails with
 `/chalkos.node.v1.NodeService/Upgrade with config or a fallback secret needs the admin role; without them the node gives the image its pending config, else carries its own config over`.
+
+HookService.Run also needs the role the image's hook table gives the hook, which
+`chalkctl node hook` lists. The Kubernetes flavor's hooks take these roles:
+
+| Hook | Role | Used by |
+| --- | --- | --- |
+| `facts`, `plan`, `etcd-quorum`, `etcd-health`, `api-servers`, `node-ready`, `components-current` | reader | upgrades, reboots and deliveries |
+| `etcd-members` | reader | `chalkctl etcd members`, `chalkctl node revoke`, rotations |
+| `drain`, `uncordon` | operator | upgrades and reboots, before and after a node's reboot |
+| `etcd-remove-member`, `etcd-leave` | admin | `chalkctl etcd remove-member`, `chalkctl etcd leave` |
 
 RunDiagnostic also needs the role the diagnostic names, which `chalkctl node diag` lists. A
 reader who runs `ping` fails with `the diagnostic ping needs the operator role`.

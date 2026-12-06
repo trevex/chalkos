@@ -1,0 +1,1 @@
+{"hook":"etcd-leave","response":{"result":"RESULT_DENIED","message":"n1 is etcd's last voter","reason":{"domain":"kubernetes.chalkos.dev","reason":"REFUSED"},"callId":"217f3746a0b96087"}}

@@ -40,7 +40,7 @@ func TestFencedHandlersCheckTheTokenUnderTheLock(t *testing.T) {
 	})
 	t.Run("etcd leave", func(t *testing.T) {
 		s, _, _ := memberNode(t, "cp2")
-		if _, err := s.EtcdLeave(staleCtx(), &kubernetesv1.EtcdLeaveRequest{}); !errors.Is(err, errStale) {
+		if err := s.leave(staleCtx(), false, ""); !errors.Is(err, errStale) {
 			t.Errorf("leave: %v", err)
 		}
 		if !exists(s.k.state.BootstrappedMarker()) {
@@ -49,7 +49,7 @@ func TestFencedHandlersCheckTheTokenUnderTheLock(t *testing.T) {
 	})
 	t.Run("etcd remove member", func(t *testing.T) {
 		s, _, _ := memberNode(t, "cp2")
-		if _, err := s.EtcdRemoveMember(staleCtx(), &kubernetesv1.EtcdRemoveMemberRequest{Member: "cp2"}); !errors.Is(err, errStale) {
+		if _, err := s.removeMember(staleCtx(), "cp2", false, ""); !errors.Is(err, errStale) {
 			t.Errorf("remove: %v", err)
 		}
 		if list := etcdMembers(t, s); len(list) != 2 {

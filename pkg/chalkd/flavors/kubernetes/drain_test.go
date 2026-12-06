@@ -21,10 +21,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -102,20 +102,27 @@ func (l *drainLab) onEviction(evict func(ev *policyv1.Eviction) (handled bool, e
 	})
 }
 
-func (l *drainLab) drain(timeout uint32) (*kubernetesv1.DrainNodeResponse, error) {
-	resp, err := l.s.DrainNode(context.Background(), &kubernetesv1.DrainNodeRequest{Node: "w1", TimeoutSeconds: timeout})
+// drain drains w1 as the drain hook does, through the plugin's Go, waiting timeout seconds for its
+// pods, or the default for 0.
+func (l *drainLab) drain(timeout uint32) (*korch.Drained, error) {
+	return drainOf(context.Background(), l.s, drainArgs{Node: "w1", Timeout: time.Duration(timeout) * time.Second})
+}
+
+// drainOf drains as the drain hook does, and gives the hook's facts.
+func drainOf(ctx context.Context, p *Plugin, a drainArgs) (*korch.Drained, error) {
+	d, err := p.drain(ctx, a)
 	if err != nil {
 		return nil, err
 	}
-	return resp, nil
+	return &korch.Drained{Marked: d.marked, Evicted: d.evicted, Kept: d.kept, Unmanaged: d.unmanaged}, nil
 }
 
 func (l *drainLab) uncordon() bool {
-	resp, err := l.s.UncordonNode(context.Background(), &kubernetesv1.UncordonNodeRequest{Node: "w1"})
+	uncordoned, err := l.s.uncordon(context.Background(), "w1")
 	if err != nil {
 		panic(err)
 	}
-	return resp.Uncordoned
+	return uncordoned
 }
 
 func (l *drainLab) node(t *testing.T) *corev1.Node {
@@ -145,10 +152,10 @@ func w1(unschedulable bool) *corev1.Node {
 	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}, Spec: corev1.NodeSpec{Unschedulable: unschedulable}}
 }
 
-// TestDrainNode cordons and marks w1, evicts the pods of controllers but DaemonSets, retrying an
+// TestDrain cordons and marks w1, evicts the pods of controllers but DaemonSets, retrying an
 // eviction its PodDisruptionBudget refuses, and leaves the rest; draining again changes nothing.
 // Uncordoning makes it schedulable again, once.
-func TestDrainNode(t *testing.T) {
+func TestDrain(t *testing.T) {
 	l := newDrainLab(t, 2, w1(false))
 	got, err := l.drain(0)
 	if err != nil {
@@ -217,14 +224,14 @@ func TestDrainRefusals(t *testing.T) {
 	if _, err := l.drain(0); rpc.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("draining an unknown node: %v", err)
 	}
-	if _, err := l.s.DrainNode(context.Background(), &kubernetesv1.DrainNodeRequest{}); rpc.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := drainOf(context.Background(), l.s, drainArgs{}); rpc.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("draining without a node name: %v", err)
 	}
-	if _, err := l.s.UncordonNode(context.Background(), &kubernetesv1.UncordonNodeRequest{}); rpc.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := l.s.uncordon(context.Background(), ""); rpc.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("uncordoning without a node name: %v", err)
 	}
 	s, _ := kubernetesNode(t, k8s.KindWorker, true)
-	if _, err := s.DrainNode(context.Background(), &kubernetesv1.DrainNodeRequest{Node: "w1"}); rpc.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := drainOf(context.Background(), s, drainArgs{Node: "w1"}); rpc.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("draining through a worker: %v", err)
 	}
 }
@@ -338,7 +345,7 @@ func TestDrainEmptyDir(t *testing.T) {
 	if len(l.evicted) != 0 || !l.node(t).Spec.Unschedulable {
 		t.Errorf("evicted %v, cordoned %v", l.evicted, l.node(t).Spec.Unschedulable)
 	}
-	resp, err := l.s.DrainNode(context.Background(), &kubernetesv1.DrainNodeRequest{Node: "w1", DeleteEmptydirData: true})
+	resp, err := drainOf(context.Background(), l.s, drainArgs{Node: "w1", DeleteEmptyDir: true})
 	if err != nil || !slices.Contains(resp.Evicted, "default/cache") {
 		t.Errorf("drain deleting emptyDir data = %v, %v", resp, err)
 	}
@@ -420,7 +427,7 @@ func TestDrainStopsOnceTheFenceRises(t *testing.T) {
 		}
 		return nil
 	})
-	_, err := l.s.DrainNode(ctx, &kubernetesv1.DrainNodeRequest{Node: "w1", TimeoutSeconds: 30})
+	_, err := drainOf(ctx, l.s, drainArgs{Node: "w1", Timeout: 30 * time.Second})
 	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !client.IsReason(err, reason.StaleFence) || !strings.Contains(err.Error(), "stays cordoned") {
 		t.Errorf("drain = %v", err)
 	}

@@ -171,6 +171,7 @@ func kubernetesNodeWith(t *testing.T, ta *testApp, o kubernetesplugin.Options) (
 	k := kubernetesplugin.New(s, o)
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	writeEffects(t, s)
+	s.HookTable = kubernetestest.HookTable(t, filepath.Join("..", ".."))
 	// The loops a test started would run on against its removed files until the test binary ends.
 	t.Cleanup(k.Stop)
 	// The loader has the Kubernetes flavor write the cluster file.

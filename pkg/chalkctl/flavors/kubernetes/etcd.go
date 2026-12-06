@@ -9,12 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	korch "github.com/trevex/chalkos/pkg/kubernetes/orchestration"
 	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 )
 
@@ -133,19 +132,21 @@ func etcdMembersCommand(h flavor.Host) *cobra.Command {
 }
 
 func etcdMembers(h flavor.Host, ctx context.Context, f viaFlags, output flavor.Output) error {
-	var resp *kubernetesv1.EtcdMembersResponse
-	err := throughControlPlane(h, ctx, f, "", sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdMembersResponse, error) {
-		return sdkkubernetes.Client(conn).EtcdMembers(ctx, &kubernetesv1.EtcdMembersRequest{})
-	}))
+	var members korch.EtcdMembers
+	err := throughControlPlane(h, ctx, f, "", func(conn *client.Conn) error {
+		var err error
+		members, err = sdkkubernetes.EtcdMembers(ctx, conn)
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	if output.JSON() {
-		return flavor.WriteJSON(h.Stdout(), resp)
+		return flavor.WriteJSON(h.Stdout(), members)
 	}
 	w := h.Table()
 	fmt.Fprintln(w, "NAME\tID\tPEER URLS\tMEMBER\tHEALTH")
-	for _, m := range resp.Members {
+	for _, m := range members.Members {
 		name, kind, health := m.Name, "voter", "healthy"
 		if name == "" {
 			name = "(not started)"
@@ -156,7 +157,7 @@ func etcdMembers(h flavor.Host, ctx context.Context, f viaFlags, output flavor.O
 		if m.Unhealthy != "" {
 			health = "unhealthy: " + m.Unhealthy
 		}
-		fmt.Fprintf(w, "%s\t%x\t%s\t%s\t%s\n", name, m.Id, strings.Join(m.PeerUrls, ","), kind, health)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, m.ID, strings.Join(m.PeerURLs, ","), kind, health)
 	}
 	return w.Flush()
 }
@@ -186,14 +187,14 @@ func etcdRemoveMember(h flavor.Host, ctx context.Context, f viaFlags, pos []stri
 		return err
 	}
 	defer done()
-	var resp *kubernetesv1.EtcdRemoveMemberResponse
-	err = throughControlPlane(h, ctx, f, pos[0], sdkflavor.Fetch(&resp, func(conn *client.Conn) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
-		return sdkkubernetes.EtcdRemoveMember(ctx, conn, pos[0], f.override, "")
-	}))
+	var removed korch.Removed
+	err = throughControlPlane(h, ctx, f, pos[0], func(conn *client.Conn) error {
+		return sdkkubernetes.CallEtcdHook(ctx, conn, "etcd-remove-member", "", korch.RemoveMemberArgs{Member: pos[0], Force: f.override}, &removed)
+	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(h.Stdout(), "removed the etcd member %s (%x)\n", pos[0], resp.Removed.Id)
+	fmt.Fprintf(h.Stdout(), "removed the etcd member %s (%s)\n", pos[0], removed.Removed.ID)
 	return nil
 }
 
@@ -225,7 +226,7 @@ func etcdLeave(h flavor.Host, ctx context.Context, f viaFlags, pos []string) err
 	}
 	defer done()
 	if err := t.Call(func(conn *client.Conn) error {
-		return sdkkubernetes.EtcdLeave(ctx, conn, f.override, "")
+		return sdkkubernetes.CallEtcdHook(ctx, conn, "etcd-leave", t.Name(), korch.LeaveArgs{Force: f.override}, nil)
 	}); err != nil {
 		return err
 	}

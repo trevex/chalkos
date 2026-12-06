@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
 	routerplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/router"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
@@ -86,18 +87,18 @@ const (
 var procedures = map[string][]string{
 	"bootstrap":          {kubernetesv1connect.KubernetesServiceStatusProcedure, kubernetesv1connect.KubernetesServiceBootstrapProcedure},
 	"disks":              {nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceDisksProcedure},
-	"etcd leave":         {kubernetesv1connect.KubernetesServiceEtcdLeaveProcedure},
-	"etcd members":       {kubernetesv1connect.KubernetesServiceEtcdMembersProcedure},
-	"etcd remove-member": {kubernetesv1connect.KubernetesServiceEtcdMembersProcedure, kubernetesv1connect.KubernetesServiceEtcdRemoveMemberProcedure},
+	"etcd leave":         {hookv1connect.HookServiceRunProcedure, kubernetesHook("etcd-leave")},
+	"etcd members":       {hookv1connect.HookServiceRunProcedure, kubernetesHook("etcd-members")},
+	"etcd remove-member": {hookv1connect.HookServiceRunProcedure, kubernetesHook("etcd-remove-member")},
 	"logs":               {nodev1connect.NodeServiceLogsProcedure},
 	"node activate":      {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceActivateImageProcedure},
 	"node hook": {nodev1connect.NodeServiceContractProcedure, nodev1connect.NodeServiceLogsProcedure, nodev1connect.NodeServiceStatusProcedure,
 		hookv1connect.HookServiceRunProcedure},
 	"node certificate": {nodev1connect.NodeServiceInfoProcedure},
 	"node diag":        {nodev1connect.NodeServiceDiagnosticsProcedure, nodev1connect.NodeServiceRunDiagnosticProcedure},
-	"node reboot": {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceRebootProcedure,
-		kubernetesv1connect.KubernetesServiceDrainNodeProcedure, kubernetesv1connect.KubernetesServiceUncordonNodeProcedure},
-	"node revoke": {kubernetesv1connect.KubernetesServiceStatusProcedure, kubernetesv1connect.KubernetesServiceEtcdMembersProcedure,
+	"node reboot": {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceContractProcedure,
+		hookv1connect.HookServiceRunProcedure, kubernetesHook("drain"), kubernetesHook("uncordon")},
+	"node revoke": {kubernetesv1connect.KubernetesServiceStatusProcedure, hookv1connect.HookServiceRunProcedure, kubernetesHook("etcd-members"),
 		kubernetesv1connect.KubernetesServiceRevokeNodeProcedure},
 	"node routes":        {routerv1connect.RouterServiceRoutesProcedure},
 	"node prune-revoked": {kubernetesv1connect.KubernetesServicePruneRevokedProcedure},
@@ -110,9 +111,13 @@ var procedures = map[string][]string{
 	"status":             {nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceStatusProcedure, kubernetesv1connect.KubernetesServiceStatusProcedure},
 	"storage reset":      {nodev1connect.NodeServiceContractProcedure, nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceResetVolumeProcedure},
 	"upgrade": {nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceUpgradeProcedure,
-		nodev1connect.NodeServiceActivateImageProcedure, nodev1connect.NodeServiceRebootProcedure,
-		kubernetesv1connect.KubernetesServiceDrainNodeProcedure, kubernetesv1connect.KubernetesServiceUncordonNodeProcedure},
+		nodev1connect.NodeServiceActivateImageProcedure, nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceContractProcedure,
+		hookv1connect.HookServiceRunProcedure, kubernetesHook("drain"), kubernetesHook("uncordon")},
 }
+
+// kubernetesHook stands for a call of the Kubernetes hook, which needs the role the image's hook
+// table gives it.
+func kubernetesHook(name string) string { return "hook " + name }
 
 // The credentials each command declares are the least role that chalkd's procedures, and the
 // cluster registry's reads and writes, grant everything the command calls.
@@ -130,6 +135,14 @@ func TestCredentialsMatchChalkdRoles(t *testing.T) {
 	}
 	// HookService.Run admits readers; each hook's own role is checked by the call.
 	roles[hookv1connect.HookServiceRunProcedure] = pki.RoleReader
+	_, hooks := kubernetesBundle()
+	table, err := hook.ParseTable(hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range table.Hooks {
+		roles[kubernetesHook(name)] = pki.Role(e.Role)
+	}
 	all := commands(t)
 	for name, calls := range procedures {
 		cmd, ok := all[name]

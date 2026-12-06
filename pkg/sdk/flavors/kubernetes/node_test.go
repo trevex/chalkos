@@ -58,11 +58,14 @@ func controlPlane(t *testing.T, options func(o *kubernetesplugin.Options, s knod
 		options(&o, knode.State{Paths: paths})
 	}
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, RebootNode: sdktest.StayUp}
+	// chalkd keeps the results of write hooks under its state directory.
+	s.Paths.StateDir = filepath.Join(root, "chalkd")
 	k := kubernetesplugin.New(s, o)
 	// The loops a bootstrap started would run on against the test's removed files.
 	t.Cleanup(k.Stop)
 	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
 	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
+	s.HookTable = kubernetestest.HookTable(t, filepath.Join("..", "..", "..", ".."))
 	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "n1", wrap)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
