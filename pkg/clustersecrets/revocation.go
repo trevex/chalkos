@@ -151,15 +151,17 @@ func (s Secrets) validateLists() error {
 	return nil
 }
 
-// Revoke refuses certificates of name issued before now, to the second: it adds the cutoff to
-// the revocation list, or moves the one there, raises the list's version and the trust
-// generation, and signs the list anew. A cutoff there that lies later stays, as one moved past a
-// certificate handed to the revoked node does: that certificate stays refused.
+// Revoke refuses certificates of name issued until now: it adds the cutoff to the revocation
+// list, or moves the one there, raises the list's version and the trust generation, and signs the
+// list anew. A certificate's issue time is to the second, so the cutoff is the second after now's,
+// as MoveCutoff's is: one issued within now's second is refused too. A cutoff there that lies
+// later stays, as one moved past a certificate handed to the revoked node does: that certificate
+// stays refused.
 func (s *Secrets) Revoke(name, reason string, now time.Time) (Revocation, error) {
 	if name == "" {
 		return Revocation{}, errors.New("revoke: name a node or client")
 	}
-	cutoff := now.UTC().Truncate(time.Second)
+	cutoff := now.UTC().Truncate(time.Second).Add(time.Second)
 	if held, ok := s.CutoffOf(name); ok && held.After(cutoff) {
 		cutoff = held
 	}

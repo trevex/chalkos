@@ -20,11 +20,11 @@ func TestIssuableName(t *testing.T) {
 	if err := IssuableName(s, "w7", now); err == nil || err.Error() != "w7 is retired; a retired name can't be issued again. Give the machine a new name" {
 		t.Errorf("w7: %v", err)
 	}
-	want := "cp2's cutoff " + now.Add(time.Hour).Format(time.RFC3339) + " lies ahead; it is renewed after it"
+	want := "cp2's cutoff " + now.Add(time.Hour+time.Second).Format(time.RFC3339) + " lies ahead; it is renewed after it"
 	if err := IssuableName(s, "cp2", now); err == nil || err.Error() != want {
 		t.Errorf("cp2: %v, want %q", err, want)
 	}
-	for _, at := range []time.Time{now.Add(time.Hour), now.Add(2 * time.Hour)} {
+	for _, at := range []time.Time{now.Add(time.Hour + time.Second), now.Add(2 * time.Hour)} {
 		if err := IssuableName(s, "cp2", at); err != nil {
 			t.Errorf("cp2 at %s: %v", at, err)
 		}

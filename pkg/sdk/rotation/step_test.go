@@ -280,8 +280,9 @@ func revoke(t *testing.T, store rotation.Store, name string, cutoff time.Time) {
 // takes part.
 func TestStepSkipsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c", "d")
-	cutoff := time.Now().Add(time.Hour).Truncate(time.Second)
-	revoke(t, store, "b", cutoff)
+	revokedAt := time.Now().Add(time.Hour)
+	revoke(t, store, "b", revokedAt)
+	cutoff := revokedAt.Truncate(time.Second).Add(time.Second)
 	revoke(t, store, "c", time.Time{})
 	revoke(t, store, "d", time.Now().Add(-time.Hour))
 	var said []string

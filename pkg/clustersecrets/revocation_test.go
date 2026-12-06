@@ -38,7 +38,9 @@ func TestRevokeWritesACutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Revocation{Name: "cp2", IssuedBefore: now.Add(time.Second), Reason: "disk replaced; reinstalling"}
+	// The cutoff is the second after the revoke's, so a certificate issued within that second is
+	// refused too.
+	want := Revocation{Name: "cp2", IssuedBefore: now.Add(2 * time.Second), Reason: "disk replaced; reinstalling"}
 	if e != want {
 		t.Errorf("Revoke = %+v, want %+v", e, want)
 	}
@@ -60,10 +62,10 @@ func TestRevokeWritesACutoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev, _ = s.RevocationList()
-	if len(rev.Entries) != 1 || !rev.Entries[0].IssuedBefore.Equal(later) || rev.Version != 3 {
+	if len(rev.Entries) != 1 || !rev.Entries[0].IssuedBefore.Equal(later.Add(time.Second)) || rev.Version != 3 {
 		t.Errorf("a second revoke: %+v", rev)
 	}
-	if cutoff, ok := s.CutoffOf("cp2"); !ok || !cutoff.Equal(later) {
+	if cutoff, ok := s.CutoffOf("cp2"); !ok || !cutoff.Equal(later.Add(time.Second)) {
 		t.Errorf("CutoffOf = %v, %v", cutoff, ok)
 	}
 }

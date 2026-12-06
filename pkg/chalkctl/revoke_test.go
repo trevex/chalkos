@@ -335,8 +335,9 @@ func dropNode(t *testing.T, l *rotationLab, name string) {
 func TestIgnoreRevokedMovesTheCutoff(t *testing.T) {
 	l := revokeLab(t)
 	l.reissue("cp2", time.Now().Add(-time.Hour))
+	// Revoked a minute ago, so the cutoff lies behind and a certificate may be issued at once.
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
-		_, err := s.Revoke("cp2", "", time.Now())
+		_, err := s.Revoke("cp2", "", time.Now().Add(-time.Minute))
 		return err
 	})
 	err := l.run("node", "renew", "cp2")
@@ -366,7 +367,7 @@ func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
 		l := revokeLab(t)
 		l.reissue("cp2", time.Now().Add(-time.Hour))
 		l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
-			_, err := s.Revoke("cp2", "", time.Now())
+			_, err := s.Revoke("cp2", "", time.Now().Add(-time.Minute))
 			return err
 		})
 		l.TakeEvents()
