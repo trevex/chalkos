@@ -176,6 +176,8 @@ type Observation struct {
 	Config *config.Redacted
 	Facts  map[string]any
 	inputs string
+	// contract is set once the running image's contract was read, or kept from a read before.
+	contract bool
 }
 
 // Engine runs a rollout: Plan, then Start, then Run, once.
@@ -440,6 +442,7 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		} else if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
 			return err
 		}
+		o.contract = true
 		if b := e.inputsOf(info.GetFlavor(), o.Bundle); b != nil {
 			c, err := e.compiled(b)
 			if err != nil {
@@ -470,10 +473,11 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 }
 
 // sameImage reports whether o was read of a node that runs the image, of the same flavor, that it
-// ran when prev was read.
+// ran when prev was read, and prev holds that image's contract: an observation given without one
+// does not stand for it.
 func sameImage(prev, o Observation) bool {
 	root := o.Status.GetBoot().GetRunning().GetRootHash()
-	return len(root) > 0 && bytes.Equal(root, prev.Status.GetBoot().GetRunning().GetRootHash()) &&
+	return prev.contract && len(root) > 0 && bytes.Equal(root, prev.Status.GetBoot().GetRunning().GetRootHash()) &&
 		prev.Info.GetFlavor() == o.Info.GetFlavor()
 }
 

@@ -6,6 +6,9 @@ import (
 	"sync"
 	"testing"
 
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -57,12 +60,32 @@ func TestClusterVarsOncePerRead(t *testing.T) {
 			t.Errorf("stageConstraints changed the cached cluster: %v", again)
 		}
 
+		// The leader moves to db-3: a read of the nodes gives the new roles.
+		unlock := c.Lock()
+		c.Nodes["db-2"].Facts = map[string]any{"member": true, "leader": false}
+		c.Nodes["db-3"].Facts = map[string]any{"member": true, "leader": true}
+		unlock()
 		e.refresh(t.Context())
 		p.mu.Lock()
 		dropped := p.cluster == nil && p.roles == nil
 		p.mu.Unlock()
 		if !dropped {
 			t.Error("a read of the nodes kept the cached roles and cluster")
+		}
+		for name, leader := range map[string]bool{"db-2": false, "db-3": true} {
+			if r, err := p.roleMap(name); err != nil || r["leader"] != leader {
+				t.Errorf("%s's roles after the read: %v %v, want leader %v", name, r, err, leader)
+			}
+		}
+		cluster, err := p.clusterVars()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range cluster["nodes"].([]any) {
+			n := v.(map[string]any)
+			if want := n["name"] == "db-3"; n["role"].(map[string]any)["leader"] != want {
+				t.Errorf("%s in the cluster after the read: leader %v, want %v", n["name"], n["role"].(map[string]any)["leader"], want)
+			}
 		}
 	})
 }
@@ -105,14 +128,38 @@ func TestObserveAsksContractOfANewImage(t *testing.T) {
 			t.Errorf("a read of db-1 dropped its contract: %v, %v", after.Bundle, after.Image)
 		}
 
+		// db-1 runs another image, with its own descriptor and flavor facts.
+		other := acmeDescriptor(t, clusterHealth)
+		facts, err := structpb.NewStruct(map[string]any{"version": "7"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		anyFacts, err := anypb.New(facts)
+		if err != nil {
+			t.Fatal(err)
+		}
 		unlock := c.Lock()
-		c.Nodes["db-1"].Running = root(7)
+		n := c.Nodes["db-1"]
+		n.Running, n.Orchestration, n.Hooks, n.FlavorFacts = root(7), other, acmeHooks(t), anyFacts
 		unlock()
 		e.refresh(t.Context())
 		mu.Lock()
-		defer mu.Unlock()
 		if contracts["db-1"] != asked+1 {
 			t.Errorf("db-1 runs another image: asked for its contract %d times, want %d", contracts["db-1"], asked+1)
+		}
+		mu.Unlock()
+		now, _ := e.seenAs("db-1")
+		if now.Bundle == nil || now.Bundle.Digest == before.Bundle.Digest {
+			t.Errorf("db-1's bundle after it runs another image: %v, the one before %v", now.Bundle, before.Bundle)
+		}
+		if !reflect.DeepEqual(now.Image, map[string]any{"version": "7"}) {
+			t.Errorf("db-1's image facts after it runs another image: %v", now.Image)
+		}
+
+		// An observation given without a contract does not stand for the image's.
+		e.see("db-2", Observation{Info: now.Info, Status: now.Status})
+		if prev, _ := e.seenAs("db-2"); sameImage(prev, now) {
+			t.Error("an observation without a contract counts as one of the same image")
 		}
 	})
 }
