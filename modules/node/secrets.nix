@@ -272,7 +272,11 @@ in
       description = ''
         The materials and leaves each unit, by its name such as `acmedb.service`, reads as systemd
         credentials: each file of a material is the credential `material_<name>.<file>`, such as
-        `material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`.
+        `material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`. `node` grants
+        the node's own certificate and key, `material_node.cert.pem` and `material_node.key.pem`,
+        with which a flavor's service talks to other nodes of its cluster as the node does;
+        chalkd restarts the unit once the certificate is renewed. The node's public trust, which
+        `pkg/nodetrust` reads, is in `/run/chalkos/node`.
       '';
     };
   };
@@ -290,8 +294,8 @@ in
         inherit message;
       }) shareRefusals
       ++ lib.mapAttrsToList (name: _: {
-        assertion = name != "nodeCA";
-        message = "chalkos.secrets.materials.nodeCA: the name is core material's";
+        assertion = name != "nodeCA" && name != "node";
+        message = "chalkos.secrets.materials.${name}: the name is core material's";
       }) cfg.materials
       ++ lib.mapAttrsToList (name: l: {
         assertion = (cfg.materials.${l.from}.type or null) == "x509-ca";
@@ -307,7 +311,7 @@ in
             }
           ]
           ++ map (n: {
-            assertion = lib.elem n declared;
+            assertion = n == "node" || lib.elem n declared;
             message = "chalkos.secrets.grantTo.${unit}: ${n} is declared neither as a material nor as a leaf";
           }) names
         ) cfg.grantTo

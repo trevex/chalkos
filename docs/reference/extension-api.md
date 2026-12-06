@@ -641,7 +641,11 @@ Type: map of list of string · Default: `{ }` · Declared in: [modules/node/secr
 
 The materials and leaves each unit, by its name such as `acmedb.service`, reads as systemd
 credentials: each file of a material is the credential `material_<name>.<file>`, such as
-`material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`.
+`material_replicationCA.cert.pem`, in the unit's `$CREDENTIALS_DIRECTORY`. `node` grants
+the node's own certificate and key, `material_node.cert.pem` and `material_node.key.pem`,
+with which a flavor's service talks to other nodes of its cluster as the node does;
+chalkd restarts the unit once the certificate is renewed. The node's public trust, which
+`pkg/nodetrust` reads, is in `/run/chalkos/node`.
 
 ### `chalkos.secrets.leaves` { #chalkossecretsleaves }
 

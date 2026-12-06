@@ -502,6 +502,11 @@ func (d daemon) serve() error {
 			h.NodeHooksAtCheck(srv, func() (*orchestration.Bundle, error) { return bundle, nil })
 		}
 		srv.Healthy, srv.StatusHealthy = h.CheckIgnoring, h.CheckRecent
+		// The flavor's services read the node's trust and certificate from /run/chalkos/node; a
+		// failure to write them leaves chalkd serving, and the next change writes them again.
+		if err := srv.PublishNode(); err != nil {
+			log.Printf("publish the node's trust: %v", err)
+		}
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}

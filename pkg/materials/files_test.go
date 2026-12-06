@@ -127,6 +127,36 @@ func TestWriteRefusesWhatTheTypeDoesNotHold(t *testing.T) {
 	}
 }
 
+// noNode is the node's certificate of a test that grants no unit node, which it fails when asked
+// for.
+func noNode(t *testing.T) func() (Files, error) {
+	return func() (Files, error) {
+		t.Error("the node's certificate was read for a grant without node")
+		return Files{}, nil
+	}
+}
+
+// A unit granted node gets the node's certificate and key, which Grant reads only then.
+func TestGrantNode(t *testing.T) {
+	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
+	if err := Write(dir, delivered()); err != nil {
+		t.Fatal(err)
+	}
+	node := func() (Files, error) { return NodeFiles([]byte(testCert + testKey)) }
+	changed, err := Grant(run, map[string][]string{"agent.service": {Node, "ca"}}, dir, node)
+	if err != nil || !slices.Equal(changed, []string{"agent.service"}) {
+		t.Fatalf("Grant = %v, %v", changed, err)
+	}
+	for file, want := range map[string]string{"node.cert.pem": testCert, "node.key.pem": testKey} {
+		if data, _ := os.ReadFile(filepath.Join(run, "materials", "agent.service", file)); string(data) != want {
+			t.Errorf("%s = %q", file, data)
+		}
+	}
+	if _, err := NodeFiles([]byte(testCert)); err == nil {
+		t.Error("a node certificate without its key was taken")
+	}
+}
+
 func TestGrant(t *testing.T) {
 	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
 	if err := Write(dir, delivered()); err != nil {
@@ -136,7 +166,7 @@ func TestGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants := map[string][]string{"acmedb.service": {"ca", "clusterToken"}, "other.service": {"missing"}}
-	if _, err := Grant(run, grants, dir); err != nil {
+	if _, err := Grant(run, grants, dir, noNode(t)); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -230,10 +260,10 @@ func TestGrantReportsChangedUnits(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants := map[string][]string{"a.service": {"clusterToken"}, "b.service": {"ca"}}
-	if changed, err := Grant(run, grants, dir); err != nil || !slices.Equal(changed, []string{"a.service", "b.service"}) {
+	if changed, err := Grant(run, grants, dir, noNode(t)); err != nil || !slices.Equal(changed, []string{"a.service", "b.service"}) {
 		t.Fatalf("the first Grant = %v, %v", changed, err)
 	}
-	if changed, err := Grant(run, grants, dir); err != nil || len(changed) != 0 {
+	if changed, err := Grant(run, grants, dir, noNode(t)); err != nil || len(changed) != 0 {
 		t.Errorf("a Grant of what the units hold = %v, %v", changed, err)
 	}
 	for _, m := range ms.Materials {
@@ -244,10 +274,10 @@ func TestGrantReportsChangedUnits(t *testing.T) {
 	if err := Write(dir, ms); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := Grant(run, grants, dir); err != nil || !slices.Equal(changed, []string{"a.service"}) {
+	if changed, err := Grant(run, grants, dir, noNode(t)); err != nil || !slices.Equal(changed, []string{"a.service"}) {
 		t.Errorf("a Grant after clusterToken changed = %v, %v; want a.service", changed, err)
 	}
-	if changed, err := Grant(run, map[string][]string{"b.service": {"ca"}}, dir); err != nil || len(changed) != 0 {
+	if changed, err := Grant(run, map[string][]string{"b.service": {"ca"}}, dir, noNode(t)); err != nil || len(changed) != 0 {
 		t.Errorf("a Grant that drops a.service = %v, %v; want none", changed, err)
 	}
 }

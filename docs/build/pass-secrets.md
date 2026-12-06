@@ -385,6 +385,31 @@ units, also when it holds them, so applying again repeats a restart that failed.
 `--ignore-readiness` deliver config alone. `chalkctl status` shows the pending units on the
 node's `materials` line.
 
+## A service talks to other nodes as the node
+
+A flavor's service that talks to the same service on other nodes of its cluster can do so with the
+node's own certificate, as chalkd does. `grantTo` takes `node` beside the materials: the unit gets
+`material_node.cert.pem`, the node's certificate chain, and `material_node.key.pem`, its key.
+
+```nix
+chalkos.secrets.grantTo."acmedb-agent.service" = [ "node" "clusterToken" ];
+```
+
+chalkd keeps what the node trusts in `/run/chalkos/node`, readable by every unit: `os-ca.pem`, the
+OS CAs; `trust.json`, the cluster, its node CAs and the signed revocation and retired lists; and
+`node.pem`, the node's certificate chain. It rewrites them whenever a delivery, `UpdateTrust` or a
+rotation changes the trust, and whenever the certificate changes. The Go package `pkg/nodetrust`
+builds TLS configurations from both that accept a peer only as a node of the cluster that the
+lists do not refuse, and that read the trust again at each handshake:
+
+```go
+cfg := nodetrust.ServerConfig(nodetrust.Dir, os.Getenv("CREDENTIALS_DIRECTORY"))
+ln, err := tls.Listen("tcp", ":7443", cfg)
+```
+
+A renewal gives the node a new key, so chalkd renews the unit's copies and restarts the units
+granted `node`, as for a delivery of materials. A change of trust restarts nothing.
+
 ## Check that it worked
 
 `chalkctl validate` refuses a reference without its `Secret`, so run it before every delivery.
