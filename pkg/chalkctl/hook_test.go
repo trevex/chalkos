@@ -153,7 +153,7 @@ func TestNodeHook(t *testing.T) {
 	}
 
 	err := ta.run(context.Background(), ta.args([]string{"node", "hook", "n1", "nope"}, addr))
-	if err == nil || !strings.Contains(err.Error(), "n1 has no hook nope (it has: check-delivery, echo, peek, refuse, settle, status, status-admin, token)") {
+	if err == nil || !strings.Contains(err.Error(), "n1 has no hook nope (it has: agent-dial, agent-status, check-delivery, echo, material-digest, peek, refuse, settle, status, status-admin, token)") {
 		t.Errorf("an unknown hook: %v", err)
 	}
 }
