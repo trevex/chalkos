@@ -2,6 +2,14 @@
 
 ## [0.16.0](https://github.com/chalkos-dev/chalkos/compare/v0.15.0...v0.16.0) (2026-12-06)
 
+This release refuses the files, images and nodes of v0.15 and earlier; fleets are set up again
+with new fleet documents, `chalkctl gen secrets` and `chalkctl install`, as
+[Releases](https://chalkos.dev/get-started/releases/) describes. chalkos no longer ships the
+Kubernetes and router flavors: their images stay on v0.15, at `ghcr.io/trevex/chalkos`, until
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and [chalknos](https://github.com/chalkos-dev/chalknos)
+publish their own. The repository, the Go module and the images move to `github.com/chalkos-dev/chalkos`
+and `ghcr.io/chalkos-dev/chalkos`.
+
 
 ### ⚠ BREAKING CHANGES
 
