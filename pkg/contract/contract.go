@@ -69,6 +69,9 @@ type Contract struct {
 	Secrets []byte
 	// NodeCertificate is how the image's nodes renew their node certificates.
 	NodeCertificate NodeCertificate
+	// StatusFiles are the certificates and trusted keys of the image's services that Status
+	// reports.
+	StatusFiles StatusFiles
 
 	// The rules are compiled when first asked for, so a Contract built as a literal compiles them
 	// as one Load returns does.
@@ -154,6 +157,8 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 	}
 	errs = append(errs, err)
 	c.NodeCertificate, err = readNodeCertificate(filepath.Join(dir, NodeCertificateFile))
+	errs = append(errs, err)
+	c.StatusFiles, err = readStatusFiles(filepath.Join(dir, StatusFilesFile))
 	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

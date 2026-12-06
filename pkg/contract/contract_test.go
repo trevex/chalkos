@@ -302,3 +302,27 @@ func TestLoadNodeCertificate(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadStatusFiles(t *testing.T) {
+	c, err := Load(newDir(t, map[string]string{
+		StatusFilesFile: `{"certificates": {"apiserver": {"file": "/var/lib/acme/pki/apiserver.crt", "optional": true}},
+			"trusts": {"acme-ca": {"files": ["/var/lib/acme/pki/ca.crt"], "issuingLeaf": "/var/lib/acme/pki/apiserver.crt"}}}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := c.StatusFiles; !f.Certificates["apiserver"].Optional || f.Trusts["acme-ca"].IssuingLeaf != "/var/lib/acme/pki/apiserver.crt" {
+		t.Errorf("status files %+v", f)
+	}
+	for file, want := range map[string]string{
+		`{"certificates": {"node": {"file": "/x"}}}`:            `certificate "node": the name is the node's own`,
+		`{"certificates": {"material ca": {"file": "/x"}}}`:     `certificate "material ca": the name is the node's own`,
+		`{"certificates": {"a": {"file": "x.crt"}}}`:            `"x.crt" is no absolute path`,
+		`{"trusts": {"a": {"files": []}}}`:                      "trust a: it names no file",
+		`{"trusts": {"a": {"files": ["/x"], "issuing": "/y"}}}`: "unknown field",
+	} {
+		if _, err := Load(newDir(t, map[string]string{StatusFilesFile: file})); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", file, err, want)
+		}
+	}
+}

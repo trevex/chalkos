@@ -16,6 +16,7 @@
     ./orchestration.nix
     ./secrets.nix
     ./node-certificate.nix
+    ./status-files.nix
     ./upgrade.nix
   ];
 }

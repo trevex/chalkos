@@ -20,7 +20,6 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -88,13 +87,6 @@ type Health interface {
 	// Health checks the flavor's services. checked is false while the flavor runs nothing to check
 	// yet, such as a flavor whose services have not started; the common checks decide then.
 	Health(ctx context.Context) (checked bool, err error)
-}
-
-// Certificates is a plugin whose flavor holds certificates and trusts CAs of its own. chalkd asks
-// the active plugin.
-type Certificates interface {
-	// Certificates are the flavor's certificates and what it trusts, as Status reports them.
-	Certificates(ctx context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus)
 }
 
 // NodeFacts is a plugin whose flavor's images carry facts config is translated with: what

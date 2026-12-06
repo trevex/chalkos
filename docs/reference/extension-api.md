@@ -695,6 +695,40 @@ Example of `endpoint`:
 chalkosLib.cel "config[\"acme.example/v1\"].Cluster[\"main\"].spec.endpoint.name"
 ```
 
+## Status { #status }
+
+The certificates and trusted keys of the image's services that a node reports in Status.
+
+### `chalkos.certificates` { #chalkoscertificates }
+
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/trevex/chalkos/blob/main/modules/node/status-files.nix)
+
+Certificates the image's services keep, by the name Status reports each under: its expiry,
+fingerprint and a warning once less than a third of its lifetime remains. The node reports
+its own certificates, the OS CA and the x509-ca materials and leaves it holds, as
+`material <name>` and `leaf <name>`, without a declaration; those names are reserved.
+
+The options within each, by their path below `chalkos.certificates`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>.file`{ #chalkoscertificatesfile } | string | required | Absolute path of a PEM file whose first certificate is reported. Example: `"/var/lib/acmedb/pki/server.crt"` |
+| `<name>.optional`{ #chalkoscertificatesoptional } | boolean | `false` | Leave the certificate out of Status while the file is missing, as before its service first writes it; otherwise Status names the missing file as its problem. |
+
+### `chalkos.trusts` { #chalkostrusts }
+
+Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-files.nix](https://github.com/trevex/chalkos/blob/main/modules/node/status-files.nix)
+
+What the image's services trust, by the name Status reports each under: the fingerprints of
+the certificates and public keys of its files.
+
+The options within each, by their path below `chalkos.trusts`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<name>.files`{ #chalkostrustsfiles } | non-empty (list of string) | required | Absolute paths of PEM files of certificates and public keys the service trusts. |
+| `<name>.issuingLeaf`{ #chalkostrustsissuingleaf } | string or null | `null` | Absolute path of a certificate one of them issued, which tells Status the one the service issues with. |
+
 ## chalkosLib { #chalkoslib }
 
 Every image's NixOS modules get `chalkosLib` as a module argument; add it to a module's

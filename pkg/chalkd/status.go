@@ -19,7 +19,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -75,11 +74,9 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	if s.Certificate != nil {
 		resp.TrustState = s.Certificate.TrustState()
 	}
-	if c, ok := flavor.Active[flavor.Certificates](s.Plugins); ok {
-		certs, trust := c.Certificates(ctx, now)
-		resp.Certificates = append(resp.Certificates, certs...)
-		resp.Trust = append(resp.Trust, trust...)
-	}
+	resp.Certificates = append(resp.Certificates, s.materialCertificates(now)...)
+	resp.Certificates = append(resp.Certificates, s.fileCertificates(now)...)
+	resp.Trust = append(resp.Trust, s.fileTrust()...)
 	resp.Time = s.timeStatus(ctx)
 	resp.Boot = s.bootStatus()
 	if req.GetCheckHealth() {
