@@ -59,6 +59,10 @@ type runtime struct {
 	// stores are the executors' stores, by cluster and executor; ctls the runs' controls.
 	stores map[[2]string]*engine.MemoryStore
 	ctls   map[string]*runCtl
+	// runLocks are the clusters' run locks of their shared stores; fences the generation of the
+	// last side effect each node accepted, by cluster and node.
+	runLocks map[string]chan struct{}
+	fences   map[[2]string]uint64
 }
 
 // timed is an action due at a virtual time since the start.
@@ -101,6 +105,7 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}, sometimes: map[string]bool{},
 		crashed: map[[2]string]bool{}, running: map[[2]string]*runWatch{},
 		stores: map[[2]string]*engine.MemoryStore{}, ctls: map[string]*runCtl{},
+		runLocks: map[string]chan struct{}{}, fences: map[[2]string]uint64{},
 		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
 	for _, img := range sc.Images {
 		rt.imageNames[string(img.root())] = img.Name
@@ -236,6 +241,7 @@ func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 	return func(e simnode.Event) {
 		rt.signal()
 		rt.dead(cluster, e)
+		rt.fenced(cluster, e)
 		if e.Executor != "" && e.Kind != simnode.KindRequest && e.Kind != simnode.KindHook && e.Kind != KindRun {
 			rt.mu.Lock()
 			w := rt.running[[2]string{cluster, e.Executor}]
@@ -377,10 +383,21 @@ func (rt *runtime) start(r Run) {
 		view = cl.View(r.executor())
 		rt.views[key] = view
 	}
-	store, ok := rt.stores[key]
+	// A shared store is the cluster's, as one machine's run directory: its runs take the
+	// cluster's run lock in turn.
+	skey := key
+	if r.Store == StoreShared {
+		skey = [2]string{r.Cluster, ""}
+	}
+	store, ok := rt.stores[skey]
 	if !ok {
 		store = &engine.MemoryStore{}
-		rt.stores[key] = store
+		rt.stores[skey] = store
+	}
+	lock := rt.runLocks[r.Cluster]
+	if lock == nil {
+		lock = make(chan struct{}, 1)
+		rt.runLocks[r.Cluster] = lock
 	}
 	w := &runWatch{last: time.Now(), kinds: map[string]bool{}}
 	rt.running[key] = w
@@ -392,9 +409,17 @@ func (rt *runtime) start(r Run) {
 	rt.mu.Unlock()
 	ctx = engine.WithStopper(ctx, ctl.stopper)
 	done := make(chan struct{})
-	go rt.watchRun(r, w, time.Now(), cancel, done)
 	go func() {
 		defer cancel()
+		if r.Store == StoreShared {
+			// As OpenFileStoreWait, the run waits for the run lock; a crash ends the wait.
+			select {
+			case lock <- struct{}{}:
+				defer func() { <-lock }()
+			case <-ctx.Done():
+			}
+		}
+		go rt.watchRun(r, w, time.Now(), cancel, done)
 		// start runs in OnEvent too, under the cluster's lock: the run's goroutine records.
 		if r.Resume != "" {
 			cl.Record(simnode.Event{Kind: KindResume, Run: r.Resume, Executor: r.executor()})
