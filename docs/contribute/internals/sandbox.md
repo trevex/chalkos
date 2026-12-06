@@ -16,8 +16,7 @@ and chalkd's mounts would not reach the host.
 ## What the unit keeps
 
 - `RestrictAddressFamilies` allows only the socket families chalkd uses: Unix, IPv4, IPv6,
-  netlink, the kernel crypto API (`AF_ALG`, for cryptsetup and systemd-cryptenroll) and packet
-  sockets (`AF_PACKET`, for the gratuitous ARP of a VIP).
+  netlink and the kernel crypto API (`AF_ALG`, for cryptsetup and systemd-cryptenroll).
 - `NoNewPrivileges` forbids new privileges.
 - `SystemCallArchitectures=native` fixes the system call architecture.
 - `ProtectClock` protects the clock, and `LockPersonality` and `RestrictRealtime` are on.

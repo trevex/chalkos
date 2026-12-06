@@ -383,8 +383,8 @@ type NodeServiceClient interface {
 	// previous image, as while an upgrade's image is staged. Available in normal mode to operators.
 	// The console may call it while the image allows the console's actions.
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
-	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
-	// the config from then on. The node must be healthy as the health check of a boot finds it:
+	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
+	// keeps the config from then on. The node must be healthy as the health check of a boot finds it:
 	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
 	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 	// changed while the node's health was checked, as when the rollback at the deadline was tried
@@ -396,10 +396,9 @@ type NodeServiceClient interface {
 	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
 	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
 	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
-	// cannot read the trial's record, which RollbackConfig removes.
-	// A confirmation also writes what the trial's delivery held back until then: the config slot of
-	// the image staged in the inactive slot, or the pending config the config on trial replaces.
-	// Available in normal mode to admins.
+	// cannot read the trial's record, which RollbackConfig removes. A confirmation also writes what
+	// the trial's delivery held back until then: the config slot of the image staged in the inactive
+	// slot, or the pending config the config on trial replaces. Available in normal mode to admins.
 	ConfirmConfig(context.Context, *v1.ConfirmConfigRequest) (*v1.ConfirmConfigResponse, error)
 	// EnrollSecureBoot writes Secure Boot keys into firmware in Setup Mode, as signed updates of its
 	// variables that the client made: it appends to db, then to KEK, and writes PK last, which ends
@@ -686,8 +685,8 @@ type NodeServiceHandler interface {
 	// previous image, as while an upgrade's image is staged. Available in normal mode to operators.
 	// The console may call it while the image allows the console's actions.
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
-	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
-	// the config from then on. The node must be healthy as the health check of a boot finds it:
+	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
+	// keeps the config from then on. The node must be healthy as the health check of a boot finds it:
 	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
 	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 	// changed while the node's health was checked, as when the rollback at the deadline was tried
@@ -699,10 +698,9 @@ type NodeServiceHandler interface {
 	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
 	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
 	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
-	// cannot read the trial's record, which RollbackConfig removes.
-	// A confirmation also writes what the trial's delivery held back until then: the config slot of
-	// the image staged in the inactive slot, or the pending config the config on trial replaces.
-	// Available in normal mode to admins.
+	// cannot read the trial's record, which RollbackConfig removes. A confirmation also writes what
+	// the trial's delivery held back until then: the config slot of the image staged in the inactive
+	// slot, or the pending config the config on trial replaces. Available in normal mode to admins.
 	ConfirmConfig(context.Context, *v1.ConfirmConfigRequest) (*v1.ConfirmConfigResponse, error)
 	// EnrollSecureBoot writes Secure Boot keys into firmware in Setup Mode, as signed updates of its
 	// variables that the client made: it appends to db, then to KEK, and writes PK last, which ends

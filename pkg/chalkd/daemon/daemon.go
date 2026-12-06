@@ -46,8 +46,8 @@ import (
 // Options are what Main builds chalkd from.
 type Options struct {
 	// Flavors bind the plugins of the flavors this chalkd serves to its node, those a flavor's
-	// program passes; cmd/chalkd passes none. Two flavors of one name are an error of the program that builds chalkd: Main exits through log.Fatal, as
-	// chalkctl.New panics.
+	// program passes; cmd/chalkd passes none. Two flavors of one name are an error of the program
+	// that builds chalkd: Main exits through log.Fatal, as chalkctl.New panics.
 	Flavors []flavor.Factory
 }
 

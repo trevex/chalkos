@@ -37,16 +37,17 @@ Each node goes through the steps the step-by-step path runs one at a time: the n
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
 and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
-and release it once its boot was found healthy. A node that falls back to the image before stops the run. A node
-not found healthy within --timeout stops it too and stays held; the command run again waits for it
-and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
-held until a run reboots it into a fixed image, or into the same image once more with
+and release it once its boot was found healthy. A node that falls back to the image before stops the
+run. A node not found healthy within --timeout stops it too and stays held; the command run again
+waits for it and releases it, unless the node fell back meanwhile: like any node that fell back, it
+then stays held until a run reboots it into a fixed image, or into the same image once more with
 --retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
 image does not release it, nor does a run with --recover, which leaves the flavors out.
 
 Before any node gets its image, the image's flavor checks the versions it brings against what the
 cluster runs and refuse an image that would break their bounds. An upgrade also refuses a config
-that changes a version the flavors bound against the config a node runs: chalkctl config apply delivers that change first, in the order the flavors need.
+that changes a version the flavors bound against the config a node runs: chalkctl config apply
+delivers that change first, in the order the flavors need.
 
 --recover skips cluster version checks, config rollout guards and flavor coordination: no flavor
 role queries, holds or releases. It needs only the named nodes' chalkd

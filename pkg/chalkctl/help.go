@@ -122,10 +122,11 @@ const nodeRenewLong = `Issues the node a new node certificate and key from its c
 once the node's own certificate expired. Without a node, it renews every node of the cluster, the
 one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
 thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
-unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by the OS CA as of its certificate's
-start, so chalkctl trusts the node's old key: someone holding a leaked, expired key of the node
-and sitting in its network path could receive the new certificate in its place. That is inherent
-to recovering a node; renewing node certificates before they expire avoids it.
+unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by
+the OS CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
+leaked, expired key of the node and sitting in its network path could receive the new certificate
+in its place. That is inherent to recovering a node; renewing node certificates before they
+expire avoids it.
 
 A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
 is refused, and so is every node of a cluster whose fleet documents list a retired name.
@@ -534,9 +535,9 @@ maintenance mode, reached with --fingerprint or --insecure, reboots without more
 // --help leaves out.
 const nodeRebootDetails = `The image the node boots next is one activated by chalkctl node activate, or else the one it ran.
 The node checks the health of the new boot itself, also of a boot of an entry blessed before, which
-the boot loader does not count. A node whose boot settled and stays unhealthy for a minute stops
-the command: the boot settled once systemd finished starting it and the image's health timeout,
-300 seconds by default, passed since. A check that fails once, such as a service answering late, does
+the boot loader does not count. A node whose boot settled and stays unhealthy for a minute stops the
+command: the boot settled once systemd finished starting it and the image's health timeout, 300
+seconds by default, passed since. A check that fails once, such as a service answering late, does
 not stop the command, and a healthy look starts the minute over. When the node's status gave no ID
 of the boot before the reboot, chalkctl cannot tell the new boot from that one and waits for
 --timeout instead. A boot not found healthy within --timeout stops the command too and leaves the
@@ -576,11 +577,12 @@ file then stays locked for the command's life, and --recipient can change the ag
 --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
 tell when another rotation of the same cluster runs: run one at a time.
 
-Nodes whose names are retired, and nodes whose certificates were issued before their names'
-cutoffs, are skipped and named; a node whose name has a cutoff waits until its certificate can be
-read. --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet
-documents first. Each cluster's pending revocations run first. --finish refuses while a target
-asks to wait, as a signing key may until the tokens it signed have expired since its switch; --finish --now finishes all the same.`
+Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
+are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
+--ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet documents
+first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
+as a signing key may until the tokens it signed have expired since its switch; --finish --now
+finishes all the same.`
 
 const rotateExample = `  # Rotate the CAs of the group cas of the cluster lab. A flavor that rotates them itself may pause
   # after the accept phase, so clients can trust the new CAs before they issue certificates, and
@@ -653,16 +655,17 @@ const upgradeDetails = `Each node goes through the steps the step-by-step path r
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
 and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
-and release it once its boot was found healthy. A node that falls back to the image before stops the run. A node
-not found healthy within --timeout stops it too and stays held; the command run again waits for it
-and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
-held until a run reboots it into a fixed image, or into the same image once more with
+and release it once its boot was found healthy. A node that falls back to the image before stops the
+run. A node not found healthy within --timeout stops it too and stays held; the command run again
+waits for it and releases it, unless the node fell back meanwhile: like any node that fell back, it
+then stays held until a run reboots it into a fixed image, or into the same image once more with
 --retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
 image does not release it, nor does a run with --recover, which leaves the flavors out.
 
 Before any node gets its image, the image's flavor checks the versions it brings against what the
 cluster runs and refuse an image that would break their bounds. An upgrade also refuses a config
-that changes a version the flavors bound against the config a node runs: chalkctl config apply delivers that change first, in the order the flavors need.
+that changes a version the flavors bound against the config a node runs: chalkctl config apply
+delivers that change first, in the order the flavors need.
 
 --recover skips cluster version checks, config rollout guards and flavor coordination: no flavor
 role queries, holds or releases. It needs only the named nodes' chalkd
@@ -721,22 +724,20 @@ const upgradeExample = `  # Upgrade every cluster of the fleet, each node to the
   chalkctl upgrade w1 w2 --rollback`
 
 const validateLong = `Checks the config of the nodes named, or of every node of the cluster, as each node would
-check it on its image: the set the fleet documents give the node, every document against the schemas of
-the node's image in the fleet documents, and the set's translation. The image's change rules that read no
-facts and compare with no running value run too, and so do the validators a flavor's chalkctl
-plugin links. A valid node is also refused when its
-config disagrees with another node of the cluster on a field that either node's image marks as
-held alike by every node of a cluster; a node whose config is invalid is compared with none. A node
-is compared with another node whose image cannot be read only on the fields its own image marks,
-with a warning. See
+check it on its image: the set the fleet documents give the node, every document against the schemas
+of the node's image in the fleet documents, and the set's translation. The image's change rules that
+read no facts and compare with no running value run too, and so do the validators a flavor's
+chalkctl plugin links. A valid node is also refused when its config disagrees with another node of
+the cluster on a field that either node's image marks as held alike by every node of a cluster; a
+node whose config is invalid is compared with none. A node is compared with another node whose image
+cannot be read only on the fields its own image marks, with a warning. See
 https://trevex.github.io/chalkos/how-it-works/node/config/#chalkctl-and-chalkd-both-check-the-config.
 
 The command prints a line for each node whose config is valid, with the digest of an image in a
 registry, names each node whose config is not, and warns of a node whose SystemDisk leaves STATE,
 which holds its keys and secrets, unencrypted, and of each image reference that names a tag but no
-digest, which nodes pull by whatever the tag points to when they pull. A flavor warns of what the
-nodes' config together leaves open, such as flannel's VXLAN taken from any source, with the
-ranges of the nodes' addresses to set instead. It reaches no node.
+digest, which nodes pull by whatever the tag points to when they pull. A flavor's chalkctl plugin
+may warn of what the nodes' config together leaves open. It reaches no node.
 
 validate reads the file:// sources of Secret documents and decrypts no sops:// or age:// source,
 so it asks for no key. It checks each key of such a source with a placeholder value, which no

@@ -42,7 +42,7 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	f.node.RegisterRuns(fs)
 	f.pin.register(fs)
 	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after")
-	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
+	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its flavor's hold")
 	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	f.run.register(fs)
 	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-drain, the flavor options, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change")

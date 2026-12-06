@@ -630,8 +630,8 @@ The response of RollbackImage.
 
 ### ConfirmConfig { #method-confirmconfig }
 
-ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node keeps
-the config from then on. The node must be healthy as the health check of a boot finds it:
+ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
+keeps the config from then on. The node must be healthy as the health check of a boot finds it:
 chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
 finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
 changed while the node's health was checked, as when the rollback at the deadline was tried
@@ -643,10 +643,9 @@ confirmation ends the trial and the rollback's retries. Once such a rollback fai
 changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
 the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
 answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
-cannot read the trial's record, which RollbackConfig removes.
-A confirmation also writes what the trial's delivery held back until then: the config slot of
-the image staged in the inactive slot, or the pending config the config on trial replaces.
-Available in normal mode to admins.
+cannot read the trial's record, which RollbackConfig removes. A confirmation also writes what
+the trial's delivery held back until then: the config slot of the image staged in the inactive
+slot, or the pending config the config on trial replaces. Available in normal mode to admins.
 
 Request: ConfirmConfigRequest. Response: ConfirmConfigResponse.
 
@@ -1235,7 +1234,8 @@ the error. Clients match on domain and reason, never on the message. The node's 
     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
     the installed image.
   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
-    accepted, or the same token from another executor or without a chalkos-executor header. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+    accepted, or the same token from another executor or without a chalkos-executor header.
+Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
     3339). The code is FAILED_PRECONDITION.
   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
     while the node holds a token. Metadata: accepted and acceptedAt. The code is

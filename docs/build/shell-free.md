@@ -297,7 +297,7 @@ a node never runs. The script references the shell, so the package brings it in.
 out in one of two ways.
 
 A copy of the package without the script costs no rebuild: the copy is made from the binary
-cache's build. chalkos runs iptables for the CNI plugins this way, without `iptables-apply`:
+cache's build. An image that runs iptables can leave out `iptables-apply` this way:
 
 ```nix
 iptables = pkgs.runCommand "iptables-${pkgs.iptables.version}" { } ''

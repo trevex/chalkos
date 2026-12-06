@@ -1,4 +1,5 @@
-// Package flavor names the flavor an image carries beside what every image has. The flavor's module writes its name to File; a plain image has no File.
+// Package flavor names the flavor an image carries beside what every image has. The flavor's module
+// writes its name to File; a plain image has no File.
 package flavor
 
 import (

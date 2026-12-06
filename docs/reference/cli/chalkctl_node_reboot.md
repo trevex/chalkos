@@ -25,9 +25,9 @@ The command needs an operator client file or the secrets file.
 
 The image the node boots next is one activated by chalkctl node activate, or else the one it ran.
 The node checks the health of the new boot itself, also of a boot of an entry blessed before, which
-the boot loader does not count. A node whose boot settled and stays unhealthy for a minute stops
-the command: the boot settled once systemd finished starting it and the image's health timeout,
-300 seconds by default, passed since. A check that fails once, such as a service answering late, does
+the boot loader does not count. A node whose boot settled and stays unhealthy for a minute stops the
+command: the boot settled once systemd finished starting it and the image's health timeout, 300
+seconds by default, passed since. A check that fails once, such as a service answering late, does
 not stop the command, and a healthy look starts the minute over. When the node's status gave no ID
 of the boot before the reboot, chalkctl cannot tell the new boot from that one and waits for
 --timeout instead. A boot not found healthy within --timeout stops the command too and leaves the
@@ -52,7 +52,7 @@ node held. Holding a node may go through the cluster's coordinators, which the f
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--set`{ #flag-set } | list of string | — | FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated. |
-| `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for the node to come back healthy and for its drain. |
+| `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for the node to come back healthy and for its flavor's hold. |
 
 ## Examples
 

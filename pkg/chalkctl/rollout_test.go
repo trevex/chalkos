@@ -148,7 +148,8 @@ func deliveries(events []string) []string {
 	return got
 }
 
-// A config that keeps the release goes to the nodes in the order given, without trials; a run again leaves the nodes that run it alone.
+// A config that keeps the release goes to the nodes in the order given, without trials; a run again
+// leaves the nodes that run it alone.
 func TestApplyConfigToSeveralNodes(t *testing.T) {
 	l := newRolloutLab(t)
 	if err := l.applyConfigTo([]string{"w1", "cp1"}); err != nil {

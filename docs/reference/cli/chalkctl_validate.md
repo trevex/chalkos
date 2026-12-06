@@ -10,22 +10,20 @@ chalkctl validate [<node>...] [flags]
 ```
 
 Checks the config of the nodes named, or of every node of the cluster, as each node would
-check it on its image: the set the fleet documents give the node, every document against the schemas of
-the node's image in the fleet documents, and the set's translation. The image's change rules that read no
-facts and compare with no running value run too, and so do the validators a flavor's chalkctl
-plugin links. A valid node is also refused when its
-config disagrees with another node of the cluster on a field that either node's image marks as
-held alike by every node of a cluster; a node whose config is invalid is compared with none. A node
-is compared with another node whose image cannot be read only on the fields its own image marks,
-with a warning. See
+check it on its image: the set the fleet documents give the node, every document against the schemas
+of the node's image in the fleet documents, and the set's translation. The image's change rules that
+read no facts and compare with no running value run too, and so do the validators a flavor's
+chalkctl plugin links. A valid node is also refused when its config disagrees with another node of
+the cluster on a field that either node's image marks as held alike by every node of a cluster; a
+node whose config is invalid is compared with none. A node is compared with another node whose image
+cannot be read only on the fields its own image marks, with a warning. See
 [chalkctl and chalkd both check the config](../../how-it-works/node/config.md#chalkctl-and-chalkd-both-check-the-config).
 
 The command prints a line for each node whose config is valid, with the digest of an image in a
 registry, names each node whose config is not, and warns of a node whose SystemDisk leaves STATE,
 which holds its keys and secrets, unencrypted, and of each image reference that names a tag but no
-digest, which nodes pull by whatever the tag points to when they pull. A flavor warns of what the
-nodes' config together leaves open, such as flannel's VXLAN taken from any source, with the
-ranges of the nodes' addresses to set instead. It reaches no node.
+digest, which nodes pull by whatever the tag points to when they pull. A flavor's chalkctl plugin
+may warn of what the nodes' config together leaves open. It reaches no node.
 
 validate reads the file:// sources of Secret documents and decrypts no sops:// or age:// source,
 so it asks for no key. It checks each key of such a source with a placeholder value, which no

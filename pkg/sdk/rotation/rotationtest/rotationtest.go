@@ -77,8 +77,8 @@ func (c *Cluster) HoldFor(what, node string, polls int) {
 }
 
 // Held reports whether the node is to report what now, counting the poll; the last one records
-// that the hold cleared. A Flavor calls it for its own holds, such as kuberotationtest's for a
-// stale control plane, a learner or an unhealthy etcd member.
+// that the hold cleared. A Flavor calls it for its own holds, such as a member that is not yet
+// healthy.
 func (c *Cluster) Held(what, node string) bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
@@ -101,7 +101,8 @@ func (c *Cluster) TakeEvents() []string {
 	return events
 }
 
-// Flavor is another flavor's fake for a Node, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its flavors.
+// Flavor is another flavor's fake for a Node, given to a Spec. The node's RPCs ask it for what it
+// adds, as chalkd asks its flavors.
 type Flavor interface {
 	// FlavorName is the flavor Info names.
 	FlavorName() string

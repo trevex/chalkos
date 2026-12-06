@@ -26,8 +26,8 @@ import (
 	"github.com/trevex/chalkos/pkg/uki"
 )
 
-// Writer writes what the image's flavor derives from the running slot's documents, such as the
-// Kubernetes cluster file chalkd's Kubernetes side reads.
+// Writer writes what the image's flavor derives from the running slot's documents, such as a file
+// the flavor's chalkd plugin reads.
 type Writer interface {
 	// WriteConfig writes it from docs; nil for a slot without documents.
 	WriteConfig(docs config.Documents) error

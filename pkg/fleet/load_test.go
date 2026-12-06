@@ -20,7 +20,7 @@ func write(t *testing.T, dir, name, content string) {
 	}
 }
 
-// smallestFleet is the fleet documents of templates/cluster-metal.
+// smallestFleet is the fleet documents of a cluster of three nodes on one metal image.
 const smallestFleet = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
 metadata: {name: cluster}

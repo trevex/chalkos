@@ -350,7 +350,7 @@ A cluster of the fleet: the flavor its images carry, the clusters it depends on,
 | `spec.dependsOn` | list of object | — | Clusters that commands over the whole fleet run before this one. |
 | `spec.dependsOn[].name` | string | required | Name of the cluster. |
 | `spec.files` | list of string | — | Config files every node of the cluster gets, after the Fleet's and before its pool's and its own. |
-| `spec.flavor` | string | — | The flavor every image of the cluster carries, such as kubernetes or router; left out for images without a flavor. |
+| `spec.flavor` | string | — | The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor. |
 | `spec.rollout` | object | — | Defaults of the cluster's runs, which a pool narrows. |
 | `spec.rollout.allowDisruption` | boolean | — | Whether a run may disrupt the cluster's workloads. |
 | `spec.rollout.maxUnavailable` | integer of at least 1 | — | How many nodes an upgrade takes down at once, the default of upgrade --max-unavailable. |
@@ -371,7 +371,7 @@ Nodes of a cluster that run one image: where chalkctl reaches each and the confi
 | `spec.clusterRef.name` | string | required | Name of the cluster. |
 | `spec.files` | list of string | — | Config files every node of the pool gets, after its cluster's and before its own. |
 | `spec.imageName` | string | required | The image the pool's nodes run, of the Fleet's images. |
-| `spec.nodes` | map of object | required | The pool's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the Kubernetes node name, the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. A node belongs to one pool of the fleet. |
+| `spec.nodes` | map of object | required | The pool's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. A node belongs to one pool of the fleet. |
 | `spec.nodes.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
 | `spec.nodes.<name>.files` | list of string | — | The node's own config files, which it gets last. |
 | `spec.nodes.<name>.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |

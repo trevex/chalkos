@@ -1053,7 +1053,8 @@ type ContractResponse struct {
 	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
 	// The platform the image was built for, as its os-release names it.
 	Platform string `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The facts of the image's flavor, which config is translated with; unset for an image whose flavor has none and for a plain image.
+	// The facts of the image's flavor, which config is translated with; unset for an image whose
+	// flavor has none and for a plain image.
 	FlavorFacts *anypb.Any `protobuf:"bytes,4,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
 	// The flavor the image carries, such as "chalktest"; empty for a plain image.
 	Flavor string `protobuf:"bytes,5,opt,name=flavor,proto3" json:"flavor,omitempty"`
@@ -1954,13 +1955,13 @@ func (*ImageSource_Oci) isImageSource_Source() {}
 type RegistryImage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The image's repository and manifest digest, repository@sha256:…, as chalkctl resolved the
-	// reference of the fleet documents. The node pulls that manifest and refuses it unless its config is the
-	// image the header describes and its store, hash-tree, UKI and, for an install, boot-loader
-	// layers have the header's sizes and SHA-256 sums. An upgrade pulls through the Mirror and
-	// authenticates with the Registry documents of the config the request delivers, or without one
-	// of the running config; an install through those of the config the request delivers. It tries
-	// each endpoint of the Mirror of the reference's host, then the host, each with the Registry of
-	// its own host, and pulls anonymously from a host without one.
+	// reference of the fleet documents. The node pulls that manifest and refuses it unless its config
+	// is the image the header describes and its store, hash-tree, UKI and, for an install,
+	// boot-loader layers have the header's sizes and SHA-256 sums. An upgrade pulls through the
+	// Mirror and authenticates with the Registry documents of the config the request delivers, or
+	// without one of the running config; an install through those of the config the request delivers.
+	// It tries each endpoint of the Mirror of the reference's host, then the host, each with the
+	// Registry of its own host, and pulls anonymously from a host without one.
 	Reference     string `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2733,9 +2734,9 @@ type ApplyConfigRequest struct {
 	// PEM key of node_certificate; empty keeps the node's.
 	NodeKey []byte `protobuf:"bytes,3,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
 	// A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its
-	// OS CAs must verify the node's certificate, the caller's and the node CA of the node that issues; it names
-	// the node's cluster, and a node CA of it issues the node's certificate. The delivery refuses
-	// one together with a node certificate.
+	// OS CAs must verify the node's certificate, the caller's and the node CA of the node that
+	// issues; it names the node's cluster, and a node CA of it issues the node's certificate. The
+	// delivery refuses one together with a node certificate.
 	Trust *TrustBundle `protobuf:"bytes,4,opt,name=trust,proto3" json:"trust,omitempty"`
 	// The node's config, as InstallHeader.config holds it, checked against the running image's
 	// schemas. It replaces the node's config as a whole. Empty keeps the node's config and
@@ -2780,13 +2781,13 @@ type ApplyConfigRequest struct {
 	// trial's concern. Each must be a unit name. The node keeps them with the trial.
 	IgnoreUnits []string `protobuf:"bytes,9,rep,name=ignore_units,json=ignoreUnits,proto3" json:"ignore_units,omitempty"`
 	// Whether the node only checks the request: it runs every check a delivery runs, the image's
-	// renderers and their checks among them, refuses the request as the delivery would, and
-	// otherwise answers with the delivery's plan and storage changes. With try, it checks the
-	// trial's conditions too. It changes nothing: no config, storage, material, certificate,
-	// effect or fence, and the node admits it without checking its fencing token. With staged, the staged image checks the config; without an image staged, the
-	// response names the config it would hold pending, and nothing is kept. Without staged, the
-	// staged image checks the config too, and the response names its slot as the delivery would
-	// write it, or the pending config the delivery would replace.
+	// renderers and their checks among them, refuses the request as the delivery would, and otherwise
+	// answers with the delivery's plan and storage changes. With try, it checks the trial's
+	// conditions too. It changes nothing: no config, storage, material, certificate, effect or fence,
+	// and the node admits it without checking its fencing token. With staged, the staged image checks
+	// the config; without an image staged, the response names the config it would hold pending, and
+	// nothing is kept. Without staged, the staged image checks the config too, and the response names
+	// its slot as the delivery would write it, or the pending config the delivery would replace.
 	DryRun bool `protobuf:"varint,10,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	// Whether chalkd drops the node's pending config, which staged without an image staged keeps.
 	// It goes with staged alone, without config. The response names the config dropped.
@@ -4153,9 +4154,9 @@ type StatusResponse struct {
 	Boot *BootStatus `protobuf:"bytes,7,opt,name=boot,proto3" json:"boot,omitempty"`
 	// The platform the running image was built for.
 	Platform string `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The version of the config stored in the running image's slot: SHA-256, in lower-case hex, of the documents
-	// GetConfigResponse.documents holds, in canonical JSON, ordered by apiVersion, kind and name.
-	// Empty on a node that runs no config.
+	// The version of the config stored in the running image's slot: SHA-256, in lower-case hex, of
+	// the documents GetConfigResponse.documents holds, in canonical JSON, ordered by apiVersion, kind
+	// and name. Empty on a node that runs no config.
 	ConfigVersion string `protobuf:"bytes,9,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
 	// The version of the config kept for the image in the inactive slot, BootStatus.staged, as
 	// config_version gives the running one's; empty without a staged image or config for it.
@@ -4372,9 +4373,9 @@ type ConfigTrial struct {
 	// Why the last attempt to roll the config back failed, which the node tries again each minute:
 	// the rollback at the deadline, or a delivery of previous_version, which the node runs already,
 	// that finishes a rollback or a trial whose delivery failed before it wrote the config. It also
-	// holds why the node could not read the trial's config slot at the deadline, which it tries
-	// again as well. Empty while none failed. While it is set, ConfirmConfig still confirms the config and stops the
-	// retries, unless rollback_changed is set.
+	// holds why the node could not read the trial's config slot at the deadline, which it tries again
+	// as well. Empty while none failed. While it is set, ConfirmConfig still confirms the config and
+	// stops the retries, unless rollback_changed is set.
 	Error string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	// The units the trial's health check leaves out besides those the image ignores, as
 	// ApplyConfigRequest.ignore_units named them.
@@ -5569,12 +5570,12 @@ type UpgradeHeader struct {
 	Reboot bool `protobuf:"varint,2,opt,name=reboot,proto3" json:"reboot,omitempty"`
 	// The node's config for the image, as ApplyConfigRequest.config holds it. The node checks it
 	// against the image's schemas and change rules as ApplyConfig does: it refuses what the rules
-	// refuse, such as a storage change that takes a reset or a reinstall, makes the storage changes they accept, such as a new volume, at once, and
-	// keeps the config in the image's config slot. Empty takes the node's pending config, which
-	// ApplyConfigRequest.staged keeps, or without one carries the running image's config over,
-	// checked against the image the same way. Once the upgrade staged the image, and activated it
-	// unless stage_only is set, the node drops its pending config, used or not; an upgrade that
-	// fails keeps it. Only the admin role may set it.
+	// refuse, such as a storage change that takes a reset or a reinstall, makes the storage changes
+	// they accept, such as a new volume, at once, and keeps the config in the image's config slot.
+	// Empty takes the node's pending config, which ApplyConfigRequest.staged keeps, or without one
+	// carries the running image's config over, checked against the image the same way. Once the
+	// upgrade staged the image, and activated it unless stage_only is set, the node drops its pending
+	// config, used or not; an upgrade that fails keeps it. Only the admin role may set it.
 	Config string `protobuf:"bytes,3,opt,name=config,proto3" json:"config,omitempty"`
 	// Recovery key or password enrolled on the encrypted volumes the config adds, as
 	// ApplyConfigRequest.fallback_secret is; required when it adds one and the node's fallback is
@@ -7055,20 +7056,23 @@ func (x *SectionError) GetMessage() string {
 //     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
 //     the installed image.
 //   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
-//     accepted, or the same token from another executor or without a chalkos-executor header. Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
-//     3339). The code is FAILED_PRECONDITION.
-//   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
-//     while the node holds a token. Metadata: accepted and acceptedAt. The code is
-//     FAILED_PRECONDITION.
-//   - chalkos.dev/HOOK_FAILED: a hook failed rather than answered: its program exited non-zero,
-//     timed out, printed more than 1 MiB or no response, or answered against its schema.
-//     Metadata: hook and callId. The code is INTERNAL.
-//   - chalkos.dev/HOOK_ARGS: a call named no hook of the image's hook table, its call ID is not 8
-//     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
-//     call names no run or step, or one too long or not valid as a name, or the step holds the
-//     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
-//   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
-//     secret, and the request sent none.
+//     accepted, or the same token from another executor or without a chalkos-executor header.
+//
+// Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+//
+//	  3339). The code is FAILED_PRECONDITION.
+//	- chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
+//	  while the node holds a token. Metadata: accepted and acceptedAt. The code is
+//	  FAILED_PRECONDITION.
+//	- chalkos.dev/HOOK_FAILED: a hook failed rather than answered: its program exited non-zero,
+//	  timed out, printed more than 1 MiB or no response, or answered against its schema.
+//	  Metadata: hook and callId. The code is INTERNAL.
+//	- chalkos.dev/HOOK_ARGS: a call named no hook of the image's hook table, its call ID is not 8
+//	  to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
+//	  call names no run or step, or one too long or not valid as a name, or the step holds the
+//	  result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
+//	- storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
+//	  secret, and the request sent none.
 //
 // Every refusal by an image's own checks, and by chalkd's own check that a new encrypted volume
 // has the fallback secret, carries the metadata configRefused "true": its reason is CONFIG_REFUSED
@@ -7077,7 +7081,8 @@ func (x *SectionError) GetMessage() string {
 // what it refuses carry no reason.
 type ReasonDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// chalkos.dev for the node's own reasons, a flavor's API group for its reasons, and a kind's API group for the reasons of its change rules.
+	// chalkos.dev for the node's own reasons, a flavor's API group for its reasons, and a kind's API
+	// group for the reasons of its change rules.
 	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
 	// UPPER_SNAKE_CASE, unique within the domain, such as TRIAL_RECORD_UNREADABLE.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`

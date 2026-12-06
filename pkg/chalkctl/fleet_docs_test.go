@@ -282,10 +282,10 @@ func TestValidateEachNodesImage(t *testing.T) {
 type testNode struct{ name, flavor, image string }
 
 // writeNodes writes the fleet documents of the cluster lab with the nodes, the i-th at
-// 10.0.0.<11+i> on metal with its image, whose directory images gives by name, else
-// images/<image> below dir; an image given as oci:<reference> is named by its reference in a
-// registry. The nodes of each image are the pool pool-<image>. The cluster is of the flavor a
-// node's image has, if any. The nodes share testClusterYAML. It returns the path of the fleet documents.
+// 10.0.0.<11+i> on metal with its image, whose directory images gives by name, else images/<image>
+// below dir; an image given as oci:<reference> is named by its reference in a registry. The nodes
+// of each image are the pool pool-<image>. The cluster is of the flavor a node's image has, if any.
+// The nodes share testClusterYAML. It returns the path of the fleet documents.
 func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]string) string {
 	t.Helper()
 	var defined, order []string

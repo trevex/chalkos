@@ -15,7 +15,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Name of the cluster, which --cluster names, its nodes' fences and run records carry, and chalkctl kubeconfig names the kubeconfig's cluster, user and context after by default.",
+          "description": "Name of the cluster, which --cluster names and its nodes' fences and run records carry.",
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
         }
       }
@@ -27,7 +27,7 @@
         "flavor": {
           "type": "string",
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
-          "description": "The flavor every image of the cluster carries, such as kubernetes or router; left out for images without a flavor."
+          "description": "The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor."
         },
         "dependsOn": {
           "type": "array",

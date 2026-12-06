@@ -37,11 +37,12 @@ file then stays locked for the command's life, and --recipient can change the ag
 --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
 tell when another rotation of the same cluster runs: run one at a time.
 
-Nodes whose names are retired, and nodes whose certificates were issued before their names'
-cutoffs, are skipped and named; a node whose name has a cutoff waits until its certificate can be
-read. --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet
-documents first. Each cluster's pending revocations run first. --finish refuses while a target
-asks to wait, as a signing key may until the tokens it signed have expired since its switch; --finish --now finishes all the same.
+Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
+are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
+--ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet documents
+first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
+as a signing key may until the tokens it signed have expired since its switch; --finish --now
+finishes all the same.
 
 The command needs the secrets file.
 
