@@ -291,6 +291,66 @@ hooks:
 golden: rotate.golden
 ```
 
+### Model the hooks once
+
+Scripted answers do not react to the run: a leader transfer does not move the leader, and health
+does not follow the nodes that are down. A model does. It is a file of the flavor, written once,
+with the state its hooks read and change, rules for how each hook answers, reactions to the nodes'
+events, and invariants:
+
+```yaml
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Model
+flavor: acmedb
+state:
+  cluster: {leader: ""}
+  node: {member: true, catchingUp: false}
+hooks:
+  facts:
+    - facts: '{"member": node.member, "leader": cluster.leader == node.name}'
+  leader-transfer:
+    - when: 'cluster.leader != args.away'
+    - set: {cluster.leader: 'nodes.filter(n, n.up && n.name != args.away)[0].name'}
+  health:
+    - when: 'nodes.exists(n, !n.up || n.catchingUp)'
+      answer: DENIED LAGGING
+events:
+  boot:
+    - set: {node.catchingUp: 'true'}
+    - after: 20s
+      set: {node.catchingUp: 'false'}
+invariants:
+  - name: quorum
+    always: 'nodes.filter(n, n.up || n.faulted).size() * 2 > nodes.size()'
+```
+
+A scenario names it with `model: model.yaml` and sets the state its clusters start in, as
+`state: {leader: db-2}`. It then scripts only what is special about it; a scripted answer replaces
+the model's for the calls it matches. A `state` expectation checks the model's state at an event,
+as `{cluster: lab, at: hook leader-transfer on db-2, expr: 'cluster.leader == "db-1"'}`.
+
+### Explore faults
+
+An exploration runs a scenario over many seeds. Each seed injects faults at the rates the scenario
+gives, such as hooks that retry, boots that fall back, nodes that go down and executors that crash,
+and every invariant must hold:
+
+```yaml
+explore:
+  seeds: 1-64
+  faults:
+    hookRetry: 0.1
+    fallsBack: 0.05
+    down: {rate: 0.02, lasting: [10s, 5m]}
+    crash: {rate: 0.05, resumeAfter: [0s, 10m]}
+```
+
+The test runs `chalksim explore` over `explore.seeds` of `chalkosLib.simulation`. A seed that
+breaks an invariant shrinks to the fewest faults that still break it, written as a scenario file
+that replays the failure; copy it into the scenarios to keep it as a regression test.
+[Simulation files](../reference/simulation.md) lists every field, event, expectation and
+invariant.
+
 To write a golden file the first time, run chalksim with `--update`, read the file and keep it
 when it is the run you want. `system.build.chalksim` presets the image's bundle:
 

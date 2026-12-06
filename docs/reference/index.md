@@ -66,7 +66,7 @@ and do with it.
 
 These pages list how an image is built, what it holds and how a node boots it.
 
-<!-- docgen cards: mkimages.md image-options.md extension-api.md extension-runtime.md image-layout.md boot.md os-release.md -->
+<!-- docgen cards: mkimages.md image-options.md extension-api.md extension-runtime.md simulation.md image-layout.md boot.md os-release.md -->
 <div class="grid cards" markdown>
 
 -   __[mkImages](mkimages.md)__
@@ -92,6 +92,12 @@ These pages list how an image is built, what it holds and how a node boots it.
     ---
 
     What an extension's rules, templates and programs read, the functions they call, the limits they run within and the errors they show
+
+-   __[Simulation files](simulation.md)__
+
+    ---
+
+    The fields of chalksim's scenario and model files, their triggers, events, expectations and invariants, and the chalksim command
 
 -   __[Image and partition layout](image-layout.md)__
 
