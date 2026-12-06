@@ -43,6 +43,10 @@ const (
 	PlaceOperationNode
 	PlaceRotation       // a rotation's each and its steps' on, when and args: node, role, target, cluster, rotation
 	PlaceRotationFinish // a rotation's finishAfter: cluster, rotation
+	PlaceBootstrap      // bootstrap's select, its actions' on, when and args, clusterId: node, role, target, cluster, steps
+	PlaceJoined         // join's joined and countsForQuorum, bootstrap's clusterIdOf: node, role
+	PlaceRevoke         // the revoke phase's actions' on, when and args: node, role, entry, cluster
+	PlaceEndpoints      // join's endpoints: cluster
 )
 
 // The cost of evaluating one expression is bounded at evalCostLimit, a hundredfold of what the
@@ -68,6 +72,7 @@ const (
 	typeStage       = "chalkos.orchestration.Stage"
 	typeBootingNode = "chalkos.orchestration.BootingNode"
 	typeRotation    = "chalkos.orchestration.Rotation"
+	typeEntry       = "chalkos.orchestration.Entry"
 )
 
 // envs are the environments of a bundle's places, which share their types.
@@ -100,6 +105,10 @@ var placeVars = map[Place][]string{
 	PlaceOperationNode:  {"node:declared", "role", "steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
 	PlaceRotation:       {"node", "role", "target", "cluster", "rotation"},
 	PlaceRotationFinish: {"cluster", "rotation"},
+	PlaceBootstrap:      {"node", "role", "target", "cluster", "steps"},
+	PlaceJoined:         {"node", "role"},
+	PlaceRevoke:         {"node", "role", "entry", "cluster"},
+	PlaceEndpoints:      {"cluster"},
 }
 
 // Env is the environment the expressions of place are checked and evaluated in, typed from the
@@ -186,6 +195,9 @@ func newEnvs(b *Bundle) (*envs, error) {
 		"stage":          obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
 		// An operation's node is known by its desired documents alone, its status empty.
 		"node:declared": node,
+		"entry": obj(typeEntry, map[string]*types.Type{
+			"name": types.StringType, "issuedBefore": types.TimestampType, "retired": types.BoolType,
+		}),
 		"rotation": obj(typeRotation, map[string]*types.Type{
 			"target": types.StringType, "phase": types.StringType, "materials": types.NewListType(types.StringType),
 		}),
@@ -645,7 +657,13 @@ func expressionsOf(d *Descriptor) []expression {
 	for _, name := range slices.Sorted(maps.Keys(d.Phases)) {
 		p := d.Phases[name]
 		steps("phases."+name+".gates", p.Gates)
-		steps("phases."+name+".actions", p.Actions)
+		if name == "revoke" {
+			for i, st := range p.Actions {
+				step(fmt.Sprintf("phases.revoke.actions[%d]", i), st, PlaceRevoke)
+			}
+		} else {
+			steps("phases."+name+".actions", p.Actions)
+		}
 		if p.ExpectDegraded != nil {
 			need("phases."+name+".expectDegraded.when", p.ExpectDegraded.When, PlaceExpect, types.BoolType)
 		}
@@ -668,6 +686,26 @@ func expressionsOf(d *Descriptor) []expression {
 			step(at+"."+s.path, s.Step, PlaceRotation)
 		}
 		add(at+".finishAfter", r.FinishAfter, PlaceRotationFinish, types.DurationType)
+	}
+	if b := d.Bootstrap; b != nil {
+		need("bootstrap.select", b.Select, PlaceBootstrap, types.BoolType)
+		for i, st := range b.Actions {
+			step(fmt.Sprintf("bootstrap.actions[%d]", i), st, PlaceBootstrap)
+		}
+		need("bootstrap.clusterId", b.ClusterID, PlaceBootstrap, types.StringType)
+		add("bootstrap.clusterIdOf", b.ClusterIDOf, PlaceJoined, types.StringType)
+	}
+	if j := d.Join; j != nil {
+		for i, w := range j.Order {
+			need(fmt.Sprintf("join.order[%d].select", i), w.Select, PlaceOrder, types.BoolType)
+			add(fmt.Sprintf("join.order[%d].when", i), w.When, PlaceOrder, types.BoolType)
+		}
+		need("join.joined", j.Joined, PlaceJoined, types.BoolType)
+		add("join.countsForQuorum", j.CountsForQuorum, PlaceJoined, types.BoolType)
+		if j.ExpectDegraded != nil {
+			need("join.expectDegraded.when", j.ExpectDegraded.When, PlaceExpect, types.BoolType)
+		}
+		add("join.endpoints", j.Endpoints, PlaceEndpoints, types.NewListType(types.StringType))
 	}
 	return append(xs, operationExpressions(d)...)
 }

@@ -30,6 +30,8 @@ type Cluster struct {
 	// PendingRevocations are the revocations whose flavor part failed on the cluster, in name
 	// order. The cluster's next command runs them again first.
 	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
+	// Initialized records the cluster's bootstrap, by its flavor's descriptor; nil before it.
+	Initialized *Initialized `json:"initialized,omitempty"`
 }
 
 // String names the cluster's flavor and materials and never prints a key or a value.

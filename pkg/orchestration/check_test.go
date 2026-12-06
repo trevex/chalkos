@@ -103,7 +103,7 @@ func TestCheck(t *testing.T) {
 		"phase name": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Phases["beforeReboots"] = d.Phases["beforeReboot"]
 			delete(d.Phases, "beforeReboot")
-		}, []string{"chalkos.orchestration.phases.beforeReboots: no such phase (they are: afterReboot, beforeDelivery, beforeReboot, delivered, ready)"}},
+		}, []string{"chalkos.orchestration.phases.beforeReboots: no such phase (they are: afterReboot, beforeDelivery, beforeReboot, delivered, ready, remove, revoke)"}},
 		"onTimeout": {func(d *Descriptor, _ map[string]hook.Handler) {
 			p := d.Phases["beforeReboot"]
 			p.OnTimeout = "wait"
@@ -409,3 +409,60 @@ func TestCheckRotations(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// bootstrap and join go together; bootstrap's actions run somewhere and its done reasons are its
+// hooks'; clusterId reads steps and gives a string, joined reads node and role; the remove and
+// revoke phases have actions alone, and only revoke's see entry.
+func TestCheckBootstrapJoinRemoveRevoke(t *testing.T) {
+	const at = "chalkos.orchestration."
+	valid := func(d *Descriptor) {
+		d.Bootstrap = &Bootstrap{Select: "role.voter", Actions: []Step{{Hook: "caught-up", On: On{Target: true}}}, Done: []string{"LAGGING"},
+			ClusterID: "string(steps.bootstrap.facts.id)", ClusterIDOf: "node.status.acmedb.leader ? node.name : ''"}
+		d.Join = &Join{Order: []Wave{{Select: "role.voter", MaxParallel: 1}}, Joined: "node.status.acmedb.member", CountsForQuorum: "role.voter",
+			Endpoints: "['api']"}
+		d.Phases["remove"] = Phase{Actions: []Step{{Hook: "leader-transfer", On: On{AnyOf: "node.name != target.name"}, Args: map[string]string{"away": "target.name"}}}}
+		d.Phases["revoke"] = Phase{Actions: []Step{{Hook: "leader-transfer", On: On{AnyOf: "role.voter"}, Args: map[string]string{"away": "entry.retired ? entry.name : ''"}}}}
+	}
+	for name, tc := range map[string]struct {
+		edit  func(d *Descriptor)
+		wants []string
+	}{
+		"valid":          {func(*Descriptor) {}, nil},
+		"bootstrap only": {func(d *Descriptor) { d.Join = nil }, []string{at + "bootstrap: bootstrap and join go together"}},
+		"done reason":    {func(d *Descriptor) { d.Bootstrap.Done = []string{"NOPE"} }, []string{at + "bootstrap.done[0]: no action of bootstrap gives the reason NOPE"}},
+		"action without on": {func(d *Descriptor) { d.Bootstrap.Actions[0].On = On{} }, []string{
+			at + "bootstrap.actions[0].on: a step of hook caught-up runs on.target, on.anyOf or on.each",
+		}},
+		"clusterId of a bool": {func(d *Descriptor) { d.Bootstrap.ClusterID = "true" }, []string{at + "bootstrap.clusterId: gives bool; it must give string"}},
+		"joined reads facts of the cluster": {func(d *Descriptor) { d.Join.Joined = "cluster.nodes.size() > 0" }, []string{
+			at + "join.joined: ERROR: <input>:1:1: undeclared reference to 'cluster'",
+		}},
+		"gates in remove": {func(d *Descriptor) {
+			p := d.Phases["remove"]
+			p.Gates = []Step{{Hook: "caught-up", On: On{Target: true}}}
+			d.Phases["remove"] = p
+		}, []string{at + "phases.remove: the remove phase has actions alone"}},
+		"entry outside revoke": {func(d *Descriptor) { d.Phases["remove"].Actions[0].Args["away"] = "entry.name" }, []string{
+			at + "phases.remove.actions[0].args.away: ERROR: <input>:1:1: undeclared reference to 'entry'",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := validDescriptor(t)
+			valid(d)
+			tc.edit(d)
+			table, err := hook.ParseTable(tableOf(t, acmeHandlers()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Check(&Bundle{Descriptor: d, Hooks: table}, nil)
+			if len(got) != len(tc.wants) {
+				t.Fatalf("got %q, want %q", got, tc.wants)
+			}
+			for i, want := range tc.wants {
+				if !strings.HasPrefix(string(got[i]), want) {
+					t.Errorf("problem %d: got %q, want %q", i, got[i], want)
+				}
+			}
+		})
+	}
+}

@@ -127,16 +127,29 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 
 ## Remove a node from the cluster
 
-Removing a node retires its name and takes it out of the fleet documents and the repository. A
-retired name is never issued a certificate again, so the machine cannot come back with the
-certificates it still holds. When the image's flavor keeps state across nodes, take the node out
-of it first, as the flavor's documentation describes.
+Removing a node takes it out of its flavor's cluster, retires its name and takes it out of the
+fleet documents and the repository. A retired name is never issued a certificate again, so the
+machine cannot come back with the certificates it still holds.
 
 To remove `node4`:
 
-1. Retire the name with `chalkctl node revoke node4 --retire`, as
-   [Retire a node's name](#retire-a-nodes-name) describes. Retire it while the fleet documents
-   still list it, so the cluster's flavor refuses the name too.
+1. Run `chalkctl node remove node4` while the fleet documents still list it. It runs the remove
+   phase of the image's flavor about the node, such as moving its work to other nodes and leaving
+   the cluster's membership, and then retires the name, as
+   [Retire a node's name](#retire-a-nodes-name) describes:
+
+    ```console
+    $ chalkctl node remove node4 --secrets=secrets.age
+    acmedb (site): remove drain on node1: OK "node4 drained"
+    retired: node4 (cluster site). The name can never be issued again.
+    trust generation 8 → 9
+    pushed to 4 of 4 nodes
+    chalkctl: remove node4 from StaticMachinePool servers (chalkos.yaml); a retired name can't be listed
+    ```
+
+    A remove phase that fails retires nothing; run the command again. A flavor without a remove
+    phase goes straight to the retirement. `--keep-name` keeps the name for a node you reinstall
+    under it: revoke the name with `chalkctl node revoke` before the install.
 2. Power the machine off.
 3. Delete its entry from its pool's `nodes` in `chalkos.yaml`.
 4. Delete its file, `nodes/node4.yaml`, unless another node still names it.
@@ -253,8 +266,8 @@ pushed to 4 of 4 nodes
 chalkctl: remove node4 from StaticMachinePool servers (chalkos.yaml); a retired name can't be listed
 ```
 
-The cluster whose fleet documents list the name has its flavor refuse it too, when the flavor
-keeps credentials of its own. When the flavor's part fails, for example because none of its nodes
+The cluster whose fleet documents list the name runs the revoke phase of its flavor for it, when
+the flavor keeps credentials of its own, so its own software refuses the name too. When the flavor's part fails, for example because none of its nodes
 answers, the command warns, and the secrets file records the revocation as pending:
 
 ```text

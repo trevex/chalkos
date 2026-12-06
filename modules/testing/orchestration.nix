@@ -26,6 +26,33 @@ in
         })
       ];
       afterReboot.actions = [ (hooks.settle.on on.target { completion = true; }) ];
+      # chalkctl node remove settles on another node about the one it removes; a revocation
+      # echoes a retired name on one node.
+      remove.actions = [
+        (hooks.settle.on (on.anyOf (cel "node.name != target.name")) { })
+      ];
+      revoke.actions = [
+        (hooks.echo.on (on.anyOf (cel "true")) {
+          when = cel "entry.retired";
+          args.message = cel "entry.name";
+        })
+      ];
+    };
+    # The first node by name bootstraps the cluster, whose ID is the name echo answers with; the
+    # others join one at a time.
+    bootstrap = {
+      select = cel "true";
+      actions = [ (hooks.echo.on on.target { args.message = cel "'bootstrap'"; }) ];
+      clusterId = cel "string(steps.echo.facts.self)";
+    };
+    join = {
+      order = [
+        {
+          select = cel "true";
+          maxParallel = 1;
+        }
+      ];
+      joined = cel "true";
     };
     # Every node takes each phase in turn: settle runs after its delivery, and the node counts
     # once echo answers on it. The finish waits ten minutes after the switch and for echo on one

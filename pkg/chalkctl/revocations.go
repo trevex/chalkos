@@ -12,8 +12,9 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/fleet"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/phase"
 	"github.com/trevex/chalkos/pkg/strs"
 )
 
@@ -111,39 +112,43 @@ func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target,
 	return s, nil
 }
 
-// revokerOf is the plugin whose SDK flavor is the cluster's flavor and has a part in revocations;
-// false for a cluster of another flavor or of none.
-func (a *app) revokerOf(c *cluster) (string, sdkflavor.Revoker, bool) {
-	if c.Partial() {
-		return "", nil, false
-	}
-	name := c.fc.Spec.Flavor
-	p, ok := pluginOf[flavor.Plugin](a.flavors, name)
-	if !ok {
-		return "", nil, false
-	}
-	r, ok := p.Flavor().(sdkflavor.Revoker)
-	return name, r, ok
-}
-
-// revokeEntry runs the flavor's part of the revocation of name on the cluster s reaches, under the
-// fence ctx carries, and prints the flavor's line. A cluster whose flavor has no part does
-// nothing.
+// revokeEntry runs the revoke phase of the descriptor of the cluster's images for the revocation
+// of name, on the cluster s reaches, under the fence ctx carries, and prints what each action
+// answered. A cluster whose descriptor has no revoke phase does nothing.
 func (a *app) revokeEntry(ctx context.Context, s nodeSet, secrets clustersecrets.Secrets, name string, retired bool) error {
-	flavorName, r, ok := a.revokerOf(s.cluster)
-	if !ok {
+	if s.cluster.Partial() {
 		return nil
 	}
-	e := sdkflavor.Entry{Name: name, Retired: retired}
-	e.IssuedBefore, _ = secrets.CutoffOf(name)
-	line, err := r.Revoke(ctx, s, e)
+	b, err := clusterBundle(s.cluster)
+	if err != nil || b == nil || b.Descriptor == nil || len(b.Descriptor.Phases["revoke"].Actions) == 0 {
+		return err
+	}
+	entry := map[string]any{"name": name, "issuedBefore": time.Time{}, "retired": retired}
+	if cutoff, ok := secrets.CutoffOf(name); ok {
+		entry["issuedBefore"] = cutoff
+	}
+	return a.runActions(ctx, s, b, "revoke", fmt.Sprintf("revoke-%s-%d", name, time.Now().UnixNano()), orchestration.PlaceRevoke, "", map[string]any{"entry": entry})
+}
+
+// runActions runs the actions of the descriptor's phase on the cluster s reaches, under the fence
+// ctx carries, as the run of the ID, and prints each answer as "<flavor> (<cluster>): <phase>
+// <answer>".
+func (a *app) runActions(ctx context.Context, s nodeSet, b *orchestration.Bundle, ph, run string, place orchestration.Place, target string, extra map[string]any) error {
+	comp, err := orchestration.Compile(b)
 	if err != nil {
 		return err
 	}
-	if line != "" {
-		fmt.Fprintf(a.stdout, "%s (%s): %s\n", flavorName, s.cluster.name, line)
+	r := &phase.Runner{Compiled: comp, Cluster: s.cluster.name, Run: run, Call: s.Call, Say: func(format string, args ...any) {
+		fmt.Fprintf(a.stdout, "%s (%s): %s %s\n", b.Descriptor.Flavor, s.cluster.name, ph, fmt.Sprintf(format, args...))
+	}}
+	for _, name := range s.cluster.NodeNames() {
+		docs, err := s.cluster.Documents(name)
+		if err != nil {
+			return err
+		}
+		r.Nodes = append(r.Nodes, phase.Node{Name: name, Documents: docs})
 	}
-	return nil
+	return r.Actions(ctx, ph, place, b.Descriptor.Phases[ph].Actions, target, extra)
 }
 
 // runPending runs the cluster's pending revocations under the fence ctx carries, as a command of

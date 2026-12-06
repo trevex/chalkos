@@ -152,10 +152,14 @@ quorum = chalkosLib.hook {
 | `flags` | typed run flags, set with `--set <flavor>.<flag>=<value>` |
 | `status.columns` | columns of `chalkctl status`, each CEL over `node` |
 | `status.hook`, `status.admin` | the read hooks whose facts are the flavor's section of `chalkctl status` and its tab on the console, as [Status](#status) describes |
+| `bootstrap`, `join` | how a cluster the secrets file does not record as initialized is initialized on one node, and how the other nodes join it in waves; they go together |
 | `rotations.<target>` | what `chalkctl rotate` does in each phase of a rotation of a material or group, through the flavor's hooks |
 
 The phases are `beforeReboot` and `ready` around a reboot, `afterReboot` with actions that complete
-it, and `beforeDelivery` and `delivered` around a delivery without a reboot. A gate calls a read
+it, and `beforeDelivery` and `delivered` around a delivery without a reboot. Two phases have actions
+alone: `remove`, which `chalkctl node remove` runs about the node before it retires the name, and
+`revoke`, which runs for each revocation of a name the cluster lists, with `entry.name`,
+`entry.issuedBefore` and `entry.retired`. A gate calls a read
 hook; an action may call a read or a write hook. `done` lists reasons a `DENIED` answer counts as
 `OK` with, and `completion = true` marks an `afterReboot` action that runs also after a run stopped
 or failed.
@@ -237,6 +241,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | `changes` do not read each other in a cycle | image build |
 | an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |
 | `status.hook` and `status.admin` are read hooks that need no argument, give facts of the display schema and take the reader and the admin role; `status.admin` comes with `status.hook` | image build |
+| `bootstrap` and `join` go together; bootstrap's actions name a place to run and its `done` reasons are reasons one of them gives; `clusterId` gives a string; the `remove` and `revoke` phases have actions alone, and only `revoke` sees `entry` | image build |
 | a rotation names a material without a group, or a group, of the image's `secrets.json`; its `before`, `gate`, `finishGate` and `notes` are read hooks; `before`, `gate` and `hooks` run on the node in turn, `refresh`, `finishGate` and `notes` on `on.anyOf` or `on.each`; `pauseAfter` names `accept`, `switch` or `refresh`; `finishAfter` gives a duration | image build |
 
 The image's build runs each hook program's `Describe` and `chalkd hooks describe` for the built-in
@@ -690,6 +695,42 @@ The build checks an operation as it checks the rest of the descriptor: its hooks
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
 names of arguments and outputs, the output types, and every expression's type, including that
 `steps.<name>` names an earlier step.
+
+## Remove, revoke, bootstrap and join
+
+The `remove` and `revoke` phases let the flavor's own software follow chalkos's: a node leaves the
+cluster's membership before its name is retired, and a retired name is refused by the cluster as
+well as by chalkd. Both run their actions as a phase's: `on.target` (the node removed),
+`on.anyOf` or `on.each`, a `RETRY` asked again after its delay, a `DENIED` of a `done` reason
+counted as `OK`, and any other `DENIED` or a failed hook stopping the command.
+
+```nix
+chalkos.orchestration.phases = {
+  remove.actions = [
+    (hooks.drain.on (on.anyOf (cel "role.coordinator && node.name != target.name")) { args.node = cel "target.name"; })
+    (hooks.leave.on on.target { when = cel "role.coordinator"; })
+  ];
+  revoke.actions = [
+    (hooks.refuse-name.on (on.anyOf (cel "role.coordinator")) {
+      when = cel "entry.retired";
+      args.node = cel "entry.name";
+    })
+  ];
+};
+```
+
+A revoke phase that fails leaves the revocation pending in the secrets file, and the cluster's next
+command runs it again first.
+
+`bootstrap` and `join` describe how the cluster comes up from nothing: `bootstrap.select` picks the
+node that initializes it, the first by name, its `actions` run there, `done` names the reasons of
+a `DENIED` that counts as initialized already, and `clusterId`, CEL over `steps`, gives the ID the
+secrets file records as the cluster's `initialized`. `clusterIdOf`, CEL over a running `node`, gives
+the ID a node reports. `join.order` lists the waves in which the other nodes get their materials,
+`join.joined` holds once a node joined, within `join.timeout` (20 minutes), `countsForQuorum` says
+whether a joining node counts, `expectDegraded` is the degradation a join causes, and `endpoints`
+names the Endpoint documents that must answer before a wave's materials go out. The build checks
+them; `chalkctl config apply` does not run them yet.
 
 ## Rotations
 

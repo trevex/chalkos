@@ -12,28 +12,26 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/ssh"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
-// revocationLab is a rotationLab whose chalktest flavor has a part in revocations.
+// revocationLab is a rotationLab whose chalktest flavor has a revoke phase.
 type revocationLab struct {
 	*rotationLab
 	revoker *revoker
@@ -41,81 +39,80 @@ type revocationLab struct {
 
 // revokeLab is a chalktest cluster of three coordinators and two other nodes, of which w5 does
 // not answer. Its CAs were made two hours ago, so a node can hold a certificate older than a
-// cutoff set now.
+// cutoff set now. Its images' descriptor has a revoke phase.
 func revokeLab(t *testing.T) *revocationLab {
 	t.Helper()
 	l := newRotationLabWith(t, newTestAppAt(t, time.Now().Add(-2*time.Hour)), []testNode{
 		{"cp1", secretstest.Flavor, "cp-metal"}, {"cp2", secretstest.Flavor, "cp-metal"}, {"cp3", secretstest.Flavor, "cp-metal"},
 		{"w1", secretstest.Flavor, "w-metal"}, {"w5", secretstest.Flavor, "w-metal"},
 	})
-	r := &revoker{}
-	l.ta.setFlavors([]flavor.Plugin{revokingChalktest{r}})
+	l.ta.setFlavors([]flavor.Plugin{warningChalktest{}})
 	l.Nodes["w5"].Down = true
-	return &revocationLab{rotationLab: l, revoker: r}
+	writeRevokePhase(t, l)
+	return &revocationLab{rotationLab: l, revoker: &revoker{l: l}}
 }
 
-// revoker is the chalktest flavor with a part in revocations, as a flavor whose cluster's own
-// software must refuse retired names: it has the first coordinator that answers refuse each
-// retired name, and needs nothing for a cutoff. mu guards its fields.
-type revoker struct {
-	chalktestFlavor
-	mu sync.Mutex
-	// refused are the names the cluster refuses.
-	refused []string
-	// err, when set, fails every revocation, as of a cluster that does not answer.
-	err error
+// revokePhase is a chalktest descriptor whose revoke phase has the first coordinator that answers
+// refuse each retired name, and whose remove phase drains the node on another coordinator.
+const revokePhase = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
+	"roles": {"coordinator": "node.name.startsWith('cp')"},
+	"phases": {
+		"revoke": {"actions": [{"hook": "revoke", "on": {"anyOf": "role.coordinator"}, "when": "entry.retired", "args": {"node": "entry.name"}}]},
+		"remove": {"actions": [{"hook": "drain", "on": {"anyOf": "role.coordinator && node.name != target.name"}, "args": {"node": "target.name"}}]}}}`
+
+type revokeArgs struct {
+	Node string `json:"node"`
 }
 
-var _ sdkflavor.Revoker = (*revoker)(nil)
-
-func (r *revoker) Revoke(ctx context.Context, nodes sdkflavor.Nodes, e sdkflavor.Entry) (string, error) {
-	if !e.Retired {
-		return "", nil
+// writeRevokePhase gives the lab's images revokePhase and its hooks, which write.
+func writeRevokePhase(t *testing.T, l *rotationLab) {
+	t.Helper()
+	write := func(name string) hook.Handler {
+		return hook.Write(name, func(context.Context, hook.Call, revokeArgs) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
 	}
-	r.mu.Lock()
-	err := r.err
-	r.mu.Unlock()
-	if err != nil {
-		return "", err
+	table := simnode.Table(t, secretstest.Flavor, write("revoke"), write("drain"))
+	for _, image := range []string{"cp-metal", "w-metal"} {
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), revokePhase)
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "hooks.json"), string(table))
 	}
-	coordinators := chalktestFlavor{}.NodeCAHolders(nodes.Cluster())
-	via, err := nodes.ViaFirst(ctx, coordinators, func(error) bool { return true }, func(conn *client.Conn) error {
-		_, err := conn.Info(ctx, &nodev1.InfoRequest{})
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refused = append(r.refused, e.Name)
-	return "revoke on " + via + ": " + e.Name + " is refused", nil
+	l.Flavor, l.Writes = secretstest.Flavor, map[string]bool{"revoke": true, "drain": true}
 }
 
-// setErr has every revocation fail with err from now on; nil has them succeed.
-func (r *revoker) setErr(err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.err = err
-}
+// warningChalktest is chalkctl's plugin of the chalktest flavor, which warns of a cutoff as a
+// flavor whose cluster accepts credentials a cutoff can't refuse.
+type warningChalktest struct{ chalktest }
 
-// refusedNames are the names the cluster refuses.
-func (r *revoker) refusedNames() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.refused)
-}
+var _ flavor.CutoffWarning = warningChalktest{}
 
-// revokingChalktest is chalkctl's plugin of the chalktest flavor of a revoker, which warns of a
-// cutoff as a flavor whose cluster accepts credentials a cutoff can't refuse.
-type revokingChalktest struct{ r *revoker }
-
-var _ flavor.CutoffWarning = revokingChalktest{}
-
-func (p revokingChalktest) Flavor() sdkflavor.Flavor { return p.r }
-
-func (revokingChalktest) CutoffWarning(_, name string, _ time.Time, _ *materials.Declarations) string {
+func (warningChalktest) CutoffWarning(_, name string, _ time.Time, _ *materials.Declarations) string {
 	return name + "'s client certificates issued before the cutoff stay valid in the cluster"
+}
+
+// revoker is the cluster's side of the revoke phase: the calls its nodes answered.
+type revoker struct{ l *rotationLab }
+
+// refusedNames are the names a coordinator was asked to refuse, and answered OK for.
+func (r *revoker) refusedNames() []string {
+	var names []string
+	for _, e := range r.l.TakeEvents() {
+		if name, ok := strings.CutPrefix(e, "hook revoke on cp1 with {\"node\":\""); ok && strings.HasSuffix(name, "\"}: OK") {
+			names = append(names, strings.TrimSuffix(name, "\"}: OK"))
+		}
+	}
+	return names
+}
+
+// setErr has every coordinator fail the revoke hook from now on; nil has them answer OK.
+func (r *revoker) setErr(err error) {
+	for _, name := range []string{"cp1", "cp2", "cp3"} {
+		n := r.l.Nodes[name]
+		n.Mu.Lock()
+		n.Script = nil
+		if err != nil {
+			n.Script = map[string][]string{"revoke": {"FAILED " + err.Error()}}
+		}
+		n.Mu.Unlock()
+	}
 }
 
 // refuseTrust makes the node refuse UpdateTrust with err; nil takes it again.
@@ -235,7 +232,7 @@ func TestNodeRevokeRetire(t *testing.T) {
 		t.Error("retiring w1 gave it a cutoff")
 	}
 	out := l.ta.stdout.String()
-	for _, line := range []string{"retired: w1 (cluster lab). The name can never be issued again.\n", "chalktest (lab): revoke on cp1: w1 is refused\n"} {
+	for _, line := range []string{"retired: w1 (cluster lab). The name can never be issued again.\n", "chalktest (lab): revoke revoke on cp1: OK \"\"\n"} {
 		if !strings.Contains(out, line) {
 			t.Errorf("stdout = %q, want %q", out, line)
 		}
@@ -419,7 +416,7 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	if err := l.rotate("os-ca"); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.ta.stdout.String(); !strings.Contains(got, "chalktest (lab): revoke on cp1: w1 is refused\n") {
+	if got := l.ta.stdout.String(); !strings.Contains(got, "chalktest (lab): revoke revoke on cp1: OK \"\"\n") {
 		t.Errorf("stdout = %q, want the pending revocation run", got)
 	}
 	if p := l.secrets().PendingOf("lab"); len(p) != 0 {
@@ -619,5 +616,40 @@ func TestRotateEncryptedSecretsFromStdin(t *testing.T) {
 	}
 	if data, err := os.ReadFile(out); err != nil || !bytes.HasPrefix(data, []byte("age-encryption.org/")) {
 		t.Errorf("%s = %.20q, %v; want it age-encrypted", out, data, err)
+	}
+}
+
+// node remove runs the remove phase about the node and then retires its name; a remove phase that
+// fails retires nothing, and --keep-name keeps the name.
+func TestNodeRemove(t *testing.T) {
+	l := revokeLab(t)
+	for _, name := range []string{"cp1", "cp2", "cp3"} {
+		l.Nodes[name].Script = map[string][]string{"drain": {"FAILED the drain timed out"}}
+	}
+	if err := l.run("node", "remove", "w1"); err == nil || !strings.Contains(err.Error(), "the remove phase of w1 stopped") || !strings.Contains(err.Error(), "the drain timed out") {
+		t.Fatalf("a failing remove phase: %v", err)
+	}
+	if l.secrets().IsRetired("w1") {
+		t.Fatal("a failed remove retired w1")
+	}
+	for _, name := range []string{"cp1", "cp2", "cp3"} {
+		l.Nodes[name].Script = nil
+	}
+	l.ta.stdout.Reset()
+	if err := l.run("node", "remove", "cp3", "--keep-name"); err != nil {
+		t.Fatal(err)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "chalktest (lab): remove drain on cp1: OK \"\"\n") || !strings.Contains(out, "removed: cp3. Its name stays") || l.secrets().IsRetired("cp3") {
+		t.Errorf("--keep-name: %q", out)
+	}
+	l.ta.stdout.Reset()
+	if err := l.run("node", "remove", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "remove drain on cp1: OK") || !strings.Contains(out, "retired: w1 (cluster lab)") || !l.secrets().IsRetired("w1") {
+		t.Errorf("remove: %q", out)
+	}
+	if err := l.run("node", "remove", "nobody"); err == nil || err.Error() != "no StaticMachinePool of the fleet documents lists nobody" {
+		t.Errorf("an unlisted node: %v", err)
 	}
 }

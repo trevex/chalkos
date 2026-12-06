@@ -213,6 +213,100 @@ let
       inherit (r) pauseAfter;
       notes = opt r.notes;
     };
+  waveType = types.submodule {
+    options = {
+      select = mkOption {
+        type = celType;
+        description = "The nodes of the wave that no earlier wave took.";
+      };
+      maxParallel = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "How many of the wave's nodes change at once; the run's --max-unavailable when null.";
+      };
+      when = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "CEL over change; the wave is skipped for a run it does not hold for.";
+      };
+    };
+  };
+  waveJSON =
+    w:
+    nonEmpty {
+      select = w.select.__cel;
+      inherit (w) maxParallel;
+      when = if w.when == null then null else w.when.__cel;
+    };
+  bootstrapType = types.submodule {
+    options = {
+      select = mkOption {
+        type = celType;
+        description = "The nodes that may bootstrap the cluster; the first of them by name does.";
+      };
+      actions = steps "The hooks that initialize the cluster on that node.";
+      done = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Reasons a DENIED answer of an action counts as a cluster initialized already with.";
+      };
+      clusterId = mkOption {
+        type = celType;
+        description = "CEL over `steps`, each action's answer by hook, that gives the cluster's ID, which the secrets file records.";
+      };
+      clusterIdOf = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "CEL over a running `node` that gives the ID of the cluster it runs, which chalkctl compares with the recorded one.";
+      };
+    };
+  };
+  joinType = types.submodule {
+    options = {
+      order = mkOption {
+        type = types.listOf waveType;
+        default = [ ];
+        description = "The waves in which nodes join, as `order`'s.";
+      };
+      joined = mkOption {
+        type = celType;
+        description = "CEL over `node` and `role` that holds once a node joined.";
+      };
+      countsForQuorum = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "CEL over `node` and `role`: whether a joining node counts for quorum.";
+      };
+      expectDegraded = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              when = mkOption {
+                type = celType;
+                description = "The cluster health results a join does not pause for.";
+              };
+              for = mkOption {
+                type = duration;
+                description = "For how long.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "The degradation a join causes.";
+      };
+      endpoints = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "CEL over `cluster` that gives the names of the Endpoint documents that must answer before a wave's materials go out.";
+      };
+      timeout = mkOption {
+        type = types.nullOr duration;
+        default = null;
+        description = "How long a node has to join; 20m when null.";
+      };
+    };
+  };
   ruleType = types.submodule {
     options = {
       name = mkOption {
@@ -347,6 +441,36 @@ let
     commands = if cfg.commands.names == [ ] then null else { inherit (cfg.commands) names; };
     operations = lib.mapAttrs (_: operationJSON) cfg.operations;
     rotations = lib.mapAttrs (_: rotationJSON) cfg.rotations;
+    bootstrap =
+      if cfg.bootstrap == null then
+        null
+      else
+        nonEmpty {
+          select = cfg.bootstrap.select.__cel;
+          actions = map stepJSON cfg.bootstrap.actions;
+          inherit (cfg.bootstrap) done;
+          clusterId = cfg.bootstrap.clusterId.__cel;
+          clusterIdOf = if cfg.bootstrap.clusterIdOf == null then null else cfg.bootstrap.clusterIdOf.__cel;
+        };
+    join =
+      if cfg.join == null then
+        null
+      else
+        nonEmpty {
+          order = map waveJSON cfg.join.order;
+          joined = cfg.join.joined.__cel;
+          countsForQuorum = if cfg.join.countsForQuorum == null then null else cfg.join.countsForQuorum.__cel;
+          expectDegraded =
+            if cfg.join.expectDegraded == null then
+              null
+            else
+              {
+                when = cfg.join.expectDegraded.when.__cel;
+                inherit (cfg.join.expectDegraded) for;
+              };
+          endpoints = if cfg.join.endpoints == null then null else cfg.join.endpoints.__cel;
+          inherit (cfg.join) timeout;
+        };
     inherit (cfg) flags maxNodes;
     status = nonEmpty {
       hook = if cfg.status.hook == null then null else cfg.status.hook.name;
@@ -608,7 +732,7 @@ in
           phases = mkOption {
             type = types.attrsOf phaseType;
             default = { };
-            description = "The phases by name: beforeReboot, ready, afterReboot, beforeDelivery and delivered.";
+            description = "The phases by name: beforeReboot, ready, afterReboot, beforeDelivery and delivered; remove, which `chalkctl node remove` runs, and revoke, which runs for each revocation with `entry`, have actions alone.";
           };
           constraints = mkOption {
             type = types.listOf ruleType;
@@ -698,6 +822,16 @@ in
               `chalkosLib.operation` gives it: its help, arguments and steps, checked when the image
               builds.
             '';
+          };
+          bootstrap = mkOption {
+            type = types.nullOr bootstrapType;
+            default = null;
+            description = "How a cluster that the secrets file does not record as initialized is initialized on one node; it goes with `join`.";
+          };
+          join = mkOption {
+            type = types.nullOr joinType;
+            default = null;
+            description = "How nodes join an initialized cluster, in waves, each released its materials; it goes with `bootstrap`.";
           };
           rotations = mkOption {
             type = types.attrsOf rotationType;
