@@ -241,3 +241,50 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 		}
 	})
 }
+
+// A node answers its FactsAfter once it was delivered config, and once it booted a staged image.
+func TestFakeFactsAfter(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		type versioned struct {
+			V string `json:"v"`
+		}
+		facts := hook.Read("facts", func(context.Context, hook.Call, none) hook.Result[versioned] { return hook.OK(versioned{}, "") })
+		orch := []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`)
+		c := New("lab", orch, Table(t, "acmedb", facts),
+			&Node{Name: "db-1", Running: []byte{1}, Facts: map[string]any{"v": "1"}, FactsAfter: map[string]any{"v": "2"}},
+			&Node{Name: "db-2", Running: []byte{1}, Staged: []byte{2}, Active: true, Facts: map[string]any{"v": "1"}, FactsAfter: map[string]any{"v": "2"}})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		answer := func(conn *client.Conn) string {
+			resp, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "facts", Attempt: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp.Facts.GetFields()["v"].GetStringValue()
+		}
+		var got []string
+		err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			got = append(got, answer(conn))
+			if _, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: "v2"}); err != nil {
+				return err
+			}
+			got = append(got, answer(conn))
+			return nil
+		})
+		if err == nil {
+			err = c.Call(ctx, "db-2", func(conn *client.Conn) error {
+				got = append(got, answer(conn))
+				if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+					return err
+				}
+				got = append(got, answer(conn))
+				return nil
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []string{"1", "2", "1", "2"}) {
+			t.Errorf("facts %v, want 1 then 2 on each node", got)
+		}
+	})
+}

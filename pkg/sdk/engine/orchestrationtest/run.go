@@ -99,6 +99,11 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 	var nodes []*enginetest.Node
 	for _, name := range slices.Sorted(maps.Keys(s.Nodes)) {
 		sn := s.Nodes[name]
+		for fl := range maps.All(sn.StatusAfter) {
+			if fl != table.Flavor {
+				return nil, fmt.Errorf("nodes.%s.statusAfter.%s: the image is of flavor %s", name, fl, table.Flavor)
+			}
+		}
 		for fl := range sn.Status {
 			if fl != table.Flavor {
 				return nil, fmt.Errorf("nodes.%s.status.%s: the image is of flavor %s", name, fl, table.Flavor)
@@ -111,7 +116,7 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 		}
 		n := &enginetest.Node{
 			Name: name, Running: running, Desired: sn.Config, Config: sn.Config,
-			Facts: sn.Status[table.Flavor], HookFacts: sn.HookFacts, Script: map[string][]string{},
+			Facts: sn.Status[table.Flavor], FactsAfter: sn.StatusAfter[table.Flavor], HookFacts: sn.HookFacts, Script: map[string][]string{},
 		}
 		if sn.Running != "" {
 			n.Config = sn.Running

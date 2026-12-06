@@ -298,9 +298,10 @@ func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, boo
 }
 
 // planArgs are the plan hook's arguments: every node of the flavor the run read, with the config
-// and image facts it runs and is given, and its facts hook's answer. The desired documents are the
-// cluster's; the running ones are given only when the descriptor reads them, as reading them takes
-// the admin role, and otherwise the running config is its version alone.
+// and image facts it runs and is given, and its facts hook's answer, and the run's flags of the
+// descriptor. The desired documents are the cluster's; the running ones are given only when the
+// descriptor reads them, as reading them takes the admin role, and otherwise the running config is
+// its version alone.
 func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 	nodes := map[string]any{}
 	for _, name := range p.clusterNodes() {
@@ -311,7 +312,7 @@ func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 			"status":  nv["status"].(map[string]any)[p.flavor],
 		}
 	}
-	return map[string]any{"nodes": nodes}
+	return map[string]any{"nodes": nodes, "flags": p.flags}
 }
 
 // placeStage is the record's stage of s, a stage p's plan hook answered: its expressions compiled,

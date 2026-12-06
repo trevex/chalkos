@@ -70,6 +70,11 @@ let
         };
         description = "The node's `node.status`: the facts its flavor's facts hook answers, by flavor.";
       };
+      statusAfter = lib.mkOption {
+        type = lib.types.nullOr (lib.types.attrsOf (lib.types.attrsOf json));
+        default = null;
+        description = "The node's `node.status` once the run changed it: delivered its config, or booted it into the upgrade's image; `status` when null.";
+      };
       hookFacts = lib.mkOption {
         type = lib.types.attrsOf (lib.types.attrsOf json);
         default = { };
@@ -394,7 +399,12 @@ let
           image = if o.run == "upgrade" then o.image else null;
           allowDegraded = lib.defaultTo "" o.allowDegraded;
           nodes = lib.mapAttrs (_: n: {
-            inherit (n) status hookFacts image;
+            inherit (n)
+              status
+              statusAfter
+              hookFacts
+              image
+              ;
             config = builtins.readFile n.config;
             running = if n.running == null then "" else builtins.readFile n.running;
           }) o.nodes;

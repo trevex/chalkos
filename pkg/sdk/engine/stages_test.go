@@ -22,6 +22,7 @@ import (
 type (
 	planArgs struct {
 		Nodes map[string]any `json:"nodes"`
+		Flags map[string]any `json:"flags"`
 	}
 	planFacts struct {
 		Stages []any `json:"stages"`

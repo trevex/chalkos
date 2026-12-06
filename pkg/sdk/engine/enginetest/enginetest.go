@@ -77,6 +77,9 @@ type Node struct {
 	// them for the hooks they name, as a cluster health hook's.
 	Facts     map[string]any
 	HookFacts map[string]map[string]any
+	// FactsAfter replace Facts once the node was changed: delivered config, or booted into a
+	// staged image; nil keeps Facts.
+	FactsAfter map[string]any
 	// Previous is the image its status names as the one it ran before; StagedOrchestration and
 	// StagedHooks the bundle of its staged image, whose contract it serves only while an image is
 	// staged.
@@ -484,9 +487,17 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 		n.Running, n.Staged, n.Active = n.Staged, n.Running, false
 		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
 		n.FlavorFacts, n.StagedFlavorFacts = n.StagedFlavorFacts, n.FlavorFacts
+		n.changed()
 	}
 	n.c.event("reboot %s", n.Name)
 	return &nodev1.RebootResponse{}, nil
+}
+
+// changed makes the node answer its FactsAfter, once the run changed it. The lock is held.
+func (n *Node) changed() {
+	if n.FactsAfter != nil {
+		n.Facts = n.FactsAfter
+	}
 }
 
 // ApplyConfig takes the request's config as its version, as a test's front end sends a version
@@ -504,6 +515,7 @@ func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReq
 		n.c.event("apply %s", n.Name)
 	}
 	n.Version, n.Activation = req.Config, nil
+	n.changed()
 	return &nodev1.ApplyConfigResponse{}, nil
 }
 

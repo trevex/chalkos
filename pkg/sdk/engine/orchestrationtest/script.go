@@ -37,6 +37,9 @@ type ScriptNode struct {
 	Running string `json:"running,omitempty"`
 	// Status is node.status: the facts its flavor's facts hook answers, by flavor.
 	Status map[string]map[string]any `json:"status,omitempty"`
+	// StatusAfter is node.status once the run changed the node: delivered its config, or booted it
+	// into the upgrade's image; Status when nil.
+	StatusAfter map[string]map[string]any `json:"statusAfter,omitempty"`
 	// HookFacts are the facts a hook answers with on the node in place of its status, by hook,
 	// as a plan hook's stages.
 	HookFacts map[string]map[string]any `json:"hookFacts,omitempty"`

@@ -645,7 +645,7 @@ chalkos.orchestration.plan = hooks.plan;
 ```
 
 The hook gets every node of the flavor that the run read, by name, with what it runs, what the
-run gives it, and its facts hook's answer:
+run gives it, and its facts hook's answer, and the run's values of the descriptor's flags:
 
 ```json
 {"nodes": {
@@ -654,7 +654,8 @@ run gives it, and its facts hook's answer:
     "desired": {"config": {"version": "", "documents": [{"apiVersion": "acme.dev/v1", "kind": "Database", "name": "main", "spec": {"version": "2.4.0"}}]}, "image": {}},
     "status": {"member": true, "leader": true, "lagBytes": 0}
   }
-}}
+},
+ "flags": {"allowDowngrade": false}}
 ```
 
 The desired documents come from the fleet documents chalkctl reads. The running config is its
