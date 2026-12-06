@@ -11,9 +11,6 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
-// epoch is where a bubble's clock starts.
-var epoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-
 // at is the virtual time since the start of the nth event of events that sel selects, and the
 // event; it fails t when there is none.
 func at(t *testing.T, events []simnode.Event, sel string) (time.Duration, simnode.Event) {
@@ -101,10 +98,7 @@ func TestTriggerNeverFires(t *testing.T) {
 // A trigger of one cluster's event acts on another cluster at the same instant, and a cluster
 // runs one run after another.
 func TestTriggersAcrossClusters(t *testing.T) {
-	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil
 	sc.Clusters = append(sc.Clusters, Cluster{Name: "lab2", Config: sc.Clusters[0].Config, Nodes: []Node{
 		{Name: "solo", Facts: map[string]any{"member": true, "leader": false}},

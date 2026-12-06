@@ -27,9 +27,11 @@ import (
 // Result is what a simulation gave: each run's trail and final record, and each cluster's
 // history of events.
 type Result struct {
-	trails  map[string]string
-	records map[string]*engine.Record
-	history map[string][]simnode.Event
+	// clusters and runs are the scenario's, in order.
+	clusters, runs []string
+	trails         map[string]string
+	records        map[string]*engine.Record
+	history        map[string][]simnode.Event
 }
 
 // Trail is the run's trail: the waves of its stages as it planned them, "wave <n>: <nodes>",
@@ -56,13 +58,36 @@ func (r *Result) Events(cluster string) []simnode.Event { return r.history[clust
 // and health answer the calls they match while their windows are open; faults take effect at
 // their triggers and end after Lasting. The simulation ends once every run ended and nothing is
 // due any more that could start one: no trigger's delay, no fault's end and no node's boot.
+//
+// Simulate then checks the scenario's expectations, as Result.Expect does, and compares the
+// trails with its golden file, as Result.Golden does.
 func Simulate(t *testing.T, sc Scenario) *Result {
 	t.Helper()
 	res, problems := simulate(t, sc)
 	for _, p := range problems {
 		t.Errorf("scenario %s: %s", sc.Name, p)
 	}
+	res.Expect(t, sc.Expect...)
+	if sc.Golden != "" {
+		res.Golden(t, sc.Golden)
+	}
 	return res
+}
+
+func runNames(sc Scenario) []string {
+	var names []string
+	for _, r := range sc.Runs {
+		names = append(names, r.Name)
+	}
+	return names
+}
+
+func clusterNames(sc Scenario) []string {
+	var names []string
+	for _, c := range sc.Clusters {
+		names = append(names, c.Name)
+	}
+	return names
 }
 
 // simulate is Simulate, which gives the simulation's problems rather than reporting them.
@@ -72,7 +97,7 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	if err != nil {
 		t.Fatalf("scenario %s: %v", sc.Name, err)
 	}
-	res := &Result{trails: map[string]string{}, records: map[string]*engine.Record{}, history: map[string][]simnode.Event{}}
+	res := &Result{clusters: clusterNames(sc), runs: runNames(sc), trails: map[string]string{}, records: map[string]*engine.Record{}, history: map[string][]simnode.Event{}}
 	var problems []string
 	synctest.Test(t, func(t *testing.T) {
 		rt, err := newRuntime(sc, w, res)

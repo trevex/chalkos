@@ -14,6 +14,11 @@
 // records of a run ("run upgrade paused", "run upgrade wave 2") or a fault ("down db-2"). Each is
 // checked against the scenario's nodes, hooks, runs and executors before the simulation, and one
 // that never fired is reported after it.
+//
+// A scenario's expectations state facts the simulation must show, such as a hook called before
+// an event, the order of events, the waves, the nodes rebooted or how a run ended; Result.Expect
+// checks the same expectations from Go. A golden file keeps the trails, which go test -update
+// rewrites.
 package sim
 
 import (
@@ -61,6 +66,10 @@ type Scenario struct {
 	Hooks  []Answer `yaml:"hooks,omitempty" json:"hooks,omitempty"`
 	Health []Health `yaml:"health,omitempty" json:"health,omitempty"`
 	Faults []Fault  `yaml:"faults,omitempty" json:"faults,omitempty"`
+	// Expect are the facts the simulation must show; Golden is the file of the trails it gives,
+	// which go test -update rewrites.
+	Expect []Expectation `yaml:"expect,omitempty" json:"expect,omitempty"`
+	Golden string        `yaml:"golden,omitempty" json:"golden,omitempty"`
 }
 
 // Cluster is a simulated cluster: its nodes, the image they run and the documents they are
@@ -249,6 +258,7 @@ func (sc *Scenario) resolve(dir string) {
 		}
 	}
 	join(&sc.Bundle)
+	join(&sc.Golden)
 	for i := range sc.Images {
 		join(&sc.Images[i].Bundle)
 	}
@@ -505,6 +515,9 @@ func (sc Scenario) world() (*world, error) {
 			e.add(path+".lasting", "slowPull takes how long the pull lasts")
 		}
 		w.trigger(&e, path+".at", f.At)
+	}
+	for i, x := range sc.Expect {
+		w.expectation(&e, fmt.Sprintf("expect[%d]", i), x)
 	}
 	if len(e) > 0 {
 		return nil, errors.Join(e...)

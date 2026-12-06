@@ -36,6 +36,7 @@ buildGoProgram {
     ../../pkg/fatfs
     ../../pkg/fencefile
     ../../pkg/flavor
+    ../../pkg/golden
     ../../pkg/hook
     ../../pkg/hook/runner
     ../../pkg/identity

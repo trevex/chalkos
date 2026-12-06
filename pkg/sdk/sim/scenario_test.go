@@ -64,6 +64,9 @@ func TestValidate(t *testing.T) {
 		Run{Name: "odd", Cluster: "lab2", Kind: "explode"})
 	sc.Hooks = append(sc.Hooks, Answer{Hook: "dran", On: "db-9", Answers: []string{"MAYBE"}, Window: Window{From: mustTrigger(t, "hook drain on w2: OK"), Lasting: 1, Until: mustTrigger(t, "run nothing paused")}})
 	sc.Health = append(sc.Health, Health{Answer: "OK", Answers: []string{"OK"}})
+	sc.Expect = append(sc.Expect, Expectation{}, Called("nope").On("db-9"), RunEnds("missing", "Succeeded"),
+		Record("upgrade", "plan[x]", 1), Expectation{Rebooted: []string{"db-1"}, Released: []string{"db-2"}},
+		Order("reboot db-1 +1s"), NotCalled("drain").Times(2), Called("drain").Reason("x"))
 	sc.Faults = []Fault{{Node: "db-1", Do: "melts"}, {Node: "db-1", Do: Down, From: "carol"}, {Node: "db-2", Do: LoseAnswers}, {Node: "db-3", Do: SlowPull}}
 	err = sc.Validate()
 	if err == nil {
@@ -91,6 +94,15 @@ func TestValidate(t *testing.T) {
 		"faults[1].from: no executor carol",
 		"faults[2].count: loseAnswers and unreached take a count, and only they",
 		"faults[3].lasting: slowPull takes how long the pull lasts",
+		"expect[11]: takes one of called, notCalled",
+		`expect[12]: no hook "nope" in the bundles`,
+		"expect[12]: no node db-9",
+		"expect[13]: no run missing",
+		`expect[14].record.path: path "plan[x]": "x" is not an index`,
+		"expect[15]: takes one of",
+		"expect[16].order[0]: an order takes events, without delays",
+		"expect[17]: times is a number from 1, of called alone",
+		"expect[18]: called drain: only RunEnds takes a reason",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not say %q:\n%v", want, err)

@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,44 +10,36 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
-// The scenario of orchestrationtest's own test gives that test's golden trail.
-func TestSimulateGivesTheGoldenTrail(t *testing.T) {
+// The scenario of orchestrationtest's own test gives that test's golden trail and shows each of
+// its expectations; its reboots are of the run's executor.
+func TestSimulateUpgrade(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile(filepath.Join(sc.Bundle, "expect.golden"))
+	r := Simulate(t, sc)
+	for _, e := range r.Events("lab") {
+		if e.Kind == simnode.KindReboot && e.Executor != "upgrade" {
+			t.Errorf("%s by executor %q, want the run's", e, e.Executor)
+		}
+	}
+}
+
+// lab is testdata/upgrade.yaml without its expectations and golden, for a test to change.
+func lab(t *testing.T) Scenario {
+	t.Helper()
+	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := Simulate(t, sc)
-	if got := r.Trail("upgrade"); got != string(want) {
-		t.Errorf("trail:\n%s\nwant:\n%s", got, want)
-	}
-	if rec := r.Record("upgrade"); rec == nil || rec.State != engine.Succeeded {
-		t.Errorf("record %+v", rec)
-	}
-	var reboots []string
-	for _, e := range r.Events("lab") {
-		if e.Kind == simnode.KindReboot {
-			reboots = append(reboots, e.Node)
-			if e.Executor != "upgrade" {
-				t.Errorf("%s by executor %q, want the run's", e, e.Executor)
-			}
-		}
-	}
-	if !slices.Equal(reboots, []string{"db-1", "db-3", "db-2"}) {
-		t.Errorf("reboots %q", reboots)
-	}
+	sc.Expect, sc.Golden = nil, ""
+	return sc
 }
 
 // Groups make nodes, two clusters run at once, and a fault that holds for good is set before the
 // run: a node that falls back fails the upgrade of its cluster alone.
 func TestSimulateGroupsClustersAndFaults(t *testing.T) {
-	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil
 	sc.Clusters = append(sc.Clusters, Cluster{Name: "lab2", Config: sc.Clusters[0].Config, Nodes: []Node{
 		{Name: "lead", Facts: map[string]any{"member": true, "leader": true}},
