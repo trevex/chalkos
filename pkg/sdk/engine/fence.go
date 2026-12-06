@@ -134,7 +134,7 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	if err := raiseFences(ctx, nodes, raise); err != nil {
 		return ctx, Taken{}, err
 	}
-	if err := confirmFences(ctx, nodes, raise, t.Fence); err != nil {
+	if err := confirmFences(ctx, nodes, raise, t.Fence, req); err != nil {
 		return ctx, Taken{}, err
 	}
 	return ctx, t, nil
@@ -215,16 +215,18 @@ func (e *TakenOverError) Is(target error) bool { return target == ErrFenced }
 // that timed out is never taken as raised: such a call may or may not have reached the node. A
 // node that still holds an older fence, or none, is raised once more and read again; one that
 // holds a newer fence ends Take with a TakenOverError. Nodes that do not answer are left out, as
-// readFences leaves them out: their first call raises or refuses the token.
-func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, token client.Fence) error {
-	behind, err := checkFences(ctx, nodes, names, token)
+// readFences leaves them out: their first call raises or refuses the token. The trust generations
+// read back are checked against req's store as Take's first read is: a trust update may have
+// landed between that read and the raise.
+func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, token client.Fence, req TakeRequest) error {
+	behind, err := checkFences(ctx, nodes, names, token, req)
 	if err != nil || len(behind) == 0 {
 		return err
 	}
 	if err := raiseFences(ctx, nodes, nodesOf(behind)); err != nil {
 		return err
 	}
-	behind, err = checkFences(ctx, nodes, nodesOf(behind), token)
+	behind, err = checkFences(ctx, nodes, nodesOf(behind), token, req)
 	if err != nil {
 		return err
 	}
@@ -243,11 +245,14 @@ func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, toke
 }
 
 // checkFences reads the fences of list and returns those older than token, or the first
-// takeover: a newer fence, or the token's generation from another executor. A node that answers
-// without a fence is behind too, with a nil Fence: chalkd always holds the fence it accepted. A
-// node that does not answer is left out.
-func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token client.Fence) ([]Observed, error) {
-	read, down, unread, _ := readFences(ctx, nodes, list)
+// takeover: a newer fence, or the token's generation from another executor, or a trust generation
+// newer than req's store. A node that answers without a fence is behind too, with a nil Fence:
+// chalkd always holds the fence it accepted. A node that does not answer is left out.
+func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token client.Fence, req TakeRequest) ([]Observed, error) {
+	read, down, unread, trust := readFences(ctx, nodes, list)
+	if err := CheckTrust(req.TrustGeneration, req.Secrets, trust); err != nil {
+		return nil, err
+	}
 	var behind []Observed
 	for _, name := range list {
 		if !down[name] && !slices.ContainsFunc(read, func(o Observed) bool { return o.Node == name }) {
@@ -314,12 +319,15 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 				if err != nil {
 					return err
 				}
+				// The trust generation is reported apart from the fence, so a node whose fence
+				// can't be read still refuses a stale store.
+				generations[i] = st.GetTrustState().GetGeneration()
 				for _, e := range st.GetErrors() {
 					if e.GetSection() == "fence" {
 						return fmt.Errorf("reading the fence: %s", e.GetMessage())
 					}
 				}
-				found[i], generations[i] = st.GetFence(), st.GetTrustState().GetGeneration()
+				found[i] = st.GetFence()
 				return nil
 			})
 		})

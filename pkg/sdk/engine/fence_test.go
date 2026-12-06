@@ -40,8 +40,9 @@ type fenceNode struct {
 	fenceErrCalls int
 	takeOver      *nodev1.Fence
 	fenceCalls    int
-	// trust is the trust generation Status reports; none when zero.
-	trust uint64
+	// trust is the trust generation Status reports; none when zero. A Fence call that succeeds
+	// moves it to trustAfterFence when set, as a trust update that lands meanwhile.
+	trust, trustAfterFence uint64
 }
 
 func (n *fenceNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
@@ -81,6 +82,9 @@ func (n *fenceNode) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.
 	resp := &nodev1.FenceResponse{Fence: n.fence}
 	if n.takeOver != nil {
 		n.fence = n.takeOver
+	}
+	if n.trustAfterFence != 0 {
+		n.trust = n.trustAfterFence
 	}
 	return resp, nil
 }
@@ -531,6 +535,35 @@ func TestTakeRefusesAStaleStore(t *testing.T) {
 		if _, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: all, TrustGeneration: generation, Secrets: "secrets.age"}); err != nil {
 			t.Errorf("trust generation %d: %v", generation, err)
 		}
+	}
+}
+
+// TestTakeRefusesAStaleStoreOfAnUnreadableFence takes the trust generation of a node whose
+// Status can't read its fence: the generation is reported apart from the fence.
+func TestTakeRefusesAStaleStoreOfAnUnreadableFence(t *testing.T) {
+	n := serveFenceNodes(t, []string{"node1"})
+	n.nodes["node1"].trust = 8
+	n.nodes["node1"].sectionErrs = []*nodev1.SectionError{{Section: "fence", Message: "fence.json: unexpected end of JSON input"}}
+	_, _, err := Take(context.Background(), &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: []string{"node1"}, TrustGeneration: 7, Secrets: "secrets.age"})
+	if _, ok := errors.AsType[*StaleStoreError](err); !ok {
+		t.Errorf("Take = %v, want a *StaleStoreError", err)
+	}
+}
+
+// TestTakeRefusesNewerTrustOnTheReadBack refuses a command whose nodes report a newer trust
+// generation when Take reads their fences back than when it first read them.
+func TestTakeRefusesNewerTrustOnTheReadBack(t *testing.T) {
+	all := []string{"node1", "node2"}
+	n := serveFenceNodes(t, all)
+	n.nodes["node1"].trust, n.nodes["node2"].trust = 8, 8
+	n.nodes["node2"].trustAfterFence = 9
+	_, _, err := Take(context.Background(), &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: all, Raise: all, TrustGeneration: 8, Secrets: "secrets.age"})
+	stale, ok := errors.AsType[*StaleStoreError](err)
+	if !ok {
+		t.Fatalf("Take = %v, want a *StaleStoreError", err)
+	}
+	if !strings.Contains(stale.Error(), "older than 9, which node2 holds") {
+		t.Errorf("error %q, want node2's generation 9", stale.Error())
 	}
 }
 
