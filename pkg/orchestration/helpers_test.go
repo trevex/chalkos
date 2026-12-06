@@ -61,8 +61,15 @@ func acmeHandlers() map[string]hook.Handler {
 	return hs
 }
 
-// tableOf is the hooks.json of the handlers, as acmedb's program.
+// tableOf is the hooks.json of the handlers, as acmedb's program, each of the operator role.
 func tableOf(t *testing.T, hs map[string]hook.Handler) []byte {
+	t.Helper()
+	return tableOfRoles(t, hs, nil)
+}
+
+// tableOfRoles is the hooks.json of the handlers with the roles roles gives by name, operator for
+// the others.
+func tableOfRoles(t *testing.T, hs map[string]hook.Handler, roles map[string]string) []byte {
 	t.Helper()
 	entries := map[string]any{}
 	for name, h := range hs {
@@ -70,7 +77,11 @@ func tableOf(t *testing.T, hs map[string]hook.Handler) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries[name] = map[string]any{"program": []string{"/nix/store/aaaa-acmedb-hooks/bin/acmedb-hooks"}, "role": "operator", "schema": json.RawMessage(s)}
+		role := roles[name]
+		if role == "" {
+			role = hook.RoleOperator
+		}
+		entries[name] = map[string]any{"program": []string{"/nix/store/aaaa-acmedb-hooks/bin/acmedb-hooks"}, "role": role, "schema": json.RawMessage(s)}
 	}
 	data, err := json.Marshal(map[string]any{"apiVersion": hook.TableAPIVersion, "flavor": "acmedb", "hooks": entries})
 	if err != nil {

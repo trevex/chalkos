@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/display"
 )
 
 // validDescriptor is the descriptor of testdata/orchestration.json, which checks clean.
@@ -250,5 +251,64 @@ func TestCompileHooksAlone(t *testing.T) {
 	}
 	if c, err := Compile(b); err != nil || c.ReadsConfig || len(c.ChangeOrder) != 0 {
 		t.Errorf("Compile: %+v, %v", c, err)
+	}
+}
+
+// The status hooks read alone, need no argument, answer the display schema, and take the reader
+// and the admin role.
+func TestCheckStatus(t *testing.T) {
+	type nodeArgs struct {
+		Node string `json:"node"`
+	}
+	type optionalArgs struct {
+		Verbose bool `json:"verbose,omitempty"`
+	}
+	statusHook := func(name string) hook.Handler { return read[hook.None, display.Status](name) }
+	for name, tc := range map[string]struct {
+		status Status
+		hooks  []hook.Handler
+		roles  map[string]string
+		wants  []string
+	}{
+		"valid":              {Status{Hook: "status", Admin: "status-admin"}, []hook.Handler{statusHook("status"), statusHook("status-admin")}, map[string]string{"status": "reader", "status-admin": "admin"}, nil},
+		"optional arguments": {Status{Hook: "status"}, []hook.Handler{read[optionalArgs, display.Status]("status")}, map[string]string{"status": "reader"}, nil},
+		"unknown":            {Status{Hook: "status"}, nil, nil, []string{"chalkos.orchestration.status.hook: no hook status in chalkos.hooks"}},
+		"write hook": {Status{Hook: "status"}, []hook.Handler{write[hook.None, display.Status]("status")}, map[string]string{"status": "reader"}, []string{
+			"chalkos.orchestration.status.hook: hook status is a write hook; status hooks are read hooks",
+		}},
+		"other facts": {Status{Hook: "status"}, []hook.Handler{read[hook.None, acmeFacts]("status")}, map[string]string{"status": "reader"}, []string{
+			"chalkos.orchestration.status.hook: hook status gives facts that are not of the display schema status.chalkos.dev/v1",
+		}},
+		"required argument": {Status{Hook: "status"}, []hook.Handler{read[nodeArgs, display.Status]("status")}, map[string]string{"status": "reader"}, []string{
+			`chalkos.orchestration.status.hook: hook status needs the argument "node"; status hooks are called without arguments`,
+		}},
+		"roles": {Status{Hook: "status", Admin: "status-admin"}, []hook.Handler{statusHook("status"), statusHook("status-admin")}, map[string]string{"status": "operator", "status-admin": "reader"}, []string{
+			"chalkos.orchestration.status.admin: hook status-admin takes the reader role; status.admin takes the admin role",
+			"chalkos.orchestration.status.hook: hook status takes the operator role; status.hook takes the reader role",
+		}},
+		"admin alone": {Status{Admin: "status-admin"}, []hook.Handler{statusHook("status-admin")}, map[string]string{"status-admin": "admin"}, []string{
+			"chalkos.orchestration.status.admin: status.admin adds to status.hook, which is not set",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, hs := validDescriptor(t), acmeHandlers()
+			d.Status.Hook, d.Status.Admin = tc.status.Hook, tc.status.Admin
+			for _, h := range tc.hooks {
+				hs[h.Name()] = h
+			}
+			table, err := hook.ParseTable(tableOfRoles(t, hs, tc.roles))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Check(&Bundle{Descriptor: d, Hooks: table}, nil)
+			if len(got) != len(tc.wants) {
+				t.Fatalf("got %q, want %q", got, tc.wants)
+			}
+			for i, want := range tc.wants {
+				if !strings.HasPrefix(string(got[i]), want) {
+					t.Errorf("problem %d: got %q, want %q", i, got[i], want)
+				}
+			}
+		})
 	}
 }

@@ -1,7 +1,7 @@
 // Package console is the console on a machine's screen: a live view of the node, which chalkd
 // serves to it on its console socket, with a header of the node's identity and health, tabs for
-// its status, network, storage and logs, the tab of the image's flavor, and actions for a node
-// that chalkctl cannot reach.
+// its status, network, storage and logs, the tab of the image's flavor, which its status hooks
+// fill, and actions for a node that chalkctl cannot reach.
 package console
 
 import (
@@ -32,14 +32,6 @@ type Tab interface {
 // Capturer is a tab that takes every key while it reads text or a choice, such as a search.
 type Capturer interface {
 	Capturing() bool
-}
-
-// PowerWarner is a tab whose flavor warns before the console reboots or shuts the node down, or
-// rolls back its image, which reboots it.
-type PowerWarner interface {
-	// PowerWarning says what a reboot, a shutdown or a rollback of the image from the console leaves
-	// out that chalkctl does; empty when nothing.
-	PowerWarning() string
 }
 
 // Source is what one source of data gave last: its value, when it came, and why the reads since
@@ -99,8 +91,6 @@ type TickMsg struct {
 
 // Options set up a Model. Zero fields mean the node's own.
 type Options struct {
-	// Tabs are the flavors' tabs, shown after the built-in ones while they apply.
-	Tabs []Tab
 	// Actions says whether the image allows the console's actions.
 	Actions bool
 	// Interval is the time between two reads of the node; 2 seconds by default.
@@ -162,8 +152,8 @@ type Model struct {
 	c             Client
 	o             Options
 	width, height int
-	// tabs are the built-in tabs, then the flavors'; shown indexes those that apply, and active
-	// is the shown tab on screen.
+	// tabs are the console's tabs; shown indexes those that apply, and active is the shown tab on
+	// screen.
 	tabs   []Tab
 	shown  []int
 	active int
@@ -200,7 +190,7 @@ type Model struct {
 // New returns the console of the node c reaches.
 func New(c Client, o Options) *Model {
 	o = o.withDefaults()
-	tabs := append([]Tab{newOverview(), newNetwork(o), newStorage(), newLogs(o)}, o.Tabs...)
+	tabs := []Tab{newOverview(), newNetwork(o), newStorage(), newLogs(o), newFlavor()}
 	m := &Model{c: c, o: o, tabs: tabs, answered: map[string]time.Time{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.shown = m.applying()

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/trevex/chalkos/pkg/client"
@@ -122,23 +121,6 @@ type Documents interface {
 	// NodeDocuments are the documents of a node's files that the node gets: docs or a new slice,
 	// with no document changed.
 	NodeDocuments(docs []config.Document) []config.Document
-}
-
-// Status reads the flavor's part of a node's status; the programs' adapters write it.
-type Status interface {
-	// ReadStatus reads the flavor's part of the status of the node conn reaches, whose image
-	// carries the flavor.
-	ReadStatus(ctx context.Context, conn *client.Conn) (Section, error)
-}
-
-// Section is a flavor's part of a node's status.
-type Section struct {
-	// Message is the flavor's status as its service answers it; status -o json prints it under
-	// the flavor's name.
-	Message proto.Message
-	// Problems are what the section shows wrong, each in a few words, which status summaries and
-	// the console count.
-	Problems []string
 }
 
 // Roles is a flavor whose nodes take parts in its cluster that change how a rollout treats

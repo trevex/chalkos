@@ -14,6 +14,8 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/display"
 	"github.com/trevex/chalkos/pkg/materials"
 )
 
@@ -96,6 +98,7 @@ func (c *checks) hooks(d *Descriptor) {
 	if d.Plan != nil {
 		c.read("plan", d.Plan.Hook, "plan hooks")
 	}
+	c.status(d.Status)
 	if h := d.Health; h != nil {
 		for name, steps := range map[string][]Step{"health.node": h.Node, "health.cluster": h.Cluster} {
 			for i, s := range steps {
@@ -112,6 +115,32 @@ func (c *checks) hooks(d *Descriptor) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// status checks the status hooks: read hooks that take no argument they need, whose facts are
+// of the display schema, of the reader role and, for Admin, of the admin role.
+func (c *checks) status(s Status) {
+	if s.Admin != "" && s.Hook == "" {
+		c.add("status.admin", "status.admin adds to status.hook, which is not set")
+	}
+	for _, h := range []struct{ path, name, role string }{{"status.hook", s.Hook, hook.RoleReader}, {"status.admin", s.Admin, hook.RoleAdmin}} {
+		if h.name == "" {
+			continue
+		}
+		schema := c.read(h.path, h.name, "status hooks")
+		if schema == nil {
+			continue
+		}
+		if !display.IsSchema(schema.GetFacts()) {
+			c.add(h.path, "hook %s gives facts that are not of the display schema %s", h.name, display.APIVersion)
+		}
+		for _, r := range schema.GetArgs().GetFields()["required"].GetListValue().GetValues() {
+			c.add(h.path, "hook %s needs the argument %q; status hooks are called without arguments", h.name, r.GetStringValue())
+		}
+		if e, _, _ := c.b.Hooks.Hook(h.name); e.Role != h.role {
+			c.add(h.path, "hook %s takes the %s role; %s takes the %s role", h.name, e.Role, h.path, h.role)
 		}
 	}
 }

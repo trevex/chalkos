@@ -259,10 +259,24 @@ The image author declares the outputs, as
 
 ## Read a flavor's section
 
-A flavor whose chalkctl plugin reads the flavor's status adds a section of its own after the
-output table, and counts its problems in the summary line. A section the node could not answer
-shows as `<flavor> unknown`. An image without a flavor has no such section, and neither has a
-flavor that ships only hooks, as [Write a hook](../build/write-a-hook.md) describes.
+A flavor whose descriptor names a status hook adds a section of its own after the output table.
+chalkctl calls the hook on the node and prints the lines it answers, each with an optional table
+under it:
+
+```text
+leader: db1
+replication:
+  VOTER  LAG
+  db1    0
+  db3    73400320
+```
+
+The summary line counts each line the flavor marks as a problem, named by its text. A second hook
+adds what readers must not see; chalkctl calls it only with the admin role, so a reader's client
+file shows less. A section the node could not answer shows as `<flavor> unknown: <error>` after the
+lines read before it, and counts as the problem `<flavor> unknown`. An image without a flavor, or
+whose flavor names no status hook, has no such section.
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md#status) describes the hooks.
 
 ## Read the certificates section
 
@@ -390,10 +404,11 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
 `healthy` is true when the node answered and shows no problem. `problems` are the summary
 line's, whose wording may change. `fleet` compares the node with the fleet documents: `config`,
 `stagedConfig` while an image is staged, `image` and `platform`, each `same`, `differs` or
-`unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the status
-of the flavor that `info.flavor` names, left out for an image without a flavor. `flavorError` says
-why the status of the flavor could not be read, and `flavorStatus` is left out then.
-`info`, `status` and `flavorStatus` are the node's answers in protojson, as the
+`unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the
+section of the flavor that `info.flavor` names, `{"blocks": [...]}` as its status hooks answered
+it, left out for an image without a status hook. `flavorError` says why a status hook could not be
+read; `flavorStatus` then holds the blocks read before it.
+`info` and `status` are the node's answers in protojson, as the
 [node API](../reference/api.md) names their fields: in lowerCamelCase, with fields at their zero
 value left out, 64-bit numbers as strings and bytes in base64. The example above leaves most
 fields out.

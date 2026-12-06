@@ -1,0 +1,25 @@
+node1  node n1  normal  up 3h 12m
+image 81bd81bd81bd generation 7  worker-metal on metal
+healthy
+module policy: enforced (version 0.5.0)
+ 1 Overview   2 Network   3 Storage   4 Logs   5 chalktest 
+fixture: answering on n1
+hooks:
+  HOOK    EFFECT
+  echo    read
+  settle  write
+peer n2: unreachable
+credentials: the fixture holds none
+
+
+
+
+
+
+
+
+
+
+
+
+Tab/Left/Right 1-5 tabs  Up/Down/PgUp/PgDn scroll  a actions (off in this image)

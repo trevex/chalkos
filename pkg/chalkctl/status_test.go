@@ -16,6 +16,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/hook/display"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -196,16 +197,18 @@ func TestStatusWithASectionError(t *testing.T) {
 	}
 }
 
-// A flavor whose status could not be read keeps its error in -o json.
+// A flavor whose status hook could not be read keeps its error in -o json, with the blocks read
+// before it.
 func TestStatusJSONKeepsAFlavorError(t *testing.T) {
-	r := &statusRead{name: "n1", status: &nodev1.StatusResponse{}, info: &nodev1.InfoResponse{},
-		flavor: unreadFlavor("kubernetes", errors.New("the node is unreachable"))}
+	r := &statusRead{name: "n1", status: &nodev1.StatusResponse{}, info: &nodev1.InfoResponse{}, options: statusview.Options{
+		Flavor: &statusview.Flavor{Name: "chalktest", Blocks: []display.Block{{Line: "fixture: answering"}}, Err: errors.New("the node is unreachable")},
+	}}
 	s, err := r.json()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.FlavorError != "the node is unreachable" || s.FlavorStatus != nil {
-		t.Errorf("flavorError = %q, flavorStatus = %s", s.FlavorError, s.FlavorStatus)
+	if s.FlavorError != "the node is unreachable" || len(s.FlavorStatus.Blocks) != 1 {
+		t.Errorf("flavorError = %q, flavorStatus = %+v", s.FlavorError, s.FlavorStatus)
 	}
 }
 

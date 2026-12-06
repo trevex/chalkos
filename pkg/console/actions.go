@@ -45,36 +45,21 @@ const actionTimeout = 5 * time.Minute
 func (m *Model) actions() []action {
 	info, st := m.node.Info.Value, m.node.Status.Value
 	name := OneLine(cmp.Or(info.GetNodeName(), info.GetHostname(), "the node"))
-	warning := m.powerWarning()
 	return []action{
 		{
 			key: "r", title: "Reboot", verb: "reboot",
-			confirm: "Reboot " + name + "? It goes down at once and boots the image and config it runs." + warning,
+			confirm: "Reboot " + name + "? It goes down at once and boots the image and config it runs.",
 			run:     func(ctx context.Context, c Client) (string, error) { return "the node reboots", c.Reboot(ctx) },
 		},
 		{
 			key: "s", title: "Shut down", verb: "shut down",
-			confirm: "Shut down " + name + "? It stays off until someone powers it on." + warning,
+			confirm: "Shut down " + name + "? It stays off until someone powers it on.",
 			run:     func(ctx context.Context, c Client) (string, error) { return "the node shuts down", c.Shutdown(ctx) },
 		},
-		m.rollbackImage(info, st, name, warning),
+		m.rollbackImage(info, st, name),
 		m.rollbackConfig(info, st, name),
 		m.clearFence(info, st, name),
 	}
-}
-
-// powerWarning is what the flavors' tabs warn of before a reboot, a shutdown or a rollback of the
-// image, which reboots too, as sentences after the question.
-func (m *Model) powerWarning() string {
-	var warning string
-	for _, i := range m.shown {
-		if w, ok := m.tabs[i].(PowerWarner); ok {
-			if s := w.PowerWarning(); s != "" {
-				warning += " " + s
-			}
-		}
-	}
-	return warning
 }
 
 // unavailableBeforeStatus says why a rollback does not apply without the node's status.
@@ -90,7 +75,7 @@ func (m *Model) unavailableBeforeStatus(info *nodev1.InfoResponse) string {
 	return ""
 }
 
-func (m *Model) rollbackImage(info *nodev1.InfoResponse, st *nodev1.StatusResponse, name, warning string) action {
+func (m *Model) rollbackImage(info *nodev1.InfoResponse, st *nodev1.StatusResponse, name string) action {
 	a := action{key: "i", title: "Roll back the image", verb: "roll back the image", unavailable: m.unavailableBeforeStatus(info)}
 	prev := st.GetBoot().GetPrevious()
 	if a.unavailable == "" && prev == nil {
@@ -100,7 +85,7 @@ func (m *Model) rollbackImage(info *nodev1.InfoResponse, st *nodev1.StatusRespon
 		return a
 	}
 	image := statusview.BootImageName(prev)
-	a.confirm = "Roll back " + name + " to the image " + image + "? It reboots into it, with the config it last ran." + warning
+	a.confirm = "Roll back " + name + " to the image " + image + "? It reboots into it, with the config it last ran."
 	a.run = func(ctx context.Context, c Client) (string, error) {
 		resp, err := c.RollbackImage(ctx, prev.GetRootHash())
 		if resp.GetAlreadyInstalled() {

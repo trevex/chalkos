@@ -13,6 +13,7 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/hook/display"
 )
 
 // Fleet compares what a node reports with what the fleet documents give it. chalkctl compares;
@@ -39,11 +40,47 @@ type Options struct {
 	Node string
 	// Fleet compares the node with the fleet documents; nil compares nothing.
 	Fleet Fleet
-	// Flavor writes the section of the image's flavor, after the outputs; nil writes none.
-	Flavor func(w io.Writer) error
+	// Flavor is the section of the image's flavor, written after the outputs; nil writes none.
+	Flavor *Flavor
 	// ModulePolicy is the module policy's state, which Info reports; nil writes no line, as on
 	// the console, whose header shows it.
 	ModulePolicy *nodev1.ModulePolicyStatus
+}
+
+// Flavor is a flavor's section of a node's status: the blocks its status hooks answered, and why
+// one could not be read.
+type Flavor struct {
+	// Name is the flavor's, as the node's Info names it.
+	Name   string
+	Blocks []display.Block
+	// Err says why a status hook could not be read; nil when each was.
+	Err error
+}
+
+// WriteBlocks writes the blocks of a status hook's facts: each line, and its table under it,
+// indented.
+func WriteBlocks(w io.Writer, blocks []display.Block) error {
+	for _, b := range blocks {
+		fmt.Fprintln(w, b.Line)
+		if b.Table == nil {
+			continue
+		}
+		t := Table(w)
+		fmt.Fprintln(t, "  "+strings.Join(b.Table.Columns, "\t"))
+		for _, row := range b.Table.Rows {
+			fmt.Fprintln(t, "  "+strings.Join(row, "\t"))
+		}
+		if err := t.Flush(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// BlockProblem is a problem block in a few words, as the status's summary names it: its line,
+// without the colon that ends a line with a table under it.
+func BlockProblem(b display.Block) string {
+	return strings.TrimSuffix(b.Line, ":")
 }
 
 // Table writes aligned columns, separated by tabs, to w once flushed, as chalkctl's tables do.
@@ -138,9 +175,12 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 			return err
 		}
 	}
-	if o.Flavor != nil {
-		if err := o.Flavor(w); err != nil {
+	if f := o.Flavor; f != nil {
+		if err := WriteBlocks(w, f.Blocks); err != nil {
 			return err
+		}
+		if f.Err != nil {
+			fmt.Fprintln(w, SectionErrorLine(f.Name, f.Err.Error()))
 		}
 	}
 	if len(s.Certificates) > 0 {

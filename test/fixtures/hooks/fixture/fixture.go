@@ -1,6 +1,7 @@
 // Package fixture is the hooks of the test image's fixture hook program: a read hook that echoes,
 // a write hook that retries once, a hook that denies, one with a credential, one that shows what
-// its unit's sandbox lets it see, and the image's delivery check.
+// its unit's sandbox lets it see, the image's delivery check, and the chalktest flavor's status
+// hooks.
 package fixture
 
 import (
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/display"
 )
 
 type echoArgs struct {
@@ -83,6 +85,12 @@ func Handlers() []hook.Handler {
 			return hook.OK(hook.None{}, "logged in")
 		}),
 		hook.DeliveryCheck("check-delivery", checkDelivery, hook.Reasons("REFUSED")),
+		hook.Read("status", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[display.Status] {
+			return hook.OK(Status(c.Self), "")
+		}),
+		hook.Read("status-admin", func(context.Context, hook.Call, hook.None) hook.Result[display.Status] {
+			return hook.OK(display.Status{Blocks: []display.Block{{Line: "credentials: the fixture holds none"}}}, "")
+		}),
 	}
 }
 
@@ -107,4 +115,16 @@ func checkDelivery(_ context.Context, _ hook.Call, d hook.Delivery) hook.Result[
 		return hook.Retry[hook.DeliveryFacts](time.Second, "%s exists", BusyFile)
 	}
 	return hook.OK(hook.DeliveryFacts{}, "%s delivery checked", d.Phase)
+}
+
+// Status is the chalktest flavor's status of the node self: a line, and the fixture's hooks in a
+// table.
+func Status(self string) display.Status {
+	return display.Status{Blocks: []display.Block{
+		{Line: "fixture: answering on " + self},
+		{Line: "hooks:", Table: &display.Table{
+			Columns: []string{"HOOK", "EFFECT"},
+			Rows:    [][]string{{"echo", "read"}, {"settle", "write"}, {"refuse", "read"}},
+		}},
+	}}
 }

@@ -1,6 +1,7 @@
 # The fixture hook program in the test images, as a flavor of its own, so TestUpgrade can call a
-# hook of a program-only flavor through chalkd and one of its operations through chalkctl. Every
-# test image carries it: a fleet cluster's images carry one flavor.
+# hook of a program-only flavor through chalkd and one of its operations through chalkctl, and
+# chalkctl status shows the section of its status hooks. Every test image carries it: a fleet
+# cluster's images carry one flavor.
 {
   chalkosLib,
   config,
@@ -34,12 +35,25 @@ in
       sandbox = chalkosLib.sandbox.noExec;
     };
     check-delivery = chalkosLib.hook { inherit program; };
+    status = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    status-admin = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
   };
   # Refuses a Greeting whose message is "refuse this delivery", and any delivery while
   # /run/chalktest-busy exists.
   chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
   # chalkctl chalktest greet, or ct greet: echo on one node of the cluster, its message the output.
   chalkos.orchestration = {
+    # The flavor's section of chalkctl status and its tab on the console.
+    status = {
+      hook = config.chalkos.hooks.status;
+      admin = config.chalkos.hooks.status-admin;
+    };
     commands.names = [
       "chalktest"
       "ct"

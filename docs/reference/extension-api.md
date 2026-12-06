@@ -376,9 +376,11 @@ The options within each, by their path below `chalkos.orchestration`:
 | `phases.<name>.timeout`{ #chalkosorchestrationphasestimeout } | duration such as 10s, 2m or 1h or null | `null` | How long the phase's gates are retried. |
 | `plan`{ #chalkosorchestrationplan } | attribute set or null | `null` | The hook that splits a change into stages. |
 | `roles`{ #chalkosorchestrationroles } | map of CEL expression, as chalkosLib.cel "…" gives it | `{ }` | A node's roles: the names whose expression holds for it. |
+| `status.admin`{ #chalkosorchestrationstatusadmin } | attribute set or null | `null` | A second status hook, of the admin role, for what readers must not see. chalkctl calls it with an admin certificate alone; the console always. |
 | `status.columns`{ #chalkosorchestrationstatuscolumns } | list of submodule | `[ ]` | Columns of chalkctl status. |
 | `status.columns.*.name`{ #chalkosorchestrationstatuscolumnsname } | string | required | The column's name. |
 | `status.columns.*.value`{ #chalkosorchestrationstatuscolumnsvalue } | CEL expression, as chalkosLib.cel "…" gives it | required | CEL over node. |
+| `status.hook`{ #chalkosorchestrationstatushook } | attribute set or null | `null` | The read hook whose facts, of the display schema `status.chalkos.dev/v1`, are the flavor's section of `chalkctl status` and its tab on the console. It takes the reader role. |
 
 ## Tests { #tests }
 

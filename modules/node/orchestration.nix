@@ -293,6 +293,8 @@ let
     operations = lib.mapAttrs (_: operationJSON) cfg.operations;
     inherit (cfg) flags maxNodes;
     status = nonEmpty {
+      hook = if cfg.status.hook == null then null else cfg.status.hook.name;
+      admin = if cfg.status.admin == null then null else cfg.status.admin.name;
       columns = map (c: {
         inherit (c) name;
         value = c.value.__cel;
@@ -591,6 +593,19 @@ in
             );
             default = { };
             description = "Run flags, set with `--set <flavor>.<name>=<value>`.";
+          };
+          status.hook = hookRef // {
+            description = ''
+              The read hook whose facts, of the display schema `status.chalkos.dev/v1`, are the
+              flavor's section of `chalkctl status` and its tab on the console. It takes the
+              reader role.
+            '';
+          };
+          status.admin = hookRef // {
+            description = ''
+              A second status hook, of the admin role, for what readers must not see. chalkctl
+              calls it with an admin certificate alone; the console always.
+            '';
           };
           status.columns = mkOption {
             type = types.listOf (

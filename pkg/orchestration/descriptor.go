@@ -199,8 +199,13 @@ type Flag struct {
 	Help    string `json:"help"`
 }
 
-// Status is what chalkctl status shows of the flavor: columns by name, each CEL over node.
+// Status is what chalkctl status shows of the flavor: columns by name, each CEL over node, and
+// the read hooks whose facts, of the display schema status.chalkos.dev/v1, are the flavor's
+// section of a node's status. Hook takes the reader role; Admin, which adds what readers must not
+// see, the admin role.
 type Status struct {
+	Hook    string   `json:"hook,omitempty"`
+	Admin   string   `json:"admin,omitempty"`
 	Columns []Column `json:"columns,omitempty"`
 }
 

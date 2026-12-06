@@ -52,7 +52,7 @@ The Console column says whether [the console](#the-console) may call the method:
 | NodeService | ActivateImage | operator | normal mode | |
 | NodeService | ApplyConfig | admin | normal mode | |
 | NodeService | ConfirmConfig | admin | normal mode | |
-| NodeService | Contract | reader | maintenance and normal mode | |
+| NodeService | Contract | reader | maintenance and normal mode | yes |
 | NodeService | DeactivateImage | operator | normal mode | |
 | NodeService | Diagnostics | reader | maintenance and normal mode | yes |
 | NodeService | Disks | reader | maintenance and normal mode | yes |

@@ -120,7 +120,7 @@ Contract returns the config contract of the image the node runs: its name and th
 was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
 which chalkctl checks config against before it delivers
 it. The installer refuses it: config is for the image it installs, whose contract comes with
-that image. Available in maintenance and normal mode to readers.
+that image. Available in maintenance and normal mode to readers. The console may call it.
 
 Request: ContractRequest. Response: ContractResponse.
 

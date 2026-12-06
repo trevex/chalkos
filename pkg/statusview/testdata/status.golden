@@ -20,7 +20,12 @@ disk data: no disk matches the selector serial=S64DNF0R
 OUTPUT    HASH          STATE
 web-conf  abababababab  rendered
 motd      none          failed: its renderer failed (exit 2); see the node's journal
-flavor section
+bgp:
+  VRF      PEER     NEIGHBOR       STATE
+  default  fabric   eth1           Established
+  tenant   transit  203.0.113.254  Active
+resolver: running
+resolver guest: not running: unbound@guest.service is inactive
 certificates:
   node          expires 2027-10-08  expires in 20 days; renew it with chalkctl node renew n1
   client share  expiry unknown      unreadable: parse the client share

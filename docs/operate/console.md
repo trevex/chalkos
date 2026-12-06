@@ -101,8 +101,8 @@ time: synchronised to 192.168.1.1, offset +0.000123 s
 ```
 
 The console has no fleet documents, so the lines do not compare the node with it. The status of the
-image's flavor is not on the tab. [Status, logs and the console](status-and-logs.md) explains each
-line. A node in maintenance mode or the installer has no status, and Overview says so.
+image's flavor is on a tab of its own. [Status, logs and the console](status-and-logs.md) explains
+each line. A node in maintenance mode or the installer has no status, and Overview says so.
 
 When a read fails, a tab keeps the data it read last and names the error above it, with the time of
 that data:
@@ -180,6 +180,25 @@ this boot, all units, following; read by the console: chalkd does not answer
 
 It asks chalkd again after 10 seconds, then after twice as long each time, up to every 2 minutes,
 and goes back to chalkd's journal once chalkd sends it.
+
+## The flavor's tab shows its status
+
+An installed node whose image carries a flavor has a fifth tab, named after the flavor. It shows
+the lines the flavor's status hooks answer, as `chalkctl status` prints them, each problem in the
+warning colour:
+
+```text
+ 1 Overview   2 Network   3 Storage   4 Logs   5 acmedb
+leader: db1
+replication:
+  VOTER  LAG
+  db1    0
+  db3    73400320
+```
+
+The console runs as root, so the tab also shows what the flavor's admin hook adds. It runs the
+hooks every 5 seconds while it is on screen. An image whose flavor names no status hook says so on
+the tab. [Orchestrate a flavor](../build/orchestrate-a-flavor.md#status) describes the hooks.
 
 ## Keys
 

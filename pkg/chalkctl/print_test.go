@@ -14,25 +14,65 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/golden"
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/hook/display"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/trevex/chalkos/test/fixtures/hooks/fixture"
 )
 
-// cannedNode answers Status and Disks with fixed responses, and Info as the node s does, with the
-// flavor it names.
+// cannedNode answers Status and Disks with fixed responses, Info as the node s does, with the
+// flavor it names, and the flavor's status hooks.
 type cannedNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
+	hookv1connect.UnimplementedHookServiceHandler
 	s *chalkd.Server
 	// release is the chalkos release Info names; empty keeps the node's.
 	release string
 	// flavor is the flavor Info names; empty for a plain image, which carries none.
 	flavor string
+	// statusHooks gives the image the fixture's status hooks, which Run answers.
+	statusHooks bool
 }
+
+// Run answers the status hooks: status with the fixture's blocks and a problem, status-admin with
+// the fixture's.
+func (cannedNode) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	var s display.Status
+	switch req.Hook {
+	case "status":
+		s = fixture.Status("n1")
+		s.Blocks = append(s.Blocks, display.Block{Line: "peer n2: unreachable", Problem: true})
+	case "status-admin":
+		s = display.Status{Blocks: []display.Block{{Line: "credentials: the fixture holds none"}}}
+	default:
+		return nil, connect.NewError(connect.CodeNotFound, "no hook "+req.Hook)
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	var facts structpb.Struct
+	if err := protojson.Unmarshal(data, &facts); err != nil {
+		return nil, err
+	}
+	return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Facts: &facts}, nil
+}
+
+// statusOrchestration is the orchestration.json of an image with the fixture's status hooks.
+const statusOrchestration = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "status": {"hook": "status", "admin": "status-admin"}}`
 
 func (n cannedNode) Info(ctx context.Context, req *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	resp, err := n.s.Info(ctx, req)
@@ -109,7 +149,7 @@ func cannedStatus() *nodev1.StatusResponse {
 // cannedNodeAt serves n1 with the canned answers and returns its address.
 func cannedNodeAt(t *testing.T, ta *testApp) string {
 	t.Helper()
-	return cannedAt(t, ta, cannedNode{flavor: secretstest.Flavor})
+	return cannedAt(t, ta, cannedNode{flavor: secretstest.Flavor, statusHooks: true})
 }
 
 // cannedReleaseAt serves n1 with the canned answers, its chalkd of the release, and returns its
@@ -123,17 +163,23 @@ func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 func cannedAt(t *testing.T, ta *testApp, n cannedNode) string {
 	t.Helper()
 	s, _ := installedNode(t, ta, nil)
+	if n.statusHooks {
+		sdktest.WriteContract(t, s, hook.TableFile, hookTableOf(t))
+		sdktest.WriteContract(t, s, orchestration.File, statusOrchestration)
+	}
 	addr := ta.startNode(t, s)
 	mux := http.NewServeMux()
 	n.s = s
 	server := connect.NewServer()
 	nodev1connect.RegisterNodeServiceHandler(server, n)
+	hookv1connect.RegisterHookServiceHandler(server, n)
 	connecthttp.Mount(mux, server)
 
 	canned := map[string]bool{
 		nodev1connect.NodeServiceInfoProcedure:   true,
 		nodev1connect.NodeServiceStatusProcedure: true,
 		nodev1connect.NodeServiceDisksProcedure:  true,
+		hookv1connect.HookServiceRunProcedure:    true,
 	}
 	ta.setWrap(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +271,7 @@ func TestClusterStatus(t *testing.T) {
 	if err := json.Unmarshal(ta.stdout.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || out.Nodes[0].Cluster != "lab" || out.Nodes[1].Cluster != "lab" || len(out.Nodes[0].Problems) != 13 || out.Nodes[0].Status == nil ||
+	if len(out.Nodes) != 2 || out.Nodes[0].Node != "n1" || out.Nodes[0].Cluster != "lab" || out.Nodes[1].Cluster != "lab" || len(out.Nodes[0].Problems) != 14 || out.Nodes[0].Status == nil ||
 		out.Nodes[1].Node != "n2" || out.Nodes[1].Error == "" || out.Nodes[1].Healthy || out.Nodes[1].Status != nil {
 		t.Errorf("status -o json =\n%s", ta.stdout)
 	}
@@ -239,4 +285,19 @@ func TestDisksJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.Check(t, "testdata/disks.json.golden", ta.stdout.String())
+}
+
+// A reader sees the section of status.hook alone: chalkctl calls status.admin with the admin role
+// only.
+func TestStatusOfAReader(t *testing.T) {
+	ta := newTestApp(t)
+	addr := cannedNodeAt(t, ta)
+	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	out := ta.stdout.String()
+	if !strings.Contains(out, "fixture: answering on n1\nhooks:\n") || strings.Contains(out, "credentials:") {
+		t.Errorf("status of a reader:\n%s", out)
+	}
 }

@@ -10,6 +10,7 @@ buildGoProgram {
     ../../pkg/client
     ../../pkg/console
     ../../pkg/constants
+    ../../pkg/hook
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/pki
