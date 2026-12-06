@@ -79,7 +79,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 			return nil, err
 		}
 		if recorded, ok := n.results[key]; ok {
-			c.record(Event{Kind: KindHook, Node: n.Name, Hook: req.Hook, Replayed: true, Attempt: req.Attempt, Result: strings.TrimPrefix(recorded.Result.String(), "RESULT_")})
+			c.record(Event{Kind: KindHook, Node: n.Name, Executor: executorOf(ctx), Hook: req.Hook, Replayed: true, Attempt: req.Attempt, Result: strings.TrimPrefix(recorded.Result.String(), "RESULT_")})
 			resp := proto.Clone(recorded).(*hookv1.RunResponse)
 			resp.Replayed = true
 			return resp, nil
@@ -91,7 +91,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 		answer = script[min(n.answered[req.Hook], len(script)-1)]
 	}
 	n.answered[req.Hook]++
-	e := Event{Kind: KindHook, Node: n.Name, Hook: req.Hook, Staged: req.Staged, Target: req.Target, Attempt: req.Attempt, Result: answer}
+	e := Event{Kind: KindHook, Node: n.Name, Executor: executorOf(ctx), Hook: req.Hook, Staged: req.Staged, Target: req.Target, Attempt: req.Attempt, Result: answer}
 	if len(req.Args.GetFields()) > 0 {
 		data, _ := json.Marshal(req.Args.AsMap())
 		e.Args = string(data)
