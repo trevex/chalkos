@@ -21,4 +21,4 @@ spec:
   imageName: test-upgrade-metal
   nodes:
     chalklab:
-      files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml]
+      files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/manifest.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml]

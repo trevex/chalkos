@@ -7,7 +7,7 @@ sign, outside the test VMs.
 - `secrets.json`: a version 4 secrets file, as `chalkctl gen secrets --plaintext` and
   `chalkctl secrets sync` write it for the fleet documents of `test/fixtures/clusters`. It holds
   the OS CA and the recovery secret, and a part for the fixtures' cluster `test`, of the test
-  images' flavor `chalktest`, with its node CA. `nix/testing/secrets.nix` builds the package
+  images' flavor `chalktest`, with its node CA and the flavor's material `chalktestToken`. `nix/testing/secrets.nix` builds the package
   `test-secrets` from it, with its public half `secrets.pub.json`.
 - `secureboot/`: the Secure Boot keys PK, KEK and db with their certificates.
   `nix/testing/secureboot.nix` builds the package `test-secureboot` from them, with an OVMF

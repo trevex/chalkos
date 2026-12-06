@@ -30,10 +30,17 @@ const coreLab = "core"
 // secrets' node CA of the chalktest flavor.
 const coreCluster = "test"
 
+// c2Address is c2's address on the lab network, as chalklab/core.yaml gives it.
+const c2Address = "192.168.100.12"
+
+// agentPort is where the chalktest agent serves node peers.
+const agentPort = "50100"
+
 // TestCoreCluster runs two nodes of the chalktest flavor through chalklab and checks what a
 // cluster of nodes needs of the core: their clocks follow the cluster's TimeSync, their node
-// certificates renew, the OS CA and the node CA rotate while the nodes refuse what the retired
-// CAs issued, and a revoked node's certificate is refused until the name is unrevoked.
+// certificates renew, through c1 for c2, the OS CA and the node CA rotate while the nodes refuse
+// what the retired CAs issued, and a revoked node's certificate is refused, by chalkd and by the
+// flavor's agent, until the name is unrevoked.
 func TestCoreCluster(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_CHALKLAB", "CHALKLAB_KVM_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
@@ -65,6 +72,27 @@ func TestCoreCluster(t *testing.T) {
 	}
 
 	if !t.Run("renewals", func(t *testing.T) {
+		// The test image renews the node certificate after each config delivery. c1, which the
+		// image's shares give the node CA with its key, signs its own; c2 renews through chalkd on
+		// c1, at the Endpoint issuer.
+		certs := map[string]*x509.Certificate{}
+		for _, name := range names {
+			cert, err := peerCertificate(nodes[name].addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			certs[name] = cert
+		}
+		if _, err := ctl(t, "config", "apply", "--materials"); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			renewed(t, name+"'s node certificate renewed by the node", nodes[name].addr, certs[name], 2*time.Minute)
+		}
+		if out, err := ctl(t, "logs", "c1", "--unit", "chalkd.service"); err != nil || !strings.Contains(out, "issued a node certificate for c2") || strings.Contains(out, "issued a node certificate for c1") {
+			t.Errorf("c1's journal does not show c2's renewal through c1 alone: %v", err)
+		}
+		// chalkctl node renew renews either all the same.
 		for _, name := range names {
 			before, err := peerCertificate(nodes[name].addr)
 			if err != nil {
@@ -182,6 +210,18 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 func coreRevocation(t *testing.T, ctx context.Context, nodes map[string]*node, ctl func(*testing.T, ...string) (string, error)) {
 	t.Helper()
 	c1, c2 := nodes["c1"], nodes["c2"]
+	// c1's chalktest agent dials c2's with the node's certificate, which the agents check against
+	// the node's public trust at each handshake.
+	dial := func() error {
+		out, err := ctl(t, "node", "hook", "c1", "agent-dial", "--arg", "address="+net.JoinHostPort(c2Address, agentPort))
+		if err == nil && !strings.Contains(out, "reached the agent of c2") {
+			err = fmt.Errorf("the agent reached another:\n%s", out)
+		}
+		return err
+	}
+	if err := dial(); err != nil {
+		t.Errorf("c1's agent to c2's before the revocation: %v", err)
+	}
 	c2Cert := nodeCertificate(t, coreCluster, "c2", time.Now())
 	if err := nodeStatus(ctx, c1, "c1", c2Cert); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("Status on c1 as c2's node certificate before the revocation: %v, want permission denied", err)
@@ -200,6 +240,9 @@ func coreRevocation(t *testing.T, ctx context.Context, nodes map[string]*node, c
 	if out, err := ctl(t, "logs", "c1", "--unit", "chalkd.service"); err != nil || !strings.Contains(out, "rejected peer c2 ") {
 		t.Errorf("c1's journal does not log c2's refusal: %v", err)
 	}
+	if err := dial(); err == nil {
+		t.Error("c1's agent reached c2's after the revocation")
+	}
 	// A cutoff that still lies ahead, as one set just now within the clocks' margin, refuses the
 	// renewal as one past it does.
 	if out, err := ctl(t, "node", "renew", "c2"); err == nil || !strings.Contains(out, "c2") || !strings.Contains(out, "cutoff") {
@@ -215,6 +258,7 @@ func coreRevocation(t *testing.T, ctx context.Context, nodes map[string]*node, c
 		}
 		return nil
 	})
+	waitFor(t, time.Minute, "c1's agent to reach c2's again", dial)
 	before, err := peerCertificate(c2.addr)
 	if err != nil {
 		t.Fatal(err)

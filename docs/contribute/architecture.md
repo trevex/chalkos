@@ -49,7 +49,8 @@ flowchart LR
 A flavor is what an image's own modules add beside what every image has: a module sets
 `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`, and declares the
 flavor's hooks and orchestration descriptor. chalkos ships no flavor. The test images carry the
-example flavor `chalktest` (`modules/testing/hooks.nix`), and the Kubernetes and router
+example flavor `chalktest` (`modules/testing/hooks.nix` and its service in
+`modules/testing/agent.nix`), and the Kubernetes and router
 distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
 [chalknos](https://github.com/chalkos-dev/chalknos), which stay on chalkos v0.15 until they are
 rebuilt on chalkos's coming format release.
@@ -113,7 +114,7 @@ Each row names where a change goes and the checks that cover it. `nix build
 | Status or the console | `pkg/statusview`, `pkg/console` | `go-unit`, `e2e-image` |
 | The arguments of mkImage and mkImages | `lib/images.nix`, `lib/images-arguments.nix` | `eval`, `image-tests`, `docs-generated` |
 | Kernel modules or the closure | `modules/node/kernel.nix`, `modules/node/base/closure.nix` | `kernel-modules`, `image-size`, `bootspec` |
-| The flavor of the test images | `modules/testing/hooks.nix`, `modules/testing/orchestration.nix` | `image-tests`, `e2e-upgrade` |
+| The flavor of the test images | `modules/testing/hooks.nix`, `modules/testing/agent.nix`, `modules/testing/orchestration.nix`, `test/fixtures/agent` | `image-tests`, `e2e-upgrade`, `e2e-core` |
 | A documentation page | `docs/` | `docs` |
 
 [Testing](testing.md#flake-checks) maps more parts to their checks.

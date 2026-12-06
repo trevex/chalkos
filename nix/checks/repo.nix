@@ -94,6 +94,7 @@ in
           "chalkos-render"
           "chalkos-rules"
           "chalkos-storage"
+          "chalktest-agent"
         ]
     );
     buildPhase = ''

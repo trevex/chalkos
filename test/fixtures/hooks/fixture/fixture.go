@@ -1,18 +1,22 @@
 // Package fixture is the hooks of the test image's fixture hook program: a read hook that echoes,
 // a write hook that retries once, a hook that denies, one with a credential, one that shows what
-// its unit's sandbox lets it see, the image's delivery check, and the chalktest flavor's status
-// hooks.
+// its unit's sandbox lets it see, the image's delivery check, the chalktest flavor's status hooks,
+// thin clients of the chalktest agent, and one that reads a material it is granted.
 package fixture
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/display"
+	"github.com/trevex/chalkos/test/fixtures/agent/sock"
 )
 
 type echoArgs struct {
@@ -40,6 +44,14 @@ type peekFacts struct {
 	Entries            []string `json:"entries"`
 	Error              string   `json:"error,omitempty"`
 	CapabilityBounding string   `json:"capabilityBounding"`
+}
+
+type dialArgs struct {
+	Address string `json:"address"`
+}
+
+type digestFacts struct {
+	Digest string `json:"digest"`
 }
 
 type countFacts struct {
@@ -85,6 +97,28 @@ func Handlers() []hook.Handler {
 			return hook.OK(hook.None{}, "logged in")
 		}),
 		hook.DeliveryCheck("check-delivery", checkDelivery, hook.Reasons("REFUSED")),
+		hook.Read("agent-status", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[sock.Status] {
+			var st sock.Status
+			if err := sock.Ask(ctx, sock.Path, sock.Request{Op: sock.OpStatus}, &st); err != nil {
+				return hook.Retry[sock.Status](time.Second, "the agent does not answer: %v", err)
+			}
+			return hook.OK(st, "the agent on %s reloaded %d times", st.Node, st.Reloads)
+		}),
+		hook.Read("agent-dial", func(ctx context.Context, _ hook.Call, a dialArgs) hook.Result[sock.Dial] {
+			var d sock.Dial
+			if err := sock.Ask(ctx, sock.Path, sock.Request{Op: sock.OpDial, Address: a.Address}, &d); err != nil {
+				return hook.Denied[sock.Dial]("UNREACHABLE", "the agent at %s: %v", a.Address, err)
+			}
+			return hook.OK(d, "reached the agent of %s", d.Peer)
+		}, hook.Reasons("UNREACHABLE")),
+		hook.Read("material-digest", func(context.Context, hook.Call, hook.None) hook.Result[digestFacts] {
+			value, err := os.ReadFile(filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), TokenCredential))
+			if err != nil {
+				return hook.Denied[digestFacts]("NO_TOKEN", "%v", err)
+			}
+			sum := sha256.Sum256(value)
+			return hook.OK(digestFacts{Digest: hex.EncodeToString(sum[:8])}, "the token's digest")
+		}, hook.Reasons("NO_TOKEN")),
 		hook.Read("status", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[display.Status] {
 			return hook.OK(Status(c.Self), "")
 		}),
@@ -93,6 +127,9 @@ func Handlers() []hook.Handler {
 		}),
 	}
 }
+
+// TokenCredential is the credential of the material chalktestToken, which material-digest reads.
+const TokenCredential = "material_chalktestToken.value"
 
 // RefusedMessage is the Greeting message the delivery check refuses.
 const RefusedMessage = "refuse this delivery"

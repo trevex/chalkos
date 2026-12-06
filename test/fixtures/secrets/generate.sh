@@ -54,18 +54,19 @@ clusters=(test)
 for c in "${clusters[@]}"; do node_ca "$c"; done
 
 # Version 4: core material top-level, and a part for the cluster of the fixtures' fleet documents,
-# with its node CA.
+# with its node CA and the chalktest flavor's material chalktestToken, random, 32 bytes.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
   --argjson nodeCAs "$(for c in "${clusters[@]}"; do
     jq -n --arg c "$c" --rawfile cert "$work/$c-node-ca.crt" --rawfile key "$work/$c-node-ca.key" \
       '{($c): {type: "x509-ca", current: {certificate: $cert, key: $key}}}'
   done | jq -s add)" \
-  --arg recovery "$(openssl rand -base64 32)" \
+  --arg recovery "$(openssl rand -base64 32)" --arg token "$(openssl rand -base64 32)" \
   '{version: 4, storeVersion: 1,
     osCA: {certificate: $caCert, key: $caKey}, recoverySecret: $recovery,
     clusters: ({test: {flavor: "chalktest"}}
-      | with_entries(.value += {nodeCA: $nodeCAs[.key]}))}' \
+      | with_entries(.value += {nodeCA: $nodeCAs[.key]})
+      | .test.materials = {chalktestToken: {type: "random", current: {value: $token}}})}' \
   >secrets.json
 
 # Trust generation 1 and the two lists, empty at version 1, each signed with the OS CA key over

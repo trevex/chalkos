@@ -107,7 +107,8 @@ into the generic parts the flavor builds on, so every flavor can use it.
 1. A flavor's modules set `chalkos.flavor = "<flavor>";`, which writes the flavor's name to
    `/etc/chalkos/flavor`, and declare its hooks and orchestration descriptor, as
    [Orchestrate a flavor](../build/orchestrate-a-flavor.md) shows. The test images' `chalktest`
-   flavor in `modules/testing/hooks.nix` is the example in this repository.
+   flavor in `modules/testing/hooks.nix`, with its service in `modules/testing/agent.nix`, is the
+   example in this repository.
 2. Its kinds take an API group of a domain the flavor's authors control, as
    [Declare a kind](../build/declare-a-kind.md) describes. `pkg/constants/constants.json` names
    only chalkos's own groups.

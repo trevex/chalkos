@@ -5,14 +5,15 @@ let
   secrets = import ./secrets.nix { inherit pkgs; };
   # Every image has the test image's small partitions and the probe the tests read. test, which
   # the VM tests boot, carries chalklab's Greeting kind, the fixture hook program as the
-  # chalktest flavor, whose hooks TestUpgrade calls through chalkd, and the loader of TestUpgrade's
-  # module from outside the image.
+  # chalktest flavor, whose hooks TestUpgrade calls through chalkd, the flavor's agent, and the
+  # loader of TestUpgrade's module from outside the image.
   shared = {
     osCA = "${secrets}/secrets.pub.json";
     modules = [ ../../modules/testing/test-image.nix ];
   };
   modules = {
     test = [
+      ../../modules/testing/agent.nix
       ../../modules/testing/greeting.nix
       ../../modules/testing/hooks.nix
       ../../modules/testing/module-load.nix
@@ -33,9 +34,9 @@ let
       ];
     }
   );
-  # An image's metal image again, of the same name, with the module given and a file in /etc that
-  # names the image, so its store, and with it its root hash, differs from the image and from the
-  # others.
+  # An image's metal image again, of the same name, with the module given and a file in /etc and
+  # the flavor facts naming the image, so its store, and with it its root hash, differs from the
+  # image and from the others.
   imageAs =
     base: name: extra:
     self.lib.mkImage (
@@ -47,7 +48,10 @@ let
           shared.modules
           ++ modules.${base}
           ++ [
-            { environment.etc."chalktest-image".text = name; }
+            {
+              environment.etc."chalktest-image".text = name;
+              chalkos.flavorFacts.image = name;
+            }
             extra
           ];
       }

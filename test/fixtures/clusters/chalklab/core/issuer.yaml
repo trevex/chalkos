@@ -1,0 +1,6 @@
+# The Endpoint the test images renew their node certificates through: chalkd on c1, the node the
+# test secrets share the node CA with.
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: issuer}
+spec: {addresses: [192.168.100.11]}

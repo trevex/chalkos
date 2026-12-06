@@ -1,0 +1,11 @@
+# A Manifest of the chalktest flavor: a withheld kind, whose embedded object only chalktest-agent,
+# granted the kind, reads, as a credential.
+apiVersion: chalktest.example.org/v1alpha1
+kind: Manifest
+metadata: {name: web}
+spec:
+  object:
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: {name: web}
+    data: {greeting: hello}
