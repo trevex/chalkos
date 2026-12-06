@@ -350,6 +350,7 @@ func (e *Engine) finishRollback(ctx context.Context, name string, nr *NodeRecord
 		err = e.rollbackTrial(ctx, name, version, previous, tr.GetDeadline().AsTime(), err)
 	case st.GetConfigVersion() == previous:
 		e.say("%s runs config %s again: config %s was rolled back", name, previous, version)
+		err = &TrialRolledBackError{Err: err}
 	}
 	e.markFailed(ctx, e.runNode(name), err)
 	return err

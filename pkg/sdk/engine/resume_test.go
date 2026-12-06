@@ -301,7 +301,8 @@ func TestResumeAdoptsTheTrialItDelivered(t *testing.T) {
 }
 
 // A resume of a delivery that had started rolling a trial back finishes the rollback rather than
-// confirm the trial, or records the node rolled back when it is; the trial's failure stands.
+// confirm the trial, or records the node rolled back when it is; the trial's failure stands, and
+// the run ends RolledBack.
 func TestResumeFinishesATrialsRollback(t *testing.T) {
 	for _, rolledBack := range []bool{false, true} {
 		l := newLab(t, "n1")
@@ -328,7 +329,7 @@ func TestResumeFinishesATrialsRollback(t *testing.T) {
 		if !out.has("n1 runs config v1 again: config v2 was rolled back") {
 			t.Errorf("rolled back %v: lines\n%s", rolledBack, &out)
 		}
-		if got, _, _ := store.Load(context.Background()); got.State != Failed || got.Plan[0].Nodes["n1"].State != NodeFailed {
+		if got, _, _ := store.Load(context.Background()); got.State != RolledBack || got.Plan[0].Nodes["n1"].State != Pending {
 			t.Errorf("rolled back %v: record %+v, n1 %+v", rolledBack, got, got.Plan[0].Nodes["n1"])
 		}
 	}

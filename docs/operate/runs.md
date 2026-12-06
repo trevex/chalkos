@@ -80,8 +80,11 @@ A shortened record of an upgrade that failed on its second voter:
 }
 ```
 
-A run's state is `Running`, `Paused`, `Stopped`, `Failed`, `Fenced` or `Succeeded`. `Running` also
-marks a run whose process ended without recording why, as after a crash. `Stopped` has a reason:
+A run's state is `Running`, `Paused`, `Stopped`, `Failed`, `Fenced`, `RolledBack` or `Succeeded`.
+`Running` also marks a run whose process ended without recording why, as after a crash.
+`RolledBack` is a delivery whose trial was not confirmed and was rolled back, by chalkctl or by the
+node at the trial's deadline: the node runs the config from before the trial, and the run leaves
+nothing to resume. `Stopped` has a reason:
 `until` for a run that reached its `--until`, `requested` for one stopped with Ctrl-C. `Paused`
 has one too, `ClusterDegraded` or `GateTimeout`, and the health observation that paused it, as
 [What does a paused run do?](#what-does-a-paused-run-do) shows. A node's

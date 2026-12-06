@@ -757,13 +757,18 @@ func afterStop(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // markFailed records the node's error, and Failed unless it fell back or a stop ended the run,
-// which leaves the node where it stands, and saves the record also after the run's context ended,
-// for saveAfterStop at most; a record it cannot save warns.
+// which leaves the node where it stands, or its trial was rolled back, which leaves it Pending, as
+// before the delivery; and saves the record also after the run's context ended, for
+// saveAfterStop at most; a record it cannot save warns.
 func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
 	stopped := stopping(ctx)
+	_, rolledBack := errors.AsType[*TrialRolledBackError](err)
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
-		if r.State != FellBack && !stopped {
+		switch {
+		case rolledBack:
+			r.State, r.Step, r.Trial, r.Expect = Pending, "", nil, nil
+		case r.State != FellBack && !stopped:
 			r.State = NodeFailed
 		}
 		r.Held, r.Error = n.held, err.Error()
@@ -1104,7 +1109,8 @@ func (e *Engine) Run(ctx context.Context) error {
 }
 
 // fail records the run Fenced, with the newer fence, when a node refused it for one; Stopped,
-// requested, when its context ended for a stop; Failed otherwise; and returns err. A delivery that
+// requested, when its context ended for a stop; RolledBack when each node's error is a trial
+// that was rolled back; Failed otherwise; and returns err. A delivery that
 // failed says what the nodes run. It saves the record also after the run's context ended, for
 // saveAfterStop at most.
 func (e *Engine) fail(ctx context.Context, err error) error {
@@ -1120,12 +1126,27 @@ func (e *Engine) fail(ctx context.Context, err error) error {
 	case stopping(ctx):
 		state, reason = Stopped, "requested"
 	case e.req.Kind == KindDeliver:
+		if rolledBackAlone(err) {
+			state = RolledBack
+		}
 		e.deliverySummary(ctx)
 	}
 	if serr := e.end(saveCtx, state, reason); serr != nil {
 		return errors.Join(err, serr)
 	}
 	return err
+}
+
+// rolledBackAlone reports whether err, or each error joined in it, is a trial that was rolled back.
+func rolledBackAlone(err error) bool {
+	errs := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = joined.Unwrap()
+	}
+	return !slices.ContainsFunc(errs, func(one error) bool {
+		_, ok := errors.AsType[*TrialRolledBackError](one)
+		return !ok
+	})
 }
 
 // fencedError is the error of a run a newer fence stopped: it matches ErrFenced and says the

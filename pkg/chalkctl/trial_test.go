@@ -1,10 +1,12 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -244,6 +246,60 @@ func TestApplyConfigOnTrialAnswerLost(t *testing.T) {
 				t.Errorf("the node runs %s, want %s", v, first)
 			}
 		})
+	}
+}
+
+// TestTrialRolledBackBeforeTheRun: a node that rolled its trial back by itself at the deadline,
+// just before chalkctl's own rollback reached it, refuses that rollback. chalkctl says the trial
+// was rolled back, without a warning, and the run ends RolledBack, with nothing to resume.
+func TestTrialRolledBackBeforeTheRun(t *testing.T) {
+	ta := newTestApp(t)
+	s, run, first, second := trialNode(t, ta)
+	var delivered atomic.Bool
+	ta.setWrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/ApplyConfig"):
+				defer delivered.Store(true)
+			// After the delivery, the flavor's check never finds the node serving, so chalkctl
+			// waits until the deadline and then rolls the trial back itself.
+			case strings.HasSuffix(r.URL.Path, "/Info") && delivered.Load():
+				connecthttp.NewErrorWriter().Write(w, r, connect.NewError(connect.CodeUnavailable, "not serving"))
+				return
+			// The node rolls back first, as at its own deadline.
+			case strings.HasSuffix(r.URL.Path, "/RollbackConfig"):
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				own := r.Clone(context.WithoutCancel(r.Context()))
+				own.Body = io.NopCloser(bytes.NewReader(body))
+				next.ServeHTTP(httptest.NewRecorder(), own)
+				r.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	err := run(context.Background(), "config", "apply", "n1", "--try", "1s")
+	if err == nil || !strings.Contains(err.Error(), "n1: config "+second+" was not confirmed within its trial: ") {
+		t.Fatalf("a trial the node rolled back = %v\n%s", err, ta.stdout)
+	}
+	if strings.Contains(err.Error(), "continues it") || strings.Contains(ta.stderr.String(), "rolling config") {
+		t.Errorf("a rolled back trial is resumable or warned of:\n%v\n%s", err, ta.stderr)
+	}
+	if !strings.Contains(ta.stdout.String(), "n1 rolled back to config "+first+" at the trial's deadline") {
+		t.Errorf("output lacks the rollback:\n%s", ta.stdout)
+	}
+	if v, _ := slot.Version(slotOf(t, s)); v != first {
+		t.Errorf("the node runs %s, want %s", v, first)
+	}
+	records, _ := filepath.Glob(filepath.Join(ta.dir, "runs", "*.json"))
+	if len(records) != 1 {
+		t.Fatalf("run records %v", records)
+	}
+	rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), strings.TrimSuffix(filepath.Base(records[0]), ".json"))
+	if err != nil || rec.State != engine.RolledBack || rec.Unfinished() || rec.Plan[0].Nodes["n1"].State != engine.Pending {
+		t.Errorf("the run's record: %+v, %v", rec, err)
 	}
 }
 

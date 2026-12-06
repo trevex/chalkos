@@ -389,8 +389,10 @@ func (e *Engine) trialRolledBack(ctx context.Context, name, version, previous st
 		return nil
 	case st.ConfigVersion == previous && time.Now().Before(deadline):
 		e.say("%s runs config %s from before the trial", name, previous)
+		return &TrialRolledBackError{Err: failure}
 	case st.ConfigVersion == previous:
 		e.say("%s rolled back to config %s at the trial's deadline", name, previous)
+		return &TrialRolledBackError{Err: failure}
 	default:
 		e.say("%s runs config %s", name, cmp.Or(st.ConfigVersion, "none"))
 	}
@@ -416,12 +418,39 @@ func (e *Engine) rollbackTrial(ctx context.Context, name, version, previous stri
 		return err
 	}
 	if err != nil {
-		e.warn("rolling config %s back failed: %v; waiting for the trial's deadline", version, err)
+		// The node refuses the rollback once it ended the trial itself, as at its deadline, which
+		// comes as the run's own reckoning of it does: trialRolledBack finds the trial ended and
+		// says how.
+		if !e.trialEnded(ctx, name, version, deadline) {
+			e.warn("rolling config %s back failed: %v; waiting for the trial's deadline", version, err)
+		}
 		return e.trialRolledBack(ctx, name, version, previous, deadline, failure)
 	}
 	e.say("%s runs config %s again: config %s was rolled back", name, previous, version)
-	return failure
+	return &TrialRolledBackError{Err: failure}
 }
+
+// trialEnded reports whether the node no longer holds the trial of config version, asked once
+// over a new connection until TrialEnd after the deadline.
+func (e *Engine) trialEnded(ctx context.Context, name, version string, deadline time.Time) bool {
+	ctx, cancel := context.WithDeadline(ctx, deadline.Add(e.trialEnd()))
+	defer cancel()
+	var st *nodev1.StatusResponse
+	err := e.call(ctx, name, func(conn *client.Conn) error {
+		var err error
+		st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+		return err
+	})
+	return err == nil && st.TrialError == "" && st.Trial.GetVersion() != version
+}
+
+// TrialRolledBackError is the error of a delivery whose trial nothing confirmed, and which the node
+// or the run rolled back: the node runs the config from before the trial again. A run that ends
+// with it alone is RolledBack, which leaves nothing to resume.
+type TrialRolledBackError struct{ Err error }
+
+func (e *TrialRolledBackError) Error() string { return e.Err.Error() }
+func (e *TrialRolledBackError) Unwrap() error { return e.Err }
 
 // waitDelivered waits until until for the delivered gates of the node's flavor to find it serving
 // its cluster with its config, reading the node's flavor again over a new connection on each

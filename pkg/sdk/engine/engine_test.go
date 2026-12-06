@@ -391,7 +391,8 @@ func TestUntilDeliverLeavesTheTrialOpen(t *testing.T) {
 	}
 }
 
-// A trial its delivered gates do not pass within its deadline is rolled back at once.
+// A trial its delivered gates do not pass within its deadline is rolled back at once, which ends the
+// run RolledBack with the node Pending, as before the delivery.
 func TestUnservedTrialRollsBack(t *testing.T) {
 	l := newLab(t, "n1")
 	l.undelivered = true
@@ -403,8 +404,8 @@ func TestUnservedTrialRollsBack(t *testing.T) {
 	if n := l.nodes["n1"]; n.called("RollbackConfig") != 1 || n.called("ConfirmConfig") != 0 || n.config != "v1" {
 		t.Errorf("n1 got %v, runs %s", n.calls, n.config)
 	}
-	if !out.has("n1 runs config v1 again: config v2 was rolled back") || rec.State != Failed {
-		t.Errorf("run %s, lines:\n%s", rec.State, &out)
+	if !out.has("n1 runs config v1 again: config v2 was rolled back") || rec.State != RolledBack || rec.Unfinished() || rec.Plan[0].Nodes["n1"].State != Pending {
+		t.Errorf("run %s, n1 %+v, lines:\n%s", rec.State, rec.Plan[0].Nodes["n1"], &out)
 	}
 }
 

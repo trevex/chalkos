@@ -701,7 +701,7 @@ func (r *recorder) killed() bool {
 // runStates are the words of the events of a run that reaches a state.
 var runStates = map[engine.RunState]string{
 	engine.Paused: "paused", engine.Stopped: "stopped", engine.Failed: "failed",
-	engine.FencedOut: "fenced", engine.Succeeded: "succeeded",
+	engine.FencedOut: "fenced", engine.Succeeded: "succeeded", engine.RolledBack: "rolled-back",
 }
 
 // changes are the events of rec since the record saved before. r.mu is held.
