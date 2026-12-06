@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,15 +34,17 @@ import (
 // that never turns healthy. Another machine then installs the upgrade image in place from the
 // registry.
 func TestUpgrade(t *testing.T) {
-	requireEnv(t, append(secureBootEnv, append(chalkdEnv, "CHALKLAB_UPGRADE_IMAGE_DIR", "CHALKLAB_UNHEALTHY_IMAGE_DIR")...)...)
+	requireEnv(t, append(secureBootEnv, append(chalkdEnv, "CHALKLAB_UPGRADE_IMAGE_DIR", "CHALKLAB_UNHEALTHY_IMAGE_DIR", "CHALKLAB_OUTSIDE_MODULE")...)...)
 	base, nextHash, badHash := rootHash(t, "CHALKLAB_IMAGE_DIR"), rootHash(t, "CHALKLAB_UPGRADE_IMAGE_DIR"), rootHash(t, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
 	start := time.Now()
 	dir := vmDir(t)
 	reg := startImageRegistry(t, filepath.Join(dir, "registry"), "pull-s3cret")
 	disk := prepareDisk(t, dir, diskOpts{sign: true})
+	module, moduleSize := moduleDisk(t, dir)
 	n := startNode(t, lab.VMConfig{
-		Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS_ENROLLED"), Disks: []lab.VMDisk{disk},
+		Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS_ENROLLED"), Disks: []lab.VMDisk{disk, module},
 		GuestForwards: []lab.GuestForward{{Guest: registryGuest, Host: reg.host}},
+		Credentials:   map[string]string{"chalktest.module": strconv.Itoa(moduleSize)},
 	})
 	readFacts(t, n.vm, 5*time.Minute)
 	installInPlace(t, n, "chalklab")
@@ -60,6 +63,7 @@ func TestUpgrade(t *testing.T) {
 		t.Errorf("status after the install: %v", err)
 	}
 	t.Logf("installed after %v", time.Since(start).Round(time.Second))
+	t.Run("module-policy", func(t *testing.T) { modulePolicy(t, n) })
 
 	nextImage, badImage := signedImage(t, dir, "CHALKLAB_UPGRADE_IMAGE_DIR"), signedImage(t, dir, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
 	pullFleet, layers := publish(t, reg, nextImage, ociFleet{
@@ -445,4 +449,54 @@ spec: {data: {password: "` + reg.password + `"}}
 		t.Fatal(err)
 	}
 	return deriveFleet(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
+}
+
+// moduleDisk writes the kernel module from outside the image, CHALKLAB_OUTSIDE_MODULE, to a disk
+// of the serial chalktest-module, which the test image's chalktest-module-load reads, and returns
+// the disk and the module's size in bytes.
+func moduleDisk(t *testing.T, dir string) (lab.VMDisk, int) {
+	t.Helper()
+	ko, err := os.ReadFile(os.Getenv("CHALKLAB_OUTSIDE_MODULE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := filepath.Join(dir, "module.raw")
+	if err := os.WriteFile(raw, append(ko, make([]byte, 512-len(ko)%512)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "module.qcow2")
+	if err := lab.CreateOverlay(context.Background(), raw, path, "1M"); err != nil {
+		t.Fatal(err)
+	}
+	return lab.VMDisk{Path: path, Serial: "chalktest-module"}, len(ko)
+}
+
+// moduleOutsideRE is chalktest-module-load's fact: whether the kernel loaded the module from
+// outside the image, and whether IPE's audit record names the denial.
+var moduleOutsideRE = regexp.MustCompile(`CHALKTEST module_outside=(\S+)(?: module_outside_ipe=(\d))?`)
+
+// modulePolicy checks the node's module policy: the host's attempt, as root, to load the module
+// from outside the image is refused by IPE, and chalkctl status shows the policy as enforced.
+// Every boot tries once, the maintenance mode's too.
+func modulePolicy(t *testing.T, n *node) {
+	t.Helper()
+	// The fact may have passed on the console before the test reads it, so the console's log is
+	// searched from its start.
+	var m []string
+	waitFor(t, 3*time.Minute, "the node's attempt to load the module from outside the image", func() error {
+		log, err := os.ReadFile(n.vm.Config.ConsolePath())
+		if err != nil {
+			return err
+		}
+		if m = moduleOutsideRE.FindStringSubmatch(string(log)); m == nil {
+			return errors.New("no fact on the console yet")
+		}
+		return nil
+	})
+	if m[1] != "refused" || m[2] != "1" {
+		t.Errorf("the kernel did not refuse the module from outside the image through IPE: %s", m[0])
+	}
+	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "module policy: enforced") {
+		t.Errorf("status of chalklab: %v\n%s", err, out)
+	}
 }

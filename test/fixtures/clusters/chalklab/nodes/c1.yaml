@@ -1,0 +1,23 @@
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec:
+  disk:
+    path: /dev/vda
+  encryption:
+    fallback: recovery-key
+    mode: tpm2
+  var:
+    encryption:
+      mode: tpm2
+---
+# The lab network between the VMs.
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lab}
+spec:
+  match:
+    macAddress: "52:54:00:00:01:11"
+  network:
+    address:
+      - 192.168.100.11/24

@@ -1,0 +1,365 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/pki"
+)
+
+// coreLab is the metadata.name of the core cluster test's lab file, chalklab/core-lab.yaml, by
+// which chalklab names the lab's state directory.
+const coreLab = "core"
+
+// coreCluster is the cluster of the lab's nodes, as chalklab/core.yaml names it: that of the test
+// secrets' node CA of the chalktest flavor.
+const coreCluster = "test"
+
+// TestCoreCluster runs two nodes of the chalktest flavor through chalklab and checks what a
+// cluster of nodes needs of the core: their clocks follow the cluster's TimeSync, their node
+// certificates renew, the OS CA and the node CA rotate while the nodes refuse what the retired
+// CAs issued, and a revoked node's certificate is refused until the name is unrevoked.
+func TestCoreCluster(t *testing.T) {
+	requireEnv(t, append([]string{"CHALKLAB_CHALKLAB", "CHALKLAB_KVM_IMAGE_DIR"}, chalkdEnv...)...)
+	dir := vmDir(t)
+	ctx := context.Background()
+	startNTP(t)
+	nodes, _, _, state := startLab(t, dir, coreLab, "core-lab.yaml")
+	// The rotations update the secrets file: every chalkctl call from here on reads a copy.
+	t.Setenv("CHALKLAB_SECRETS", copySecrets(t, dir))
+	// The lab's fleet documents name c1 and c2 alone, at their forwarded ports.
+	labFleet := filepath.Join(state, "chalkos.yaml")
+	ctl := func(t *testing.T, args ...string) (string, error) {
+		t.Helper()
+		return chalkctl(t, nil, "", append(args, "--fleet", labFleet)...)
+	}
+	names := []string{"c1", "c2"}
+
+	if !t.Run("ready", func(t *testing.T) {
+		for _, name := range names {
+			if err := installedNodeAnswers(nodes[name], name); err != nil {
+				t.Fatal(err)
+			}
+			synchronised(t, ctl, name, testNTP)
+			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "failed unit") {
+				t.Errorf("status of %s shows a failed unit: %v\n%s", name, err, out)
+			}
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("renewals", func(t *testing.T) {
+		for _, name := range names {
+			before, err := peerCertificate(nodes[name].addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ctl(t, "node", "renew", name); err != nil {
+				t.Fatal(err)
+			}
+			renewed(t, name+"'s node certificate renewed", nodes[name].addr, before, 2*time.Minute)
+			// chalkctl verifies the new certificate by the OS CA, through the node CA.
+			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "renewal failing") {
+				t.Errorf("status of %s after the renewal: %v\n%s", name, err, out)
+			}
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("rotations", func(t *testing.T) { coreRotations(t, ctx, nodes, dir, labFleet, ctl) }) {
+		return
+	}
+
+	t.Run("revocation", func(t *testing.T) { coreRevocation(t, ctx, nodes, ctl) })
+}
+
+// coreRotations rotates the OS CA and then the cluster's node CA. A client file of the old OS CA
+// can no longer verify the nodes once they serve certificates of the new one, but they accept
+// its certificate until the finish, and refuse it after; one issued at the pause and one issued
+// after the finish read both nodes' status. Once the node CA rotated, the nodes serve
+// certificates of the new node CA and refuse a node certificate of the old one.
+func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, dir, labFleet string, ctl func(*testing.T, ...string) (string, error)) {
+	t.Helper()
+	rotate := func(args ...string) {
+		t.Helper()
+		if _, err := ctl(t, append([]string{"rotate"}, args...)...); err != nil {
+			t.Fatalf("chalkctl rotate %s: %v", strings.Join(args, " "), err)
+		}
+	}
+	reader := func(name string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if _, err := chalkctl(t, nil, "", "client", "new", "--name", "e2e-reader", "--role", "reader", "--out", path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// reads reads the node's status with a client file in place of the secrets file.
+	reads := func(clientFile, name string) error {
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(rctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", name, "--fleet", labFleet, "--config", clientFile)
+		// No secrets file is at hand.
+		cmd.Dir = t.TempDir()
+		_, err := runLogged(t, cmd)
+		return err
+	}
+
+	oldReader := reader("reader-before-rotations.json")
+	start := time.Now()
+	rotate("os-ca")
+	// A client file issued at the pause holds both OS CAs and a certificate of the new one.
+	atPause := reader("reader-at-pause.json")
+	rotate("os-ca", "--resume")
+	for _, name := range []string{"c1", "c2"} {
+		// The node serves a certificate of the new node CA, which the old OS CA cannot verify,
+		// but still accepts the old OS CA's client certificate until the finish.
+		if err := reads(oldReader, name); err == nil {
+			t.Errorf("a client file of the old OS CA verified %s after the refresh", name)
+		}
+		if err := nodeAccepts(ctx, nodes[name].addr, oldReader); err != nil {
+			t.Errorf("%s refused the certificate of the old OS CA before the finish: %v", name, err)
+		}
+	}
+	rotate("os-ca", "--finish")
+	newReader := reader("reader-after-rotation.json")
+	for _, name := range []string{"c1", "c2"} {
+		if err := nodeAccepts(ctx, nodes[name].addr, oldReader); err == nil {
+			t.Errorf("%s accepted the certificate of the old OS CA after the finish", name)
+		}
+		for _, r := range []string{atPause, newReader} {
+			if err := reads(r, name); err != nil {
+				t.Errorf("%s read with %s after the finish: %v", name, filepath.Base(r), err)
+			}
+		}
+	}
+	t.Logf("the OS CA's rotation took %v", time.Since(start).Round(time.Second))
+
+	start = time.Now()
+	oldNodeCert := nodeCertificate(t, coreCluster, "c2", time.Now())
+	oldNodeCA := servedIssuer(t, nodes["c1"].addr)
+	rotate(coreCluster + "/node-ca")
+	for _, name := range []string{"c1", "c2"} {
+		if issuer := servedIssuer(t, nodes[name].addr); bytes.Equal(issuer, oldNodeCA) {
+			t.Errorf("%s serves a certificate of the old node CA after the node CA's rotation", name)
+		}
+		if err := reads(newReader, name); err != nil {
+			t.Errorf("status of %s after the node CA's rotation: %v", name, err)
+		}
+	}
+	// A node certificate of the retired node CA no longer authenticates c2 to c1.
+	if err := nodeStatus(ctx, nodes["c1"], "c1", oldNodeCert); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Errorf("Status on c1 as c2's certificate of the old node CA: %v, want unauthenticated", err)
+	}
+	if err := nodeStatus(ctx, nodes["c1"], "c1", nodeCertificate(t, coreCluster, "c2", time.Now())); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("Status on c1 as c2's certificate of the new node CA: %v, want permission denied", err)
+	}
+	t.Logf("the node CA's rotation took %v", time.Since(start).Round(time.Second))
+}
+
+// coreRevocation revokes c2 for the fleet. Before the revocation c1 takes a node certificate of
+// c2 as a node peer of the cluster's, which may call no reader's procedure; once the revocation's
+// push reached it, c1 refuses that certificate, issued before the cutoff, and logs the refusal,
+// and chalkctl refuses to renew c2. Once c2 is unrevoked, c1 takes the certificate again and c2
+// renews.
+func coreRevocation(t *testing.T, ctx context.Context, nodes map[string]*node, ctl func(*testing.T, ...string) (string, error)) {
+	t.Helper()
+	c1, c2 := nodes["c1"], nodes["c2"]
+	c2Cert := nodeCertificate(t, coreCluster, "c2", time.Now())
+	if err := nodeStatus(ctx, c1, "c1", c2Cert); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("Status on c1 as c2's node certificate before the revocation: %v, want permission denied", err)
+	}
+
+	out, err := ctl(t, "node", "revoke", "c2", "--reason", "e2e")
+	if err != nil {
+		t.Fatalf("node revoke c2: %v", err)
+	}
+	if !strings.Contains(out, "pushed to 2 of 2 nodes") {
+		t.Errorf("node revoke c2 does not say that it pushed the revocation to both nodes")
+	}
+	if err := nodeStatus(ctx, c1, "c1", c2Cert); connect.CodeOf(err) != connect.CodeUnauthenticated || !strings.Contains(err.Error(), "before the cutoff") {
+		t.Errorf("Status on c1 as c2's node certificate after the revocation: %v, want unauthenticated, issued before the cutoff", err)
+	}
+	if out, err := ctl(t, "logs", "c1", "--unit", "chalkd.service"); err != nil || !strings.Contains(out, "rejected peer c2 ") {
+		t.Errorf("c1's journal does not log c2's refusal: %v", err)
+	}
+	// A cutoff that still lies ahead, as one set just now within the clocks' margin, refuses the
+	// renewal as one past it does.
+	if out, err := ctl(t, "node", "renew", "c2"); err == nil || !strings.Contains(out, "c2") || !strings.Contains(out, "cutoff") {
+		t.Errorf("node renew c2 after the revocation: %v, want refused by its cutoff", err)
+	}
+
+	if _, err := ctl(t, "node", "unrevoke", "c2"); err != nil {
+		t.Fatalf("node unrevoke c2: %v", err)
+	}
+	waitFor(t, time.Minute, "c1 to take c2's node certificate again", func() error {
+		if err := nodeStatus(ctx, c1, "c1", c2Cert); connect.CodeOf(err) != connect.CodePermissionDenied {
+			return fmt.Errorf("Status on c1 as c2's node certificate: %w", err)
+		}
+		return nil
+	})
+	before, err := peerCertificate(c2.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctl(t, "node", "renew", "c2"); err != nil {
+		t.Fatalf("node renew c2 after it was unrevoked: %v", err)
+	}
+	renewed(t, "c2's node certificate renewed after it was unrevoked", c2.addr, before, 2*time.Minute)
+}
+
+// synchronised waits until chrony on the node follows the NTP server at the address server, as its
+// status shows it.
+func synchronised(t *testing.T, ctl func(*testing.T, ...string) (string, error), name, server string) {
+	t.Helper()
+	waitFor(t, 5*time.Minute, name+"'s clock to follow "+server, func() error {
+		out, err := ctl(t, "status", name)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(out, "time: synchronised to "+server) {
+			return fmt.Errorf("status of %s:\n%s", name, out)
+		}
+		return nil
+	})
+}
+
+// peerCertificate returns the certificate the TLS server at addr presents.
+func peerCertificate(addr string) (*x509.Certificate, error) {
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", addr, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	return conn.ConnectionState().PeerCertificates[0], nil
+}
+
+// servedIssuer is the key ID of the CA that issued the certificate the TLS server at addr
+// presents.
+func servedIssuer(t *testing.T, addr string) []byte {
+	t.Helper()
+	cert, err := peerCertificate(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert.AuthorityKeyId
+}
+
+// renewed waits until the server at addr presents another certificate than before, for the same
+// names.
+func renewed(t *testing.T, what, addr string, before *x509.Certificate, timeout time.Duration) {
+	t.Helper()
+	waitFor(t, timeout, what, func() error {
+		cert, err := peerCertificate(addr)
+		if err != nil {
+			return err
+		}
+		if cert.SerialNumber.Cmp(before.SerialNumber) == 0 {
+			return errors.New("the certificate from before")
+		}
+		if !pki.NamesOf(cert).Equal(pki.NamesOf(before)) {
+			return fmt.Errorf("renewed for %+v, not %+v", pki.NamesOf(cert), pki.NamesOf(before))
+		}
+		return nil
+	})
+}
+
+// nodeCertificate issues a node certificate for name, issued at issued, from the node CA of the
+// cluster in the secrets file CHALKLAB_SECRETS names, as the node itself would present it to a
+// peer.
+func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.Certificate {
+	t.Helper()
+	s, err := readSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCA, err := s.NodeCAOf(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &pair
+}
+
+// nodeStatus calls Status on the node with the certificate given, verifying the node by the
+// secrets file's OS CA. A node peer's certificate is authenticated and then denied: Status is a
+// reader's procedure.
+func nodeStatus(ctx context.Context, n *node, name string, cert *tls.Certificate) error {
+	c, err := dialInstalled(n, name, cert)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err = c.Status(ctx, &nodev1.StatusRequest{})
+	return err
+}
+
+// copySecrets copies the test's secrets file and its public half to a directory of the test,
+// where chalkctl rotate can update them.
+func copySecrets(t *testing.T, dir string) string {
+	t.Helper()
+	src := os.Getenv("CHALKLAB_SECRETS")
+	to := filepath.Join(dir, "secrets")
+	if err := os.MkdirAll(to, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{filepath.Base(src), "secrets.pub.json"} {
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(src), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(to, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(to, filepath.Base(src))
+}
+
+// nodeAccepts calls Info on a node's chalkd with the certificate of a client file, without
+// verifying the node by the client file's OS CAs, which may no longer verify it: it tells
+// whether the node accepts the certificate.
+func nodeAccepts(ctx context.Context, addr, clientFile string) error {
+	c, err := client.ReadConfig(clientFile)
+	if err != nil {
+		return err
+	}
+	cert, err := c.TLSCertificate()
+	if err != nil {
+		return err
+	}
+	conn, err := client.Dial(addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, err = conn.Info(ctx, &nodev1.InfoRequest{})
+	return err
+}

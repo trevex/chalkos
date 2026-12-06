@@ -2,7 +2,7 @@
 # matches, with the image directories the variables named give and the further variables given.
 { pkgs, checkLib, ... }:
 let
-  inherit (checkLib) testEnv;
+  inherit (checkLib) chalkPkgs testEnv;
   e2e =
     name: pattern: imageDirs: vars:
     pkgs.runCommand "chalkos-e2e-${name}"
@@ -61,5 +61,8 @@ in
     "CHALKLAB_IMAGE_DIR"
     "CHALKLAB_UPGRADE_IMAGE_DIR"
     "CHALKLAB_UNHEALTHY_IMAGE_DIR"
-  ] { };
+  ] { CHALKLAB_OUTSIDE_MODULE = "${chalkPkgs.test-outside-module}/chalkos_e2e_outside.ko"; };
+  e2e-core = e2e "core" "^TestCoreCluster$" [ "CHALKLAB_KVM_IMAGE_DIR" ] {
+    CHALKLAB_CHALKLAB = pkgs.lib.getExe pkgs.chalkos.chalklab;
+  };
 }

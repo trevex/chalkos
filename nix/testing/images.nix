@@ -4,8 +4,9 @@
 let
   secrets = import ./secrets.nix { inherit pkgs; };
   # Every image has the test image's small partitions and the probe the tests read. test, which
-  # the VM tests boot, carries chalklab's Greeting kind and the fixture hook program as the
-  # chalktest flavor, whose hooks TestUpgrade calls through chalkd.
+  # the VM tests boot, carries chalklab's Greeting kind, the fixture hook program as the
+  # chalktest flavor, whose hooks TestUpgrade calls through chalkd, and the loader of TestUpgrade's
+  # module from outside the image.
   shared = {
     osCA = "${secrets}/secrets.pub.json";
     modules = [ ../../modules/testing/test-image.nix ];
@@ -14,6 +15,7 @@ let
     test = [
       ../../modules/testing/greeting.nix
       ../../modules/testing/hooks.nix
+      ../../modules/testing/module-load.nix
     ];
   };
   # The image of modules.<base> on a platform, <base>-<platform>.

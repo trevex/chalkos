@@ -59,6 +59,7 @@ rec {
   # The variables that name the image directories the e2e tests boot.
   imageDirs = pkgs.lib.mapAttrs (_: dir: "${dir}") {
     CHALKLAB_IMAGE_DIR = chalkPkgs.test-image;
+    CHALKLAB_KVM_IMAGE_DIR = chalkPkgs.test-kvm-image;
     CHALKLAB_UPGRADE_IMAGE_DIR = chalkPkgs.test-upgrade-image;
     CHALKLAB_UNHEALTHY_IMAGE_DIR = chalkPkgs.test-unhealthy-image;
     CHALKLAB_INSTALLER_DIR = chalkPkgs.test-installer;

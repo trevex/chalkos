@@ -1,4 +1,5 @@
 {
   "chalklab/images/test-metal": "CHALKLAB_IMAGE_DIR",
-  "chalklab/images/test-upgrade-metal": "CHALKLAB_UPGRADE_IMAGE_DIR"
+  "chalklab/images/test-upgrade-metal": "CHALKLAB_UPGRADE_IMAGE_DIR",
+  "chalklab/images/test-kvm": "CHALKLAB_KVM_IMAGE_DIR"
 }

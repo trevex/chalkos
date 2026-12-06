@@ -1,0 +1,10 @@
+# The core cluster test's lab: c1 and c2, with the MAC addresses their Network documents match on
+# the lab network.
+apiVersion: chalklab.chalkos.dev/v1alpha1
+kind: Lab
+metadata: {name: core}
+spec:
+  fleet: ./core.yaml
+  nodes:
+    c1: {mac: "52:54:00:00:01:11", memory: 1536}
+    c2: {mac: "52:54:00:00:01:12", memory: 1536}
