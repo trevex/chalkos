@@ -186,6 +186,15 @@ func (a *app) sayUnread(taken engine.Taken) {
 	}
 }
 
+// sayTrustUpdated names the nodes Take gave the secrets file's bundle of trust generation
+// generation.
+func (a *app) sayTrustUpdated(taken engine.Taken, generation uint64) {
+	if len(taken.TrustUpdated) > 0 {
+		fmt.Fprintf(a.stdout, "%s %s trust generation %d, which %s lacked\n", strs.And(taken.TrustUpdated),
+			pick(len(taken.TrustUpdated) == 1, "gets", "get"), generation, pick(len(taken.TrustUpdated) == 1, "it", "they"))
+	}
+}
+
 // sayNewer names the nodes whose fence the record did not know, one line per token.
 func (a *app) sayNewer(taken engine.Taken) {
 	by := map[string][]engine.Observed{}

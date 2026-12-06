@@ -24,6 +24,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/reason"
@@ -499,5 +500,41 @@ func TestApplyRefusesAStaleSecretsFile(t *testing.T) {
 	}
 	if v, _ := slot.Version(slotOf(t, s)); v == ta.configVersion(t) {
 		t.Error("the stale secrets file's config was delivered")
+	}
+}
+
+// TestApplyDeliversTrustANodeMissed gives a node that holds an older trust generation than the
+// secrets file, as one unreachable when a revocation was pushed, the file's lists with config
+// apply, and a dry run gives it nothing.
+func TestApplyDeliversTrustANodeMissed(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	held, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Certificate.ReplaceTrust(held); err != nil {
+		t.Fatal(err)
+	}
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("alice", "", time.Now().Add(-time.Minute))
+		return err
+	})
+	want := ta.readSecrets(t).TrustGeneration
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--dry-run"}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Certificate.TrustState().GetGeneration(); g == want {
+		t.Fatal("a dry run delivered the lists")
+	}
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
+		t.Fatalf("%v\n%s", err, ta.stderr)
+	}
+	if st := s.Certificate.TrustState(); st.GetGeneration() != want || st.GetRevocationsVersion() != 2 {
+		t.Errorf("n1 holds %v, want generation %d and revocations v2", st, want)
+	}
+	if line := fmt.Sprintf("n1 gets trust generation %d, which it lacked\n", want); !strings.Contains(ta.stdout.String(), line) {
+		t.Errorf("stdout = %q, want %q", ta.stdout, line)
 	}
 }

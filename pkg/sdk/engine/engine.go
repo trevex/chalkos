@@ -204,6 +204,9 @@ type Engine struct {
 	// TakeRequest says; zero, as with a client file, checks nothing.
 	TrustGeneration uint64
 	Secrets         string
+	// Trust is the secrets file's trust bundle that Start and Resume give the nodes reporting an
+	// older generation, as TakeRequest says; nil gives none.
+	Trust *nodev1.TrustBundle
 	// Poll is the time between two looks at a node waited for (3s); Grace how long a settled boot
 	// may stay unhealthy before the wait for it stops (1m); GateWait how long gates are retried
 	// (1m, at most Request.Timeout); TrialEnd how long a confirmation and the wait for a trial's
@@ -644,7 +647,7 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 		return ctx, Taken{}, err
 	}
 	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: rec.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease(),
-		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets})
+		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust})
 	if err != nil {
 		return ctx, taken, err
 	}

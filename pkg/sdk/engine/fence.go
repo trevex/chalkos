@@ -43,6 +43,11 @@ type TakeRequest struct {
 	// a client file, which has no store, checks nothing.
 	TrustGeneration uint64
 	Secrets         string
+	// Trust, when set, is the secrets file's trust bundle, of generation TrustGeneration: once
+	// Take holds the token it gives the bundle to each node of Read that reported an older
+	// generation, as a node that missed a revocation's push, so the command's first calls bring
+	// its lists up to date. A node that refuses it fails Take.
+	Trust *nodev1.TrustBundle
 }
 
 // Observed is a node's fence as Take read it.
@@ -64,6 +69,8 @@ type Taken struct {
 	// Record is the record as saved with the token, and Version its version.
 	Record  *Record
 	Version string
+	// TrustUpdated are the nodes Take gave TakeRequest.Trust, in name order.
+	TrustUpdated []string
 }
 
 // Take takes the next fencing token of a cluster's command: one above the record's fence and every
@@ -136,6 +143,11 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	}
 	if err := confirmFences(ctx, nodes, raise, t.Fence, req); err != nil {
 		return ctx, Taken{}, err
+	}
+	if req.Trust != nil {
+		if t.TrustUpdated, err = updateTrust(ctx, nodes, trust, req.Trust); err != nil {
+			return ctx, Taken{}, err
+		}
 	}
 	return ctx, t, nil
 }
@@ -353,6 +365,45 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 	}
 	slices.SortFunc(all, func(a, b Observed) int { return cmp.Compare(a.Node, b.Node) })
 	return all, down, unread, trust
+}
+
+// updateTrust gives bundle to each node whose trust generation, as held reports it, is older than
+// the bundle's, side by side, and returns those that took it in name order. Nodes that do not
+// answer are left out; a node that refuses the bundle fails it.
+func updateTrust(ctx context.Context, nodes flavor.Nodes, held map[string]uint64, bundle *nodev1.TrustBundle) ([]string, error) {
+	var behind []string
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if held[name] < bundle.GetGeneration() {
+			behind = append(behind, name)
+		}
+	}
+	errs := make([]error, len(behind))
+	took := make([]bool, len(behind))
+	var wg sync.WaitGroup
+	for i, name := range behind {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, fenceCallTimeout)
+			defer cancel()
+			err := nodes.Call(ctx, name, func(conn *client.Conn) error {
+				_, err := conn.UpdateTrust(ctx, &nodev1.UpdateTrustRequest{Trust: bundle})
+				return err
+			})
+			switch {
+			case err == nil:
+				took[i] = true
+			case answered(err):
+				errs[i] = fmt.Errorf("%s holds trust generation %d and refused the secrets file's %d: %w", name, held[name], bundle.GetGeneration(), err)
+			}
+		})
+	}
+	wg.Wait()
+	var updated []string
+	for i, name := range behind {
+		if took[i] {
+			updated = append(updated, name)
+		}
+	}
+	return updated, errors.Join(errs...)
 }
 
 // answered reports whether err is not a node that could not be reached or did not answer in

@@ -225,6 +225,29 @@ func TestNodeUnrevokeRefusedPush(t *testing.T) {
 	}
 }
 
+// Running a retirement again once a node that refused its push takes bundles again gives that node
+// the current lists, which the command's fence finds it lacks, though the file changes no more.
+func TestNodeRevokeRetireAgainDeliversARefusedPush(t *testing.T) {
+	l := revokeLab(t)
+	l.refuseTrust("cp1", connect.NewError(connect.CodeInvalidArgument, "the lists do not verify"))
+	if err := l.run("node", "revoke", "w1", "--retire"); err == nil || !strings.Contains(err.Error(), "the trust bundle was refused: cp1") {
+		t.Fatalf("revoke = %v, want cp1's refusal", err)
+	}
+	l.refuseTrust("cp1", nil)
+	l.ta.stdout.Reset()
+	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
+		t.Fatal(err)
+	}
+	s := l.secrets()
+	if st := l.Nodes["cp1"].Cert.TrustState(); st.GetGeneration() != s.TrustGeneration {
+		t.Errorf("cp1 holds generation %d, want %d", st.GetGeneration(), s.TrustGeneration)
+	}
+	want := fmt.Sprintf("cp1 gets trust generation %d, which it lacked\nw1 is retired already\n", s.TrustGeneration)
+	if got := l.ta.stdout.String(); !strings.HasPrefix(got, want) {
+		t.Errorf("stdout = %q, want it to begin with %q", got, want)
+	}
+}
+
 func TestNodeUnrevokeRetired(t *testing.T) {
 	l := revokeLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -251,7 +274,9 @@ func TestNodePruneRevocations(t *testing.T) {
 	if err := l.run("node", "prune-revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.ta.stdout.String(); !strings.HasPrefix(got, "revocations v4: pruned old, whose certificates have all expired\n") {
+	// The cutoffs were set behind the nodes' backs, so the command's fence gives them the lists
+	// first.
+	if got := l.ta.stdout.String(); !strings.HasPrefix(got, "cp1, cp2, cp3 and w1 get trust generation 4, which they lacked\nrevocations v4: pruned old, whose certificates have all expired\n") {
 		t.Errorf("stdout = %q", got)
 	}
 	s := l.secrets()

@@ -346,13 +346,14 @@ func (r *fleetRevocation) fence(ctx context.Context) error {
 		names := c.s.names()
 		cctx, taken, err := engine.Take(ctx, c.store, c.s, engine.TakeRequest{
 			Cluster: c.s.cluster.name, Executor: r.a.executor, Read: names, Raise: names,
-			TrustGeneration: r.cur.TrustGeneration, Secrets: r.creds.secretsName,
+			TrustGeneration: r.cur.TrustGeneration, Secrets: r.creds.secretsName, Trust: c.s.catchUpTrust(),
 		})
 		if err != nil {
 			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
 		}
 		r.a.sayUnread(taken)
 		r.a.sayNewer(taken)
+		r.a.sayTrustUpdated(taken, r.cur.TrustGeneration)
 		c.ctx = cctx
 	}
 	return nil

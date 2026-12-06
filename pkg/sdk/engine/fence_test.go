@@ -43,6 +43,22 @@ type fenceNode struct {
 	// trust is the trust generation Status reports; none when zero. A Fence call that succeeds
 	// moves it to trustAfterFence when set, as a trust update that lands meanwhile.
 	trust, trustAfterFence uint64
+	// UpdateTrust takes a bundle's generation as trust, or fails with trustErr; updates are the
+	// fences its calls carried, in turn.
+	trustErr error
+	updates  []string
+}
+
+func (n *fenceNode) UpdateTrust(ctx context.Context, req *nodev1.UpdateTrustRequest) (*nodev1.UpdateTrustResponse, error) {
+	info, _ := connect.CallInfoForServerContext(ctx)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.updates = append(n.updates, info.RequestHeader().Get(client.FenceHeader))
+	if n.trustErr != nil {
+		return nil, n.trustErr
+	}
+	n.trust = max(n.trust, req.GetTrust().GetGeneration())
+	return &nodev1.UpdateTrustResponse{State: &nodev1.TrustState{Cluster: "lab", Generation: n.trust}}, nil
 }
 
 func (n *fenceNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
@@ -564,6 +580,41 @@ func TestTakeRefusesNewerTrustOnTheReadBack(t *testing.T) {
 	}
 	if !strings.Contains(stale.Error(), "older than 9, which node2 holds") {
 		t.Errorf("error %q, want node2's generation 9", stale.Error())
+	}
+}
+
+// TestTakeGivesTrustToNodesBehind gives the request's trust bundle, under the token, to each node
+// of Read that reports an older trust generation, as one that missed a revocation's push, and
+// names them; a node that holds the generation gets nothing.
+func TestTakeGivesTrustToNodesBehind(t *testing.T) {
+	all := []string{"node1", "node2", "node3"}
+	n := serveFenceNodes(t, all, "node3")
+	n.nodes["node1"].trust, n.nodes["node2"].trust = 8, 7
+	bundle := &nodev1.TrustBundle{Cluster: "lab", Generation: 8}
+	_, taken, err := Take(context.Background(), &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: "chalkctl/alice@x1", Read: all, TrustGeneration: 8, Secrets: "secrets.age", Trust: bundle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(taken.TrustUpdated, []string{"node2"}) || n.nodes["node2"].trust != 8 {
+		t.Errorf("updated %v, node2 at %d; want node2 given generation 8", taken.TrustUpdated, n.nodes["node2"].trust)
+	}
+	if got := n.nodes["node2"].updates; len(got) != 1 || got[0] != taken.Fence.String() {
+		t.Errorf("node2's updates carried %q, want the token %s", got, taken.Fence)
+	}
+	if got := n.nodes["node1"].updates; len(got) != 0 {
+		t.Errorf("node1, which holds the generation, got %d updates", len(got))
+	}
+}
+
+// TestTakeFailsOnARefusedTrustBundle fails Take when a node behind refuses the bundle: it may go
+// on refusing it with every delivery.
+func TestTakeFailsOnARefusedTrustBundle(t *testing.T) {
+	n := serveFenceNodes(t, []string{"node1"})
+	n.nodes["node1"].trust = 7
+	n.nodes["node1"].trustErr = connect.NewError(connect.CodeInvalidArgument, "the lists do not verify")
+	_, _, err := Take(context.Background(), &MemoryStore{}, n, TakeRequest{Cluster: "lab", Read: []string{"node1"}, TrustGeneration: 8, Trust: &nodev1.TrustBundle{Cluster: "lab", Generation: 8}})
+	if want := "node1 holds trust generation 7 and refused the secrets file's 8: "; err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "the lists do not verify") {
+		t.Errorf("Take = %v, want %q and the node's refusal", err, want)
 	}
 }
 

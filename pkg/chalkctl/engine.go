@@ -61,8 +61,24 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 			return conn, nil
 		},
 		Poll: a.poll(), Grace: a.unhealthyGrace, GateWait: rolloutQuorumWait, TrialEnd: trialEnd,
-		Renewer: s.renewer(), TrustGeneration: generation, Secrets: secrets,
+		Renewer: s.renewer(), TrustGeneration: generation, Secrets: secrets, Trust: s.catchUpTrust(),
 	}
+}
+
+// catchUpTrust is the trust bundle a command gives the nodes s reaches that report an older trust
+// generation than the secrets file's, as a node that missed a revocation's push. It is nil with a
+// client file, which holds no lists, while the file records a rotation, whose steps move each
+// node's trust in their order, and when the file has no bundle for the cluster, as one of several
+// clusters without fleet documents.
+func (s nodeSet) catchUpTrust() *nodev1.TrustBundle {
+	if s.creds == nil || s.creds.secrets == nil || s.creds.secrets.Rotating() {
+		return nil
+	}
+	bundle, err := sdk.TrustBundleOf(*s.creds.secrets, secretsCluster(s.cluster, *s.creds.secrets))
+	if err != nil {
+		return nil
+	}
+	return bundle
 }
 
 // renewer issues node certificates from the node CA of the cluster s reaches, for a run to renew
@@ -180,6 +196,7 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.sayUnread(taken)
 	a.sayNewer(taken)
+	a.sayTrustUpdated(taken, e.TrustGeneration)
 	a.runPending(ctx, s, func(names []string) error { return a.clearPending(ctx, sf, s, names) })
 	return ctx, nil
 }

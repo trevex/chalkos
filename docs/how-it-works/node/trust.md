@@ -201,7 +201,17 @@ pushed to 3 of 4 nodes (w5: unreachable; it gets the lists with its next deliver
 chalkd closed 2 connections authenticated as w1 (on cp1, cp2)
 ```
 
-A node that does not answer gets the lists with the next delivery that reaches it.
+A node that does not answer gets the lists with the next delivery that reaches it. A command that
+runs over the cluster, such as `chalkctl config apply`, `chalkctl upgrade` or `chalkctl node
+reboot`, and every revoke, unrevoke and prune, first gives each node that reports an older trust
+generation than the secrets file the file's lists, and names it:
+
+```text
+w5 gets trust generation 8, which it lacked
+```
+
+A node that refuses them fails the command. While the secrets file records a rotation, the
+rotation's own steps move each node's trust instead.
 
 `chalkctl node prune-revoked` drops a cutoff once every certificate it refuses has expired: a node
 certificate's year after the cutoff, or longer when `chalkctl client new` issued a client
