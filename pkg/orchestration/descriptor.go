@@ -54,12 +54,48 @@ type Descriptor struct {
 	// Rotations are what the flavor does in the rotations of its materials, by the material or
 	// group a rotation names; one without an entry rotates generically.
 	Rotations map[string]Rotation `json:"rotations,omitempty"`
+	// Bootstrap initializes an uninitialized cluster on one node; Join then brings the other nodes
+	// in by waves. They go together.
+	Bootstrap *Bootstrap `json:"bootstrap,omitempty"`
+	Join      *Join      `json:"join,omitempty"`
 	// MaxNodes bounds the clusters cost estimates assume; 100 when 0.
 	MaxNodes int `json:"maxNodes,omitempty"`
 }
 
 // Phases are the phases a descriptor may name, sorted.
-var Phases = []string{"afterReboot", "beforeDelivery", "beforeReboot", "delivered", "ready"}
+var Phases = []string{"afterReboot", "beforeDelivery", "beforeReboot", "delivered", "ready", "remove", "revoke"}
+
+// actionPhases are the phases of actions alone: remove runs before chalkctl node remove retires a
+// node's name, revoke for each entry of the revocation lists, with entry in PlaceRevoke.
+var actionPhases = []string{"remove", "revoke"}
+
+// Bootstrap is how a cluster is initialized: on the first node by name that Select holds for,
+// which gets its materials first, the Actions run, a DENIED with a reason of Done counting as
+// initialized already. ClusterID, CEL over steps, gives the ID the secrets file records;
+// ClusterIDOf, CEL over a running node, the ID it reports, which a later run compares with it.
+type Bootstrap struct {
+	Select      string   `json:"select"`
+	Actions     []Step   `json:"actions"`
+	Done        []string `json:"done,omitempty"`
+	ClusterID   string   `json:"clusterId"`
+	ClusterIDOf string   `json:"clusterIdOf,omitempty"`
+}
+
+// Join is how nodes join an initialized cluster: in the waves of Order, each wave released its
+// materials once every endpoint Endpoints names answers, and done once Joined holds for each of
+// its nodes, within Timeout (20m when 0). Until then a node is joining: CountsForQuorum says
+// whether it counts, and ExpectDegraded is the degradation a join causes.
+type Join struct {
+	Order           []Wave          `json:"order"`
+	Joined          string          `json:"joined"`
+	CountsForQuorum string          `json:"countsForQuorum,omitempty"`
+	ExpectDegraded  *ExpectDegraded `json:"expectDegraded,omitempty"`
+	Endpoints       string          `json:"endpoints,omitempty"`
+	Timeout         Duration        `json:"timeout,omitzero"`
+}
+
+// DefaultJoinTimeout is how long a node of a join wave has to join when Join.Timeout is 0.
+const DefaultJoinTimeout = 20 * time.Minute
 
 // Rotation is what a rotation of a material or group does in each of its phases besides
 // delivering the holders their materials. The nodes Each selects take every phase one at a time,

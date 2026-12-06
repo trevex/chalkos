@@ -54,6 +54,7 @@ func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	c.changes(d)
 	c.operations(d, decl)
 	c.rotations(d, decl)
+	c.bootstrap(d)
 	c.expressions(d)
 	slices.Sort(c.problems)
 	return slices.Compact(c.problems)
@@ -152,6 +153,9 @@ func (c *checks) phases(d *Descriptor) {
 		at := "phases." + name
 		if !slices.Contains(Phases, name) {
 			c.add(at, "no such phase (they are: %s)", strings.Join(Phases, ", "))
+		}
+		if slices.Contains(actionPhases, name) && (len(p.Gates) > 0 || p.Timeout != 0 || p.OnTimeout != "" || p.ExpectDegraded != nil) {
+			c.add(at, "the %s phase has actions alone", name)
 		}
 		switch p.OnTimeout {
 		case "", "fail":
@@ -294,6 +298,34 @@ func rotationTarget(name string, d *materials.Declarations) string {
 		return fmt.Sprintf("the image's secrets.json declares no materials, so it has no %s to rotate", name)
 	}
 	return fmt.Sprintf("no material or group %s in the image's secrets.json (it has: %s)", name, strings.Join(targets, ", "))
+}
+
+// bootstrap checks bootstrap and join: they go together, bootstrap's actions name hooks of the
+// table and a place to run, and its done reasons are reasons one of them gives.
+func (c *checks) bootstrap(d *Descriptor) {
+	if (d.Bootstrap == nil) != (d.Join == nil) {
+		c.add("bootstrap", "bootstrap and join go together: a cluster bootstrapped on one node joins the others")
+	}
+	b := d.Bootstrap
+	if b == nil {
+		return
+	}
+	if len(b.Actions) == 0 {
+		c.add("bootstrap.actions", "bootstrap runs at least one action")
+	}
+	var reasons []string
+	for i, st := range b.Actions {
+		at := fmt.Sprintf("bootstrap.actions[%d]", i)
+		s := c.hook(at, st.Hook)
+		c.step(at, st, s)
+		c.where(at, st)
+		reasons = append(reasons, s.GetReasons()...)
+	}
+	for i, r := range b.Done {
+		if !slices.Contains(reasons, r) {
+			c.add(fmt.Sprintf("bootstrap.done[%d]", i), "no action of bootstrap gives the reason %s", r)
+		}
+	}
 }
 
 func (c *checks) flags(d *Descriptor) {

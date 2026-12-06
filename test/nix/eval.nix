@@ -809,6 +809,71 @@ in
       tokenKey = { };
     };
   };
+  # bootstrap and join as JSON: CEL as its expression, the waves as order's, and nothing for what
+  # is left unset.
+  testBootstrapJoinJSON = {
+    expr =
+      let
+        d =
+          builtins.fromJSON
+            (acme [
+              acmeFlavor
+              (
+                { config, ... }:
+                let
+                  inherit (flakeLib) cel on;
+                  inherit (config.chalkos) hooks;
+                in
+                {
+                  chalkos.orchestration = {
+                    bootstrap = {
+                      select = cel "role.voter";
+                      actions = [ (hooks.quorum.on on.target { }) ];
+                      done = [ "BOOTSTRAPPED" ];
+                      clusterId = cel "steps.quorum.facts.id";
+                    };
+                    join = {
+                      order = [
+                        {
+                          select = cel "role.voter";
+                          maxParallel = 1;
+                        }
+                      ];
+                      joined = cel "node.status.acmedb.member";
+                      timeout = "30m";
+                    };
+                  };
+                }
+              )
+            ]).system.build.chalkosOrchestrationSource;
+      in
+      {
+        inherit (d) bootstrap join;
+      };
+    expected = {
+      bootstrap = {
+        select = "role.voter";
+        actions = [
+          {
+            hook = "quorum";
+            on = "target";
+          }
+        ];
+        done = [ "BOOTSTRAPPED" ];
+        clusterId = "steps.quorum.facts.id";
+      };
+      join = {
+        order = [
+          {
+            select = "role.voter";
+            maxParallel = 1;
+          }
+        ];
+        joined = "node.status.acmedb.member";
+        timeout = "30m";
+      };
+    };
+  };
   # A disruptive gate gives its reason; a duration is written as Go reads it.
   testDisruptiveShape = {
     expr =
