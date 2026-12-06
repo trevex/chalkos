@@ -65,7 +65,7 @@ func TestScriptRefusals(t *testing.T) {
 	}{
 		{Script{Run: "upgrade", Nodes: node}, "an upgrade needs an image"},
 		{Script{Run: "reboot", Node: "db-2", Nodes: node}, "runs[0].nodes: no node db-2 in cluster lab"},
-		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot, deliver or rotate`},
+		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot, deliver, rotate or bring-up`},
 		{Script{Run: "deliver"}, "clusters[0].nodes: the cluster has no nodes"},
 		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"drain": {"db-2": {"OK"}}}}, "hooks[0].on: no node db-2"},
 		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"dran": {"db-1": {"OK"}}}}, `hooks[0].hook: no hook "dran" in the bundles`},
@@ -176,6 +176,53 @@ func TestRotateRun(t *testing.T) {
 		"the finish waits: the old value is in use until 2000-01-01T00:10:25Z, 10m0s after the switch\n",
 		"rotation lab/fixture is finished: every holder has the new value only\n",
 	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the trail does not say %q:\n%s", want, got)
+		}
+	}
+}
+
+// A bring-up's trail says the bootstrap on the first node bootstrap selects, with its materials
+// first, the cluster ID it records, and each join in the waves of join.order; a node that does
+// not join within join.timeout stops it, after that long in the bubble's time.
+func TestBringUpRun(t *testing.T) {
+	dir := t.TempDir()
+	type facts struct {
+		ID     string `json:"id"`
+		Joined bool   `json:"joined"`
+	}
+	factsHook := hook.Read("facts", func(context.Context, hook.Call, hook.None) hook.Result[facts] { return hook.OK(facts{}, "") })
+	boot := hook.Write("bootstrap", func(context.Context, hook.Call, hook.None) hook.Result[facts] { return hook.OK(facts{}, "") })
+	files := map[string]string{
+		"hooks.json": string(simnode.Table(t, "chalktest", factsHook, boot)),
+		"orchestration.json": `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "facts": {"hook": "facts"},
+			"roles": {"coordinator": "node.name != 'n3'"},
+			"bootstrap": {"select": "role.coordinator", "actions": [{"hook": "bootstrap", "on": "target"}], "clusterId": "string(steps.bootstrap.facts.id)"},
+			"join": {"order": [{"select": "role.coordinator", "maxParallel": 1}, {"select": "true"}], "joined": "node.status.chalktest.joined",
+				"endpoints": "['api']", "timeout": "1m"}}`,
+		"secrets.json": `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "chalktest",
+			"materials": {"key": {"type": "random", "bytes": 32}}, "shares": [{"to": "true", "key": ["key"]}]}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	joined := map[string]map[string]any{"chalktest": {"joined": true}}
+	nodes := map[string]ScriptNode{
+		"n1": {Status: joined, HookFacts: map[string]map[string]any{"bootstrap": {"id": "c1"}}},
+		"n2": {Status: map[string]map[string]any{"chalktest": {"joined": false}}},
+		"n3": {Status: joined},
+	}
+	got := Run(t, dir, Script{Run: "bring-up", Nodes: nodes})
+	want := "bootstrap lab on n1\n  materials n1\n  bootstrap on n1: OK \"\"\n  store     lab initialized, cluster ID c1\nendpoint  api answer\n  materials n2\n" +
+		"bring-up stopped: n2 did not join within 1m0s: joined \"node.status.chalktest.joined\" does not hold (<nil>)\n"
+	if got != want {
+		t.Errorf("trail:\n%s\nwant:\n%s", got, want)
+	}
+	nodes["n2"] = ScriptNode{Status: joined}
+	got = Run(t, dir, Script{Run: "bring-up", Nodes: nodes})
+	for _, want := range []string{"  materials n2\njoin n2: joined\nendpoint  api answer\n  materials n3\njoin n3: joined\nbring-up done\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the trail does not say %q:\n%s", want, got)
 		}

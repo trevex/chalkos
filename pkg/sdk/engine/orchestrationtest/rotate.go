@@ -27,61 +27,11 @@ const maxSteps = 200
 // bubble's time.
 func rotate(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error) {
 	t.Helper()
-	b, err := orchestration.Load(orch, hooks)
+	l, err := newLab(t, orch, hooks, secrets, s)
 	if err != nil {
 		return "", err
 	}
-	if b == nil || b.Hooks == nil {
-		return "", fmt.Errorf("a rotation needs the image's hooks")
-	}
-	decl, err := materials.Decode(secrets)
-	if err != nil {
-		return "", err
-	}
-	if len(s.Nodes) == 0 {
-		return "", fmt.Errorf("the script has no nodes")
-	}
-	now := time.Now()
-	sec, err := clustersecrets.Generate(now)
-	if err != nil {
-		return "", err
-	}
-	if _, err := sec.Sync([]clustersecrets.ClusterDeclarations{{Name: "lab", Flavor: b.Hooks.Flavor, Declarations: decl}}, now); err != nil {
-		return "", err
-	}
-	names := slices.Sorted(maps.Keys(s.Nodes))
-	var specs []rotationtest.Spec
-	for _, name := range names {
-		specs = append(specs, rotationtest.Spec{Name: name})
-	}
-	c := rotationtest.NewInProcess(t, sec, specs)
-	c.Flavor, c.Writes = b.Hooks.Flavor, map[string]bool{}
-	for name := range b.Hooks.Hooks {
-		c.Writes[name] = b.Writes(name)
-	}
-	for h, byNode := range s.Hooks {
-		if _, _, ok := b.Hooks.Hook(h); !ok {
-			return "", fmt.Errorf("hooks.%s: the image has no hook %s", h, h)
-		}
-		for name, answers := range byNode {
-			n, ok := c.Nodes[name]
-			if !ok {
-				return "", fmt.Errorf("hooks.%s: no node %s", h, name)
-			}
-			if n.Script == nil {
-				n.Script = map[string][]string{}
-			}
-			n.Script[h] = answers
-		}
-	}
-	nodes := c.RotationNodes(names...)
-	for i, n := range nodes {
-		docs, err := config.Parse(strings.NewReader(s.Nodes[n.Name].Config))
-		if err != nil {
-			return "", fmt.Errorf("nodes.%s.config: %w", n.Name, err)
-		}
-		nodes[i].Documents, nodes[i].Declarations = docs, decl
-	}
+	b, decl, sec, c, nodes := l.b, l.decl, l.sec, l.c, l.nodes
 	var lines []string
 	say := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	d := &rotation.Driver{Say: say, Call: c.Call}
@@ -126,4 +76,84 @@ func (s store) Save(_ context.Context, sec clustersecrets.Secrets, _ string, _ r
 	c, err := sec.Clone()
 	*s.s = c
 	return err
+}
+
+// lab is a script's cluster lab of fake nodes in process, whose secrets are generated from the
+// image's secrets.json at the bubble's start, and whose hooks answer from the script.
+type lab struct {
+	b     *orchestration.Bundle
+	decl  *materials.Declarations
+	sec   clustersecrets.Secrets
+	c     *rotationtest.Cluster
+	nodes []rotation.Node
+}
+
+func newLab(t *testing.T, orch, hooks, secrets []byte, s Script) (*lab, error) {
+	t.Helper()
+	b, err := orchestration.Load(orch, hooks)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil || b.Hooks == nil {
+		return nil, fmt.Errorf("the script needs the image's hooks")
+	}
+	decl, err := materials.Decode(secrets)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.Nodes) == 0 {
+		return nil, fmt.Errorf("the script has no nodes")
+	}
+	now := time.Now()
+	sec, err := clustersecrets.Generate(now)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := sec.Sync([]clustersecrets.ClusterDeclarations{{Name: "lab", Flavor: b.Hooks.Flavor, Declarations: decl}}, now); err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(s.Nodes))
+	var specs []rotationtest.Spec
+	for _, name := range names {
+		specs = append(specs, rotationtest.Spec{Name: name})
+	}
+	c := rotationtest.NewInProcess(t, sec, specs)
+	c.Flavor, c.Writes = b.Hooks.Flavor, map[string]bool{}
+	for name := range b.Hooks.Hooks {
+		c.Writes[name] = b.Writes(name)
+	}
+	for h, byNode := range s.Hooks {
+		if _, _, ok := b.Hooks.Hook(h); !ok {
+			return nil, fmt.Errorf("hooks.%s: the image has no hook %s", h, h)
+		}
+		for name, answers := range byNode {
+			n, ok := c.Nodes[name]
+			if !ok {
+				return nil, fmt.Errorf("hooks.%s: no node %s", h, name)
+			}
+			if n.Script == nil {
+				n.Script = map[string][]string{}
+			}
+			n.Script[h] = answers
+		}
+	}
+	for name, sn := range s.Nodes {
+		n := c.Nodes[name]
+		n.HookFacts = map[string]map[string]any{}
+		for h, f := range sn.HookFacts {
+			n.HookFacts[h] = f
+		}
+		if fh := b.Descriptor.Facts; fh != nil && sn.Status[b.Hooks.Flavor] != nil {
+			n.HookFacts[fh.Hook] = sn.Status[b.Hooks.Flavor]
+		}
+	}
+	nodes := c.RotationNodes(names...)
+	for i, n := range nodes {
+		docs, err := config.Parse(strings.NewReader(s.Nodes[n.Name].Config))
+		if err != nil {
+			return nil, fmt.Errorf("nodes.%s.config: %w", n.Name, err)
+		}
+		nodes[i].Documents, nodes[i].Declarations = docs, decl
+	}
+	return &lab{b: b, decl: decl, sec: sec, c: c, nodes: nodes}, nil
 }

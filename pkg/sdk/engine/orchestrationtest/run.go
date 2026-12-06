@@ -19,12 +19,16 @@ import (
 
 // Run runs the script against a simulated cluster of its nodes, whose images carry dir's
 // orchestration.json and hooks.json, and gives the run's trail, as sim.Simulate runs the
-// scenario the script is and Result.Trail gives it. A rotation, which sim does not run, gives
-// rotate's trail, with the materials of dir's secrets.json, in a synctest bubble of its own.
+// scenario the script is and Result.Trail gives it. A rotation and a bring-up, which sim does
+// not run, give rotate's and bringUp's trail, with the materials of dir's secrets.json, in a
+// synctest bubble of their own.
 func Run(t *testing.T, dir string, s Script) string {
 	t.Helper()
-	if s.Run == "rotate" {
-		return rotateIn(t, dir, s)
+	switch s.Run {
+	case "rotate":
+		return inBubble(t, dir, s, rotate)
+	case "bring-up":
+		return inBubble(t, dir, s, bringUp)
 	}
 	sc, err := scenario(dir, t.TempDir(), s)
 	if err != nil {
@@ -89,7 +93,7 @@ func scenario(dir, tmp string, s Script) (sim.Scenario, error) {
 		r.Nodes = []string{s.Node}
 	case engine.KindDeliver:
 	default:
-		return sc, fmt.Errorf("run %q is not upgrade, reboot, deliver or rotate", s.Run)
+		return sc, fmt.Errorf("run %q is not upgrade, reboot, deliver, rotate or bring-up", s.Run)
 	}
 	sc.Runs = []sim.Run{r}
 	for _, h := range slices.Sorted(maps.Keys(s.Hooks)) {
@@ -103,9 +107,9 @@ func scenario(dir, tmp string, s Script) (sim.Scenario, error) {
 	return sc, sc.Validate()
 }
 
-// rotateIn reads dir's bundle and secrets.json and runs rotate in a synctest bubble, whose clock
-// starts at 2000-01-01T00:00:00Z.
-func rotateIn(t *testing.T, dir string, s Script) string {
+// inBubble reads dir's bundle and secrets.json and runs run, rotate or bringUp, in a synctest
+// bubble, whose clock starts at 2000-01-01T00:00:00Z.
+func inBubble(t *testing.T, dir string, s Script, run func(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error)) string {
 	t.Helper()
 	var files [3][]byte
 	for i, name := range []string{orchestration.File, hook.TableFile, materials.File} {
@@ -118,7 +122,7 @@ func rotateIn(t *testing.T, dir string, s Script) string {
 	var trail string
 	synctest.Test(t, func(t *testing.T) {
 		var err error
-		if trail, err = rotate(t, files[0], files[1], files[2], s); err != nil {
+		if trail, err = run(t, files[0], files[1], files[2], s); err != nil {
 			t.Fatal(err)
 		}
 	})

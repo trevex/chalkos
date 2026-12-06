@@ -288,7 +288,8 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 	}
 	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
 	// reads each node's image and names what is wrong with it.
-	if b, err := clusterBundle(s.cluster); err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
+	b, err := clusterBundle(s.cluster)
+	if err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
 		return nil
 	}
 	generation, secrets := s.creds.trustGeneration()
@@ -298,7 +299,7 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 	if err != nil {
 		return err
 	}
-	return a.bootstrapAndJoin(fctx, f, s)
+	return a.bootstrapAndJoin(fctx, f, s, b)
 }
 
 // resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the

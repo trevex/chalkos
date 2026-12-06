@@ -752,7 +752,7 @@ $ chalkctl config apply --cluster lab
 bootstrap lab on node1
   materials node1
   bootstrap on node1: OK "etcd cluster 8f3a1c62d0e94b17"
-  store     lab initialized at 2026-12-04T08:31:44Z, cluster ID 8f3a1c62d0e94b17
+  store     lab initialized, cluster ID 8f3a1c62d0e94b17
 endpoint  api answers
   materials node2
 join node2: joined
@@ -761,7 +761,19 @@ join node3: joined
 ```
 
 `joined` and `clusterIdOf` read `node.status.<flavor>`, the answer of the descriptor's `facts`
-hook.
+hook. `chalkctl install` delivers no materials, so a node installed into such a cluster waits
+for its join. An `orchestrationTest` with `run = "bring-up"` runs the bring-up against fake nodes;
+the `chalktest` image's:
+
+```text
+bootstrap lab on node-1
+  materials node-1
+  echo on node-1: OK ""
+  store     lab initialized, cluster ID node-1
+  materials node-2
+join node-2: joined
+bring-up done
+```
 
 ## Rotations
 

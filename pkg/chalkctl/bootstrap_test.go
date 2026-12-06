@@ -19,7 +19,7 @@ const bootstrapPhase = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "fl
 	"bootstrap": {"select": "role.coordinator", "actions": [{"hook": "bootstrap", "on": "target"}],
 		"clusterId": "string(steps.bootstrap.facts.id)", "clusterIdOf": "node.status.chalktest.id"},
 	"join": {"order": [{"select": "role.coordinator", "maxParallel": 1}, {"select": "!role.coordinator"}],
-		"joined": "node.status.chalktest.joined", "timeout": "1s"%s}}`
+		"joined": "node.status.chalktest.joined", "timeout": "1ns"%s}}`
 
 type chalktestFacts struct {
 	ID     string `json:"id"`
@@ -58,7 +58,7 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 	// serve: the test looks at what came before it.
 	_ = l.run("config", "apply")
 	out := l.ta.stdout.String()
-	for _, want := range []string{"bootstrap lab on cp1\n  materials cp1\n  bootstrap on cp1: OK", "store     lab initialized at ", "cluster ID c1",
+	for _, want := range []string{"bootstrap lab on cp1\n  materials cp1\n  bootstrap on cp1: OK", "store     lab initialized, cluster ID c1",
 		"  materials cp2\njoin cp2: joined\n", "join n1: joined\n", "join w1: joined\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -95,7 +95,7 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 func TestConfigApplyJoinFails(t *testing.T) {
 	l := bootstrapLab(t, "")
 	l.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
-	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 1s: joined "node.status.chalktest.joined" does not hold`) {
+	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 1ns: joined "node.status.chalktest.joined" does not hold`) {
 		t.Errorf("a node that does not join: %v", err)
 	}
 	l = bootstrapLab(t, `, "endpoints": "['nope']"`)

@@ -9,8 +9,8 @@ package orchestrationtest
 // Script is an orchestration test: the run, the nodes with their config and facts, the hooks'
 // and cluster health's scripted answers, and the run's flags.
 type Script struct {
-	// Run is "upgrade", "reboot", "deliver" or "rotate"; Target is the material or group a
-	// rotation rotates.
+	// Run is "upgrade", "reboot", "deliver", "rotate" or "bring-up"; Target is the material or
+	// group a rotation rotates.
 	Run    string `json:"run"`
 	Target string `json:"target,omitempty"`
 	// Node is the node a reboot reboots; Image the image an upgrade gives every node.

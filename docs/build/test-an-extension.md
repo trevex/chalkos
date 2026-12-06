@@ -223,8 +223,10 @@ chalkos.tests.upgrade-order = chalkosLib.orchestrationTest {
 ```
 
 `run` is `upgrade`, which gives every node `image`, `reboot`, which reboots `node`, `deliver`,
-which delivers every node its `config`, or `rotate`, which rotates the material or group `target`
-on a cluster `lab` whose materials the test generates from the image's `chalkos.secrets`. Each node has its `config`, the YAML or JSON file of its
+which delivers every node its `config`, `rotate`, which rotates the material or group `target`
+on a cluster `lab` whose materials the test generates from the image's `chalkos.secrets`, or
+`bring-up`, which brings that cluster up from nothing through the descriptor's `bootstrap` and
+`join`, with no node holding materials at the start. Each node has its `config`, the YAML or JSON file of its
 documents, `running` for documents it runs that differ from `config`, and `status.<flavor>`, the
 facts its facts hook answers. `hooks.<hook>.<node>` lists a hook's answers on a node in order, and
 the last one repeats: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`,
