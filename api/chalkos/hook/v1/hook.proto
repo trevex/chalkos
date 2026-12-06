@@ -22,7 +22,9 @@ service HookService {
   // Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
   // hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older
   // token; chalkd keeps their final result (RESULT_OK or RESULT_DENIED) per (run, step) for 7 days
-  // and answers a repeated call with it and replayed set, without running the hook. The role each
+  // and answers a repeated call with it and replayed set, without running the hook. A write hook
+  // runs under the node's change lock, and chalkd answers RESULT_RETRY itself, recording nothing,
+  // while a delivery or another change of the node holds it. The role each
   // hook declares is required: operator by default. Available in normal mode to readers. The
   // console may call it.
   rpc Run(RunRequest) returns (RunResponse);

@@ -956,3 +956,31 @@ func TestStagedHookFenced(t *testing.T) {
 		t.Errorf("the running image's read hook without a token: %v", err)
 	}
 }
+
+// TestWriteHookWaitsForADelivery: a write hook runs under the node's change lock. While a delivery
+// holds it, the call answers RETRY without running the hook or recording a result; a read hook
+// runs all the same.
+func TestWriteHookWaitsForADelivery(t *testing.T) {
+	s, r, _ := hookServer(t)
+	s.mu.Lock()
+	release := s.muBy.hold("a config delivery")
+	settle := &hookv1.RunRequest{Hook: "settle", Run: "r1", Step: "s1", Attempt: 2}
+	resp, err := runHook(s, asRole(pki.RoleOperator), settle)
+	if err != nil || resp.Result != hookv1.RunResponse_RESULT_RETRY || resp.RetryAfter.AsDuration() <= 0 || !strings.Contains(resp.Message, "a config delivery") {
+		t.Errorf("a write hook during a delivery: %v, %v", resp, err)
+	}
+	if len(r.programs()) != 0 {
+		t.Error("the write hook ran during a delivery")
+	}
+	if recorded, _, err := s.hookResult("r1", "s1"); err != nil || recorded != nil {
+		t.Errorf("a result was recorded: %v, %v", recorded, err)
+	}
+	if _, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})}); err != nil {
+		t.Errorf("a read hook during a delivery: %v", err)
+	}
+	release()
+	s.mu.Unlock()
+	if resp, err := runHook(s, asRole(pki.RoleOperator), settle); err != nil || resp.Result != hookv1.RunResponse_RESULT_OK {
+		t.Errorf("the write hook after the delivery: %v, %v", resp, err)
+	}
+}

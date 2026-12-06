@@ -34,8 +34,11 @@ Each hook declares its effect:
 - A read hook only reads: gates, facts, health and plan hooks. A caller may run it any number of
   times.
 - A write hook may change something: actions. A call of a write hook carries the run's fence, so
-  a caller that lost the run cannot act. chalkd keeps a write hook's final answer per run and step
-  for 7 days, and answers a repeated call with it without running the hook again.
+  a caller that lost the run cannot act. chalkd runs a write hook under the node's change lock, so
+  no delivery changes the node while it runs, and answers `RESULT_RETRY` itself while a delivery
+  holds the lock. chalkd keeps a write hook's final answer per run and step for 7 days, and answers
+  a repeated call with it without running the hook again. Keep a write hook short: a long one
+  holds off the node's deliveries and answers `RESULT_RETRY` until it is done.
 
 Every call ends with one of three results:
 

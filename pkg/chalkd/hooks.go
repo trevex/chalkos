@@ -24,6 +24,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -39,6 +40,9 @@ import (
 
 // hookService serves HookService on the node.
 type hookService struct{ s *Server }
+
+// changeRetry is when a write hook's caller asks again while a change of the node holds its lock.
+const changeRetry = 5 * time.Second
 
 // callIDs are the call IDs a caller may choose.
 var callIDs = regexp.MustCompile(`^[0-9a-f]{8,32}$`)
@@ -103,6 +107,16 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 	}
 	if err := s.checkSchema(table, req.Hook, "args", schema.Args, req.Args); err != nil {
 		return nil, rpc.ReasonWith(connect.CodeInvalidArgument, reason.HookArgs, map[string]string{"hook": req.Hook}, "hook %s: its arguments: %v", req.Hook, err)
+	}
+	// A write hook runs under the node's change lock, so no delivery changes the node under it.
+	// While one holds the lock, the caller asks again, as for any RETRY; nothing is recorded.
+	if write {
+		if !s.mu.TryLock() {
+			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, RetryAfter: durationpb.New(changeRetry),
+				Message: fmt.Sprintf("the node is busy with %s", s.runningChange())}, nil
+		}
+		defer s.mu.Unlock()
+		defer s.muBy.hold("write hook " + req.Hook)()
 	}
 	callID := cmp.Or(req.CallId, newCallID())
 	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, store: store, system: system, id: callID, self: s.NodeName(), peer: s.hookPeer(ctx)}
