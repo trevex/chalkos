@@ -730,7 +730,38 @@ the ID a node reports. `join.order` lists the waves in which the other nodes get
 `join.joined` holds once a node joined, within `join.timeout` (20 minutes), `countsForQuorum` says
 whether a joining node counts, `expectDegraded` is the degradation a join causes, and `endpoints`
 names the Endpoint documents that must answer before a wave's materials go out. The build checks
-them; `chalkctl config apply` does not run them yet.
+them.
+
+`chalkctl config apply` of a cluster runs them before it delivers config, under the cluster's run
+lock and a fence of its own:
+
+1. A cluster the secrets file does not record as initialized is bootstrapped: the first node by
+   name that `select` takes gets its materials, the `actions` run on it, and the ID `clusterId`
+   gives is recorded as `clusters.<cluster>.initialized`. A `DENIED` of a `done` reason counts as
+   bootstrapped.
+2. A cluster recorded as initialized is checked: the first node whose facts give an ID through
+   `clusterIdOf` must give the recorded one. Another ID stops the command, as a cluster created
+   again behind the secrets file's back, and so does a cluster none of whose nodes answers.
+   chalkctl never bootstraps an initialized cluster again.
+3. Every node that holds no materials joins, wave by wave: once the endpoints answer, each node
+   of the wave gets its materials, at most `maxParallel` at once, and the next one goes once
+   `joined` holds for it, within `timeout`.
+
+```text
+$ chalkctl config apply --cluster lab
+bootstrap lab on node1
+  materials node1
+  bootstrap on node1: OK "etcd cluster 8f3a1c62d0e94b17"
+  store     lab initialized at 2026-12-04T08:31:44Z, cluster ID 8f3a1c62d0e94b17
+endpoint  api answers
+  materials node2
+join node2: joined
+  materials node3
+join node3: joined
+```
+
+`joined` and `clusterIdOf` read `node.status.<flavor>`, the answer of the descriptor's `facts`
+hook.
 
 ## Rotations
 

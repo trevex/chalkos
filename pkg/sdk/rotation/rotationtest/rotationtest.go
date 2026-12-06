@@ -21,6 +21,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -157,6 +158,8 @@ type Node struct {
 	// Script scripts each hook's answers on the node, in order, in simnode.ParseAnswer's form;
 	// the last one repeats, and a hook without a script answers OK. Mu guards it.
 	Script map[string][]string
+	// HookFacts are the facts a hook answers OK with on the node, by hook; Mu guards them.
+	HookFacts map[string]map[string]any
 
 	answered map[string]int
 	results  map[[2]string]*hookv1.RunResponse
@@ -195,6 +198,11 @@ func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRespon
 	resp, err := simnode.ParseAnswer(answer, n.c.Flavor)
 	if err != nil {
 		return nil, err
+	}
+	if f, ok := n.HookFacts[req.Hook]; ok && resp.Result == hookv1.RunResponse_RESULT_OK {
+		if resp.Facts, err = structpb.NewStruct(f); err != nil {
+			return nil, err
+		}
 	}
 	if n.c.Writes[req.Hook] && resp.Result != hookv1.RunResponse_RESULT_RETRY {
 		n.results[key] = resp

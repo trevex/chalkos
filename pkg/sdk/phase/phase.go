@@ -36,6 +36,9 @@ type Runner struct {
 	Call func(ctx context.Context, node string, fn func(conn *client.Conn) error) error
 	// Say, when set, hears each answer.
 	Say func(format string, args ...any)
+	// Steps are the OK answers of the actions run, by hook, as a bootstrap's clusterId reads
+	// them: {"facts": …, "message": …}. Actions sets it.
+	Steps map[string]any
 }
 
 // Actions runs the steps of the phase in order, about target, empty for none, with the variables
@@ -169,6 +172,14 @@ func (r *Runner) call(ctx context.Context, step string, place orchestration.Plac
 		switch {
 		case err == nil:
 			r.say("%s on %s: OK %q", s.Hook, on, a.Message)
+			if r.Steps == nil {
+				r.Steps = map[string]any{}
+			}
+			facts := a.Facts
+			if facts == nil {
+				facts = map[string]any{}
+			}
+			r.Steps[s.Hook] = map[string]any{"facts": facts, "message": a.Message}
 			return nil
 		case isDenied && denied.Done(s.Done):
 			r.say("%s on %s: DENIED %s (done) %q", s.Hook, on, denied.Reason, denied.Message)
