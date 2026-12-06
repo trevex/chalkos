@@ -595,6 +595,33 @@ The options within each, by their path below `chalkos.secrets.shares`:
 | `*.to`{ #chalkossecretssharesto } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL over node and role: the nodes that receive the share. |
 | `*.trust`{ #chalkossecretssharestrust } | list of string | `[ ]` | Materials received as certificates or public keys alone. |
 
+## Node certificates { #node-certificates }
+
+How the image's nodes renew their node certificates when they hold no node CA.
+
+### `chalkos.nodeCertificate.renewVia` { #chalkosnodecertificaterenewvia }
+
+Type: submodule or null · Default: `null` · Declared in: [modules/node/node-certificate.nix](https://github.com/trevex/chalkos/blob/main/modules/node/node-certificate.nix)
+
+Where a node of the image that holds no node CA renews its node certificate: chalkd at an
+Endpoint, which signs it with the node CA it holds, through
+`NodeService.IssueNodeCertificate`. A node that holds its cluster's node CA, with its key,
+as `chalkos.secrets.shares` gives it to some nodes, signs its own renewal. Null leaves the
+renewal to `chalkctl node renew` on the nodes that hold no node CA.
+
+The options within each, by their path below `chalkos.nodeCertificate.renewVia`:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `endpoint`{ #chalkosnodecertificaterenewviaendpoint } | CEL expression, as chalkosLib.cel "…" gives it | `{ }` | CEL over `config`, the config the node runs, and `node`, as an effect's `when` reads them, that gives the name of an `Endpoint` document. The node renews its certificate through chalkd at the Endpoint's addresses, in order, never its host name. |
+| `port`{ #chalkosnodecertificaterenewviaport } | string | `"chalkd"` | The name of the Endpoint's port chalkd serves at; chalkd's port 50000 when the Endpoint has no port of the name. |
+
+Example of `endpoint`:
+
+```nix
+chalkosLib.cel "config[\"acme.example/v1\"].Cluster[\"main\"].spec.endpoint.name"
+```
+
 ## chalkosLib { #chalkoslib }
 
 Every image's NixOS modules get `chalkosLib` as a module argument; add it to a module's

@@ -233,6 +233,15 @@ service NodeService {
   // refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
   // It is fenced like every call that changes the node. Available in normal mode to admins.
   rpc UpdateTrust(UpdateTrustRequest) returns (UpdateTrustResponse);
+  // IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+  // this node holds among its materials: for the names of the calling node's own certificate,
+  // whatever the request names. A node renews its certificate through it when it holds no node CA
+  // of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
+  // issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
+  // signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
+  // name the node's trust issues no certificate for. A node of another cluster, and one its trust
+  // revokes, cannot call it. Available in normal mode to nodes.
+  rpc IssueNodeCertificate(IssueNodeCertificateRequest) returns (IssueNodeCertificateResponse);
 }
 
 // The mode chalkd serves the node in.
@@ -621,6 +630,16 @@ message UpdateTrustRequest {
 }
 
 // The response of UpdateTrust.
+message IssueNodeCertificateRequest {
+  // A PKCS #10 certificate request, DER, for an ECDSA P-256 key, signed with it.
+  bytes certificate_request = 1;
+}
+
+message IssueNodeCertificateResponse {
+  // The certificate, then the node CA that issued it, PEM.
+  string certificate_chain = 1;
+}
+
 message UpdateTrustResponse {
   // What the node holds once it took the bundle: the higher of each list it held and was given.
   TrustState state = 1;
@@ -1603,6 +1622,12 @@ message SectionError {
 //     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
 //     call names no run or step, or one too long or not valid as a name, or the step holds the
 //     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
+//   - chalkos.dev/NOT_AN_ISSUER: the node holds no node CA its trust issues with, so it signs no
+//     node certificate. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
+//     with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
+//   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is
+//     retired, or its revocation cutoff lies after now. The code is PERMISSION_DENIED.
 //   - chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
 //     the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
 //     to deliver again. The code is ABORTED.

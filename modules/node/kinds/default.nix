@@ -98,16 +98,21 @@ let
 
   # The files of the image chalkos-rules checks, laid out as it reads them; units holds every
   # systemd unit of the image, the upstream ones among them.
-  rulesImage = pkgs.linkFarm "chalkos-rules-image" {
-    inherit schemas;
-    "facts.json" = config.system.build.chalkosFacts;
-    "effects.json" = config.system.build.chalkosEffects;
-    "services.json" = config.system.build.chalkosServices;
-    "outputs.json" = config.system.build.chalkosOutputs;
-    "validators.json" = config.system.build.chalkosValidators;
-    "diagnostics.json" = config.system.build.chalkosDiagnostics;
-    units = config.environment.etc."systemd/system".source;
-  };
+  rulesImage = pkgs.linkFarm "chalkos-rules-image" (
+    {
+      inherit schemas;
+      "facts.json" = config.system.build.chalkosFacts;
+      "effects.json" = config.system.build.chalkosEffects;
+      "services.json" = config.system.build.chalkosServices;
+      "outputs.json" = config.system.build.chalkosOutputs;
+      "validators.json" = config.system.build.chalkosValidators;
+      "diagnostics.json" = config.system.build.chalkosDiagnostics;
+      units = config.environment.etc."systemd/system".source;
+    }
+    // lib.optionalAttrs (config.system.build ? chalkosNodeCertificate) {
+      "node-certificate.json" = config.system.build.chalkosNodeCertificate;
+    }
+  );
   # The image builds only when every rule of its schemas and of its effects compiles, within the
   # cost limit, and reads facts the image declares, its effects act on units and outputs it
   # defines, each output and validator is a program of the image's store that reads kinds the

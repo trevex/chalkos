@@ -27,9 +27,9 @@ func (f fake) Permissions() map[string]rpc.Permission          { return nil }
 func (f fake) Start(context.Context) error                     { return nil }
 func (f fake) Actions() map[string]func(context.Context) error { return f.actions }
 
-type issuer struct{ fake }
+type healthy struct{ fake }
 
-func (issuer) IssueNodeCertificate(context.Context, []byte) (string, error) { return "", nil }
+func (healthy) Health(context.Context) (bool, error) { return true, nil }
 
 func names(plugins []Plugin) []string {
 	var n []string
@@ -56,7 +56,7 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 		t.Errorf("a plain image's registry: %v, %v", plain, err)
 	}
 	var none *Registry
-	if none.Flavor() != "" || none.Active() != nil || len(ActiveHooks[Issuer](none)) != 0 {
+	if none.Flavor() != "" || none.Active() != nil || len(ActiveHooks[Health](none)) != 0 {
 		t.Error("a nil registry has a flavor")
 	}
 }
@@ -143,24 +143,24 @@ func TestRegistryAction(t *testing.T) {
 
 // Active and ActiveHooks find a hook of the active plugin; none on a plain image.
 func TestRegistryHooks(t *testing.T) {
-	r, err := NewRegistry("a", false, issuer{fake{name: "a"}}, fake{name: "b"})
+	r, err := NewRegistry("a", false, healthy{fake{name: "a"}}, fake{name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := Active[Issuer](r); !ok {
-		t.Error("the active plugin's Issuer is not found")
+	if _, ok := Active[Health](r); !ok {
+		t.Error("the active plugin's Health is not found")
 	}
-	if got := ActiveHooks[Issuer](r); len(got) != 1 {
+	if got := ActiveHooks[Health](r); len(got) != 1 {
 		t.Errorf("ActiveHooks of the active plugin: %v", got)
 	}
 	if got := ActiveHooks[Actions](r); len(got) != 1 {
 		t.Errorf("ActiveHooks of a hook the active plugin has: %v", got)
 	}
-	plain, err := NewRegistry("", false, issuer{fake{name: "a"}})
+	plain, err := NewRegistry("", false, healthy{fake{name: "a"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ActiveHooks[Issuer](plain); len(got) != 0 {
+	if got := ActiveHooks[Health](plain); len(got) != 0 {
 		t.Errorf("ActiveHooks of a plain image: %v", got)
 	}
 	if got := All[Actions](r); len(got) != 2 {
