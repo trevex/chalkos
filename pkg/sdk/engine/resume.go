@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -52,15 +53,14 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Inputs.Timeout = timeout
 	rec.Choices, rec.Trail, rec.Degraded = old.Choices, old.Trail, old.Degraded
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
-	// Each node keeps where the run left it until reconcile settles it, so a resume that fails
-	// before then leaves the next one what it needs.
-	if len(rec.Plan) > 0 {
-		for name, nr := range rec.Plan[0].Nodes {
-			if was := resumedNode(old, name); was != nil {
-				kept := *was
-				kept.Role = nr.Role
-				rec.Plan[0].Nodes[name] = &kept
-			}
+	rec.Plans = old.Plans
+	keepNodes(rec, old)
+	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which
+	// must start with them, replaces them; a refused one leaves them for the next resume.
+	if slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
+		var err error
+		if rec.Plan, err = clonePlan(old.Plan); err != nil {
+			return ctx, taken, err
 		}
 	}
 	e.mu.Lock()
@@ -68,6 +68,9 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	e.mu.Unlock()
 	if err := e.save(ctx); err != nil {
 		return ctx, taken, err
+	}
+	if err := e.planStages(ctx, old); err != nil {
+		return ctx, taken, e.fail(ctx, err)
 	}
 	if err := e.reconcile(ctx, old); err != nil {
 		return ctx, taken, e.fail(ctx, err)
@@ -84,13 +87,14 @@ func sameInputs(old, now *Record) error {
 		return fmt.Errorf("%s %s now, and run %s recorded %s; rerun without --resume to plan afresh", what, is, old.ID, was)
 	}
 	if len(old.Plan) > 0 && len(now.Plan) > 0 {
-		for _, name := range slices.Sorted(maps.Keys(now.Plan[0].Nodes)) {
-			if old.Plan[0].Nodes[name] == nil {
+		was, is := planNodes(old), planNodes(now)
+		for _, name := range slices.Sorted(maps.Keys(is)) {
+			if was[name] == nil {
 				return fmt.Errorf("the run now changes %s, which run %s did not plan; rerun without --resume to plan afresh", name, old.ID)
 			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(old.Plan[0].Nodes)) {
-			if now.Plan[0].Nodes[name] == nil && !untouched(old.Plan[0].Nodes[name]) {
+		for _, name := range slices.Sorted(maps.Keys(was)) {
+			if is[name] == nil && !untouched(was[name]) {
 				return fmt.Errorf("the run now leaves out %s, which run %s did not finish; rerun without --resume to plan afresh", name, old.ID)
 			}
 		}
@@ -188,12 +192,41 @@ func (e *Engine) trialOpen(name string, st *nodev1.StatusResponse) error {
 	return TrialOpen(name, st)
 }
 
-// resumedNode is the record of the node in rec's plan; nil without one.
+// resumedNode is the record of the node in rec's plan, in the stage that takes it; nil without
+// one.
 func resumedNode(rec *Record, name string) *NodeRecord {
-	if len(rec.Plan) == 0 {
-		return nil
+	for _, st := range rec.Plan {
+		if nr := st.Nodes[name]; nr != nil {
+			return nr
+		}
 	}
-	return rec.Plan[0].Nodes[name]
+	return nil
+}
+
+// planNodes are the records of the nodes of rec's plan, by name, from the stages that take them.
+func planNodes(rec *Record) map[string]*NodeRecord {
+	out := map[string]*NodeRecord{}
+	for _, st := range rec.Plan {
+		for name, nr := range st.Nodes {
+			out[name] = nr
+		}
+	}
+	return out
+}
+
+// keepNodes has each node of rec's plan stand where old, the resumed run, left it, with the role
+// rec gives it, until reconcile settles it, so a resume that fails before then leaves the next one
+// what it needs.
+func keepNodes(rec, old *Record) {
+	for _, st := range rec.Plan {
+		for name, nr := range st.Nodes {
+			if was := resumedNode(old, name); was != nil {
+				kept := *was
+				kept.Role = nr.Role
+				st.Nodes[name] = &kept
+			}
+		}
+	}
 }
 
 // runTrial is the version of the config the run delivered the node on trial: as it recorded the
@@ -218,10 +251,7 @@ func rebootSent(nr *NodeRecord) bool {
 // reconcile settles what old, the resumed run, left on its nodes, so the resume sends nothing
 // again that the run sent: the trials it left open, and the reboots it sent.
 func (e *Engine) reconcile(ctx context.Context, old *Record) error {
-	if len(old.Plan) == 0 {
-		return nil
-	}
-	nodes := old.Plan[0].Nodes
+	nodes := planNodes(old)
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
 		nr := nodes[name]
 		trial, reboot := runTrial(nr) != "" && nr.State != Done, rebootSent(nr) && e.nodes[name] != nil
@@ -340,4 +370,14 @@ func (e *Engine) resumeReboot(name string, nr *NodeRecord, st *nodev1.StatusResp
 	n.rebooted = &bootTarget{image: image, root: root, before: nr.Expect.NotBootID, same: e.req.Kind == KindReboot}
 	n.held = nr.Held
 	return nil
+}
+
+// clonePlan is a copy of plan that shares nothing with it.
+func clonePlan(plan []Stage) ([]Stage, error) {
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return nil, err
+	}
+	var out []Stage
+	return out, json.Unmarshal(data, &out)
 }

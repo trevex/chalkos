@@ -152,16 +152,21 @@ func (e *Engine) record() *Record {
 	}
 	stage := Stage{Stage: string(r.Kind), Delivery: delivery, State: Running, Waves: e.waves(), Nodes: map[string]*NodeRecord{}}
 	for name, n := range e.nodes {
-		nr := &NodeRecord{State: Pending}
-		switch {
-		case e.goesFirst(n) || n.coordinator():
-			nr.Role = "coordinator"
-		case n.member():
-			nr.Role = "member"
-		}
-		stage.Nodes[name] = nr
+		stage.Nodes[name] = e.newNodeRecord(n)
 	}
 	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Plan: []Stage{stage}, Degraded: e.degradedStart}
+}
+
+// newNodeRecord is the record of a node the run has not changed yet, with its role.
+func (e *Engine) newNodeRecord(n *node) *NodeRecord {
+	nr := &NodeRecord{State: Pending}
+	switch {
+	case e.goesFirst(n) || n.coordinator():
+		nr.Role = "coordinator"
+	case n.member():
+		nr.Role = "member"
+	}
+	return nr
 }
 
 // observed is what the front end read of name, or else what Observe reads now.

@@ -372,3 +372,36 @@ func TestRunsDescribeOfAPausedRun(t *testing.T) {
 		}
 	}
 }
+
+// runs describe of a run a plan hook planned lists its stages, and its nodes stage by stage.
+func TestRunsDescribeOfAPlannedRun(t *testing.T) {
+	ta := newTestApp(t)
+	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &engine.Record{APIVersion: engine.APIVersion, ID: "lab-20261205-4", Cluster: "lab", Kind: engine.KindUpgrade, Executor: "chalkctl/alice@x1#3f9a",
+		Fence: engine.RecordFence{Cluster: "lab", Generation: 4}, State: engine.Failed, Plans: 2,
+		Plan: []engine.Stage{
+			{Stage: "coordinators", Delivery: engine.DeliveryReboot, State: engine.Succeeded, Skipped: "done", Waves: [][]string{}, Nodes: map[string]*engine.NodeRecord{}},
+			{Stage: "workers", Delivery: engine.DeliveryReboot, State: engine.Failed, Waves: [][]string{{"w1"}}, Nodes: map[string]*engine.NodeRecord{"w1": {State: engine.NodeFailed, Step: "ensure-booted", Error: "w1: unhealthy"}}},
+			{Stage: "rest", Delivery: engine.DeliveryReboot, Waves: [][]string{{"cp1"}}, Nodes: map[string]*engine.NodeRecord{"cp1": {Role: "coordinator", State: engine.Pending}}},
+		}}
+	if _, err := store.Save(context.Background(), rec, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if err := ta.run(context.Background(), []string{"runs", "describe", "--cluster", "lab", "--runs-dir", filepath.Join(ta.dir, "runs")}); err != nil {
+		t.Fatal(err)
+	}
+	out := ta.stdout.String()
+	for _, want := range []string{
+		"): failed at w1: ensure-booted\n",
+		"planned 2 times\nstage 1 coordinators (reboot): skipped: done\nstage 2 workers (reboot): failed\nstage 3 rest (reboot): pending\n",
+		"w1    -            Failed   ensure-booted\ncp1   coordinator  Pending  -\nw1: unhealthy\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("runs describe lacks %q:\n%s", want, out)
+		}
+	}
+}

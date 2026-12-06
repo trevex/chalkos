@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/trevex/chalkos/pkg/strs"
 )
 
 // standing says where a run stands: its state and, unless every node is done or untouched, the
@@ -26,13 +27,12 @@ func standing(rec *engine.Record) string {
 	if rec.State == engine.FencedOut && rec.Reason != "" {
 		state += " by " + rec.Reason
 	}
-	if len(rec.Plan) == 0 {
-		return state
-	}
-	for _, wave := range rec.Plan[0].Waves {
-		for _, name := range wave {
-			if nr := rec.Plan[0].Nodes[name]; nr != nil && nr.State != engine.Done && nr.State != engine.Pending {
-				return fmt.Sprintf("%s at %s: %s", state, name, cmp.Or(nr.Step, strings.ToLower(string(nr.State))))
+	for _, st := range rec.Plan {
+		for _, wave := range st.Waves {
+			for _, name := range wave {
+				if nr := st.Nodes[name]; nr != nil && nr.State != engine.Done && nr.State != engine.Pending {
+					return fmt.Sprintf("%s at %s: %s", state, name, cmp.Or(nr.Step, strings.ToLower(string(nr.State))))
+				}
 			}
 		}
 	}
@@ -307,20 +307,32 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	for _, open := range rec.Open {
 		fmt.Fprintf(a.stdout, "open on %s\n", open)
 	}
+	if rec.Plans > 0 {
+		fmt.Fprintf(a.stdout, "planned %s\n", strs.Count(rec.Plans, "time"))
+		for i, st := range rec.Plan {
+			state := cmp.Or(strings.ToLower(string(st.State)), "pending")
+			if st.Skipped != "" {
+				state = "skipped: " + st.Skipped
+			}
+			fmt.Fprintf(a.stdout, "stage %d %s (%s): %s\n", i+1, st.Stage, st.Delivery, state)
+		}
+	}
 	if len(rec.Plan) > 0 {
 		w := a.table()
 		fmt.Fprintln(w, "NODE\tROLE\tSTATE\tSTEP")
 		var failed []string
-		for _, wave := range rec.Plan[0].Waves {
-			for _, node := range wave {
-				nr := rec.Plan[0].Nodes[node]
-				if nr == nil {
-					continue
-				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", node, cmp.Or(nr.Role, "-"), nr.State, cmp.Or(nr.Step, "-"))
-				if nr.Error != "" {
-					// A node's error names the node, mostly.
-					failed = append(failed, node+": "+strings.TrimPrefix(nr.Error, node+": "))
+		for _, st := range rec.Plan {
+			for _, wave := range st.Waves {
+				for _, node := range wave {
+					nr := st.Nodes[node]
+					if nr == nil {
+						continue
+					}
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", node, cmp.Or(nr.Role, "-"), nr.State, cmp.Or(nr.Step, "-"))
+					if nr.Error != "" {
+						// A node's error names the node, mostly.
+						failed = append(failed, node+": "+strings.TrimPrefix(nr.Error, node+": "))
+					}
 				}
 			}
 		}

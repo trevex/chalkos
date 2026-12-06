@@ -240,8 +240,11 @@ type Engine struct {
 	mu      sync.Mutex
 	rec     *Record
 	version string
-	// wave is the index of the next wave step runs.
-	wave int
+	// at is the index of the stage of the record's plan step runs, wave the index of its next
+	// wave, and ran counts the waves the run ran. planners are the descriptor policies whose plan
+	// hooks answered the record's stages, by stage; nil for a stage of the run's kind or the rest.
+	at, wave, ran int
+	planners      []*descriptorPolicy
 
 	// healths are the cluster healths of the run's flavors, which the run watches; degradedStart
 	// is the AllowDegraded reason a run started with on a cluster whose health was not OK.
@@ -644,7 +647,13 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
 	e.mu.Unlock()
-	return ctx, taken, e.save(ctx)
+	if err := e.save(ctx); err != nil {
+		return ctx, taken, err
+	}
+	if err := e.planStages(ctx, nil); err != nil {
+		return ctx, taken, e.fail(ctx, err)
+	}
+	return ctx, taken, nil
 }
 
 // decidedInputs records in rec's inputs what the front end decided after Plan: whether the run
@@ -682,12 +691,12 @@ func (e *Engine) save(ctx context.Context) error {
 	return nil
 }
 
-// nodeRecord is the record of the node; nil before Start.
+// nodeRecord is the record of the node, in the stage of the plan that takes it; nil before Start.
 func (e *Engine) nodeRecord(name string) *NodeRecord {
-	if e.rec == nil || len(e.rec.Plan) == 0 {
+	if e.rec == nil {
 		return nil
 	}
-	return e.rec.Plan[0].Nodes[name]
+	return resumedNode(e.rec, name)
 }
 
 // mark records where the node stands, without the error a resumed run left once it is done, and
@@ -866,13 +875,33 @@ type progress struct {
 // its next safe point. The first node refused for a newer fence ends the run's context, so no
 // other node is sent anything, and records the run Fenced.
 func (e *Engine) step(ctx context.Context) (progress, error) {
-	waves := e.rec.Plan[0].Waves
-	if e.wave >= len(waves) {
-		return progress{Done: true}, nil
+	var waves [][]string
+	for {
+		if e.at >= len(e.rec.Plan) {
+			return progress{Done: true}, nil
+		}
+		if e.wave == 0 {
+			skipped, err := e.beginStage(ctx)
+			if err != nil {
+				return progress{}, e.fail(ctx, err)
+			}
+			if skipped {
+				e.at++
+				continue
+			}
+		}
+		if waves = e.rec.Plan[e.at].Waves; e.wave < len(waves) {
+			break
+		}
+		if err := e.endStage(ctx); err != nil {
+			return progress{}, e.fail(ctx, err)
+		}
 	}
 	wave := waves[e.wave]
 	e.wave++
-	// The facts a descriptor reads are read once per wave; the plan read them for the first.
+	e.ran++
+	// The facts a descriptor reads are read once per wave; the plan read them for the first, and
+	// a stage of a plan's start, also the first's, for its own.
 	if e.wave > 1 {
 		e.refresh(ctx)
 	}
@@ -945,7 +974,7 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	for _, h := range e.healths {
 		h.close(wave)
 	}
-	return progress{Wave: wave, Done: e.wave >= len(waves)}, nil
+	return progress{Wave: wave, Done: e.at == len(e.rec.Plan)-1 && e.wave >= len(waves)}, nil
 }
 
 // halt ends the run after err: Paused when a pause that lasted MaxPause stopped it, Stopped,
@@ -1094,7 +1123,11 @@ func cancelled(err error) bool {
 // its nodes.
 func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
-	e.rec.State, e.rec.Reason, e.rec.Plan[0].State = state, reason, state
+	e.rec.State, e.rec.Reason = state, reason
+	// A stage the run finished keeps its state, as one a refused resume kept does.
+	if i := min(e.at, len(e.rec.Plan)-1); i >= 0 && e.rec.Plan[i].State != Succeeded {
+		e.rec.Plan[i].State = state
+	}
 	e.rec.Open = nil
 	if state != Paused {
 		e.rec.Health = nil

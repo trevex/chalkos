@@ -115,8 +115,29 @@ func TestSchemaOfNone(t *testing.T) {
 	}
 }
 
+// An any holds any JSON value, null among them: its schema is empty.
+func TestSchemaOfAny(t *testing.T) {
+	s, _, err := schemaOf(reflect.TypeFor[struct {
+		Spec   any            `json:"spec"`
+		Values map[string]any `json:"values,omitempty"`
+	}](), "/args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := s["properties"].(map[string]any)
+	if spec := props["spec"].(map[string]any); len(spec) != 0 {
+		t.Errorf("spec's schema = %v", spec)
+	}
+	if values := props["values"].(map[string]any); len(values["additionalProperties"].(map[string]any)) != 0 {
+		t.Errorf("values' schema = %v", values)
+	}
+}
+
 func TestSchemaOfRefuses(t *testing.T) {
 	for name, typ := range map[string]reflect.Type{
+		"an interface with methods": reflect.TypeFor[struct {
+			E error `json:"e"`
+		}](),
 		"a channel": reflect.TypeFor[struct {
 			C chan int `json:"c"`
 		}](),

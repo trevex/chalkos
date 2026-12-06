@@ -281,14 +281,18 @@ Each expression sees the variables of its place:
 | `node.desired.image`, `node.desired.config` | the run's target for the node, same shapes | everywhere |
 | `node.status.<flavor>` | the facts hook's answer | everywhere but `changes` |
 | `running`, `desired` | the running and desired image and config | `changes` |
-| `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf` |
+| `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf`, a stage's `select` |
 | `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded` |
 | `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the run boots the node into another image, false for `--until stage` and `--until activate`; the changed documents | `order`, phases, `constraints` |
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
+| `stage.name`, `stage.versions` | the stage and the values its plan gave it | a stage's `select`, `requires` and `done` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
+
+A stage's `requires` and `done` are about the whole cluster, so they see `cluster`, `stage` and
+`flags` alone; `node` and `role` are for its `select`.
 
 The arguments of a node health hook see `node.name` and `target.name` alone, both the booting
 node's name: chalkd evaluates them at boot, when the node knows nothing of its cluster.
@@ -622,6 +626,82 @@ The build checks an operation as it checks the rest of the descriptor: its hooks
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
 names of arguments and outputs, the output types, and every expression's type, including that
 `steps.<name>` names an earlier step.
+
+## Plan hooks
+
+A `plan` hook splits an upgrade or a delivery into stages. The engine calls it for each flavor of
+the run whose descriptor names one, after the run took its fence, and again when `--resume`
+continues the run; a `RETRY` answer is asked again after its delay. For an upgrade it runs on the
+first coordinator, by name, whose running image carries the descriptor the run follows: the same
+descriptor and hook table, compared by digest, though the image's root hash may differ from the
+target's. Without one, it runs on the first coordinator the run upgrades, where the engine staged
+the target image first, with `staged: true`. A delivery's runs from the running image of the first
+coordinator, by name.
+[Upgrades](../how-it-works/node/upgrades.md#stages-from-a-plan-hook) says which node it runs on.
+
+```nix
+chalkos.hooks.plan = chalkosLib.hook { inherit program; role = "reader"; };
+chalkos.orchestration.plan = hooks.plan;
+```
+
+The hook gets every node of the flavor that the run read, by name, with what it runs, what the
+run gives it, and its facts hook's answer:
+
+```json
+{"nodes": {
+  "db-1": {
+    "running": {"config": {"version": "4f1c…", "documents": []}, "image": {}},
+    "desired": {"config": {"version": "", "documents": [{"apiVersion": "acme.dev/v1", "kind": "Database", "name": "main", "spec": {"version": "2.4.0"}}]}, "image": {}},
+    "status": {"member": true, "leader": true, "lagBytes": 0}
+  }
+}}
+```
+
+The desired documents come from the fleet documents chalkctl reads. The running config is its
+version alone, from the node's status, unless an expression of the descriptor reads the running
+documents: reading them takes the admin role, and the run then gives them to the hook too.
+
+A Go hook types the documents' `spec` as `any`, which `pkg/hook` accepts as any JSON value. The
+hook answers `OK` with the stages as its facts:
+
+```json
+{"stages": [
+  {"name": "replicas", "select": "!role.leader", "image": "desired", "config": "desired",
+   "versions": {"wal": 7}, "requires": "cluster.nodes.all(n, n.status.acmedb.member)"},
+  {"name": "leader", "select": "role.leader", "image": "desired", "config": "desired",
+   "versions": {"wal": 7}, "done": "cluster.nodes.all(n, n.status.acmedb.walVersion == stage.versions.wal)"}
+]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | the stage's name in the record and the trail; `rest` is the engine's |
+| `select` | CEL: the run's nodes the stage takes, of those no earlier stage took |
+| `order` | the stage's waves, as the descriptor's `order`; the descriptor's when unset |
+| `image` | `desired` for an upgrade's stage, `running` for a delivery's |
+| `config` | `desired`; a delivery's stage needs it |
+| `requires` | CEL that must hold when the stage starts, else the run fails |
+| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage |
+| `versions` | values `requires` and `done` read as `stage.versions` |
+
+The engine checks the answer as it reads it. An unknown field, a stage without a name, `select` or
+`image`, or an expression that does not compile fails the run and names the stage. A stage whose
+`config` is merge patches (`{"patches": […]}`), or one that keeps the image in an upgrade or
+changes it in a delivery, fails the run too: a stage gives what its run gives, an upgrade the
+desired image and a delivery the desired config.
+
+A `DENIED` refuses the run with the hook's reason and message before any node changes, except
+that a node the engine staged the target image on for planning keeps it staged. A downgrade the
+flavor doesn't support is refused so:
+
+```go
+func plan(ctx context.Context, c hook.Call, a planArgs) hook.Result[planFacts] {
+	if downgrade(a) {
+		return hook.Denied[planFacts]("DOWNGRADE_UNSUPPORTED", "acmedb 2.4 → 2.3 is a downgrade, which the WAL format does not allow")
+	}
+	return hook.OK(stagesFor(a), "")
+}
+```
 
 ## Next steps
 

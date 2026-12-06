@@ -44,7 +44,8 @@ func TestEnvPlaces(t *testing.T) {
 		PlaceExpect:      {"facts.leader != '' && target.name != ''", "node"},
 		PlaceConstraint:  {"cluster.nodes.all(n, n.after.change.image)", "node"},
 		PlaceConsistency: {"cluster.nodes.all(n, n.config.documents.size() > 0)", "change"},
-		PlaceStage:       {"stage.name != '' && node.name != ''", "role"},
+		PlaceStage:       {"stage.name != '' && node.name != '' && role.voter", "facts"},
+		PlaceStageRule:   {"stage.name != '' && cluster.nodes.size() > 0 && flags == flags", "node"},
 		PlaceStatus:      {"role.voter || node.name == ''", "cluster"},
 		PlaceNodeHealth:  {"node.name == target.name", "node.status"},
 	} {

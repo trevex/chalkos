@@ -91,6 +91,9 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	n.answered[req.Hook]++
 	call := fmt.Sprintf("%s on %s", req.Hook, n.Name)
+	if req.Staged {
+		call += " (staged)"
+	}
 	if req.Target != "" {
 		call += " for " + req.Target
 	}

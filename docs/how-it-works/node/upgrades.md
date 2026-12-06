@@ -600,6 +600,85 @@ activation before it releases the node: `DeactivateImage` has the node boot the 
 next again, and the image stays staged. A node the run could not undo it on stays held, with the
 error that says so.
 
+### Stages from a plan hook
+
+A flavor whose descriptor names a `plan` hook splits an upgrade or a delivery into stages, so the
+flavor decides which nodes go first and what must hold before the next ones follow. After the run
+takes its fence, the engine calls the hook once, on one node:
+
+| Run | Node | Image the hook runs from |
+|---|---|---|
+| upgrade | the first coordinator, by name, whose running image carries the descriptor the run follows, compared by digest | its running image |
+| upgrade, when no coordinator runs it | the first coordinator, by name, that the run upgrades, else the run's first node, once the engine staged the target image there | the staged image |
+| delivery | the first coordinator of the flavor, by name, else its first node | its running image |
+
+The target image thus plans the way to itself. A cluster in the middle of an upgrade, whose nodes
+run different older images, plans with the target's descriptor all the same. The engine reads each
+node's facts through the facts hook of the target's name, on whatever image the node runs. A node
+whose image lacks that hook fails the plan. A fact that the target's descriptor reads and an older
+image doesn't give fails the expression that reads it with `no such key`.
+
+The hook gets every node of the flavor with its running and desired config and image facts and its
+facts hook's answer, and answers with stages, as [Orchestrate a
+flavor](../../build/orchestrate-a-flavor.md#plan-hooks) describes. Each stage takes the run's
+nodes that its `select` holds for and no earlier stage took, in waves of its `order`. A last stage,
+`rest`, takes the nodes no stage took, in the waves a run without a plan has. `chalkctl upgrade`
+lists the nodes it upgrades before the run takes its fence; the stages come after, and the engine
+says each one as it starts, so the order they give can differ from that list.
+
+```text
+$ chalkctl upgrade
+plan: acmedb/plan on cp3 (running image), descriptor sha256:41c0b2e9d1a7…
+stage 1  coordinators  reboot  cp1 → cp2 → cp3
+cp1: installing acme-2, which it pulls from registry.example/acme-2
+…
+stage 2  workers  reboot  w1 → w2
+…
+upgraded 5 nodes to acme-2
+```
+
+A stage starts once the cluster settled after the wave before it. The engine reads the cluster
+again, then looks at the stage in this order:
+
+1. When its `done` holds, the stage is skipped, `skipped: done`, and its nodes move to the rest
+   stage. A node there that runs what the run gives it, found healthy and released, needs nothing.
+2. When its `requires` does not hold, the run fails before the stage's first node:
+   `stage workers requires cluster.nodes.all(n, !n.status.acmedb.leader), which does not hold`.
+   The engine checks it once and doesn't retry it.
+
+An upgrade's stages give their nodes the desired image with the run's config, and a delivery's give
+the desired config on the running image, through the same steps as a run without a plan. A stage
+whose nodes all run what it gives runs all the same: a node still held, or whose boot was not
+found healthy yet, is waited for and released.
+
+A `DENIED` answer refuses the run before any node changes:
+
+```text
+chalkctl: plan refused by acmedb/plan on cp1 (acmedb/DOWNGRADE_UNSUPPORTED): acmedb 2.4 → 2.3 is a downgrade, which the WAL format does not allow; nothing was changed
+```
+
+When the plan ran from an image the engine staged, that node keeps the image staged, and the
+refusal doesn't say that nothing was changed. The staged image replaced the image the node kept in
+its inactive slot, so `chalkctl upgrade --rollback` no longer boots that image on the node.
+
+The record keeps each stage with what the hook answered of it, its state, why it was skipped, and
+how often the run planned (`plans`). `chalkctl runs describe` lists the stages before the nodes:
+
+```text
+planned 1 time
+stage 1 coordinators (reboot): succeeded
+stage 2 workers (reboot): failed
+```
+
+`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. The
+stages the run finished run again, which leaves their nodes as they are, unless their `done`
+holds. A plan that changed refuses the resume before the record changes, so each node keeps where
+the run left it:
+
+```text
+chalkctl: the plan changed since run lab-20261205-4: coordinators, workers → workers; run the command again without --resume
+```
+
 ## A rollback boots the image before again
 
 After an upgrade, the inactive slot holds the image the node ran before, and its UKI and config

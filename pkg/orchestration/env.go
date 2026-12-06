@@ -32,7 +32,8 @@ const (
 	PlaceExpect                   // expectDegraded.when: facts, target, cluster, flags
 	PlaceConstraint               // constraints: cluster (with after), change, flags
 	PlaceConsistency              // consistency: cluster, flags
-	PlaceStage                    // a plan stage's select, requires, done: node, cluster, stage, flags
+	PlaceStage                    // a plan stage's select: node, role, cluster, stage, flags
+	PlaceStageRule                // a plan stage's requires and done: cluster, stage, flags
 	PlaceStatus                   // status.columns: node, role
 	PlaceNodeHealth               // a node health hook's args: node and target, the booting node's name alone
 	// An operation's steps: args, steps, materials, config, cluster, endpoints, flags.
@@ -87,7 +88,8 @@ var placeVars = map[Place][]string{
 	PlaceExpect:        {"facts", "target", "cluster", "flags"},
 	PlaceConstraint:    {"cluster:after", "change", "flags"},
 	PlaceConsistency:   {"cluster", "flags"},
-	PlaceStage:         {"node", "cluster", "stage", "flags"},
+	PlaceStage:         {"node", "role", "cluster", "stage", "flags"},
+	PlaceStageRule:     {"cluster", "stage", "flags"},
 	PlaceStatus:        {"node", "role"},
 	PlaceNodeHealth:    {"node:booting", "target:booting"},
 	PlaceOperation:     {"steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
@@ -353,8 +355,9 @@ type Program struct {
 	Place Place
 	Expr  string
 	prg   cel.Program
-	// reads are the configs whose documents the expression reads.
+	// reads are the configs whose documents the expression reads; out the type it gives.
 	reads configReads
+	out   *types.Type
 }
 
 type programKey struct {
@@ -425,7 +428,7 @@ func (c *Compiled) program(place Place, op, expr string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep())}
+	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep()), out: checked.OutputType()}
 	c.byKey[key] = p
 	return p, nil
 }
