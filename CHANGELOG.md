@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.16.0](https://github.com/trevex/chalkos/compare/v0.15.0...v0.16.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* effects in place of flavor actions ([#266](https://github.com/trevex/chalkos/issues/266))
+* **chalkd:** write hooks run under the node's change lock ([#260](https://github.com/trevex/chalkos/issues/260))
+* install delivers no materials ([#259](https://github.com/trevex/chalkos/issues/259))
+* flavor facts as a JSON file, no flavor part in the identity ([#258](https://github.com/trevex/chalkos/issues/258))
+* **chalkctl:** config apply bootstraps and joins a cluster ([#257](https://github.com/trevex/chalkos/issues/257))
+* **orchestration:** bootstrap, join, remove and revoke in the descriptor ([#255](https://github.com/trevex/chalkos/issues/255))
+* **nix:** embedded objects and withheld kinds as credentials ([#253](https://github.com/trevex/chalkos/issues/253))
+* **chalkd:** certificates of materials, leaves and declared files in Status ([#252](https://github.com/trevex/chalkos/issues/252))
+* **orchestration:** rotations in the descriptor ([#251](https://github.com/trevex/chalkos/issues/251))
+* **chalkd:** outputs replace the flavor's config writer ([#247](https://github.com/trevex/chalkos/issues/247))
+* flavor status as facts hooks ([#245](https://github.com/trevex/chalkos/issues/245))
+* a flavor checks deliveries through a hook ([#244](https://github.com/trevex/chalkos/issues/244))
+* move the Kubernetes and router flavors out of chalkos ([#235](https://github.com/trevex/chalkos/issues/235))
+
+### Features
+
+* a flavor checks deliveries through a hook ([#244](https://github.com/trevex/chalkos/issues/244)) ([34d37ac](https://github.com/trevex/chalkos/commit/34d37ac741ae61e8215d9fe1f4d7d30af9efac66))
+* **chalkctl:** config apply bootstraps and joins a cluster ([#257](https://github.com/trevex/chalkos/issues/257)) ([10c5cbd](https://github.com/trevex/chalkos/commit/10c5cbdd9a640e423a456cfe51577111738292a2))
+* **chalkd:** certificates of materials, leaves and declared files in Status ([#252](https://github.com/trevex/chalkos/issues/252)) ([568998a](https://github.com/trevex/chalkos/commit/568998acf0ffb94300f316d201a710680081637e))
+* **chalkd:** required units in the boot health check ([#263](https://github.com/trevex/chalkos/issues/263)) ([dca6c6b](https://github.com/trevex/chalkos/commit/dca6c6b5e64f55208a0e967c4a7776273165715f))
+* **chalkd:** the node credential as a grant and public trust files ([#264](https://github.com/trevex/chalkos/issues/264)) ([ae46913](https://github.com/trevex/chalkos/commit/ae46913564e73e81f1f67655cddde99c7d687def))
+* **chalkd:** write hooks run under the node's change lock ([#260](https://github.com/trevex/chalkos/issues/260)) ([265a7ac](https://github.com/trevex/chalkos/commit/265a7ac19717f646f5020209474aed613e2652cc))
+* flavor status as facts hooks ([#245](https://github.com/trevex/chalkos/issues/245)) ([ccdcbbf](https://github.com/trevex/chalkos/commit/ccdcbbf1308fc9f200232be9250f3e010f8613ac))
+* **hook:** program hooks learn their caller ([#241](https://github.com/trevex/chalkos/issues/241)) ([7bfa09d](https://github.com/trevex/chalkos/commit/7bfa09dba8791811c92a7019ee65df01cc0163df))
+* install delivers no materials ([#259](https://github.com/trevex/chalkos/issues/259)) ([e75b595](https://github.com/trevex/chalkos/commit/e75b59521d99867bfc16ee9354592b211b4e57cc))
+* **nix:** embedded objects and withheld kinds as credentials ([#253](https://github.com/trevex/chalkos/issues/253)) ([3cf00cb](https://github.com/trevex/chalkos/commit/3cf00cb61b5387460cc3158e581368415d215a96))
+* **nix:** materials for hook units ([#265](https://github.com/trevex/chalkos/issues/265)) ([a571936](https://github.com/trevex/chalkos/commit/a57193646b3a1f94c8a431c82786400521feed94))
+* **orchestration:** bootstrap, join, remove and revoke in the descriptor ([#255](https://github.com/trevex/chalkos/issues/255)) ([bd3ccef](https://github.com/trevex/chalkos/commit/bd3cceff1c68248cb36d746e8b06368f77790661))
+* **orchestration:** rotations in the descriptor ([#251](https://github.com/trevex/chalkos/issues/251)) ([f5a3e90](https://github.com/trevex/chalkos/commit/f5a3e907e69c58855962b682d41050cbf36e6a2b))
+* **sdk:** sim built-in invariants and the progress watchdog ([#262](https://github.com/trevex/chalkos/issues/262)) ([6ef5dfb](https://github.com/trevex/chalkos/commit/6ef5dfb541b2489e7b227757416494a840d5775c))
+* **sdk:** sim expectations and goldens ([#254](https://github.com/trevex/chalkos/issues/254)) ([be8c89f](https://github.com/trevex/chalkos/commit/be8c89f0bf11b9321b982c8f944cf88a0dfb9c4b))
+* **sdk:** sim hook models in CEL ([#256](https://github.com/trevex/chalkos/issues/256)) ([33739e7](https://github.com/trevex/chalkos/commit/33739e7a9898949cdd70a304d40561d2319bf547))
+* **sdk:** sim scenarios: types, triggers, and one runner ([#246](https://github.com/trevex/chalkos/issues/246)) ([11cf8d1](https://github.com/trevex/chalkos/commit/11cf8d19782147efcb3382e0a171da9a7d18b97d))
+* **sdk:** sim triggers for runs, answers, health and faults ([#250](https://github.com/trevex/chalkos/issues/250)) ([95337a2](https://github.com/trevex/chalkos/commit/95337a258afec3fbe403fd956451cad545ebb189))
+* **sdk:** simnode boot time, fall back, boot hang and seeded call latency ([#240](https://github.com/trevex/chalkos/issues/240)) ([7bfbebe](https://github.com/trevex/chalkos/commit/7bfbebe6a00fae7ba81ce3d14955fa42809bbb93))
+* **sdk:** simnode executor views and crash cut-off ([#242](https://github.com/trevex/chalkos/issues/242)) ([e52dc61](https://github.com/trevex/chalkos/commit/e52dc614cbf299f18bb336fdfcab7a192428874a))
+
+
+### Bug Fixes
+
+* **engine:** say the cluster health line before waking its waiters ([#261](https://github.com/trevex/chalkos/issues/261)) ([10d9680](https://github.com/trevex/chalkos/commit/10d968098f45ac5e4b7ac693294959fd2e35498c))
+
+
+### Performance Improvements
+
+* **engine:** build descriptor variables once per read of the nodes ([#236](https://github.com/trevex/chalkos/issues/236)) ([b9528af](https://github.com/trevex/chalkos/commit/b9528af35c67f3ab6818d10c955a15101ebedcf0))
+
+
+### Code Refactoring
+
+* **chalkd:** outputs replace the flavor's config writer ([#247](https://github.com/trevex/chalkos/issues/247)) ([6b14b4e](https://github.com/trevex/chalkos/commit/6b14b4eb7724a25edeeae42d479f45d6b7db35b1))
+* effects in place of flavor actions ([#266](https://github.com/trevex/chalkos/issues/266)) ([ea8ae67](https://github.com/trevex/chalkos/commit/ea8ae675d385017395c981eb5194277f60789505))
+* flavor facts as a JSON file, no flavor part in the identity ([#258](https://github.com/trevex/chalkos/issues/258)) ([83efd97](https://github.com/trevex/chalkos/commit/83efd97e1394b4ef149bb1ba2fc05ef0a582131a))
+* move the Kubernetes and router flavors out of chalkos ([#235](https://github.com/trevex/chalkos/issues/235)) ([2ac0d31](https://github.com/trevex/chalkos/commit/2ac0d31f199188725b094b5214a80c4df86d0eee))
+
 ## [0.15.0](https://github.com/trevex/chalkos/compare/v0.14.2...v0.15.0) (2026-12-06)
 
 
