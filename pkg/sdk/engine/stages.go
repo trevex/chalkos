@@ -640,7 +640,7 @@ func (p *descriptorPolicy) stageConstraints(st *Stage) error {
 	if len(p.d.Constraints) == 0 {
 		return nil
 	}
-	cluster, err := p.clusterVars()
+	cluster, err := p.clusterCopy()
 	if err != nil {
 		return err
 	}
