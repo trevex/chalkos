@@ -478,7 +478,12 @@ func (c *Cluster) Booting() bool {
 // event records a change of kind to node n, which a request of executor made, or with no
 // executor the node itself. The lock is held.
 func (n *Node) event(executor string, kind Kind, detail string) {
-	n.c.record(Event{Kind: kind, Node: n.Name, Executor: executor, Detail: detail})
+	e := Event{Kind: kind, Node: n.Name, Executor: executor, Detail: detail}
+	if executor != "" && kind != KindPull && n.fence != nil {
+		// The change is a side effect the node accepted under its fence.
+		e.Fence = n.fence.Generation
+	}
+	n.c.record(e)
 }
 
 // parse is the hook table of hooks, parsed once. The lock is held, or the cluster is new.

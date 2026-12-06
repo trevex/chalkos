@@ -41,6 +41,9 @@ type Event struct {
 	Node string
 	// Run is the run an event a simulator records is of, as a run's change of state.
 	Run string
+	// Fence is the generation of the fence a side effect came with, as the node accepted it: of a
+	// change an executor made, or a write hook's call; zero for the others.
+	Fence uint64
 	// Executor is the executor whose View sent the request, or made the change or hook call, or
 	// that crashed; it is empty for the cluster's own calls and for what a node does by itself,
 	// such as a boot or a trial's rollback at its deadline.

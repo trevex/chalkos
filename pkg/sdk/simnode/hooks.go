@@ -94,6 +94,9 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	n.answered[req.Hook]++
 	e := Event{Kind: KindHook, Node: n.Name, Executor: executorOf(ctx), Hook: req.Hook, Staged: req.Staged, Target: req.Target, Attempt: req.Attempt, Result: answer}
+	if write && n.fence != nil {
+		e.Fence = n.fence.Generation
+	}
 	if len(req.Args.GetFields()) > 0 {
 		data, _ := json.Marshal(req.Args.AsMap())
 		e.Args = string(data)
