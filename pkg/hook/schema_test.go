@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/golden"
+	"github.com/trevex/chalkos/pkg/golden"
 )
 
 type schemaUser struct {

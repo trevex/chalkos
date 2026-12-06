@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/internal/filecopy"
+	"github.com/trevex/chalkos/pkg/filecopy"
 	"golang.org/x/sys/unix"
 )
 

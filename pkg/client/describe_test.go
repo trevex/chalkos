@@ -13,7 +13,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/internal/golden"
+	"github.com/trevex/chalkos/pkg/golden"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 

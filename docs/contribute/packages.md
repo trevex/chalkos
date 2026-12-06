@@ -66,7 +66,7 @@ nodes, which have no logins, so it has no `completion` command.
 | `client` | Connections to chalkd, each with one way to verify the node: by fingerprint in maintenance mode, by the OS CA otherwise; the names chalkd's status gives the OS's certificates and trusted values; and the reason of a node's refusal, which a client matches on. |
 | `clustersecrets` | The secrets file, version 4: the OS CA, the recovery secret, and each cluster's node CA and the materials its images declare, which `Sync` and `Prune` keep in step with the declarations, the file's age encryption, the rotation of what it holds, and the lock and in-place replacement of the file, which keeps its previous version. |
 | `lab` | QEMU VMs, swtpm, the lab switch and console and the lab's supervisor, for chalklab and the end-to-end tests. |
-| `internal/filecopy` | Copies a disk image without its holes and a plain file to a new one, for chalklab, the lab and image signing. |
+| `filecopy` | Copies a disk image without its holes and a plain file to a new one, for chalklab, the lab and image signing. |
 
 ## Node agent
 
@@ -200,10 +200,9 @@ Test helpers live in packages of their own:
 | `chalkd/renewal/renewaltest` | Runs a renewal in a synctest bubble and hands the test each check. |
 | `cli/clitest` | Checks of the programs' cobra command trees. |
 | `console/consoletest` | A fake client and test nodes for the console, and helpers that run it on a terminal of 80 columns and 25 lines and compare its screen. |
+| `golden` | Compares a test's output with a golden file, which `go test -update` rewrites. |
 | `hook/hooktest` | Checks that a hook program keeps the hook protocol: its description, standard output, exit statuses, deadlines and answers. |
 | `image/imagetest` | Small disk images, db signers, signed EFI binaries and reads and writes of a test image's ESP. |
-| `internal/golden` | Compares a test's output with a golden file, which `go test -update` rewrites. |
-| `internal/netnstest` | Runs a test in a user and network namespace of its own. |
 | `ociimage/ocitest` | In-memory OCI registries and small chalkos images. |
 | `pki/pkitest` | Node CAs. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
