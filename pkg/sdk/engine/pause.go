@@ -254,7 +254,9 @@ func (e *Engine) pause(ctx context.Context, why string, obs HealthObservation, w
 			case errors.Is(err, errStopRequested):
 				return e.stopAt(where)
 			case errors.Is(err, errMaxPause):
-				if last, ok := h.degraded(); ok {
+				// A pause for degraded health ends with the health's last look; one at a gate's
+				// timeout keeps the gate's answer, which paused it, though health degraded since.
+				if last, ok := h.degraded(); ok && why == PausedDegraded {
 					obs = last
 				}
 				return e.pauseEnds(where, obs)

@@ -163,7 +163,12 @@ func TestCheck(t *testing.T) {
 			p := d.Phases["ready"]
 			p.OnTimeout = "pause"
 			d.Phases["ready"] = p
-		}, []string{"chalkos.orchestration.phases.ready.timeout: ready pauses on a timeout it names; give its gates a timeout"}},
+		}, []string{"chalkos.orchestration.phases.ready.timeout: ready pauses on a timeout it names; give its gates a positive timeout"}},
+		"ready pauses on a negative timeout": {func(d *Descriptor, _ map[string]hook.Handler) {
+			p := d.Phases["ready"]
+			p.OnTimeout, p.Timeout = "pause", Duration(-time.Minute)
+			d.Phases["ready"] = p
+		}, []string{"chalkos.orchestration.phases.ready.timeout: ready pauses on a timeout it names; give its gates a positive timeout"}},
 		"pause after the hold": {func(d *Descriptor, _ map[string]hook.Handler) {
 			p := d.Phases["delivered"]
 			p.OnTimeout = "pause"

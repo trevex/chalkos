@@ -165,8 +165,8 @@ func (c *checks) phases(d *Descriptor) {
 			if slices.Contains(Phases, name) && name != "beforeReboot" && name != "beforeDelivery" && name != "ready" {
 				c.add(at+".onTimeout", "only beforeReboot, beforeDelivery and ready pause on a timeout")
 			}
-			if name == "ready" && p.Timeout == 0 {
-				c.add(at+".timeout", "ready pauses on a timeout it names; give its gates a timeout")
+			if name == "ready" && p.Timeout <= 0 {
+				c.add(at+".timeout", "ready pauses on a timeout it names; give its gates a positive timeout")
 			}
 		default:
 			c.add(at+".onTimeout", "%q; it is pause or fail", p.OnTimeout)

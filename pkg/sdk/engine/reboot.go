@@ -1087,6 +1087,14 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 			return errors.New("it reported no boot ID before its reboot, so its boot cannot be told from the boot before")
 		}
 		if notReady != nil {
+			// A gate's RETRY that asks for a look after the ready phase's deadline is looked at again
+			// at the deadline, which then times the gates out, rather than once the wait's timeout
+			// has run out: a phase that pauses on its timeout pauses the run.
+			if l, later := errors.AsType[poll.Later](notReady); later && readyTimeout > 0 && !readyFrom.IsZero() {
+				if left := time.Until(readyFrom.Add(readyTimeout)); l.After > left {
+					return readyFailure{poll.Later{After: left, Err: notReady}}
+				}
+			}
 			return readyFailure{notReady}
 		}
 		return nil

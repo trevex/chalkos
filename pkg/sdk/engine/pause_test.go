@@ -714,3 +714,49 @@ func TestReadyGatePauseStopsAndResumeContinues(t *testing.T) {
 		}
 	})
 }
+
+// A pause at a ready gate that outlasts MaxPause keeps the gate's answer, which paused the run,
+// in the record and the error, though cluster health degraded during the pause.
+func TestReadyGatePauseKeepsTheGateAnswer(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, readyPause)
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		degradeAt(t, c, nodes, "caught-up", "db-1", time.Hour)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.MaxPause = 5 * time.Minute
+		rec, err := runAll(t, e, req)
+		paused, ok := errors.AsType[*PausedError](err)
+		if !ok {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		for what, h := range map[string]*HealthObservation{"record": rec.Health, "error": &paused.Health} {
+			if h == nil || h.Result != "DENIED" || h.Reason != "acmedb/LAGGING" || h.Message != "behind" {
+				t.Errorf("the %s's health %+v, want the gate's DENIED acmedb/LAGGING", what, h)
+			}
+		}
+		if rec.Reason != PausedGateTimeout {
+			t.Errorf("reason %q", rec.Reason)
+		}
+	})
+}
+
+// A ready gate whose RETRY asks for a look after the ready phase's timeout, and after the wait's
+// --timeout, pauses the run at the phase's timeout rather than failing it at --timeout.
+func TestReadyGateRetryPastTheTimeoutPauses(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, readyPause)
+		nodes[0].Script = map[string][]string{"caught-up": {"RETRY 120s still catching up"}}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.Timeout, req.MaxPause = 90*time.Second, 5*time.Minute
+		rec, err := runAll(t, e, req)
+		if paused, ok := errors.AsType[*PausedError](err); !ok || paused.At != "at db-1's ready gate" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if rec.State != Paused || rec.Reason != PausedGateTimeout || rec.Health == nil || rec.Health.Result != "RETRY" {
+			t.Errorf("record %s %s %+v", rec.State, rec.Reason, rec.Health)
+		}
+		if !out.has("run: paused: GateTimeout at a safe point (at db-1's ready gate); resumes 1m after the cluster is healthy") {
+			t.Errorf("lines:\n%s", out)
+		}
+	})
+}
