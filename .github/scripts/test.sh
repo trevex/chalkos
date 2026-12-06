@@ -154,9 +154,9 @@ expect pass "a match the previous issue lists is not new" test ! -s "$vulnix/new
 sed 's/| 9.8 |/| 9.9 |/' "$vulnix/previous.md" >"$vulnix/rescored.md"
 vulnix_issue "$vulnix/rescored.md"
 expect pass "a changed score does not make a match new" test ! -s "$vulnix/new.md"
-cp "$vulnix/reports/node-kvm.json" "$vulnix/reports/router-kvm.json"
+cp "$vulnix/reports/node-kvm.json" "$vulnix/reports/base-kvm.json"
 vulnix_issue "$vulnix/previous.md"
-expect pass "the same match in another image is new" grep -qxF -- '| router-kvm | systemd | CVE-2026-0001 | 9.8 |' "$vulnix/new.md"
+expect pass "the same match in another image is new" grep -qxF -- '| base-kvm | systemd | CVE-2026-0001 | 9.8 |' "$vulnix/new.md"
 expect pass "the match the previous issue lists stays old" test "$(wc -l <"$vulnix/new.md")" = 1
 rm -rf "$vulnix"
 

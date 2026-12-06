@@ -1,11 +1,10 @@
 # Updates the flake's inputs each Monday, which Renovate leaves alone: nix flake update moves every
 # input of flake.lock, nixpkgs, go-overlay with the inputs it brings, and bombon, to its newest
-# revision. update-pins and update-vendor-hash then set what follows from them, as a change of
-# nixpkgs can change how the Kubernetes sources and the Go modules' download hash. The workflow resets the
-# branch bot/update-flake-lock to main, replacing what it held, commits the change there through
-# GitHub's API, which signs the commit as the release GitHub App's bot, and opens a pull request
-# from it, or updates the open one, labelled dependencies and e2e, with the inputs' revisions in
-# its description. A run that changes nothing does nothing. The App's token makes the commit and
+# revision. update-vendor-hash then sets what follows from them, as a change of nixpkgs can change
+# how the Go modules' download hash. The workflow resets the branch bot/update-flake-lock to main,
+# replacing what it held, commits the change there through GitHub's API, which signs the commit as
+# the release GitHub App's bot, and opens a pull request from it, or updates the open one,
+# labelled dependencies and e2e, with the inputs' revisions in its description. A run that changes nothing does nothing. The App's token makes the commit and
 # opens the pull request, so that ci runs on it.
 #
 # Started by hand with dry-run, the workflow lists what it would change in the run's summary and
@@ -65,12 +64,11 @@ jobs:
             echo "changed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          nix run .#update-pins
           nix run .#update-vendor-hash
           # The description's backticks and jq's variables stay as they are.
           # shellcheck disable=SC2016
           {
-            echo 'Updates the inputs of `flake.lock` with `nix flake update`, and what follows from them with `nix run .#update-pins` and `nix run .#update-vendor-hash`.'
+            echo 'Updates the inputs of `flake.lock` with `nix flake update`, and what follows from them with `nix run .#update-vendor-hash`.'
             echo
             echo '| Input | Old | New |'
             echo '| --- | --- | --- |'
