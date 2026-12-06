@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,12 @@ type ExploreSpec struct {
 	// Horizon replaces the scenario's.
 	Horizon time.Duration `yaml:"horizon,omitempty" json:"horizon,omitempty"`
 	Faults  FaultRates    `yaml:"faults,omitempty" json:"faults,omitzero"`
+	// Only, when set, are the decisions that may fire, by key, as a shrunk failure keeps them.
+	Only []string `yaml:"only,omitempty" json:"only,omitempty"`
+	// CrashAt every adds a crash sweep: a run per side effect of a clean run, its executor
+	// crashing right after the node took it and resumed after each wait of ResumeAfter.
+	CrashAt     string          `yaml:"crashAt,omitempty" json:"crashAt,omitempty"`
+	ResumeAfter []time.Duration `yaml:"resumeAfter,omitempty" json:"resumeAfter,omitempty"`
 }
 
 // FaultRates are the probabilities of the faults an exploration injects.
@@ -126,6 +133,9 @@ func (x *ExploreSpec) check(e *errs) {
 	if x.Schedules < 0 {
 		e.add("explore.schedules", "is not negative")
 	}
+	if x.CrashAt != "" && x.CrashAt != "every" {
+		e.add("explore.crashAt", "%q is not every", x.CrashAt)
+	}
 }
 
 // exploring is a simulation's exploration: its seed, its rates, and the faults that fired.
@@ -136,7 +146,10 @@ type exploring struct {
 	// fired, as "down db-5 at +17m for 4m12s"; crashes counts the crashes.
 	counts  map[string]int
 	fired   []string
+	keys    []string
 	crashes int
+	// only, when set, are the decisions that may fire, by key: a shrink's.
+	only map[string]bool
 	// flapUntil is the end of a health flap.
 	flapUntil time.Time
 }
@@ -149,11 +162,15 @@ func (x *exploring) decide(point string, rate float64) (string, bool) {
 	}
 	x.counts[point]++
 	key := fmt.Sprintf("%s#%d", point, x.counts[point])
-	return key, simrand.Decide(x.seed, key) < rate
+	return key, simrand.Decide(x.seed, key) < rate && x.allowed(key)
 }
 
-// fire notes a fault that fired. rt.mu is held.
-func (x *exploring) fire(format string, args ...any) {
+// allowed reports whether the decision of key may fire.
+func (x *exploring) allowed(key string) bool { return x.only == nil || x.only[key] }
+
+// fire notes a fault that fired, by its decision's key. rt.mu is held.
+func (x *exploring) fire(key, format string, args ...any) {
+	x.keys = append(x.keys, key)
 	x.fired = append(x.fired, fmt.Sprintf(format, args...)+fmt.Sprintf(" at +%v", time.Since(epoch)))
 }
 
@@ -178,8 +195,8 @@ func (rt *runtime) injected(call simnode.Call) (string, bool) {
 		{"failed", "FAILED injected", x.rates.HookFailed},
 		{"hang", "HANG", x.rates.HookHang},
 	} {
-		if _, ok := x.decide(point+"/"+f.name, f.rate); ok {
-			x.fire("hook %s on %s: %s", call.Hook, call.Node, f.answer)
+		if key, ok := x.decide(point+"/"+f.name, f.rate); ok {
+			x.fire(key, "hook %s on %s: %s", call.Hook, call.Node, f.answer)
 			return f.answer, true
 		}
 	}
@@ -205,10 +222,10 @@ func (rt *runtime) inject(cluster string, e simnode.Event) {
 			rate float64
 			flag *bool
 		}{{"bootFails", x.rates.BootFails, &n.Unhealthy}, {"fallsBack", x.rates.FallsBack, &n.FallsBack}, {"bootHangs", x.rates.BootHangs, &n.BootHangs}} {
-			_, ok := x.decide("reboot/"+e.Node+"/"+f.name, f.rate)
+			key, ok := x.decide("reboot/"+e.Node+"/"+f.name, f.rate)
 			*f.flag = ok
 			if ok {
-				x.fire("%s of %s", f.name, e.Node)
+				x.fire(key, "%s of %s", f.name, e.Node)
 			}
 		}
 	}
@@ -216,14 +233,14 @@ func (rt *runtime) inject(cluster string, e simnode.Event) {
 	var crash *Run
 	if isSide && e.Executor != "" {
 		point := fmt.Sprintf("%s/%s", e.Kind, e.Node)
-		if _, ok := x.decide(point+"/loseAnswers", x.rates.LoseAnswers); ok {
+		if key, ok := x.decide(point+"/loseAnswers", x.rates.LoseAnswers); ok {
 			n.LoseAnswers++
-			x.fire("lose the answer of %s", e)
+			x.fire(key, "lose the answer of %s", e)
 		}
-		if _, ok := x.decide(point+"/crash", x.rates.Crash.Rate); ok && x.crashes < 3 {
+		if key, ok := x.decide(point+"/crash", x.rates.Crash.Rate); ok && x.crashes < 3 {
 			if r, running := rt.runOf[[2]string{cluster, e.Executor}]; running {
 				x.crashes++
-				x.fire("crash %s after %q", e.Executor, e)
+				x.fire(key, "crash %s after %q", e.Executor, e)
 				crash = &r
 			}
 		}
@@ -266,12 +283,12 @@ func (rt *runtime) tick() *sync.WaitGroup {
 				cl := rt.clusters[c.Name]
 				for _, name := range slices.Sorted(maps.Keys(cl.Nodes)) {
 					key := fmt.Sprintf("minute/%d/%s/down", minute, name)
-					if simrand.Decide(x.seed, key) >= x.rates.Down.Rate {
+					if simrand.Decide(x.seed, key) >= x.rates.Down.Rate || !x.allowed(key) {
 						continue
 					}
 					lasting := span(x.rates.Down.Lasting).Draw(x.seed, key+"/lasting")
 					rt.mu.Lock()
-					x.fire("down %s for %v", name, lasting)
+					x.fire(key, "down %s for %v", name, lasting)
 					rt.mu.Unlock()
 					f := Fault{Node: name, Do: Down, Lasting: max(lasting, time.Second)}
 					rt.do(action{cluster: c.Name, do: func() {
@@ -289,11 +306,11 @@ func (rt *runtime) tick() *sync.WaitGroup {
 				}
 			}
 			key := fmt.Sprintf("minute/%d/healthFlap", minute)
-			if simrand.Decide(x.seed, key) < x.rates.HealthFlap.Rate {
+			if simrand.Decide(x.seed, key) < x.rates.HealthFlap.Rate && x.allowed(key) {
 				lasting := span(x.rates.HealthFlap.Lasting).Draw(x.seed, key+"/lasting")
 				rt.mu.Lock()
 				x.flapUntil = time.Now().Add(lasting)
-				x.fire("health flap for %v", lasting)
+				x.fire(key, "health flap for %v", lasting)
 				rt.mu.Unlock()
 			}
 		}
@@ -376,7 +393,7 @@ func Explore(t *testing.T, sc Scenario, seeds ...uint64) {
 					if schedule == 0 {
 						first, firstHistory = out, hist
 						if len(problems) > 0 {
-							t.Errorf("seed %d: %s\n  faults that fired: %s", seed, strings.Join(problems, "\n  "), strings.Join(r.faults, "; "))
+							t.Errorf("seed %d: %s\n  faults that fired: %s\n%s", seed, strings.Join(problems, "\n  "), strings.Join(r.faults, "; "), shrinkReport(t, sc, seed))
 						}
 						continue
 					}
@@ -395,6 +412,24 @@ func Explore(t *testing.T, sc Scenario, seeds ...uint64) {
 			t.Errorf("sometimes %q: never in %d seeds", name, len(seeds))
 		}
 	}
+	if spec.CrashAt == "every" {
+		t.Run("crash-sweep", func(t *testing.T) { CrashSweep(t, sc, spec.ResumeAfter, nil) })
+	}
+}
+
+// shrinkReport shrinks a failing seed and writes the shrunk scenario to
+// testdata/failures/<name>-<seed>.yaml, and says what it kept and where it is.
+func shrinkReport(t *testing.T, sc Scenario, seed uint64) string {
+	shrunk, problems, ok := Shrink(t, sc, seed)
+	if !ok {
+		return "  shrinking: the seed did not fail again"
+	}
+	path := filepath.Join("testdata", "failures", fmt.Sprintf("%s-%d.yaml", cmpOr(sc.Name, "scenario"), seed))
+	where := "minimal scenario: " + path
+	if err := WriteScenario(path, shrunk); err != nil {
+		where = "the minimal scenario was not written: " + err.Error()
+	}
+	return fmt.Sprintf("  shrunk to %d faults: %s\n  its problems: %s\n  %s", len(shrunk.Explore.Only), strings.Join(shrunk.Explore.Only, ", "), strings.Join(problems, "; "), where)
 }
 
 // golden2 is a diff of two outcomes.
