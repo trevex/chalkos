@@ -147,3 +147,55 @@ func TestOrchestrationCheckSecrets(t *testing.T) {
 		t.Errorf("with --secrets: exit %d: %s", status, errOut)
 	}
 }
+
+// --delivery-check names the hook chalkd calls before a delivery, which hooks.json records as its
+// point; a hook not shaped as a delivery check fails the check.
+func TestOrchestrationCheckDeliveryCheck(t *testing.T) {
+	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
+	check := hook.DeliveryCheck("check-delivery", func(context.Context, hook.Call, hook.Delivery) hook.Result[hook.DeliveryFacts] {
+		return hook.OK(hook.DeliveryFacts{}, "")
+	})
+	quorum := hook.Read("quorum", func(context.Context, hook.Call, quorumArgs) hook.Result[hook.None] {
+		return hook.OK(hook.None{}, "")
+	})
+	program, err := protojson.Marshal(&hookv1.ProgramResponse{Response: &hookv1.ProgramResponse_Description{Description: hook.Describe(quorum, check)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "describe-0.json"), program, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := filepath.Join(dir, "spec.json")
+	var m map[string]any
+	data, err := os.ReadFile(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["check-delivery"] = map[string]any{"builtin": false, "program": []string{"/nix/store/aaaa-hooks/bin/hooks"}, "role": "operator", "sandbox": map[string]any{}, "describe": filepath.Join(dir, "describe-0.json")}
+	if data, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spec, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	status, _, errOut := hooksChalkd(t, "", "orchestration", "check", "--flavor", "acmedb", "--hooks", spec, "--delivery-check", "check-delivery", "--out", out)
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errOut)
+	}
+	hooks, err := os.ReadFile(filepath.Join(out, "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := hook.ParseTable(hooks)
+	if err != nil || table.Points.DeliveryCheck != "check-delivery" {
+		t.Errorf("hooks.json names the delivery check %q: %v", table.Points.DeliveryCheck, err)
+	}
+	status, _, errOut = hooksChalkd(t, "", "orchestration", "check", "--flavor", "acmedb", "--hooks", spec, "--delivery-check", "quorum", "--out", filepath.Join(dir, "bad"))
+	if status == 0 || !strings.Contains(errOut, "the delivery check quorum takes arguments of its own") {
+		t.Errorf("a quorum hook as the delivery check: exit %d: %s", status, errOut)
+	}
+}

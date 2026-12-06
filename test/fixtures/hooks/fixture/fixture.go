@@ -1,6 +1,6 @@
 // Package fixture is the hooks of the test image's fixture hook program: a read hook that echoes,
-// a write hook that retries once, a hook that denies, one with a credential, and one that shows
-// what its unit's sandbox lets it see.
+// a write hook that retries once, a hook that denies, one with a credential, one that shows what
+// its unit's sandbox lets it see, and the image's delivery check.
 package fixture
 
 import (
@@ -82,5 +82,29 @@ func Handlers() []hook.Handler {
 			slog.Info("logging in")
 			return hook.OK(hook.None{}, "logged in")
 		}),
+		hook.DeliveryCheck("check-delivery", checkDelivery, hook.Reasons("REFUSED")),
 	}
+}
+
+// RefusedMessage is the Greeting message the delivery check refuses.
+const RefusedMessage = "refuse this delivery"
+
+// BusyFile is the file whose presence makes the delivery check answer that the node is busy.
+const BusyFile = "/run/chalktest-busy"
+
+// checkDelivery refuses config whose Greeting's message is RefusedMessage and answers busy while
+// BusyFile exists.
+func checkDelivery(_ context.Context, _ hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
+	if d.Config != nil {
+		for _, doc := range d.Config.Documents {
+			spec, _ := doc["spec"].(map[string]any)
+			if doc["kind"] == "Greeting" && spec["message"] == RefusedMessage {
+				return hook.Denied[hook.DeliveryFacts]("REFUSED", "the fixture refuses a Greeting of %q", RefusedMessage)
+			}
+		}
+	}
+	if _, err := os.Stat(BusyFile); err == nil {
+		return hook.Retry[hook.DeliveryFacts](time.Second, "%s exists", BusyFile)
+	}
+	return hook.OK(hook.DeliveryFacts{}, "%s delivery checked", d.Phase)
 }

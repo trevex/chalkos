@@ -1,6 +1,6 @@
 # The hooks of the image's flavor and its orchestration descriptor: chalkos.hooks names the hook
-# programs and chalkd's built-in hooks, and chalkos.orchestration tells fleet tools how to upgrade
-# and reconfigure the flavor's nodes. A check derivation runs each program's Describe and chalkd's
+# programs and chalkd's built-in hooks, chalkos.nodeHooks those chalkd itself calls, and
+# chalkos.orchestration tells fleet tools how to upgrade and reconfigure the flavor's nodes. A check derivation runs each program's Describe and chalkd's
 # built-in descriptions, checks the descriptor against them with chalkd orchestration check, and
 # gives the image /etc/chalkos/hooks.json and /etc/chalkos/orchestration.json only when every check
 # passes. Nothing it builds is read back into the evaluation.
@@ -15,6 +15,7 @@ let
   inherit (lib) mkOption types;
   inherit (config.chalkos) flavor hooks;
   cfg = config.chalkos.orchestration;
+  deliveryCheck = config.chalkos.nodeHooks.deliveryCheck;
   image = chalkosLib.internal.imageText config.chalkos.image.name;
 
   # types.attrs would give an option of it without a definition the value { }.
@@ -310,7 +311,10 @@ let
         "chalkos.orchestration is set, but ${image} carries no flavor; set chalkos.flavor in the flavor's module"
     ++ lib.mapAttrsToList (
       name: _: "chalkos.hooks.${name}: give it a program or builtin = true, not both"
-    ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks);
+    ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks)
+    ++ lib.optional (
+      deliveryCheck != null && !(hooks ? ${deliveryCheck.name})
+    ) "chalkos.nodeHooks.deliveryCheck names ${deliveryCheck.name}, which is no hook of chalkos.hooks";
 
   programs = lib.unique (lib.filter (p: p != null) (lib.mapAttrsToList (_: h: h.program) hooks));
   # Each distinct program describes itself once, into describe-<its index>.json.
@@ -345,8 +349,12 @@ let
         chalkd hooks describe --flavor ${lib.escapeShellArg flavor} > describe/builtin.json
         cd describe
         chalkd orchestration check --flavor ${lib.escapeShellArg flavor} --hooks ${hooksSpec} --out $out ${
-          lib.optionalString (secrets != null) "--secrets ${secrets}"
-        } ${lib.optionalString (cfg != null) source}
+          lib.optionalString (
+            deliveryCheck != null
+          ) "--delivery-check ${lib.escapeShellArg deliveryCheck.name}"
+        } ${lib.optionalString (secrets != null) "--secrets ${secrets}"} ${
+          lib.optionalString (cfg != null) source
+        }
       '';
 in
 {
@@ -420,6 +428,21 @@ in
         }
       )
     );
+  };
+
+  options.chalkos.nodeHooks.deliveryCheck = mkOption {
+    type = types.nullOr hookValue;
+    default = null;
+    example = lib.literalExpression "config.chalkos.hooks.check-delivery";
+    description = ''
+      The hook of `chalkos.hooks` that chalkd calls before a delivery changes the node: config,
+      materials or trust delivered to the running image, config for a staged or upgraded image,
+      run from that image's store, and an install. The hook is a delivery check, as
+      `hook.DeliveryCheck` builds one: it reads alone, takes the delivery as its arguments and runs
+      2 minutes at most. `RESULT_OK` lets the delivery go on, `RESULT_DENIED` refuses it with the
+      hook's reason, and `RESULT_RETRY` refuses it as busy (`chalkos.dev/DELIVERY_BUSY`), which
+      chalkctl delivers again after the delay. A hook that fails refuses the delivery too.
+    '';
   };
 
   options.chalkos.orchestration = mkOption {

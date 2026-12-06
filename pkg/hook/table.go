@@ -31,13 +31,22 @@ const (
 	RoleNode     = "node"
 )
 
-// Table is an image's hook table: every hook of its flavor.
+// Table is an image's hook table: every hook of its flavor, and the hooks chalkd itself calls at
+// its points.
 type Table struct {
 	APIVersion string           `json:"apiVersion"`
 	Flavor     string           `json:"flavor"`
 	Hooks      map[string]Entry `json:"hooks"`
+	Points     Points           `json:"points,omitzero"`
 
 	schemas map[string]*hookv1.HookSchema
+}
+
+// Points are the hooks of a table that chalkd calls itself, by their names; empty for none.
+type Points struct {
+	// DeliveryCheck is the hook chalkd calls before a delivery changes the node, as DeliveryCheck
+	// declares it.
+	DeliveryCheck string `json:"deliveryCheck,omitempty"`
 }
 
 // Entry is one hook of a table: a program, run with Sandbox, or a built-in hook of chalkd's
@@ -78,7 +87,30 @@ func ParseTable(data []byte) (*Table, error) {
 		}
 		t.schemas[name] = s
 	}
+	if err := t.checkPoints(); err != nil {
+		return nil, fmt.Errorf("hooks.json: %w", err)
+	}
 	return &t, nil
+}
+
+// checkPoints checks that each point names a hook of the table of the shape the point calls.
+func (t *Table) checkPoints() error {
+	name := t.Points.DeliveryCheck
+	if name == "" {
+		return nil
+	}
+	s, ok := t.schemas[name]
+	switch {
+	case !ok:
+		return fmt.Errorf("the delivery check %s is no hook of the table", name)
+	case s.Effect != hookv1.HookSchema_EFFECT_READ:
+		return fmt.Errorf("the delivery check %s writes; a delivery check reads alone", name)
+	case !proto.Equal(s.Args, DeliverySchema()):
+		return fmt.Errorf("the delivery check %s takes arguments of its own; it takes %s, as hook.DeliveryCheck declares them", name, DeliveryAPIVersion)
+	case s.Timeout.AsDuration() > MaxDeliveryTimeout:
+		return fmt.Errorf("the delivery check %s may run %v; a delivery check runs %v at most", name, s.Timeout.AsDuration(), MaxDeliveryTimeout)
+	}
+	return nil
 }
 
 // check checks the entry of the hook called name and returns its schema.

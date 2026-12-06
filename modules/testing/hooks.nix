@@ -33,7 +33,11 @@ in
       role = "reader";
       sandbox = chalkosLib.sandbox.noExec;
     };
+    check-delivery = chalkosLib.hook { inherit program; };
   };
+  # Refuses a Greeting whose message is "refuse this delivery", and any delivery while
+  # /run/chalktest-busy exists.
+  chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
   # chalkctl chalktest greet, or ct greet: echo on one node of the cluster, its message the output.
   chalkos.orchestration = {
     commands.names = [

@@ -153,7 +153,10 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
 		return err
 	}
-	resp, err := conn.ApplyConfig(applyCtx, req)
+	// A node whose delivery check finds it busy is asked again, as it says, for a while.
+	resp, err := client.ApplyConfigWaiting(applyCtx, conn, req, func(why string, _ time.Duration) {
+		e.say("%s: waiting: %s", n.name, why)
+	})
 	if _, fenced := Fenced(err); fenced {
 		// The node refused the config: nothing is on trial.
 		e.noteFenced(err)

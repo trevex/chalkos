@@ -25,7 +25,7 @@ import (
 // flavor's descriptor against its hooks and write the files the image carries.
 func orchestrationCommand() *cobra.Command {
 	group := cli.Group(&cobra.Command{Use: "orchestration", Short: "Check a flavor's orchestration descriptor"})
-	var flavorName, spec, out, secrets string
+	var flavorName, spec, out, secrets, deliveryCheck string
 	check := &cobra.Command{
 		Use:   "check [DESCRIPTOR.json]",
 		Short: "Check a descriptor against its hooks and write hooks.json and orchestration.json",
@@ -34,14 +34,15 @@ func orchestrationCommand() *cobra.Command {
 			"--hooks maps each hook's name to its builtin, program, role and sandbox, and to describe:\n" +
 			"the file holding the description its program, or chalkd hooks describe, printed. Without a\n" +
 			"descriptor it writes hooks.json alone. --secrets names the image's secrets.json, whose\n" +
-			"materials the descriptor's operations issue from.",
+			"materials the descriptor's operations issue from. --delivery-check names the hook chalkd calls\n" +
+			"before a delivery changes the node, which must be a delivery check.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var descriptor string
 			if len(args) == 1 {
 				descriptor = args[0]
 			}
-			problems, err := checkOrchestration(flavorName, spec, out, secrets, descriptor)
+			problems, err := checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descriptor)
 			if err != nil {
 				return err
 			}
@@ -58,6 +59,7 @@ func orchestrationCommand() *cobra.Command {
 	check.Flags().StringVar(&spec, "hooks", "", "the hooks as the image's modules declare them, as JSON")
 	check.Flags().StringVar(&out, "out", "", "the directory to write hooks.json and orchestration.json to")
 	check.Flags().StringVar(&secrets, "secrets", "", "the image's secrets.json, its declarations of materials")
+	check.Flags().StringVar(&deliveryCheck, "delivery-check", "", "the hook chalkd calls before a delivery changes the node")
 	for _, f := range []string{"flavor", "hooks", "out"} {
 		_ = check.MarkFlagRequired(f)
 	}
@@ -77,8 +79,9 @@ type hookSpec struct {
 
 // checkOrchestration writes the hook table of the hooks the file spec declares, and the
 // descriptor, when there is one, to out, and returns the descriptor's problems, checked against
-// the declarations of materials in the file secrets, when one is named.
-func checkOrchestration(flavorName, spec, out, secrets, descriptor string) ([]orchestration.Problem, error) {
+// the declarations of materials in the file secrets, when one is named. deliveryCheck names the
+// table's delivery check; empty for none.
+func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descriptor string) ([]orchestration.Problem, error) {
 	data, err := os.ReadFile(spec)
 	if err != nil {
 		return nil, err
@@ -89,7 +92,8 @@ func checkOrchestration(flavorName, spec, out, secrets, descriptor string) ([]or
 	if err := dec.Decode(&specs); err != nil {
 		return nil, fmt.Errorf("%s: %w", spec, err)
 	}
-	table := hook.Table{APIVersion: hook.TableAPIVersion, Flavor: flavorName, Hooks: map[string]hook.Entry{}}
+	table := hook.Table{APIVersion: hook.TableAPIVersion, Flavor: flavorName, Hooks: map[string]hook.Entry{},
+		Points: hook.Points{DeliveryCheck: deliveryCheck}}
 	descriptions := map[string]*hookv1.Description{}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(specs)) {

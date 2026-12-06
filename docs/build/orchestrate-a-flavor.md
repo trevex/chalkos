@@ -390,6 +390,63 @@ upgrade to 9f3e1b0c2d4a (v1.5.0) failed: rolled back to 5d01a7c3e9b2 (v1.4.0)
   health check acmedb/local-ready DENIED acmedb/WAL_CORRUPT "wal segment 0000000A unreadable"
 ```
 
+## The delivery check
+
+`chalkos.nodeHooks.deliveryCheck` names a hook that chalkd itself calls before a delivery changes
+the node. It sees what the node would run and refuses what the flavor must never run with, such
+as materials of another kind of node than the config gives it, or a delivery while the flavor's
+service is in the middle of a membership change.
+
+```nix
+chalkos.hooks.check-delivery = chalkosLib.hook { inherit program; };
+chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
+```
+
+chalkd calls it for each of these, before the image's rules:
+
+| Delivery | `phase` | Hook run from |
+| --- | --- | --- |
+| `ApplyConfig` to the running image, and its dry run (`dryRun` set) | `apply` | the running image |
+| config for the image staged in the inactive slot, and for the image an upgrade writes | `staged` | that image's store |
+| an install, from the installer or in place | `install` | the installed image's store |
+
+The hook gets the delivery as its arguments, in the fixed shape of `delivery.chalkos.dev/v1`:
+the config the node runs once it is applied and the one it runs now, each with its version and
+its documents with their defaults, redacted as the rules see them; the materials the delivery
+carries, without keys or secret values; what the node trusts; and whether the node certificate
+is replaced. In Go, `hook.DeliveryCheck` declares it, and `hook.Delivery` holds the arguments:
+
+```go
+hook.DeliveryCheck("check-delivery", func(ctx context.Context, c hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
+	if d.Materials != nil && kindOf(d.Materials) != nodeType(d.Config, c.Self) {
+		return hook.Denied[hook.DeliveryFacts]("MATERIALS_KIND", "the materials are a %s's", kindOf(d.Materials))
+	}
+	if busy := agentBusy(ctx); busy != "" {
+		return hook.Retry[hook.DeliveryFacts](5*time.Second, "%s", busy)
+	}
+	return hook.OK(hook.DeliveryFacts{}, "")
+}, hook.Reasons("MATERIALS_KIND"))
+```
+
+The answer decides the delivery:
+
+| Answer | What chalkd does |
+| --- | --- |
+| `OK` | goes on; `facts.warnings` join the delivery's warnings |
+| `DENIED` | refuses it as a failed precondition with the hook's reason; nothing changed |
+| `RETRY` | refuses it with `chalkos.dev/DELIVERY_BUSY` and the delay; chalkctl delivers again after it, for up to 2 minutes |
+| the hook fails | refuses it with `chalkos.dev/HOOK_FAILED` |
+
+```text
+$ chalkctl config apply db-2
+db-2: waiting: acmedb/check-delivery: member db-3 is joining (retry in 5s)
+db-2 runs config sha256:4b1f…
+```
+
+chalkd holds the node's change lock while the check runs, so the build refuses a delivery check
+that writes, takes other arguments than `hook.DeliveryCheck` gives it, or may run longer than 2
+minutes.
+
 ## Cluster health
 
 `health.cluster` names the hooks that judge the whole cluster. Each runs `on.anyOf`, on the node

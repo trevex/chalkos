@@ -1603,6 +1603,9 @@ message SectionError {
 //     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
 //     call names no run or step, or one too long or not valid as a name, or the step holds the
 //     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
+//   - chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
+//     the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
+//     to deliver again. The code is ABORTED.
 //   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
 //     secret, and the request sent none.
 //
