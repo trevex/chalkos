@@ -190,15 +190,19 @@ table, or `operator` for a staged call, whose hook's role it does not read.
    step waits until the first has recorded its result, and looks for a recorded result. A result
    file that cannot be read fails the call with `INTERNAL`, as the step may have run.
 3. It checks the arguments against the hook's schema.
-4. It checks the fence once more, just before the hook starts, and refuses the call with the
+4. For a write hook, it takes the node's change lock, the one `ApplyConfig`, upgrades and
+   rollbacks hold, and keeps it until the hook answers, so no delivery changes the node under the
+   hook. While another change holds the lock, it answers `RESULT_RETRY` after 5 seconds, naming the
+   change, without running the hook or recording a result.
+5. It checks the fence once more, just before the hook starts, and refuses the call with the
    fence's reason when a newer token was admitted meanwhile. It runs the hook: a built-in hook in chalkd's process, a program as a transient unit
    ([Hook units](sandbox.md#hook-units)). A staged call holds the lock of upgrades while it runs,
    so the inactive slot stays as it is, and leaves the node's other changes free.
-5. It checks the answer: it came within the hook's timeout, a result is given and is one of
+6. It checks the answer: it came within the hook's timeout, a result is given and is one of
    `RESULT_OK`, `RESULT_RETRY` and `RESULT_DENIED`, `RESULT_RETRY` has a delay, a `RESULT_DENIED` reason
    is one the hook declares, and the facts match their schema. A reason without a domain gets the
    flavor's name as its domain.
-6. For a write hook, it records a final result before it answers, and releases the step.
+7. For a write hook, it records a final result before it answers, and releases the step.
 
 While the hook runs, chalkd writes each line of its log to the journal
 ([Logs of hooks and command facts](sandbox.md#logs-of-hooks-and-command-facts)). chalkd passes on
