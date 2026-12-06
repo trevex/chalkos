@@ -180,9 +180,9 @@ the list now refuses, and logs it:
 chalkd[812]: closed 2 connections authenticated as w1: issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
 ```
 
-Issuers check the lists too. chalkctl, and a flavor plugin that issues node certificates on a
-node, refuse a retired name, and a name whose cutoff lies in the
-future, which a new certificate would not pass. `chalkctl install` refuses a retired name.
+Issuers check the lists too. chalkctl, and chalkd on a node that holds its cluster's node CA and
+signs renewals, refuse a retired name, and a name whose cutoff lies in the future, which a new
+certificate would not pass. `chalkctl install` refuses a retired name.
 
 ### chalkctl node revoke pushes the lists to every node
 
@@ -247,13 +247,13 @@ chalkctl: the secrets file is stale: trust generation 6 is older than 8, which c
 ## The signing keys never reach a node
 
 The keys that sign images and the OS CA's key never reach a node. A node holds its own key and,
-where a flavor lets it hold one, the key of its cluster's node CA.
+where its image's flavor shares it, the key of its cluster's node CA.
 
 | Key | Where it lives | Protected by |
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
 | OS CA key and the node CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
-| The cluster's node CA key, where a flavor lets nodes hold it | STATE of each node that holds it | The LUKS encryption of STATE. |
+| The cluster's node CA key, where a flavor shares it with nodes | STATE of each node that holds it | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |
 | Disk keys of STATE, VAR and encrypted volumes | The LUKS2 header, sealed by the TPM | The TPM and PCR 7. |
@@ -333,8 +333,9 @@ Microsoft's UEFI CA signed unseal the keys as well, as the
 ### The node key can be copied
 
 The node key is a file. Root on the node, or anyone who unlocks STATE, can copy it and act as
-the node on the API. On a node whose flavor plugin renews the certificate, the copy can also renew it before it
-expires, so expiry alone does not end it. `chalkctl node revoke` refuses every certificate of the
+the node on the API. On a node that renews its own certificate, from the node CA it holds or
+through another node, the copy can also renew it before it expires, so expiry alone does not end
+it. `chalkctl node revoke` refuses every certificate of the
 name issued before its cutoff, the copy's included, on every node whose chalkd holds the new list.
 A key that the TPM generates and keeps cannot leave the TPM, and only that TPM could sign the TLS
 handshakes.
