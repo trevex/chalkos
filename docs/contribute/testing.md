@@ -198,10 +198,11 @@ they build.
 | `sbom` | The SBOMs of the KVM test image, chalkctl and chalkbuild build and are valid SPDX 2.3 and CycloneDX, with licences, as [Release images](ci.md#release-images) describes. |
 | `image-tests` | The image tests of the test image, the test image with an orchestration descriptor and the examples' image pass: their outputs render the golden files, and their refusals and effects are those expected. |
 | `example-extensions` | The extensions example's image builds, and `chalkctl validate` accepts its YAML, `Rack` and `Hardware` documents included, with it. |
+| `quick-start` | The flake that [Quick start](../get-started/quick-start.md) shows evaluates with this checkout as its chalkos: its image, without a flavor, and its dev shell. |
 | `image-contract` | An image directory describes itself and carries the schemas of its kinds. |
 | `image-oci` | The test image's OCI layout: one manifest of the chalkos artifact type, whose header names the image directory's root hash and platform, whose layers are the image's parts and contract in order, whose annotations are those `metadata.json` names, and whose contract holds the directory's `metadata.json`. |
 | `chrony-dhcp` | The `chalkos-chrony-dhcp` unit's command: the time servers networkd learned are chrony's when the node's `TimeSync` takes them, and none are otherwise. chrony's effect reloads the sources of a chronyd that runs alone. |
-| `fixtures` | Every node of the end-to-end fixtures has config its image accepts, as `chalkctl validate` checks it, and the fleet documents the tests want refused are refused with their message. |
+| `fixtures` | Every node of the end-to-end fixtures has config its image accepts, as `chalkctl validate` checks it. |
 | `nix-lint` | The Nix files are formatted as `nix fmt` formats them, hold no unused binding or argument (deadnix) and pass statix, except for the lints `statix.toml` leaves out; and no text file uses the word layer but for an OCI layer that `nix/checks/layer-word-allow.txt` allows. |
 | `module-paths` | No path of the repository holds a character `golang.org/x/mod/zip` refuses when it builds this module's zip for `go get`. |
 | `security-insights` | `security-insights.yml` is valid against the schema of the OpenSSF Security Insights version it names. |

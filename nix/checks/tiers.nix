@@ -34,6 +34,7 @@ let
       "module-paths"
       "nix-lint"
       "noexec-mounts"
+      "quick-start"
       "renovate"
       "release-eval"
       "security-insights"

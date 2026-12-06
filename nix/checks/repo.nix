@@ -176,6 +176,34 @@ in
         touch $out
       '';
 
+  # The quick start's flake, as the page shows it, with this flake as its chalkos and no OS CA in
+  # place of the secrets.pub.json the reader writes: its image and its dev shell evaluate, and the
+  # image carries no flavor.
+  quick-start =
+    let
+      system = pkgs.stdenv.hostPlatform.system;
+      page = builtins.readFile ../../docs/get-started/quick-start.md;
+      blocks = builtins.split "```nix title=\"flake.nix\"\n" page;
+      snippet = lib.head (lib.splitString "\n```" (lib.elemAt blocks 2));
+      flake = import (
+        builtins.toFile "flake.nix" (lib.replaceStrings [ "./secrets.pub.json" ] [ "null" ] snippet)
+      );
+      outputs = flake.outputs {
+        chalkos = self;
+        self = { };
+      };
+      image = outputs.packages.${system}.node-kvm;
+    in
+    assert lib.assertMsg (
+      lib.length blocks == 3
+    ) "docs/get-started/quick-start.md shows no flake.nix, or more than one";
+    assert lib.isString image.drvPath;
+    assert lib.isString outputs.devShells.${system}.default.drvPath;
+    assert lib.assertMsg (
+      image.nixos.config.chalkos.flavor == null
+    ) "the quick start's image carries a flavor";
+    pkgs.runCommand "chalkos-quick-start" { } "touch $out";
+
   # The extensions example: its flake builds a metal image with the Rack and Hardware extensions,
   # and chalkctl validate accepts its node's YAML, Rack and Hardware documents
   # included, with that image where its Image points.
