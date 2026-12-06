@@ -14,8 +14,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
@@ -145,6 +147,14 @@ func TestEtcdHooks(t *testing.T) {
 		t.Errorf("etcd-members with cp3 down: %+v", m)
 	}
 
+	// The node's own member down: etcd-health answers it alone, unhealthy.
+	members["n1"].Stop()
+	s.k.timing.EtcdTimeout = 2 * time.Second
+	answerFacts(t, runHook(t, s, "etcd-health", `{}`), &h)
+	if len(h.Etcd.Voters) != 1 || h.Etcd.Voters[0].Name != "n1" || h.Etcd.Voters[0].Healthy || h.Etcd.Leader != "" {
+		t.Errorf("etcd-health with the node's own member down: %+v", h)
+	}
+
 	w, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	for _, name := range []string{"etcd-quorum", "etcd-health", "etcd-members"} {
 		denied(t, runHook(t, w, name, map[bool]string{true: `{"node": "n1", "reboot": false}`, false: `{}`}[name == "etcd-quorum"]),
@@ -272,6 +282,19 @@ func TestAPIServersHook(t *testing.T) {
 	}
 	if !slices.Equal(a.APIServers, want.APIServers) || !slices.Equal(a.Nodes, want.Nodes) || resp.Message != "API servers 1/2; Nodes 1/2" {
 		t.Errorf("api-servers %+v %q, want %+v", a, resp.Message, want)
+	}
+	// An API server that does not answer is this node's, not ready.
+	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
+		cs := fake.NewClientset()
+		cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("connection refused")
+		})
+		return cs, nil
+	}
+	resp = runHook(t, s, "api-servers", `{}`)
+	answerFacts(t, resp, &a)
+	if !slices.Equal(a.APIServers, []korch.APIServer{{Node: "n1"}}) || len(a.Nodes) != 0 || !strings.Contains(resp.Message, "connection refused") {
+		t.Errorf("api-servers whose API server does not answer: %+v %q", a, resp.Message)
 	}
 	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return nil, errors.New("no share") }
 	if resp := runHook(t, s, "api-servers", `{}`); resp.Result != hookv1.RunResponse_RESULT_DENIED {

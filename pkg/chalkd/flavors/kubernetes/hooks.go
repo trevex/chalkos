@@ -115,9 +115,19 @@ func (p *Plugin) quorumHook(ctx context.Context, _ hook.Call, a korch.QuorumArgs
 }
 
 // etcdHealthHook answers etcd's voters and learners with their health, the leader and the
-// cluster's ID; cluster health's expect decides on them.
+// cluster's ID; cluster health's expect decides on them. While the node's own member does not
+// answer, it answers that member alone, unhealthy, so a phase that expects this node's etcd down
+// matches it.
 func (p *Plugin) etcdHealthHook(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[korch.EtcdHealth] {
+	cp, err := p.k.etcdMember()
+	if err != nil {
+		return refusal[korch.EtcdHealth](err, korch.Refused)
+	}
 	st, err := p.k.etcdState(ctx)
+	if rpc.CodeOf(err) == connect.CodeUnavailable {
+		h := korch.NewEtcdHealth([]korch.Member{{Name: cp.name, Unhealthy: err.Error()}}, "")
+		return hook.OK(h, "this node's etcd member does not answer: %v", err)
+	}
 	if err != nil {
 		return refusal[korch.EtcdHealth](err, korch.Refused)
 	}
@@ -173,19 +183,23 @@ func (p *Plugin) leaveHook(ctx context.Context, _ hook.Call, a korch.LeaveArgs) 
 
 // apiServersHook answers each control plane's API server, as its mirror pod shows it, and each
 // Node's readiness, through this control plane's API server; cluster health's expect decides on
-// them.
+// them. While that API server does not answer, it answers it alone, not ready, so a phase that
+// expects this node's API server down matches it.
 func (p *Plugin) apiServersHook(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[korch.APIServers] {
-	cs, _, err := p.k.apiClient(p.k.etcdMember)
+	cs, cp, err := p.k.apiClient(p.k.etcdMember)
 	if err != nil {
 		return refusal[korch.APIServers](err, korch.Refused)
 	}
+	down := func(err error) hook.Result[korch.APIServers] {
+		return hook.OK(korch.APIServers{APIServers: []korch.APIServer{{Node: cp.name}}, Nodes: []korch.NodeReady{}}, "this node's API server does not answer: %v", err)
+	}
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{LabelSelector: manifests.Selector("kube-apiserver"), ResourceVersion: "0"})
 	if err != nil {
-		return hook.Retry[korch.APIServers](retryAfter, "the API servers' pods: %v", err)
+		return down(err)
 	}
 	nodes, err := cs.CoreV1().Nodes().List(ctx, metav1.ListOptions{ResourceVersion: "0"})
 	if err != nil {
-		return hook.Retry[korch.APIServers](retryAfter, "the Nodes: %v", err)
+		return down(err)
 	}
 	f := korch.APIServers{APIServers: []korch.APIServer{}, Nodes: []korch.NodeReady{}}
 	for i := range pods.Items {
