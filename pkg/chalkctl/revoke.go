@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
@@ -39,11 +40,23 @@ func (a *app) nodeRevokeCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRevoke(ctx, f, pos[0]) })
 	fs := cmd.Flags()
-	f.node.Register(fs)
-	f.node.RegisterRuns(fs)
+	registerFleetWide(&f.node.NodeFlags, fs)
 	fs.StringVar(&f.reason, "reason", "", "why the name is revoked, kept with its cutoff")
 	fs.BoolVar(&f.retire, "retire", false, "retire the name: no certificate is ever issued for it again, and the cluster's own software refuses it too")
 	return cmd
+}
+
+// registerFleetWide registers the flags of a command that changes the lists of the whole fleet:
+// those of a command that changes nodes, apart from --cluster, as every cluster gets the lists.
+func registerFleetWide(f *flavor.NodeFlags, fs *pflag.FlagSet) {
+	all := pflag.NewFlagSet("", pflag.ContinueOnError)
+	f.Register(all)
+	f.RegisterRuns(all)
+	all.VisitAll(func(fl *pflag.Flag) {
+		if fl.Name != "cluster" {
+			fs.AddFlag(fl)
+		}
+	})
 }
 
 // nodeUnrevokeCommand drops a name's cutoff.
@@ -57,8 +70,7 @@ func (a *app) nodeUnrevokeCommand() *cobra.Command {
 		Args:        cli.ExactArgs(1),
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeUnrevoke(ctx, f, pos[0]) })
-	f.Register(cmd.Flags())
-	f.RegisterRuns(cmd.Flags())
+	registerFleetWide(&f.NodeFlags, cmd.Flags())
 	return cmd
 }
 
@@ -73,8 +85,7 @@ func (a *app) pruneRevocationsCommand() *cobra.Command {
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, _ []string) error { return a.pruneRevocations(ctx, f) })
-	f.Register(cmd.Flags())
-	f.RegisterRuns(cmd.Flags())
+	registerFleetWide(&f.NodeFlags, cmd.Flags())
 	return cmd
 }
 

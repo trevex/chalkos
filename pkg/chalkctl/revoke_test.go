@@ -357,7 +357,8 @@ func TestRetiredNodeRefused(t *testing.T) {
 }
 
 // node revoke, node unrevoke and node prune-revoked are core commands that take the secrets
-// file; UpdateTrust, which they push the lists with, takes the admin role.
+// file and act on the whole fleet, so they take no --cluster; UpdateTrust, which they push the
+// lists with, takes the admin role.
 func TestRevokeCommandsMeta(t *testing.T) {
 	all := commands(t)
 	for _, name := range []string{"node revoke", "node unrevoke", "node prune-revoked"} {
@@ -369,8 +370,13 @@ func TestRevokeCommandsMeta(t *testing.T) {
 		if c := flavor.MetaOf(cmd).Credentials; c != flavor.SecretsFile {
 			t.Errorf("%s declares %q", name, c)
 		}
-		if cmd.Flags().Lookup("via") != nil {
-			t.Errorf("%s takes --via", name)
+		for _, flag := range []string{"via", "cluster"} {
+			if cmd.Flags().Lookup(flag) != nil {
+				t.Errorf("%s takes --%s", name, flag)
+			}
+		}
+		if cmd.Flags().Lookup("runs-dir") == nil || cmd.Flags().Lookup("fleet") == nil {
+			t.Errorf("%s takes no --runs-dir or --fleet", name)
 		}
 	}
 	if p := chalkd.Permissions()[nodev1connect.NodeServiceUpdateTrustProcedure]; p.Role != pki.RoleAdmin {
