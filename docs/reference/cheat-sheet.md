@@ -83,7 +83,7 @@ the fleet documents.
 | Issue a client file of a role | `chalkctl client new --name=<name> --role=reader` | secrets file |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
 | Rotate the OS CA, a node CA, or a material or group of a cluster | `chalkctl rotate os-ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
-| Refuse a node's or client's certificates issued until now, on every node | `chalkctl node revoke <name>` | secrets file |
+| Refuse a node's or client's certificates issued until now, on every node it reaches; the others get it with their next delivery | `chalkctl node revoke <name>` | secrets file |
 | Retire a node's name for good | `chalkctl node revoke <name> --retire` | secrets file |
 | Drop a name's cutoff | `chalkctl node unrevoke <name>` | secrets file |
 | Drop the cutoffs whose certificates have all expired | `chalkctl node prune-revoked` | secrets file |

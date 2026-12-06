@@ -243,8 +243,10 @@ chalkctl: warning: cluster lab (kubernetes): a time cutoff can't block kubelet c
 ```
 
 The name stays usable, so a node reinstalled under it gets a new kubelet client certificate and
-registers its Node again. A cutoff therefore fits a machine that is reinstalled, and a rotation of
-the cluster's `cas` ends the old kubelet's access when the machine may be compromised.
+registers its Node again. A cutoff therefore fits a machine that is reinstalled. A rotation of the
+cluster's `cas` ends the old kubelet client certificates, but not a kubelet that renewed through
+the API server's certificate signing requests while the old CA still verified, which a node may do
+for its own name. A machine that may be compromised therefore leaves under a retired name.
 
 ### A retired name's kubelet can write nothing
 

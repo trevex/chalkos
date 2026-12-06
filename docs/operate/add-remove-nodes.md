@@ -316,8 +316,10 @@ answers, the command warns, and the secrets file records the revocation as pendi
 chalkctl: warning: cluster cluster (kubernetes): revoke: ...; the revocation is pending, and the cluster's next command runs it again
 ```
 
-Every later command of the cluster, `chalkctl rotate` and `chalkctl node prune-revoked` run the
-pending revocations first. `chalkctl node prune-revoked` drops nothing while one is pending.
+Every later run of the cluster from the secrets file, `chalkctl rotate` and
+`chalkctl node prune-revoked` run the pending revocations first; a command with a client file
+does not. To retry at once, run `chalkctl node prune-revoked` and check that it warns of no
+pending revocation. It drops no cutoff while one is pending.
 
 A retired name is never dropped, so it cannot be given to a new node. Give the new machine a new
 name. `chalkctl node unrevoke` refuses a retired name:

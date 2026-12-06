@@ -57,7 +57,10 @@ longer trust the OS CA it chains to. To take access away:
     ```
 
     A file issued later under the same name works. A node that was unreachable refuses the old
-    file once it gets the list with its next delivery.
+    file once it gets the list with its next delivery. The cutoff comes from your workstation's
+    clock, so a file issued just before the revoke by a machine whose clock runs ahead can pass
+    it. When the old file must stop working for certain, retire the name with `--retire` or
+    rotate the OS CA.
 - Let the file expire. A short `--ttl` limits how long a file works.
 - Rotate the OS CA, as [Rotate the OS CA](#rotate-the-os-ca) describes. Every client file issued
   before the rotation stops working. Issue new files at the rotation's first pause to everyone who
@@ -179,9 +182,9 @@ was lost:
 
 | What was lost | What cuts it off |
 | --- | --- |
-| A node that is reinstalled under its name | `chalkctl node revoke`; with the Kubernetes flavor, also `chalkctl rotate <cluster>/cas` when the old machine may be compromised |
+| A node that is reinstalled under its name | `chalkctl node revoke`; with the Kubernetes flavor, when the old machine may be compromised, reinstall it under a new name and retire the old one instead |
 | A node that leaves for good | `chalkctl node revoke --retire` |
-| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, `chalkctl node revoke --retire`, then `chalkctl rotate os-ca` and `chalkctl rotate <cluster>/cas` |
+| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, `chalkctl node revoke --retire`, then `chalkctl rotate os-ca`, `chalkctl rotate <cluster>/node-ca` and `chalkctl rotate <cluster>/cas` |
 | A client file | `chalkctl node revoke` with the file's name, or `chalkctl rotate os-ca` |
 | A kubeconfig | `chalkctl rotate <cluster>/cas` |
 
