@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/hook"
@@ -86,12 +85,6 @@ type Health interface {
 	// Health checks the flavor's services. checked is false while the flavor runs nothing to check
 	// yet, such as a flavor whose services have not started; the common checks decide then.
 	Health(ctx context.Context) (checked bool, err error)
-}
-
-// Commands is a plugin that adds chalkd subcommands, run as chalkd <flavor> <name>. chalkd adds
-// those of every plugin below a command named after the flavor.
-type Commands interface {
-	Commands() []*cobra.Command
 }
 
 // Hooks is a plugin whose flavor serves hooks in chalkd's process: the built-in hooks an image's

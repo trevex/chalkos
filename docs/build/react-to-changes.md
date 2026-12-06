@@ -110,8 +110,8 @@ absolute path, or a bare name on chalkd's `PATH`. A module adds a program to tha
 or not any unit runs. A command that fails fails the delivery, so a command that talks to a
 service that may be stopped first checks that the service runs.
 
-A flavor whose chalkd plugin adds subcommands to chalkd runs them as `chalkd <flavor> <command>`.
-The image's units run them, and an effect's `run` may too. The evaluation fails on a `chalkd`
+A flavor's commands are its own binary's, which the image's units run, and an effect's `run` may
+too; chalkd runs no command of a flavor. The evaluation fails on a `chalkd`
 action whose flavor the image does not carry.
 
 `hint` is for a unit whose failure systemctl explains badly, such as a oneshot unit that writes
