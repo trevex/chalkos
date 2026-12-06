@@ -68,28 +68,6 @@ func TestSimulateGroupsClustersAndFaults(t *testing.T) {
 	}
 }
 
-// What Simulate does not do yet is refused before a run.
-func TestSupported(t *testing.T) {
-	sc := Scenario{
-		Runs:   []Run{{Name: "a", Cluster: "lab", At: Trigger{At: 1}}, {Name: "b", Cluster: "lab"}},
-		Hooks:  []Answer{{Hook: "drain", Target: "db-1"}},
-		Health: []Health{{Answer: "OK", Window: Window{Lasting: 1}}},
-		Faults: []Fault{{Node: "db-1", Do: Down, From: "a"}, {Node: "db-1", Do: SlowPull, Lasting: 1}},
-	}
-	err := sc.supported()
-	for _, want := range []string{
-		"runs[0].at: a run at a trigger", "runs[1].cluster: a second run on cluster lab", "hooks[0]: an answer for a target",
-		"health[0]: health in a window", "faults[0]: a fault at a trigger",
-	} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("the error does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "faults[1]") {
-		t.Errorf("a slow pull is refused: %v", err)
-	}
-}
-
 // The lines of the nodes of a wave that change at once are grouped by node in the wave's order;
 // other lines stay where they are.
 func TestGroupedLines(t *testing.T) {

@@ -1,0 +1,418 @@
+package sim
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing/synctest"
+	"time"
+
+	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
+)
+
+// runtime is a scenario under simulation: its clusters, the triggers that wait to fire, the
+// windows of its scripted answers, and its runs.
+//
+// Lock order: a cluster's lock, then mu. An action a trigger fires runs with the lock of the
+// cluster it changes held, and without mu: it sets the nodes' fields directly and records with
+// RecordLocked, never with what takes the cluster's lock again, such as Record or View.Crash.
+type runtime struct {
+	sc       Scenario
+	w        *world
+	res      *Result
+	ctx      context.Context
+	clusters map[string]*simnode.Cluster
+	// wake hears that something happened: an event, a run that ended, an action that was due.
+	wake chan struct{}
+	// starts are the actions due at the start, before any run.
+	starts []action
+
+	mu      sync.Mutex
+	watches []*watch
+	// hooks and health are the windows of the scenario's Hooks and Health, by index.
+	hooks, health []*window
+	// counts count the calls an Answer or Health answered, by entry, node and hook, which pick
+	// its next answer.
+	counts map[countKey]int
+	views  map[[2]string]*simnode.View
+	// pending counts the actions due later; active the runs under way, ended those that ended.
+	pending, active, ended int
+}
+
+// action is what a trigger does, with the lock of cluster held, or no lock without a cluster.
+type action struct {
+	cluster string
+	do      func()
+}
+
+// watch is a trigger that waits for an event: the nth event sel matches fires it, after delay.
+type watch struct {
+	path   string
+	sel    Selector
+	seen   int
+	fired  bool
+	delay  time.Duration
+	action action
+}
+
+// window is whether a scripted answer holds: from its open until its close.
+type window struct{ open, closed bool }
+
+func (w *window) holds() bool { return w.open && !w.closed }
+
+// countKey is an Answer's or a Health's calls on a node, of a hook.
+type countKey struct {
+	health     bool
+	entry      int
+	node, hook string
+}
+
+// newRuntime builds the scenario's clusters and registers its triggers.
+func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
+	rt := &runtime{sc: sc, w: w, res: res, clusters: map[string]*simnode.Cluster{}, wake: make(chan struct{}, 1),
+		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}}
+	for _, c := range sc.Clusters {
+		cl, err := sc.cluster(w, c)
+		if err != nil {
+			return nil, fmt.Errorf("cluster %s: %w", c.Name, err)
+		}
+		cl.OnEvent = rt.onEvent(c.Name)
+		cl.Answer = rt.answer
+		rt.clusters[c.Name] = cl
+	}
+	for i, r := range sc.Runs {
+		rt.at(fmt.Sprintf("runs[%d].at", i), r.At, action{do: func() { rt.start(r) }})
+	}
+	for i, a := range sc.Hooks {
+		rt.hooks = append(rt.hooks, rt.window(fmt.Sprintf("hooks[%d]", i), a.Window))
+	}
+	for i, h := range sc.Health {
+		rt.health = append(rt.health, rt.window(fmt.Sprintf("health[%d]", i), h.Window))
+	}
+	for i, f := range sc.Faults {
+		cluster := w.clusterOf[f.Node]
+		cl := rt.clusters[cluster]
+		rt.at(fmt.Sprintf("faults[%d].at", i), f.At, action{cluster: cluster, do: func() {
+			revert := fault(cl, f)
+			if revert != nil && f.Lasting > 0 {
+				rt.after(f.Lasting, action{cluster: cluster, do: revert})
+			}
+		}})
+	}
+	return rt, nil
+}
+
+// at registers act to happen at t: at the start, after a time, or after the event it selects.
+func (rt *runtime) at(path string, t Trigger, act action) {
+	switch {
+	case t.Event != nil:
+		rt.watches = append(rt.watches, &watch{path: path, sel: *t.Event, delay: t.Delay, action: act})
+	case t.At == 0:
+		rt.starts = append(rt.starts, act)
+	default:
+		rt.after(t.At, act)
+	}
+}
+
+// after does act once d passed.
+func (rt *runtime) after(d time.Duration, act action) {
+	rt.mu.Lock()
+	rt.pending++
+	rt.mu.Unlock()
+	go func() {
+		time.Sleep(d)
+		rt.do(act)
+		rt.mu.Lock()
+		rt.pending--
+		rt.mu.Unlock()
+		rt.signal()
+	}()
+}
+
+// do does act with its cluster's lock held.
+func (rt *runtime) do(act action) {
+	if act.cluster != "" {
+		defer rt.clusters[act.cluster].Lock()()
+	}
+	act.do()
+}
+
+// signal wakes simulate, which then looks whether the simulation ended.
+func (rt *runtime) signal() {
+	select {
+	case rt.wake <- struct{}{}:
+	default:
+	}
+}
+
+// window is the window of an answer, opened and closed by its triggers.
+func (rt *runtime) window(path string, win Window) *window {
+	w := &window{}
+	end := action{do: func() {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		w.closed = true
+	}}
+	rt.at(path+".from", win.From, action{do: func() {
+		rt.mu.Lock()
+		w.open = true
+		rt.mu.Unlock()
+		if win.Lasting > 0 {
+			rt.after(win.Lasting, end)
+		}
+	}})
+	if !win.Until.IsZero() {
+		rt.at(path+".until", win.Until, end)
+	}
+	return w
+}
+
+// onEvent is the OnEvent of cluster: it fires the triggers waiting for the event, with the
+// cluster's lock held.
+func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
+	return func(e simnode.Event) {
+		rt.signal()
+		var fire []*watch
+		rt.mu.Lock()
+		for _, w := range rt.watches {
+			if w.fired || !w.sel.Matches(e) {
+				continue
+			}
+			w.seen++
+			if w.seen >= max(w.sel.Nth, 1) {
+				w.fired = true
+				fire = append(fire, w)
+			}
+		}
+		rt.mu.Unlock()
+		for _, w := range fire {
+			if w.delay == 0 && (w.action.cluster == "" || w.action.cluster == cluster) {
+				w.action.do()
+				continue
+			}
+			// Another cluster's lock is not taken under this one's: its action runs at the same
+			// instant, from a goroutine of its own.
+			rt.after(w.delay, w.action)
+		}
+	}
+}
+
+// answer is the clusters' Answer: the latest Answer that matches the call and holds, else for a
+// cluster health hook the latest Health that holds, each by its calls on the node of the hook,
+// the last answer repeating.
+func (rt *runtime) answer(call simnode.Call) (string, bool) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	pick := func(k countKey, answers []string) string {
+		a := answers[min(rt.counts[k], len(answers)-1)]
+		rt.counts[k]++
+		return a
+	}
+	for i := len(rt.sc.Hooks) - 1; i >= 0; i-- {
+		a := rt.sc.Hooks[i]
+		if a.Hook == call.Hook && (a.On == "" || a.On == call.Node) && (a.Target == "" || a.Target == call.Target) && rt.hooks[i].holds() {
+			return pick(countKey{entry: i, node: call.Node, hook: call.Hook}, a.Answers), true
+		}
+	}
+	if !rt.w.health[call.Hook] {
+		return "", false
+	}
+	for i := len(rt.sc.Health) - 1; i >= 0; i-- {
+		h := rt.sc.Health[i]
+		if !rt.health[i].holds() {
+			continue
+		}
+		answers := h.Answers
+		if h.Answer != "" {
+			answers = []string{h.Answer}
+		}
+		return pick(countKey{health: true, entry: i, node: call.Node, hook: call.Hook}, answers), true
+	}
+	return "", false
+}
+
+// fault makes f take effect on its node of cl, whose lock is held, and returns what ends it, nil
+// for a fault that does not end: a count of calls, or a slow pull, which is how long pulls take.
+func fault(cl *simnode.Cluster, f Fault) (revert func()) {
+	n := cl.Nodes[f.Node]
+	flag := func(p *bool) func() {
+		*p = true
+		return func() { *p = false }
+	}
+	switch f.Do {
+	case Down:
+		if f.From != "" {
+			if n.DownFrom == nil {
+				n.DownFrom = map[string]bool{}
+			}
+			n.DownFrom[f.From] = true
+		} else {
+			n.Down = true
+		}
+		cl.RecordLocked(simnode.Event{Kind: KindDown, Node: n.Name, Executor: f.From})
+		return func() {
+			if f.From != "" {
+				delete(n.DownFrom, f.From)
+			} else {
+				n.Down = false
+			}
+			cl.RecordLocked(simnode.Event{Kind: KindUp, Node: n.Name, Executor: f.From})
+		}
+	case BootFails:
+		return flag(&n.Unhealthy)
+	case FallsBack:
+		return flag(&n.FallsBack)
+	case BootHangs:
+		return flag(&n.BootHangs)
+	case DeactivateFails:
+		return flag(&n.DeactivateFails)
+	case LoseAnswers:
+		n.LoseAnswers += f.Count
+	case Unreached:
+		n.Unreached += f.Count
+	case SlowPull:
+		n.Pull = f.Lasting
+	}
+	return nil
+}
+
+// start starts r on its cluster, through its executor's view, with a store that records the
+// run's changes as events.
+func (rt *runtime) start(r Run) {
+	cl := rt.clusters[r.Cluster]
+	rt.mu.Lock()
+	rt.active++
+	key := [2]string{r.Cluster, r.executor()}
+	view, ok := rt.views[key]
+	if !ok {
+		view = cl.View(r.executor())
+		rt.views[key] = view
+	}
+	rt.mu.Unlock()
+	go func() {
+		trail, rec := run(rt.ctx, cl, view, &recorder{c: cl, run: r.Name, executor: r.executor()}, r)
+		rt.mu.Lock()
+		rt.res.trails[r.Name], rt.res.records[r.Name] = trail, rec
+		rt.active--
+		rt.ended++
+		rt.mu.Unlock()
+		rt.signal()
+	}()
+}
+
+// simulate does what is due at the start and waits until every run ended, or none can start
+// any more: no run is under way, no action is due and no node's boot is. It gives the problems
+// of the simulation: the triggers that never fired.
+func (rt *runtime) simulate(ctx context.Context) []string {
+	rt.ctx = ctx
+	for _, act := range rt.starts {
+		rt.do(act)
+	}
+	for {
+		// Every other goroutine waits now, on a timer or for good.
+		synctest.Wait()
+		rt.mu.Lock()
+		done := rt.ended == len(rt.sc.Runs)
+		idle := rt.active == 0 && rt.pending == 0
+		rt.mu.Unlock()
+		if done || idle && !rt.booting() {
+			break
+		}
+		<-rt.wake
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	var problems []string
+	for _, w := range rt.watches {
+		if !w.fired {
+			problems = append(problems, fmt.Sprintf("%s: the trigger %q never fired", w.path, w.sel))
+		}
+	}
+	return problems
+}
+
+// booting reports whether a node of any cluster has a boot due.
+func (rt *runtime) booting() bool {
+	for _, c := range rt.clusters {
+		if c.Booting() {
+			return true
+		}
+	}
+	return false
+}
+
+// recorder is a run's store, in memory, which records the run's changes in its cluster's history
+// as events of the run: "run R started", "paused", "resumed", the final state, "stage S" once a
+// stage runs, and "wave K" once a node of a stage's Kth wave left Pending.
+type recorder struct {
+	engine.MemoryStore
+	c             *simnode.Cluster
+	run, executor string
+
+	mu     sync.Mutex
+	state  engine.RunState
+	stages map[string]bool
+	waves  map[string]map[int]bool
+}
+
+// Save saves rec and records what changed since the record saved before.
+func (r *recorder) Save(ctx context.Context, rec *engine.Record, version string) (string, error) {
+	v, err := r.MemoryStore.Save(ctx, rec, version)
+	if err != nil || rec.ID == "" {
+		return v, err
+	}
+	r.mu.Lock()
+	changes := r.changes(rec)
+	r.mu.Unlock()
+	for _, detail := range changes {
+		r.c.Record(simnode.Event{Kind: KindRun, Run: r.run, Executor: r.executor, Detail: detail})
+	}
+	return v, nil
+}
+
+// runStates are the words of the events of a run that reaches a state.
+var runStates = map[engine.RunState]string{
+	engine.Paused: "paused", engine.Stopped: "stopped", engine.Failed: "failed",
+	engine.FencedOut: "fenced", engine.Succeeded: "succeeded",
+}
+
+// changes are the events of rec since the record saved before. r.mu is held.
+func (r *recorder) changes(rec *engine.Record) []string {
+	var out []string
+	if r.stages == nil {
+		r.stages, r.waves = map[string]bool{}, map[string]map[int]bool{}
+		out = append(out, "started")
+	}
+	if rec.State != r.state {
+		switch {
+		case rec.State == engine.Running && r.state == engine.Paused:
+			out = append(out, "resumed")
+		case runStates[rec.State] != "":
+			out = append(out, runStates[rec.State])
+		}
+		r.state = rec.State
+	}
+	for _, st := range rec.Plan {
+		if st.State == engine.Running && !r.stages[st.Stage] {
+			r.stages[st.Stage] = true
+			out = append(out, "stage "+st.Stage)
+		}
+		if r.waves[st.Stage] == nil {
+			r.waves[st.Stage] = map[int]bool{}
+		}
+		for k, wave := range st.Waves {
+			if r.waves[st.Stage][k+1] {
+				continue
+			}
+			for _, name := range wave {
+				if n := st.Nodes[name]; n != nil && n.State != engine.Pending && n.State != "" {
+					r.waves[st.Stage][k+1] = true
+					out = append(out, fmt.Sprintf("wave %d", k+1))
+					break
+				}
+			}
+		}
+	}
+	return out
+}

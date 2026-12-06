@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -50,74 +49,42 @@ func (r *Result) Events(cluster string) []simnode.Event { return r.history[clust
 // Simulate runs the scenario in a synctest bubble of t, whose clock starts at
 // 2000-01-01T00:00:00Z, so its waits take no real time and its times are the same on every run.
 // The caller must not be in a bubble. Simulate fails t when the scenario is not valid, as
-// Validate checks it, or needs what it does not do yet: a run at a trigger, more than one run on
-// a cluster, an answer for a target or in a window, or a fault at a trigger, for a time or from
-// one executor.
+// Validate checks it, and reports each trigger that never fired, and each run that never
+// started, as an error of t.
+//
+// Each run starts at its trigger, on its cluster, through its executor's view. Scripted answers
+// and health answer the calls they match while their windows are open; faults take effect at
+// their triggers and end after Lasting. The simulation ends once every run ended and nothing is
+// due any more that could start one: no trigger's delay, no fault's end and no node's boot.
 func Simulate(t *testing.T, sc Scenario) *Result {
 	t.Helper()
-	w, err := sc.world()
-	if err == nil {
-		err = sc.supported()
+	res, problems := simulate(t, sc)
+	for _, p := range problems {
+		t.Errorf("scenario %s: %s", sc.Name, p)
 	}
+	return res
+}
+
+// simulate is Simulate, which gives the simulation's problems rather than reporting them.
+func simulate(t *testing.T, sc Scenario) (*Result, []string) {
+	t.Helper()
+	w, err := sc.world()
 	if err != nil {
 		t.Fatalf("scenario %s: %v", sc.Name, err)
 	}
 	res := &Result{trails: map[string]string{}, records: map[string]*engine.Record{}, history: map[string][]simnode.Event{}}
+	var problems []string
 	synctest.Test(t, func(t *testing.T) {
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		for _, c := range sc.Clusters {
-			cl, err := sc.cluster(w, c)
-			if err != nil {
-				t.Fatalf("cluster %s: %v", c.Name, err)
-			}
-			for _, r := range sc.Runs {
-				if r.Cluster != c.Name {
-					continue
-				}
-				wg.Go(func() {
-					trail, rec := run(t.Context(), cl, r)
-					mu.Lock()
-					defer mu.Unlock()
-					res.trails[r.Name], res.records[r.Name] = trail, rec
-				})
-			}
-			defer func() { res.history[c.Name] = cl.History() }()
+		rt, err := newRuntime(sc, w, res)
+		if err != nil {
+			t.Fatalf("scenario %s: %v", sc.Name, err)
 		}
-		wg.Wait()
+		problems = rt.simulate(t.Context())
+		for name, c := range rt.clusters {
+			res.history[name] = c.History()
+		}
 	})
-	return res
-}
-
-// supported refuses what Simulate does not do yet.
-func (sc Scenario) supported() error {
-	var e errs
-	runs := map[string]bool{}
-	for i, r := range sc.Runs {
-		if !r.At.IsZero() {
-			e.add(fmt.Sprintf("runs[%d].at", i), "a run at a trigger is not supported yet")
-		}
-		if runs[r.Cluster] {
-			e.add(fmt.Sprintf("runs[%d].cluster", i), "a second run on cluster %s is not supported yet", r.Cluster)
-		}
-		runs[r.Cluster] = true
-	}
-	for i, a := range sc.Hooks {
-		if a.Target != "" || !a.Window.IsZero() {
-			e.add(fmt.Sprintf("hooks[%d]", i), "an answer for a target or in a window is not supported yet")
-		}
-	}
-	for i, h := range sc.Health {
-		if !h.Window.IsZero() {
-			e.add(fmt.Sprintf("health[%d]", i), "health in a window is not supported yet")
-		}
-	}
-	for i, f := range sc.Faults {
-		if !f.At.IsZero() || f.From != "" || f.Lasting != 0 && f.Do != SlowPull {
-			e.add(fmt.Sprintf("faults[%d]", i), "a fault at a trigger, for a time or from one executor is not supported yet")
-		}
-	}
-	return errors.Join(e...)
+	return res, problems
 }
 
 // unnamed is the root hash of the image the nodes run without a named one, which a reboot's trail
@@ -187,62 +154,14 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 		}
 		cl.Images = append(cl.Images, simnode.Image{ImageName: img.Name, Root: img.root(), Orchestration: b.orch, Hooks: b.hooks, FlavorFacts: facts})
 	}
-	// Health first, then the hooks' answers, so an answer of a health hook on a node replaces
-	// health's; a later entry replaces an earlier one.
-	for _, h := range sc.Health {
-		answers := h.Answers
-		if h.Answer != "" {
-			answers = []string{h.Answer}
-		}
-		for _, hk := range w.under.health {
-			for _, n := range cl.Nodes {
-				n.Script[hk] = answers
-			}
-		}
-	}
-	for _, a := range sc.Hooks {
-		for name, n := range cl.Nodes {
-			if a.On == "" || a.On == name {
-				n.Script[a.Hook] = a.Answers
-			}
-		}
-	}
-	// Faults that hold for good are set before the run. A fault at a trigger will be set from
-	// OnEvent, under the cluster's lock: it then sets the node's fields directly and crashes a
-	// view with CrashLocked, never Crash.
-	for _, f := range sc.Faults {
-		n, ok := cl.Nodes[f.Node]
-		if !ok {
-			continue
-		}
-		switch f.Do {
-		case Down:
-			n.Down = true
-		case BootFails:
-			n.Unhealthy = true
-		case FallsBack:
-			n.FallsBack = true
-		case BootHangs:
-			n.BootHangs = true
-		case LoseAnswers:
-			n.LoseAnswers = f.Count
-		case Unreached:
-			n.Unreached = f.Count
-		case SlowPull:
-			n.Pull = f.Lasting
-		case DeactivateFails:
-			n.DeactivateFails = true
-		}
-	}
 	return cl, nil
 }
 
-// run plans, starts and runs r on the cluster, through its executor's view, and gives its trail
-// and final record.
-func run(ctx context.Context, c *simnode.Cluster, r Run) (string, *engine.Record) {
+// run plans, starts and runs r on the cluster, through view, its executor's, with the record in
+// store, and gives its trail and final record.
+func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engine.Store, r Run) (string, *engine.Record) {
 	var out lines
-	view := c.View(r.executor())
-	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}}
+	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}, Store: store}
 	all := c.Cluster().NodeNames()
 	nodes := r.Nodes
 	if len(nodes) == 0 {
