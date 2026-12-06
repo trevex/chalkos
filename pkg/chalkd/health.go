@@ -2,6 +2,7 @@ package chalkd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -50,6 +51,9 @@ type Health struct {
 	Record string
 	// IgnoreUnits are units whose failure leaves a node healthy while the common checks decide.
 	IgnoreUnits []string
+	// RequireUnits are units that must be active for the boot to be healthy, such as a flavor's
+	// services: one still starting keeps the check waiting.
+	RequireUnits []string
 	// Interval is the time between two checks while waiting; zero is five seconds.
 	Interval time.Duration
 	// FlavorName is the image's flavor, whose node health hooks Hooks are; RunHook runs one,
@@ -242,6 +246,9 @@ func (h *Health) check(ctx context.Context, ignore []string, recent bool) error 
 			return err
 		}
 	}
+	if err := h.required(ctx); err != nil {
+		return err
+	}
 	if err := h.setUp(); err != nil {
 		return err
 	}
@@ -343,6 +350,37 @@ func (h *Health) applied(ctx context.Context, ignore []string) error {
 	})
 	if len(failedUnits) > 0 {
 		return fmt.Errorf("units failed: %s", strings.Join(failedUnits, ", "))
+	}
+	return nil
+}
+
+// required checks that every unit the image requires is active. A unit that is not says its state
+// and the status text it last reported, as a Type=notify service tells what it waits for.
+func (h *Health) required(ctx context.Context) error {
+	if len(h.RequireUnits) == 0 {
+		return nil
+	}
+	states, err := systemctl.Show(ctx, h.Run, h.RequireUnits, "Id", "ActiveState", "StatusText")
+	if err != nil {
+		return fmt.Errorf("read the units the image requires: %w", err)
+	}
+	var not []string
+	for i, unit := range h.RequireUnits {
+		var st map[string]string
+		if i < len(states) {
+			st = states[i]
+		}
+		if st["ActiveState"] == "active" {
+			continue
+		}
+		state := cmp.Or(st["ActiveState"], "unknown")
+		if text := st["StatusText"]; text != "" {
+			state += fmt.Sprintf(" (%q)", text)
+		}
+		not = append(not, unit+" is "+state)
+	}
+	if len(not) > 0 {
+		return fmt.Errorf("units the image requires are not active: %s", strings.Join(not, ", "))
 	}
 	return nil
 }

@@ -2411,6 +2411,31 @@ in
       none = false;
     };
   };
+  # The units an image requires reach the boot's health check and chalkd; a unit the image does not
+  # define is refused.
+  testHealthUnits = {
+    expr =
+      let
+        requiring = worker [
+          {
+            systemd.services.acme-agent.serviceConfig.ExecStart = "/bin/true";
+            chalkos.upgrade.healthUnits = [ "acme-agent.service" ];
+          }
+        ];
+      in
+      {
+        env = requiring.systemd.services.chalkd.environment.CHALKD_HEALTH_REQUIRE_UNITS or null;
+        check = lib.hasInfix "--require-unit acme-agent.service" requiring.systemd.services.chalkos-health.serviceConfig.ExecStart;
+        unknown = refuses "names nope.service, which the image defines no unit of" (worker [
+          { chalkos.upgrade.healthUnits = [ "nope.service" ]; }
+        ]);
+      };
+    expected = {
+      env = "acme-agent.service";
+      check = true;
+      unknown = true;
+    };
+  };
   # chalkd's status reports a boot settled once the image's health timeout passed after the boot
   # started.
   testHealthTimeoutReachesChalkd = {

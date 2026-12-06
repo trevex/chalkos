@@ -150,6 +150,20 @@ start do not count, nor do the units listed in
 A flavor plugin built into a flavor's own chalkd may check the flavor's services in place of the
 units, once they run; until then the criteria above decide.
 
+The units of
+[`chalkos.upgrade.healthUnits`](../../reference/image-options.md#chalkosupgradehealthunits), such as
+a flavor's own services, must be active. One still starting keeps the boot waiting, and the check
+says what it waits for, from the status text a `Type=notify` service reports:
+
+```nix
+systemd.services.acmedb-agent.serviceConfig.Type = "notify";
+chalkos.upgrade.healthUnits = [ "acmedb-agent.service" ];
+```
+
+```text
+chalkd[812]: not healthy yet: units the image requires are not active: acmedb-agent.service is activating ("waiting for member db-2")
+```
+
 A flavor's image may name node health hooks in its descriptor, which run last, on every look,
 once the checks above passed: an `OK` passes, a `RETRY` looks again after the hook's delay, and a
 `DENIED` fails the boot at once, without waiting for the timeout.

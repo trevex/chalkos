@@ -44,23 +44,39 @@ in
         ignores them too.
       '';
     };
+    healthUnits = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "acmedb-agent.service" ];
+      description = ''
+        Units that must be active for a boot to be healthy, such as a flavor's services, by their
+        full names. A unit still starting keeps the boot waiting, and the health check names the
+        status text a `Type=notify` service last reported, as what it waits for. A config's trial
+        checks them too.
+      '';
+    };
   };
 
   config = {
-    assertions = [
-      {
-        assertion = config.system.image.version == null;
-        message = "chalkos orders boot entries by generation; pass revision and tag to mkImages for provenance";
-      }
-      # The image ID starts the UKIs' names, <image ID>_<generation>.efi. systemd-boot lowercases
-      # only the IDs of entries without a tries counter, and takes the last "+" of a name to start
-      # the counter, so an ID in other characters would name one image's entries in two ways.
-      {
-        assertion =
-          config.system.image.id != null && builtins.match "[a-z0-9._-]+" config.system.image.id != null;
-        message = "system.image.id must consist of lower-case letters, digits, \".\", \"_\" and \"-\", as it names the image's boot entries";
-      }
-    ];
+    assertions =
+      map (unit: {
+        assertion = config.systemd.units ? ${unit};
+        message = "chalkos.upgrade.healthUnits names ${unit}, which the image defines no unit of";
+      }) cfg.healthUnits
+      ++ [
+        {
+          assertion = config.system.image.version == null;
+          message = "chalkos orders boot entries by generation; pass revision and tag to mkImages for provenance";
+        }
+        # The image ID starts the UKIs' names, <image ID>_<generation>.efi. systemd-boot lowercases
+        # only the IDs of entries without a tries counter, and takes the last "+" of a name to start
+        # the counter, so an ID in other characters would name one image's entries in two ways.
+        {
+          assertion =
+            config.system.image.id != null && builtins.match "[a-z0-9._-]+" config.system.image.id != null;
+          message = "system.image.id must consist of lower-case letters, digits, \".\", \"_\" and \"-\", as it names the image's boot entries";
+        }
+      ];
     # boot-complete.target is pulled in on boots the boot loader counts, by
     # systemd-bless-boot.service, which marks the boot good once the target is reached: only once
     # the node is healthy. A counted boot that hangs before this unit starts, as at a prompt in the
@@ -78,7 +94,7 @@ in
         RemainAfterExit = true;
         ExecStart = "${lib.getExe chalkd} health --wait ${toString cfg.healthTimeout}${
           lib.concatMapStrings (unit: " --ignore-unit ${lib.escapeShellArg unit}") cfg.healthIgnoreUnits
-        }";
+        }${lib.concatMapStrings (unit: " --require-unit ${lib.escapeShellArg unit}") cfg.healthUnits}";
         TimeoutStartSec = cfg.healthTimeout + 60;
         # A check that ended before it decided, stopped by the timeout above or crashed, is handled
         # as an unhealthy boot: rebooted only when that leads the boot loader on. FailureAction=reboot would also
@@ -95,6 +111,9 @@ in
     }
     // lib.optionalAttrs (cfg.healthIgnoreUnits != [ ]) {
       CHALKD_HEALTH_IGNORE_UNITS = lib.concatStringsSep " " cfg.healthIgnoreUnits;
+    }
+    // lib.optionalAttrs (cfg.healthUnits != [ ]) {
+      CHALKD_HEALTH_REQUIRE_UNITS = lib.concatStringsSep " " cfg.healthUnits;
     };
 
     system.nixos.extraOSReleaseArgs = {
