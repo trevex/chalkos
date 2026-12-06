@@ -211,6 +211,11 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if ttl == 0 {
 		ttl = clientValidity[pki.Role(f.role)]
 	}
+	if ttl > time.Duration(secrets.LongestClientLifetime) {
+		if err := a.raiseClientLifetime(ctx, f.secrets, ttl); err != nil {
+			return err
+		}
+	}
 	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, time.Now())
 	if err != nil {
 		return err
@@ -243,5 +248,30 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "wrote %s for %s with the %s role; its certificate expires on %s\n", path, f.name, f.role, leaf.NotAfter.UTC().Format(time.DateOnly))
+	return nil
+}
+
+// raiseClientLifetime records ttl in the secrets file sf names as the longest client lifetime
+// when it is longer than the one there, before the certificate is issued: node prune-revoked keeps
+// a cutoff until every certificate it refuses has expired. A file read from standard input can't
+// be written back, so a lifetime it does not record is only warned about.
+func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, ttl time.Duration) error {
+	path, err := a.secretsPath(ctx, sf)
+	if err != nil {
+		return err
+	}
+	if path == "-" {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: the secrets file from standard input can't record the client's lifetime of %v; node prune-revoked may drop a cutoff of this client before its certificate expires\n", ttl)
+		return nil
+	}
+	_, err = a.updateSecrets(ctx, sf, func(s *clustersecrets.Secrets) error {
+		if !s.RaiseClientLifetime(ttl) {
+			return errUnchanged
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("record the client's lifetime in the secrets file: %w", err)
+	}
 	return nil
 }

@@ -273,8 +273,9 @@ trust generation 8 → 9
 pushed to 4 of 4 nodes
 ```
 
-A cutoff keeps nothing out once every certificate it refuses has expired, a node certificate's
-lifetime of one year after the cutoff.
+A cutoff keeps nothing out once every certificate it refuses has expired: a year after the cutoff,
+a node certificate's lifetime, or longer when `chalkctl client new` issued a client certificate
+for longer. The secrets file records the longest `--ttl` it issued as `longestClientLifetime`.
 [`chalkctl node prune-revoked`](../reference/cli/chalkctl_node_prune-revoked.md) drops those
 cutoffs:
 

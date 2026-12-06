@@ -9,8 +9,9 @@ description: "Drop the cutoffs whose certificates have all expired"
 chalkctl node prune-revoked [flags]
 ```
 
-Drops the cutoffs that lie more than a node certificate's lifetime in
-the past, which refuse only expired certificates, and pushes the list to every node of the fleet.
+Drops the cutoffs that lie further in the past than the longest a
+certificate lives, a node certificate's year or the longest client lifetime chalkctl client new
+issued, which refuse only expired certificates, and pushes the list to every node of the fleet.
 Retired names are never dropped. While a cluster has pending revocations, which run first, nothing
 is dropped.
 

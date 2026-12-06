@@ -258,17 +258,46 @@ func (s *Secrets) Unrevoke(name string) error {
 	return nil
 }
 
-// PruneRevocations drops the cutoffs that lie more than a leaf certificate's lifetime before now:
-// every certificate they refuse has expired. An entry a cluster's pending revocations name stays,
-// and retired names are never pruned.
+// Lifetime is a validity the secrets file keeps as Go writes a duration, as "17520h0m0s".
+type Lifetime time.Duration
+
+func (l Lifetime) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(l).String()) }
+
+func (l *Lifetime) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*l = Lifetime(d)
+	return nil
+}
+
+// RaiseClientLifetime records ttl as the longest client lifetime when it is longer than the one
+// recorded, and reports whether it was.
+func (s *Secrets) RaiseClientLifetime(ttl time.Duration) bool {
+	if ttl <= time.Duration(s.LongestClientLifetime) {
+		return false
+	}
+	s.LongestClientLifetime = Lifetime(ttl)
+	return true
+}
+
+// PruneRevocations drops the cutoffs that lie further before now than the longest a certificate
+// lives, a node's or the longest client's issued: every certificate they refuse has expired. An
+// entry a cluster's pending revocations name stays, and retired names are never pruned.
 func (s *Secrets) PruneRevocations(now time.Time) (pruned []string, err error) {
 	rev, err := s.RevocationList()
 	if err != nil {
 		return nil, err
 	}
 	pending := s.pendingNames()
+	lifetime := max(pki.LeafValidity, time.Duration(s.LongestClientLifetime))
 	rev.Entries = slices.DeleteFunc(rev.Entries, func(e Revocation) bool {
-		if pending[e.Name] || !e.IssuedBefore.Add(pki.LeafValidity).Before(now) {
+		if pending[e.Name] || !e.IssuedBefore.Add(lifetime).Before(now) {
 			return false
 		}
 		pruned = append(pruned, e.Name)

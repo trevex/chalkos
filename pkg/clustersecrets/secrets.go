@@ -60,6 +60,9 @@ type Secrets struct {
 	// names never issued again; both signed with the OS CA.
 	Revocations SignedList `json:"revocations"`
 	Retired     SignedList `json:"retired"`
+	// LongestClientLifetime is the longest validity of a client certificate issued from the file:
+	// a cutoff is pruned only once every certificate it refuses has expired.
+	LongestClientLifetime Lifetime `json:"longestClientLifetime,omitzero"`
 	// Rotation records the rotation of the OS CA that runs, if one does; each cluster records its
 	// own.
 	Rotation *Rotation `json:"rotation,omitempty"`

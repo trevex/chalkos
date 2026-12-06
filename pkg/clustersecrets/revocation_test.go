@@ -1,6 +1,7 @@
 package clustersecrets
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 	"time"
@@ -146,6 +147,46 @@ func TestPruneRevocations(t *testing.T) {
 	}
 	if pruned, err := s.PruneRevocations(now); err != nil || pruned != nil || s.TrustGeneration != gen+1 {
 		t.Errorf("a prune of nothing: %v, %v", pruned, err)
+	}
+}
+
+// TestPruneWaitsForTheLongestClientLifetime keeps a cutoff until the longest client certificate
+// issued could have expired: a client issued for two years outlives a node certificate's year.
+func TestPruneWaitsForTheLongestClientLifetime(t *testing.T) {
+	s := generate(t)
+	const month = 30 * 24 * time.Hour
+	if !s.RaiseClientLifetime(2 * 365 * 24 * time.Hour) {
+		t.Fatal("a two-year client did not raise the recorded lifetime")
+	}
+	if _, err := s.Revoke("dashboard", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if pruned, err := s.PruneRevocations(now.Add(13 * month)); err != nil || pruned != nil {
+		t.Errorf("a prune 13 months on: %v, %v; want the cutoff kept", pruned, err)
+	}
+	if pruned, err := s.PruneRevocations(now.Add(25 * month)); err != nil || !slices.Equal(pruned, []string{"dashboard"}) {
+		t.Errorf("a prune 25 months on: %v, %v; want dashboard pruned", pruned, err)
+	}
+}
+
+func TestRaiseClientLifetimeNeverLowersIt(t *testing.T) {
+	s := generate(t)
+	if !s.RaiseClientLifetime(48*time.Hour) || s.RaiseClientLifetime(24*time.Hour) || s.RaiseClientLifetime(48*time.Hour) {
+		t.Error("RaiseClientLifetime reported a change that is none")
+	}
+	if got := time.Duration(s.LongestClientLifetime); got != 48*time.Hour {
+		t.Errorf("recorded %v, want 48h", got)
+	}
+	data, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"longestClientLifetime": "48h0m0s"`)) {
+		t.Errorf("the file does not keep the lifetime as a duration:\n%s", data)
+	}
+	read, err := ReadJSON(data)
+	if err != nil || read.LongestClientLifetime != s.LongestClientLifetime {
+		t.Errorf("read back %v, %v", time.Duration(read.LongestClientLifetime), err)
 	}
 }
 

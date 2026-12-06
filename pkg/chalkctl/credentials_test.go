@@ -109,6 +109,29 @@ func TestConfigNew(t *testing.T) {
 	}
 }
 
+// TestClientNewRecordsTheLongestLifetime raises the longest client lifetime the secrets file
+// records with a longer --ttl, and never lowers it, so a prune keeps cutoffs a client outlives.
+func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
+	ta := newTestApp(t)
+	issue := func(ttl string) {
+		t.Helper()
+		out := filepath.Join(ta.dir, "dash-"+ttl+".json")
+		if err := ta.run(context.Background(), []string{"client", "new", "--name", "dash", "--role", "reader", "--ttl", ttl, "--out", out}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issue("17520h")
+	s := ta.readSecrets(t)
+	if got := time.Duration(s.LongestClientLifetime); got != 17520*time.Hour {
+		t.Fatalf("recorded %v after a two-year client, want 17520h", got)
+	}
+	version := s.StoreVersion
+	issue("24h")
+	if s := ta.readSecrets(t); time.Duration(s.LongestClientLifetime) != 17520*time.Hour || s.StoreVersion != version {
+		t.Errorf("a shorter client changed the file: lifetime %v, store version %d → %d", time.Duration(s.LongestClientLifetime), version, s.StoreVersion)
+	}
+}
+
 func TestClientFileRole(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)

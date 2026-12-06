@@ -41,7 +41,7 @@ func (e *PartChangedError) Is(target error) bool { return target == ErrPartChang
 // osCAPart is what a run of the OS CA's rotation owns of the file: the OS CA, the OS CAs accepted
 // besides it, its rotation record and every cluster's node CA, which it signs anew. Commands that
 // hold every cluster's lock, the OS CA's rotation and node revoke among them, also own the trust
-// generation and the lists signed with the OS CA.
+// generation, the lists signed with the OS CA and the longest client lifetime.
 type osCAPart struct {
 	OSCA            pki.CertKey         `json:"osCA"`
 	Accepted        Accepted            `json:"accepted"`
@@ -50,12 +50,14 @@ type osCAPart struct {
 	TrustGeneration uint64              `json:"trustGeneration"`
 	Revocations     SignedList          `json:"revocations"`
 	Retired         SignedList          `json:"retired"`
+	ClientLifetime  Lifetime            `json:"longestClientLifetime"`
 }
 
 func (s Secrets) osCAPart() osCAPart {
 	p := osCAPart{
 		OSCA: s.OSCA, Accepted: s.Accepted, Rotation: s.Rotation, NodeCAs: map[string]Material{},
 		TrustGeneration: s.TrustGeneration, Revocations: s.Revocations, Retired: s.Retired,
+		ClientLifetime: s.LongestClientLifetime,
 	}
 	for name, c := range s.Clusters {
 		if c != nil {
@@ -67,7 +69,7 @@ func (s Secrets) osCAPart() osCAPart {
 
 // Part is the digest of what a run of the cluster owns in s: the cluster's entry, or for "" (the
 // core part) the OS CA, the OS CAs accepted, the top-level rotation, every node CA, the trust
-// generation and the lists.
+// generation, the lists and the longest client lifetime.
 func Part(s Secrets, cluster string) string {
 	var part any = s.osCAPart()
 	if cluster != "" {
@@ -83,7 +85,8 @@ func Part(s Secrets, cluster string) string {
 // *PartChangedError when fresh's part is not what the run read any more. The store version is
 // fresh's; the writer moves it on. A cluster's run that moved the trust generation, as a node CA's
 // rotation does, takes it past fresh's when fresh's is lower: rotations of other clusters may have
-// moved it meanwhile, and the file's generation is never below one a node was given.
+// moved it meanwhile, and the file's generation is never below one a node was given. The longest
+// client lifetime is merged by its maximum alike, as a client issued meanwhile may have raised it.
 func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secrets, error) {
 	if Part(fresh, cluster) != read {
 		return Secrets{}, &PartChangedError{Cluster: cluster, Read: readVersion, Have: fresh.StoreVersion}
@@ -106,10 +109,12 @@ func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secret
 		}
 		out.Clusters[cluster] = mine.Clusters[cluster]
 		out.TrustGeneration = max(out.TrustGeneration, mine.TrustGeneration)
+		out.LongestClientLifetime = max(out.LongestClientLifetime, mine.LongestClientLifetime)
 		return out, nil
 	}
 	out.OSCA, out.Accepted, out.Rotation = mine.OSCA, mine.Accepted, mine.Rotation
 	out.TrustGeneration, out.Revocations, out.Retired = mine.TrustGeneration, mine.Revocations, mine.Retired
+	out.LongestClientLifetime = max(out.LongestClientLifetime, mine.LongestClientLifetime)
 	for _, name := range slices.Sorted(maps.Keys(out.Clusters)) {
 		if c := mine.Clusters[name]; c != nil && out.Clusters[name] != nil {
 			out.Clusters[name].NodeCA = c.NodeCA

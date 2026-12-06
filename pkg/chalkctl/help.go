@@ -180,7 +180,8 @@ https://trevex.github.io/chalkos/how-it-works/node/security/#chalkd-checks-the-r
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
 the last third of its lifetime. An existing file is replaced only with --overwrite. The command
-needs no fleet documents.`
+needs no fleet documents. A --ttl longer than every client's issued before is recorded in the
+secrets file, which node prune-revoked reads.`
 
 const clientNewExample = `  # A reader's client file for a dashboard.
   chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets secrets.age
@@ -894,8 +895,9 @@ every node of the fleet. A retired name stays retired: a replacement node needs 
 
 const nodeUnrevokeExample = `  chalkctl node unrevoke cp2`
 
-const pruneRevocationsLong = `Drops the cutoffs that lie more than a node certificate's lifetime in
-the past, which refuse only expired certificates, and pushes the list to every node of the fleet.
+const pruneRevocationsLong = `Drops the cutoffs that lie further in the past than the longest a
+certificate lives, a node certificate's year or the longest client lifetime chalkctl client new
+issued, which refuse only expired certificates, and pushes the list to every node of the fleet.
 Retired names are never dropped. While a cluster has pending revocations, which run first, nothing
 is dropped.`
 

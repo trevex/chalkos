@@ -28,6 +28,7 @@ images declare, such as a Kubernetes cluster's CAs, service-account key and encr
   "trustGeneration": 8,
   "revocations": {"version": 2, "list": "eyJ2ZXJzaW9uIjoyLC…", "signature": "MEUCIQ…"},
   "retired": {"version": 1, "list": "eyJ2ZXJzaW9uIjoxLC…", "signature": "MEQCIF…"},
+  "longestClientLifetime": "17520h0m0s",
   "clusters": {
     "lab": {
       "flavor": "kubernetes",
@@ -70,6 +71,10 @@ images declare, such as a Kubernetes cluster's CAs, service-account key and encr
   [Revocation lists refuse certificates by name](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name)
   shows what the lists hold. `chalkctl node revoke`, `unrevoke` and `prune-revoked` change them;
   an edit by hand breaks the signature, and chalkctl refuses the file.
+- `longestClientLifetime` is the longest `--ttl` that `chalkctl client new` issued a client
+  certificate for. `chalkctl node prune-revoked` keeps a cutoff until that long, or a node
+  certificate's year when that is longer, has passed since it, so a cutoff stays while a
+  certificate it refuses is still valid. `chalkctl client new` raises it and never lowers it.
 - `pendingRevocations` lists, per cluster, the retired names whose flavor part failed, such as
   the Kubernetes API server's admission policy while no control plane answered. The cluster's next
   command runs them again first.

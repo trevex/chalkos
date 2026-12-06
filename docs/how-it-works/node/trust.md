@@ -196,6 +196,11 @@ chalkd closed 2 connections authenticated as w1 (on cp1, cp2)
 ```
 
 A node that does not answer gets the lists with the next delivery that reaches it.
+
+`chalkctl node prune-revoked` drops a cutoff once every certificate it refuses has expired: a node
+certificate's year after the cutoff, or longer when `chalkctl client new` issued a client
+certificate for longer. The secrets file records the longest `--ttl` it issued as
+`longestClientLifetime`.
 [Revoke a node's old certificates](../../operate/add-remove-nodes.md#revoke-a-nodes-old-certificates) shows the commands.
 
 ## The trust generation refuses a stale secrets file
