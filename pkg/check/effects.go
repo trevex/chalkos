@@ -167,8 +167,5 @@ func actions(d effects.Definition) []string {
 	if len(d.Restart) > 0 {
 		out = append(out, "restart "+strings.Join(d.Restart, " "))
 	}
-	if d.Chalkd != "" {
-		out = append(out, "chalkd "+d.Chalkd)
-	}
 	return out
 }

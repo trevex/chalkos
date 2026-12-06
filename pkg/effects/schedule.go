@@ -167,9 +167,6 @@ func actionKeys(d Definition) []string {
 	if len(d.Run) > 0 {
 		keys = append(keys, "run:"+strings.Join(d.Run, "\x00"))
 	}
-	if d.Chalkd != "" {
-		keys = append(keys, "chalkd:"+d.Chalkd)
-	}
 	return keys
 }
 
@@ -191,7 +188,7 @@ type BatchProgress struct {
 // so every effect that requested one of those units is treated as failed.
 // When warnReadiness is set, a readiness failure is a warning and the effect
 // can continue. The delivery context still bounds the work.
-func (s Schedule) Apply(ctx context.Context, r tool.Runner, defs map[string]Definition, flavor func(context.Context, string) error, warnReadiness func(error), progress *BatchProgress) ([]string, error) {
+func (s Schedule) Apply(ctx context.Context, r tool.Runner, defs map[string]Definition, warnReadiness func(error), progress *BatchProgress) ([]string, error) {
 	failed := map[string]bool{}
 	var errs []error
 	var restarted []string
@@ -257,17 +254,6 @@ func (s Schedule) Apply(ctx context.Context, r tool.Runner, defs map[string]Defi
 			actions := ActionsOf(defs, group.names)
 			if actionFailed(err, actions) {
 				failed[id] = true
-			}
-		}
-		// Flavor actions follow the batch's systemd jobs; a failed one blocks its dependents.
-		for _, name := range a.Chalkd {
-			if err := flavor(ctx, name); err != nil {
-				errs = append(errs, fmt.Errorf("flavor action %s: %w", name, err))
-				for _, group := range runnable {
-					if slices.ContainsFunc(group.names, func(effect string) bool { return defs[effect].Chalkd == name }) {
-						failed[group.names[0]] = true
-					}
-				}
 			}
 		}
 		if ctx.Err() != nil {

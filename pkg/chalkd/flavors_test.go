@@ -23,25 +23,6 @@ func withFacts(t *testing.T, s *Server, facts string) {
 	writeContract(t, s, contract.FlavorFactsFile, facts)
 }
 
-// actionsFlavor is a plugin of the chalktest flavor with the actions given, which effects run as
-// chalktest:<action>.
-type actionsFlavor struct {
-	chalkdtest.Stub
-	actions map[string]func(context.Context) error
-}
-
-func (f actionsFlavor) Actions() map[string]func(context.Context) error { return f.actions }
-
-// withActions gives s's running image the chalktest flavor with the actions reload and restart,
-// which do nothing.
-func withActions(t *testing.T, s *Server) {
-	t.Helper()
-	nothing := func(context.Context) error { return nil }
-	s.Plugins = chalkdtest.Plugins(t, "chalktest", actionsFlavor{Stub: chalkdtest.Stub{Name: "chalktest"}, actions: map[string]func(context.Context) error{
-		"reload": nothing, "restart": nothing,
-	}})
-}
-
 // Info and Contract name the image's flavor, none for a plain image.
 func TestInfoAndContractNameTheFlavor(t *testing.T) {
 	for _, want := range []string{flavor.None, "chalktest"} {

@@ -35,8 +35,8 @@ carry nothing specific to one flavor. A flavor plugs in through its image's hook
 and through a plugin of each program where it needs one, as [Flavors](internals/flavors.md)
 describes.
 
-A flavor reacts to a change through its Nix effects. Its chalkd plugin adds subcommands, run as
-`chalkd <flavor> <command>`, and actions, named `<flavor>:<action>`, and the effects call them.
+A flavor reacts to a change through its Nix effects, which restart, reload or run the flavor's own
+units and programs. Its chalkd plugin adds subcommands, run as `chalkd <flavor> <command>`.
 
 ## Refusals
 

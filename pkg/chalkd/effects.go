@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -16,7 +14,6 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/effects"
 	"github.com/trevex/chalkos/pkg/facts"
 	"github.com/trevex/chalkos/pkg/outputs"
@@ -65,14 +62,6 @@ type pendingEffects struct {
 func (s *Server) effectsOf(ctx context.Context, name string, next, old config.Redacted, schemas *schema.Schemas, secret string, dry bool) (*pendingEffects, error) {
 	c := s.Loader.Contract
 	defs := c.Effects
-	// An action no active plugin has would fail only once the delivery changed the node.
-	for _, effect := range slices.Sorted(maps.Keys(defs)) {
-		if a := defs[effect].Chalkd; a != "" {
-			if _, err := s.Plugins.Action(a); err != nil {
-				return nil, fmt.Errorf("%s: effect %s: %w", filepath.Join(c.Dir, contract.EffectsFile), effect, err)
-			}
-		}
-	}
 	compiled, err := c.EffectRules()
 	if err != nil {
 		return nil, fmt.Errorf("the running image's effects: %w", err)
@@ -203,8 +192,8 @@ func (s *Server) recordAttempt(e *pendingEffects, states map[string]outputs.Stat
 const effectsTimeout = 10 * time.Minute
 
 // deliveryContext is the context a delivery runs in from the write of its slot on. The node runs
-// the delivered config by then, and a flavor action left out would leave chalkd's loops on the
-// config from before, so the client going away cancels nothing. lifetime, which ends when chalkd
+// the delivered config by then, and effects left out would leave its units on the config from
+// before, so the client going away cancels nothing. lifetime, which ends when chalkd
 // stops, does, and so does the earliest of ctx's deadline, until when set, as a trial's deadline,
 // and effectsTimeout from now.
 func deliveryContext(ctx, lifetime context.Context, until time.Time) (context.Context, context.CancelFunc) {
@@ -252,18 +241,13 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	if stored || e.baselined {
 		activation.step("publish unit config")
 		if err := s.Loader.LoadConfig(); err != nil {
-			// What the flavor actions read, the slot and the flavor's files, is in place.
-			a := effects.ActionsOf(e.defs, due)
-			s.actOnSelf(a.Chalkd)
-			return nil, nil, fmt.Errorf("write the config for the granted units: %w%s", err, a.ByHand())
+			return nil, nil, fmt.Errorf("write the config for the granted units: %w%s", err, effects.ActionsOf(e.defs, due).ByHand())
 		}
 	}
 	// The outputs, checked before the delivery changed anything, follow the documents.
 	activation.step("publish rendered outputs")
 	if err := staged.Swap(); err != nil {
-		a := effects.ActionsOf(e.defs, due)
-		s.actOnSelf(a.Chalkd)
-		return nil, nil, fmt.Errorf("%w%s", err, a.ByHand())
+		return nil, nil, fmt.Errorf("%w%s", err, effects.ActionsOf(e.defs, due).ByHand())
 	}
 	var warnReadiness func(error)
 	if ignoreReadiness {
@@ -278,23 +262,7 @@ func (s *Server) consume(ctx context.Context, e *pendingEffects, staged *outputs
 	if deadline, ok := ctx.Deadline(); ok {
 		bound = time.Until(deadline).Round(time.Second)
 	}
-	ran := map[string]bool{}
-	act := func(ctx context.Context, name string) error {
-		ran[name] = true
-		return s.runFlavorAction(ctx, name)
-	}
-	restarted, err := schedule.Apply(ctx, s.Run, e.defs, act, warnReadiness, activation.hooks(ctx, e.defs))
-	if err != nil {
-		// The slot and the flavor's files are in place, so chalkd's loops read them also when a
-		// batch failed or the effects were cut short.
-		var rest []string
-		for _, name := range effects.ActionsOf(e.defs, due).Chalkd {
-			if !ran[name] {
-				rest = append(rest, name)
-			}
-		}
-		s.actOnSelf(rest)
-	}
+	restarted, err := schedule.Apply(ctx, s.Run, e.defs, warnReadiness, activation.hooks(ctx, e.defs))
 	switch ctxErr := ctx.Err(); {
 	case errors.Is(ctxErr, context.DeadlineExceeded):
 		err = fmt.Errorf("effects did not finish within %v: %w", bound, err)
@@ -324,39 +292,4 @@ func (s *Server) refused(e *pendingEffects) {
 			log.Printf("remove the refused delivery from the baseline of the effects: %v", err)
 		}
 	}
-}
-
-// failedPartWay runs the flavor actions of the effects for a delivery that failed once it changed
-// the node and before its slot was written: the files they read besides the slot, the flavor's
-// files, may be written by then, and the rules compare them as they are.
-// The baseline stays, so a retry takes every effect of the delivery.
-func (s *Server) failedPartWay(ctx context.Context, e *pendingEffects, secret string) {
-	due, _, err := s.due(ctx, e, nil, secret)
-	if err != nil {
-		log.Printf("the effects on chalkd's loops: %v", err)
-		return
-	}
-	a := effects.ActionsOf(e.defs, due)
-	s.actOnSelf(a.Chalkd)
-}
-
-// actOnSelf runs the flavor actions of a delivery that failed before its effects, on what only the
-// running chalkd holds, and logs their failures.
-func (s *Server) actOnSelf(names []string) {
-	for _, name := range names {
-		if err := s.runFlavorAction(context.Background(), name); err != nil {
-			log.Printf("flavor action %s: %v", name, err)
-		}
-	}
-}
-
-func (s *Server) runFlavorAction(ctx context.Context, name string) error {
-	if s.actedOnSelf != nil {
-		s.actedOnSelf(name)
-	}
-	run, err := s.Plugins.Action(name)
-	if err != nil {
-		return err
-	}
-	return run(ctx)
 }

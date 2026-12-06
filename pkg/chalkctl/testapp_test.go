@@ -321,7 +321,7 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 // chalkdtest.Effects gives them for the flavor of s's image.
 func writeEffects(t *testing.T, s *chalkd.Server) {
 	t.Helper()
-	data, err := json.Marshal(chalkdtest.Effects(t, s.Plugins.Flavor()))
+	data, err := json.Marshal(chalkdtest.Effects(t))
 	if err != nil {
 		t.Fatal(err)
 	}

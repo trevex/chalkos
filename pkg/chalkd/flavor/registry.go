@@ -2,10 +2,8 @@ package flavor
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -97,24 +95,4 @@ func hooks[T any](plugins ...Plugin) []T {
 		}
 	}
 	return list
-}
-
-// Action returns the action an effect names as <flavor>:<action>, of the active plugin.
-func (r *Registry) Action(name string) (func(context.Context) error, error) {
-	flavor, action, ok := strings.Cut(name, ":")
-	if !ok {
-		return nil, fmt.Errorf("%q names no action as <flavor>:<action>", name)
-	}
-	switch carried := r.Flavor(); {
-	case carried == imageflavor.None:
-		return nil, fmt.Errorf("no action %s: this image carries no flavor", name)
-	case carried != flavor:
-		return nil, fmt.Errorf("no action %s: this image carries the %s flavor, not %s", name, carried, flavor)
-	}
-	if a, ok := Active[Actions](r); ok {
-		if run := a.Actions()[action]; run != nil {
-			return run, nil
-		}
-	}
-	return nil, fmt.Errorf("the %s flavor has no action %s", flavor, action)
 }

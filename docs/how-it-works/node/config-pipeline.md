@@ -171,9 +171,6 @@ The diagram shows the decision for each effect and the order of the actions of a
    `start`. `systemctl restart` starts a unit that does not run.
 5. It restarts the other units in one `systemctl try-restart`. A unit that runs, or ran and stays
    active, restarts. A unit that never started or was stopped stays so.
-6. It runs the flavor's actions that the effects' `chalkd` options name, each once, on what
-   chalkd itself holds. Only a flavor plugin built into the image's chalkd has actions, such as
-   one that starts a loop of the plugin again, which has no unit to restart.
 
 chalkd takes the due effects in batches and uses this action order within each batch. A batch
 holds the effects whose due prerequisites ran in an earlier batch, so a delivery whose effects

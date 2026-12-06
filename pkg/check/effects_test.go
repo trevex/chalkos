@@ -30,7 +30,7 @@ func TestDue(t *testing.T) {
 	fx := Effects{Defs: map[string]effects.Definition{
 		"demo":  {Outputs: []string{"demo"}, Restart: []string{"demo.service"}},
 		"disks": {Kinds: []string{"SystemDisk"}, Restart: []string{"disks.service"}},
-		"names": {Kinds: []string{"Demo"}, Reload: []string{"names.service"}, Run: []string{"/bin/true"}, Chalkd: "demo:names"},
+		"names": {Kinds: []string{"Demo"}, Reload: []string{"names.service"}, Run: []string{"/bin/true"}},
 		"named": {When: when.When, Restart: []string{"a.service", "b.service"}},
 	}, Rules: []*rules.EffectRule{when}}
 	old := translate(base)
@@ -57,7 +57,7 @@ func TestDue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := plan.Effects[2].Actions; !reflect.DeepEqual(got, []string{"reload names.service", "run /bin/true", "chalkd demo:names"}) {
+	if got := plan.Effects[2].Actions; !reflect.DeepEqual(got, []string{"reload names.service", "run /bin/true"}) {
 		t.Errorf("names does %v", got)
 	}
 	if got := plan.Effects[1].Actions; !reflect.DeepEqual(got, []string{"restart a.service b.service"}) {

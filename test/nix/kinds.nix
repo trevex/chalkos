@@ -1764,7 +1764,6 @@ in
           restart = [ "bird.service" ];
           start = true;
           run = "birdc  configure";
-          chalkd = "acmedb:reload";
         };
       })).bird;
     expected = {
@@ -1778,7 +1777,6 @@ in
         "configure"
       ];
       start = true;
-      chalkd = "acmedb:reload";
       hint = null;
     };
   };
@@ -2199,43 +2197,6 @@ in
         documentsNone = true;
       };
     };
-  # An effect's chalkd action names the image's flavor: another flavor's, or any on an image
-  # without a flavor, fails.
-  testEffectOfAnotherFlavorFails = {
-    expr =
-      map
-        (
-          { flavor, chalkd }:
-          fails (
-            effectsOf (withBird {
-              chalkos.flavor = flavor;
-              chalkos.effects.bird = {
-                when = "true";
-                inherit chalkd;
-              };
-            })
-          )
-        )
-        [
-          {
-            flavor = "acmedb";
-            chalkd = "otherdb:reload";
-          }
-          {
-            flavor = null;
-            chalkd = "acmedb:reload";
-          }
-          {
-            flavor = "acmedb";
-            chalkd = "acmedb:restart";
-          }
-        ];
-    expected = [
-      true
-      true
-      false
-    ];
-  };
   testEffectHintReachesChalkd = {
     expr =
       (effectsOf (withBird {

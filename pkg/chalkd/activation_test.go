@@ -123,17 +123,13 @@ func TestActivationStatusAfterDaemonOrBootRestart(t *testing.T) {
 }
 
 // TestDeliveryGoesOnWithoutTheActivationRecord: a record chalkd cannot write fails no delivery,
-// and a delivery that fails before its slot still acts on chalkd's loops.
+// and the delivery after one that failed before its slot takes its effects.
 func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
 	}
 	s, r := configServer(t)
-	withActions(t, s)
-	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "chalktest:reload"},
-	  "demo": {"outputs": ["demo"], "restart": ["demo.service"]}}`)
-	var acted []string
-	s.actedOnSelf = func(name string) { acted = append(acted, name) }
+	writeContract(t, s, contract.EffectsFile, `{"demo": {"outputs": ["demo"], "restart": ["demo.service"]}}`)
 	// A directory that is not empty takes no record in its place.
 	write(t, filepath.Join(s.activationPath(), "in-the-way"), "")
 	slots := filepath.Dir(slotOf(t, s))
@@ -144,19 +140,15 @@ func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	if !slices.Equal(acted, []string{"chalktest:reload"}) {
-		t.Fatalf("the failed delivery acted on itself %v, want chalktest:reload", acted)
-	}
 	if err := os.Chmod(slots, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	acted = nil
 	r.ResetCalls()
 	if _, err := sendConfig(s, nextConfig); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(acted, []string{"chalktest:reload"}) || !slices.Contains(r.Calls, "systemctl try-restart demo.service") {
-		t.Errorf("acted on itself %v, commands %v", acted, r.Calls)
+	if !slices.Contains(r.Calls, "systemctl try-restart demo.service") {
+		t.Errorf("commands %v", r.Calls)
 	}
 }
 

@@ -370,7 +370,6 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			activation.step("grant materials")
 			var err error
 			if granted, err = s.Loader.GrantMaterials(); err != nil {
-				s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 				return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 			}
 		}
@@ -383,7 +382,6 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	if len(m.NodeCertificate) > 0 {
 		activation.step("replace node certificate")
 		if err := s.Certificate.Replace(string(m.NodeCertificate), string(m.NodeKey), time.Now()); err != nil {
-			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 		}
 		log.Printf("serving a delivered node certificate; it expires %s", s.Certificate.Current().Leaf.NotAfter.UTC().Format(time.RFC3339))
@@ -391,12 +389,10 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	if d.materials != nil {
 		activation.step("keep materials")
 		if err := d.materials(s.Paths.StateDir); err != nil {
-			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
 		var err error
 		if granted, err = s.Loader.GrantMaterials(); err != nil {
-			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
 	}
@@ -408,7 +404,6 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		activation.step("store config")
 		d.stored.Identity = d.identity.data
 		if err := slot.WriteKeepingPrevious(d.dir, d.stored); err != nil {
-			s.failedPartWay(ctx, d.fx, m.FallbackSecret)
 			return nil, fmt.Errorf("store the config: %w", err)
 		}
 	}

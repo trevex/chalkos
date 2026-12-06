@@ -1728,7 +1728,6 @@ in
               restart = [ ];
               start = false;
               when = "";
-              chalkd = "";
               hint = null;
             }
             && hasPackage "chalkd" c.systemd.services.chalkd.path;

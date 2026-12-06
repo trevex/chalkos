@@ -20,12 +20,12 @@ func write(t *testing.T, content string) string {
 // Read reads each effect's triggers and actions.
 func TestRead(t *testing.T) {
 	path := write(t, `{"networkd": {"when": "facts.units != oldFacts.units", "reload": ["systemd-networkd.service"]},
-	  "agent": {"outputs": ["cluster"], "restart": ["agent.service"], "start": true, "chalkd": "demo:restart"},
+	  "agent": {"outputs": ["cluster"], "restart": ["agent.service"], "start": true},
 	  "rack": {"kinds": ["Rack"], "restart": ["rack.service"]}}`)
 	got, err := Read(path)
 	want := map[string]Definition{
 		"networkd": {When: "facts.units != oldFacts.units", Reload: []string{"systemd-networkd.service"}},
-		"agent":    {Outputs: []string{"cluster"}, Restart: []string{"agent.service"}, Start: true, Chalkd: "demo:restart"},
+		"agent":    {Outputs: []string{"cluster"}, Restart: []string{"agent.service"}, Start: true},
 		"rack":     {Kinds: []string{"Rack"}, Restart: []string{"rack.service"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -37,7 +37,7 @@ func TestRead(t *testing.T) {
 }
 
 // Read refuses an effect chalkd could not carry out: one nothing triggers, one that does
-// nothing, a unit that is no unit name, a chalkd action that names no flavor's action, a hint
+// nothing, a unit that is no unit name, an effect of a flavor action, which chalkd runs no more, a hint
 // without text or with a relative file, and a command that names no program it can run, since
 // chalkd splits the command on spaces and runs the first word, from its PATH or the image's store.
 func TestReadRefuses(t *testing.T) {
@@ -45,7 +45,7 @@ func TestReadRefuses(t *testing.T) {
 		"no trigger":             {`{"reload": ["a.service"]}`, "effect e: it has none of outputs, kinds and when"},
 		"no action":              {`{"when": "true"}`, "effect e: it restarts, reloads and runs nothing"},
 		"a unit without suffix":  {`{"when": "true", "restart": ["agent"]}`, `"agent" is no unit name`},
-		"a chalkd action":        {`{"when": "true", "chalkd": "stop"}`, `chalkd is "stop", not <flavor>:<action>`},
+		"a flavor action":        {`{"when": "true", "chalkd": "demo:reload"}`, `unknown field "chalkd"`},
 		"a hint without text":    {`{"when": "true", "restart": ["a.service"], "hint": {"text": ""}}`, "effect e: its hint has no text"},
 		"a hint's relative file": {`{"when": "true", "restart": ["a.service"], "hint": {"text": "x", "file": "rel"}}`, `its hint's file "rel" is no absolute path`},
 		"an empty program":       {`{"when": "true", "run": [""]}`, "effect e: the command to run names no program"},
@@ -53,7 +53,6 @@ func TestReadRefuses(t *testing.T) {
 		"a relative path":        {`{"when": "true", "run": ["bin/chronyc", "reload"]}`, "names bin/chronyc, which is neither"},
 		"a bare program":         {`{"when": "true", "run": ["chronyc", "reload", "sources"]}`, ""},
 		"a program of the store": {`{"outputs": ["x"], "run": ["/nix/store/x-chrony/bin/chronyc", "reload", "sources"]}`, ""},
-		"chalkd alone":           {`{"when": "true", "chalkd": "demo:reload"}`, ""},
 		"kinds alone":            {`{"kinds": ["Rack"], "restart": ["a.service"]}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

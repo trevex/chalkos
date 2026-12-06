@@ -162,7 +162,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 // flavor has none.
 func writeEffects(t *testing.T, s *Server, extra string) {
 	t.Helper()
-	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t, s.Plugins.Flavor()), extra)
+	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t), extra)
 }
 
 // writeServices grants the kinds the test image's units read, and those of extra, a JSON

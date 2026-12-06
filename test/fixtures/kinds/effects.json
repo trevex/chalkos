@@ -1,6 +1,5 @@
 {
   "chrony": {
-    "chalkd": "",
     "hint": null,
     "kinds": [],
     "outputs": [
@@ -16,7 +15,6 @@
     "when": ""
   },
   "chrony-dhcp": {
-    "chalkd": "",
     "hint": null,
     "kinds": [],
     "outputs": [],
@@ -32,7 +30,6 @@
     "after": [
       "networkd"
     ],
-    "chalkd": "",
     "hint": null,
     "kinds": [
       "Link"
@@ -47,7 +44,6 @@
     "when": ""
   },
   "networkd": {
-    "chalkd": "",
     "hint": null,
     "kinds": [],
     "outputs": [

@@ -71,8 +71,8 @@ func TestWriteBuiltins(t *testing.T) {
 			"| `labels`{ #output-labels } | `Host` | `/run/chalkos/outputs/labels` | jq program `labels.conf.jq` | no |\n" +
 			"| `networkd`{ #output-networkd } | `Link`, `NetDev`, `Network` | `/run/systemd/network` | Command `chalkos-render networkd chalkos-networkd-schemas` | no |\n",
 		"| Effect | Fires when | Does |\n| --- | --- | --- |\n" +
-			"| `chalkd-peer`{ #effect-chalkd-peer } | `facts.peer != oldFacts.peer` holds. | Runs chalkd's action `image:restart`. |\n" +
-			"| `chalkd-share`{ #effect-chalkd-share } | `facts.share != oldFacts.share` holds. | Runs chalkd's action `image:reload`. |\n" +
+			"| `chalkd-peer`{ #effect-chalkd-peer } | `facts.peer != oldFacts.peer` holds. | Restarts `image.service`. |\n" +
+			"| `chalkd-share`{ #effect-chalkd-share } | `facts.share != oldFacts.share` holds. | Reloads `image.service`. |\n" +
 			"| `chrony`{ #effect-chrony } | The output `chrony` changed. | Runs `chalkos-chrony-reload-sources`. |\n" +
 			"| `demo`{ #effect-demo } | The documents of `Host`, or a value of a Secret they reference, changed, or the `when` after the table holds, which reads the documents of `Volume` and the facts `peer` and `share`. | Restarts `demo.service` and `demo-agent.service`, and starts them when they are stopped. |\n" +
 			"| `networkd`{ #effect-networkd } | The output `networkd` changed. | Reloads `systemd-networkd.service`. |\n",
