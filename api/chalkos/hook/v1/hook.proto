@@ -98,6 +98,23 @@ message ProgramRequest {
   RunRequest run = 5;
   // The node the program runs on.
   string self = 6;
+  // The client whose call runs the hook, as chalkd verified it; unset on the console, for chalkd's
+  // own calls such as the node health hooks.
+  Peer peer = 7;
+}
+
+// A verified client of the node API, as a hook is told of the call that runs it.
+message Peer {
+  // The role its certificate gives: "node", "admin", "operator" or "reader".
+  string role = 1;
+  // The subject's common name: a node's name for a node peer.
+  string common_name = 2;
+  repeated string dns_names = 3;
+  repeated string ip_addresses = 4;
+  // The cluster of a node peer, which is always the node's own; empty for other roles.
+  string cluster = 5;
+  // The SHA-256 fingerprint of the client's certificate, in lower-case hex.
+  string fingerprint = 6;
 }
 
 // What a hook program writes to its standard output, as JSON: exactly one, then it exits 0.

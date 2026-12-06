@@ -1552,6 +1552,19 @@ One hook's interface.
 
 Field types: [HookSchema.Effect](#hook-enum-hookschemaeffect).
 
+### Peer { #hook-message-peer }
+
+A verified client of the node API, as a hook is told of the call that runs it.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `role` | string | The role its certificate gives: "node", "admin", "operator" or "reader". |
+| `common_name` | string | The subject's common name: a node's name for a node peer. |
+| `dns_names` | list of string |  |
+| `ip_addresses` | list of string |  |
+| `cluster` | string | The cluster of a node peer, which is always the node's own; empty for other roles. |
+| `fingerprint` | string | The SHA-256 fingerprint of the client's certificate, in lower-case hex. |
+
 ### ProgramRequest { #hook-message-programrequest }
 
 What chalkd writes to a hook program's standard input, as JSON.
@@ -1564,8 +1577,9 @@ What chalkd writes to a hook program's standard input, as JSON.
 | `deadline` | google.protobuf.Timestamp | When the call's answer is of no more use: a program that starts later exits 3 without running the hook. Unset, the call has no deadline. |
 | `run` | RunRequest | The call, for METHOD_RUN. |
 | `self` | string | The node the program runs on. |
+| `peer` | Peer | The client whose call runs the hook, as chalkd verified it; unset on the console, for chalkd's own calls such as the node health hooks. |
 
-Field types: [ProgramRequest.Method](#hook-enum-programrequestmethod), [RunRequest](#hook-message-runrequest).
+Field types: [ProgramRequest.Method](#hook-enum-programrequestmethod), [RunRequest](#hook-message-runrequest), [Peer](#hook-message-peer).
 
 ### ProgramResponse { #hook-message-programresponse }
 

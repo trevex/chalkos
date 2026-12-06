@@ -230,7 +230,8 @@ func lateCall(p Program, hooks map[string]described) *hookv1.RunRequest {
 // runRequest is the ProgramRequest of r with the deadline, as JSON.
 func runRequest(r *hookv1.RunRequest, deadline time.Time) []byte {
 	b, err := protojson.Marshal(&hookv1.ProgramRequest{ApiVersion: hook.APIVersion, Method: hookv1.ProgramRequest_METHOD_RUN,
-		CallId: "hooktest", Deadline: timestamppb.New(deadline), Run: r, Self: "hooktest"})
+		CallId: "hooktest", Deadline: timestamppb.New(deadline), Run: r, Self: "hooktest",
+		Peer: &hookv1.Peer{Role: "operator", CommonName: "hooktest", Fingerprint: strings.Repeat("0", 64)}})
 	if err != nil {
 		panic(err)
 	}

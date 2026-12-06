@@ -102,7 +102,7 @@ func ServeIO(ctx context.Context, in io.Reader, out, errOut io.Writer, handlers 
 		}
 		r := req.GetRun()
 		run, err := handlers[i].Run(ctx, Call{ID: req.CallId, Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step,
-			Target: r.Target, Self: req.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline, Log: logger}, r.Args)
+			Target: r.Target, Self: req.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline, Peer: req.Peer, Log: logger}, r.Args)
 		if err != nil {
 			return fail(ExitFailed, "%v", err)
 		}
