@@ -27,7 +27,7 @@ package engine
 // evaluation (N² per gate attempt); and between waves health reads every node again each
 // interval (Info, Contract, facts), about 7.6 reads of the cluster per wave.
 //
-// The connect layer fits: without enginetest's gzip (chalkd answers uncompressed) the 100-node
+// The connect transport fits: without enginetest's gzip (chalkd answers uncompressed) the 100-node
 // upgrade takes 18.6 s, and with the roles and cluster variables cached per read of the nodes
 // as well 6.0 s (300 nodes: 73 s; delivery of 100: 4.6 s). What is left is the copy of the
 // cluster into each evaluation, not the transport. An in-memory transport would save at most
@@ -184,7 +184,7 @@ func BenchmarkDeliver(b *testing.B) {
 	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100) })
 }
 
-// BenchmarkCall is the cost of one call through the connect layer to a node of enginetest, in a
+// BenchmarkCall is the cost of one call through the connect transport to a node of enginetest, in a
 // bubble: a small answer (Status), the largest one an upgrade asks for (Contract, which carries
 // the descriptor and the hook table) and a hook call (the facts hook).
 func BenchmarkCall(b *testing.B) {

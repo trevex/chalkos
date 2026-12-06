@@ -318,7 +318,8 @@ func configReadsOf(a *celast.AST) configReads {
 func namesOf(a *celast.AST) map[string]bool {
 	names := map[string]bool{}
 	add := func(name string) {
-		first, _, _ := strings.Cut(name, ".")
+		// A global a comprehension's variable shadows keeps its leading dot: .node.name.
+		first, _, _ := strings.Cut(strings.TrimPrefix(name, "."), ".")
 		names[first] = true
 	}
 	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {

@@ -121,6 +121,7 @@ func TestEvalNamedVariables(t *testing.T) {
 		{"cluster.nodes.exists(n, n.role.voter && n.name == target.name)", []string{"@result", "cluster", "n", "target"}, false},
 		{"has(node.name) && cluster.nodes.size() == 1", []string{"cluster", "node"}, true},
 		{"cel.bind(x, cluster.nodes, x.size()) == 1", []string{"cluster", "x"}, true},
+		{"[1].exists(node, .node.name == 'a')", []string{"@result", "node"}, true},
 	} {
 		p, err := c.program(PlaceStep, "", tc.expr)
 		if err != nil {
