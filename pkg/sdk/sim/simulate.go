@@ -30,8 +30,8 @@ type Result struct {
 	trails         map[string]string
 	records        map[string]*engine.Record
 	history        map[string][]simnode.Event
-	// faults are the faults an exploration injected.
-	faults []string
+	// faults are the faults an exploration injected, faultKeys their decisions' keys.
+	faults, faultKeys []string
 	// model is the scenario's model, compiled, states each cluster's model state after each
 	// change, and sometimes the model's sometimes invariants that held.
 	model     *compiled
@@ -136,7 +136,7 @@ func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string
 		}
 		rt.mu.Lock()
 		if rt.explore != nil {
-			res.faults = slices.Clone(rt.explore.fired)
+			res.faults, res.faultKeys = slices.Clone(rt.explore.fired), slices.Clone(rt.explore.keys)
 		}
 		maps.Copy(res.sometimes, rt.sometimes)
 		if w.model != nil {

@@ -148,6 +148,12 @@ func newRuntime(sc Scenario, w *world, res *Result, opts simOptions) (*runtime, 
 	}
 	if opts.explore != nil {
 		rt.explore = &exploring{seed: opts.seed, rates: opts.explore.Faults, counts: map[string]int{}}
+		if opts.explore.Only != nil {
+			rt.explore.only = map[string]bool{}
+			for _, k := range opts.explore.Only {
+				rt.explore.only[k] = true
+			}
+		}
 	}
 	rt.total = len(sc.Runs)
 	for i, r := range sc.runs() {
