@@ -18,6 +18,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/trevex/chalkos/pkg/sdk/simrand"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -278,7 +279,7 @@ func TestHistory(t *testing.T) {
 		}
 		want := []string{
 			"0s request db-1 Run", "0s hook quorum on db-1 for db-2: OK",
-			"1m0s request db-1 Reboot", "1m0s reboot db-1",
+			"1m0s request db-1 Reboot", "1m0s reboot db-1", "1m0s boot db-1",
 			"1m0s request db-1 Run", "1m0s hook drain on db-1: OK",
 			"1m0s request db-1 Run", "1m0s hook drain on db-1 (replayed): OK",
 		}
@@ -288,7 +289,7 @@ func TestHistory(t *testing.T) {
 		if len(heard) != len(want) {
 			t.Errorf("OnEvent heard %v", heard)
 		}
-		if got, want := c.Events(), []string{"hook quorum on db-1 for db-2: OK", "reboot db-1", "hook drain on db-1: OK"}; !slices.Equal(got, want) {
+		if got, want := c.Events(), []string{"hook quorum on db-1 for db-2: OK", "reboot db-1", "boot db-1", "hook drain on db-1: OK"}; !slices.Equal(got, want) {
 			t.Errorf("events %q, want %q", got, want)
 		}
 		if got, want := c.Calls(), []string{"quorum on db-1 for db-2 (attempt 1): OK", "drain on db-1 (attempt 1): OK", "drain on db-1 (replayed): OK"}; !slices.Equal(got, want) {
@@ -298,4 +299,78 @@ func TestHistory(t *testing.T) {
 			t.Errorf("%d hook tables parsed, want 1", len(c.tables))
 		}
 	})
+}
+
+// A reboot takes the node down for a boot time drawn from the seed, then it comes up on its
+// activated image, falls back to the one it ran, or hangs; each request reaches the node after a
+// latency drawn from the seed.
+func TestBootTimeAndLatency(t *testing.T) {
+	boot := simrand.Range{Min: 30 * time.Second, Max: 90 * time.Second}
+	for _, tc := range []struct {
+		name              string
+		fallsBack, hangs  bool
+		want              Kind
+		running           byte
+		active, reachable bool
+	}{
+		{name: "boot", want: KindBoot, running: 2, reachable: true},
+		{name: "fallback", fallsBack: true, want: KindFallback, running: 1, reachable: true},
+		{name: "hang", hangs: true, want: KindHang, running: 1, active: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true, FallsBack: tc.fallsBack, BootHangs: tc.hangs})
+				c.Seed, c.Boot, c.Latency = 7, boot, simrand.Range{Min: time.Millisecond, Max: 40 * time.Millisecond}
+				start := time.Now()
+				ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+				status := func() (*nodev1.StatusResponse, error) {
+					var st *nodev1.StatusResponse
+					return st, c.Call(ctx, "db-1", func(conn *client.Conn) (err error) {
+						st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+						return err
+					})
+				}
+				if err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+					_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := status(); !client.NotSent(err) {
+					t.Errorf("a status while it reboots: %v, want it unsent", err)
+				}
+				if _, err := c.Dial(ctx, "db-1"); err == nil {
+					t.Error("Dial reached the node while it reboots")
+				}
+				time.Sleep(boot.Max)
+				st, err := status()
+				if tc.reachable != (err == nil) {
+					t.Fatalf("a status after the boot time: %v", err)
+				}
+				if err == nil && (st.Boot.Running.RootHash[0] != tc.running || st.Boot.BootId != "1") {
+					t.Errorf("after the boot it runs %x in boot %s, want %x in boot 1", st.Boot.Running.RootHash, st.Boot.BootId, tc.running)
+				}
+				n := c.Nodes["db-1"]
+				if n.Running[0] != tc.running || n.Active != tc.active {
+					t.Errorf("it runs %x, active %v; want %x, active %v", n.Running, n.Active, tc.running, tc.active)
+				}
+
+				latency := c.Latency.Draw(7, "call/db-1/Reboot#1")
+				up := latency + boot.Draw(7, "reboot/db-1#1/boot")
+				var got []string
+				for _, e := range c.History() {
+					if e.Kind != KindRequest || e.Procedure == "Reboot" {
+						got = append(got, fmt.Sprintf("%v %s", e.At.Sub(start), e))
+					}
+				}
+				want := []string{
+					fmt.Sprintf("%v request db-1 Reboot", latency), fmt.Sprintf("%v reboot db-1", latency),
+					fmt.Sprintf("%v %s db-1", up, tc.want),
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("history %q, want %q", got, want)
+				}
+			})
+		})
+	}
 }

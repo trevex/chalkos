@@ -50,6 +50,7 @@ buildGoProgram {
     ../../pkg/sdk/flavor
     ../../pkg/sdk/materials
     ../../pkg/sdk/simnode
+    ../../pkg/sdk/simrand
     ../../pkg/statusview
     ../../pkg/storage
     ../../pkg/strs
