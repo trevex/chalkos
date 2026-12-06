@@ -63,7 +63,7 @@ keys and signs the images.
 
 With the Kubernetes flavor, every control plane is an etcd member, and etcd needs a majority to
 accept a write. One control plane survives no machine's loss, and its API server is down while it
-reboots, so each upgrade needs `--allow-downtime`. Three survive the loss of one and upgrade one
+reboots, so each upgrade needs `--allow-disruption`. Three survive the loss of one and upgrade one
 at a time. [Plan a cluster](../kubernetes/plan.md#choose-one-or-three-control-planes) compares
 the counts, and [Run a highly available control plane](../kubernetes/ha-control-plane.md)
 installs three.

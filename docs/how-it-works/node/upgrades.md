@@ -360,7 +360,7 @@ directly and leaves no run record.
 The plan reads the nodes the run changes before anything is sent: their images, their status and
 their roles in their flavors' clusters. It also finds the cluster's coordinators, the nodes that act
 for the others, such as Kubernetes control planes: those the fleet documents declares and, without
-fleet documents, those that report the role when asked. `chalkctl node reboot w2 --no-drain` reads
+fleet documents, those that report the role when asked. `chalkctl node reboot w2 --no-hold` reads
 only `w2`. Coordinators form a wave of their own each. The other nodes follow in waves of
 `--max-unavailable`. Before the first wave, the engine takes a fencing token over every node of the
 cluster. It then saves the run's record in the run directory, `runs/` beside the secrets file by
@@ -381,7 +381,7 @@ report.
 | `release` | (recorded) | the flavor's `afterReboot` actions, such as uncordon |
 
 `--until stage` stops after `ensure-staged` and `--until activate` after `ensure-activated`.
-`chalkctl node reboot` starts at `hold`, and with `--no-drain` it skips `hold` and `release`. The
+`chalkctl node reboot` starts at `hold`, and with `--no-hold` it skips `hold` and `release`. The
 engine records each step before it sends the node anything, so the record names the step a run
 stopped in.
 

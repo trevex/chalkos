@@ -61,7 +61,7 @@ number of control planes therefore decides how many machines the cluster can los
 
 | Control planes | Survives the loss of | Upgrades and reboots |
 | --- | --- | --- |
-| 1 | none | The API server is down while the node reboots, so `chalkctl upgrade` needs `--allow-downtime`. |
+| 1 | none | The API server is down while the node reboots, so `chalkctl upgrade` needs `--allow-disruption`. |
 | 3 | one | One at a time, with no API downtime. |
 | 5 | two | One at a time. Each member adds etcd write latency. |
 

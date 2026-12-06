@@ -233,15 +233,16 @@ the image into an image directory, which the fleet documents' `source.directory`
 
 !!! note "With the Kubernetes flavor, chalkctl also drains each node and guards etcd's quorum"
 
-    The `cordoned` and `uncordoned` lines belong to Kubernetes. chalkctl drains a node once its
-    image is staged, and activates the image only after the drain, so a refused drain leaves the
-    image staged and the node boots its current image. chalkctl also waits until the node's Node
-    is Ready. Before a control plane is drained, chalkctl checks that etcd keeps its quorum without
-    it. The template has three control planes, so etcd keeps its quorum while each reboots. A
-    cluster of one or two control planes loses its quorum while one reboots, and its run needs
-    `--allow-downtime`. The Kubernetes flavor also adds `--delete-emptydir-data`.
-    [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md) covers the drain, the quorum, the
-    flags and Kubernetes releases.
+    The `drain` and `uncordon` lines come from the Kubernetes flavor's orchestration descriptor,
+    which the images carry. chalkctl drains a node once its image is staged, and activates the
+    image only after the drain, so a refused drain leaves the image staged and the node boots its
+    current image. chalkctl also waits until the node's Node is Ready, and before each node until
+    the cluster has been healthy for a minute. Before a control plane is drained, chalkctl checks
+    that etcd keeps its quorum without it. The template has three control planes, so etcd keeps
+    its quorum while each reboots. A cluster of one or two control planes loses its quorum while
+    one reboots, and its run needs `--allow-disruption`. `--set kubernetes.deleteEmptyDir=true`
+    also evicts pods with emptyDir volumes. [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md)
+    covers the drain, the quorum, cluster health, the flags and Kubernetes releases.
 
 A flavor whose images carry an orchestration descriptor may refuse a run that takes its cluster's
 availability away, such as a database that loses its quorum while one of its two voters reboots.
@@ -281,10 +282,12 @@ $ chalkctl node activate cp3
 cp3: activated <new>, which boots next as chalkos_2+3.efi
 cp3: chalkctl node reboot cp3 boots it
 $ chalkctl node reboot cp3
-cp3: cordoned, evicted <n> pods, kept <n>
+cp3: beforeReboot gate etcd-quorum on cp1: OK "without cp3 etcd has 2 healthy voters of 3"
+cp3: beforeReboot action drain on cp1: OK "cordoned, evicted <n> pods, kept <n>"
 cp3: rebooting into <new>
+cp3: ready gate node-ready on cp3: OK "its Node is Ready"
 cp3: runs <new>, found healthy
-cp3: uncordoned
+cp3: afterReboot action uncordon on cp1: OK "uncordoned"
 ```
 
 - `--until stage` stages the image on each node and stops. The node keeps booting its current
@@ -295,7 +298,8 @@ cp3: uncordoned
   reboot. Each node boots the image at its next reboot.
 - `chalkctl node reboot <node>` drains the node, reboots it into the image it boots next, waits
   until its boot is found healthy and uncordons it, as the upgrade does for each node.
-  `--no-drain` reboots the node without the drain and still waits for it.
+  `--no-hold` reboots the node without its flavor's hold, such as the drain, and still waits for
+  it.
 
 Between the steps, `chalkctl config apply <node>` delivers config to the running image and to the
 staged one, as [Deliver config to a staged image](change-config.md#deliver-config-to-a-staged-image)

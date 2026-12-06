@@ -69,13 +69,13 @@ and to the SDK otherwise.
 | Image facts | `ImageFacts` | chalkd's `NodeFacts`: the facts of the running image and of an image's files. |
 | Validators | `Validators`; the router's `Linked`, from the table in `router/derive` that chalkos-render runs | Nix declares the validator program in the image. |
 | Status | `Status` reads the section | chalkctl's `StatusWriter` prints it; the console's tab reads and shows it itself. |
-| Roles | `Roles` | The engine's policies hold and order the nodes by the observed `Role`. |
+| Roles | `Roles`, for the rotation driver; a descriptor's `roles` for runs | The engine holds and orders the nodes by the roles of their flavor's descriptor. |
 | Revocation | `Revocation` | chalkctl's `RevocationAdvice` words its errors and what its `Refresh` did; chalkctl keeps `--ignore-revoked` and the secrets file's record of revocations not refreshed. |
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
 | Deliveries | none: chalkctl cuts every node's materials from the image's declarations | chalkd's `Delivery` checks a delivery and the materials it carries. |
 | Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
-| Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine` | chalkctl's `Options` registers the policy's flags of `upgrade`, `node reboot` and `config apply`. |
+| Upgrade and rollout | the image's orchestration descriptor, which `pkg/sdk/engine` follows | chalkd's built-in hooks; `--set` gives the descriptor's flags. |
 
 ## chalkd's plugins
 
@@ -192,9 +192,6 @@ add what needs chalkctl's commands or terminal:
 - `StatusWriter` prints the section the SDK flavor's `Status` reads.
 - `RevocationAdvice` words the SDK flavor's revocation errors, and the line of each revocation
   its `Refresh` refreshed, with chalkctl's commands, such as `chalkctl node unrevoke`.
-- `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot`
-  (`UpgradeOptions`) and of `chalkctl config apply` (`ApplyOptions`) that fill the run's options
-  of the SDK flavor's policy, such as the Kubernetes plugin's `--allow-downtime`.
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
 chalkctl refuses to hand a node materials or certificates while the SDK flavor's
@@ -242,101 +239,77 @@ A plugin reaches the cluster and its nodes through the `Host` chalkctl gives it.
 takes the plugins in `Options.Flavors`; `Builtin` in `pkg/chalkctl/flavors` returns chalkos's own,
 which live in `pkg/chalkctl/flavors/kubernetes` and `pkg/chalkctl/flavors/router`.
 
-## The engine's policies
+## The engine follows the descriptors
 
 `chalkctl upgrade`, `chalkctl node reboot` and the deliveries of `chalkctl config apply` run on
-the orchestration engine in `pkg/sdk/engine`. An SDK flavor takes part in a run by implementing
-`engine.Orchestrated`, whose `Policy` returns the flavor's `engine.Policy` for the run's
-`PolicyParams`: its options, its timeout and how long gates are retried. A node whose flavor has no policy has no role. The engine
-neither holds nor checks it, and puts it in a batch by name.
+the orchestration engine in `pkg/sdk/engine`. A flavor takes part in a run through the
+orchestration descriptor its images carry, `orchestration.json` beside `hooks.json`; [Orchestrate
+a flavor](../../build/orchestrate-a-flavor.md) describes the format. A node whose image carries
+none has no role: the engine neither holds nor checks it, and puts it in a batch by name.
 
-A policy gives each phase of a node's steps its hooks. Gates are retried until the phase's timeout
-and must all pass, and actions then run once each. A hook's `When` selects the nodes it runs for,
-by the role the flavor's `Roles` observes. A hook reaches the cluster through `engine.Exec`. Its
-`Call` calls a node and its `Via` calls a coordinator, which the engine pins in the run's record
-before the call. The Kubernetes flavor's policy in `pkg/sdk/flavors/kubernetes/policy.go`:
+The Kubernetes flavor's descriptor is `modules/node/kubernetes/orchestration.nix`. Its steps call
+hooks built into chalkd's Kubernetes plugin, in `pkg/chalkd/flavors/kubernetes/hooks.go`, and the
+decisions those hooks make, such as etcd's quorum and the stages of a new API server, live in
+`pkg/kubernetes/orchestration`, which chalkctl's test fakes call too. The `beforeReboot` phase,
+for example:
 
-```go
-func (p policy) Phase(ph engine.Phase) engine.PhaseSpec {
-	switch ph {
-	case engine.BeforeReboot:
-		return engine.PhaseSpec{
-			Gates:   []engine.Hook{{Name: "etcd-quorum", When: coordinator, Run: p.quorum(true)}},
-			Actions: []engine.Hook{{Name: "drain", When: member, Run: p.drain}},
-			Timeout: p.GateWait,
-		}
-	case engine.Ready:
-		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "node-ready", When: member, Run: nodeReady}}}
-	case engine.AfterReboot:
-		return engine.PhaseSpec{Actions: []engine.Hook{{Name: "uncordon", When: member, Completion: true, Run: uncordon}}}
-	case engine.BeforeDelivery:
-		return engine.PhaseSpec{
-			Gates:   []engine.Hook{{Name: "etcd-quorum", When: coordinator, Run: p.quorum(false)}},
-			Timeout: p.GateWait,
-		}
-	case engine.Delivered:
-		return engine.PhaseSpec{Gates: []engine.Hook{{Name: "components-current", Run: componentsCurrent}}}
-	}
-	return engine.PhaseSpec{}
-}
+```nix
+beforeReboot = {
+  gates = [
+    (hooks.etcd-quorum.on anyOtherControlPlane {
+      when = cel "role.coordinator";
+      args = {
+        node = cel "target.name";
+        reboot = true;
+      };
+      disruptive = {
+        when = cel "target.status.kubernetes.etcd.voter && ${voters} < 3";
+        reason = cel ''"etcd loses its quorum while " + target.name + " reboots, and the cluster's API is down meanwhile"'';
+      };
+    })
+  ];
+  actions = [
+    (hooks.drain.on anyControlPlane {
+      when = cel "role.member";
+      args = {
+        node = cel "target.name";
+        deleteEmptyDir = cel "flags.deleteEmptyDir";
+      };
+    })
+  ];
+  timeout = "1m";
+  onTimeout = "fail";
+};
 ```
 
-`Completion` marks the uncordon as an action that releases a node. It runs after a stop request
-or another node's failure too, but not after another executor took the cluster over. A gate
-denies at once with a `poll.Permanent` error, such as the quorum gate when etcd would lose its
-quorum without `--allow-downtime`. Any other error is retried.
+A gate that answers `RETRY` is asked again until the phase's timeout; one that answers `DENIED`
+stops the run. The `disruptive` condition refuses the run before it starts, unless
+`--allow-disruption` accepts the reason. The uncordon in `afterReboot` is a completion action: it
+runs after a stop request or another node's failure too, but not after another executor took the
+cluster over.
 
-The delivery phases hold a live delivery of config. `beforeDelivery` holds a coordinator before
-an ordered delivery changes what it runs, and `delivered` checks that a node serves its cluster
-with the config on trial; the engine retries it until the trial's deadline, and confirms the trial
-only once it passes.
+A descriptor's `flags` are the run's options, which `--set <flavor>.<flag>=<value>` sets and the
+run's record keeps for `--resume`. The Kubernetes descriptor declares two:
 
-A policy's `Constraints` bound how far apart the versions the cluster's nodes run may be. An
-`engine.Constraint` reads the nodes through `Exec.Each` and checks the cluster against the bound.
-`Changes` says what a node's config changes of the bounded versions, `CheckConfig` refuses a
-delivery that breaks the bound, `CheckImages` refuses an upgrade's images that would, and `Summary`
-says what the nodes run once a delivery stopped. A delivery whose config a constraint's `Changes`
-reports goes to the coordinators first, one at a time, and `chalkctl upgrade` refuses such config.
-The Kubernetes flavor's constraint, in `pkg/sdk/flavors/kubernetes/skew.go`, holds the API
-server's version to Kubernetes's version skew policy:
-
-```go
-func (p policy) Constraints() []engine.Constraint { return []engine.Constraint{skew{p}} }
-
-func (skew) Name() string { return "version-skew" }
-
-// readVersions reads, through x, the versions the nodes named run, or with nil every node's.
-func readVersions(ctx context.Context, x engine.Exec, names []string) []engine.NodeResult {
-	return x.Each(ctx, names, func(ctx context.Context, conn *client.Conn) (any, error) {
-		k, err := Status(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		return versionsOf(k)
-	})
-}
+```nix
+flags = {
+  deleteEmptyDir = {
+    type = "bool";
+    default = false;
+    help = "evict pods with emptyDir volumes too, deleting their data";
+  };
+  allowDowngrade = {
+    type = "bool";
+    default = false;
+    help = "deliver an API server one minor older than the newest the control planes run, to undo an upgrade that some control planes have not reached";
+  };
+};
 ```
 
-chalkctl's `Options` fills the policy's options from flags. The Kubernetes plugin registers
-`--allow-downtime` and `--delete-emptydir-data`, and the policy reads them as `allowDowntime` and
-`deleteEmptydirData`, `"true"` or `"false"`:
-
-```go
-func (p *Plugin) UpgradeOptions(fs *pflag.FlagSet) func() map[string]string {
-	var allowDowntime, deleteEmptyDir bool
-	fs.BoolVar(&allowDowntime, "allow-downtime", false, "...")
-	fs.BoolVar(&deleteEmptyDir, "delete-emptydir-data", false, "...")
-	return func() map[string]string {
-		return map[string]string{
-			"allowDowntime":      strconv.FormatBool(allowDowntime),
-			"deleteEmptydirData": strconv.FormatBool(deleteEmptyDir),
-		}
-	}
-}
-```
-
-`ApplyOptions` does the same for `chalkctl config apply`: the Kubernetes plugin registers
-`--allow-downtime` and `--allow-downgrade` there, read as `allowDowntime` and `allowDowngrade`.
+The descriptor's `plan` hook holds a change of the API server to Kubernetes's version skew policy
+and answers its stages, the control planes before the other nodes. Its `status.columns`, the API
+server and the kubelet each node runs, are what a delivery that stopped in order prints of the
+run's nodes.
 
 ## The console's and the status view's plugins
 

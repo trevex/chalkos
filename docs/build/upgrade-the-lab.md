@@ -77,35 +77,48 @@ nodes that run an image of its name, `node-kvm`. The nodes run the published ima
 itself `kubernetes-kvm`, so the command names them:
 
 ```console
-$ chalkctl upgrade cp1 w1 --image images/node-kvm-signed --allow-downtime
+$ chalkctl upgrade cp1 w1 --image images/node-kvm-signed --allow-disruption
 cp1 runs the image kubernetes-kvm; it gets node-kvm
 w1 runs the image kubernetes-kvm; it gets node-kvm
+cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"
 upgrading node-kvm on kvm to 7986f78938ed (186d48b7ef31): cp1, w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+cluster: settle 1m: OK
 cp1: installing 7986f78938ed (186d48b7ef31)
 cp1: config unchanged
 cp1: installed 7986f78938ed (186d48b7ef31), staged as .staged-chalkos_2.efi
-cp1: cordoned, evicted 2 pods, kept 6
+cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"
+cp1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 6"
 cp1: activated 7986f78938ed (186d48b7ef31), which boots next as chalkos_2+3.efi
 cp1: rebooting into 7986f78938ed (186d48b7ef31)
+cp1: ready gate node-ready on cp1: OK "its Node is Ready"
 cp1: runs 7986f78938ed (186d48b7ef31), found healthy
-cp1: uncordoned
+cp1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 w1: installing 7986f78938ed (186d48b7ef31)
 w1: config unchanged
 w1: installed 7986f78938ed (186d48b7ef31), staged as .staged-chalkos_2.efi
-w1: cordoned, evicted 2 pods, kept 2
+w1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 2"
 w1: activated 7986f78938ed (186d48b7ef31), which boots next as chalkos_2+3.efi
 w1: rebooting into 7986f78938ed (186d48b7ef31)
+w1: ready gate node-ready on w1: OK "its Node is Ready"
 w1: runs 7986f78938ed (186d48b7ef31), found healthy
-w1: uncordoned
+w1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 upgraded 2 nodes to 7986f78938ed (186d48b7ef31)
 ```
 
 `7986f78938ed` begins the new image's root hash, and `186d48b7ef31` the commit it was built from.
 
-`--allow-downtime` is needed because the lab has a single control plane: while cp1 reboots, etcd
-has no quorum and the API server is down, and chalkctl refuses that unless told to accept it. In
-a cluster of three control planes, the other two keep etcd and the API server running while one
-reboots.
+`--allow-disruption` is needed because the lab has a single control plane: while cp1 reboots, etcd
+has no quorum and the API server is down, and chalkctl refuses that unless told to accept it. The
+run prints the reason before it starts and again at cp1's gate. In a cluster of three control
+planes, the other two keep etcd and the API server running while one reboots.
+
+Before each node the run waits until the cluster has been healthy for a minute, the
+`cluster: settle 1m: OK` lines; [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md#cluster-health)
+says what it checks.
 
 An upgrade sends each node its config from the fleet documents together with the image. The
 `config unchanged` line compares that config with the one the node runs: `config apply` delivered

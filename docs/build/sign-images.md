@@ -203,7 +203,7 @@ copy of an image directory with them, and `chalkctl upgrade --image` takes the c
 ```sh
 rm -rf images/node-kvm-signed
 chalklab sign images/node-kvm --out images/node-kvm-signed
-chalkctl upgrade --image images/node-kvm-signed --allow-downtime
+chalkctl upgrade --image images/node-kvm-signed --allow-disruption
 ```
 
 The upgrade reads the lab's fleet documents, which `$CHALKOSFLEET` names once you export it as

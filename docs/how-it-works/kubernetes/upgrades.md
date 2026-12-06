@@ -19,6 +19,55 @@ flowchart LR
     batch1 --> batch2["Batch 2"]
 ```
 
+## The images carry the order, the holds and the health checks
+
+Every image with the Kubernetes flavor carries an orchestration descriptor,
+`modules/node/kubernetes/orchestration.nix`, and chalkctl runs upgrades, reboots and deliveries by
+the one the images carry. The descriptor names the roles, the order, the steps of each node and
+the cluster's health; the steps are hooks built into the Kubernetes plugin of chalkd, which chalkctl
+calls through [HookService](../../reference/api.md#hook-method-run):
+
+| Part | What the Kubernetes descriptor says |
+| --- | --- |
+| Roles | A control plane coordinates; a bootstrapped or joined node is a member, held as `cordoned`. |
+| Order | Control planes one at a time while their image or API server changes, then every other node. |
+| `beforeReboot` | The `etcd-quorum` gate on another control plane, then the `drain` action on a control plane. |
+| `ready` | The `node-ready` gate on the node. |
+| `afterReboot` | The `uncordon` action, which also runs after a stop or a failure. |
+| `beforeDelivery` | The `etcd-quorum` gate before a control plane's API server changes. |
+| `delivered` | The `components-current` gate on the node. |
+| Health | `etcd-health` and `api-servers` on a control plane, settled for a minute. |
+| Flags | `deleteEmptyDir` and `allowDowngrade`, which `--set kubernetes.<flag>=true` sets. |
+
+Each step prints its answer, with the node it ran on, as `cp2: beforeReboot gate etcd-quorum on
+cp1: OK "without cp2 etcd has 2 healthy voters of 3"`. `chalkctl node hook` calls any of these hooks
+by hand.
+
+## The cluster's health paces the run
+
+Every ten seconds the run asks a control plane that is an etcd member for etcd's health and for
+each API server and Node. The cluster is healthy when every etcd voter answers, no learner waits,
+etcd has a leader, every API server is Ready and every Node is Ready. A run starts only on a
+healthy cluster, unless `--allow-degraded=<why>` names the reason to start anyway. Before each
+wave, it waits until the cluster has been healthy for a minute, the `cluster: settle 1m: OK` lines.
+
+A node's own reboot takes its etcd member, API server and Node away for a while. The descriptor
+expects that: while only the node that reboots is unhealthy, for 15 minutes at most, the run goes
+on. Anything else pauses the run at the next safe point, between two nodes, and it resumes a minute
+after the cluster is healthy again:
+
+```text
+cp1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: health DENIED chalkos.dev/EXPECT_FAILED "facts.etcd.voters.all(v, v.healthy) && ..."
+run: paused: ClusterDegraded at a safe point (after cp1); resumes 1m after the cluster is healthy
+cluster: health OK
+cluster: settle 1m: OK
+run: resumed
+```
+
+A pause longer than `--max-pause`, 30 minutes by default, stops the run as `Paused`, and
+`--resume` continues it.
+
 ## A kubelet upgrade is an image upgrade
 
 A new kubelet release is a new image built with a new
@@ -47,16 +96,19 @@ so the checks need no access to the Kubernetes API.
 
 `chalkctl config apply` compares the API server of each named node's new config with the one the
 config the node runs names, patch releases included. It reads that config from the node's chalkd,
-as `--diff` does. When none changes, it delivers to the nodes one after the other, as for any
-config, and asks no node's Kubernetes side anything, so the delivery also reaches a node whose
-Kubernetes side does not answer. When one changes, the run is ordered:
+as `--diff` does. Every run reads each node's facts through the `facts` hook first, so a node whose
+Kubernetes status does not answer stops the run before anything is delivered. When no API server
+changes, chalkctl delivers to the nodes in the order of their names, as for any config. When one
+changes, the run is ordered:
 
-1. chalkctl reads the versions of every node with a `Node` document and holds the config's API server to
-   the skew policy against them: at most one minor from every running API server, no older minor
-   without `--allow-downgrade`, no kubelet newer and none more than three minors older. The nodes
-   of a run get one API server, and a node that is no control plane gets it only once every
-   control plane runs it. A node that does not answer stops the run, since its kubelet may be the
-   oldest.
+1. The descriptor's `plan` hook, on a control plane, holds the config's API server to the skew
+   policy against the versions the nodes the run reads report: at most one minor from every running
+   API server, no older minor, no kubelet newer and none more than three minors older.
+   `--set kubernetes.allowDowngrade=true` allows one minor back while some control plane still runs
+   it, to undo an upgrade that has not reached them all. The nodes of a run get one API server. The
+   hook answers the run's stages: `control-plane`, then `nodes`, which starts only once every
+   bootstrapped control plane runs the new API server. A node the run cannot read is not part of
+   the plan.
 2. The control planes get the config one at a time, in the order of their names. Before each,
    chalkctl checks etcd's quorum, as before a reboot. It delivers the config on trial, and the node
    restarts its preparation and its kubelet, which replaces the static pods with ones of the new
@@ -73,8 +125,9 @@ Kubernetes side does not answer. When one changes, the run is ordered:
 A control plane whose static pods do not come up by the trial's deadline stops the run, and
 chalkctl rolls its config back at once; the node itself would roll it back only at the trial's
 deadline. The nodes done before it keep the new API server, which the skew policy allows, and
-chalkctl prints which nodes run which version. etcd's image is not part of the check: its version
-is not one the rollout compares, and the API server answers only while etcd serves.
+chalkctl prints which of the run's nodes run which version, as `APISERVER 1.37.2: cp1`. etcd's
+image is not part of the check: its version is not one the rollout compares, and the API server
+answers only while etcd serves.
 
 Run again, the same command continues. A node that runs the delivery's config already gets nothing,
 and a control plane among them is checked with the same wait before the run goes on. A node with an
@@ -139,12 +192,14 @@ controller, `default/debug`, stays where it is:
 upgrading node-metal on metal to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6): cp1, cp2, cp3
 cp1: installing 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
 cp1: installed 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), staged as .staged-chalkos_2.efi
-cp1: cordoned, evicted 2 pods, kept 7
-cp1: keeps pods without a controller: default/debug; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow
+cp1: beforeReboot gate etcd-quorum on cp2: OK "without cp1 etcd has 2 healthy voters of 3"
+cp1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 7; keeps pods without a controller: default/debug; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow"
 cp1: activated 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), which boots next as chalkos_2+3.efi
 cp1: rebooting into 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
+cp1: ready gate node-ready on cp1: OK "its Node is Ready"
 cp1: runs 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), found healthy
-cp1: uncordoned
+cp1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 cp2: installing 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
 ...
 upgraded 3 nodes to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
@@ -153,33 +208,37 @@ upgraded 3 nodes to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
 ## etcd keeps its quorum while a control plane reboots
 
 etcd needs a majority of its voting members to answer, and the API server needs etcd. Before a
-control plane that is an etcd member reboots, chalkctl asks for etcd's members through a control
-plane. It requires that enough of the other voters are healthy to make a majority of all voters. A
-learner refuses the check until it has joined as a voter. etcd may need a moment after the
-previous control plane came back, so the check is retried for up to a minute.
+control plane that is an etcd member reboots, chalkctl calls the `etcd-quorum` hook on another
+control plane. It requires that enough of the other voters are healthy to make a majority of all
+voters. A learner holds the check until it has joined as a voter. etcd may need a moment after the
+previous control plane came back, so the hook answers `RETRY` and the run asks again for up to a
+minute. The same gate runs before a control plane's API server changes.
 
 With one or two control planes, the others can never be a majority, so etcd and the API server are
-down while one reboots. chalkctl refuses that unless `--allow-downtime` accepts it. A lab's single
-control plane always needs the flag.
+down while one reboots. The descriptor marks the gate as disruptive then, and chalkctl refuses the
+run before it starts unless `--allow-disruption` accepts it; the run prints the reason and keeps it
+in its trail. A lab's single control plane always needs the flag.
 
 ## A control plane's chalkd drains each node
 
 Drains run on a control plane's chalkd, through the Kubernetes flavor's built-in `drain`
-[hook](../../reference/api.md#hook-method-run), because an operator's
-client file carries no Kubernetes credentials. chalkd cordons the node, marks it with the
-annotation `chalkos.dev/upgrade-cordon` and evicts its pods through the eviction API, so
+[hook](../../reference/api.md#hook-method-run), because an operator's client file carries no
+Kubernetes credentials. chalkd cordons the node, marks it with the annotation
+`chalkos.dev/upgrade-cordon` and evicts its pods through the eviction API, so
 PodDisruptionBudgets hold. It keeps DaemonSet pods, mirror pods, finished pods and pods without a
-controller, which nothing would start elsewhere, and chalkctl names those. Pods with emptyDir volumes are evicted
-only with `--delete-emptydir-data`, which deletes their data. Without it, a node that runs such a
-pod is not drained, the run stops and the node stays cordoned. A drain that does not finish within
-`--timeout`, 30 minutes by default, stops the run and leaves the node cordoned.
+controller, which nothing would start elsewhere, and the hook's answer names those. Pods with
+emptyDir volumes are evicted only with `--set kubernetes.deleteEmptyDir=true`, which deletes their
+data. Without it, a node that runs such a pod is not drained, the run stops and the node stays
+cordoned. A drain whose pods do not stop within five minutes, or that a PodDisruptionBudget holds
+back as long, is denied with `DRAIN_FAILED`: the run stops and the node stays cordoned.
 
 Each node is drained once its image is staged, and its image is activated after the drain, right
 before it reboots. A drain that fails leaves the image staged and not active, so the node keeps
 booting its current image. An activation that fails after the drain leaves the image staged too:
 the node does not reboot, chalkctl uncordons it, and the run stops. `--until stage` and
 `--until activate` drain no node.
-`chalkctl node reboot` drains a node the same way, and `--no-drain` skips the drain. For recovery
+`chalkctl node reboot` drains a node the same way, and `--no-hold` skips the drain and the
+uncordon. For recovery
 when the cluster cannot serve an upgrade, `chalkctl upgrade <node> --recover` also skips
 cluster version checks, flavor status queries and quorum checks. It does not drain or uncordon
 nodes, and still waits for the new boot's health checks. [Recover a node whose cluster is unavailable](../../operate/upgrade.md#recover-a-node-whose-cluster-is-unavailable)

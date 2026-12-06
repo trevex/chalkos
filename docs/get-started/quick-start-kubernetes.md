@@ -239,7 +239,7 @@ the lab lab runs cp1, w1; next:
 The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --allow-downtime
+  chalkctl upgrade --image <signed dir> --allow-disruption
 ```
 
 The output follows the life of a node:

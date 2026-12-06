@@ -19,29 +19,39 @@ config and rollback. A run of `chalkctl upgrade` on three control planes and a w
 
 ```text
 upgrading node-kvm on kvm to 23112865089f (v2): cp1, cp2, cp3, w1
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+cluster: settle 1m: OK
 cp1: installing 23112865089f (v2)
 cp1: config unchanged
 cp1: installed 23112865089f (v2), staged as .staged-chalkos_2.efi
-cp1: cordoned, evicted 2 pods, kept 6
+cp1: beforeReboot gate etcd-quorum on cp2: OK "without cp1 etcd has 2 healthy voters of 3"
+cp1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 6"
 cp1: activated 23112865089f (v2), which boots next as chalkos_2+3.efi
 cp1: rebooting into 23112865089f (v2)
+cp1: ready gate node-ready on cp1: OK "its Node is Ready"
 cp1: runs 23112865089f (v2), found healthy
-cp1: uncordoned
+cp1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 cp2: installing 23112865089f (v2)
 ...
-cp3: uncordoned
+cp3: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 w1: installing 23112865089f (v2)
 w1: config unchanged
 w1: installed 23112865089f (v2), staged as .staged-chalkos_2.efi
-w1: cordoned, evicted 1 pod, kept 2
+w1: beforeReboot action drain on cp1: OK "cordoned, evicted 1 pod, kept 2"
 w1: activated 23112865089f (v2), which boots next as chalkos_2+3.efi
 w1: rebooting into 23112865089f (v2)
+w1: ready gate node-ready on w1: OK "its Node is Ready"
 w1: runs 23112865089f (v2), found healthy
-w1: uncordoned
+w1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 upgraded 4 nodes to 23112865089f (v2)
 ```
 
-The output comes from a lab cluster. `...` stands for cp2's and cp3's lines, which repeat cp1's.
+`...` stands for cp2's and cp3's lines, which repeat cp1's with another control plane answering
+cp2's quorum gate.
 
 ## Before you begin
 
@@ -52,7 +62,9 @@ The output comes from a lab cluster. `...` stands for cp2's and cp3's lines, whi
 - The image author has built the new image, and it is signed into the directory the fleet documents
   names.
 - The cluster has three control planes, for an upgrade without API downtime. A cluster with one or
-  two needs `--allow-downtime`, described below.
+  two needs `--allow-disruption`, described below.
+- The cluster is healthy: every etcd voter, API server and Node answers. A run starts only on a
+  healthy cluster, as [Cluster health](#cluster-health) describes.
 - kubectl is on your workstation, for the checks.
 
 ## Plan the two steps of a release
@@ -220,26 +232,29 @@ policy](https://kubernetes.io/releases/version-skew-policy/), minor versions com
 
 The image's checker compares the config with the image's own kubelet, as
 [Keep the versions within the skew policy](configure.md#keep-the-versions-within-the-skew-policy)
-describes. `chalkctl config apply` compares the config's API server with every node's API server
-and kubelet before it delivers anything to a node, and `chalkctl upgrade` compares each new image's
-kubelet with the oldest API server the control planes run before it sends any image. The upgrade
-asks the control planes only when it gives an image with a kubelet to a node with a `Node`
-document, so an upgrade of nodes outside the cluster reaches none of the cluster's nodes. A refusal
-names the node:
+describes. Before a run changes anything, the descriptor's `plan` hook compares the config's API
+server with the API server and kubelet of every node the run reads, and plans the stages of a
+change of the API server: the control planes first, then the other nodes. A refusal names the
+reason and the node:
 
 ```text
-chalkctl: images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time
-chalkctl: w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, the oldest of the cluster; upgrade the control plane first: name the new release's images in the Cluster document and deliver it with chalkctl config apply
+chalkctl: plan refused by kubernetes/plan on cp1 (kubernetes.chalkos.dev/MINOR_SKIPPED): images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time; nothing was changed
 ```
 
-`config apply` also refuses a config that names two API servers for the nodes of one run, and a
-worker's new API server while a control plane outside the run does not run it yet. A config older
-than a minor the control planes run is a downgrade, which `--allow-downgrade` allows by one minor.
+The plan also refuses a config that names two API servers for the nodes of one run. A config older
+than a minor the control planes run is a downgrade, which `--set kubernetes.allowDowngrade=true`
+allows by one minor, and only while some control plane still runs the older minor: it undoes an
+upgrade that has not reached every control plane. A worker gets a new API server only once every
+bootstrapped control plane runs it. An upgrade whose config changes the API server of a node outside
+the run of the control planes stops before anything is changed:
 
-The checks need the versions of every node. A node that does not answer stops a `config apply` that
-changes the API server, and a control plane that does not answer stops an `upgrade`, with `the
-versions <node> runs are unknown: <error>`. A node whose fleet documents entry holds no Kubernetes
-`Node` document does not count.
+```text
+chalkctl: stage nodes requires cluster.nodes.filter(n, n.role.coordinator && n.status.kubernetes.phase == "bootstrapped").all(n, n.status.kubernetes.versions.apiServer == stage.versions.apiServer), which does not hold: stage.versions are {"apiServer":"1.37.2"}
+```
+
+The plan compares the nodes the run reads. A node that does not answer is left out of the
+comparison, so bring every node back before a change of the API server. A node whose fleet
+documents entry holds no Kubernetes `Node` document does not count.
 
 ## Choose the order and the batch size
 
@@ -272,66 +287,98 @@ node runs the new image, its boot was found healthy and its Node is `Ready`. The
 node. `chalkctl node reboot` runs the same quorum check, drain, reboot, wait and uncordon for one
 node.
 
+## Cluster health
+
+A run looks at the cluster every ten seconds through a control plane: the `etcd-health` and
+`api-servers` hooks. The cluster is healthy when every etcd voter answers, no learner waits, etcd
+has a leader, and every API server and Node is Ready. A run starts only on a healthy cluster;
+`--allow-degraded=<why>` starts it anyway and keeps the reason in the run's record. Before each
+node, or each batch, the cluster must have been healthy for a minute:
+
+```text
+cluster: health OK
+plan: kubernetes/plan on cp1 (running image), descriptor sha256:7b56a9bf7a37…
+cluster: settle 1m: OK
+cp1: installing 3fa9c1e2b7d0
+```
+
+While a node reboots, its own etcd member, API server and Node may be unhealthy for up to 15
+minutes, and the run goes on. Any other degradation pauses the run before the next node. It resumes
+a minute after the cluster is healthy again:
+
+```text
+cluster: health DENIED chalkos.dev/EXPECT_FAILED "facts.etcd.voters.all(v, v.healthy) && ..."
+run: paused: ClusterDegraded at a safe point (after cp1); resumes 1m after the cluster is healthy
+cluster: health OK
+cluster: settle 1m: OK
+run: resumed
+```
+
+A pause that lasts longer than `--max-pause`, 30 minutes by default, stops the run as `Paused`.
+`chalkctl upgrade --resume` continues it once the cluster is healthy.
+
 ## Keep etcd's quorum while a control plane reboots
 
-Before chalkctl touches a control plane, it checks that etcd keeps its quorum without it. The other
-voters must be healthy and enough for a quorum, the majority of voters etcd needs to accept a
-write. Right after the previous control plane came back, etcd may need a moment, so chalkctl tries
-the check again for up to a minute. With cp3 down, an upgrade of cp1 stops there:
+Before chalkctl reboots a control plane, the `etcd-quorum` hook on another control plane checks
+that etcd keeps its quorum without it. The other voters must be healthy and enough for a quorum,
+the majority of voters etcd needs to accept a write. Right after the previous control plane came
+back, etcd may need a moment, so the hook answers `RETRY` and chalkctl asks again for up to a
+minute. With cp3 down, an upgrade of cp1 stops there:
 
 ```text
-upgrading node-kvm on kvm to c3a9674a8c68: cp1
-chalkctl: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs
+cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs"
 ```
 
-This output is from another lab run, which upgraded to the image `c3a9674a8c68`.
 `chalkctl etcd members` shows which voter is unhealthy. Bring it back, then run the same command
-again.
+again. A run whose cluster health is checked pauses before cp1 already, because cp3's etcd member
+does not answer.
 
 A cluster of one or two control planes loses etcd's quorum while any of them reboots, so etcd and
-the API server are down until it is back. chalkctl refuses such a run:
+the API server are down until it is back. chalkctl refuses such a run before it starts:
 
 ```text
-chalkctl: etcd has 2 voters, and without cp1 fewer than the 2 its quorum needs: it and the API server are down while cp1 reboots; pass --allow-downtime to accept that
+chalkctl: etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile; pass --allow-disruption to go ahead
 ```
 
-Pass `--allow-downtime` when that downtime is acceptable. With three or more control planes, the
-flag changes nothing: chalkctl still waits for the other voters to be healthy.
+Pass `--allow-disruption` when that downtime is acceptable. The run then prints the reason before it
+starts and at the gate, and its trail keeps it. With three or more control planes, the flag changes
+nothing: chalkctl still waits for the other voters to be healthy.
 
 `chalkctl config apply` runs the same check before each control plane gets a new API server. The
 delivery restarts that control plane's API server, controller-manager and scheduler, not etcd, so
-with too few other control planes the cluster's API may be unavailable meanwhile. Its message reads
-`the API server of cp1 restarts, and with no other control plane the cluster's API may be
-unavailable meanwhile; pass --allow-downtime to accept that`, and its `--allow-downtime` accepts
-it the same way.
+with too few other control planes the cluster's API may be unavailable meanwhile. Its refusal reads
+`the API server of cp1 restarts, and with fewer than three control planes the cluster's API may be
+unavailable meanwhile; pass --allow-disruption to go ahead`, and `--allow-disruption` accepts it
+the same way.
 
-A control plane that is joining blocks the run too, because its etcd member is a learner. The
-message reads `etcd member cp3 is a learner yet; upgrade once it joined`. Run the command again
-once the node has joined.
+A control plane that is joining holds the run too, because its etcd member is a learner. The hook
+answers `RETRY` with `etcd member cp3 is a learner yet; it joins first`. Run the command again once
+the node has joined.
 
 ## Drain within the PodDisruptionBudgets
 
-The drain cordons the node and evicts its pods through the eviction API, so each pod's
-PodDisruptionBudget applies. An eviction that the budget does not allow yet is tried again until
-`--timeout` passes. The drain keeps these pods on the node:
+The `drain` hook cordons the node and evicts its pods through the eviction API, so each pod's
+PodDisruptionBudget applies. An eviction that the budget does not allow yet is tried again for up
+to five minutes. The drain keeps these pods on the node:
 
 - DaemonSet pods, which run on the node again once it is back;
 - static pods, such as the control plane's own;
 - finished pods;
 - pods without a controller, which nothing starts elsewhere.
 
-chalkctl names the last kind, because those pods are gone for good if the node stays down longer
-than their tolerations allow:
+The drain's answer names the last kind, because those pods are gone for good if the node stays down
+longer than their tolerations allow:
 
 ```text
-w1: keeps pods without a controller: <pods>; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow
+w1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 3; keeps pods without a controller: <pods>; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow"
 ```
 
 `<pods>` stands for the pods' namespaces and names. A pod with an `emptyDir` volume stops the drain
-unless `--delete-emptydir-data` allows the eviction, because the eviction deletes the volume's data:
+unless `--set kubernetes.deleteEmptyDir=true` allows the eviction, because the eviction deletes the
+volume's data:
 
 ```text
-pods <pods> have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to evict them
+drain w1: pods <pods> have emptyDir volumes, whose data an eviction deletes; pass --set kubernetes.deleteEmptyDir=true to evict them; it stays cordoned
 ```
 
 A node that was cordoned before the run, by `kubectl cordon` for example, stays cordoned after it.
@@ -340,15 +387,19 @@ cordoned itself.
 
 ## Choose the flags for Kubernetes
 
-These flags of `chalkctl upgrade` change how it treats the cluster. [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists the
-others.
+These flags of `chalkctl upgrade` and `chalkctl node reboot` change how they treat the cluster.
+[`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists the others.
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `--allow-downtime` | off | Lets a cluster of one or two control planes upgrade, although etcd and the API server are down while one of them reboots. |
-| `--delete-emptydir-data` | off | Also evicts pods with `emptyDir` volumes, whose data is lost. |
-| `--timeout=<duration>` | 30 minutes | How long each drain may take, and how long each node may take to come back healthy and `Ready`. |
+| `--allow-disruption` | off | Lets a cluster of one or two control planes upgrade, although etcd and the API server are down while one of them reboots. |
+| `--set kubernetes.deleteEmptyDir=true` | false | Also evicts pods with `emptyDir` volumes, whose data is lost. |
+| `--allow-degraded=<why>` | none | Starts the run on a cluster whose health is not OK, keeping the reason in the run's record. |
+| `--max-pause=<duration>` | 30 minutes | How long the run may pause for the cluster's health before it stops, `Paused`. |
+| `--timeout=<duration>` | 30 minutes | How long each node may take to come back healthy and `Ready`. |
 | `--max-unavailable=<n>` | 1 | How many workers go at once. Control planes always go one at a time. |
+
+`chalkctl node reboot --no-hold` reboots a node without the drain and the uncordon.
 
 Raise `--max-unavailable` only when the other nodes can run the evicted pods. Pods that find no
 room stay pending, and their budgets then stop the next drain.
@@ -357,18 +408,18 @@ These flags of `chalkctl config apply` change how it rolls the control plane out
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `--allow-downtime` | off | Lets a cluster of one or two control planes take a new API server, although the cluster's API may be unavailable while a control plane's API server restarts. |
-| `--allow-downgrade` | off | Lets the config name an API server one minor older than the newest the control planes run. |
+| `--allow-disruption` | off | Lets a cluster of one or two control planes take a new API server, although the cluster's API may be unavailable while a control plane's API server restarts. |
+| `--set kubernetes.allowDowngrade=true` | false | Lets the config name an API server one minor older than the newest the control planes run, while some control plane still runs that minor. |
 | `--try=<duration>` | 10 minutes for control planes | How long each node's trial lasts. Its static pods must run the new images within it. |
 | `--until=deliver` | `confirm` | Leaves the first node's trial open, for `chalkctl config confirm`. |
 
 ## Run the same command again to continue
 
-A run that stopped continues where it stopped. When a budget allows no eviction within
-`--timeout`, the drain fails and the node stays cordoned:
+A run that stopped continues where it stopped. When a budget allows no eviction within five
+minutes, the drain is denied and the node stays cordoned:
 
 ```text
-chalkctl: drain w1: cp1: failed_precondition: drain w1: pods default/web-64f96cd96-xzlzx still run: default/web-64f96cd96-xzlzx: Cannot evict pod as it would violate the pod's disruption budget.; it stays cordoned
+w1: beforeReboot action drain on cp1: DENIED kubernetes.chalkos.dev/DRAIN_FAILED "drain w1: pods default/web-64f96cd96-xzlzx still run: default/web-64f96cd96-xzlzx: Cannot evict pod as it would violate the pod's disruption budget.; it stays cordoned"
 ```
 
 `kubectl get pdb -A` shows the budget that allows no disruption:
@@ -388,7 +439,7 @@ upgrading node-kvm on kvm to 23112865089f (v2): cp1, cp2, cp3, w1
 cp1: runs 23112865089f (v2), found healthy
 cp2: runs 23112865089f (v2), found healthy
 cp3: runs 23112865089f (v2), found healthy
-w1: cordoned, evicted 1 pod, kept 2
+w1: beforeReboot action drain on cp1: OK "was cordoned before and stays so, evicted 1 pod, kept 2"
 w1: installing 23112865089f (v2)
 ...
 ```
@@ -441,38 +492,40 @@ kubernetes versions: API server 1.37.3, kubelet 1.37.2, control-plane pods curre
 - `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`: another control
   plane is down or unhealthy. chalkctl does not reboot cp1 until enough of the others are healthy.
   `chalkctl etcd members` shows which one is not.
-- `etcd has 2 voters, and without cp1 fewer than the 2 its quorum needs: ...; pass --allow-downtime
-  to accept that`: the cluster has one or two control planes, so etcd and the API server are down
-  while one reboots. Pass `--allow-downtime` when that is acceptable.
-- `pods ... have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to
-  evict them`: the drain refuses to delete those pods' scratch data. Pass the flag when the data
-  may be lost.
-- `etcd member cp3 is a learner yet; upgrade once it joined`: a control plane is still joining. Run
-  the command again once it has joined.
+- `etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile; pass
+  --allow-disruption to go ahead`: the cluster has one or two control planes, so etcd and the API
+  server are down while one reboots. Pass `--allow-disruption` when that is acceptable.
+- `run: paused: ClusterDegraded`: an etcd voter, an API server or a Node other than the one the run
+  reboots is unhealthy. The `cluster: health` line before it names what failed. The run resumes a
+  minute after the cluster is healthy again.
+- `pods ... have emptyDir volumes, whose data an eviction deletes; pass --set
+  kubernetes.deleteEmptyDir=true to evict them`: the drain refuses to delete those pods' scratch
+  data. Pass the flag when the data may be lost.
+- `etcd member cp3 is a learner yet; it joins first`: a control plane is still joining. Run the
+  command again once it has joined.
 - `drain w1: ... Cannot evict pod as it would violate the pod's disruption budget.; it stays
-  cordoned`: a PodDisruptionBudget allowed no eviction within `--timeout`. `kubectl get pdb -A`
+  cordoned`: a PodDisruptionBudget allowed no eviction within five minutes. `kubectl get pdb -A`
   shows it.
 - `images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; ...`: the
   config skips a minor release. Name the next minor release first, and roll the control plane out
   once per minor.
-- `images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs; pass
-  --allow-downgrade to downgrade the control plane`: the config names an older minor than a control
-  plane runs. Pass the flag when the downgrade is meant.
+- `images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs, a minor downgrade,
+  ...`: the config names an older minor than a control plane runs. `--set
+  kubernetes.allowDowngrade=true` allows it only while another control plane still runs that minor,
+  to undo an upgrade that has not reached them all.
 - `images.apiServer: v1.38.0 is 4 minors newer than the kubelet 1.34 that w1 runs; ...`: a node
   runs a kubelet too old for the new API server. Upgrade that node's image first.
-- `w1 is no control plane, and the control planes cp2 do not run the API server 1.37.3 yet;
-  deliver the config to them first`: the command named a worker before every control plane runs
-  the new API server. Name the control planes too, or deliver to them first.
-- `cp2: config <version> was not confirmed within its trial: its control plane: kube-apiserver is
-  not Ready`: the control plane's static pods did not run the new images within the trial, and
-  chalkctl rolled its config back. Check that the registry or the mirror serves the references,
-  then run the same command again.
--  `the versions w1 runs are unknown: ...; the version skew check needs every node of the cluster`:
-  chalkctl could not read a node's versions. Bring the node back, or remove it from the fleet
-  documents.
-- `w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, ...`:
-  `chalkctl upgrade` refuses an image whose kubelet is ahead of the control plane. Roll the control
-  plane out through config first.
+- `stage nodes requires ...`: the command named a worker before every control plane runs the new
+  API server. Name the control planes too, or deliver to them first.
+- `cp2: config <version> was not confirmed within its trial: components-current on cp2 answered
+  RETRY 5s: its control plane: kube-apiserver is not Ready`: the control plane's static pods did
+  not run the new images within the trial, and chalkctl rolled its config back. Check that the
+  registry or the mirror serves the references, then run the same command again.
+- `its facts hook facts answered RETRY ...: the node's Kubernetes status: ...`: chalkctl could not
+  read a node's facts. Bring the node back, or remove it from the fleet documents.
+- `images.apiServer: v1.37.1 is older than the image's kubelet 1.38; a kubelet must not be newer
+  than the API server`: the image's kubelet is ahead of the control plane. Roll the control plane
+  out through config first.
 
 ## What next
 

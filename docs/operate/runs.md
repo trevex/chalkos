@@ -148,7 +148,7 @@ chalkctl: replacing run lab-20261203-43 (upgrade, failed at w2: ensure-booted)
 ```
 
 `--resume` continues the recorded run itself. It runs with the inputs the run recorded: its
-nodes, images, config versions, flavor options, `--until` and `--max-unavailable`, and for a
+nodes, images, config versions, `--set` values, `--until` and `--max-unavailable`, and for a
 delivery `--try` and `--no-confirm`. `--timeout` may change. A resume keeps the run's ID, takes a
 new fencing token and adds an entry to the record's `resumes`. The nodes a run's hooks chose, such
 as the control plane a drain went through, are chosen again. `upgrade`, `node reboot` and
@@ -181,8 +181,8 @@ chalkctl: w2 gets config 7a41… now, and run lab-20261203-43 recorded config e1
 ```
 
 `--resume` refuses the flags that change inputs: `--image`, `--until`, `--max-unavailable`,
-`--recover`, `--retry-failed`, `--rollback`, `--no-drain`, `--try`, `--no-confirm`,
-`--allow-disruption`, `--set`, `--allow-degraded`, `--max-pause`, the flavors' option flags,
+`--recover`, `--retry-failed`, `--rollback`, `--no-hold`, `--try`, `--no-confirm`,
+`--allow-disruption`, `--set`, `--allow-degraded`, `--max-pause`,
 `--materials`, the `--ignore-*` flags, `--staged`, `--diff` and `--dry-run`.
 
 The record keeps no value of `--materials`, `--ignore-unit`, `--ignore-readiness` and
