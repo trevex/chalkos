@@ -62,7 +62,11 @@ chalkd writes one `ProgramRequest` as JSON to the program's standard input. Here
 ```
 
 `self` is the node the program runs on and `target` the node the hook is about. `attempt` counts
-the calls of the same step, from 1. `method` is `METHOD_RUN` for a call of a hook and
+the calls of the same step, from 1. `peer` names the client whose call runs the hook, as chalkd
+verified its certificate: its `role`, `commonName`, `dnsNames`, `ipAddresses`, `fingerprint` and,
+for another node of the cluster, `cluster`. A hook of the `node` role reads it to learn which node
+asks. A call on the console and chalkd's own calls, such as the node health hooks, carry no
+`peer`. In Go, `hook.Call.Peer` holds it, nil without one. `method` is `METHOD_RUN` for a call of a hook and
 `METHOD_DESCRIBE` for the program's description, which lists its hooks and their arguments.
 
 The program writes exactly one `ProgramResponse` to standard output, as one JSON document, and
@@ -312,7 +316,7 @@ in
 | --- | --- | --- |
 | `program` | `null` | the hook program, a package or a list of a program and its arguments |
 | `builtin` | `false` | a built-in hook of chalkd's plugin for the image's flavor; give it or `program` |
-| `role` | `"operator"` | the role a caller needs: `reader`, `operator` or `admin` |
+| `role` | `"operator"` | the role a caller needs: `reader`, `operator`, `admin`, or `node` for the cluster's other nodes |
 | `sandbox` | `chalkosLib.sandbox.hardened` | the hook unit's settings on top of chalkd's floor |
 
 chalkd runs each call of a program in a transient unit with no capabilities, no devices, a private

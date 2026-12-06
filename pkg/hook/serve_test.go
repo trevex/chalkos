@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 )
@@ -201,5 +202,29 @@ func TestServeGivesTheCallItsLogger(t *testing.T) {
 	got := serve(t, `{"apiVersion":"hook.chalkos.dev/v1","method":"METHOD_RUN","run":{"hook":"log"}}`, h)
 	if got.status != 0 || !strings.Contains(got.errOut, `"level":"WARN","msg":"through the call","n":1`) {
 		t.Errorf("status %d, stderr %s", got.status, got.errOut)
+	}
+}
+
+// TestServePeer checks that a hook is told the caller chalkd verified, as the envelope names it,
+// and of no caller when the envelope names none.
+func TestServePeer(t *testing.T) {
+	var got []*hookv1.Peer
+	h := Read("who", func(_ context.Context, c Call, _ None) Result[None] {
+		got = append(got, c.Peer)
+		return OK(None{}, "")
+	})
+	for _, in := range []string{
+		`{"apiVersion":"hook.chalkos.dev/v1","method":"METHOD_RUN","run":{"hook":"who"},
+		  "peer":{"role":"node","commonName":"w1","dnsNames":["w1"],"ipAddresses":["10.0.0.21"],
+		          "cluster":"lab","fingerprint":"ab12"}}`,
+		`{"apiVersion":"hook.chalkos.dev/v1","method":"METHOD_RUN","run":{"hook":"who"}}`,
+	} {
+		if s := serve(t, in, h); s.status != 0 {
+			t.Fatalf("status %d, stderr %s", s.status, s.errOut)
+		}
+	}
+	want := &hookv1.Peer{Role: "node", CommonName: "w1", DnsNames: []string{"w1"}, IpAddresses: []string{"10.0.0.21"}, Cluster: "lab", Fingerprint: "ab12"}
+	if len(got) != 2 || !proto.Equal(got[0], want) || got[1] != nil {
+		t.Errorf("the hook was told of the callers %v, want %v and none", got, want)
 	}
 }

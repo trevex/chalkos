@@ -432,8 +432,8 @@ in
       both = true;
     };
   };
-  # Only a built-in hook takes the node role: chalkd hands it the caller's certificate.
-  testProgramHookCannotTakeTheNodeRole = {
+  # A program and a built-in hook both take the node role: chalkd tells either which node calls.
+  testHooksTakeTheNodeRole = {
     expr = {
       program =
         fails
@@ -445,7 +445,7 @@ in
                 role = "node";
               };
             }
-          ]).environment.etc;
+          ]).environment.etc."chalkos/hooks.json".source;
       builtin =
         fails
           (acme [
@@ -459,7 +459,7 @@ in
           ]).chalkos.hooks.x.role;
     };
     expected = {
-      program = true;
+      program = false;
       builtin = false;
     };
   };

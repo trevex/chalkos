@@ -75,7 +75,8 @@ func builtins() []hook.Handler {
 			if c.Peer == nil {
 				return hook.OK(echoFacts{}, "no peer")
 			}
-			return hook.OK(echoFacts{Message: c.Peer.Subject.CommonName}, "called by %s", c.Peer.Subject.CommonName)
+			who := c.Peer.GetCommonName() + "@" + c.Peer.GetCluster()
+			return hook.OK(echoFacts{Message: who}, "called by %s", who)
 		}),
 		// builtin-late answers once its deadline passed.
 		hook.Read("builtin-late", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
@@ -321,6 +322,7 @@ func TestHookRoles(t *testing.T) {
 func TestHookNodeRole(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)
+	s.Certificate = loadedCertificate(t, c, c.node)
 	ck, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -328,8 +330,8 @@ func TestHookNodeRole(t *testing.T) {
 	w1, _ := pki.ParseCertificate([]byte(ck.Certificate))
 	node := rpc.WithPeer(asRole(pki.RoleNode), w1)
 	resp, err := runHook(s, node, &hookv1.RunRequest{Hook: "builtin-node"})
-	if err != nil || resp.Facts.Fields["message"].GetStringValue() != "w1" {
-		t.Errorf("a node's call of a node hook: %v %v, want it called by w1", resp, err)
+	if want := "w1@lab"; err != nil || resp.Facts.Fields["message"].GetStringValue() != want {
+		t.Errorf("a node's call of a node hook: %v %v, want it called by %s", resp, err, want)
 	}
 	for _, name := range []string{"echo", "builtin-echo", "builtin-admin"} {
 		_, err := runHook(s, node, &hookv1.RunRequest{Hook: name, Args: args(t, map[string]any{"message": "hi"})})
@@ -340,6 +342,41 @@ func TestHookNodeRole(t *testing.T) {
 	_, err = runHook(s, asRole(pki.RoleAdmin), &hookv1.RunRequest{Hook: "builtin-node"})
 	if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "hook builtin-node needs the node role") {
 		t.Errorf("an admin's call of a node hook: %v", err)
+	}
+}
+
+// TestHookPeer checks that a hook program is told the caller chalkd verified, and of none for a
+// call on the console.
+func TestHookPeer(t *testing.T) {
+	s, r, _ := hookServer(t)
+	c := newCreds(t)
+	ck, err := pki.IssueClient(c.ca, "alice", pki.RoleOperator, time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, _ := pki.ParseCertificate([]byte(ck.Certificate))
+	echo := &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})}
+	if _, err := runHook(s, rpc.WithPeer(asRole(pki.RoleOperator), alice), echo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runHook(s, context.WithValue(context.Background(), consoleKey{}, true), echo); err != nil {
+		t.Fatal(err)
+	}
+	calls := r.programs()
+	if len(calls) != 2 {
+		t.Fatalf("%d calls", len(calls))
+	}
+	var peers []*hookv1.Peer
+	for _, p := range calls {
+		var req hookv1.ProgramRequest
+		if err := protojson.Unmarshal(p.Stdin, &req); err != nil {
+			t.Fatal(err)
+		}
+		peers = append(peers, req.Peer)
+	}
+	want := &hookv1.Peer{Role: "operator", CommonName: "alice", Fingerprint: pki.Fingerprint(alice.Raw)}
+	if !proto.Equal(peers[0], want) || peers[1] != nil {
+		t.Errorf("the programs were told of the callers %v and %v, want %v and none", peers[0], peers[1], want)
 	}
 }
 

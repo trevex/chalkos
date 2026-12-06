@@ -105,7 +105,7 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 		return nil, rpc.ReasonWith(connect.CodeInvalidArgument, reason.HookArgs, map[string]string{"hook": req.Hook}, "hook %s: its arguments: %v", req.Hook, err)
 	}
 	callID := cmp.Or(req.CallId, newCallID())
-	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, store: store, system: system, id: callID, self: s.NodeName()}
+	c := hookCall{s: s, req: req, table: table, entry: entry, schema: schema, store: store, system: system, id: callID, self: s.NodeName(), peer: s.hookPeer(ctx)}
 	resp, err := c.run(ctx)
 	if notStarted, ok := errors.AsType[*notStartedError](err); ok {
 		return nil, notStarted.err
@@ -196,6 +196,24 @@ func noHook(table *hook.Table, name string) string {
 		return "the image declares no hooks"
 	}
 	return fmt.Sprintf("the image declares no hook %s; it declares %s", name, strings.Join(slices.Sorted(maps.Keys(table.Hooks)), ", "))
+}
+
+// hookPeer is the verified client of the call as a hook is told of it; nil without one, as on the
+// console. A node peer's cluster is the node's own, which the call's admission checked.
+func (s *Server) hookPeer(ctx context.Context) *hookv1.Peer {
+	cert := rpc.Peer(ctx)
+	if cert == nil {
+		return nil
+	}
+	role, _ := ctx.Value(roleKey{}).(pki.Role)
+	p := &hookv1.Peer{Role: string(role), CommonName: cert.Subject.CommonName, DnsNames: cert.DNSNames, Fingerprint: pki.Fingerprint(cert.Raw)}
+	for _, ip := range cert.IPAddresses {
+		p.IpAddresses = append(p.IpAddresses, ip.String())
+	}
+	if role == pki.RoleNode && s.Certificate != nil {
+		p.Cluster = s.Certificate.Cluster()
+	}
+	return p
 }
 
 // hookRole refuses a caller without the role the hook needs: a node peer reaches only hooks of
@@ -305,6 +323,8 @@ type hookCall struct {
 	id            string
 	// self is the name of the node the hook runs on.
 	self string
+	// peer is the client whose call runs the hook; nil on the console and for chalkd's own calls.
+	peer *hookv1.Peer
 	// quietOK leaves an OK answer's line out of the journal.
 	quietOK bool
 }
@@ -385,6 +405,7 @@ func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunRespo
 		Deadline:   timestamppb.New(deadline),
 		Run:        c.req,
 		Self:       c.self,
+		Peer:       c.peer,
 	}
 	if err := rpc.FenceStill(ctx); err != nil {
 		return nil, &notStartedError{err}
@@ -423,7 +444,7 @@ func (c hookCall) builtin(ctx context.Context, preq *hookv1.ProgramRequest, line
 	deadline := preq.Deadline.AsTime()
 	return handler.Run(ctx, hook.Call{ID: c.id, Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step,
 		Target: r.Target, Self: preq.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline,
-		Peer: rpc.Peer(ctx), Log: slog.New(slog.NewJSONHandler(lines, nil))}, r.Args)
+		Peer: preq.Peer, Log: slog.New(slog.NewJSONHandler(lines, nil))}, r.Args)
 }
 
 // program runs a hook program, or a staged image's built-in hook through that image's chalkd, as

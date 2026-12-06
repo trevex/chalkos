@@ -184,7 +184,7 @@ func (x HookSchema_Effect) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HookSchema_Effect.Descriptor instead.
 func (HookSchema_Effect) EnumDescriptor() ([]byte, []int) {
-	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{5, 0}
+	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{6, 0}
 }
 
 // A call of one hook.
@@ -428,7 +428,10 @@ type ProgramRequest struct {
 	// The call, for METHOD_RUN.
 	Run *RunRequest `protobuf:"bytes,5,opt,name=run,proto3" json:"run,omitempty"`
 	// The node the program runs on.
-	Self          string `protobuf:"bytes,6,opt,name=self,proto3" json:"self,omitempty"`
+	Self string `protobuf:"bytes,6,opt,name=self,proto3" json:"self,omitempty"`
+	// The client whose call runs the hook, as chalkd verified it; unset on the console, for chalkd's
+	// own calls such as the node health hooks.
+	Peer          *Peer `protobuf:"bytes,7,opt,name=peer,proto3" json:"peer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -505,6 +508,102 @@ func (x *ProgramRequest) GetSelf() string {
 	return ""
 }
 
+func (x *ProgramRequest) GetPeer() *Peer {
+	if x != nil {
+		return x.Peer
+	}
+	return nil
+}
+
+// A verified client of the node API, as a hook is told of the call that runs it.
+type Peer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The role its certificate gives: "node", "admin", "operator" or "reader".
+	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	// The subject's common name: a node's name for a node peer.
+	CommonName  string   `protobuf:"bytes,2,opt,name=common_name,json=commonName,proto3" json:"common_name,omitempty"`
+	DnsNames    []string `protobuf:"bytes,3,rep,name=dns_names,json=dnsNames,proto3" json:"dns_names,omitempty"`
+	IpAddresses []string `protobuf:"bytes,4,rep,name=ip_addresses,json=ipAddresses,proto3" json:"ip_addresses,omitempty"`
+	// The cluster of a node peer, which is always the node's own; empty for other roles.
+	Cluster string `protobuf:"bytes,5,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The SHA-256 fingerprint of the client's certificate, in lower-case hex.
+	Fingerprint   string `protobuf:"bytes,6,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Peer) Reset() {
+	*x = Peer{}
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Peer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Peer) ProtoMessage() {}
+
+func (x *Peer) ProtoReflect() protoreflect.Message {
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Peer.ProtoReflect.Descriptor instead.
+func (*Peer) Descriptor() ([]byte, []int) {
+	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Peer) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *Peer) GetCommonName() string {
+	if x != nil {
+		return x.CommonName
+	}
+	return ""
+}
+
+func (x *Peer) GetDnsNames() []string {
+	if x != nil {
+		return x.DnsNames
+	}
+	return nil
+}
+
+func (x *Peer) GetIpAddresses() []string {
+	if x != nil {
+		return x.IpAddresses
+	}
+	return nil
+}
+
+func (x *Peer) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *Peer) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
 // What a hook program writes to its standard output, as JSON: exactly one, then it exits 0.
 type ProgramResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -519,7 +618,7 @@ type ProgramResponse struct {
 
 func (x *ProgramResponse) Reset() {
 	*x = ProgramResponse{}
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[3]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -531,7 +630,7 @@ func (x *ProgramResponse) String() string {
 func (*ProgramResponse) ProtoMessage() {}
 
 func (x *ProgramResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[3]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -544,7 +643,7 @@ func (x *ProgramResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProgramResponse.ProtoReflect.Descriptor instead.
 func (*ProgramResponse) Descriptor() ([]byte, []int) {
-	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{3}
+	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ProgramResponse) GetResponse() isProgramResponse_Response {
@@ -600,7 +699,7 @@ type Description struct {
 
 func (x *Description) Reset() {
 	*x = Description{}
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[4]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -612,7 +711,7 @@ func (x *Description) String() string {
 func (*Description) ProtoMessage() {}
 
 func (x *Description) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[4]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -625,7 +724,7 @@ func (x *Description) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Description.ProtoReflect.Descriptor instead.
 func (*Description) Descriptor() ([]byte, []int) {
-	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{4}
+	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Description) GetApiVersions() []string {
@@ -665,7 +764,7 @@ type HookSchema struct {
 
 func (x *HookSchema) Reset() {
 	*x = HookSchema{}
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[5]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +776,7 @@ func (x *HookSchema) String() string {
 func (*HookSchema) ProtoMessage() {}
 
 func (x *HookSchema) ProtoReflect() protoreflect.Message {
-	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[5]
+	mi := &file_chalkos_hook_v1_hook_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +789,7 @@ func (x *HookSchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HookSchema.ProtoReflect.Descriptor instead.
 func (*HookSchema) Descriptor() ([]byte, []int) {
-	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{5}
+	return file_chalkos_hook_v1_hook_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HookSchema) GetName() string {
@@ -772,7 +871,7 @@ const file_chalkos_hook_v1_hook_proto_rawDesc = "" +
 	"\x12RESULT_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tRESULT_OK\x10\x01\x12\x10\n" +
 	"\fRESULT_RETRY\x10\x02\x12\x11\n" +
-	"\rRESULT_DENIED\x10\x03\"\xcc\x02\n" +
+	"\rRESULT_DENIED\x10\x03\"\xf7\x02\n" +
 	"\x0eProgramRequest\x12\x1f\n" +
 	"\vapi_version\x18\x01 \x01(\tR\n" +
 	"apiVersion\x12>\n" +
@@ -780,12 +879,21 @@ const file_chalkos_hook_v1_hook_proto_rawDesc = "" +
 	"\acall_id\x18\x03 \x01(\tR\x06callId\x126\n" +
 	"\bdeadline\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bdeadline\x12-\n" +
 	"\x03run\x18\x05 \x01(\v2\x1b.chalkos.hook.v1.RunRequestR\x03run\x12\x12\n" +
-	"\x04self\x18\x06 \x01(\tR\x04self\"E\n" +
+	"\x04self\x18\x06 \x01(\tR\x04self\x12)\n" +
+	"\x04peer\x18\a \x01(\v2\x15.chalkos.hook.v1.PeerR\x04peer\"E\n" +
 	"\x06Method\x12\x16\n" +
 	"\x12METHOD_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fMETHOD_DESCRIBE\x10\x01\x12\x0e\n" +
 	"\n" +
-	"METHOD_RUN\x10\x02\"\x91\x01\n" +
+	"METHOD_RUN\x10\x02\"\xb7\x01\n" +
+	"\x04Peer\x12\x12\n" +
+	"\x04role\x18\x01 \x01(\tR\x04role\x12\x1f\n" +
+	"\vcommon_name\x18\x02 \x01(\tR\n" +
+	"commonName\x12\x1b\n" +
+	"\tdns_names\x18\x03 \x03(\tR\bdnsNames\x12!\n" +
+	"\fip_addresses\x18\x04 \x03(\tR\vipAddresses\x12\x18\n" +
+	"\acluster\x18\x05 \x01(\tR\acluster\x12 \n" +
+	"\vfingerprint\x18\x06 \x01(\tR\vfingerprint\"\x91\x01\n" +
 	"\x0fProgramResponse\x120\n" +
 	"\x03run\x18\x01 \x01(\v2\x1c.chalkos.hook.v1.RunResponseH\x00R\x03run\x12@\n" +
 	"\vdescription\x18\x02 \x01(\v2\x1c.chalkos.hook.v1.DescriptionH\x00R\vdescriptionB\n" +
@@ -823,7 +931,7 @@ func file_chalkos_hook_v1_hook_proto_rawDescGZIP() []byte {
 }
 
 var file_chalkos_hook_v1_hook_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_chalkos_hook_v1_hook_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_chalkos_hook_v1_hook_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_chalkos_hook_v1_hook_proto_goTypes = []any{
 	(RunResponse_Result)(0),       // 0: chalkos.hook.v1.RunResponse.Result
 	(ProgramRequest_Method)(0),    // 1: chalkos.hook.v1.ProgramRequest.Method
@@ -831,37 +939,39 @@ var file_chalkos_hook_v1_hook_proto_goTypes = []any{
 	(*RunRequest)(nil),            // 3: chalkos.hook.v1.RunRequest
 	(*RunResponse)(nil),           // 4: chalkos.hook.v1.RunResponse
 	(*ProgramRequest)(nil),        // 5: chalkos.hook.v1.ProgramRequest
-	(*ProgramResponse)(nil),       // 6: chalkos.hook.v1.ProgramResponse
-	(*Description)(nil),           // 7: chalkos.hook.v1.Description
-	(*HookSchema)(nil),            // 8: chalkos.hook.v1.HookSchema
-	(*structpb.Struct)(nil),       // 9: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 10: google.protobuf.Duration
-	(*v1.ReasonDetail)(nil),       // 11: chalkos.node.v1.ReasonDetail
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*Peer)(nil),                  // 6: chalkos.hook.v1.Peer
+	(*ProgramResponse)(nil),       // 7: chalkos.hook.v1.ProgramResponse
+	(*Description)(nil),           // 8: chalkos.hook.v1.Description
+	(*HookSchema)(nil),            // 9: chalkos.hook.v1.HookSchema
+	(*structpb.Struct)(nil),       // 10: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 11: google.protobuf.Duration
+	(*v1.ReasonDetail)(nil),       // 12: chalkos.node.v1.ReasonDetail
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
 }
 var file_chalkos_hook_v1_hook_proto_depIdxs = []int32{
-	9,  // 0: chalkos.hook.v1.RunRequest.args:type_name -> google.protobuf.Struct
+	10, // 0: chalkos.hook.v1.RunRequest.args:type_name -> google.protobuf.Struct
 	0,  // 1: chalkos.hook.v1.RunResponse.result:type_name -> chalkos.hook.v1.RunResponse.Result
-	10, // 2: chalkos.hook.v1.RunResponse.retry_after:type_name -> google.protobuf.Duration
-	9,  // 3: chalkos.hook.v1.RunResponse.facts:type_name -> google.protobuf.Struct
-	11, // 4: chalkos.hook.v1.RunResponse.reason:type_name -> chalkos.node.v1.ReasonDetail
+	11, // 2: chalkos.hook.v1.RunResponse.retry_after:type_name -> google.protobuf.Duration
+	10, // 3: chalkos.hook.v1.RunResponse.facts:type_name -> google.protobuf.Struct
+	12, // 4: chalkos.hook.v1.RunResponse.reason:type_name -> chalkos.node.v1.ReasonDetail
 	1,  // 5: chalkos.hook.v1.ProgramRequest.method:type_name -> chalkos.hook.v1.ProgramRequest.Method
-	12, // 6: chalkos.hook.v1.ProgramRequest.deadline:type_name -> google.protobuf.Timestamp
+	13, // 6: chalkos.hook.v1.ProgramRequest.deadline:type_name -> google.protobuf.Timestamp
 	3,  // 7: chalkos.hook.v1.ProgramRequest.run:type_name -> chalkos.hook.v1.RunRequest
-	4,  // 8: chalkos.hook.v1.ProgramResponse.run:type_name -> chalkos.hook.v1.RunResponse
-	7,  // 9: chalkos.hook.v1.ProgramResponse.description:type_name -> chalkos.hook.v1.Description
-	8,  // 10: chalkos.hook.v1.Description.hooks:type_name -> chalkos.hook.v1.HookSchema
-	2,  // 11: chalkos.hook.v1.HookSchema.effect:type_name -> chalkos.hook.v1.HookSchema.Effect
-	9,  // 12: chalkos.hook.v1.HookSchema.args:type_name -> google.protobuf.Struct
-	9,  // 13: chalkos.hook.v1.HookSchema.facts:type_name -> google.protobuf.Struct
-	10, // 14: chalkos.hook.v1.HookSchema.timeout:type_name -> google.protobuf.Duration
-	3,  // 15: chalkos.hook.v1.HookService.Run:input_type -> chalkos.hook.v1.RunRequest
-	4,  // 16: chalkos.hook.v1.HookService.Run:output_type -> chalkos.hook.v1.RunResponse
-	16, // [16:17] is the sub-list for method output_type
-	15, // [15:16] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	6,  // 8: chalkos.hook.v1.ProgramRequest.peer:type_name -> chalkos.hook.v1.Peer
+	4,  // 9: chalkos.hook.v1.ProgramResponse.run:type_name -> chalkos.hook.v1.RunResponse
+	8,  // 10: chalkos.hook.v1.ProgramResponse.description:type_name -> chalkos.hook.v1.Description
+	9,  // 11: chalkos.hook.v1.Description.hooks:type_name -> chalkos.hook.v1.HookSchema
+	2,  // 12: chalkos.hook.v1.HookSchema.effect:type_name -> chalkos.hook.v1.HookSchema.Effect
+	10, // 13: chalkos.hook.v1.HookSchema.args:type_name -> google.protobuf.Struct
+	10, // 14: chalkos.hook.v1.HookSchema.facts:type_name -> google.protobuf.Struct
+	11, // 15: chalkos.hook.v1.HookSchema.timeout:type_name -> google.protobuf.Duration
+	3,  // 16: chalkos.hook.v1.HookService.Run:input_type -> chalkos.hook.v1.RunRequest
+	4,  // 17: chalkos.hook.v1.HookService.Run:output_type -> chalkos.hook.v1.RunResponse
+	17, // [17:18] is the sub-list for method output_type
+	16, // [16:17] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_chalkos_hook_v1_hook_proto_init() }
@@ -869,7 +979,7 @@ func file_chalkos_hook_v1_hook_proto_init() {
 	if File_chalkos_hook_v1_hook_proto != nil {
 		return
 	}
-	file_chalkos_hook_v1_hook_proto_msgTypes[3].OneofWrappers = []any{
+	file_chalkos_hook_v1_hook_proto_msgTypes[4].OneofWrappers = []any{
 		(*ProgramResponse_Run)(nil),
 		(*ProgramResponse_Description)(nil),
 	}
@@ -879,7 +989,7 @@ func file_chalkos_hook_v1_hook_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chalkos_hook_v1_hook_proto_rawDesc), len(file_chalkos_hook_v1_hook_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

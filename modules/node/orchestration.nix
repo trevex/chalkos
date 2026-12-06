@@ -310,10 +310,7 @@ let
         "chalkos.orchestration is set, but ${image} carries no flavor; set chalkos.flavor in the flavor's module"
     ++ lib.mapAttrsToList (
       name: _: "chalkos.hooks.${name}: give it a program or builtin = true, not both"
-    ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks)
-    ++ lib.mapAttrsToList (
-      name: _: "chalkos.hooks.${name}: only a built-in hook can take the node role"
-    ) (lib.filterAttrs (_: h: h.role == "node" && !h.builtin) hooks);
+    ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks);
 
   programs = lib.unique (lib.filter (p: p != null) (lib.mapAttrsToList (_: h: h.program) hooks));
   # Each distinct program describes itself once, into describe-<its index>.json.
@@ -393,7 +390,7 @@ in
                 "node"
               ];
               default = "operator";
-              description = "The role a caller of the hook needs; `node`, the other nodes' of the cluster, only a built-in hook takes.";
+              description = "The role a caller of the hook needs; `node` is the other nodes' of the cluster, which the hook learns from the call's `peer`.";
             };
             sandbox = mkOption {
               type = types.attrsOf (
