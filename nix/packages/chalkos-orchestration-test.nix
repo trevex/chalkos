@@ -46,10 +46,10 @@ buildGoProgram {
     ../../pkg/schema
     ../../pkg/sdk
     ../../pkg/sdk/engine
-    ../../pkg/sdk/engine/enginetest
     ../../pkg/sdk/engine/orchestrationtest
     ../../pkg/sdk/flavor
     ../../pkg/sdk/materials
+    ../../pkg/sdk/simnode
     ../../pkg/statusview
     ../../pkg/storage
     ../../pkg/strs

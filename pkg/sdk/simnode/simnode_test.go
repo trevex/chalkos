@@ -1,7 +1,8 @@
-package enginetest
+package simnode
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -242,24 +243,59 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 	})
 }
 
-// OnRequest hears each request a node serves, with the procedure's path.
-func TestOnRequest(t *testing.T) {
+// The history records each request by its method and each change and hook call at the virtual
+// time it happened, which OnEvent hears; Events and Calls give it as text, Events without the
+// requests and replays. A node parses each hook table once.
+func TestHistory(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}})
-		var heard []string
-		c.OnRequest = func(node, procedure string) { heard = append(heard, node+" "+procedure) }
-		if err := c.Call(t.Context(), "db-1", func(conn *client.Conn) error {
-			if _, err := conn.Info(t.Context(), &nodev1.InfoRequest{}); err != nil {
+		hooks := Table(t, "acmedb", ok("quorum"), hook.Write("drain", func(context.Context, hook.Call, none) hook.Result[none] { return hook.OK(none{}, "") }))
+		c := New("lab", nil, hooks, &Node{Name: "db-1", Running: []byte{1}})
+		var heard []Kind
+		c.OnEvent = func(e Event) { heard = append(heard, e.Kind) }
+		start := time.Now()
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		if err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			hooks := hookv1connect.NewHookServiceClient(conn.RPC())
+			if _, err := hooks.Run(ctx, &hookv1.RunRequest{Hook: "quorum", Target: "db-2", Attempt: 1}); err != nil {
 				return err
 			}
-			_, err := conn.Status(t.Context(), &nodev1.StatusRequest{})
-			return err
+			time.Sleep(time.Minute)
+			if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+				return err
+			}
+			for range 2 {
+				if _, err := hooks.Run(ctx, &hookv1.RunRequest{Hook: "drain", Run: "r1", Step: "s1", Attempt: 1}); err != nil {
+					return err
+				}
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"db-1 /chalkos.node.v1.NodeService/Info", "db-1 /chalkos.node.v1.NodeService/Status"}
-		if !slices.Equal(heard, want) {
-			t.Errorf("heard %q, want %q", heard, want)
+		var got []string
+		for _, e := range c.History() {
+			got = append(got, fmt.Sprintf("%v %s", e.At.Sub(start), e))
+		}
+		want := []string{
+			"0s request db-1 Run", "0s hook quorum on db-1 for db-2: OK",
+			"1m0s request db-1 Reboot", "1m0s reboot db-1",
+			"1m0s request db-1 Run", "1m0s hook drain on db-1: OK",
+			"1m0s request db-1 Run", "1m0s hook drain on db-1 (replayed): OK",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("history %q, want %q", got, want)
+		}
+		if len(heard) != len(want) {
+			t.Errorf("OnEvent heard %v", heard)
+		}
+		if got, want := c.Events(), []string{"hook quorum on db-1 for db-2: OK", "reboot db-1", "hook drain on db-1: OK"}; !slices.Equal(got, want) {
+			t.Errorf("events %q, want %q", got, want)
+		}
+		if got, want := c.Calls(), []string{"quorum on db-1 for db-2 (attempt 1): OK", "drain on db-1 (attempt 1): OK", "drain on db-1 (replayed): OK"}; !slices.Equal(got, want) {
+			t.Errorf("calls %q, want %q", got, want)
+		}
+		if len(c.tables) != 1 {
+			t.Errorf("%d hook tables parsed, want 1", len(c.tables))
 		}
 	})
 }

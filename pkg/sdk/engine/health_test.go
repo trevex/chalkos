@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -17,7 +17,7 @@ import (
 const clusterHealth = `"health": {"cluster": [{"hook": "health", "on": {"anyOf": "role.voter"}}], "expect": "facts.healthy", "settle": "1m", "interval": "10s"}`
 
 // setHealthy has the health hook give facts healthy as ok, with the nodes down.
-func setHealthy(nodes []*enginetest.Node, ok bool, down ...string) {
+func setHealthy(nodes []*simnode.Node, ok bool, down ...string) {
 	list := []any{}
 	for _, name := range down {
 		list = append(list, name)
@@ -29,7 +29,7 @@ func setHealthy(nodes []*enginetest.Node, ok bool, down ...string) {
 
 // healthLab is acmeLab of three healthy nodes with the descriptor fields given, clusterHealth
 // unless they give health, planned for an upgrade of every node: its health is the run's.
-func healthLab(t *testing.T, fields string) (*enginetest.Cluster, []*enginetest.Node, *Engine, *health, *lines) {
+func healthLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, *Engine, *health, *lines) {
 	t.Helper()
 	if !strings.Contains(fields, `"health"`) {
 		fields = strings.TrimSuffix(clusterHealth+", "+fields, ", ")

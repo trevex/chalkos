@@ -1,4 +1,4 @@
-package enginetest
+package simnode
 
 import (
 	"context"
@@ -22,7 +22,8 @@ import (
 	"github.com/trevex/chalkos/pkg/reason"
 )
 
-// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them.
+// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them, for New,
+// a Node's own Hooks or an Image. Each hook runs with the reader role; its schema is the handler's.
 func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
 	t.Helper()
 	entries := map[string]any{}
@@ -58,7 +59,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	var table *hook.Table
 	if hooks != nil {
-		t, err := hook.ParseTable(hooks)
+		t, err := c.parse(hooks)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +79,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 			return nil, err
 		}
 		if recorded, ok := n.results[key]; ok {
-			c.calls = append(c.calls, fmt.Sprintf("%s on %s (replayed): %s", req.Hook, n.Name, recorded.Result))
+			c.record(Event{Kind: KindHook, Node: n.Name, Hook: req.Hook, Replayed: true, Attempt: req.Attempt, Result: strings.TrimPrefix(recorded.Result.String(), "RESULT_")})
 			resp := proto.Clone(recorded).(*hookv1.RunResponse)
 			resp.Replayed = true
 			return resp, nil
@@ -90,19 +91,12 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 		answer = script[min(n.answered[req.Hook], len(script)-1)]
 	}
 	n.answered[req.Hook]++
-	call := fmt.Sprintf("%s on %s", req.Hook, n.Name)
-	if req.Staged {
-		call += " (staged)"
-	}
-	if req.Target != "" {
-		call += " for " + req.Target
-	}
+	e := Event{Kind: KindHook, Node: n.Name, Hook: req.Hook, Staged: req.Staged, Target: req.Target, Attempt: req.Attempt, Result: answer}
 	if len(req.Args.GetFields()) > 0 {
 		data, _ := json.Marshal(req.Args.AsMap())
-		call += " with " + string(data)
+		e.Args = string(data)
 	}
-	c.calls = append(c.calls, fmt.Sprintf("%s (attempt %d): %s", call, req.Attempt, answer))
-	c.event("hook %s: %s", call, answer)
+	c.record(e)
 	if answer == "HANG" {
 		// The node never answers: the call ends with the caller's, with the code connect gives
 		// ctx's error, deadline_exceeded once the call's deadline ran out, as chalkd's does.

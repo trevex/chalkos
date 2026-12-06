@@ -1,0 +1,80 @@
+package simnode
+
+import (
+	"fmt"
+	"time"
+)
+
+// Kind is what an event records.
+type Kind string
+
+const (
+	// KindRequest is a request a node took, before it handles it.
+	KindRequest Kind = "request"
+	// KindHook is a hook call a node answered, or answered again from its recorded result.
+	KindHook Kind = "hook"
+	// The changes a node makes: an upgrade's pull and stage, the slot changes, a reboot, and
+	// config applied, confirmed and rolled back.
+	KindPull           Kind = "pull"
+	KindStage          Kind = "stage"
+	KindActivate       Kind = "activate"
+	KindDeactivate     Kind = "deactivate"
+	KindReboot         Kind = "reboot"
+	KindApply          Kind = "apply"
+	KindConfirm        Kind = "confirm"
+	KindRollbackConfig Kind = "rollback-config"
+)
+
+// Event is one thing that happened on a node, at the bubble's virtual time.
+type Event struct {
+	At   time.Time
+	Kind Kind
+	Node string
+	// Procedure is a request's method, as "Status".
+	Procedure string
+	// Hook is a hook call's hook; Staged whether the staged image's hook ran, Target the node the
+	// call is for, Args its arguments as JSON, Attempt the caller's attempt. Replayed is set when
+	// the node answered a write hook's recorded result again without running it.
+	Hook, Target, Args string
+	Staged, Replayed   bool
+	Attempt            uint32
+	// Result is a hook call's answer as the script gives it, "OK" or "RETRY 2s"; a replayed
+	// call's is the recorded result, "OK".
+	Result string
+	// Detail qualifies a change: "on trial" for an apply, "at the trial's deadline" for a
+	// rollback-config.
+	Detail string
+}
+
+// String is the event as Events gives it: "reboot cp1", "apply cp1 on trial", "hook drain on cp1
+// for w1: OK", "request cp1 Status".
+func (e Event) String() string {
+	switch e.Kind {
+	case KindRequest:
+		return fmt.Sprintf("request %s %s", e.Node, e.Procedure)
+	case KindHook:
+		if e.Replayed {
+			return fmt.Sprintf("hook %s on %s (replayed): %s", e.Hook, e.Node, e.Result)
+		}
+		return fmt.Sprintf("hook %s: %s", e.call(), e.Result)
+	}
+	if e.Detail != "" {
+		return fmt.Sprintf("%s %s %s", e.Kind, e.Node, e.Detail)
+	}
+	return fmt.Sprintf("%s %s", e.Kind, e.Node)
+}
+
+// call is a hook call as the trail names it: "quorum on cp2 (staged) for cp1 with {...}".
+func (e Event) call() string {
+	s := e.Hook + " on " + e.Node
+	if e.Staged {
+		s += " (staged)"
+	}
+	if e.Target != "" {
+		s += " for " + e.Target
+	}
+	if e.Args != "" {
+		s += " with " + e.Args
+	}
+	return s
+}

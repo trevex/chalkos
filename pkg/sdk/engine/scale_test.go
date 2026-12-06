@@ -1,6 +1,6 @@
 package engine
 
-// The scale benchmarks run the real engine over enginetest's fake cluster in a synctest bubble:
+// The scale benchmarks run the real engine over simnode's simulated cluster in a synctest bubble:
 // testdata/scale is three voters, one of them the leader, and workers in waves of ten, with a
 // quorum gate, a leader transfer and a drain before each reboot, an uncordon after it, and
 // cluster health that settles for a minute between waves. Each run builds a new cluster.
@@ -27,7 +27,7 @@ package engine
 // evaluation (N² per gate attempt); and between waves health reads every node again each
 // interval (Info, Contract, facts), about 7.6 reads of the cluster per wave.
 //
-// The connect transport fits: without enginetest's gzip (chalkd answers uncompressed) the 100-node
+// The connect transport fits: without the fake nodes' gzip (chalkd answers uncompressed) the 100-node
 // upgrade takes 18.6 s, and with the roles and cluster variables cached per read of the nodes
 // as well 6.0 s (300 nodes: 73 s; delivery of 100: 4.6 s). What is left is the copy of the
 // cluster into each evaluation, not the transport. An in-memory transport would save at most
@@ -37,8 +37,14 @@ package engine
 // Since the engine makes roles and cluster variables once per read of the nodes, converts only
 // the variables an expression names and asks for a contract only of a new image, the same runs
 // take: upgrade of 100 nodes 3.8 s (400 rpc/node, 16 M allocs), of 300 nodes 26.6 s (940
-// rpc/node), delivery of 100 nodes 3.5 s. The roles and CEL are 2 % of CPU now; enginetest's
+// rpc/node), delivery of 100 nodes 3.5 s. The roles and CEL are 2 % of CPU now; the fake nodes'
 // gzip is 33 %, connect 24 %, GC 17 %, the fake nodes 10 %.
+//
+// Since simnode answers uncompressed, as chalkd does, and parses each image's hook table once
+// rather than per hook call: upgrade of 10 nodes 0.07 s (was 0.13 s), of 100 nodes 1.30 s (was
+// 3.27 s; 1.1 GB and 9.4 M allocs, was 20 GB and 16 M), of 300 nodes 9.1 s (was 23.7 s),
+// delivery of 100 nodes 1.15 s (was 3.09 s). One call: Status 22 µs, Contract 27 µs, a hook call
+// 36 µs and 196 allocs (was 116 µs and 792).
 
 import (
 	"context"
@@ -51,7 +57,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -60,7 +65,7 @@ import (
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // scaleSizes are the cluster sizes the scale benchmarks run.
@@ -105,29 +110,22 @@ func scaleFixture(tb testing.TB) (orch, hooks []byte) {
 // runScale runs kind over a cluster of n nodes of the fixture, in the bubble t is of, and fails t
 // unless the run succeeds.
 func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
-	var nodes []*enginetest.Node
+	var nodes []*simnode.Node
 	for i := range n {
 		name := fmt.Sprintf("db-%03d", i+1)
-		nodes = append(nodes, &enginetest.Node{
+		nodes = append(nodes, &simnode.Node{
 			Name: name, Running: root(1), Version: "v1",
 			Facts: map[string]any{"member": i < 3, "leader": i == 1},
 		})
 	}
-	c := enginetest.New("scale", orch, hooks, nodes...)
-	var mu sync.Mutex
-	requests := map[string]int{}
-	c.OnRequest = func(_, procedure string) {
-		mu.Lock()
-		defer mu.Unlock()
-		requests[procedure[strings.LastIndex(procedure, "/")+1:]]++
-	}
+	c := simnode.New("scale", orch, hooks, nodes...)
 	var out lines
 	e := &Engine{Nodes: c, Executor: "scale", Say: out.say, Warn: out.say, Dial: c.Dial, FrontEnd: testFrontEnd{}}
 	all := c.Cluster().NodeNames()
 	req := Request{Kind: kind, Nodes: all, All: all}
 	if kind == KindUpgrade {
-		img := enginetest.Image{ImageName: "benchdb-2", Root: root(2), Orchestration: orch, Hooks: hooks}
-		c.Images = []enginetest.Image{img}
+		img := simnode.Image{ImageName: "benchdb-2", Root: root(2), Orchestration: orch, Hooks: hooks}
+		c.Images = []simnode.Image{img}
 		req.Images = map[string]Image{}
 		for _, name := range all {
 			req.Images[name] = img
@@ -138,9 +136,16 @@ func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
 	if err != nil || rec.State != Succeeded {
 		t.Fatalf("the %s of %d nodes: %v\n%s", kind, n, err, &out)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	return scaleRun{Virtual: time.Since(start), Requests: maps.Clone(requests), Hooks: len(c.Calls())}
+	r := scaleRun{Virtual: time.Since(start), Requests: map[string]int{}}
+	for _, e := range c.History() {
+		switch e.Kind {
+		case simnode.KindRequest:
+			r.Requests[e.Procedure]++
+		case simnode.KindHook:
+			r.Hooks++
+		}
+	}
+	return r
 }
 
 // benchScale benchmarks kind over n nodes, one bubble per iteration, and reports the requests and
@@ -184,7 +189,7 @@ func BenchmarkDeliver(b *testing.B) {
 	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100) })
 }
 
-// BenchmarkCall is the cost of one call through the connect transport to a node of enginetest, in a
+// BenchmarkCall is the cost of one call through the connect transport to a node of simnode, in a
 // bubble: a small answer (Status), the largest one an upgrade asks for (Contract, which carries
 // the descriptor and the hook table) and a hook call (the facts hook).
 func BenchmarkCall(b *testing.B) {
@@ -211,7 +216,7 @@ func BenchmarkCall(b *testing.B) {
 			withT(b, func(t *testing.T) {
 				for b.Loop() {
 					synctest.Test(t, func(t *testing.T) {
-						cl := enginetest.New("call", orch, hooks, &enginetest.Node{Name: "db-001", Running: root(1), Facts: map[string]any{"member": true, "leader": true}})
+						cl := simnode.New("call", orch, hooks, &simnode.Node{Name: "db-001", Running: root(1), Facts: map[string]any{"member": true, "leader": true}})
 						conn, err := cl.Dial(t.Context(), "db-001")
 						if err != nil {
 							t.Fatal(err)

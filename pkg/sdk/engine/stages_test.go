@@ -14,7 +14,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
@@ -30,7 +30,7 @@ type (
 
 // stagesHooks is acmedb's hook table with its plan hook.
 func stagesHooks(t *testing.T) []byte {
-	return enginetest.Table(t, "acmedb",
+	return simnode.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
 		readHook[planArgs, planFacts]("plan", hook.Reasons("DOWNGRADE_UNSUPPORTED")),
 		writeHook[none]("uncordon"),
@@ -64,8 +64,8 @@ func stagesDescriptorWith(t *testing.T, fields string) []byte {
 }
 
 // stagesNode is a node running the image of the root hash with the descriptor.
-func stagesNode(t *testing.T, name string, r byte, descriptor []byte) *enginetest.Node {
-	return &enginetest.Node{
+func stagesNode(t *testing.T, name string, r byte, descriptor []byte) *simnode.Node {
+	return &simnode.Node{
 		Name: name, Running: root(r), Version: "v1", Orchestration: descriptor, Hooks: stagesHooks(t),
 		Facts: map[string]any{"member": true, "leader": name == "cp1"},
 	}
@@ -73,19 +73,19 @@ func stagesNode(t *testing.T, name string, r byte, descriptor []byte) *enginetes
 
 // stagesLab is a cluster of the nodes whose plan hooks answer the stages, given as JSON, and an
 // upgrade of every node to the image t of the root hash 9 with the descriptor.
-func stagesLab(t *testing.T, descriptor []byte, stages string, nodes ...*enginetest.Node) (*enginetest.Cluster, *Engine, *lines, Request) {
+func stagesLab(t *testing.T, descriptor []byte, stages string, nodes ...*simnode.Node) (*simnode.Cluster, *Engine, *lines, Request) {
 	t.Helper()
-	img := enginetest.Image{ImageName: "t", Root: root(9), Orchestration: descriptor, Hooks: stagesHooks(t)}
+	img := simnode.Image{ImageName: "t", Root: root(9), Orchestration: descriptor, Hooks: stagesHooks(t)}
 	for _, n := range nodes {
 		setPlan(t, n, stages)
 	}
 	c, e, out := acmeLab(t, descriptor, nodes...)
-	c.Images = []enginetest.Image{img}
+	c.Images = []simnode.Image{img}
 	return c, e, out, acmeUpgrade(c, img)
 }
 
 // setPlan has the node's plan hook answer the stages, given as JSON.
-func setPlan(t *testing.T, n *enginetest.Node, stages string) {
+func setPlan(t *testing.T, n *simnode.Node, stages string) {
 	t.Helper()
 	var facts map[string]any
 	if err := json.Unmarshal([]byte(`{"stages": [`+stages+`]}`), &facts); err != nil {
@@ -109,7 +109,7 @@ const (
 func TestStagesOfAClusterMidUpgrade(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		a, b, target := stagesDescriptor(t, "a"), stagesDescriptor(t, "b"), stagesDescriptor(t, "t")
-		nodes := []*enginetest.Node{
+		nodes := []*simnode.Node{
 			stagesNode(t, "cp1", 1, a), stagesNode(t, "w1", 1, a),
 			stagesNode(t, "cp2", 2, b), stagesNode(t, "w2", 2, b),
 			stagesNode(t, "cp3", 9, target),
@@ -216,7 +216,7 @@ func TestStagesSkipped(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		stages := `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "done": "true"},
 			{"name": "workers", "select": "!role.coordinator", "image": "desired"}`
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 9, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 9, d)}
 		c, e, out, req := stagesLab(t, d, stages, nodes...)
 		rec, err := runAll(t, e, req)
 		if err != nil {
@@ -265,7 +265,7 @@ func TestRestStage(t *testing.T) {
 func TestPlanDenied(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 9, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 9, d), stagesNode(t, "w1", 1, d)}
 		nodes[0].Script = map[string][]string{"plan": {"DENIED DOWNGRADE_UNSUPPORTED acmedb 2 → 1 is a downgrade"}}
 		c, e, _, req := stagesLab(t, d, workersStage, nodes...)
 		rec, err := runAll(t, e, req)
@@ -402,7 +402,7 @@ func TestUpgradeWithAConfigStage(t *testing.T) {
 func TestStageConstraints(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		for _, n := range nodes {
 			n.Config = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 3\n"
 		}
@@ -429,8 +429,8 @@ func TestResumeAfterAConfigStage(t *testing.T) {
 			stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
 		e.FrontEnd = &stageFront{e: e}
 		ctx, cancel := context.WithCancel(t.Context())
-		c.OnEvent = func(ev string) {
-			if ev == "reboot cp1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindReboot && ev.Node == "cp1" {
 				cancel()
 			}
 		}
@@ -489,7 +489,7 @@ func TestDeliveryStages(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		stages := `{"name": "workers", "select": "!role.coordinator", "image": "running", "config": "desired"},
 			{"name": "coordinators", "select": "role.coordinator", "image": "running", "config": "desired"}`
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 9, d), stagesNode(t, "cp2", 9, d), stagesNode(t, "w1", 9, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 9, d), stagesNode(t, "cp2", 9, d), stagesNode(t, "w1", 9, d)}
 		c, e, out, _ := stagesLab(t, d, stages, nodes...)
 		names := c.Cluster().NodeNames()
 		rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names})
@@ -529,11 +529,11 @@ func TestResumeReplans(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
 				d := stagesDescriptor(t, "t")
-				nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+				nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 				c, e, out, req := stagesLab(t, d, coordinatorsStage+", "+workersStage, nodes...)
 				ctx, cancel := context.WithCancel(t.Context())
-				c.OnEvent = func(ev string) {
-					if ev == "reboot cp1" {
+				c.OnEvent = func(ev simnode.Event) {
+					if ev.Kind == simnode.KindReboot && ev.Node == "cp1" {
 						cancel()
 					}
 				}
@@ -581,7 +581,7 @@ func TestResumeReplans(t *testing.T) {
 func TestPlanBelowAdmin(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		for _, n := range nodes {
 			n.Config = databaseDoc(3)
 		}
@@ -606,11 +606,11 @@ func TestPlanBelowAdmin(t *testing.T) {
 func TestRefusedReplanKeepsTheNodes(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		c, e, out, req := stagesLab(t, d, coordinatorsStage+", "+workersStage, nodes...)
 		ctx, cancel := context.WithCancel(t.Context())
-		c.OnEvent = func(ev string) {
-			if ev == "reboot cp1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindReboot && ev.Node == "cp1" {
 				cancel()
 			}
 		}
@@ -657,7 +657,7 @@ func TestFirstStageReadsTheClusterAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		stages := `{"name": "all", "select": "true", "image": "desired", "requires": "cluster.nodes.all(n, !n.status.acmedb.leader)"}`
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		c, e, out, req := stagesLab(t, d, stages, nodes...)
 		rec, err := e.Plan(t.Context(), req)
 		if err != nil {
@@ -682,12 +682,12 @@ func TestStageFailsOnAnUnreadNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		stages := coordinatorsStage + `, {"name": "workers", "select": "!role.coordinator", "image": "desired", "requires": "cluster.nodes.all(n, n.status.acmedb.member)"}`
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d), stagesNode(t, "w2", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d), stagesNode(t, "w2", 1, d)}
 		c, e, _, req := stagesLab(t, d, stages, nodes...)
 		req.Nodes = []string{"cp1", "w1"}
 		delete(req.Images, "w2")
-		c.OnEvent = func(ev string) {
-			if ev == "reboot cp1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindReboot && ev.Node == "cp1" {
 				nodes[2].Down = true
 			}
 		}
@@ -723,11 +723,11 @@ func TestDoneStageKeepsAHeldNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		stages := `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"}, ` + workersStage
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		c, e, out, req := stagesLab(t, d, stages, nodes...)
 		ctx, cancel := context.WithCancel(t.Context())
-		c.OnEvent = func(ev string) {
-			if ev == "reboot cp1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindReboot && ev.Node == "cp1" {
 				cancel()
 			}
 		}
@@ -771,8 +771,8 @@ func TestResumeAfterADoneStage(t *testing.T) {
 		stages := `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "done": "true"}, ` + workersStage
 		c, e, out, req := stagesLab(t, d, stages, stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
 		ctx, cancel := context.WithCancel(t.Context())
-		c.OnEvent = func(ev string) {
-			if ev == "reboot w1" {
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindReboot && ev.Node == "w1" {
 				cancel()
 			}
 		}
@@ -824,7 +824,7 @@ func TestFirstNodesByStage(t *testing.T) {
 func TestStageConstraintsOfWithheldConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
-		nodes := []*enginetest.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
+		nodes := []*simnode.Node{stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)}
 		for _, n := range nodes {
 			n.Config = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 3\n"
 			n.Desired = "apiVersion: acme.dev/v1\nkind: Database\nmetadata: {name: main}\nspec:\n  size: 9\n"

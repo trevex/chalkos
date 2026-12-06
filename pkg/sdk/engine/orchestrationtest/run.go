@@ -23,7 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // Run runs the script against a fake cluster of its nodes, whose images carry dir's
@@ -61,7 +61,7 @@ func Run(t *testing.T, dir string, s Script) string {
 
 // run is a script's run: its cluster, engine and request, and the lines the run says.
 type run struct {
-	c   *enginetest.Cluster
+	c   *simnode.Cluster
 	e   *engine.Engine
 	req engine.Request
 
@@ -96,7 +96,7 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 		}
 	}
 	running := root(1)
-	var nodes []*enginetest.Node
+	var nodes []*simnode.Node
 	for _, name := range slices.Sorted(maps.Keys(s.Nodes)) {
 		sn := s.Nodes[name]
 		for fl := range sn.Status {
@@ -109,7 +109,7 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 				return nil, fmt.Errorf("nodes.%s.hookFacts.%s: the image has no hook %s", name, h, h)
 			}
 		}
-		n := &enginetest.Node{
+		n := &simnode.Node{
 			Name: name, Running: running, Desired: sn.Config, Config: sn.Config,
 			Facts: sn.Status[table.Flavor], HookFacts: sn.HookFacts, Script: map[string][]string{},
 		}
@@ -127,7 +127,7 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 		}
 		nodes = append(nodes, n)
 	}
-	c := enginetest.New("lab", orch, hooks, nodes...)
+	c := simnode.New("lab", orch, hooks, nodes...)
 	for h, byNode := range s.Hooks {
 		for name, answers := range byNode {
 			n, ok := c.Nodes[name]
@@ -152,11 +152,11 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 		if s.Image == nil {
 			return nil, fmt.Errorf("an upgrade needs an image")
 		}
-		img := enginetest.Image{ImageName: s.Image.Name, Root: root(2), Orchestration: orch, Hooks: hooks}
+		img := simnode.Image{ImageName: s.Image.Name, Root: root(2), Orchestration: orch, Hooks: hooks}
 		if img.FlavorFacts, err = structFacts(s.Image.Facts); err != nil {
 			return nil, fmt.Errorf("image: %w", err)
 		}
-		c.Images = []enginetest.Image{img}
+		c.Images = []simnode.Image{img}
 		r.req.Kind, r.req.Images = engine.KindUpgrade, map[string]engine.Image{}
 		for _, name := range all {
 			r.req.Images[name] = img
@@ -256,7 +256,7 @@ func grouped(lines []string, waves [][]string) []string {
 }
 
 // frontEnd delivers each node the version of its desired documents.
-type frontEnd struct{ c *enginetest.Cluster }
+type frontEnd struct{ c *simnode.Cluster }
 
 func (frontEnd) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (frontEnd) Progress(string, uint64) func(uint64)                    { return nil }
