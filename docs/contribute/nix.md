@@ -53,7 +53,7 @@ The shared functions in `lib/` are these:
 - `kinds/`: the JSON Schema converter, the chalkcfg commands of `get`, the option types both
   recognise, and the API groups of chalkos's own kinds. It also holds the check of the kinds a
   grant, an output, a validator or an effect names, which lists every kind the image does not
-  declare, Secret and withheld kinds.
+  declare, Secret, and for an output or a validator the withheld kinds.
 - `cel.nix`: CEL that change rules and effects share, which `chalkosLib.cel` exports.
 - `refuse.nix`: `refuse`, which throws every problem a module finds in one message, and the
   phrases the messages share.

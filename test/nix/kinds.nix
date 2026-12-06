@@ -2531,8 +2531,8 @@ in
     expr = fails (servicesOf (grantOf [ "Addon" ]));
     expected = true;
   };
-  # A withheld kind says so in its schema and its metadata.json entry, and no unit, output or
-  # effect reads its documents; a kind is not withheld by default.
+  # A withheld kind says so in its schema and its metadata.json entry; a unit granted it loads its
+  # documents as credentials and an effect fires on it; a kind is not withheld by default.
   testWithheldKind =
     let
       withVault =
@@ -2552,11 +2552,10 @@ in
       expr = {
         schema = xKind "vault.example.org_v1_Vault.json";
         demo = xKind "demo.example.org_v1alpha1_Demo.json" ? withheld;
-        grant = fails (
-          servicesOf (withVault {
+        grant =
+          (withVault {
             systemd.services.bird.chalkos.kinds = [ "Vault" ];
-          })
-        );
+          }).systemd.services.bird.serviceConfig.LoadCredential;
         effect = fails (
           effectsOf (withVault {
             chalkos.effects.bird = {
@@ -2575,8 +2574,41 @@ in
           withheld = true;
         };
         demo = false;
-        grant = true;
-        effect = true;
+        grant = [
+          "secret:/run/chalkos/credentials/bird"
+          "document:/run/chalkos/documents/bird"
+        ];
+        effect = false;
+      };
+    };
+  # A kind whose spec embeds objects must be withheld, and its schema marks each object.
+  testEmbeddedObjects =
+    let
+      addon =
+        withheld:
+        withBird {
+          chalkos.kinds.Addon = {
+            group = "addon.example.org";
+            version = "v1";
+            inherit withheld;
+            spec.objects = chalkosLib.mkOption {
+              type = lib.types.listOf chalkosLib.types.embeddedObject;
+              default = [ ];
+              description = "Objects to apply.";
+            };
+          };
+        };
+    in
+    {
+      expr = {
+        open = fails (addon false).system.build.chalkosKindSchemas;
+        object =
+          (addon true)
+          .system.build.chalkosKindSchemas."addon.example.org_v1_Addon.json".properties.spec.properties.objects.items."x-chalkos-embedded-object";
+      };
+      expected = {
+        open = true;
+        object = true;
       };
     };
   # A plain image's directory holds no flavor's facts.

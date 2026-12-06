@@ -2,6 +2,7 @@ package schema
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -295,5 +296,44 @@ func TestValidateSaysANameIsReserved(t *testing.T) {
 	want := `VRF "default": - at '/metadata/name': the name "default" is reserved: fields that reference a VRF use it for something other than a document`
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %s", err, want)
+	}
+}
+
+// writeObjectSchema writes the schema of a kind whose spec embeds an object, withheld or not.
+func writeObjectSchema(t *testing.T, dir string, withheld bool) {
+	t.Helper()
+	doc := fmt.Sprintf(`{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"apiVersion": {"const": "a.example.org/v1"}, "kind": {"const": "Addon"},
+			"metadata": {"type": "object"},
+			"spec": {"type": "object", "properties": {"objects": {"type": "array", "items": {
+				"type": "object",
+				"properties": {"apiVersion": {"type": "string"}, "kind": {"type": "string"}, "metadata": {"type": "object"}},
+				"required": ["apiVersion", "kind", "metadata"],
+				"x-chalkos-embedded-object": true}}}}
+		},
+		"x-chalkos-kind": {"group": "a.example.org", "version": "v1", "kind": "Addon", "multiple": true, "withheld": %v}
+	}`, withheld)
+	if err := os.WriteFile(filepath.Join(dir, "a.example.org_v1_Addon.json"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A kind whose spec embeds objects must be withheld, and its schema marks the object.
+func TestLoadSchemasEmbeddedObjects(t *testing.T) {
+	dir := t.TempDir()
+	writeObjectSchema(t, dir, false)
+	if _, err := LoadSchemas(dir); err == nil || !strings.Contains(err.Error(), "the spec embeds objects, which may hold Secrets, so x-chalkos-kind sets withheld") {
+		t.Errorf("err = %v", err)
+	}
+	writeObjectSchema(t, dir, true)
+	ss, err := LoadSchemas(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ss.Withheld("a.example.org/v1", "Addon") {
+		t.Error("Addon is not withheld")
 	}
 }

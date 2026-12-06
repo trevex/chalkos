@@ -76,8 +76,8 @@ service reads the value as a credential beside its files. A new password therefo
 reloads the service, although its rendered file names the same credential, as
 [Pass secrets to a service](pass-secrets.md) sets up.
 
-`kinds` cannot name `Secret` or a withheld kind, such as `Addon`. A `Secret` counts through the
-kinds whose documents reference it, and chalkd reads a withheld kind's documents itself.
+`kinds` cannot name `Secret`, which counts through the kinds whose documents reference it. An
+effect fires on a withheld kind's documents, such as `Addon`'s, as on any other kind's.
 
 Delivery is idempotent: a delivery that changes nothing an effect compares takes no effect. The
 same config delivered twice restarts `hardware-info` once. A delivery that fails part way leaves

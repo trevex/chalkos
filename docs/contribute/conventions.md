@@ -58,8 +58,8 @@ arguments. Each check of a definition has one home:
 
 - The module refuses a mistake when the image is evaluated, with a message that names the option.
 - `contract.Load` checks again, as a defence, what chalkd needs to carry a definition out safely:
-  names that form paths, the outputs' dirs, programs by absolute path, and that no program or
-  granted unit reads `Secret` or withheld documents.
+  names that form paths, the outputs' dirs, programs by absolute path, that no granted unit reads
+  `Secret` documents, and that no program reads `Secret` or withheld documents.
 - `chalkos-rules check` checks what needs the image's store and units, such as that a program is
   of the store and that the units an effect restarts exist.
 

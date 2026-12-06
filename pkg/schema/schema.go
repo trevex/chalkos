@@ -53,9 +53,10 @@ type Kind struct {
 	Kind       string `json:"kind"`
 	// Multiple tells whether a node's config may hold more than one document of the kind.
 	Multiple bool `json:"multiple"`
-	// Withheld tells whether the node keeps the kind's documents for chalkd alone: no unit,
-	// renderer, validator or effect reads them. A flavor declares it for a kind whose documents
-	// carry secrets of their own.
+	// Withheld tells whether the node keeps the kind's documents from the world-readable config:
+	// only the units granted the kind get them, as credentials, and no renderer or validator reads
+	// them. An effect fires on their changes. A flavor declares it for a kind whose documents carry
+	// secrets of their own, and every kind that embeds objects is withheld.
 	Withheld bool `json:"withheld,omitempty"`
 }
 
@@ -206,7 +207,34 @@ func kindOf(doc any, path string) (Kind, []Rule, error) {
 	if err := takesOf(d.Rules); err != nil {
 		return Kind{}, nil, fmt.Errorf("%s: %s: rules: %w", path, kindKeyword, err)
 	}
+	// A service that read the kind's documents from the world-readable config would read the
+	// Secrets an embedded object may be.
+	if !d.Withheld && embedsObjects(m) {
+		return Kind{}, nil, fmt.Errorf("%s: the spec embeds objects, which may hold Secrets, so %s sets withheld", path, kindKeyword)
+	}
 	return Kind{APIVersion: d.Group + "/" + d.Version, Kind: d.Kind, Multiple: d.Multiple, Withheld: d.Withheld}, d.Rules, nil
+}
+
+// embedsObjects reports whether a schema, a JSON value, marks an embedded object anywhere.
+func embedsObjects(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if v[embeddedObjectKeyword] == true {
+			return true
+		}
+		for _, x := range v {
+			if embedsObjects(x) {
+				return true
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if embedsObjects(x) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Kinds returns the kinds the schemas declare.

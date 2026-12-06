@@ -33,8 +33,10 @@ The grant does three things for the unit:
 - It loads, as the unit's credentials, the secret values that the `secretRef` fields of its
   kinds' documents name. [Pass secrets to a service](pass-secrets.md) covers them.
 - It checks the kinds when the image is evaluated. A kind the image does not declare fails the
-  evaluation and lists the kinds it does declare. A grant of `Secret` or of a withheld kind, such as
-  `Addon`, fails too: a unit never reads those documents.
+  evaluation and lists the kinds it does declare. A grant of `Secret` fails too: a unit never reads
+  Secret documents.
+- It loads the documents of a withheld kind, such as `Addon`, whole as its credentials
+  `document_<Kind>.<name>.json`, since they are not below `/run/chalkos/config`.
 
 A unit may need a grant for the second reason alone, such as a service that reads a rendered
 file and receives a password beside it.

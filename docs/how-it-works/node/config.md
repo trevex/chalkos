@@ -627,24 +627,47 @@ kind reads the documents of that kind below `/run/chalkos/config` or through cha
 own config files from the documents instead. An effect restarts or reloads the service when its
 outputs or the documents of its kinds change, and `config apply` prints the units it restarted.
 
-chalkcfg runs on the node, from a granted unit. It prints no `Secret` and no
-document of a withheld kind.
+chalkcfg runs on the node, from a granted unit. It prints no `Secret`, and the documents of a
+withheld kind only in a unit granted the kind, from its credentials.
 
 ## Withheld kinds stay out of /run
 
-A flavor can declare a kind withheld, for documents that chalkd alone reads. The kind's
-schema says so with `withheld: true` in its `x-chalkos-kind`, and chalkd, chalkcfg and the image's
-build read it there:
+A flavor declares a kind withheld, `chalkos.kinds.<name>.withheld = true`, for documents that
+carry secrets of their own, such as Kubernetes manifests that may be Secrets. A kind whose spec
+embeds an object of `chalkosLib.types.embeddedObject` must be withheld; the image's build, and
+chalkd as it loads the schemas, refuse it otherwise. The kind's schema says so with
+`withheld: true` in its `x-chalkos-kind`:
 
-- The documents stay in the node's config slot on STATE, which root alone reads, and never reach
-  `/run/chalkos/config`.
-- chalkcfg prints none of them, and `chalkcfg get` lists no withheld kind.
-- The image's build refuses a unit granted the kind, an output or a validator that reads it, and
-  an effect that fires on it. A `when` rule reads the documents, with the values of the Secret
-  objects they embed hashed.
+- The documents stay out of `/run/chalkos/config`, which every unit reads.
+- A unit granted the kind gets its documents whole as the systemd credentials
+  `document_<Kind>.<name>.json`, which chalkd writes below `/run/chalkos/documents/<unit>`,
+  readable by root alone. chalkcfg in that unit reads them there.
+- The image's build refuses an output or a validator that reads the kind. An effect fires on its
+  documents as on any other kind's, and a `when` rule reads them, with the `data` and
+  `stringData` of the Secret objects they embed hashed.
 
-A kind whose documents a flavor plugin in chalkd applies, and which embed Secret objects, is one
-to withhold.
+```nix
+chalkos.kinds.Addon = {
+  group = "acme.example";
+  version = "v1";
+  withheld = true;
+  spec.objects = chalkosLib.mkOption {
+    type = lib.types.listOf chalkosLib.types.embeddedObject;
+    default = [ ];
+    description = "Objects the cluster's agent applies, in order.";
+  };
+};
+systemd.services.acme-agent.chalkos.kinds = [ "Addon" ];
+chalkos.effects.acme-addons = {
+  kinds = [ "Addon" ];
+  reload = [ "acme-agent.service" ];
+};
+```
+
+```text
+$ ls $CREDENTIALS_DIRECTORY        # inside acme-agent.service
+document_Addon.metrics.json
+```
 
 ## Secrets reach only the units granted their kind
 

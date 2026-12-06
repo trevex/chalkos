@@ -177,7 +177,7 @@ func TestCheckOutputs(t *testing.T) {
 			f := withBundle(withOutput(t, base(), render, accepts))
 			f["outputs.json"] = strings.Replace(f["outputs.json"], `["Greeting"]`, `["Bundle"]`, 1)
 			return f
-		}(), "output greeting: the image withholds Bundle documents from its units and programs"},
+		}(), "output greeting: the image withholds Bundle documents from its programs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := checkImage(image(t, tc.files), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -221,7 +221,7 @@ func TestCheckValidators(t *testing.T) {
 			f := withBundle(withValidator(t, base(), validate))
 			f["validators.json"] = strings.Replace(f["validators.json"], `["Greeting"]`, `["Bundle"]`, 1)
 			return f
-		}(), "validator greeting: the image withholds Bundle documents from its units and programs"},
+		}(), "validator greeting: the image withholds Bundle documents from its programs"},
 		"a program outside the store": {func() map[string]string {
 			f := withValidator(t, base(), validate)
 			f["validators.json"] = strings.Replace(f["validators.json"], storeShell(t), "/bin/sh", 1)

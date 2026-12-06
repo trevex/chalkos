@@ -1,7 +1,8 @@
 # Grants: a unit reads the config kinds of systemd.services.<unit>.chalkos.kinds. chalkd writes
 # the node's documents of those kinds below /run/chalkos/config and the values their secretRef
-# fields name into the unit's credentials, and chalkcfg is on its PATH. A grant never restarts
-# the unit; an effect does (effects.nix).
+# fields name into the unit's credentials, and chalkcfg is on its PATH. The documents of a
+# withheld kind go to the unit's credentials whole instead, as document_<Kind>.<name>.json. A
+# grant never restarts the unit; an effect does (effects.nix).
 {
   chalkosLib,
   config,
@@ -12,6 +13,8 @@
 let
   inherit (pkgs.chalkos) chalkcfg;
   checkKinds = chalkosLib.internal.checkKinds config.chalkos.kinds;
+  # Whether a kind of names is withheld, whose documents a granted unit gets as credentials.
+  withheldIn = names: lib.any (k: config.chalkos.kinds.${k}.withheld or false) names;
 
   grant =
     { name, config, ... }:
@@ -26,7 +29,8 @@ let
           `dir`, networkd's below `/run/chalkos/config/networkd.chalkos.dev`, and `chalkcfg` is
           on the unit's `PATH`. The values their `secretRef` fields name are the unit's
           credentials `secret_<secret>.<key>`. A grant never restarts the unit: an effect of
-          `chalkos.effects` does.
+          `chalkos.effects` does. The documents of a withheld kind are not in its `dir` but the
+          unit's credentials `document_<Kind>.<name>.json`, whole.
         '';
       };
       # systemd loads every file of the directory as the credential secret_<file>. chalkd writes
@@ -37,11 +41,15 @@ let
       # directory itself.
       config = lib.mkIf (config.chalkos.kinds != [ ]) {
         serviceConfig = {
-          LoadCredential = checkKinds "systemd.services.${name}.chalkos.kinds" config.chalkos.kinds [
-            "secret:/run/chalkos/credentials/${name}"
-          ];
+          LoadCredential = checkKinds "systemd.services.${name}.chalkos.kinds" config.chalkos.kinds (
+            [ "secret:/run/chalkos/credentials/${name}" ]
+            ++ lib.optional (withheldIn config.chalkos.kinds) "document:/run/chalkos/documents/${name}"
+          );
           # systemd ignores a SetCredential= of an empty value.
-          SetCredential = [ "secret:none" ];
+          SetCredential = [
+            "secret:none"
+          ]
+          ++ lib.optional (withheldIn config.chalkos.kinds) "document:none";
         };
         path = [ chalkcfg ];
       };

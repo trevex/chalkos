@@ -157,8 +157,7 @@ let
         withheld = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          internal = true;
-          description = "Whether the node withholds the kind's documents from its services: they stay in the node's stored config, readable by root alone, for a flavor's code in chalkd to read, and no unit, output, validator or effect reads them. The kind's schema declares it as `withheld` in its `x-chalkos-kind`.";
+          description = "Whether the node keeps the kind's documents out of the world-readable config below /run/chalkos/config: only the units granted the kind get them, whole, as the credentials `document_<Kind>.<name>.json`, and no output or validator reads them; an effect fires on their changes. A kind whose spec embeds an object of `chalkosLib.types.embeddedObject`, which may be a Secret, must set it. The kind's schema declares it as `withheld` in its `x-chalkos-kind`.";
         };
         state = lib.mkOption {
           type = lib.types.nullOr (
