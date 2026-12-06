@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/chalkos-dev/chalkos/compare/v0.17.0...v0.18.0) (2026-12-06)
+
+
+### Features
+
+* **orchestration:** pause a run at a node's ready gate ([#294](https://github.com/chalkos-dev/chalkos/issues/294)) ([1ea9b11](https://github.com/chalkos-dev/chalkos/commit/1ea9b113816ad4d836ef79f2f2adc144e3f9656c))
+
 ## [0.17.0](https://github.com/chalkos-dev/chalkos/compare/v0.16.0...v0.17.0) (2026-12-06)
 
 
