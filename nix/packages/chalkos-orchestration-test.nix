@@ -48,8 +48,8 @@ buildGoProgram {
     ../../pkg/sdk/engine
     ../../pkg/sdk/engine/orchestrationtest
     ../../pkg/sdk/flavor
-    ../../pkg/sdk/internal/simnode
     ../../pkg/sdk/materials
+    ../../pkg/sdk/simnode
     ../../pkg/statusview
     ../../pkg/storage
     ../../pkg/strs

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 

@@ -23,7 +23,7 @@ import (
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // Run runs the script against a fake cluster of its nodes, whose images carry dir's

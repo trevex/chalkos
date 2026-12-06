@@ -22,7 +22,8 @@ import (
 	"github.com/trevex/chalkos/pkg/reason"
 )
 
-// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them.
+// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them, for New,
+// a Node's own Hooks or an Image. Each hook runs with the reader role; its schema is the handler's.
 func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
 	t.Helper()
 	entries := map[string]any{}

@@ -65,7 +65,7 @@ import (
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // scaleSizes are the cluster sizes the scale benchmarks run.

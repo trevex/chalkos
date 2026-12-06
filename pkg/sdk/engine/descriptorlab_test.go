@@ -9,7 +9,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/internal/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // The acmedb flavor's hooks, as the spec's examples write them.
