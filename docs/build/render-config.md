@@ -230,6 +230,28 @@ The renderer fails, and the delivery is refused, when the config gives no cluste
 service needs from a Secret is a credential of its unit, through a
 [grant](read-config.md), never part of an output, whose files every unit can read.
 
+A renderer written in Go can use the package `pkg/outputs/render`. `DocumentName` reads a
+document's name, safe to name a file by. `OneOrMany` and `ItemPath` read a field that holds one
+value or a list. `UnitValue` writes a value into a systemd unit file, refusing a line break that
+would start a key of its own. `MustGet` looks up the document a reference names. A guard of what
+the schemas and rules already refuse returns `InternalErrorf`, and `Within` names the document
+or file an error came from without hiding a refusal:
+
+```go
+for _, doc := range docs {
+	name, err := render.DocumentName("Member", doc)
+	if err != nil {
+		return err
+	}
+	spec, _ := doc["spec"].(map[string]any)
+	port, err := render.UnitValue(spec["port"])
+	if err != nil {
+		return render.Within("Member "+name, err)
+	}
+	fmt.Fprintf(&unit, "Port=%s\n", port)
+}
+```
+
 ## Refuse a config from the renderer
 
 A schema and the change rules check what a document's fields hold. A renderer can check more,
