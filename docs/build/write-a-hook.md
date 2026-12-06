@@ -316,7 +316,7 @@ in
 | --- | --- | --- |
 | `program` | `null` | the hook program, a package or a list of a program and its arguments |
 | `builtin` | `false` | a built-in hook of chalkd's plugin for the image's flavor; give it or `program` |
-| `role` | `"operator"` | the role a caller needs: `reader`, `operator` or `admin` |
+| `role` | `"operator"` | the role a caller needs: `reader`, `operator`, `admin`, or `node` for the cluster's other nodes |
 | `sandbox` | `chalkosLib.sandbox.hardened` | the hook unit's settings on top of chalkd's floor |
 
 chalkd runs each call of a program in a transient unit with no capabilities, no devices, a private

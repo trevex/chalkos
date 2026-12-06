@@ -83,7 +83,8 @@ in
 ```
 
 `chalkosLib.hook` takes `program` or `builtin = true`, never both, and the `role` a caller needs:
-`reader`, `operator` (the default) or `admin`. A built-in hook is Go code of chalkd's plugin for
+`reader`, `operator` (the default), `admin`, or `node` for a hook the cluster's other nodes call,
+which reads the calling node from the call's `peer`. A built-in hook is Go code of chalkd's plugin for
 the flavor. A flavor without a plugin, as a third party's, has programs alone; chalkd serves its
 image because the image declares hooks.
 

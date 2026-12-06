@@ -23,8 +23,7 @@ const TableAPIVersion = "hooks.chalkos.dev/v1"
 const TableFile = "hooks.json"
 
 // The roles a hook may require, as pki names them. The node role is the other nodes' of the
-// cluster, and only a built-in hook takes it: chalkd hands a built-in hook the caller's
-// certificate, which a program never sees.
+// cluster: chalkd tells the hook which node calls in its ProgramRequest's peer.
 const (
 	RoleReader   = "reader"
 	RoleOperator = "operator"
@@ -93,11 +92,7 @@ func (e Entry) check(name string) (*hookv1.HookSchema, error) {
 		return nil, fmt.Errorf("the program %q is not an absolute path", e.Program[0])
 	}
 	switch e.Role {
-	case RoleReader, RoleOperator, RoleAdmin:
-	case RoleNode:
-		if !e.Builtin {
-			return nil, errors.New("only a built-in hook can take the node role")
-		}
+	case RoleReader, RoleOperator, RoleAdmin, RoleNode:
 	default:
 		return nil, fmt.Errorf("the role %q is none of reader, operator, admin and node", e.Role)
 	}
