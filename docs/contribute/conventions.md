@@ -20,9 +20,9 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
 
 ## Layout
 
-- New Go packages go in `pkg/`. A helper that several packages share, but that is not an API of
-  its own, goes in `pkg/internal/`, as `pkg/internal/golden` and `pkg/internal/netnstest` do.
-  Helpers a flavor outside the repository needs, such as `pkg/cli` and `pkg/testwait`, are public.
+- New Go packages go in `pkg/`, every one of them importable from outside this module, as a
+  flavor repository already imports `pkg/cli` and `pkg/testwait`. No directory under `pkg/` or
+  `cmd/` is named `internal`; the `nix-lint` check fails on one.
 - `cmd/` holds the mains, which wire packages up. Logic worth a test lives in `pkg/`.
 - Every directory of Go code needs a row in [Packages and programs](packages.md). A directory that
   loses its Go code loses its row. The `docs` check fails otherwise.
@@ -78,7 +78,7 @@ A value that Nix and Go both need, such as an API group or the pattern of a name
 
 Long output is compared with golden files instead of with strings in the test:
 
-- New Go golden tests use `pkg/internal/golden`. `go test -run <test> -update` in the package
+- New Go golden tests use `pkg/golden`. `go test -run <test> -update` in the package
   rewrites the files in its `testdata/`.
 - Image tests compare an output's rendered files with the directories that their `outputs` name,
   such as `examples/extensions/tests/<test>/<output>`. The `image-tests` check prints the

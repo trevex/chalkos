@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/trevex/chalkos/pkg/filecopy"
 	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/internal/filecopy"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/secureboot"
 )

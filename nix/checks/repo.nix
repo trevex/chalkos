@@ -357,6 +357,14 @@ in
           echo "$left" >&2
           exit 1
         fi
+        # Every package below pkg/ or cmd/ is importable from outside this module, as
+        # docs/contribute/conventions.md#layout says; none lives in a directory named internal.
+        internal=$(find pkg cmd -type d -name internal)
+        if [ -n "$internal" ]; then
+          echo "error: no directory below pkg/ or cmd/ may be named internal; packages are public:" >&2
+          echo "$internal" >&2
+          exit 1
+        fi
         touch $out
       '';
 

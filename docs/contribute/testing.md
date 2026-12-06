@@ -60,7 +60,7 @@ shows how to run the same tools in the development shell.
 ### Compare output with a golden file
 
 A test whose output is long, such as a rendered status, compares
-it with a golden file through `pkg/internal/golden`. `golden.Check` compares the output with the
+it with a golden file through `pkg/golden`. `golden.Check` compares the output with the
 file and fails with the output when they differ. `golden.JSON` turns a value into indented JSON
 first. Golden files live in the package's `testdata/`, such as
 `pkg/statusview/testdata/status.golden`. After a change of the output, rewrite them and review
@@ -98,12 +98,11 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/console/consoletest` | the console's node: a fake client, the nodes it shows, and a terminal of 80 by 25 to compare its screen | `pkg/console` |
 | `pkg/askpassword/askpasswordtest` | systemd's password requests: an `ask.*` file and the socket that records the answers | `pkg/askpassword`, `pkg/console` |
 | `pkg/cli/clitest` | checks of a program's cobra command tree | `pkg/chalkctl`, `pkg/chalkbuild` |
-| `pkg/internal/netnstest` | the host's network: runs the test in a user and network namespace of its own | no package's tests at present |
-| `pkg/internal/golden` | expected output kept in `testdata/`, as [Compare output with a golden file](#compare-output-with-a-golden-file) describes | `pkg/statusview`, `pkg/chalkctl`, `pkg/client`, `pkg/hook` |
+| `pkg/golden` | expected output kept in `testdata/`, as [Compare output with a golden file](#compare-output-with-a-golden-file) describes | `pkg/statusview`, `pkg/chalkctl`, `pkg/client`, `pkg/hook` |
 | `pkg/testwait` | waits on time or on I/O, as [Wait in tests](#wait-in-tests) describes | `pkg/chalkd` |
 | `pkg/hook/hooktest` | a hook program run as chalkd runs it: its description, standard output, exit statuses, deadline handling and answers | `pkg/hook`, a flavor's own hook programs |
 
-The `ci-tiers` check fails when `pkg/internal/golden`, `pkg/testwait` or a package of `pkg/`
+The `ci-tiers` check fails when `pkg/golden`, `pkg/testwait` or a package of `pkg/`
 whose name ends in `test` has no row here.
 
 A test of chalkd's server in `pkg/chalkd` starts from one of its fixtures, each built on the one

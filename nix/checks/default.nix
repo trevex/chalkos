@@ -68,7 +68,7 @@ let
     in
     walk ../../pkg "pkg"
     ++ [
-      "pkg/internal/golden"
+      "pkg/golden"
       "pkg/testwait"
     ];
   e2eFiles = lib.filter (lib.hasSuffix "_test.go") (lib.attrNames (builtins.readDir ../../test/e2e));

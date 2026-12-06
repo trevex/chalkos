@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/internal/golden"
+	"github.com/trevex/chalkos/pkg/golden"
 )
 
 // A node that cannot be reached is one line: the node, the address and where it came from, what
