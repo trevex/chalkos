@@ -1,12 +1,13 @@
 // Package constants holds the values that chalkos's Nix library and its Go code share, from
 // constants.json, which lib/kinds/api.nix reads too: the API groups of chalkos's kinds and their
-// version, networkd's kinds, the patterns of names, the normalisers of uniqueness declarations and
+// version, the groups the chalkos project keeps for its flavors, networkd's kinds, the patterns of names, the normalisers of uniqueness declarations and
 // the shape of a change rule's reason.
 package constants
 
 import (
 	_ "embed"
 	"regexp"
+	"strings"
 
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
@@ -17,6 +18,7 @@ var data []byte
 type file struct {
 	Version       string            `json:"version"`
 	Groups        map[string]string `json:"groups"`
+	FlavorGroups  []string          `json:"flavorGroups"`
 	NetworkdKinds []string          `json:"networkdKinds"`
 	DocumentName  string            `json:"documentName"`
 	PlainName     string            `json:"plainName"`
@@ -40,6 +42,10 @@ var (
 	Version = shared.Version
 	// Groups are chalkos's API groups by a short name of their own, such as core for chalkos.dev.
 	Groups = shared.Groups
+	// FlavorGroups are the subtrees of chalkos.dev that the chalkos project keeps for the kinds of
+	// its own flavors, chalknos's and chalk8s's: each group and its subdomains belong to that
+	// flavor, not to chalkos's core, whose groups are the rest of chalkos.dev.
+	FlavorGroups = shared.FlavorGroups
 	// NetworkdKinds are networkd's kinds, whose schemas come from the image's systemd.
 	NetworkdKinds = shared.NetworkdKinds
 	// DocumentName is a document's metadata.name, as every kind's schema holds it to the pattern.
@@ -65,6 +71,20 @@ func APIVersion(group string) string {
 		panic("constants.json names no group " + group)
 	}
 	return g + "/" + Version
+}
+
+// CoreGroup reports whether group is chalkos.dev or one of its subdomains outside FlavorGroups:
+// a group of chalkos's own kinds, which an image's extensions may not declare kinds in.
+func CoreGroup(group string) bool {
+	if group != "chalkos.dev" && !strings.HasSuffix(group, ".chalkos.dev") {
+		return false
+	}
+	for _, f := range FlavorGroups {
+		if group == f || strings.HasSuffix(group, "."+f) {
+			return false
+		}
+	}
+	return true
 }
 
 // anchored compiles pattern, as Nix's builtins.match reads it, to match a whole string.

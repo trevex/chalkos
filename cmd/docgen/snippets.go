@@ -14,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
@@ -47,7 +48,7 @@ func checkYAML(dir, schemasDir string) error {
 		for _, d := range docs {
 			group, _, _ := strings.Cut(d.doc.APIVersion, "/")
 			// The simulator's scenarios and models are files of chalksim, not a node's config.
-			if group == "sim.chalkos.dev" || group != "chalkos.dev" && !strings.HasSuffix(group, ".chalkos.dev") && !groups[group] {
+			if group == "sim.chalkos.dev" || !constants.CoreGroup(group) && !groups[group] {
 				continue
 			}
 			if err := schemas.Validate(d.doc.Object); err != nil {
