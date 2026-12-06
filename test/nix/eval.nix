@@ -607,7 +607,8 @@ in
         ];
       };
     };
-  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes.
+  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes, and
+  # a rotation, alone, its target.
   testTestTakesConfigOrOrchestration =
     let
       config = ../../modules/node/examples/networkd/none.yaml;
@@ -651,6 +652,22 @@ in
             node = "db-1";
           };
         };
+        rotateWithoutTarget = refused {
+          orchestration = orchestration // {
+            run = "rotate";
+          };
+        };
+        deliverWithTarget = refused {
+          orchestration = orchestration // {
+            target = "cas";
+          };
+        };
+        rotate = refused {
+          orchestration = orchestration // {
+            run = "rotate";
+            target = "cas";
+          };
+        };
       };
       expected = {
         neither = true;
@@ -660,6 +677,9 @@ in
         rebootWithoutNode = true;
         rebootOfAnother = true;
         reboot = false;
+        rotateWithoutTarget = true;
+        deliverWithTarget = true;
+        rotate = false;
       };
     };
   # A node health hook is a hook alone or a step with arguments over the booting node. A step with

@@ -361,6 +361,18 @@ func Fingerprint(t *testing.T, certificate string) string {
 // Spec gives it one.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
+	return newCluster(t, s, nodes, true)
+}
+
+// NewInProcess is New's nodes, served in this process alone, for a Driver whose Call is the
+// Cluster's: a test that runs in a synctest bubble listens on no socket. Addrs is empty.
+func NewInProcess(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
+	t.Helper()
+	return newCluster(t, s, nodes, false)
+}
+
+func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool) *Cluster {
+	t.Helper()
 	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
 	cluster := "lab"
 	if names := s.ClusterNames(); len(names) == 1 {
@@ -404,7 +416,9 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		}
 		connecthttp.Mount(mux, server)
 		n.mux = mux
-		c.Addrs[spec.Name] = sdktest.ServeTLS(t, mux, chalkd.TLSConfig(n.Cert.GetCertificate, n.Cert.ClientCAs))
+		if serve {
+			c.Addrs[spec.Name] = sdktest.ServeTLS(t, mux, chalkd.TLSConfig(n.Cert.GetCertificate, n.Cert.ClientCAs))
+		}
 		c.Nodes[spec.Name] = n
 	}
 	return c

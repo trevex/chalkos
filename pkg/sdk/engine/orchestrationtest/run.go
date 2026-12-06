@@ -8,17 +8,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/sim"
 )
 
 // Run runs the script against a simulated cluster of its nodes, whose images carry dir's
 // orchestration.json and hooks.json, and gives the run's trail, as sim.Simulate runs the
-// scenario the script is and Result.Trail gives it.
+// scenario the script is and Result.Trail gives it. A rotation, which sim does not run, gives
+// rotate's trail, with the materials of dir's secrets.json, in a synctest bubble of its own.
 func Run(t *testing.T, dir string, s Script) string {
 	t.Helper()
+	if s.Run == "rotate" {
+		return rotateIn(t, dir, s)
+	}
 	sc, err := scenario(dir, t.TempDir(), s)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +89,7 @@ func scenario(dir, tmp string, s Script) (sim.Scenario, error) {
 		r.Nodes = []string{s.Node}
 	case engine.KindDeliver:
 	default:
-		return sc, fmt.Errorf("run %q is not upgrade, reboot or deliver", s.Run)
+		return sc, fmt.Errorf("run %q is not upgrade, reboot, deliver or rotate", s.Run)
 	}
 	sc.Runs = []sim.Run{r}
 	for _, h := range slices.Sorted(maps.Keys(s.Hooks)) {
@@ -94,4 +101,26 @@ func scenario(dir, tmp string, s Script) (sim.Scenario, error) {
 		sc.Health = []sim.Health{{Answers: s.Health}}
 	}
 	return sc, sc.Validate()
+}
+
+// rotateIn reads dir's bundle and secrets.json and runs rotate in a synctest bubble, whose clock
+// starts at 2000-01-01T00:00:00Z.
+func rotateIn(t *testing.T, dir string, s Script) string {
+	t.Helper()
+	var files [3][]byte
+	for i, name := range []string{orchestration.File, hook.TableFile, materials.File} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[i] = data
+	}
+	var trail string
+	synctest.Test(t, func(t *testing.T) {
+		var err error
+		if trail, err = rotate(t, files[0], files[1], files[2], s); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return trail
 }
