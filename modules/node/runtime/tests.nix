@@ -83,6 +83,38 @@ let
     };
   };
 
+  # A simulation test: chalksim runs the scenarios of a directory against the image's bundle.
+  simulation = {
+    options = {
+      scenarios = lib.mkOption {
+        type = lib.types.path;
+        example = lib.literalExpression "./sim/scenarios";
+        description = ''
+          Directory of the scenarios, every YAML or JSON file of kind Scenario under it, with the
+          files they name by relative paths, such as their nodes' documents and golden files.
+          `chalksim run` simulates each fixed scenario and `chalksim explore` each exploration.
+        '';
+      };
+      model = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        example = lib.literalExpression "./sim/model.yaml";
+        description = "The flavor's model file, which replaces the model the scenarios name.";
+      };
+      goldens = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        example = lib.literalExpression "./sim/golden";
+        description = "Directory the scenarios' golden files are relative to; their own directory without it.";
+      };
+      explore.seeds = lib.mkOption {
+        type = lib.types.str;
+        default = "1-64";
+        description = "The seeds the test runs each exploration scenario with.";
+      };
+    };
+  };
+
   orchestration = {
     options = {
       run = lib.mkOption {
@@ -228,6 +260,23 @@ let
           `chalkos.orchestration`.
         '';
       };
+      simulation = lib.mkOption {
+        type = lib.types.nullOr (lib.types.submodule simulation);
+        default = null;
+        example = lib.literalExpression ''
+          chalkosLib.simulation {
+            scenarios = ./sim/scenarios;
+            model = ./sim/model.yaml;
+          }
+        '';
+        description = ''
+          A simulation test, as `chalkosLib.simulation` gives it: chalksim runs the image's
+          descriptor and hook table, `system.build.chalkosOrchestration`, through each scenario of
+          `scenarios` in virtual time, checks its expectations, golden files and invariants, and
+          explores each exploration over `explore.seeds`. It needs `chalkos.orchestration`.
+          `system.build.chalksim` is chalksim with this bundle preset.
+        '';
+      };
       before = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
         default = null;
@@ -341,11 +390,20 @@ let
       )
       "${where}: a test's name is a file name, without control characters, and none of ${lib.concatStringsSep ", " reservedNames}"
     ++ lib.optional (
-      (t.config == null) == (t.orchestration == null)
-    ) "${where}: give it config or orchestration, one of them"
+      lib.length (
+        lib.filter (x: x != null) [
+          t.config
+          t.orchestration
+          t.simulation
+        ]
+      ) != 1
+    ) "${where}: give it config, orchestration or simulation, one of them"
     ++ lib.optional (
       t.orchestration != null && config.chalkos.orchestration == null
     ) "${where}: an orchestration test needs chalkos.orchestration"
+    ++ lib.optional (
+      t.simulation != null && config.chalkos.orchestration == null
+    ) "${where}: a simulation test needs chalkos.orchestration"
     ++ lib.optional (
       t.orchestration != null
       && t.orchestration.run == "reboot"
@@ -370,6 +428,7 @@ let
   problems = lib.concatLists (lib.mapAttrsToList testProblems cfg);
   configTests = lib.filterAttrs (_: t: t.config != null) cfg;
   orchestrationTests = lib.filterAttrs (_: t: t.orchestration != null) cfg;
+  simulationTests = lib.filterAttrs (_: t: t.simulation != null) cfg;
 
   # The config tests as chalkos-rules test reads them.
   testsJSON = pkgs.writeText "chalkos-tests.json" (
@@ -434,6 +493,34 @@ let
   orchestrationResults = lib.mapAttrs (name: t: orchestrationResult name t.orchestration) (
     refuse problems orchestrationTests
   );
+  # What a simulation test got, which never fails for a test that does: chalksim's output, and a
+  # file failed when a scenario failed.
+  simulationResult =
+    name: s:
+    pkgs.runCommand "chalksim-result-${lib.strings.sanitizeDerivationName name}"
+      { nativeBuildInputs = [ chalksim ]; }
+      ''
+        mkdir $out
+        cd $out
+        chalksim run ${flags s} ${s.scenarios} > $out/log 2>&1 || touch $out/failed
+        chalksim explore ${flags s} --seeds ${lib.escapeShellArg s.explore.seeds} ${s.scenarios} >> $out/log 2>&1 || touch $out/failed
+      '';
+  simulationResults = lib.mapAttrs (name: t: simulationResult name t.simulation) (
+    refuse problems simulationTests
+  );
+  # chalksim's flags of a simulation test, beside the bundle system.build.chalksim presets.
+  flags =
+    s:
+    lib.concatStringsSep " " (
+      lib.optional (s.model != null) "--model ${s.model}"
+      ++ lib.optional (s.goldens != null) "--goldens ${s.goldens}"
+    );
+  # chalksim with the image's bundle preset.
+  chalksim = pkgs.writeShellScriptBin "chalksim" ''
+    cmd=''${1:-}
+    [ $# -gt 0 ] && shift
+    exec ${pkgs.chalkos.chalksim}/bin/chalksim "$cmd" --bundle ${config.system.build.chalkosOrchestration} "$@"
+  '';
   # What each test got, which never fails for a test that does.
   results =
     pkgs.runCommand "chalkos-test-results" { nativeBuildInputs = [ pkgs.chalkos.chalkos-rules ]; }
@@ -472,6 +559,18 @@ let
           echo ${lib.escapeShellArg "PASS ${name}"} >> $out
         fi
       '') orchestrationResults
+    )}
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: r: ''
+        if [ -e ${r}/failed ]; then
+          echo ${lib.escapeShellArg "simulation test ${name} failed:"} >&2
+          cat ${r}/log >&2
+          echo ${lib.escapeShellArg "a shrunk failure is under ${r}/testdata/failures; to rerun outside Nix: nix run <image>.config.system.build.chalksim -- run FILE"} >&2
+          failed=1
+        else
+          echo ${lib.escapeShellArg "PASS ${name}"} >> $out
+        fi
+      '') simulationResults
     )}
     [ -z "$failed" ]
   '';
@@ -522,6 +621,7 @@ in
       chalkosTestsJSON = testsJSON;
       chalkosTestResults = results;
       chalkosTests = tests;
+      chalksim = lib.mkIf (config.chalkos.orchestration != null) chalksim;
     };
     chalkos.imageDirectory.checks = lib.mkIf config.chalkos.testsOnBuild [ tests ];
   };

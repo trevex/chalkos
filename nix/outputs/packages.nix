@@ -35,6 +35,7 @@ in
     chalkos-module-policy
     chalkos-orchestration-test
     chalkos-storage
+    chalksim
     chalktest-agent
     ;
   chalkbuild = withRevision pkgs.chalkos.chalkbuild;

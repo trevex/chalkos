@@ -349,6 +349,8 @@ in
   # its flavor's facts hook answers, status.<flavor>; hooks and health script the hooks' answers.
   # Its arguments are the options of chalkos.tests.<name>.orchestration.
   orchestrationTest = args: { orchestration = args; };
+  # A simulation test of chalkos.tests: chalksim runs the scenarios of args.scenarios.
+  simulation = args: { simulation = args; };
 
   # What chalkos's own modules share, which extensions do not call.
   internal =
