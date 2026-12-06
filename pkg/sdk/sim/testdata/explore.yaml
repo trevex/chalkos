@@ -1,0 +1,31 @@
+# An exploration of the acmedb upgrade against the flavor's model: each seed injects hook retries
+# and denials, failed and hanging boots, nodes down, lost answers, health flaps and crashes with a
+# resume, and the invariants must hold.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: explore-upgrade
+bundle: ../../engine/orchestrationtest/testdata/acmedb
+model: model.yaml
+clusters:
+  - name: lab
+    config: db.yaml
+    state: {leader: db-2}
+    nodes:
+      - group: {name: "db-%d", count: 3}
+images:
+  - name: acmedb-2
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: acmedb-2, flags: {maxPause: 20m}}
+explore:
+  seeds: 1-16
+  schedules: 2
+  horizon: 24h
+  faults:
+    down: {rate: 0.02, lasting: [10s, 5m]}
+    bootFails: 0.05
+    fallsBack: 0.05
+    loseAnswers: 0.05
+    hookRetry: 0.1
+    hookDenied: 0.02
+    healthFlap: {rate: 0.02, lasting: [5s, 2m]}
+    crash: {rate: 0.05, resumeAfter: [0s, 10m]}

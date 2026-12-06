@@ -22,6 +22,9 @@
 // A run can be stopped, its executor crashed or its lease lapsed at a trigger; a later run
 // resumes it from the record its executor's store kept, as chalkctl --resume does.
 //
+// An exploration (Explore) runs a scenario over many seeds, each injecting faults at rates the
+// scenario's explore gives, every decision keyed by the seed and a stable name of its point.
+//
 // Built-in invariants hold in every simulation unless a scenario disables them: runs make
 // progress and end, the simulation does not deadlock, a run takes the nodes of one wave at a
 // time, a crashed executor reaches no node, and no node is left held without a run's record
@@ -93,6 +96,13 @@ type Scenario struct {
 	// take to end, DefaultHorizon when zero.
 	Stall   time.Duration `yaml:"stall,omitempty" json:"stall,omitempty"`
 	Horizon time.Duration `yaml:"horizon,omitempty" json:"horizon,omitempty"`
+	// Boot is the range of a reboot's boot time, as [30s, 90s], drawn per reboot from the seed;
+	// Latency a request's. Both are none by default, and [30s, 90s] and [1ms, 40ms] in an
+	// exploration.
+	Boot    []time.Duration `yaml:"boot,omitempty" json:"boot,omitempty"`
+	Latency []time.Duration `yaml:"latency,omitempty" json:"latency,omitempty"`
+	// Explore makes the scenario an exploration, which Explore runs.
+	Explore *ExploreSpec `yaml:"explore,omitempty" json:"explore,omitempty"`
 }
 
 // Cluster is a simulated cluster: its nodes, the image they run and the documents they are
@@ -648,6 +658,14 @@ func (sc Scenario) world() (*world, error) {
 	}
 	if sc.Stall < 0 || sc.Horizon < 0 {
 		e.add("stall", "stall and horizon are not negative")
+	}
+	for name, d := range map[string][]time.Duration{"boot": sc.Boot, "latency": sc.Latency} {
+		if len(d) > 2 || len(d) == 2 && d[1] < d[0] {
+			e.add(name, "takes a duration or a range [from, to]")
+		}
+	}
+	if sc.Explore != nil {
+		sc.Explore.check(&e)
 	}
 	if len(e) > 0 {
 		return nil, errors.Join(e...)

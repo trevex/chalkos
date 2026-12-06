@@ -32,6 +32,8 @@ type Result struct {
 	trails         map[string]string
 	records        map[string]*engine.Record
 	history        map[string][]simnode.Event
+	// faults are the faults an exploration injected.
+	faults []string
 	// model is the scenario's model, compiled, states each cluster's model state after each
 	// change, and sometimes the model's sometimes invariants that held.
 	model     *compiled
@@ -101,6 +103,18 @@ func clusterNames(sc Scenario) []string {
 // simulate is Simulate, which gives the simulation's problems rather than reporting them.
 func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	t.Helper()
+	return simulateWith(t, sc, simOptions{})
+}
+
+// simOptions are a simulation's seed and, for an exploration, its spec.
+type simOptions struct {
+	seed    uint64
+	explore *ExploreSpec
+}
+
+// simulateWith is simulate with options.
+func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string) {
+	t.Helper()
 	w, err := sc.world()
 	if err != nil {
 		t.Fatalf("scenario %s: %v", sc.Name, err)
@@ -108,7 +122,7 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	res := &Result{clusters: clusterNames(sc), runs: runNames(sc), trails: map[string]string{}, records: map[string]*engine.Record{}, history: map[string][]simnode.Event{}}
 	var problems []string
 	err = bubble(t, func(t *testing.T) {
-		rt, err := newRuntime(sc, w, res)
+		rt, err := newRuntime(sc, w, res, opts)
 		if err != nil {
 			t.Fatalf("scenario %s: %v", sc.Name, err)
 		}
@@ -123,6 +137,9 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 			unlock()
 		}
 		rt.mu.Lock()
+		if rt.explore != nil {
+			res.faults = slices.Clone(rt.explore.fired)
+		}
 		maps.Copy(res.sometimes, rt.sometimes)
 		if w.model != nil {
 			for _, inv := range w.model.m.Invariants {
