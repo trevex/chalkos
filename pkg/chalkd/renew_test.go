@@ -291,9 +291,33 @@ func TestRenewRefusesAFutureCutoff(t *testing.T) {
 	}
 	r := NewNodeRenewal(s.Certificate, kubernetesOf(s).IssueNodeCertificate)
 	before := s.Certificate.Fingerprint()
-	want = "n1's cutoff " + cutoff.Format(time.RFC3339) + " lies ahead; it is renewed after it"
+	// Its own certificate, issued before the cutoff, is revoked: it renews itself not even after.
+	want = "n1's certificate is revoked: issued "
 	if err := r.Renew(context.Background(), time.Now()); codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), want) {
 		t.Errorf("the control plane's own renewal: %v, want %q", err, want)
+	}
+	if s.Certificate.Fingerprint() != before {
+		t.Error("the refused renewal replaced the certificate")
+	}
+}
+
+// TestRenewRefusesARevokedControlPlane checks that a control plane whose own certificate its trust
+// cuts off issues itself no new one: the cutoff lies behind, so the name is issuable to a node
+// that holds a later certificate, but the certificate the request comes with is revoked.
+func TestRenewRefusesARevokedControlPlane(t *testing.T) {
+	c := newCreds(t)
+	s := controlPlaneOf(t, c)
+	// Issued under a node CA made just now, the certificate's issue time is the CA's.
+	issued, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Certificate = loadedCertificate(t, c, issued)
+	withRetiredAndCutoff(t, s, c, time.Now())
+	r := NewNodeRenewal(s.Certificate, kubernetesOf(s).IssueNodeCertificate)
+	before := s.Certificate.Fingerprint()
+	if err := r.Renew(context.Background(), time.Now()); codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "n1's certificate is revoked: issued ") {
+		t.Errorf("the revoked control plane's own renewal: %v", err)
 	}
 	if s.Certificate.Fingerprint() != before {
 		t.Error("the refused renewal replaced the certificate")

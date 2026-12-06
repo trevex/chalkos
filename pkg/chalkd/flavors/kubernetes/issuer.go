@@ -100,9 +100,17 @@ func (p *Plugin) IssueNodeCertificate(ctx context.Context, request []byte) (stri
 		return "", err
 	}
 	if c.Kind == k8s.KindControlPlane {
-		// A control plane retired or revoked in its own trust renews its own certificate no more
-		// than another node's.
-		return p.issueFor(pki.NamesOf(p.node.NodeCertificate().Current().Leaf), request, time.Now())
+		// No peer's certificate passes chalkd's revocation check here, so the control plane checks
+		// its own: one its trust revokes or retires renews itself no more than another node does.
+		cert := p.node.NodeCertificate()
+		if cert == nil {
+			return "", rpc.Errorf(connect.CodeFailedPrecondition, "the node holds no node certificate to renew")
+		}
+		leaf := cert.Current().Leaf
+		if err := cert.CheckRevoked(leaf); err != nil {
+			return "", rpc.Reasonf(connect.CodePermissionDenied, k8s.ReasonNotIssuable, "%s's certificate is revoked: %w", leaf.Subject.CommonName, err)
+		}
+		return p.issueFor(pki.NamesOf(leaf), request, time.Now())
 	}
 	return RenewThrough(ctx, p.node.NodeCertificate(), renewalAddress(c), request)
 }

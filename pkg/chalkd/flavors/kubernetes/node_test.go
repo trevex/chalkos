@@ -43,7 +43,8 @@ func (c *fakeCertificate) NodeCAs() []*x509.Certificate { return nil }
 func (c *fakeCertificate) GetClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 	return nil, errors.New("the test node presents no certificate")
 }
-func (c *fakeCertificate) Issuable(string, time.Time) error { return nil }
+func (c *fakeCertificate) Issuable(string, time.Time) error     { return nil }
+func (c *fakeCertificate) CheckRevoked(*x509.Certificate) error { return nil }
 
 // kubernetesNode is the Kubernetes flavor of node n1, a node of the kind with the files chalkd
 // reads, which trusts the test OS CA; with a share when share is set. Its control plane applies
