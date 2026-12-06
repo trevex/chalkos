@@ -1,6 +1,8 @@
 package orchestration
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,5 +99,39 @@ func TestEval(t *testing.T) {
 	m, err := c.Eval(PlaceConsistency, `{"n": cluster.nodes.map(n, n.name), "f": 1.5}`, map[string]any{"cluster": map[string]any{"nodes": nodes}})
 	if err != nil || m.(map[string]any)["n"].([]any)[2] != "c" || m.(map[string]any)["f"] != 1.5 {
 		t.Errorf("map: %v %v", m, err)
+	}
+}
+
+// An evaluation converts only the variables its expression names, and gives what it gave with all
+// of them.
+func TestEvalNamedVariables(t *testing.T) {
+	c := compiled(t)
+	cluster := map[string]any{"name": "x", "nodes": []any{map[string]any{"name": "a", "role": map[string]any{"voter": true}}}}
+	vars := map[string]any{
+		"node": map[string]any{"name": "a"}, "target": map[string]any{"name": "b"},
+		"role": map[string]any{"voter": true}, "cluster": cluster, "flags": map[string]any{},
+	}
+	for _, tc := range []struct {
+		expr  string
+		names []string
+		want  bool
+	}{
+		{"target.name != node.name", []string{"node", "target"}, true},
+		{"role.voter && node.name == 'a'", []string{"node", "role"}, true},
+		{"cluster.nodes.exists(n, n.role.voter && n.name == target.name)", []string{"@result", "cluster", "n", "target"}, false},
+		{"has(node.name) && cluster.nodes.size() == 1", []string{"cluster", "node"}, true},
+		{"cel.bind(x, cluster.nodes, x.size()) == 1", []string{"cluster", "x"}, true},
+		{"[1].exists(node, .node.name == 'a')", []string{"@result", "node"}, true},
+	} {
+		p, err := c.program(PlaceStep, "", tc.expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Sorted(maps.Keys(p.names)); !slices.Equal(got, tc.names) {
+			t.Errorf("%s: names %v, want %v", tc.expr, got, tc.names)
+		}
+		if got, err := c.Bool(PlaceStep, tc.expr, vars); err != nil || got != tc.want {
+			t.Errorf("%s: %v %v, want %v", tc.expr, got, err, tc.want)
+		}
 	}
 }

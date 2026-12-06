@@ -25,10 +25,13 @@ type descriptorPolicy struct {
 
 	mu sync.Mutex
 	// nodes are the nodes' variables, made from what the run read of them, until it reads them
-	// again; gen counts the reads that dropped them, so variables made from an older read are not
-	// kept.
-	nodes map[string]map[string]any
-	gen   uint64
+	// again, roles their roles and cluster the cluster's variables, made of both; gen counts the
+	// reads that dropped them, so variables made from an older read are not kept. They are shared:
+	// no caller changes them.
+	nodes   map[string]map[string]any
+	roles   map[string]map[string]any
+	cluster map[string]any
+	gen     uint64
 	// attempts count each step's calls in this run; said is the answer each step and node said
 	// last, so a retried gate says each answer once.
 	attempts map[string]uint32
@@ -81,7 +84,7 @@ func (p *descriptorPolicy) NoCoordinator(node string) error {
 func (p *descriptorPolicy) forget() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.nodes = nil
+	p.nodes, p.roles, p.cluster = nil, nil, nil
 	p.gen++
 }
 
@@ -104,7 +107,27 @@ func (p *descriptorPolicy) memberRole() string {
 // roleMap is the node's roles as a descriptor's role variable: every role's name, true for those
 // it has.
 func (p *descriptorPolicy) roleMap(name string) (map[string]any, error) {
-	return p.rolesOver(map[string]any{"node": p.nodeVars(name), "flags": p.flags}, name)
+	p.mu.Lock()
+	r, ok := p.roles[name]
+	gen := p.gen
+	p.mu.Unlock()
+	if ok {
+		return r, nil
+	}
+	r, err := p.rolesOver(map[string]any{"node": p.nodeVars(name), "flags": p.flags}, name)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A read of the nodes since the one r was made from replaced it.
+	if p.gen == gen {
+		if p.roles == nil {
+			p.roles = map[string]map[string]any{}
+		}
+		p.roles[name] = r
+	}
+	return r, nil
 }
 
 func (p *descriptorPolicy) rolesOver(vars map[string]any, name string) (map[string]any, error) {

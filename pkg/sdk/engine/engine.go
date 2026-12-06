@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -175,6 +176,8 @@ type Observation struct {
 	Config *config.Redacted
 	Facts  map[string]any
 	inputs string
+	// contract is set once the running image's contract was read, or kept from a read before.
+	contract bool
 }
 
 // Engine runs a rollout: Plan, then Start, then Run, once.
@@ -432,9 +435,14 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		if info.GetFlavor() == "" || !roles {
 			return nil
 		}
-		if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
+		// An image's contract is the image's: a node that runs the image it ran at the last read
+		// is not asked for it again.
+		if prev, ok := e.seenAs(name); ok && sameImage(prev, o) {
+			o.Bundle, o.Image = prev.Bundle, prev.Image
+		} else if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
 			return err
 		}
+		o.contract = true
 		if b := e.inputsOf(info.GetFlavor(), o.Bundle); b != nil {
 			c, err := e.compiled(b)
 			if err != nil {
@@ -462,6 +470,15 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		e.see(name, o)
 	}
 	return o, err
+}
+
+// sameImage reports whether o was read of a node that runs the image, of the same flavor, that it
+// ran when prev was read, and prev holds that image's contract: an observation given without one
+// does not stand for it.
+func sameImage(prev, o Observation) bool {
+	root := o.Status.GetBoot().GetRunning().GetRootHash()
+	return prev.contract && len(root) > 0 && bytes.Equal(root, prev.Status.GetBoot().GetRunning().GetRootHash()) &&
+		prev.Info.GetFlavor() == o.Info.GetFlavor()
 }
 
 // readRole reads the node's role in the cluster of its flavor, called name, as its flavor.Roles

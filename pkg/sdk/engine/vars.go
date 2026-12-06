@@ -232,8 +232,42 @@ func sameJSON(a, b any) bool {
 }
 
 // clusterVars is the cluster as a descriptor sees it: its name and every node of the flavor the
-// run read, with its roles.
+// run read, with its roles. It is made once until the run reads the nodes again, and shared: a
+// caller that adds to its nodes takes clusterCopy.
 func (p *descriptorPolicy) clusterVars() (map[string]any, error) {
+	p.mu.Lock()
+	c, gen := p.cluster, p.gen
+	p.mu.Unlock()
+	if c != nil {
+		return c, nil
+	}
+	c, err := p.newClusterVars()
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gen == gen {
+		p.cluster = c
+	}
+	return c, nil
+}
+
+// clusterCopy is clusterVars with its list of nodes and each node's map copied, so a caller may
+// set a node's fields.
+func (p *descriptorPolicy) clusterCopy() (map[string]any, error) {
+	c, err := p.clusterVars()
+	if err != nil {
+		return nil, err
+	}
+	nodes := slices.Clone(c["nodes"].([]any))
+	for i, n := range nodes {
+		nodes[i] = maps.Clone(n.(map[string]any))
+	}
+	return map[string]any{"name": c["name"], "nodes": nodes}, nil
+}
+
+func (p *descriptorPolicy) newClusterVars() (map[string]any, error) {
 	var nodes []any
 	for _, name := range p.clusterNodes() {
 		role, err := p.roleMap(name)

@@ -312,6 +312,29 @@ func configReadsOf(a *celast.AST) configReads {
 	return reads
 }
 
+// namesOf are the variables the expression names: its identifiers, a qualified one by its first
+// name, and those its references resolve to. A comprehension's own variables and accumulator are
+// among them, which costs nothing.
+func namesOf(a *celast.AST) map[string]bool {
+	names := map[string]bool{}
+	add := func(name string) {
+		// A global a comprehension's variable shadows keeps its leading dot: .node.name.
+		first, _, _ := strings.Cut(strings.TrimPrefix(name, "."), ".")
+		names[first] = true
+	}
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if e.Kind() == celast.IdentKind {
+			add(e.AsIdent())
+		}
+	}))
+	for _, r := range a.ReferenceMap() {
+		if r.Name != "" {
+			add(r.Name)
+		}
+	}
+	return names
+}
+
 // carries is which configs a value of type t, the value of e, carries whole: a config or a state
 // the desired one when e names it so, else the running one; a node, a cluster, an after or a
 // change both; a list or a map those of its values.

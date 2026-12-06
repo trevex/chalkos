@@ -106,7 +106,7 @@ func (p *descriptorPolicy) rule(place orchestration.Place, what string, r orches
 // says. The others run what they run, and
 // their changes are those of their running state as desired.
 func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
-	cluster, err := p.clusterVars()
+	cluster, err := p.clusterCopy()
 	if err != nil {
 		return nil, err
 	}
