@@ -283,8 +283,9 @@ within seconds, and the other control planes' API servers pick up the policy sho
 
 A hook that fails, because no control plane answers or its API server is down, leaves the
 revocation pending in the secrets file. The cluster's next command, `chalkctl rotate` and
-`chalkctl node prune-revoked` run it again first. chalkd refuses the retired name in the meantime,
-since that part needs no control plane.
+`chalkctl node prune-revoked` run it again first. In the meantime chalkd refuses the retired name
+on every node that has received the new lists, since that part needs no control plane. A node that
+was unreachable keeps its older lists, and accepts the name, until a later delivery reaches it.
 
 Retired names are never dropped, so the list only grows. The API server compiles no expression
 longer than 100,000 characters, so a control plane refuses a name that would make the policy's
@@ -318,8 +319,9 @@ lists for every node, it leaves these:
   follows the ConfigMap within about 10 seconds. An edited or deleted policy stays so until the
   ConfigMap changes or chalkd restarts. The secrets file's list stays the authority for chalkd,
   and `chalkctl node revoke <name> --retire` adds a missing name again.
-- The cluster registry checks no revocation list, so an old node certificate still pulls from it
-  until the certificate expires or `os-ca` rotates.
+- The cluster registry refuses a revoked or retired certificate with HTTP 403 by the lists of the
+  node's `trust.json`. It reads them when it starts, and its unit restarts when chalkd replaces the
+  file, so a registry node that has not received the new lists still serves the certificate.
 
 ## The cluster registry serves the node certificate
 
