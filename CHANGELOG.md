@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.15.0](https://github.com/trevex/chalkos/compare/v0.14.2...v0.15.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* fleet revocation and the trust generation ([#232](https://github.com/trevex/chalkos/issues/232))
+* rotations by material, one record per cluster ([#225](https://github.com/trevex/chalkos/issues/225))
+* the Endpoint kind ([#222](https://github.com/trevex/chalkos/issues/222))
+* one node CA per cluster ([#221](https://github.com/trevex/chalkos/issues/221))
+* generic material delivery ([#220](https://github.com/trevex/chalkos/issues/220))
+* secrets version 4 and declared materials ([#219](https://github.com/trevex/chalkos/issues/219))
+* fleet documents ([#216](https://github.com/trevex/chalkos/issues/216))
+* error reasons with domains ([#205](https://github.com/trevex/chalkos/issues/205))
+* open the flavor registries ([#204](https://github.com/trevex/chalkos/issues/204))
+* one flavor contract in pkg/sdk/flavor ([#203](https://github.com/trevex/chalkos/issues/203))
+* rename layer to flavor ([#202](https://github.com/trevex/chalkos/issues/202))
+
+### Features
+
+* **chalkctl:** fence every mutating command ([#209](https://github.com/trevex/chalkos/issues/209)) ([b7a2c7c](https://github.com/trevex/chalkos/commit/b7a2c7cf311cee122c9d0176187e610fc0ca08f1))
+* **chalkctl:** flavor commands ([#228](https://github.com/trevex/chalkos/issues/228)) ([7f35506](https://github.com/trevex/chalkos/commit/7f35506596a64227a7c040aa4d2c96f7d2a1e337))
+* **chalkctl:** run records, --resume and runs describe ([#213](https://github.com/trevex/chalkos/issues/213)) ([9c9a342](https://github.com/trevex/chalkos/commit/9c9a34279533e5131adcfed6ea6be31bae772189))
+* **chalkd:** fencing tokens ([#208](https://github.com/trevex/chalkos/issues/208)) ([3e249ee](https://github.com/trevex/chalkos/commit/3e249eed1a177e18d53eea705b1fda9480c94844))
+* **chalkd:** HookService ([#215](https://github.com/trevex/chalkos/issues/215)) ([5298ae6](https://github.com/trevex/chalkos/commit/5298ae6d79d5780a5dde5b5f29e10d1119534ce1))
+* **chalkd:** node health hooks ([#226](https://github.com/trevex/chalkos/issues/226)) ([821f00d](https://github.com/trevex/chalkos/commit/821f00d4c0d2f4ad0897261df07a1f5bad72c8e8))
+* cluster health, settle and paused runs ([#224](https://github.com/trevex/chalkos/issues/224)) ([2569e1b](https://github.com/trevex/chalkos/commit/2569e1bffb789b7781f9b4f6106297daa3a4d685))
+* error reasons with domains ([#205](https://github.com/trevex/chalkos/issues/205)) ([371fe68](https://github.com/trevex/chalkos/commit/371fe68b1bc2e5dc520437377d3dca62d555567a))
+* fleet documents ([#216](https://github.com/trevex/chalkos/issues/216)) ([07b1139](https://github.com/trevex/chalkos/commit/07b11398596875b05b863bf40ab3ffa69bc33da0))
+* fleet revocation and the trust generation ([#232](https://github.com/trevex/chalkos/issues/232)) ([c6cc34d](https://github.com/trevex/chalkos/commit/c6cc34db269f326537716b59de0513544d133b51))
+* generic material delivery ([#220](https://github.com/trevex/chalkos/issues/220)) ([779bf8d](https://github.com/trevex/chalkos/commit/779bf8d196d86c03baf8c2195d48c409f95f8293))
+* **hook:** hook protocol and the Go SDK ([#214](https://github.com/trevex/chalkos/issues/214)) ([c171f0f](https://github.com/trevex/chalkos/commit/c171f0f49896581bb3274d5dce95d66671889ed7))
+* **nix:** chalkos.hooks and chalkos.orchestration ([#218](https://github.com/trevex/chalkos/issues/218)) ([733cf3a](https://github.com/trevex/chalkos/commit/733cf3acd5c2f189e7b7f43bdeff8f4ceaa47ce9))
+* **nix:** orchestrationTest ([#231](https://github.com/trevex/chalkos/issues/231)) ([90cc93a](https://github.com/trevex/chalkos/commit/90cc93aac79a72dcb4e3a6e21a6c9d711831defa))
+* **nix:** public cel, exampleTests and rootNoCaps ([#206](https://github.com/trevex/chalkos/issues/206)) ([124b0ca](https://github.com/trevex/chalkos/commit/124b0cabaafe9e11b865eb6dc8f1b96281a71543))
+* one node CA per cluster ([#221](https://github.com/trevex/chalkos/issues/221)) ([0c0f021](https://github.com/trevex/chalkos/commit/0c0f02174e2cf15b5a512b458a769e23233cf4d8))
+* open the flavor registries ([#204](https://github.com/trevex/chalkos/issues/204)) ([aa21683](https://github.com/trevex/chalkos/commit/aa21683b03a5d84b98fb666849ce387a8d5295e3))
+* rotations by material, one record per cluster ([#225](https://github.com/trevex/chalkos/issues/225)) ([ea6486c](https://github.com/trevex/chalkos/commit/ea6486cb6da9c145f7c00638c1122b1f2e585fb1))
+* rotations wait for units still on old credentials ([#227](https://github.com/trevex/chalkos/issues/227)) ([020f43f](https://github.com/trevex/chalkos/commit/020f43fb9642f0f57abbc876b4ef2d583d1f17dc))
+* **sdk:** intermediate configs in stages ([#230](https://github.com/trevex/chalkos/issues/230)) ([d6aed8c](https://github.com/trevex/chalkos/commit/d6aed8cc5ac8a1e6306d3fddb57d957d6ad0b362))
+* **sdk:** orchestration engine ([#210](https://github.com/trevex/chalkos/issues/210)) ([9aab084](https://github.com/trevex/chalkos/commit/9aab084b6cb419453d4bc8a58b6567ba02b4def4))
+* **sdk:** stages from a plan hook ([#229](https://github.com/trevex/chalkos/issues/229)) ([88bb702](https://github.com/trevex/chalkos/commit/88bb702bcc7a4e5594747b089bd0ba6e0a77cc99))
+* **sdk:** the engine runs descriptors ([#223](https://github.com/trevex/chalkos/issues/223)) ([6a4e339](https://github.com/trevex/chalkos/commit/6a4e339c13160fcf5bd9410ce5082c31022dee59))
+* secrets version 4 and declared materials ([#219](https://github.com/trevex/chalkos/issues/219)) ([2e7568f](https://github.com/trevex/chalkos/commit/2e7568f17eb7986d8a198c1739e51fa953f04997))
+* the Endpoint kind ([#222](https://github.com/trevex/chalkos/issues/222)) ([be66665](https://github.com/trevex/chalkos/commit/be666653135a51eb41ce68f043f3dc8cdee47e19))
+
+
+### Bug Fixes
+
+* deflake lock waits, hook timeouts, trial errors and two tests ([#233](https://github.com/trevex/chalkos/issues/233)) ([8021eee](https://github.com/trevex/chalkos/commit/8021eee53a7ac6d6f083821f8eb237832a1f6f8f))
+
+
+### Code Refactoring
+
+* one flavor contract in pkg/sdk/flavor ([#203](https://github.com/trevex/chalkos/issues/203)) ([d2023c8](https://github.com/trevex/chalkos/commit/d2023c84cbbf26f7fd7128e78c52fb768dccf897))
+* rename layer to flavor ([#202](https://github.com/trevex/chalkos/issues/202)) ([a432f25](https://github.com/trevex/chalkos/commit/a432f251d7b65c86d91ccb128f9bde462221876a))
+
 ## [0.14.2](https://github.com/trevex/chalkos/compare/v0.14.1...v0.14.2) (2026-12-02)
 
 
