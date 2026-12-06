@@ -993,9 +993,10 @@ func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 	// n1, without Kubernetes, is a cluster whose nodes chalkctl renews.
 	l.splitN1(t)
 	issued := pki.IssuedAt(l.nodes["n1"].cert.Current().Leaf)
-	now := time.Now()
+	// The reported issue time lies past the cutoff, the second after issued+1s, so only the
+	// certificate the node authenticates with refuses it.
 	l.nodes["n1"].certStatus = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old",
-		NotBefore: timestamppb.New(now.Add(-pki.ClockSkew)), NotAfter: timestamppb.New(now.Add(time.Minute))}
+		NotBefore: timestamppb.New(issued.Add(3*time.Second - pki.ClockSkew)), NotAfter: timestamppb.New(time.Now().Add(time.Minute))}
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
 		_, err := s.Revoke("n1", "", issued.Add(time.Second))
 		return err
