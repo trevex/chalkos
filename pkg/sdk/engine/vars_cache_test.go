@@ -2,6 +2,8 @@ package engine
 
 import (
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -61,6 +63,56 @@ func TestClusterVarsOncePerRead(t *testing.T) {
 		p.mu.Unlock()
 		if !dropped {
 			t.Error("a read of the nodes kept the cached roles and cluster")
+		}
+	})
+}
+
+// A read of the nodes asks a node for its image's contract only when it runs another image than
+// at the read before, and keeps what the contract gave.
+func TestObserveAsksContractOfANewImage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		c, e, _ := acmeLab(t, d, acmeNodes(3, "")...)
+		var mu sync.Mutex
+		contracts := map[string]int{}
+		c.OnRequest = func(node, procedure string) {
+			if strings.HasSuffix(procedure, "/Contract") {
+				mu.Lock()
+				defer mu.Unlock()
+				contracts[node]++
+			}
+		}
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d))); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := e.seenAs("db-1")
+		mu.Lock()
+		asked := contracts["db-1"]
+		mu.Unlock()
+		if asked == 0 || before.Bundle == nil {
+			t.Fatalf("the plan read db-1's contract %d times, bundle %v", asked, before.Bundle)
+		}
+
+		e.refresh(t.Context())
+		after, _ := e.seenAs("db-1")
+		mu.Lock()
+		again := contracts["db-1"]
+		mu.Unlock()
+		if again != asked {
+			t.Errorf("a read of db-1, which runs the same image, asked for its contract again")
+		}
+		if after.Bundle != before.Bundle || !reflect.DeepEqual(after.Image, before.Image) {
+			t.Errorf("a read of db-1 dropped its contract: %v, %v", after.Bundle, after.Image)
+		}
+
+		unlock := c.Lock()
+		c.Nodes["db-1"].Running = root(7)
+		unlock()
+		e.refresh(t.Context())
+		mu.Lock()
+		defer mu.Unlock()
+		if contracts["db-1"] != asked+1 {
+			t.Errorf("db-1 runs another image: asked for its contract %d times, want %d", contracts["db-1"], asked+1)
 		}
 	})
 }

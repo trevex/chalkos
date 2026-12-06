@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -432,7 +433,11 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		if info.GetFlavor() == "" || !roles {
 			return nil
 		}
-		if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
+		// An image's contract is the image's: a node that runs the image it ran at the last read
+		// is not asked for it again.
+		if prev, ok := e.seenAs(name); ok && sameImage(prev, o) {
+			o.Bundle, o.Image = prev.Bundle, prev.Image
+		} else if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
 			return err
 		}
 		if b := e.inputsOf(info.GetFlavor(), o.Bundle); b != nil {
@@ -462,6 +467,14 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 		e.see(name, o)
 	}
 	return o, err
+}
+
+// sameImage reports whether o was read of a node that runs the image, of the same flavor, that it
+// ran when prev was read.
+func sameImage(prev, o Observation) bool {
+	root := o.Status.GetBoot().GetRunning().GetRootHash()
+	return len(root) > 0 && bytes.Equal(root, prev.Status.GetBoot().GetRunning().GetRootHash()) &&
+		prev.Info.GetFlavor() == o.Info.GetFlavor()
 }
 
 // readRole reads the node's role in the cluster of its flavor, called name, as its flavor.Roles
