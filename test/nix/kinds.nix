@@ -3140,11 +3140,9 @@ in
         && flakeLib.sandbox ? rootNoCaps
         && flakeLib ? hook
         && flakeLib ? on
-        && flakeLib ? orchestrationTest
         && flakeLib ? simulation;
       hook = (chalkosLib.hook { program = "/bin/x"; }).role;
       on = chalkosLib.on.anyOf (chalkosLib.cel "role.voter");
-      orchestrationTest = chalkosLib.orchestrationTest { run = "reboot"; };
       simulation = chalkosLib.simulation { scenarios = ./fixtures; };
       internal = lib.filter (n: chalkosLib.internal ? ${n}) [
         "cel"
@@ -3152,7 +3150,6 @@ in
         "rootNoCaps"
         "hook"
         "on"
-        "orchestrationTest"
         "simulation"
       ];
     };
@@ -3169,7 +3166,6 @@ in
       flake = true;
       hook = "operator";
       on.anyOf.__cel = "role.voter";
-      orchestrationTest.orchestration.run = "reboot";
       simulation.simulation.scenarios = ./fixtures;
       internal = [ ];
     };

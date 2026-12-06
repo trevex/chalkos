@@ -69,7 +69,7 @@ func TestExpectAndGolden(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "upgrade.trail")
-	want, err := os.ReadFile(filepath.Join("..", "engine", "orchestrationtest", "testdata", "acmedb", "expect.golden"))
+	want, err := os.ReadFile(filepath.Join("testdata", "upgrade.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}

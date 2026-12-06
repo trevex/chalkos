@@ -1,0 +1,17 @@
+# The fixture's rotation of its material: node-1 settles once, and node-2's echo recreates the
+# Secret. Its trail is rotate.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: fixture-rotate
+clusters:
+  - name: lab
+    config: node.yaml
+    nodes:
+      - {name: node-1}
+      - {name: node-2}
+runs:
+  - {name: rotate, cluster: lab, kind: rotate, target: fixture}
+hooks:
+  - {hook: settle, on: node-1, answers: [RETRY 1s settling, OK settled]}
+  - {hook: echo, on: node-2, answers: [OK recreate the Secret s1]}
+golden: rotate.golden

@@ -90,49 +90,7 @@ in
     ];
   };
 
-  chalkos.tests.fixture-reboot = chalkosLib.orchestrationTest {
-    run = "reboot";
-    node = "node-1";
-    nodes = {
-      node-1.config = ./orchestration/node.yaml;
-      node-2.config = ./orchestration/node.yaml;
-    };
-    hooks.settle.node-1 = [
-      "RETRY 1s settling"
-      "OK settled"
-    ];
-    expect = ./orchestration/reboot.golden;
-  };
-
-  # The same reboot as a simulation of the scenarios of ./orchestration.
-  chalkos.tests.fixture-simulation = chalkosLib.simulation { scenarios = ./orchestration; };
-
-  chalkos.tests.fixture-rotate = chalkosLib.orchestrationTest {
-    run = "rotate";
-    target = "fixture";
-    nodes = {
-      node-1.config = ./orchestration/node.yaml;
-      node-2.config = ./orchestration/node.yaml;
-    };
-    hooks = {
-      settle.node-1 = [
-        "RETRY 1s settling"
-        "OK settled"
-      ];
-      echo.node-2 = [ "OK recreate the Secret s1" ];
-    };
-    expect = ./orchestration/rotate.golden;
-  };
-
-  chalkos.tests.fixture-bring-up = chalkosLib.orchestrationTest {
-    run = "bring-up";
-    nodes = {
-      node-1 = {
-        config = ./orchestration/node.yaml;
-        hookFacts.echo.self = "node-1";
-      };
-      node-2.config = ./orchestration/node.yaml;
-    };
-    expect = ./orchestration/bring-up.golden;
-  };
+  # The fixture's reboot of node-1, rotation of its material and bring-up from nothing, as the
+  # scenarios of ./orchestration run them.
+  chalkos.tests.fixture-orchestration = chalkosLib.simulation { scenarios = ./orchestration; };
 }

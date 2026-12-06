@@ -90,7 +90,6 @@ in
           "chalkos-console"
           "chalkos-hook-fixture"
           "chalkos-networkd-schema"
-          "chalkos-orchestration-test"
           "chalkos-render"
           "chalkos-rules"
           "chalkos-storage"

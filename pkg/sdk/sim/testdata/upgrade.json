@@ -2,7 +2,7 @@
   "apiVersion": "sim.chalkos.dev/v1alpha1",
   "kind": "Scenario",
   "name": "upgrade",
-  "bundle": "../../engine/orchestrationtest/testdata/acmedb",
+  "bundle": "acmedb",
   "clusters": [
     {
       "name": "lab",
@@ -77,7 +77,7 @@
       ]
     }
   ],
-  "golden": "../../engine/orchestrationtest/testdata/acmedb/expect.golden",
+  "golden": "upgrade.golden",
   "expect": [
     {
       "waves": {

@@ -33,7 +33,6 @@ in
     chalkos-console
     chalkos-hook-fixture
     chalkos-module-policy
-    chalkos-orchestration-test
     chalkos-storage
     chalksim
     chalktest-agent

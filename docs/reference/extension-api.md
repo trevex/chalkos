@@ -495,10 +495,10 @@ and, for a change, the effects it takes. `chalkos-rules test` runs each config t
 checks chalkd runs for a delivery: the kinds' schemas, change rules, validators, every
 output's renderer and check, and the effects' plan. `system.build.chalkosTestResults` holds
 what each config test got, `<test>/outputs/<output>/`, `<test>/refusals.json` and
-`<test>/effects.json`, and builds whatever the tests got. An orchestration test, from
-`chalkosLib.orchestrationTest`, runs the engine against a fake cluster and compares the
-run's trail with a golden file. `system.build.chalkosTests` fails when a test does, with a
-diff of each output's golden files or of each trail; it lists a `PASS` line per test. An
+`<test>/effects.json`, and builds whatever the tests got. A simulation test, from
+`chalkosLib.simulation`, runs chalksim over the image's descriptor and hook table.
+`system.build.chalkosTests` fails when a test does, with a diff of each output's golden
+files or chalksim's output; it lists a `PASS` line per test. An
 image's `tests` is its `chalkosTests`, and a flake that exports `chalkos.lib.testsOf` of its
 images as its checks has `nix flake check` run them.
 
@@ -521,46 +521,22 @@ The options within each, by their path below `chalkos.tests`:
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `<name>.before`{ #chalkostestsbefore } | path or null | `null` | YAML or JSON file of the node's documents before `config`, which makes the test one of a change from these documents to those of `config`: change rules compare the two, and the effects due are those of the change. It must be accepted, or the test fails. Null makes the test one of a first delivery. Example: `./tests/one-peer.yaml` |
-| `<name>.config`{ #chalkostestsconfig } | path or null | `null` | YAML or JSON file of a node's documents, as a delivery gives them: a file of the flake, such as `./tests/two-peers.yaml`, or of the store. The test checks them as a set, as chalkd checks a delivery, without the documents of the node's identity, such as its SystemDisk, which a test need not hold. A test has `config` or `orchestration`. Example: `./tests/two-peers.yaml` |
+| `<name>.config`{ #chalkostestsconfig } | path or null | `null` | YAML or JSON file of a node's documents, as a delivery gives them: a file of the flake, such as `./tests/two-peers.yaml`, or of the store. The test checks them as a set, as chalkd checks a delivery, without the documents of the node's identity, such as its SystemDisk, which a test need not hold. A test has `config` or `simulation`. Example: `./tests/two-peers.yaml` |
 | `<name>.effects`{ #chalkostestseffects } | list of string or null | `null` | Names of the effects of `chalkos.effects` the change from `before` to `config` takes, sorted by name. An empty list expects none. Null leaves the effects unchecked. A test that sets it needs `before`. Example: `[ "bird" ]` |
 | `<name>.facts`{ #chalkostestsfacts } | map of JSON value | `{ }` | Facts that rules and effects' `when` conditions read as `facts.<name>`, by name, each any JSON value. A fact the test leaves out reads as null. Each must be a fact of `chalkos.facts`. Example: `{ greetingLock = { message = "hello"; }; }` |
 | `<name>.node`{ #chalkostestsnode } | string | `"example"` | Name of the node, which rules read as `node.name` and renderers and validators as `.node.name`. Rules read the node's static addresses as `node.addresses`, from the test's `config`. |
 | `<name>.oldFacts`{ #chalkostestsoldfacts } | map of JSON value | `{ }` | Facts as they were before the change, in the form of `facts`, which the check of `before` and effects' `when` conditions read. Example: `{ greetingLock = null; }` |
-| `<name>.orchestration`{ #chalkostestsorchestration } | submodule or null | `null` | An orchestration test, as `chalkosLib.orchestrationTest` gives it: the engine runs `run` against a fake cluster of `nodes`, which run this image, with the hooks' answers scripted, in virtual time, and its trail must equal the file `expect`. It needs `chalkos.orchestration`. |
-| `<name>.orchestration.allowDegraded`{ #chalkostestsorchestrationallowdegraded } | string or null | `null` | The reason of `--allow-degraded`; null without it. |
-| `<name>.orchestration.allowDisruption`{ #chalkostestsorchestrationallowdisruption } | boolean | `false` | Whether the run has `--allow-disruption`. |
-| `<name>.orchestration.expect`{ #chalkostestsorchestrationexpect } | path | required | Golden file of the run's trail: the waves it planned, each line the run says and `run <state>`. The lines of the nodes of a wave that change at once are grouped by node. A rotation's trail is each line the rotation says, its pauses with their notes, the finish's waits and how it ended. Example: `./tests/upgrade.golden` |
-| `<name>.orchestration.health`{ #chalkostestsorchestrationhealth } | list of string | `[ ]` | Answers of the descriptor's cluster health hooks, one per look, in the form of `hooks`, unless `hooks` scripts the hook on a node. Each node takes the list from its first entry. Example: `[ "OK" "DENIED LAGGING db-3 is behind" "OK" ]` |
-| `<name>.orchestration.hooks`{ #chalkostestsorchestrationhooks } | map of map of list of string | `{ }` | Hooks' answers by hook and node, in order, the last one repeating: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`, `FAILED [message]` or `HANG`, which never answers. A hook without answers answers OK, with the node's facts when it gives facts. Example: `{ leader-transfer = { db-2 = [ "RETRY 5s" "OK" ]; }; }` |
-| `<name>.orchestration.image.facts`{ #chalkostestsorchestrationimagefacts } | map of JSON value | `{ }` | The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it, with the field names of the facts' protojson. |
-| `<name>.orchestration.image.name`{ #chalkostestsorchestrationimagename } | string | `"${config.chalkos.image.name}-next"` | The name of the image an upgrade gives every node, which carries this image's descriptor and hooks. |
-| `<name>.orchestration.maxUnavailable`{ #chalkostestsorchestrationmaxunavailable } | integer of at least 1 | `1` | The run's `--max-unavailable`. |
-| `<name>.orchestration.node`{ #chalkostestsorchestrationnode } | string or null | `null` | The node a reboot reboots. |
-| `<name>.orchestration.nodes`{ #chalkostestsorchestrationnodes } | map of submodule | required | The cluster's nodes by name, each running this image. |
-| `<name>.orchestration.nodes.<name>.config`{ #chalkostestsorchestrationnodesconfig } | path | required | YAML or JSON file of the node's desired documents. Example: `./tests/db-1.yaml` |
-| `<name>.orchestration.nodes.<name>.hookFacts`{ #chalkostestsorchestrationnodeshookfacts } | map of map of JSON value | `{ }` | Facts a hook answers with on the node in place of its status, by hook, such as a plan hook's stages. |
-| `<name>.orchestration.nodes.<name>.image`{ #chalkostestsorchestrationnodesimage } | map of JSON value | `{ }` | The flavor facts of the image the node runs, which the descriptor reads as `node.image`, with the field names of the facts' protojson. |
-| `<name>.orchestration.nodes.<name>.running`{ #chalkostestsorchestrationnodesrunning } | path or null | `null` | YAML or JSON file of the documents the node runs; `config` when null. |
-| `<name>.orchestration.nodes.<name>.status`{ #chalkostestsorchestrationnodesstatus } | map of map of JSON value | `{ }` | The node's `node.status`: the facts its flavor's facts hook answers, by flavor. Example: `{ acmedb = { leader = true; member = true; }; }` |
-| `<name>.orchestration.run`{ #chalkostestsorchestrationrun } | one of `upgrade`, `reboot`, `deliver`, `rotate`, `bring-up` | required | The run: an upgrade of every node to `image`, a reboot of `node`, a delivery of every node's `config`, a rotation of `target` on a cluster lab whose materials are generated from `chalkos.secrets`, going past every pause, or a bring-up of that cluster from nothing through the descriptor's `bootstrap` and `join`. |
-| `<name>.orchestration.set`{ #chalkostestsorchestrationset } | map of map of boolean or signed integer or string | `{ }` | Values of the descriptor's flags by flavor and flag, as `--set` gives them. Example: `{ acmedb = { maxLag = 5; }; }` |
-| `<name>.orchestration.target`{ #chalkostestsorchestrationtarget } | string or null | `null` | The material or group of `chalkos.secrets` a rotation rotates. Example: `"fixture"` |
 | `<name>.outputs`{ #chalkostestsoutputs } | map of path | `{ }` | Golden files of outputs of `chalkos.outputs`, by output: a directory that holds exactly the files the output renders from `config`, with the hash of each store path written as `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`. A missing, extra or different file fails the test. An output left out is rendered and checked, but its files are not compared. An output that renders no files has no golden directory in a flake of a git repository, as git keeps no empty directory, so a test leaves it out. Example: `{ bird-conf = ./tests/two-peers/bird-conf; }` |
 | `<name>.refusals`{ #chalkostestsrefusals } | list of submodule | `[ ]` | The refusals the config gets, from the kinds' schemas, change rules, validators and outputs' checks, in the order chalkctl prints them, each once. They are always compared: the default, an empty list, expects the config to be accepted. |
 | `<name>.refusals.*.kind`{ #chalkostestsrefusalskind } | string | `""` | Kind of the refused document; empty for a refusal of no one document. Example: `"Peer"` |
 | `<name>.refusals.*.message`{ #chalkostestsrefusalsmessage } | string | required | The refusal's message, exactly as chalkctl prints it. Example: `"enp3s0 has no Network document"` |
 | `<name>.refusals.*.name`{ #chalkostestsrefusalsname } | string | `""` | Name of the refused document; empty for a refusal of no one document. Example: `"uplink"` |
 | `<name>.refusals.*.path`{ #chalkostestsrefusalspath } | string | `""` | Path of the refused field in the document; empty for the whole document. Example: `"spec.interfaces[2]"` |
-
-Example of `<name>.orchestration`:
-
-```nix
-chalkosLib.orchestrationTest {
-  run = "upgrade";
-  nodes.db-1 = { config = ./tests/db.yaml; status.acmedb.member = true; };
-  expect = ./tests/upgrade.golden;
-}
-```
+| `<name>.simulation`{ #chalkostestssimulation } | submodule or null | `null` | A simulation test, as `chalkosLib.simulation` gives it: chalksim runs the image's descriptor and hook table, `system.build.chalkosOrchestration`, through each scenario of `scenarios` in virtual time, checks its expectations, golden files and invariants, and explores each exploration over `explore.seeds`. It needs `chalkos.orchestration`. `system.build.chalksim` is chalksim with this bundle preset. Example: `chalkosLib.simulation { scenarios = ./sim/scenarios; model = ./sim/model.yaml; }` |
+| `<name>.simulation.explore.seeds`{ #chalkostestssimulationexploreseeds } | string | `"1-64"` | The seeds the test runs each exploration scenario with. |
+| `<name>.simulation.goldens`{ #chalkostestssimulationgoldens } | path or null | `null` | Directory the scenarios' golden files are relative to; their own directory without it. Example: `./sim/golden` |
+| `<name>.simulation.model`{ #chalkostestssimulationmodel } | path or null | `null` | The flavor's model file, which replaces the model the scenarios name. Example: `./sim/model.yaml` |
+| `<name>.simulation.scenarios`{ #chalkostestssimulationscenarios } | path | required | Directory of the scenarios, every YAML or JSON file of kind Scenario under it, with the files they name by relative paths, such as their nodes' documents and golden files. `chalksim run` simulates each fixed scenario and `chalksim explore` each exploration. Example: `./sim/scenarios` |
 
 Example of `<name>.refusals`:
 
@@ -781,6 +757,7 @@ without notice.
 | Helper | Arguments | Result |
 | --- | --- | --- |
 | `chalkosLib.mkOption`{ #chalkoslibmkoption } | `lib.mkOption`'s; `rules`, a list of `{ rule; message or messageExpression; takes ? "refuse"; reason ? null; description ? null; }`; `unique`, `true` or one or a list of `{ across ? "kind" or "list"; by ? [ field or { field; as; } ]; as ? null; hint ? null; }`; `maxItems`, a positive integer; and `fixed`, `"node"`, `"cluster"` or both in a list | An option for a field of a kind, with the field's change rules, the values that must not repeat, the most items a list holds and whether the field is fixed per node or held alike across the cluster. The build fails on a `unique` that does not fit the field's type, on a `maxItems` on a field that is no list, on `fixed = "node"` in a kind without `state` or on a field that a valid config may leave without a value (below a nullable group, or with neither a default the schema carries nor a required value), and on `fixed` inside a list's items or a map's values. |
+| `chalkosLib.simulation`{ #chalkoslibsimulation } | `{ scenarios; model ? null; goldens ? null; explore ? { seeds = "1-64"; }; }` | A simulation test for `chalkos.tests`: chalksim runs the image's descriptor and hook table through each scenario file under `scenarios` in virtual time and checks its expectations, golden files and invariants, and explores each exploration scenario over `explore.seeds`. `model` replaces the flavor model the scenarios name, and `goldens` is the directory their golden files are relative to. The image needs `chalkos.orchestration`, and `system.build.chalksim` is chalksim with its bundle preset. |
 | `chalkosLib.types.ref`{ #chalkoslibtypesref } | a kind's name, or `{ kind; reserved ? [ ]; }` | Type of a field that holds the name of a document of the kind. The build fails when the image lacks the kind. chalkctl and chalkd refuse a config whose field names a document the config lacks. Names in `reserved` stand for something that is no document: the field takes them as they are, and no document of the kind may take them as its name. |
 | `chalkosLib.types.secretRef`{ #chalkoslibtypessecretref } | — | Type of a field that holds a reference to a key of a Secret: `secretRef` with `name` and `key`. |
 | `chalkosLib.types.endpointRef`{ #chalkoslibtypesendpointref } | — | Type of a field that holds a reference to an Endpoint: its `name` and, optionally, the `name` of one of its `ports` as `port`. Declare the field as `endpointRef`, so a document reads `endpointRef: {name: api, port: apiserver}`. chalkctl and chalkd refuse a config that lacks the Endpoint or whose Endpoint has no port of that name. |
@@ -816,7 +793,6 @@ without notice.
 | `chalkosLib.cel.endpointURL`{ #chalkoslibcelendpointurl } | CEL that gives an `endpointRef` | CEL for the URL of the port the reference names of the `Endpoint` it names, read from `endpoints`: `chalkosLib.cel.endpointURL "config.documents.Cluster.spec.endpoint"`. |
 | `chalkosLib.types.duration`{ #chalkoslibtypesduration } | — | The type of a duration as Go reads it, such as `10s`, `2m` or `8h`. An operation's argument of this type is a flag that chalkctl checks. |
 | `chalkosLib.exampleTests`{ #chalkoslibexampletests } | a prefix, a directory | Tests for `chalkos.tests`, one per YAML or JSON file of the directory, named `<prefix>-<file name without extension>`. Each test checks that the image accepts the file as its config, renders every output from it and passes the outputs' checks. The build fails when two files give the same name, such as `a.yaml` and `a.json`. |
-| `chalkosLib.orchestrationTest`{ #chalkosliborchestrationtest } | `{ run; nodes; expect; node ? null; image ? { }; hooks ? { }; health ? [ ]; set ? { }; allowDisruption ? false; allowDegraded ? null; maxUnavailable ? 1; }` | An orchestration test for `chalkos.tests`: the engine runs `run` (`upgrade`, `reboot` of `node` or `deliver`) against a fake cluster of `nodes`, each with its `config` file and the facts of its `status.<flavor>`, with the hooks' answers that `hooks` and `health` script, in virtual time. The build fails when the run's trail differs from the file `expect`. The image needs `chalkos.orchestration`. [Test an extension](../build/test-an-extension.md#test-orchestration) shows an example. |
 
 ### A flavor module { #a-flavor-module }
 

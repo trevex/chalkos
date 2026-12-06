@@ -7,13 +7,19 @@
 buildGoProgram {
   pname = "chalksim";
   paths = [
+    ../../pkg/api/check/v1
+    ../../pkg/api/check/v1/checkv1connect
     ../../pkg/api/hook/v1
     ../../pkg/api/hook/v1/hookv1connect
     ../../pkg/api/node/v1
     ../../pkg/api/node/v1/nodev1connect
     ../../pkg/arch
     ../../pkg/atomicfile
+    ../../pkg/chalkd
+    ../../pkg/chalkd/renewal
+    ../../pkg/chalkd/rpc
     ../../pkg/check
+    ../../pkg/cli
     ../../pkg/client
     ../../pkg/clustersecrets
     ../../pkg/command
@@ -26,16 +32,23 @@ buildGoProgram {
     ../../pkg/esp
     ../../pkg/facts
     ../../pkg/fatfs
+    ../../pkg/fencefile
+    ../../pkg/flavor
     ../../pkg/golden
     ../../pkg/hook
     ../../pkg/hook/runner
     ../../pkg/identity
     ../../pkg/image
+    ../../pkg/imagecheck
     ../../pkg/imagepart
     ../../pkg/imageref
+    ../../pkg/install
     ../../pkg/jsonfile
     ../../pkg/materials
+    ../../pkg/modulepolicy
     ../../pkg/networkdschema
+    ../../pkg/nodeconfig
+    ../../pkg/nodetrust
     ../../pkg/ociimage
     ../../pkg/orchestration
     ../../pkg/outputs
@@ -52,14 +65,18 @@ buildGoProgram {
     ../../pkg/sdk/sim/cmd
     ../../pkg/sdk/simnode
     ../../pkg/sdk/simrand
+    ../../pkg/secureboot
     ../../pkg/statusview
     ../../pkg/storage
+    ../../pkg/storeslot
     ../../pkg/strs
     ../../pkg/tool
     ../../pkg/tool/systemctl
     ../../pkg/trustlists
     ../../pkg/uki
+    ../../pkg/upgrade
     ../../pkg/verity
+    ../../pkg/version
   ];
   withTests = true;
   subPackages = [ "pkg/sdk/sim/cmd" ];

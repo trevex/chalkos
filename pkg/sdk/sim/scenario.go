@@ -42,6 +42,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -181,6 +182,8 @@ type Run struct {
 	// cluster's, as several processes on one machine, whose runs take the cluster's run lock in
 	// turn.
 	Store string `yaml:"store,omitempty" json:"store,omitempty"`
+	// Target is the material or group a rotation rotates.
+	Target string `yaml:"target,omitempty" json:"target,omitempty"`
 	// Resume names the run this one resumes, as chalkctl --resume: it loads the record its
 	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes and flags
 	// are the resumed run's unless it sets them.
@@ -374,7 +377,9 @@ func (sc *Scenario) Resolve(dir string) {
 // bundle is a bundle's files and what the scenario's checks read of them.
 type bundle struct {
 	orch, hooks []byte
-	table       *hook.Table
+	// secrets is the image's secrets.json, a rotation's declarations; nil without one.
+	secrets []byte
+	table   *hook.Table
 	// health are the descriptor's cluster health hooks.
 	health []string
 }
@@ -387,6 +392,9 @@ func loadBundle(dir string) (*bundle, error) {
 		return nil, err
 	}
 	if b.hooks, err = os.ReadFile(filepath.Join(dir, "hooks.json")); err != nil {
+		return nil, err
+	}
+	if b.secrets, err = os.ReadFile(filepath.Join(dir, "secrets.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	if b.table, err = hook.ParseTable(b.hooks); err != nil {
@@ -558,8 +566,15 @@ func (sc Scenario) world() (*world, error) {
 				e.add(path+".nodes", "a reboot reboots one node, not %d", len(r.Nodes))
 			}
 		case engine.KindDeliver, engine.KindRollback:
+		case KindRotate, KindBringUp:
+			if under.secrets == nil {
+				e.add(path+".kind", "a %s needs the bundle's secrets.json", r.Kind)
+			}
 		default:
-			e.add(path+".kind", "%q is not upgrade, reboot, deliver or rollback", r.Kind)
+			e.add(path+".kind", "%q is not upgrade, reboot, deliver, rollback, rotate or bring-up", r.Kind)
+		}
+		if (r.Kind == KindRotate) != (r.Target != "") {
+			e.add(path+".target", "a rotation, and only a rotation, names the material or group it rotates")
 		}
 		if r.Store != "" && r.Store != StoreOwn && r.Store != StoreShared {
 			e.add(path+".store", "%q is not own or shared", r.Store)
