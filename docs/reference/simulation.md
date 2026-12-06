@@ -120,7 +120,7 @@ db-1's second reboot. A trigger that never fires is a failure of the scenario.
 | `reboot N`, `boot N`, `fallback N`, `hang N` | A node went down for a reboot, came up on what boots next or on its previous image, or never came up. |
 | `apply N`, `confirm N`, `rollback-config N` | A node took a config call. |
 | `hook H [on N] [for T][: RESULT]` | A hook answered, as `hook quorum on db-2: DENIED`. `RESULT` matches the answer's first words. |
-| `run R started`, `paused`, `resumed`, `stopped`, `failed`, `succeeded`, `fenced` | A run's record changed state. |
+| `run R started`, `paused`, `resumed`, `stopped`, `failed`, `succeeded`, `fenced`, `rolled-back` | A run's record changed state. |
 | `run R wave K`, `run R stage S` | A run started a wave or a stage. |
 | `down N`, `up N` | A fault took a node down or brought it up. |
 | `crash E`, `resume R` | An executor crashed, or a run was resumed. |

@@ -42,6 +42,9 @@ const (
 	// Paused is a run that waits for its cluster's health at a safe point, or that stopped there
 	// after its --max-pause; --resume continues it.
 	Paused RunState = "Paused"
+	// RolledBack is a delivery that ended with a trial nothing confirmed, which the node or the
+	// run rolled back: its nodes run the config from before, and nothing is left to resume.
+	RolledBack RunState = "RolledBack"
 )
 
 // Record is a cluster's run record: the last run of the cluster, or, without one, only the fence
@@ -102,7 +105,10 @@ func (f RecordFence) String() string {
 }
 
 // Unfinished reports whether r is a run that did not succeed: running, stopped, failed or fenced.
-func (r *Record) Unfinished() bool { return r != nil && r.ID != "" && r.State != Succeeded }
+// A delivery whose trial was rolled back is finished: resuming it would only try the config again.
+func (r *Record) Unfinished() bool {
+	return r != nil && r.ID != "" && r.State != Succeeded && r.State != RolledBack
+}
 
 // Until is how far a run takes its nodes.
 type Until string

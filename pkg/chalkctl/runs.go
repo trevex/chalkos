@@ -78,6 +78,11 @@ func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlag
 		}
 		return &cli.Exit{Status: 1, Err: fmt.Errorf("%w; resume with: %s", paused, resumeCommand(what, f))}
 	}
+	// A trial that was rolled back leaves the nodes on the config from before, and nothing to
+	// resume.
+	if rec.State == engine.RolledBack {
+		return &cli.Exit{Status: 1, Err: err}
+	}
 	errs := []error{err}
 	if rec.State == engine.Stopped && rec.Reason == "requested" && len(rec.Open) > 0 {
 		errs = append(errs, fmt.Errorf("stopped now; open on %s", strings.Join(rec.Open, "; ")))

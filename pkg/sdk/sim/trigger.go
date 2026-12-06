@@ -100,7 +100,7 @@ var nodeKinds = []simnode.Kind{
 }
 
 // runEvents are what a "run R <event>" selector names after the run, besides wave and stage.
-var runEvents = []string{"started", "paused", "resumed", "stopped", "failed", "succeeded", "fenced"}
+var runEvents = []string{"started", "paused", "resumed", "stopped", "failed", "succeeded", "fenced", "rolled-back"}
 
 // results are the first words a hook's answer may have.
 var results = []string{"OK", "RETRY", "DENIED", "FAILED", "HANG"}

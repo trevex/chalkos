@@ -268,6 +268,8 @@ func runState(detail string, was any) string {
 		return "Fenced"
 	case "succeeded":
 		return "Succeeded"
+	case "rolled-back":
+		return "RolledBack"
 	}
 	s, _ := was.(string)
 	return s
