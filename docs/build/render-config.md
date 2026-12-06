@@ -252,6 +252,46 @@ for _, doc := range docs {
 }
 ```
 
+## Extend a core output from a flavor
+
+A flavor whose kinds add to what a core output writes, such as a VRF's `.netdev` beside the
+`networkd` output's units, replaces the output's renderer with its own and adds its kinds to the
+output's inputs. The core output keeps its directory, its effects and its tests:
+
+```nix
+chalkos.outputs.networkd = {
+  inputs = [ "VRF" ];
+  render = [
+    "${acmedb}/bin/acmedb" "render" "networkd"
+    "${config.system.build.chalkosNetworkdSchemas}"
+  ];
+};
+```
+
+The renderer links the core's renderer as a Go package. For `networkd` that is
+`pkg/outputs/networkd`: `Render` gives the units of the Link, NetDev and Network documents,
+`Units.Add` adds a unit of the flavor's, `Units.Append` adds sections to a unit of the documents,
+and `Units.Write` writes them all to `$OUT`. Both refuse a name, key or value that would end its
+line:
+
+```go
+units, err := networkd.Render(schemasDir, byKind) // byKind decoded with jsonfile.DecodeExact
+if err != nil {
+	return err
+}
+for _, vrf := range vrfs {
+	if err := units.Add("50-"+vrf.Name+".netdev",
+		networkd.Section{Name: "NetDev", Keys: []networkd.Key{{"Name", vrf.Name}, {"Kind", "vrf"}}},
+		networkd.Section{Name: "VRF", Keys: []networkd.Key{{"Table", vrf.Table}}}); err != nil {
+		return err
+	}
+}
+return units.Write(os.Getenv("OUT"))
+```
+
+The units of the documents come out byte for byte as `chalkos-render networkd` writes them, so
+the output's examples still render as before.
+
 ## Refuse a config from the renderer
 
 A schema and the change rules check what a document's fields hold. A renderer can check more,

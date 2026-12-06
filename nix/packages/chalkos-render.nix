@@ -7,6 +7,9 @@ buildGoProgram {
   paths = [
     ../../cmd/chalkos-render
     ../../pkg/jsonfile
+    # The built-in output networkd, and the helpers of renderers in Go.
+    ../../pkg/outputs/networkd
+    ../../pkg/outputs/render
     # Writes the networkd kinds' schemas, whose names it reads.
     ../../pkg/networkdschema
     # The values Nix and Go share, which the refusals read.
