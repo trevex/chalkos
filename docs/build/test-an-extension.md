@@ -234,9 +234,13 @@ documents, `running` for documents it runs that differ from `config`, and `statu
 facts its facts hook answers. `hooks.<hook>.<node>` lists a hook's answers on a node in order, and
 the last one repeats: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`,
 `FAILED [message]` or `HANG`, which never answers. A hook without answers answers `OK`.
-`health` lists the answers of the cluster health hooks on every node, one per look, and a look
-comes every `health.interval`. `set`, `allowDisruption`, `allowDegraded` and `maxUnavailable` are
-the run's flags. The
+`health` lists the answers of the cluster health hooks, one per look, and a look comes every
+`health.interval`. Each node takes the list from its first entry, so a hook that moves to another
+node, as an `on.anyOf` hook does when its node is unreachable, starts the list again there.
+`image.facts` and a node's `image` are the flavor facts of the image, which the descriptor reads as
+`node.image`. The test gives them to the engine as a `google.protobuf.Struct`, so write them with
+the field names the flavor's facts message has in protojson, in lower camel case. `set`, `allowDisruption`, `allowDegraded` and
+`maxUnavailable` are the run's flags. The
 [extension API](../reference/extension-api.md#chalkostestsorchestration) lists each field.
 
 The trail is the waves the run planned, each line the run says and the state it ended in. This is

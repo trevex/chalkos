@@ -52,6 +52,10 @@ func Run(t *testing.T, dir string, s Script) string {
 		}
 		trail = r.run(t.Context())
 	})
+	if t.Failed() {
+		// A refused script has no trail.
+		t.FailNow()
+	}
 	return trail
 }
 
@@ -83,10 +87,28 @@ func newRun(orch, hooks []byte, s Script) (*run, error) {
 	if len(s.Nodes) == 0 {
 		return nil, fmt.Errorf("the script has no nodes")
 	}
+	if len(s.Health) > 0 && len(health) == 0 {
+		return nil, fmt.Errorf("health: the descriptor has no cluster health hook")
+	}
+	for h := range s.Hooks {
+		if _, _, ok := table.Hook(h); !ok {
+			return nil, fmt.Errorf("hooks.%s: the image has no hook %s", h, h)
+		}
+	}
 	running := root(1)
 	var nodes []*enginetest.Node
 	for _, name := range slices.Sorted(maps.Keys(s.Nodes)) {
 		sn := s.Nodes[name]
+		for fl := range sn.Status {
+			if fl != table.Flavor {
+				return nil, fmt.Errorf("nodes.%s.status.%s: the image is of flavor %s", name, fl, table.Flavor)
+			}
+		}
+		for h := range sn.HookFacts {
+			if _, _, ok := table.Hook(h); !ok {
+				return nil, fmt.Errorf("nodes.%s.hookFacts.%s: the image has no hook %s", name, h, h)
+			}
+		}
 		n := &enginetest.Node{
 			Name: name, Running: running, Desired: sn.Config, Config: sn.Config,
 			Facts: sn.Status[table.Flavor], HookFacts: sn.HookFacts, Script: map[string][]string{},

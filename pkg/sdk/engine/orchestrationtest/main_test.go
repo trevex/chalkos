@@ -70,10 +70,18 @@ func TestScriptRefusals(t *testing.T) {
 		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot or deliver`},
 		{Script{Run: "deliver"}, "the script has no nodes"},
 		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"drain": {"db-2": {"OK"}}}}, "hooks.drain: no node db-2"},
+		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"dran": {"db-1": {"OK"}}}}, "hooks.dran: the image has no hook dran"},
+		{Script{Run: "deliver", Nodes: map[string]ScriptNode{"db-1": {Config: "{}", HookFacts: map[string]map[string]any{"plan": {}}}}}, "nodes.db-1.hookFacts.plan: the image has no hook plan"},
+		{Script{Run: "deliver", Nodes: map[string]ScriptNode{"db-1": {Config: "{}", Status: map[string]map[string]any{"kubernetes": {}}}}}, "nodes.db-1.status.kubernetes: the image is of flavor acmedb"},
 	} {
 		if _, err := newRun(orch, hooks, c.s); err == nil || err.Error() != c.want {
 			t.Errorf("%+v: %v, want %s", c.s, err, c.want)
 		}
+	}
+	// Health needs a descriptor with cluster health hooks.
+	noHealth := []byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"}}`)
+	if _, err := newRun(noHealth, hooks, Script{Run: "deliver", Nodes: node, Health: []string{"OK"}}); err == nil || err.Error() != "health: the descriptor has no cluster health hook" {
+		t.Errorf("health without cluster health hooks: %v", err)
 	}
 }
 

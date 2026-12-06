@@ -374,16 +374,18 @@ The configs an image's tests give it and what the image should make of them, whi
 
 Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/tests.nix](https://github.com/trevex/chalkos/blob/main/modules/node/runtime/tests.nix)
 
-Tests of the image, by a name of the test's own: a config a node could be given, and what
-the image makes of it, the files its outputs render, the refusals it gives and, for a
-change, the effects it takes. `chalkos-rules test` runs each config through the checks
-chalkd runs for a delivery: the kinds' schemas, change rules, validators, every output's
-renderer and check, and the effects' plan. `system.build.chalkosTestResults` holds what
-each test got, `<test>/outputs/<output>/`, `<test>/refusals.json` and
-`<test>/effects.json`, and builds whatever the tests got; `system.build.chalkosTests`
-fails when a test does, with a diff of each output's golden files. An image's `tests` is its
-`chalkosTests`, and a flake that exports `chalkos.lib.testsOf` of its images as its checks
-has `nix flake check` run them.
+Tests of the image, by a name of the test's own. A config test is a config a node could be
+given, and what the image makes of it, the files its outputs render, the refusals it gives
+and, for a change, the effects it takes. `chalkos-rules test` runs each config through the
+checks chalkd runs for a delivery: the kinds' schemas, change rules, validators, every
+output's renderer and check, and the effects' plan. `system.build.chalkosTestResults` holds
+what each config test got, `<test>/outputs/<output>/`, `<test>/refusals.json` and
+`<test>/effects.json`, and builds whatever the tests got. An orchestration test, from
+`chalkosLib.orchestrationTest`, runs the engine against a fake cluster and compares the
+run's trail with a golden file. `system.build.chalkosTests` fails when a test does, with a
+diff of each output's golden files or of each trail; it lists a `PASS` line per test. An
+image's `tests` is its `chalkosTests`, and a flake that exports `chalkos.lib.testsOf` of its
+images as its checks has `nix flake check` run them.
 
 Example:
 
@@ -413,16 +415,16 @@ The options within each, by their path below `chalkos.tests`:
 | `<name>.orchestration.allowDegraded`{ #chalkostestsorchestrationallowdegraded } | string or null | `null` | The reason of `--allow-degraded`; null without it. |
 | `<name>.orchestration.allowDisruption`{ #chalkostestsorchestrationallowdisruption } | boolean | `false` | Whether the run has `--allow-disruption`. |
 | `<name>.orchestration.expect`{ #chalkostestsorchestrationexpect } | path | required | Golden file of the run's trail: the waves it planned, each line the run says and `run <state>`. The lines of the nodes of a wave that change at once are grouped by node. Example: `./tests/upgrade.golden` |
-| `<name>.orchestration.health`{ #chalkostestsorchestrationhealth } | list of string | `[ ]` | Answers of the descriptor's cluster health hooks on every node, in the form of `hooks`, unless `hooks` scripts the hook on a node. Example: `[ "OK" "DENIED LAGGING db-3 is behind" "OK" ]` |
+| `<name>.orchestration.health`{ #chalkostestsorchestrationhealth } | list of string | `[ ]` | Answers of the descriptor's cluster health hooks, one per look, in the form of `hooks`, unless `hooks` scripts the hook on a node. Each node takes the list from its first entry. Example: `[ "OK" "DENIED LAGGING db-3 is behind" "OK" ]` |
 | `<name>.orchestration.hooks`{ #chalkostestsorchestrationhooks } | map of map of list of string | `{ }` | Hooks' answers by hook and node, in order, the last one repeating: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`, `FAILED [message]` or `HANG`, which never answers. A hook without answers answers OK, with the node's facts when it gives facts. Example: `{ leader-transfer = { db-2 = [ "RETRY 5s" "OK" ]; }; }` |
-| `<name>.orchestration.image.facts`{ #chalkostestsorchestrationimagefacts } | map of JSON value | `{ }` | The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it. |
+| `<name>.orchestration.image.facts`{ #chalkostestsorchestrationimagefacts } | map of JSON value | `{ }` | The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it, with the field names of the facts' protojson. |
 | `<name>.orchestration.image.name`{ #chalkostestsorchestrationimagename } | string | `"${config.chalkos.image.name}-next"` | The name of the image an upgrade gives every node, which carries this image's descriptor and hooks. |
 | `<name>.orchestration.maxUnavailable`{ #chalkostestsorchestrationmaxunavailable } | integer of at least 1 | `1` | The run's `--max-unavailable`. |
 | `<name>.orchestration.node`{ #chalkostestsorchestrationnode } | string or null | `null` | The node a reboot reboots. |
 | `<name>.orchestration.nodes`{ #chalkostestsorchestrationnodes } | map of submodule | required | The cluster's nodes by name, each running this image. |
 | `<name>.orchestration.nodes.<name>.config`{ #chalkostestsorchestrationnodesconfig } | path | required | YAML or JSON file of the node's desired documents. Example: `./tests/db-1.yaml` |
 | `<name>.orchestration.nodes.<name>.hookFacts`{ #chalkostestsorchestrationnodeshookfacts } | map of map of JSON value | `{ }` | Facts a hook answers with on the node in place of its status, by hook, such as a plan hook's stages. |
-| `<name>.orchestration.nodes.<name>.image`{ #chalkostestsorchestrationnodesimage } | map of JSON value | `{ }` | The flavor facts of the image the node runs, which the descriptor reads as `node.image`. |
+| `<name>.orchestration.nodes.<name>.image`{ #chalkostestsorchestrationnodesimage } | map of JSON value | `{ }` | The flavor facts of the image the node runs, which the descriptor reads as `node.image`, with the field names of the facts' protojson. |
 | `<name>.orchestration.nodes.<name>.running`{ #chalkostestsorchestrationnodesrunning } | path or null | `null` | YAML or JSON file of the documents the node runs; `config` when null. |
 | `<name>.orchestration.nodes.<name>.status`{ #chalkostestsorchestrationnodesstatus } | map of map of JSON value | `{ }` | The node's `node.status`: the facts its flavor's facts hook answers, by flavor. Example: `{ acmedb = { leader = true; member = true; }; }` |
 | `<name>.orchestration.run`{ #chalkostestsorchestrationrun } | one of `upgrade`, `reboot`, `deliver` | required | The run: an upgrade of every node to `image`, a reboot of `node`, or a delivery of every node's `config`. |

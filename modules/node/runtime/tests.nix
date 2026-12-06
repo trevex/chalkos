@@ -78,7 +78,7 @@ let
       image = lib.mkOption {
         type = lib.types.attrsOf json;
         default = { };
-        description = "The flavor facts of the image the node runs, which the descriptor reads as `node.image`.";
+        description = "The flavor facts of the image the node runs, which the descriptor reads as `node.image`, with the field names of the facts' protojson.";
       };
     };
   };
@@ -123,7 +123,7 @@ let
         facts = lib.mkOption {
           type = lib.types.attrsOf json;
           default = { };
-          description = "The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it.";
+          description = "The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it, with the field names of the facts' protojson.";
         };
       };
       hooks = lib.mkOption {
@@ -150,7 +150,7 @@ let
           "DENIED LAGGING db-3 is behind"
           "OK"
         ];
-        description = "Answers of the descriptor's cluster health hooks on every node, in the form of `hooks`, unless `hooks` scripts the hook on a node.";
+        description = "Answers of the descriptor's cluster health hooks, one per look, in the form of `hooks`, unless `hooks` scripts the hook on a node. Each node takes the list from its first entry.";
       };
       set = lib.mkOption {
         type = lib.types.attrsOf (
@@ -335,6 +335,11 @@ let
       t.orchestration != null && config.chalkos.orchestration == null
     ) "${where}: an orchestration test needs chalkos.orchestration"
     ++ lib.optional (
+      t.orchestration != null
+      && t.orchestration.run == "reboot"
+      && !(t.orchestration.nodes ? ${toString t.orchestration.node})
+    ) "${where}.orchestration.node: a reboot needs the node it reboots, one of nodes"
+    ++ lib.optional (
       t.effects != null && t.before == null
     ) "${where}.effects: effects are those of a change, so the test needs before"
     ++ map (o: "${where}.outputs.${o}: the image has no output ${o}") (
@@ -443,8 +448,9 @@ let
             echo "  cp ${r}/trail FILE" >&2
           fi
           failed=1
+        else
+          echo ${lib.escapeShellArg "PASS ${name}"} >> $out
         fi
-        echo ${lib.escapeShellArg "PASS ${name}"} >> $out
       '') orchestrationResults
     )}
     [ -z "$failed" ]
@@ -466,16 +472,18 @@ in
       }
     '';
     description = ''
-      Tests of the image, by a name of the test's own: a config a node could be given, and what
-      the image makes of it, the files its outputs render, the refusals it gives and, for a
-      change, the effects it takes. `chalkos-rules test` runs each config through the checks
-      chalkd runs for a delivery: the kinds' schemas, change rules, validators, every output's
-      renderer and check, and the effects' plan. `system.build.chalkosTestResults` holds what
-      each test got, `<test>/outputs/<output>/`, `<test>/refusals.json` and
-      `<test>/effects.json`, and builds whatever the tests got; `system.build.chalkosTests`
-      fails when a test does, with a diff of each output's golden files. An image's `tests` is its
-      `chalkosTests`, and a flake that exports `chalkos.lib.testsOf` of its images as its checks
-      has `nix flake check` run them.
+      Tests of the image, by a name of the test's own. A config test is a config a node could be
+      given, and what the image makes of it, the files its outputs render, the refusals it gives
+      and, for a change, the effects it takes. `chalkos-rules test` runs each config through the
+      checks chalkd runs for a delivery: the kinds' schemas, change rules, validators, every
+      output's renderer and check, and the effects' plan. `system.build.chalkosTestResults` holds
+      what each config test got, `<test>/outputs/<output>/`, `<test>/refusals.json` and
+      `<test>/effects.json`, and builds whatever the tests got. An orchestration test, from
+      `chalkosLib.orchestrationTest`, runs the engine against a fake cluster and compares the
+      run's trail with a golden file. `system.build.chalkosTests` fails when a test does, with a
+      diff of each output's golden files or of each trail; it lists a `PASS` line per test. An
+      image's `tests` is its `chalkosTests`, and a flake that exports `chalkos.lib.testsOf` of its
+      images as its checks has `nix flake check` run them.
     '';
   };
 
