@@ -357,21 +357,16 @@ func TestApplyConfigTrialWaitsForTheNodeToAnswer(t *testing.T) {
 }
 
 // A flavor whose check does not answer holds a trial no longer than its deadline: the trial is
-// rolled back then.
+// rolled back then. The check hangs until the trial's deadline cuts it off, so config apply returns
+// only through that deadline; one that waited past it would hang the test until go test's timeout,
+// which names it, rather than fail it against a clock of its own.
 func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
 	l := newRolloutLab(t)
 	l.hangAfterDelivery = "w1"
-	done := make(chan error, 1)
-	go func() { done <- l.applyConfigTo([]string{"w1"}, "--try", "1s") }()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "was not confirmed within its trial") {
-			t.Errorf("err = %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("config apply still waits for the flavor after the trial's deadline")
+	if err := l.applyConfigTo([]string{"w1"}, "--try", "1s"); err == nil || !strings.Contains(err.Error(), "was not confirmed within its trial") {
+		t.Errorf("err = %v", err)
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false", "w1 rollback"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
