@@ -5,13 +5,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/trevex/chalkos/pkg/golden"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/sdk/sim"
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
@@ -34,7 +34,7 @@ func TestScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := diff(string(want), got); d != "" {
+	if d := golden.Diff(string(want), got); d != "" {
 		t.Errorf("the trail differs from expect.golden (-golden +trail):\n%s", d)
 	}
 }
@@ -46,11 +46,11 @@ func TestFailingGolden(t *testing.T) {
 	lines := strings.SplitAfter(got, "\n")
 	changed := lines[3]
 	lines[3] = "db-9: rebooting into acmedb-9\n"
-	d := diff(strings.Join(lines, ""), got)
+	d := golden.Diff(strings.Join(lines, ""), got)
 	if !strings.Contains(d, "-db-9: rebooting into acmedb-9\n") || !strings.Contains(d, "+"+changed) {
 		t.Errorf("the diff does not name the changed line %q:\n%s", changed, d)
 	}
-	if d := diff(got, got); d != "" {
+	if d := golden.Diff(got, got); d != "" {
 		t.Errorf("a trail differs from itself:\n%s", d)
 	}
 }
@@ -106,50 +106,6 @@ func readScript(t *testing.T, path string) Script {
 		t.Fatalf("%s: %v", path, err)
 	}
 	return s
-}
-
-// diff is a line diff of want and got: the lines of their longest common subsequence with a
-// space, those only want has with "-" and those only got has with "+"; empty when they are equal.
-func diff(want, got string) string {
-	if want == got {
-		return ""
-	}
-	a, b := strings.SplitAfter(want, "\n"), strings.SplitAfter(got, "\n")
-	// lcs[i][j] is the length of the longest common subsequence of a[i:] and b[j:].
-	lcs := make([][]int, len(a)+1)
-	for i := range lcs {
-		lcs[i] = make([]int, len(b)+1)
-	}
-	for i := len(a) - 1; i >= 0; i-- {
-		for j := len(b) - 1; j >= 0; j-- {
-			if a[i] == b[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
-			}
-		}
-	}
-	var out strings.Builder
-	line := func(prefix, s string) {
-		if s != "" {
-			fmt.Fprintf(&out, "%s%s", prefix, strings.TrimSuffix(s, "\n")+"\n")
-		}
-	}
-	i, j := 0, 0
-	for i < len(a) || j < len(b) {
-		switch {
-		case i < len(a) && j < len(b) && a[i] == b[j]:
-			line(" ", a[i])
-			i, j = i+1, j+1
-		case j < len(b) && (i == len(a) || lcs[i][j+1] >= lcs[i+1][j]):
-			line("+", b[j])
-			j++
-		default:
-			line("-", a[i])
-			i++
-		}
-	}
-	return out.String()
 }
 
 // A reboot, a delivery and a plan the engine refuses, on the package's own fixture.

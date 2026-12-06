@@ -8,14 +8,169 @@
       "name": "lab",
       "config": "db.yaml",
       "nodes": [
-        {"name": "db-1", "facts": {"member": true, "leader": false}},
-        {"name": "db-2", "facts": {"member": true, "leader": true}},
-        {"name": "db-3", "facts": {"member": true, "leader": false}}
+        {
+          "name": "db-1",
+          "facts": {
+            "member": true,
+            "leader": false
+          }
+        },
+        {
+          "name": "db-2",
+          "facts": {
+            "member": true,
+            "leader": true
+          }
+        },
+        {
+          "name": "db-3",
+          "facts": {
+            "member": true,
+            "leader": false
+          }
+        }
       ]
     }
   ],
-  "images": [{"name": "acmedb-2"}],
-  "runs": [{"name": "upgrade", "cluster": "lab", "kind": "upgrade", "image": "acmedb-2"}],
-  "hooks": [{"hook": "leader-transfer", "on": "db-2", "answers": ["RETRY", "OK"]}],
-  "health": [{"answers": ["OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "DENIED LAGGING db-3 is behind", "OK"]}]
+  "images": [
+    {
+      "name": "acmedb-2"
+    }
+  ],
+  "runs": [
+    {
+      "name": "upgrade",
+      "cluster": "lab",
+      "kind": "upgrade",
+      "image": "acmedb-2"
+    }
+  ],
+  "hooks": [
+    {
+      "hook": "leader-transfer",
+      "on": "db-2",
+      "answers": [
+        "RETRY",
+        "OK"
+      ]
+    }
+  ],
+  "health": [
+    {
+      "answers": [
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "DENIED LAGGING db-3 is behind",
+        "OK"
+      ]
+    }
+  ],
+  "golden": "../../engine/orchestrationtest/testdata/acmedb/expect.golden",
+  "expect": [
+    {
+      "waves": {
+        "run": "upgrade",
+        "is": [
+          [
+            "db-1"
+          ],
+          [
+            "db-3"
+          ],
+          [
+            "db-2"
+          ]
+        ]
+      }
+    },
+    {
+      "called": {
+        "hook": "leader-transfer",
+        "on": "db-2",
+        "args": {
+          "away": "db-2"
+        },
+        "times": 2,
+        "before": "reboot db-2"
+      }
+    },
+    {
+      "notCalled": {
+        "hook": "leader-transfer",
+        "on": "db-1"
+      }
+    },
+    {
+      "called": {
+        "hook": "quorum",
+        "target": "db-2",
+        "result": "OK",
+        "before": "hook leader-transfer on db-2"
+      }
+    },
+    {
+      "order": [
+        "reboot db-1",
+        "reboot db-3",
+        "run upgrade paused",
+        "run upgrade resumed",
+        "reboot db-2"
+      ]
+    },
+    {
+      "rebooted": [
+        "db-1",
+        "db-2",
+        "db-3"
+      ]
+    },
+    {
+      "released": [
+        "db-1",
+        "db-2",
+        "db-3"
+      ]
+    },
+    {
+      "run": {
+        "name": "upgrade",
+        "state": "Succeeded",
+        "resumed": false
+      }
+    },
+    {
+      "record": {
+        "run": "upgrade",
+        "path": "plan[0].nodes.db-2.state",
+        "is": "Done"
+      }
+    },
+    {
+      "trail": {
+        "run": "upgrade",
+        "has": [
+          "run: paused: ClusterDegraded",
+          "run: resumed"
+        ]
+      }
+    },
+    {
+      "within": {
+        "run": "upgrade",
+        "ends": "10m"
+      }
+    }
+  ]
 }
