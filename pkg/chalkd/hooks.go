@@ -34,6 +34,7 @@ import (
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/runner"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 )
@@ -474,8 +475,12 @@ func (c hookCall) program(ctx context.Context, preq *hookv1.ProgramRequest, time
 		return nil, err
 	}
 	r := c.req
+	materials, err := c.s.grantHookMaterials(c.table, r.Hook)
+	if err != nil {
+		return nil, fmt.Errorf("grant the hook its materials: %w", err)
+	}
 	out, err := c.s.hookRunner().Run(ctx, runner.Program{
-		Name: r.Hook, CallID: c.id, Argv: argv, Sandbox: c.entry.Sandbox, Store: c.store, Timeout: timeout, Stdin: stdin,
+		Name: r.Hook, CallID: c.id, Argv: argv, Sandbox: c.entry.Sandbox, Store: c.store, Timeout: timeout, Stdin: stdin, Materials: materials,
 		Env: map[string]string{
 			"CHALKOS_CALL_ID": c.id,
 			"CHALKOS_FLAVOR":  c.table.Flavor,
@@ -616,4 +621,27 @@ func (s *Server) hookJournal(fields map[string]string) func(runner.Line) {
 		return s.HookJournal(fields)
 	}
 	return (&runner.Journal{Identifier: "chalkos-hook", Fields: fields}).Emit
+}
+
+// grantHookMaterials copies the materials the hooks of table are granted, from the node's, below
+// RunDir/hooks/materials/<hook>, readable by root alone, and returns the directory of the hook
+// called name; empty for a hook granted none. Every call grants every hook of the table anew, so
+// a hook's copies follow the node's materials and a hook that lost its grant loses its copies.
+func (s *Server) grantHookMaterials(table *hook.Table, name string) (string, error) {
+	grants := map[string][]string{}
+	for hookName, e := range table.Hooks {
+		if len(e.Materials) > 0 {
+			grants[hookName] = e.Materials
+		}
+	}
+	if len(grants[name]) == 0 {
+		return "", nil
+	}
+	runDir := filepath.Join(s.Loader.RunDir, "hooks")
+	s.hookGrants.Lock()
+	defer s.hookGrants.Unlock()
+	if _, err := materials.Grant(runDir, grants, materialsDir(s.Paths.StateDir), s.Loader.NodeFiles); err != nil {
+		return "", err
+	}
+	return materials.GrantDir(runDir, name), nil
 }

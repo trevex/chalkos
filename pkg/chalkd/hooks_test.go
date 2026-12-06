@@ -34,6 +34,7 @@ import (
 	"github.com/trevex/chalkos/pkg/command"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/runner"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -982,5 +983,35 @@ func TestWriteHookWaitsForADelivery(t *testing.T) {
 	s.mu.Unlock()
 	if resp, err := runHook(s, asRole(pki.RoleOperator), settle); err != nil || resp.Result != hookv1.RunResponse_RESULT_OK {
 		t.Errorf("the write hook after the delivery: %v, %v", resp, err)
+	}
+}
+
+// A program hook granted materials gets a directory of their copies, and the node's certificate
+// for node, which its unit loads as credentials; a hook granted none gets no directory.
+func TestHookMaterials(t *testing.T) {
+	s, r, _ := hookServer(t)
+	c := newCreds(t)
+	s.Loader.NodeCertificate = filepath.Join(nodeCertificateDir(t, c), NodeCertificateFile)
+	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
+		t.Fatal(err)
+	}
+	e := s.HookTable.Hooks["echo"]
+	e.Materials = []string{"ca", materials.Node}
+	s.HookTable.Hooks["echo"] = e
+	if _, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "refuse"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := r.programs()
+	dir := filepath.Join(s.Loader.RunDir, "hooks", "materials", "echo")
+	if calls[0].Materials != dir || calls[1].Materials != "" {
+		t.Fatalf("materials %q and %q", calls[0].Materials, calls[1].Materials)
+	}
+	for _, file := range []string{"ca.cert.pem", "node.cert.pem", "node.key.pem"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Errorf("%s: %v", file, err)
+		}
 	}
 }

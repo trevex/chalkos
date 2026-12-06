@@ -188,3 +188,16 @@ func TestSystemdLeavesAFinishedUnit(t *testing.T) {
 	}
 	cancel()
 }
+
+// A hook granted materials loads their directory as its credentials.
+func TestSystemdArgvMaterials(t *testing.T) {
+	p := program()
+	p.Materials = "/run/chalkos/hooks/materials/caught-up"
+	got, err := Systemd{}.argv(p, "u.service", p.Timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, "--property=LoadCredential=material:/run/chalkos/hooks/materials/caught-up") {
+		t.Errorf("argv %q", got)
+	}
+}

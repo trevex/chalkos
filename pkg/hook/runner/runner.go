@@ -30,6 +30,9 @@ type Program struct {
 	Store   string
 	Timeout time.Duration
 	Stdin   []byte
+	// Materials, when set, is the directory of the materials the hook is granted, which the unit
+	// loads as its credentials material_<material>.<file>.
+	Materials string
 }
 
 // Runner runs a program and writes its standard error to stderr as it comes.
@@ -120,6 +123,9 @@ func (Systemd) argv(p Program, unit string, runFor time.Duration) ([]string, err
 			return nil, fmt.Errorf("the sandbox setting %s: %w", k, err)
 		}
 		args = append(args, "--property="+k+"="+v)
+	}
+	if p.Materials != "" {
+		args = append(args, "--property=LoadCredential=material:"+p.Materials)
 	}
 	// RuntimeMaxSec stops the unit itself when chalkd stops waiting.
 	args = append(args, fmt.Sprintf("--property=RuntimeMaxSec=%dms", runFor.Milliseconds()))

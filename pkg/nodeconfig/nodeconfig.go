@@ -169,17 +169,20 @@ func (l Loader) GrantMaterials() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	changed, err := materials.Grant(l.RunDir, grants, l.Materials, func() (materials.Files, error) {
-		data, err := os.ReadFile(l.NodeCertificate)
-		if err != nil {
-			return materials.Files{}, err
-		}
-		return materials.NodeFiles(data)
-	})
+	changed, err := materials.Grant(l.RunDir, grants, l.Materials, l.NodeFiles)
 	if err != nil {
 		return nil, fmt.Errorf("grant the materials: %w", err)
 	}
 	return changed, nil
+}
+
+// NodeFiles are the node's own certificate and key as the pseudo-material materials.Node.
+func (l Loader) NodeFiles() (materials.Files, error) {
+	data, err := os.ReadFile(l.NodeCertificate)
+	if err != nil {
+		return materials.Files{}, err
+	}
+	return materials.NodeFiles(data)
 }
 
 // GrantedUnits are the units the image grants materials to, in name order.
