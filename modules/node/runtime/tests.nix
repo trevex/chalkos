@@ -1,6 +1,8 @@
 # Tests: config files a node could be given and what the image should make of them, the files its
-# outputs render, the refusals it gives and the effects a change takes. `chalkos-rules test` runs
-# them with the checks chalkd runs; nix flake check runs them through a flake's checks, from
+# outputs render, the refusals it gives and the effects a change takes, and orchestration tests,
+# whose run of the engine against a fake cluster must say what a golden file says.
+# `chalkos-rules test` runs config tests with the checks chalkd runs, chalkos-orchestration-test
+# orchestration tests; nix flake check runs them through a flake's checks, from
 # chalkos.lib.testsOf, and the image's build only with chalkos.testsOnBuild.
 {
   chalkosLib,
@@ -43,16 +45,175 @@ let
     };
   };
 
-  test = {
+  json = (pkgs.formats.json { }).type;
+
+  orchestrationNode = {
     options = {
       config = lib.mkOption {
         type = lib.types.path;
+        example = lib.literalExpression "./tests/db-1.yaml";
+        description = "YAML or JSON file of the node's desired documents.";
+      };
+      running = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "YAML or JSON file of the documents the node runs; `config` when null.";
+      };
+      status = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.attrsOf json);
+        default = { };
+        example = {
+          acmedb = {
+            member = true;
+            leader = true;
+          };
+        };
+        description = "The node's `node.status`: the facts its flavor's facts hook answers, by flavor.";
+      };
+      hookFacts = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.attrsOf json);
+        default = { };
+        description = "Facts a hook answers with on the node in place of its status, by hook, such as a plan hook's stages.";
+      };
+      image = lib.mkOption {
+        type = lib.types.attrsOf json;
+        default = { };
+        description = "The flavor facts of the image the node runs, which the descriptor reads as `node.image`.";
+      };
+    };
+  };
+
+  orchestration = {
+    options = {
+      run = lib.mkOption {
+        type = lib.types.enum [
+          "upgrade"
+          "reboot"
+          "deliver"
+        ];
+        description = ''
+          The run: an upgrade of every node to `image`, a reboot of `node`, or a delivery of every
+          node's `config`.
+        '';
+      };
+      nodes = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.submodule orchestrationNode);
+        description = "The cluster's nodes by name, each running this image.";
+      };
+      expect = lib.mkOption {
+        type = lib.types.path;
+        example = lib.literalExpression "./tests/upgrade.golden";
+        description = ''
+          Golden file of the run's trail: the waves it planned, each line the run says and
+          `run <state>`. The lines of the nodes of a wave that change at once are grouped by node.
+        '';
+      };
+      node = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "The node a reboot reboots.";
+      };
+      image = {
+        name = lib.mkOption {
+          type = lib.types.str;
+          default = "${config.chalkos.image.name}-next";
+          defaultText = lib.literalExpression ''"''${config.chalkos.image.name}-next"'';
+          description = "The name of the image an upgrade gives every node, which carries this image's descriptor and hooks.";
+        };
+        facts = lib.mkOption {
+          type = lib.types.attrsOf json;
+          default = { };
+          description = "The flavor facts of the image an upgrade gives, which the descriptor reads as `node.image` once a node runs it.";
+        };
+      };
+      hooks = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.attrsOf (lib.types.listOf lib.types.str));
+        default = { };
+        example = {
+          leader-transfer.db-2 = [
+            "RETRY 5s"
+            "OK"
+          ];
+        };
+        description = ''
+          Hooks' answers by hook and node, in order, the last one repeating: `OK [message]`,
+          `RETRY [delay [message]]`, `DENIED REASON [message]`, `FAILED [message]` or `HANG`,
+          which never answers. A hook without answers answers OK, with the node's facts when it
+          gives facts.
+        '';
+      };
+      health = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [
+          "OK"
+          "DENIED LAGGING db-3 is behind"
+          "OK"
+        ];
+        description = "Answers of the descriptor's cluster health hooks on every node, in the form of `hooks`, unless `hooks` scripts the hook on a node.";
+      };
+      set = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.attrsOf (
+            lib.types.oneOf [
+              lib.types.bool
+              lib.types.int
+              lib.types.str
+            ]
+          )
+        );
+        default = { };
+        example = {
+          acmedb.maxLag = 5;
+        };
+        description = "Values of the descriptor's flags by flavor and flag, as `--set` gives them.";
+      };
+      allowDisruption = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Whether the run has `--allow-disruption`.";
+      };
+      allowDegraded = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "The reason of `--allow-degraded`; null without it.";
+      };
+      maxUnavailable = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 1;
+        description = "The run's `--max-unavailable`.";
+      };
+    };
+  };
+
+  test = {
+    options = {
+      config = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
         example = lib.literalExpression "./tests/two-peers.yaml";
         description = ''
           YAML or JSON file of a node's documents, as a delivery gives them: a file of the flake,
           such as `./tests/two-peers.yaml`, or of the store. The test checks them as a set, as
           chalkd checks a delivery, without the documents of the node's identity, such as its
-          SystemDisk, which a test need not hold.
+          SystemDisk, which a test need not hold. A test has `config` or `orchestration`.
+        '';
+      };
+      orchestration = lib.mkOption {
+        type = lib.types.nullOr (lib.types.submodule orchestration);
+        default = null;
+        example = lib.literalExpression ''
+          chalkosLib.orchestrationTest {
+            run = "upgrade";
+            nodes.db-1 = { config = ./tests/db.yaml; status.acmedb.member = true; };
+            expect = ./tests/upgrade.golden;
+          }
+        '';
+        description = ''
+          An orchestration test, as `chalkosLib.orchestrationTest` gives it: the engine runs `run`
+          against a fake cluster of `nodes`, which run this image, with the hooks' answers
+          scripted, in virtual time, and its trail must equal the file `expect`. It needs
+          `chalkos.orchestration`.
         '';
       };
       before = lib.mkOption {
@@ -168,6 +329,12 @@ let
       )
       "${where}: a test's name is a file name, without control characters, and none of ${lib.concatStringsSep ", " reservedNames}"
     ++ lib.optional (
+      (t.config == null) == (t.orchestration == null)
+    ) "${where}: give it config or orchestration, one of them"
+    ++ lib.optional (
+      t.orchestration != null && config.chalkos.orchestration == null
+    ) "${where}: an orchestration test needs chalkos.orchestration"
+    ++ lib.optional (
       t.effects != null && t.before == null
     ) "${where}.effects: effects are those of a change, so the test needs before"
     ++ map (o: "${where}.outputs.${o}: the image has no output ${o}") (
@@ -179,9 +346,13 @@ let
     ++ undeclared "facts" t.facts
     ++ undeclared "oldFacts" t.oldFacts;
 
-  # The tests as chalkos-rules test reads them.
+  problems = lib.concatLists (lib.mapAttrsToList testProblems cfg);
+  configTests = lib.filterAttrs (_: t: t.config != null) cfg;
+  orchestrationTests = lib.filterAttrs (_: t: t.orchestration != null) cfg;
+
+  # The config tests as chalkos-rules test reads them.
   testsJSON = pkgs.writeText "chalkos-tests.json" (
-    refuse (lib.concatLists (lib.mapAttrsToList testProblems cfg)) (
+    refuse problems (
       builtins.toJSON {
         tests = lib.mapAttrs (_: t: {
           inherit (t)
@@ -194,9 +365,49 @@ let
           config = "${t.config}";
           before = if t.before == null then null else "${t.before}";
           outputs = lib.mapAttrs (_: p: "${p}") t.outputs;
-        }) cfg;
+        }) configTests;
       }
     )
+  );
+
+  # What an orchestration test got, which never fails for a test that does: the run's trail, the
+  # test binary's output and, when the trail differs from the golden file, a file failed.
+  orchestrationResult =
+    name: o:
+    let
+      script = pkgs.writeText "chalkos-orchestration-script.json" (
+        builtins.toJSON {
+          inherit (o)
+            run
+            node
+            hooks
+            health
+            set
+            allowDisruption
+            maxUnavailable
+            ;
+          image = if o.run == "upgrade" then o.image else null;
+          allowDegraded = lib.defaultTo "" o.allowDegraded;
+          nodes = lib.mapAttrs (_: n: {
+            inherit (n) status hookFacts image;
+            config = builtins.readFile n.config;
+            running = if n.running == null then "" else builtins.readFile n.running;
+          }) o.nodes;
+        }
+      );
+      bundle = config.system.build.chalkosOrchestration;
+    in
+    pkgs.runCommand "chalkos-orchestration-result-${lib.strings.sanitizeDerivationName name}"
+      { nativeBuildInputs = [ pkgs.chalkos.chalkos-orchestration-test ]; }
+      ''
+        mkdir test $out
+        ln -s ${bundle}/orchestration.json ${bundle}/hooks.json test/
+        cp ${script} test/script.json
+        cp ${o.expect} test/expect.golden
+        chalkos-orchestration-test test $out/trail > $out/log 2>&1 || touch $out/failed
+      '';
+  orchestrationResults = lib.mapAttrs (name: t: orchestrationResult name t.orchestration) (
+    refuse problems orchestrationTests
   );
   # What each test got, which never fails for a test that does.
   results =
@@ -220,7 +431,23 @@ let
     fi
     # A warning fails no test, but the build shows it.
     grep '^WARN ' ${results}/summary.txt >&2 || true
-    cp ${results}/summary.txt $out
+    cat ${results}/summary.txt > $out
+    failed=
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: r: ''
+        if [ -e ${r}/failed ]; then
+          echo ${lib.escapeShellArg "orchestration test ${name} failed:"} >&2
+          cat ${r}/log >&2
+          if [ -e ${r}/trail ]; then
+            echo ${lib.escapeShellArg "to take its trail, with FILE the file of chalkos.tests.${name}.orchestration.expect:"} >&2
+            echo "  cp ${r}/trail FILE" >&2
+          fi
+          failed=1
+        fi
+        echo ${lib.escapeShellArg "PASS ${name}"} >> $out
+      '') orchestrationResults
+    )}
+    [ -z "$failed" ]
   '';
 in
 {

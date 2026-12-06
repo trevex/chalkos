@@ -258,6 +258,7 @@ Test helpers live in packages of their own:
 | `router/derive/derivetest` | A router's documents by kind, and the scenarios that the router outputs and the validator router both test. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
 | `sdk/engine/enginetest` | A cluster of fake nodes for the engine in the test's process: the node API, and HookService answering each hook from a script. |
+| `sdk/engine/orchestrationtest` | Orchestration tests: runs a script's run of an image's descriptor and hooks against `enginetest` nodes in a synctest bubble and gives its trail. Its test binary is `chalkos-orchestration-test`. |
 | `sdk/flavors/kubernetes/kuberotationtest` | A rotationtest node's Kubernetes materials and kubelet certificates, and the Kubernetes API a control plane answers. |
 | `sdk/rotation/rotationtest` | Fake chalkd nodes that answer a rotation: their trust, certificate and status, and an in-memory `rotation.Store`. |
 | `clustersecrets/secretstest` | Secrets files with a Kubernetes cluster whose materials are those the Kubernetes images declare, and those declarations. |

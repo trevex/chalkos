@@ -195,6 +195,7 @@ in
           {
             inherit name;
             inherit (program) subPackages;
+            test = program.goTest or false;
             paths = map (lib.removePrefix "./") program.goPaths;
           }
         )
@@ -205,6 +206,7 @@ in
           "chalkos-console"
           "chalkos-hook-fixture"
           "chalkos-networkd-schema"
+          "chalkos-orchestration-test"
           "chalkos-registry"
           "chalkos-render"
           "chalkos-rules"
@@ -229,7 +231,9 @@ in
       for name in $(jq -r '.[].name' <<<"$goPrograms"); do
         program=$(jq -c --arg name "$name" '.[] | select(.name == $name)' <<<"$goPrograms")
         listed=$(jq -r '.paths[]' <<<"$program")
-        imported=$(go list -deps -f '{{.Dir}}' $(jq -r '.subPackages[] | "./" + .' <<<"$program") \
+        # A test binary imports its package's test dependencies too.
+        test=$(jq -r 'if .test then "-test" else "" end' <<<"$program")
+        imported=$(go list -deps $test -f '{{.Dir}}' $(jq -r '.subPackages[] | "./" + .' <<<"$program") \
           | sed -n "s|^$PWD/||p" | sort -u)
         for dir in $imported; do
           covered=

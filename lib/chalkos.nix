@@ -343,6 +343,12 @@ in
       name: fs: "${toString dir}: ${lib.concatStringsSep " and " fs} both give the test ${name}"
     ) clashes) (lib.mapAttrs (_: fs: { config = dir + "/${lib.head fs}"; }) byName);
 
+  # A test of chalkos.tests that runs the engine against a fake cluster of nodes, in virtual time,
+  # and compares the run's trail with the file expect. Each node has its config file and the facts
+  # its flavor's facts hook answers, status.<flavor>; hooks and health script the hooks' answers.
+  # Its arguments are the options of chalkos.tests.<name>.orchestration.
+  orchestrationTest = args: { orchestration = args; };
+
   # What chalkos's own modules share, which extensions do not call.
   internal =
     refuseLib

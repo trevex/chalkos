@@ -495,6 +495,11 @@ in
     lib.mapAttrs (_: c: c.system.build.chalkosTests) (
       {
         test = testing.test-metal.nixos.config;
+        # The test image with a descriptor and an orchestration test of it.
+        orchestration =
+          (testing.test-metal.nixos.extendModules {
+            modules = [ ../../modules/testing/orchestration.nix ];
+          }).config;
         router = router.config;
         inherit examples;
       }

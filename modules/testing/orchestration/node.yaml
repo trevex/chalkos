@@ -1,0 +1,6 @@
+# A node's documents in the fixture's orchestration test, which reads none of them.
+apiVersion: greeting.example.org/v1alpha1
+kind: Greeting
+metadata: {name: hello}
+spec:
+  message: hello
