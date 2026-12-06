@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -272,8 +273,7 @@ func (e *Engine) ConfirmTrial(ctx context.Context, name, version, previous strin
 		}
 		var err error
 		warnings, err = e.confirmOnce(ctx, name, version, time.Until(until))
-		// An attempt the deadline cut short says less than the one before it.
-		if err != nil && (last == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded) {
+		if err != nil && (last == nil || !cutShort(err)) {
 			last = err
 		}
 		switch connect.CodeOf(err) {
@@ -449,8 +449,7 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 		if err == nil {
 			err = e.delivered(ctx, n, &said)
 		}
-		// An attempt the deadline cut short says less than the one before it.
-		if err != nil && (last == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded) {
+		if err != nil && (last == nil || !cutShort(err)) {
 			last = err
 		}
 		return err
@@ -459,6 +458,12 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 		return cmp.Or(last, err)
 	}
 	return err
+}
+
+// cutShort reports whether err is an attempt the deadline cut short, a node's answer or the
+// client's own context error, which says less than the attempt before it.
+func cutShort(err error) bool {
+	return connect.CodeOf(err) == connect.CodeDeadlineExceeded || errors.Is(err, context.DeadlineExceeded)
 }
 
 // deliveredNode is the node called name, of the flavor fl, as its delivered gates see it: with
