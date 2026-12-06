@@ -1,6 +1,7 @@
 package chalkd
 
 import (
+	"bytes"
 	"crypto/x509"
 	"fmt"
 	"time"
@@ -34,15 +35,32 @@ func fileList(l *nodev1.SignedList) *trustlists.SignedList {
 }
 
 // newer keeps, of each list, the one of a higher version, l's on a tie: an OS CA's switch signs
-// the lists anew without a new version.
-func (l lists) newer(held lists) lists {
+// the lists anew without a new version. A tie whose lists differ, rather than their signatures, is
+// refused: the bundle comes from a copy of the secrets file that went on apart from the one the
+// node's list came from, and taking it would take back what the node's list says.
+func (l lists) newer(held lists) (lists, error) {
+	if err := diverged("revocations", l.revocations, held.revocations); err != nil {
+		return lists{}, err
+	}
+	if err := diverged("retired", l.retired, held.retired); err != nil {
+		return lists{}, err
+	}
 	if held.revocations.GetVersion() > l.revocations.GetVersion() {
 		l.revocations, l.Lists.Revocations = held.revocations, held.Lists.Revocations
 	}
 	if held.retired.GetVersion() > l.retired.GetVersion() {
 		l.retired, l.Lists.Retired = held.retired, held.Lists.Retired
 	}
-	return l
+	return l, nil
+}
+
+// diverged refuses a list that came of the version of the one held but with other contents.
+func diverged(kind string, came, held *nodev1.SignedList) error {
+	if came.GetVersion() != held.GetVersion() || bytes.Equal(came.GetList(), held.GetList()) {
+		return nil
+	}
+	return fmt.Errorf("%s v%d: the bundle's list differs from the one the node holds at the same version; the secrets file is a diverged copy",
+		kind, came.GetVersion())
 }
 
 // CheckRevoked refuses a peer certificate the node's lists refuse: a retired name, or one issued

@@ -255,7 +255,8 @@ func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 // such as the caller's client certificate; one that names another cluster than the node's; or one
 // none of whose node CAs issued the node's certificate; or one with a list no OS CA of it signed.
 // Of each list and of the trust generation the node keeps the newer of what it holds and what
-// came; a bundle whose OS CAs do not verify a list the node keeps is refused as well. The node's
+// came; a bundle whose OS CAs do not verify a list the node keeps is refused as well, and so is
+// one with a list of the held one's version but other contents, from a diverged secrets file. The node's
 // cluster, node CAs and lists and then the OS CAs are written to STATE before they are used, so a
 // restart keeps them.
 func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
@@ -320,10 +321,12 @@ func (n *NodeCertificate) verifyTrust(b *nodev1.TrustBundle, keep ...*x509.Certi
 		return nil, err
 	}
 	// The node keeps the newest of what it holds and what came: a bundle cut from an older
-	// secrets file takes back no revocation.
+	// secrets file takes back no revocation, nor one cut from a diverged copy at the same version.
 	held := n.trust.Load()
 	came := t.lists
-	t.lists = t.lists.newer(held.lists)
+	if t.lists, err = t.lists.newer(held.lists); err != nil {
+		return nil, err
+	}
 	t.generation = max(t.generation, held.generation)
 	// A list kept over the bundle's must verify under the bundle's OS CAs too, as an OS CA's
 	// finish drops the one that signed it: trust.json holds them together, and a node loads it

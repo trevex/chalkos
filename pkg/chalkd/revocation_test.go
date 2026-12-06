@@ -97,6 +97,41 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 	}
 }
 
+// TestTrustRefusesADivergedList checks that a bundle whose list has the version of the node's but
+// other contents, as from a diverged copy of the secrets file, is refused, by ReplaceTrust and
+// CheckTrust alike, and changes nothing: taking it would roll back the node's revocation.
+func TestTrustRefusesADivergedList(t *testing.T) {
+	c := newCreds(t)
+	n, err := LoadNodeCertificate(nodeCertificateDir(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().UTC().Truncate(time.Second)
+	held := withLists(c.trust(), 5, revocationsOf(t, c.ca, 6, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff}), retiredOf(t, c.ca, 4, "w7"))
+	if err := n.ReplaceTrust(held); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		bundle *nodev1.TrustBundle
+		want   string
+	}{
+		"revocations": {withLists(c.trust(), 6, revocationsOf(t, c.ca, 6, clustersecrets.Revocation{Name: "w1", IssuedBefore: cutoff}), retiredOf(t, c.ca, 4, "w7")),
+			"revocations v6: the bundle's list differs from the one the node holds at the same version; the secrets file is a diverged copy"},
+		"retired": {withLists(c.trust(), 6, revocationsOf(t, c.ca, 6, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff}), retiredOf(t, c.ca, 4)),
+			"retired v4: the bundle's list differs from the one the node holds at the same version; the secrets file is a diverged copy"},
+	} {
+		if err := n.CheckTrust(tc.bundle); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: CheckTrust = %v, want %q", name, err, tc.want)
+		}
+		if err := n.ReplaceTrust(tc.bundle); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: ReplaceTrust = %v, want %q", name, err, tc.want)
+		}
+		if got := n.Trust(); !proto.Equal(got, held) {
+			t.Errorf("%s: the node trusts %v after the refusal, want %v", name, got, held)
+		}
+	}
+}
+
 // TestTrustRefusesOSCAsThatDropTheKeptListsSigner checks that a bundle whose lists are older than
 // the node's is refused when its OS CAs do not verify the lists the node keeps, as the node could
 // not load trust.json after a restart; the bundle with the lists signed anew is taken.
