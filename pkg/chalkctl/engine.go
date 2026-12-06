@@ -87,16 +87,21 @@ func (s nodeSet) renewer() engine.Renewer {
 			return nil
 		}
 	}
-	return nodeRenewer{s}
+	return nodeRenewer{s: s}
 }
 
 // nodeRenewer issues node certificates from the node CA of its cluster.
-type nodeRenewer struct{ s nodeSet }
+type nodeRenewer struct {
+	s nodeSet
+	// ignoreRevoked skips a revoked node's renewal, as a run with --ignore-revoked reaches it,
+	// where the run otherwise fails the node.
+	ignoreRevoked bool
+}
 
 // Renew refuses a node whose current certificate was issued before its name's cutoff, as
-// checkCutoff refuses to reach it: a revoked node gets no certificate that passes the cutoff. The
-// certificate is the one the node authenticates with, not the dates its status reports, which a
-// revoked node could make up.
+// checkCutoff refuses to reach it: a revoked node gets no certificate that passes the cutoff. With
+// ignoreRevoked it skips the node's renewal instead. The certificate is the one the node
+// authenticates with, not the dates its status reports, which a revoked node could make up.
 func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
 	names, err := r.s.cluster.certNames(node)
 	if err != nil {
@@ -112,6 +117,9 @@ func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, er
 			return nil
 		}); err != nil {
 			return nil, nil, err
+		}
+		if issued.Before(cutoff) && r.ignoreRevoked {
+			return nil, nil, &engine.NotRenewed{Reason: node + " is revoked; its certificate is not renewed (--ignore-revoked)"}
 		}
 		if issued.Before(cutoff) {
 			return nil, nil, fmt.Errorf("%s is revoked: its certificate was issued %s, before the cutoff %s; a run renews no revoked node's certificate",

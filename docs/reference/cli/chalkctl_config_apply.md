@@ -92,9 +92,9 @@ A node whose image declares managed materials gets them, cut from the secrets fi
 when it does not hold them yet or holds older ones: another cluster's, or another value of a
 material other than its leaves. --materials delivers them, fresh leaves included, even when the
 node holds them and its config is unchanged. A node whose certificate was issued before its
-name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, and a cluster
-whose fleet documents list a retired name gets nothing. The cluster's pending revocations run
-first.
+name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, which delivers
+to it but renews no certificate of it, with a warning, and a cluster whose fleet documents list a
+retired name gets nothing. The cluster's pending revocations run first.
 
 ## Flags
 

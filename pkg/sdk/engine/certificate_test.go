@@ -159,3 +159,31 @@ func TestRebootWithARefusedRenewal(t *testing.T) {
 		t.Errorf("w1's renewal: fingerprint %s, lines:\n%s", l.nodes["w1"].cert.Fingerprint, &out)
 	}
 }
+
+// skipRenewer answers NotRenewed for every node.
+type skipRenewer struct{}
+
+func (skipRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+	return nil, nil, &NotRenewed{Reason: node + " is revoked; its certificate is not renewed"}
+}
+
+// A node the renewer answers NotRenewed for keeps its certificate with a warning, and the run goes
+// on with it and the other nodes.
+func TestRunSkipsARenewalTheRenewerDeclines(t *testing.T) {
+	l := newLab(t, "w1", "w2")
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	withCertificate(l.nodes["w2"], 9*30*24*time.Hour, pki.LeafValidity)
+	var out lines
+	rec, err := l.deliverWith(&out, skipRenewer{})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	for _, name := range []string{"w1", "w2"} {
+		if l.nodes[name].cert.Fingerprint != "old" || l.nodes[name].config != "v2" || rec.Plan[0].Nodes[name].State != Done {
+			t.Errorf("%s: certificate %s, config %q, state %s", name, l.nodes[name].cert.Fingerprint, l.nodes[name].config, rec.Plan[0].Nodes[name].State)
+		}
+		if want := name + " is revoked; its certificate is not renewed"; !strings.Contains(out.String(), want) {
+			t.Errorf("lines:\n%s\nwant %q", &out, want)
+		}
+	}
+}

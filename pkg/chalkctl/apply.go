@@ -308,6 +308,10 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
 	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil}
 	e := a.engine(s, front, &printer{w: a.stdout})
+	if r, ok := e.Renewer.(nodeRenewer); ok {
+		r.ignoreRevoked = f.ignoreRevoked
+		e.Renewer = r
+	}
 	req := engine.Request{
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
 		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),

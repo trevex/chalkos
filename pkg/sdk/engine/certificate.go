@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -21,6 +22,12 @@ type Renewer interface {
 	// refuses a node whose certificate its trust revokes.
 	Renew(ctx context.Context, node string) (cert, key []byte, err error)
 }
+
+// NotRenewed is the error a Renewer returns to leave a node's certificate as it is: the run warns
+// with Reason and goes on with the node and the others.
+type NotRenewed struct{ Reason string }
+
+func (e *NotRenewed) Error() string { return e.Reason }
 
 // renewAfter renews the node's certificate once its steps are done, unless the run leaves it on
 // trial, when chalkd takes no other delivery. A node that refuses the certificate for its state,
@@ -44,9 +51,10 @@ func (e *Engine) renewAfter(ctx context.Context, n *node) error {
 }
 
 // ensureCertificate gives the node a new node certificate when the one its status reports, as the
-// plan read it, is within its renewal window, two thirds into its lifetime as pki.RenewAt has it. A node whose
-// status names no dates and a run without a Renewer are left alone. A resume reads the node's
-// status anew, so a certificate the resumed run delivered is not due and is not issued again.
+// plan read it, is within its renewal window, two thirds into its lifetime as pki.RenewAt has it.
+// A node whose status names no dates, a run without a Renewer and a node the Renewer answers
+// NotRenewed for are left alone. A resume reads the node's status anew, so a certificate the
+// resumed run delivered is not due and is not issued again.
 func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if e.Renewer == nil {
 		return nil
@@ -73,6 +81,10 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 		return nil
 	}
 	chain, key, err := e.Renewer.Renew(ctx, n.name)
+	if skip := (*NotRenewed)(nil); errors.As(err, &skip) {
+		e.warn("%s", skip.Reason)
+		return nil
+	}
 	if err != nil {
 		return flavor.Named(n.name, err)
 	}

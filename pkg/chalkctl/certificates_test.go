@@ -101,7 +101,7 @@ func TestRunDoesNotRenewARetiredNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := nodeRenewer{nodeSet{cluster: c, creds: &credentials{secrets: &ta.secrets}}}
+	r := nodeRenewer{s: nodeSet{cluster: c, creds: &credentials{secrets: &ta.secrets}}}
 	if _, _, err := r.Renew(context.Background(), "n1"); err != nil {
 		t.Fatalf("n1 before it is retired: %v", err)
 	}
@@ -138,6 +138,38 @@ func TestRunDoesNotRenewARevokedNode(t *testing.T) {
 	}
 	if s.Certificate.Fingerprint() != before {
 		t.Error("the run gave the revoked node a new certificate")
+	}
+}
+
+// TestRunIgnoringRevokedSkipsTheRenewal checks that config apply --ignore-revoked delivers to a
+// revoked node whose certificate is due, warns that it renews no certificate there, and issues
+// none: the cutoff stays where it is.
+func TestRunIgnoringRevokedSkipsTheRenewal(t *testing.T) {
+	past := time.Now().Add(-pki.LeafValidity * 3 / 4)
+	ta := newTestAppAt(t, past)
+	due, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.nodeWithCertificate(t, s, due)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now())
+		return err
+	})
+	cutoff, _ := ta.readSecrets(t).CutoffOf("n1")
+	before := s.Certificate.Fingerprint()
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--ignore-revoked"}, addr)); err != nil {
+		t.Fatalf("config apply --ignore-revoked: %v\n%s", err, ta.stderr)
+	}
+	if want := "chalkctl: warning: n1 is revoked; its certificate is not renewed (--ignore-revoked)\n"; !strings.Contains(ta.stderr.String(), want) {
+		t.Errorf("standard error:\n%s\nwant %q", ta.stderr, want)
+	}
+	if s.Certificate.Fingerprint() != before {
+		t.Error("the run gave the revoked node a new certificate")
+	}
+	if got, _ := ta.readSecrets(t).CutoffOf("n1"); !got.Equal(cutoff) {
+		t.Errorf("the cutoff moved from %v to %v", cutoff, got)
 	}
 }
 
