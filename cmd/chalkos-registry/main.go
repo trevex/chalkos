@@ -1,9 +1,9 @@
 // Command chalkos-registry serves pkg/registry on a port of every address and its reads on a Unix
 // socket, and is the catalog diagnostic of the unit that runs it.
 //
-// It runs as a system user of its own and reads the node certificate and the OS CAs once, from
-// the systemd credentials its unit loads from chalkd's files, which only root may read. When
-// chalkd replaces them, the unit restarts it.
+// It runs as a system user of its own and reads the node certificate, the OS CAs and the node's
+// trust once, from the systemd credentials its unit loads from chalkd's files, which only root may
+// read. When chalkd replaces one, the unit restarts it.
 package main
 
 import (
@@ -29,13 +29,14 @@ import (
 	"github.com/trevex/chalkos/pkg/registry"
 )
 
-const usage = `usage: chalkos-registry serve [--port PORT] [--socket SOCKET] [--storage DIR] [--certificate FILE] [--ca FILE]
+const usage = `usage: chalkos-registry serve [--port PORT] [--socket SOCKET] [--storage DIR] [--certificate FILE] [--ca FILE] [--trust FILE]
        chalkos-registry catalog SOCKET
 
 serve serves the registry on PORT of every address of both families, 5000 unless given, over
 TLS with the node certificate's chain and key in FILE. It verifies client certificates against
-the OS CAs of --ca and keeps the images in DIR, /var/lib/chalkos-registry unless given. The
-files default to the credentials node.pem and ca.crt of $CREDENTIALS_DIRECTORY. With --socket it
+the OS CAs of --ca, refuses those the revocation list and retired names of chalkd's trust.json
+of --trust refuse, and keeps the images in DIR, /var/lib/chalkos-registry unless given. The
+files default to the credentials node.pem, ca.crt and trust.json of $CREDENTIALS_DIRECTORY. With --socket it
 also serves reads without a certificate on the Unix socket SOCKET, which its group may connect
 to. catalog prints the repositories of the registry whose socket is SOCKET.`
 
@@ -68,16 +69,18 @@ func command(ctx context.Context, args []string, stdout io.Writer) error {
 		fs.StringVar(&c.Storage, "storage", "/var/lib/chalkos-registry", "")
 		fs.StringVar(&c.Certificate, "certificate", "", "")
 		fs.StringVar(&c.CA, "ca", "", "")
+		fs.StringVar(&c.Trust, "trust", "", "")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return errUsage
 		}
-		if c.Certificate == "" || c.CA == "" {
+		if c.Certificate == "" || c.CA == "" || c.Trust == "" {
 			dir := os.Getenv("CREDENTIALS_DIRECTORY")
 			if dir == "" {
-				return errors.New("no credentials directory; give --certificate and --ca")
+				return errors.New("no credentials directory; give --certificate, --ca and --trust")
 			}
 			c.Certificate = cmp.Or(c.Certificate, filepath.Join(dir, "node.pem"))
 			c.CA = cmp.Or(c.CA, filepath.Join(dir, "ca.crt"))
+			c.Trust = cmp.Or(c.Trust, filepath.Join(dir, "trust.json"))
 		}
 		registry.QuietLogs()
 		// A failure to read the credentials ends the process with one line, which the unit's

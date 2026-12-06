@@ -16,8 +16,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/trustlists"
 )
 
 // NodeCertificate is the certificate an installed node's chalkd serves and presents to renew it,
@@ -114,19 +114,9 @@ func (t *trust) issues(issuer *x509.Certificate) bool {
 	return false
 }
 
-// trustFile is the cluster, its node CAs, the trust generation and the lists as trust.json holds
-// them. The lists are kept as signed, so a restart verifies them again.
-type trustFile struct {
-	Cluster     string                     `json:"cluster"`
-	NodeCA      string                     `json:"nodeCA"`
-	Generation  uint64                     `json:"generation,omitempty"`
-	Revocations *clustersecrets.SignedList `json:"revocations,omitempty"`
-	Retired     *clustersecrets.SignedList `json:"retired,omitempty"`
-}
-
-// bundle is the trust bundle of trust.json and the OS CAs of ca.crt.
-func (f trustFile) bundle(osCA []byte) *nodev1.TrustBundle {
-	fromFile := func(l *clustersecrets.SignedList) *nodev1.SignedList {
+// trustBundleOf is the trust bundle of trust.json and the OS CAs of ca.crt.
+func trustBundleOf(f trustlists.File, osCA []byte) *nodev1.TrustBundle {
+	fromFile := func(l *trustlists.SignedList) *nodev1.SignedList {
 		if l == nil {
 			return nil
 		}
@@ -158,15 +148,9 @@ const (
 
 // TrustFileOf is trust.json's content for a trust bundle.
 func TrustFileOf(b *nodev1.TrustBundle) ([]byte, error) {
-	toFile := func(l *nodev1.SignedList) *clustersecrets.SignedList {
-		if l == nil {
-			return nil
-		}
-		return &clustersecrets.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
-	}
-	data, err := json.MarshalIndent(trustFile{
+	data, err := json.MarshalIndent(trustlists.File{
 		Cluster: b.GetCluster(), NodeCA: string(b.GetNodeCa()),
-		Generation: b.GetGeneration(), Revocations: toFile(b.GetRevocations()), Retired: toFile(b.GetRetired()),
+		Generation: b.GetGeneration(), Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired()),
 	}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -193,11 +177,11 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	case err != nil:
 		return nil, fmt.Errorf("read the node's trust: %w", err)
 	default:
-		var f trustFile
+		var f trustlists.File
 		if err := json.Unmarshal(data, &f); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", TrustFile, err)
 		}
-		if t, err = trustOf(f.bundle(osCA)); err != nil {
+		if t, err = trustOf(trustBundleOf(f, osCA)); err != nil {
 			return nil, fmt.Errorf("the node's trust: %w", err)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/registry"
 	"github.com/trevex/chalkos/pkg/registry/registrytest"
+	"github.com/trevex/chalkos/pkg/trustlists"
 )
 
 func init() {
@@ -198,6 +200,101 @@ func TestRegistry(t *testing.T) {
 	}
 	if _, err := remote.Head(byDigest, remote.WithTransport(r.clients["reader"])); err == nil {
 		t.Error("the deleted manifest still resolves")
+	}
+}
+
+// TestRegistryRefusesRevoked checks that the registry refuses, by name, the certificates the
+// node's trust.json refuses, as chalkd does: an admin client issued before its cutoff pushes and
+// pulls nothing, nor does a node of a retired name, while the others go on; a list no OS CA signed
+// starts no registry.
+func TestRegistryRefusesRevoked(t *testing.T) {
+	now := time.Now()
+	osCA, err := pki.NewOSCA(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := pki.IssueClient(osCA, "alice", pki.RoleAdmin, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Issued under an OS CA made just now, the certificate's issue time is the CA's, before the
+	// cutoff.
+	cutoff := time.Now()
+	sign := func(ca pki.CertKey, version uint64, v any) *trustlists.SignedList {
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := pki.SignList(ca, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &trustlists.SignedList{Version: version, List: data, Signature: sig}
+	}
+	trust := func(ca pki.CertKey) []byte {
+		data, err := json.Marshal(trustlists.File{
+			Cluster:     "lab",
+			Revocations: sign(ca, 2, trustlists.Revocations{Version: 2, Entries: []trustlists.Revocation{{Name: "alice", IssuedBefore: cutoff}}}),
+			Retired:     sign(ca, 1, trustlists.Retired{Version: 1, Names: []string{"n1"}}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	reg := registrytest.StartTrusting(t, osCA, trust(osCA))
+	clients := map[string]http.RoundTripper{"alice": reg.Transport(t, &admin)}
+	for _, name := range []string{"n1", "n2"} {
+		node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: name}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients[name] = reg.Transport(t, &node)
+	}
+	bob, err := pki.IssueClient(osCA, "bob", pki.RoleAdmin, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients["bob"] = reg.Transport(t, &bob)
+
+	img, err := random.Image(1024, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := name.ParseReference(reg.Host + "/docker.io/library/busybox:1.37.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, img, remote.WithTransport(clients["alice"])); err == nil || !strings.Contains(err.Error(), "this one is revoked: issued ") {
+		t.Errorf("alice's push: %v, want the refusal of her revoked certificate", err)
+	}
+	if err := remote.Write(ref, img, remote.WithTransport(clients["bob"])); err != nil {
+		t.Fatalf("bob's push: %v", err)
+	}
+	for who, want := range map[string]string{"alice": "this one is revoked: issued ", "n1": "this one is revoked: n1 is retired (retired v1)", "n2": ""} {
+		_, err := remote.Image(ref, remote.WithTransport(clients[who]))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s's pull: %v, want %q", who, err, want)
+		}
+	}
+
+	other, err := pki.NewOSCA(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	c := registry.Config{Storage: dir, Certificate: dir + "/node.pem", CA: dir + "/ca.crt", Trust: dir + "/trust.json"}
+	node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: "registry"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{c.Certificate: node.Certificate + node.Key, c.CA: osCA.Certificate, c.Trust: string(trust(other))} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := registry.New(context.Background(), c); err == nil || !strings.Contains(err.Error(), "the node's trust: revocations v2: the list's signature does not verify under any trusted OS CA") {
+		t.Errorf("a registry with lists of another OS CA: %v", err)
 	}
 }
 

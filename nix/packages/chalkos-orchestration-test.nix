@@ -55,6 +55,7 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/tool
     ../../pkg/tool/systemctl
+    ../../pkg/trustlists
     ../../pkg/uki
     ../../pkg/verity
   ];

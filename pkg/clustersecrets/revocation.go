@@ -10,36 +10,16 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/trevex/chalkos/pkg/trustlists"
 )
 
-// Revocation is a cutoff: node and client certificates of Name issued before IssuedBefore (by
-// pki.IssuedAt) are refused everywhere; a certificate issued later is valid, so a node reinstalled
-// under its name works again.
-type Revocation struct {
-	Name         string    `json:"name"`
-	IssuedBefore time.Time `json:"issuedBefore"`
-	Reason       string    `json:"reason,omitempty"`
-}
-
-// Revocations is the revocation list.
-type Revocations struct {
-	Version uint64       `json:"version"`
-	Entries []Revocation `json:"entries"`
-}
-
-// Retired is the list of names that can never be issued again.
-type Retired struct {
-	Version uint64   `json:"version"`
-	Names   []string `json:"names"`
-}
-
-// SignedList is a list as the secrets file keeps and nodes receive it: its JSON and the OS CA's
-// signature over those bytes.
-type SignedList struct {
-	Version   uint64 `json:"version"`
-	List      []byte `json:"list"`
-	Signature []byte `json:"signature"`
-}
+// The lists' types are trustlists', which chalkd and the cluster registry refuse by.
+type (
+	Revocation  = trustlists.Revocation
+	Revocations = trustlists.Revocations
+	Retired     = trustlists.Retired
+	SignedList  = trustlists.SignedList
+)
 
 // startLists gives a new secrets file its first trust generation and two empty lists of version
 // one, signed with its OS CA.
