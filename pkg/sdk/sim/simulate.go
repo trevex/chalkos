@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -108,7 +107,7 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	}
 	res := &Result{clusters: clusterNames(sc), runs: runNames(sc), trails: map[string]string{}, records: map[string]*engine.Record{}, history: map[string][]simnode.Event{}}
 	var problems []string
-	synctest.Test(t, func(t *testing.T) {
+	err = bubble(t, func(t *testing.T) {
 		rt, err := newRuntime(sc, w, res)
 		if err != nil {
 			t.Fatalf("scenario %s: %v", sc.Name, err)
@@ -134,6 +133,9 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 		}
 		rt.mu.Unlock()
 	})
+	if _, off := sc.Disable[Deadlock]; err != nil && !off {
+		problems = append(problems, fmt.Sprintf("invariant %s: %v", Deadlock, err))
+	}
 	return res, problems
 }
 
@@ -209,8 +211,8 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 
 // run plans, starts and runs r on the cluster, through view, its executor's, with the record in
 // store, and gives its trail and final record.
-func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engine.Store, r Run) (string, *engine.Record) {
-	var out lines
+func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engine.Store, r Run, said func(string)) (string, *engine.Record) {
+	out := lines{said: said}
 	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}, Store: store}
 	all := c.Cluster().NodeNames()
 	nodes := r.Nodes
@@ -256,12 +258,18 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, store engi
 type lines struct {
 	mu    sync.Mutex
 	lines []string
+	// said, when set, hears each line.
+	said func(string)
 }
 
 func (l *lines) say(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	if l.said != nil {
+		l.said(line)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+	l.lines = append(l.lines, line)
 }
 
 // trail is the waves of rec's stages and the lines the run said, each line ending in a newline.

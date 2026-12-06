@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sync"
@@ -48,6 +49,10 @@ type runtime struct {
 	sometimes map[string]bool
 	// pending counts the actions due later; active the runs under way, ended those that ended.
 	pending, active, ended int
+	// crashed are the executors that crashed, by cluster; running the watches of the runs under
+	// way, by cluster and executor.
+	crashed map[[2]string]bool
+	running map[[2]string]*runWatch
 }
 
 // action is what a trigger does, with the lock of cluster held, or no lock without a cluster.
@@ -82,6 +87,7 @@ type countKey struct {
 func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 	rt := &runtime{sc: sc, w: w, res: res, clusters: map[string]*simnode.Cluster{}, wake: make(chan struct{}, 1),
 		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}, sometimes: map[string]bool{},
+		crashed: map[[2]string]bool{}, running: map[[2]string]*runWatch{},
 		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
 	for _, img := range sc.Images {
 		rt.imageNames[string(img.root())] = img.Name
@@ -204,6 +210,15 @@ func (rt *runtime) window(path string, win Window) *window {
 func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 	return func(e simnode.Event) {
 		rt.signal()
+		rt.dead(cluster, e)
+		if e.Executor != "" && e.Kind != simnode.KindRequest && e.Kind != simnode.KindHook && e.Kind != KindRun {
+			rt.mu.Lock()
+			w := rt.running[[2]string{cluster, e.Executor}]
+			rt.mu.Unlock()
+			if w != nil {
+				w.touch()
+			}
+		}
 		if rt.models[cluster] != nil {
 			rt.react(cluster, e)
 		}
@@ -335,11 +350,19 @@ func (rt *runtime) start(r Run) {
 		view = cl.View(r.executor())
 		rt.views[key] = view
 	}
+	w := &runWatch{last: time.Now(), kinds: map[string]bool{}}
+	rt.running[key] = w
 	rt.mu.Unlock()
+	ctx, cancel := context.WithCancel(rt.ctx)
+	done := make(chan struct{})
+	go rt.watchRun(r, w, time.Now(), cancel, done)
 	go func() {
-		trail, rec := run(rt.ctx, cl, view, &recorder{c: cl, run: r.Name, executor: r.executor()}, r)
+		defer cancel()
+		trail, rec := run(ctx, cl, view, &recorder{c: cl, rt: rt, watch: w, run: r.Name, executor: r.executor()}, r, w.said)
+		close(done)
 		rt.mu.Lock()
 		rt.res.trails[r.Name], rt.res.records[r.Name] = trail, rec
+		delete(rt.running, key)
 		rt.active--
 		rt.ended++
 		rt.mu.Unlock()
@@ -367,6 +390,7 @@ func (rt *runtime) simulate(ctx context.Context) []string {
 		}
 		<-rt.wake
 	}
+	rt.orphans()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	problems := slices.Clone(rt.problems)
@@ -394,9 +418,13 @@ func (rt *runtime) booting() bool {
 type recorder struct {
 	engine.MemoryStore
 	c             *simnode.Cluster
+	rt            *runtime
+	watch         *runWatch
 	run, executor string
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// last is the record saved last.
+	last   *engine.Record
 	state  engine.RunState
 	stages map[string]bool
 	waves  map[string]map[int]bool
@@ -410,7 +438,16 @@ func (r *recorder) Save(ctx context.Context, rec *engine.Record, version string)
 	}
 	r.mu.Lock()
 	changes := r.changes(rec)
+	changed := !same(r.last, rec)
+	r.last = cloneRecord(rec)
 	r.mu.Unlock()
+	r.watch.mu.Lock()
+	r.watch.state = rec.State
+	if changed {
+		r.watch.last = time.Now()
+	}
+	r.watch.mu.Unlock()
+	r.rt.taken(r.run, rec)
 	for _, detail := range changes {
 		r.c.Record(simnode.Event{Kind: KindRun, Run: r.run, Executor: r.executor, Detail: detail})
 	}
@@ -461,4 +498,17 @@ func (r *recorder) changes(rec *engine.Record) []string {
 		}
 	}
 	return out
+}
+
+// cloneRecord is a deep copy of rec, through JSON.
+func cloneRecord(rec *engine.Record) *engine.Record {
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return nil
+	}
+	var c engine.Record
+	if json.Unmarshal(data, &c) != nil {
+		return nil
+	}
+	return &c
 }

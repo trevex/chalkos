@@ -51,6 +51,9 @@ type Model struct {
 	Let map[string]string `yaml:"let,omitempty" json:"let,omitempty"`
 	// Invariants are checked after every event.
 	Invariants []Invariant `yaml:"invariants,omitempty" json:"invariants,omitempty"`
+	// HoldState is whether the run holds node, as `node.drained`: once every run ended, a node it
+	// holds must be named in a run's record.
+	HoldState string `yaml:"holdState,omitempty" json:"holdState,omitempty"`
 }
 
 // ModelState is the state a model declares, with its defaults.
@@ -225,6 +228,7 @@ func (m *Model) compile(hooks map[string]bool, flavor string) (*compiled, error)
 			set(path, r.Set, false)
 		}
 	}
+	compile(env, "model.holdState", m.HoldState)
 	for i, inv := range m.Invariants {
 		path := fmt.Sprintf("model.invariants[%d]", i)
 		if inv.Name == "" || (inv.Always == "") == (inv.Sometimes == "") {
