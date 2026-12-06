@@ -42,10 +42,7 @@ func (hooksPlugin) Hooks() []hook.Handler {
 func hooksChalkd(t *testing.T, stdin string, args ...string) (int, string, string) {
 	t.Helper()
 	acmedb := func(flavor.Node) flavor.Plugin { return hooksPlugin{chalkdtest.Stub{Name: "acmedb"}} }
-	root, err := daemon{flavors: []flavor.Factory{acmedb, factory("other")}}.newCommand()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := daemon{flavors: []flavor.Factory{acmedb, factory("other")}}.newCommand()
 	// chalkd hooks run sets the process's loggers, which are the test's again afterwards.
 	logger, out, flags := slog.Default(), log.Writer(), log.Flags()
 	defer func() {

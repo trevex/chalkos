@@ -36,7 +36,7 @@ and through a plugin of each program where it needs one, as [Flavors](internals/
 describes.
 
 A flavor reacts to a change through its Nix effects, which restart, reload or run the flavor's own
-units and programs. Its chalkd plugin adds subcommands, run as `chalkd <flavor> <command>`.
+units and programs.
 
 ## Refusals
 

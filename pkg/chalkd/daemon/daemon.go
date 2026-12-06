@@ -56,14 +56,7 @@ func Main(opts Options) {
 	log.SetFlags(0)
 	log.SetPrefix("chalkd: ")
 	d := daemon{flavors: opts.Flavors}
-	root, err := d.newCommand()
-	if err != nil {
-		log.Fatal(err)
-	}
-	if args, ok := linkedCommand(os.Args); ok {
-		root.SetArgs(args)
-	}
-	os.Exit(chalkd.Execute(root))
+	os.Exit(chalkd.Execute(d.newCommand()))
 }
 
 // daemon is chalkd built with its flavors.
@@ -95,30 +88,8 @@ func (d daemon) registry(node flavor.Node) (*flavor.Registry, error) {
 	return flavor.NewRegistry(f, err == nil, d.plugins(node)...)
 }
 
-// linkedCommand is the command line of chalkd run through a link named chalkd-<flavor>-<command>,
-// for a program that runs a path with arguments of its own alone, such as Kea's run_script hook:
-// chalkd <flavor> <command> and the link's arguments.
-func linkedCommand(argv []string) ([]string, bool) {
-	rest, ok := strings.CutPrefix(filepath.Base(argv[0]), "chalkd-")
-	if !ok {
-		return nil, false
-	}
-	flavor, command, ok := strings.Cut(rest, "-")
-	if !ok {
-		return nil, false
-	}
-	return append([]string{flavor, command}, argv[1:]...), true
-}
-
-// newCommand is chalkd's command tree: its own commands, and those of each flavor below the
-// flavor's name, as the units of the flavor's own module run them. A flavor may not be named like
-// one of chalkd's own commands.
-func (d daemon) newCommand() (*cobra.Command, error) {
-	node := chalkd.Offline(chalkd.DefaultPaths())
-	reg, err := flavor.NewRegistry(imageflavor.None, false, d.plugins(node)...)
-	if err != nil {
-		return nil, err
-	}
+// newCommand is chalkd's command tree: its own commands alone.
+func (d daemon) newCommand() *cobra.Command {
 	cmds := []*cobra.Command{
 		{
 			Use:   "serve",
@@ -139,7 +110,7 @@ func (d daemon) newCommand() (*cobra.Command, error) {
 		d.hooksCommand(),
 		orchestrationCommand(),
 	}
-	return chalkd.NewCommand(reg, append(cmds, units.Commands(tool.ExecRunner{})...)...)
+	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
 
 // checkCommand is chalkd check --system <system> --facts <socket>.

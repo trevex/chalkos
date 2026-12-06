@@ -126,10 +126,8 @@ flavor's nodes. [Write a hook](../../build/write-a-hook.md) and
 chalkos's own chalkd and chalkctl carry no flavor plugin. A flavor that needs code in chalkd's
 process, such as a loop that holds state between deliveries, builds its own chalkd from
 `pkg/chalkd/daemon` with a plugin. chalkd starts the plugin only on an image that carries its
-flavor. The plugin's units run its subcommands as `chalkd <flavor> <command>`, and an effect may
-name its action as `<flavor>:<action>`, which acts on what only the running chalkd holds;
-[React to changes](../../build/react-to-changes.md#choose-what-the-effect-does) covers the action.
-An image whose effects name a flavor it does not carry fails to evaluate.
+flavor. The flavor's units run commands of its own binary, never of chalkd, and its effects
+restart, reload or run those units and programs.
 
 Kubernetes and router distributions built with chalkos live in
 [chalk8s](https://github.com/chalkos-dev/chalk8s) and
