@@ -92,7 +92,10 @@ func (s nodeSet) renewer() engine.Renewer {
 // nodeRenewer issues node certificates from the node CA of its cluster.
 type nodeRenewer struct{ s nodeSet }
 
-func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+// Renew refuses a node whose current certificate, of NotBefore notBefore, was issued before its
+// name's cutoff, as checkCutoff refuses to reach it: a revoked node gets no certificate that
+// passes the cutoff.
+func (r nodeRenewer) Renew(_ context.Context, node string, notBefore time.Time) ([]byte, []byte, error) {
 	names, err := r.s.cluster.certNames(node)
 	if err != nil {
 		return nil, nil, err
@@ -100,6 +103,12 @@ func (r nodeRenewer) Renew(_ context.Context, node string) ([]byte, []byte, erro
 	now := time.Now()
 	if err := sdk.IssuableName(*r.s.creds.secrets, node, now); err != nil {
 		return nil, nil, err
+	}
+	if cutoff, ok := r.s.creds.secrets.CutoffOf(node); ok {
+		if issued := notBefore.Add(pki.ClockSkew); issued.Before(cutoff) {
+			return nil, nil, fmt.Errorf("%s is revoked: its certificate was issued %s, before the cutoff %s; a run renews no revoked node's certificate",
+				node, issued.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
+		}
 	}
 	nodeCA, err := r.s.creds.secrets.NodeCAOf(r.s.cluster.name)
 	if err != nil {

@@ -35,6 +35,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
@@ -115,6 +116,9 @@ type upgradeFake struct {
 	name, imageName, platform string
 	// cert is the node certificate the node serves.
 	cert *chalkd.NodeCertificate
+	// certStatus is the node certificate as Status reports it; nil reports none, so no run renews
+	// it.
+	certStatus *nodev1.CertificateStatus
 	// kind is the node's Kubernetes kind, "" without Kubernetes.
 	kind string
 	// flavor is the flavor of the image the node runs, as Info reports it.
@@ -401,6 +405,9 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	}
 	// VAR, which every node has.
 	st.Volumes = []*nodev1.VolumeStatus{{Name: "var"}}
+	if n.certStatus != nil {
+		st.Certificates = []*nodev1.CertificateStatus{n.certStatus}
+	}
 	if n.staged != "" {
 		st.Boot.Staged = &nodev1.BootImage{RootHash: n.stagedRoot, Generation: n.generation + 1}
 		st.Boot.StagedState = nodev1.SlotState_SLOT_STATE_STAGED
@@ -973,6 +980,31 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	defer streamed.Close()
 	if got := l.nodes["n1"].header.GetImage(); !proto.Equal(got, streamed.header) {
 		t.Errorf("header %v, want the directory's %v", got, streamed.header)
+	}
+}
+
+// TestUpgradeDoesNotRenewARevokedNode checks that an upgrade issues a node whose certificate, as
+// its status reports it, was issued before its cutoff no new one, though it is due: the renewer
+// gets the certificate's NotBefore and fails the node.
+func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	l.useFleet(t, map[string]string{"plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0")})
+	// n1, without Kubernetes, is a cluster whose nodes chalkctl renews.
+	l.splitN1(t)
+	issued := time.Now().Add(-pki.LeafValidity * 3 / 4)
+	l.nodes["n1"].certStatus = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old",
+		NotBefore: timestamppb.New(issued.Add(-pki.ClockSkew)), NotAfter: timestamppb.New(issued.Add(pki.LeafValidity))}
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now())
+		return err
+	})
+	before := l.nodes["n1"].cert.Fingerprint()
+	err := l.run("upgrade", "n1", "--yes")
+	if want := "n1 is revoked: its certificate was issued " + issued.UTC().Format(time.RFC3339) + ", before the cutoff "; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("upgrade = %v, want %q\n%s", err, want, l.ta.stdout)
+	}
+	if l.nodes["n1"].cert.Fingerprint() != before || strings.Contains(l.ta.stdout.String(), "renewed its node certificate") {
+		t.Errorf("the upgrade renewed the revoked node's certificate:\n%s", l.ta.stdout)
 	}
 }
 

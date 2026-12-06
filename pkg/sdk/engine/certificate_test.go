@@ -34,7 +34,7 @@ func newTestRenewer(t *testing.T) *testRenewer {
 	return &testRenewer{t: t, nodeCA: nodeCA}
 }
 
-func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+func (r *testRenewer) Renew(_ context.Context, node string, _ time.Time) ([]byte, []byte, error) {
 	r.issued = append(r.issued, node)
 	cert, err := pki.IssueNode(r.nodeCA, pki.NodeNames{CommonName: node}, time.Now())
 	return []byte(cert.Certificate), []byte(cert.Key), err

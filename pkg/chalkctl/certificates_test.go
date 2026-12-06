@@ -102,15 +102,42 @@ func TestRunDoesNotRenewARetiredNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := nodeRenewer{nodeSet{cluster: c, creds: &credentials{secrets: &ta.secrets}}}
-	if _, _, err := r.Renew(context.Background(), "n1"); err != nil {
+	if _, _, err := r.Renew(context.Background(), "n1", time.Now()); err != nil {
 		t.Fatalf("n1 before it is retired: %v", err)
 	}
 	if _, err := ta.secrets.Retire("n1"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = r.Renew(context.Background(), "n1")
+	_, _, err = r.Renew(context.Background(), "n1", time.Now())
 	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || err.Error() != want {
 		t.Errorf("Renew = %v, want %q", err, want)
+	}
+}
+
+// TestRunDoesNotRenewARevokedNode checks that a run issues a node whose certificate its cutoff
+// revokes no new one, though the certificate is due: node reboot reaches the node, which revoke
+// does not refuse by itself, and fails it with the renewer's refusal.
+func TestRunDoesNotRenewARevokedNode(t *testing.T) {
+	// Secrets from long ago, whose node CA issued a certificate that is due for renewal now.
+	past := time.Now().Add(-pki.LeafValidity * 3 / 4)
+	ta := newTestAppAt(t, past)
+	due, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.nodeWithCertificate(t, s, due)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now())
+		return err
+	})
+	before := s.Certificate.Fingerprint()
+	err = ta.run(context.Background(), ta.args([]string{"node", "reboot", "n1"}, addr))
+	if want := "n1: n1 is revoked: its certificate was issued "; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("node reboot = %v, want %q", err, want)
+	}
+	if s.Certificate.Fingerprint() != before {
+		t.Error("the run gave the revoked node a new certificate")
 	}
 }
 
