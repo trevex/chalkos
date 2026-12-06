@@ -321,6 +321,7 @@ func TestBootTimeAndLatency(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
 				c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true, FallsBack: tc.fallsBack, BootHangs: tc.hangs})
 				c.Seed, c.Boot, c.Latency = 7, boot, simrand.Range{Min: time.Millisecond, Max: 40 * time.Millisecond}
+				ended := awaitEvent(c, tc.want)
 				start := time.Now()
 				ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
 				status := func() (*nodev1.StatusResponse, error) {
@@ -342,7 +343,7 @@ func TestBootTimeAndLatency(t *testing.T) {
 				if _, err := c.Dial(ctx, "db-1"); err == nil {
 					t.Error("Dial reached the node while it reboots")
 				}
-				time.Sleep(boot.Max)
+				ended()
 				st, err := status()
 				if tc.reachable != (err == nil) {
 					t.Fatalf("a status after the boot time: %v", err)
@@ -384,6 +385,7 @@ func TestViewsAndCrash(t *testing.T) {
 		c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true})
 		c.Boot = simrand.Range{Min: time.Minute}
 		alice, bob := c.View("alice"), c.View("bob")
+		up := awaitEvent(c, KindBoot)
 		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
 		info := func(conn *client.Conn) error {
 			_, err := conn.Info(ctx, &nodev1.InfoRequest{})
@@ -399,7 +401,7 @@ func TestViewsAndCrash(t *testing.T) {
 		if err := info(conn); !client.NotSent(err) {
 			t.Errorf("Info on alice's connection while db-1 boots: %v, want it unsent", err)
 		}
-		time.Sleep(time.Minute)
+		up()
 		if err := info(conn); err != nil {
 			t.Errorf("Info on alice's connection once db-1 is up: %v", err)
 		}
@@ -434,4 +436,18 @@ func TestViewsAndCrash(t *testing.T) {
 			t.Errorf("history %q, want %q", got, want)
 		}
 	})
+}
+
+// awaitEvent is a wait for the cluster's first event of kind. A test waits for the event rather
+// than for the time it is due at: a goroutine that wakes at that instant may run before the one
+// that makes the event.
+func awaitEvent(c *Cluster, kind Kind) (wait func()) {
+	happened := make(chan struct{})
+	c.OnEvent = func(e Event) {
+		if e.Kind == kind {
+			c.OnEvent = nil
+			close(happened)
+		}
+	}
+	return func() { <-happened }
 }
