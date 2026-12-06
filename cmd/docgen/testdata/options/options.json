@@ -561,5 +561,24 @@
     ],
     "readOnly": false,
     "type": "null or submodule"
+  },
+  "chalkos.certificates": {
+    "declarations": [
+      {
+        "name": "modules/node/status-files.nix",
+        "url": "https://example.org/modules/node/status-files.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "{ }"
+    },
+    "description": "Certificates the image's services keep.",
+    "loc": [
+      "chalkos",
+      "certificates"
+    ],
+    "readOnly": false,
+    "type": "attribute set of (submodule)"
   }
 }

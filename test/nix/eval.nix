@@ -463,6 +463,24 @@ in
       builtin = false;
     };
   };
+  # The certificates and trusts of services Status reports, as chalkd reads them.
+  testStatusFiles = {
+    expr =
+      builtins.fromJSON
+        (acme [
+          {
+            chalkos.certificates.server.file = "/var/lib/acme/server.crt";
+            chalkos.trusts.ca.files = [ "/var/lib/acme/ca.crt" ];
+          }
+        ]).environment.etc."chalkos/status-files.json".text;
+    expected = {
+      certificates.server = {
+        file = "/var/lib/acme/server.crt";
+        optional = false;
+      };
+      trusts.ca.files = [ "/var/lib/acme/ca.crt" ];
+    };
+  };
   # renewVia names the Endpoint a node renews through, as chalkd reads it.
   testRenewVia = {
     expr =

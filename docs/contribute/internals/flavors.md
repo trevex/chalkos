@@ -104,7 +104,6 @@ chalkd that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk` but 
 | Hook | What the flavor adds |
 | --- | --- |
 | `Health` | Its check of a new boot's health. |
-| `Certificates` | Its certificates and trusted CAs in Status. |
 | `Issuer` | The issuing of node certificates on renewal. |
 | `NodeFacts` | The facts of the running image and of an image's files; the SDK flavor's `ImageFacts` reads an image's contract and adds the translator. |
 | `Commands` | Cobra subcommands, run as `chalkd <flavor> <command>`. |

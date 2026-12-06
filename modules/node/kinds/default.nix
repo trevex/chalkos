@@ -112,6 +112,9 @@ let
     // lib.optionalAttrs (config.system.build ? chalkosNodeCertificate) {
       "node-certificate.json" = config.system.build.chalkosNodeCertificate;
     }
+    // lib.optionalAttrs (config.system.build ? chalkosStatusFiles) {
+      "status-files.json" = config.system.build.chalkosStatusFiles;
+    }
   );
   # The image builds only when every rule of its schemas and of its effects compiles, within the
   # cost limit, and reads facts the image declares, its effects act on units and outputs it

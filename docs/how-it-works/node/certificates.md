@@ -162,6 +162,30 @@ before expiry never needs this.
 [Renew node certificates](../../operate/access.md#renew-node-certificates)
 gives the steps.
 
+## Status reports the certificates of materials and services
+
+Besides its node certificate and the OS CAs, a node reports in `Status` each x509-ca material it
+holds as `material <name>` and each leaf as `leaf <name>`, with the material that issued it. A CA
+warns in its last year, a leaf once less than a third of its lifetime remains.
+
+A flavor's services keep certificates of their own, such as those a cluster's own CA issues
+them. The image declares their files, and chalkd reads them whenever `Status` asks:
+
+```nix
+chalkos.certificates.apiserver = {
+  file = "/var/lib/acmedb/pki/apiserver.crt";
+  optional = true;   # absent until the service first writes it
+};
+chalkos.trusts.acmedb-ca = {
+  files = [ "/var/lib/acmedb/pki/ca.crt" ];
+  issuingLeaf = "/var/lib/acmedb/pki/apiserver.crt";
+};
+```
+
+A file that cannot be read is the certificate's problem, unless the certificate is optional and
+the file missing. The names of the node's own certificates and the `material ` and `leaf `
+prefixes are reserved, which the image's build checks.
+
 ## The clock decides whether a certificate is valid
 
 Certificates are checked against the node's clock, so a node whose clock is off refuses valid

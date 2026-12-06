@@ -8,14 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/pki"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -175,40 +170,5 @@ func TestParseTrackingReadsTheLeapStatusField(t *testing.T) {
 	}
 	if st.Synchronised {
 		t.Errorf("synchronised with leap status %q", "Not synchronised")
-	}
-}
-
-// certificatesFlavor is a flavor that reports a certificate and a CA of its own.
-type certificatesFlavor struct{}
-
-func (f certificatesFlavor) Flavor() sdkflavor.Flavor             { return f }
-func (certificatesFlavor) Name() string                           { return "example" }
-func (certificatesFlavor) Register(*connect.Server)               {}
-func (certificatesFlavor) Permissions() map[string]rpc.Permission { return nil }
-func (certificatesFlavor) Start(context.Context) error            { return nil }
-func (certificatesFlavor) Certificates(context.Context, time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
-	return []*nodev1.CertificateStatus{{Name: "example"}}, []*nodev1.TrustStatus{{Name: "example CA"}}
-}
-
-// Status reports the node's own certificates and the OS CAs first, and the active flavor's after
-// them.
-func TestStatusAppendsTheFlavorsCertificates(t *testing.T) {
-	s, _ := installedServer(t, section("", ""), false)
-	withNodeCertificate(t, s)
-	reg, err := flavor.NewRegistry("example", false, certificatesFlavor{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Plugins = reg
-	st := status(t, s)
-	if got := certificateNames(st.Certificates); strings.Join(got, ",") != "node,OS CA,example" {
-		t.Errorf("certificates %v, want node, OS CA, example", got)
-	}
-	var trust []string
-	for _, tr := range st.Trust {
-		trust = append(trust, tr.Name)
-	}
-	if strings.Join(trust, ",") != "OS CA,node CA,example CA" {
-		t.Errorf("trust %v, want OS CA, node CA, example CA", trust)
 	}
 }
