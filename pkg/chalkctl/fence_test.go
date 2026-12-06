@@ -538,3 +538,30 @@ func TestApplyDeliversTrustANodeMissed(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", ta.stdout, line)
 	}
 }
+
+// TestApplyDeliversTrustFromAReadOnlySecretsFile gives a node behind the trust generation of a
+// secrets file chalkctl can't write the file's lists: the catch-up only reads the file.
+func TestApplyDeliversTrustFromAReadOnlySecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	held, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Certificate.ReplaceTrust(held); err != nil {
+		t.Fatal(err)
+	}
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("alice", "", time.Now().Add(-time.Minute))
+		return err
+	})
+	want := ta.readSecrets(t).TrustGeneration
+	path := readOnlySecrets(t, ta)
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--secrets", path}, addr)); err != nil {
+		t.Fatalf("%v\n%s", err, ta.stderr)
+	}
+	if g := s.Certificate.TrustState().GetGeneration(); g != want {
+		t.Errorf("n1 holds trust generation %d, want %d", g, want)
+	}
+}

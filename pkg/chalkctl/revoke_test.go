@@ -248,6 +248,22 @@ func TestNodeRevokeRetireAgainDeliversARefusedPush(t *testing.T) {
 	}
 }
 
+// Retiring a retired name again and pruning nothing change nothing, so they run from a secrets
+// file chalkctl can't write.
+func TestNodeRevokeUnchangedWithAReadOnlySecretsFile(t *testing.T) {
+	l := revokeLab(t)
+	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
+		t.Fatal(err)
+	}
+	path := readOnlySecrets(t, l.ta)
+	if err := l.run("node", "revoke", "w1", "--retire", "--secrets", path); err != nil {
+		t.Errorf("retire again: %v", err)
+	}
+	if err := l.run("node", "prune-revoked", "--secrets", path); err != nil {
+		t.Errorf("prune-revoked: %v", err)
+	}
+}
+
 func TestNodeUnrevokeRetired(t *testing.T) {
 	l := revokeLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {

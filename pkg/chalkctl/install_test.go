@@ -78,6 +78,23 @@ func TestInstallInPlace(t *testing.T) {
 	}
 }
 
+// TestInstallInPlaceWithAReadOnlySecretsFile installs from a secrets file chalkctl can't write, as
+// one in the Nix store: checking the file again before the install only reads it.
+func TestInstallInPlaceWithAReadOnlySecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	s := sdktest.Maintenance()
+	installs := 0
+	s.InPlace = func(context.Context, install.Request, []byte) error { installs++; return nil }
+	addr := ta.startNode(t, s)
+	path := readOnlySecrets(t, ta)
+	if err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure", "--secrets", path}, addr)); err != nil {
+		t.Fatal(err)
+	}
+	if installs != 1 {
+		t.Errorf("installed %d times, want once", installs)
+	}
+}
+
 // TestInstallRefusesARetiredName installs no node of a retired name: its certificate would be
 // refused everywhere.
 func TestInstallRefusesARetiredName(t *testing.T) {

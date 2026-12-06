@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -216,7 +217,27 @@ func (a *app) updateSecrets(ctx context.Context, sf flavor.SecretsFlags, change 
 // it again, has change edit it and writes it, as a rotation saves: a rotation of another cluster
 // may have written it since it was read. A change that returns errUnchanged writes nothing. It
 // returns the secrets as the file holds them afterwards.
+//
+// change first edits the file as it is now, read without the lock, which a write replaces in one
+// step: one that returns errUnchanged then, or an error, neither locks nor writes the file, so a
+// command that changes nothing runs from a file it can't write, as one in the Nix store. A change
+// it is to write runs again under the lock.
 func (a *app) updateSecretsFile(ctx context.Context, file *secretsFile, change func(s *clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
+	if file.perWrite {
+		data, err := os.ReadFile(file.path)
+		if err != nil {
+			return file.secrets, fmt.Errorf("read the secrets file: %w", err)
+		}
+		s, err := (&fileStore{a: a, ctx: ctx, file: file}).codec(ctx).Decode(data)
+		if err != nil {
+			return file.secrets, err
+		}
+		if err := change(&s); errors.Is(err, errUnchanged) {
+			return s, nil
+		} else if err != nil {
+			return file.secrets, err
+		}
+	}
 	var unchanged clustersecrets.Secrets
 	err := (&fileStore{a: a, ctx: ctx, file: file}).write(ctx, func(s *clustersecrets.Secrets) error {
 		err := change(s)
