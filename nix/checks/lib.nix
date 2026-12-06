@@ -69,19 +69,7 @@ in
     ;
   testEnv = import ../testing/env.nix { inherit pkgs self; };
 
-  # Tests skip when a tool or variable is missing, so a check must not pass on skipped or zero tests.
-  runTests = command: ''
-    set -o pipefail
-    ${command} 2>&1 | tee "$TMPDIR/test.log"
-    if grep -q -- '--- SKIP' "$TMPDIR/test.log"; then
-      echo "error: a test was skipped" >&2
-      exit 1
-    fi
-    if ! grep -q -- '--- PASS' "$TMPDIR/test.log"; then
-      echo "error: no test ran" >&2
-      exit 1
-    fi
-  '';
+  runTests = import ../../lib/run-tests.nix;
 
   # A check that runs the test script as on a node, with the tools given on its PATH. The script
   # is shellchecked, and runs with errexit, nounset and pipefail. It may call the functions of

@@ -96,6 +96,7 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/sdk/sim` | scenarios of clusters, images, runs, scripted answers, health and faults, decoded strictly from YAML or JSON, whose triggers fire at a time or an event; the engine runs each against `simnode` clusters in a synctest bubble and gives its trail, record and events | `pkg/sdk/sim/cmd`, flavor repositories' Go tests |
 | `pkg/sdk/sim/cmd` | chalksim, the simulator's CLI, as a test binary: `chalksim run`, `explore` and `check` of scenario files | `chalkos.tests` simulation tests, `system.build.chalksim` |
 | `pkg/sdk/rotation/rotationtest` | a chalkd node that answers a rotation as chalkd does: the trust, certificate and materials it was delivered and its status, with events in order, holds that stall a node, and an in-memory `rotation.Store` that records the transitions saved and can refuse or fail a save | `pkg/sdk/rotation`, `pkg/chalkctl` |
+| `pkg/lab/labtest` | the harness of the end-to-end tests: VMs with the test firmware and a TPM, labs created through chalklab, chalkctl and the waits | `test/e2e`, flavor repositories' end-to-end tests |
 | `pkg/console/consoletest` | the console's node: a fake client, the nodes it shows, and a terminal of 80 by 25 to compare its screen | `pkg/console` |
 | `pkg/askpassword/askpasswordtest` | systemd's password requests: an `ask.*` file and the socket that records the answers | `pkg/askpassword`, `pkg/console` |
 | `pkg/cli/clitest` | checks of a program's cobra command tree | `pkg/chalkctl`, `pkg/chalkbuild` |
@@ -176,7 +177,7 @@ writable mounts other than an image's exec paths, and the units' sandboxes with 
 allow-lists, `units/` runs an image's unit scripts in namespaces, one file a check, and
 `repo.nix` holds the checks of the Go code, the documentation, the workflows and the examples. `units/` also holds `image-checker`,
 which boots one NixOS VM, as an image's checker needs systemd. `release.nix` holds the checks
-of the release images and the SBOMs, `e2e.nix` the end-to-end checks, `eval.nix` the evaluation
+of the release images and the SBOMs, `e2e.nix` the end-to-end checks, built with `chalkos.lib.e2eCheck` as a flavor's are, `eval.nix` the evaluation
 tests, `tiers.nix` the tiers CI runs the checks in, `default.nix` the `ci-tiers` check, and
 `lib.nix` what they share, with the shell functions the check scripts call: `fail`, `retry` and
 `refuses`, and for the unit checks `netns`, `veth`, `forwarding`, `document` and `stub`. The
@@ -308,7 +309,7 @@ share. The `ci-tiers` check fails when a file of `test/e2e/*_test.go` has no row
 | `installer_test.go` | `TestInstallerInstallsOntoLVMDisk`, `TestInstallerISOBoots` | `e2e-installer`, `e2e-iso` |
 | `upgrade_test.go` | `TestUpgrade` | `e2e-upgrade` |
 | `core_test.go`, `lab_test.go`, `ntp_test.go` | `TestCoreCluster`, creating a lab through chalklab, the test's NTP server | `e2e-core` |
-| `helpers_test.go`, `chalkd_test.go` | `TestMain`, starting a node's VM, reaching its chalkd and running chalkctl | every check |
+| `helpers_test.go`, `chalkd_test.go` | `TestMain`, the steps of `pkg/lab/labtest` under short names, preparing disks and images, reaching a node's chalkd | every check |
 | `registry_test.go` | registries the tests serve, of chalkos images | `e2e-installer`, `e2e-upgrade` |
 
 A VM gets 2 CPUs and 2048 MiB of memory unless its test asks for less, on a 16 GiB sparse disk.

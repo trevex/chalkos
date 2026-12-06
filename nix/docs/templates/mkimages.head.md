@@ -185,6 +185,10 @@ mkImage did not build, such as the installer:
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.
 
+`e2eCheck`, beside them, defines a check that boots images in chalklab VMs and runs a Go test
+package of end-to-end tests against them. [Write a flavor out of
+tree](../build/write-a-flavor.md#run-end-to-end-tests-on-vms) lists its arguments.
+
 mkImage takes the arguments below except `images` and `installer`, and one image's `name`,
 `platform` and `modules` in place of `modules`. mkInstaller takes them except `images` and
 `installer`, with the installer's modules as `modules`.

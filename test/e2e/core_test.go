@@ -77,7 +77,7 @@ func TestCoreCluster(t *testing.T) {
 		// c1, at the Endpoint issuer.
 		certs := map[string]*x509.Certificate{}
 		for _, name := range names {
-			cert, err := peerCertificate(nodes[name].addr)
+			cert, err := peerCertificate(nodes[name].Addr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,21 +87,21 @@ func TestCoreCluster(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range names {
-			renewed(t, name+"'s node certificate renewed by the node", nodes[name].addr, certs[name], 2*time.Minute)
+			renewed(t, name+"'s node certificate renewed by the node", nodes[name].Addr, certs[name], 2*time.Minute)
 		}
 		if out, err := ctl(t, "logs", "c1", "--unit", "chalkd.service"); err != nil || !strings.Contains(out, "issued a node certificate for c2") || strings.Contains(out, "issued a node certificate for c1") {
 			t.Errorf("c1's journal does not show c2's renewal through c1 alone: %v", err)
 		}
 		// chalkctl node renew renews either all the same.
 		for _, name := range names {
-			before, err := peerCertificate(nodes[name].addr)
+			before, err := peerCertificate(nodes[name].Addr)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := ctl(t, "node", "renew", name); err != nil {
 				t.Fatal(err)
 			}
-			renewed(t, name+"'s node certificate renewed", nodes[name].addr, before, 2*time.Minute)
+			renewed(t, name+"'s node certificate renewed", nodes[name].Addr, before, 2*time.Minute)
 			// chalkctl verifies the new certificate by the OS CA, through the node CA.
 			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "renewal failing") {
 				t.Errorf("status of %s after the renewal: %v\n%s", name, err, out)
@@ -162,14 +162,14 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 		if err := reads(oldReader, name); err == nil {
 			t.Errorf("a client file of the old OS CA verified %s after the refresh", name)
 		}
-		if err := nodeAccepts(ctx, nodes[name].addr, oldReader); err != nil {
+		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err != nil {
 			t.Errorf("%s refused the certificate of the old OS CA before the finish: %v", name, err)
 		}
 	}
 	rotate("os-ca", "--finish")
 	newReader := reader("reader-after-rotation.json")
 	for _, name := range []string{"c1", "c2"} {
-		if err := nodeAccepts(ctx, nodes[name].addr, oldReader); err == nil {
+		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err == nil {
 			t.Errorf("%s accepted the certificate of the old OS CA after the finish", name)
 		}
 		for _, r := range []string{atPause, newReader} {
@@ -182,10 +182,10 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 
 	start = time.Now()
 	oldNodeCert := nodeCertificate(t, coreCluster, "c2", time.Now())
-	oldNodeCA := servedIssuer(t, nodes["c1"].addr)
+	oldNodeCA := servedIssuer(t, nodes["c1"].Addr)
 	rotate(coreCluster + "/node-ca")
 	for _, name := range []string{"c1", "c2"} {
-		if issuer := servedIssuer(t, nodes[name].addr); bytes.Equal(issuer, oldNodeCA) {
+		if issuer := servedIssuer(t, nodes[name].Addr); bytes.Equal(issuer, oldNodeCA) {
 			t.Errorf("%s serves a certificate of the old node CA after the node CA's rotation", name)
 		}
 		if err := reads(newReader, name); err != nil {
@@ -259,14 +259,14 @@ func coreRevocation(t *testing.T, ctx context.Context, nodes map[string]*node, c
 		return nil
 	})
 	waitFor(t, time.Minute, "c1's agent to reach c2's again", dial)
-	before, err := peerCertificate(c2.addr)
+	before, err := peerCertificate(c2.Addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ctl(t, "node", "renew", "c2"); err != nil {
 		t.Fatalf("node renew c2 after it was unrevoked: %v", err)
 	}
-	renewed(t, "c2's node certificate renewed after it was unrevoked", c2.addr, before, 2*time.Minute)
+	renewed(t, "c2's node certificate renewed after it was unrevoked", c2.Addr, before, 2*time.Minute)
 }
 
 // synchronised waits until chrony on the node follows the NTP server at the address server, as its

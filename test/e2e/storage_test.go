@@ -17,7 +17,7 @@ func TestStorageVolumes(t *testing.T) {
 	system := prepareDisk(t, dir, diskOpts{})
 	data := prepareDataDisk(t, dir)
 	n := startNode(t, lab.VMConfig{Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"), Disks: []lab.VMDisk{system, data}})
-	vm := n.vm
+	vm := n.VM
 
 	readFacts(t, vm, 5*time.Minute)
 	installInPlace(t, n, "chalklab-storage")
