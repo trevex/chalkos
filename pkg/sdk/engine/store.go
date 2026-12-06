@@ -96,38 +96,13 @@ func OpenFileStoreWait(ctx context.Context, dir, cluster, holder string, waiting
 	if waiting != nil {
 		waiting(locked.Holder)
 	}
-	type opened struct {
-		lock *os.File
-		err  error
+	lock, err := atomicfile.LockContext(ctx, filepath.Join(dir, cluster+".lock"), 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("the run lock: %w", err)
 	}
-	done := make(chan opened, 1)
-	go func() {
-		lock, err := atomicfile.Lock(filepath.Join(dir, cluster+".lock"), 0o600, true)
-		done <- opened{lock, err}
-	}()
-	var o opened
-	select {
-	case o = <-done:
-	case <-ctx.Done():
-		// The lock the goroutine takes once the holder leaves is released at once.
-		go func() {
-			if o := <-done; o.err == nil {
-				o.lock.Close()
-			}
-		}()
-		return nil, ctx.Err()
-	}
-	if o.err != nil {
-		return nil, fmt.Errorf("the run lock: %w", o.err)
-	}
-	// The holder may have left as ctx ended, readying both cases: an ended wait takes no lock.
-	if err := ctx.Err(); err != nil {
-		o.lock.Close()
-		return nil, err
-	}
-	s = &FileStore{dir: dir, cluster: cluster, lock: o.lock}
+	s = &FileStore{dir: dir, cluster: cluster, lock: lock}
 	if err := s.SetHolder(holder); err != nil {
-		o.lock.Close()
+		lock.Close()
 		return nil, err
 	}
 	return s, nil

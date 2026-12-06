@@ -257,10 +257,12 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 		t.Fatalf("w1 after the failed wait %+v", nr)
 	}
 	// The node goes down for the reboot it was sent only once the resume waits for it.
-	statuses := 0
+	const waiting = "w1: was sent its reboot before the run was resumed; waiting for it to boot next"
+	booted := false
 	n.mu.Lock()
 	n.noBoot, n.onStatus = false, func(bool) error {
-		if statuses++; statuses == 6 {
+		if !booted && out.has(waiting) {
+			booted = true
 			n.boot++
 			n.running, n.staged, n.active = n.staged, n.running, false
 		}
@@ -274,7 +276,7 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	if _, err := l.resume(store, &out, rec, l.upgradeRequest(UntilReboot, "w1")); err != nil {
 		t.Fatalf("%v\n%s", err, &out)
 	}
-	if got := l.taken(); n.called("Reboot") != 1 || n.called("Upgrade") != 1 || !slices.Equal(got, []string{"uncordon w1 via cp1"}) || !slices.Equal(n.running, root(2)) || !out.has("w1: was sent its reboot before the run was resumed; waiting for it to boot next") {
+	if got := l.taken(); n.called("Reboot") != 1 || n.called("Upgrade") != 1 || !slices.Equal(got, []string{"uncordon w1 via cp1"}) || !slices.Equal(n.running, root(2)) || !out.has(waiting) {
 		t.Errorf("w1 got %v, hooks %q, runs %x\n%s", n.calls, got, n.running, &out)
 	}
 }

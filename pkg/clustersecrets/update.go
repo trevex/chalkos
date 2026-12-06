@@ -226,38 +226,13 @@ func lockFileWait(w Wait, path string) (*os.File, error) {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		name = real
 	}
-	type locked struct {
-		f   *os.File
-		err error
-	}
-	done := make(chan locked, 1)
-	go func() {
-		f, err := atomicfile.Lock(name+".lock", 0o600, true)
-		done <- locked{f, err}
-	}()
 	ctx := w.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	select {
-	case l := <-done:
-		if l.err != nil {
-			return nil, fmt.Errorf("lock the secrets file: %w", l.err)
-		}
-		// The holder may have left as ctx ended, readying both cases: an ended wait takes no
-		// lock.
-		if err := ctx.Err(); err != nil {
-			l.f.Close()
-			return nil, err
-		}
-		return l.f, nil
-	case <-ctx.Done():
-		// The lock the goroutine takes once the holder leaves is released at once.
-		go func() {
-			if l := <-done; l.err == nil {
-				l.f.Close()
-			}
-		}()
-		return nil, ctx.Err()
+	lock, err = atomicfile.LockContext(ctx, name+".lock", 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("lock the secrets file: %w", err)
 	}
+	return lock, nil
 }
