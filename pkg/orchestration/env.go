@@ -358,6 +358,8 @@ type Program struct {
 	// reads are the configs whose documents the expression reads; out the type it gives.
 	reads configReads
 	out   *types.Type
+	// names are the variables the expression names, the only ones an evaluation converts.
+	names map[string]bool
 }
 
 type programKey struct {
@@ -428,7 +430,7 @@ func (c *Compiled) program(place Place, op, expr string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep()), out: checked.OutputType()}
+	p := &Program{Place: place, Expr: expr, prg: prg, reads: configReadsOf(checked.NativeRep()), out: checked.OutputType(), names: namesOf(checked.NativeRep())}
 	c.byKey[key] = p
 	return p, nil
 }
@@ -446,9 +448,13 @@ func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (an
 	if err != nil {
 		return nil, err
 	}
-	in := make(map[string]any, len(vars))
+	// Only the variables the expression names are converted: a step's "on" that does not read
+	// the cluster does not copy every node of it.
+	in := make(map[string]any, len(p.names))
 	for k, v := range vars {
-		in[k] = schema.MapJSON(v, celLeaf)
+		if p.names[k] {
+			in[k] = schema.MapJSON(v, celLeaf)
+		}
 	}
 	out, _, err := p.prg.Eval(in)
 	if err != nil {
