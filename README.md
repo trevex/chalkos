@@ -58,7 +58,7 @@ machine with Secure Boot and a TPM. It needs an x86-64 Linux machine with Nix an
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.16.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.17.0";
   outputs = { self, chalkos, ... }: {
     packages.x86_64-linux.node-kvm = (chalkos.lib.mkImages {
       osCA = ./secrets.pub.json;
@@ -74,7 +74,7 @@ In a git repository with the fleet documents `chalkos.yaml`, a node's config and
 
 <!-- x-release-please-start-version -->
 ```sh
-nix shell github:chalkos-dev/chalkos/v0.16.0#chalkctl github:chalkos-dev/chalkos/v0.15.0#chalklab
+nix shell github:chalkos-dev/chalkos/v0.17.0#chalkctl github:chalkos-dev/chalkos/v0.15.0#chalklab
 chalkctl gen secrets --plaintext
 git add flake.nix secrets.pub.json && nix build .#node-kvm -o images/node-kvm
 chalklab create --secrets=secrets.json
