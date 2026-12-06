@@ -68,6 +68,27 @@ func TestRevokeWritesACutoff(t *testing.T) {
 	}
 }
 
+// TestRevokeKeepsALaterCutoff never moves a cutoff back: one moved past a certificate handed to
+// the revoked node stays, so revoking again within that second still refuses the certificate.
+func TestRevokeKeepsALaterCutoff(t *testing.T) {
+	s := generate(t)
+	if _, err := s.Revoke("cp2", "", now); err != nil {
+		t.Fatal(err)
+	}
+	issued := now.Add(2 * time.Second)
+	moved, ok, err := s.MoveCutoff("cp2", issued)
+	if err != nil || !ok {
+		t.Fatalf("MoveCutoff = %v, %v", ok, err)
+	}
+	e, err := s.Revoke("cp2", "again", issued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.IssuedBefore.Equal(moved.IssuedBefore) || e.Reason != "again" {
+		t.Errorf("Revoke = %+v, want the cutoff %v kept with the new reason", e, moved.IssuedBefore)
+	}
+}
+
 func TestRetire(t *testing.T) {
 	s := generate(t)
 	gen := s.TrustGeneration
