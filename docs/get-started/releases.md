@@ -45,6 +45,30 @@ distributions built with chalkos live in [chalk8s](https://github.com/chalkos-de
 chalkos's coming format release. Labs and clusters that run them, and the images that v0.15 and
 earlier releases published, stay on chalkos v0.15.
 
+## The format release after v0.15
+
+The release after v0.15.0 changes the formats chalkos writes and reads, and it reads none of
+v0.15's. It ships without the Kubernetes and router flavors. Plan it as a new fleet, not an
+upgrade:
+
+- Its chalkctl refuses the files v0.15 and earlier releases wrote, such as their secrets file.
+- Its chalkctl and chalkd refuse images built with v0.15, and nodes that run them: an upgrade from
+  a v0.15 image to an image of the new release does not run.
+- No tool converts the files. Set the fleet up again: write new fleet documents, generate a new
+  secrets file with `chalkctl gen secrets`, build the images from the new release, and install
+  every node with `chalkctl install`, as the [Quick start](quick-start.md) does.
+
+```console
+$ chalkctl gen secrets --recipient age1…
+$ chalkctl install node1 --fingerprint 9f86…
+```
+
+Kubernetes and router images stay on chalkos v0.15, with the chalkctl of v0.15, until
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos) publish their own releases built on the new
+chalkos. Keep the v0.15 chalkctl and secrets file for those fleets beside the new ones; the two
+releases share no files.
+
 ## Download chalkctl and the installer
 
 Download chalkctl, the checksums and the signature bundles from the release, and check each file
