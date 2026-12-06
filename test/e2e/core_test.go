@@ -19,6 +19,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -45,7 +46,7 @@ func TestCoreCluster(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_CHALKLAB", "CHALKLAB_KVM_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
 	ctx := context.Background()
-	startNTP(t)
+	labtest.StartNTP(t)
 	nodes, _, _, state := startLab(t, dir, coreLab, "core-lab.yaml")
 	// The rotations update the secrets file: every chalkctl call from here on reads a copy.
 	t.Setenv("CHALKLAB_SECRETS", copySecrets(t, dir))
@@ -62,7 +63,7 @@ func TestCoreCluster(t *testing.T) {
 			if err := installedNodeAnswers(nodes[name], name); err != nil {
 				t.Fatal(err)
 			}
-			synchronised(t, ctl, name, testNTP)
+			synchronised(t, ctl, name, labtest.NTPAddress)
 			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "failed unit") {
 				t.Errorf("status of %s shows a failed unit: %v\n%s", name, err, out)
 			}
