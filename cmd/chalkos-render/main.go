@@ -20,6 +20,8 @@ import (
 	"text/template/parse"
 
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	networkdoutput "github.com/chalkos-dev/chalkos/pkg/outputs/networkd"
+	outputrender "github.com/chalkos-dev/chalkos/pkg/outputs/render"
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
@@ -93,7 +95,11 @@ func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 	case args[0] == "documents" && len(args) > 1:
 		return writeDocuments(args[1:], in, out)
 	case args[0] == "networkd" && len(args) == 2:
-		return renderNetworkd(args[1], in, out)
+		units, err := networkdoutput.Render(args[1], documents(in))
+		if err != nil {
+			return err
+		}
+		return units.Write(out)
 	}
 	return errUsage
 }
@@ -235,7 +241,7 @@ func writeDocuments(kinds []string, in map[string]any, out string) error {
 		}
 		for _, d := range docs {
 			obj, _ := d.(map[string]any)
-			name, err := documentName(kind, obj)
+			name, err := outputrender.DocumentName(kind, obj)
 			if err != nil {
 				return err
 			}
