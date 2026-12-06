@@ -3,9 +3,11 @@ package sim
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing/synctest"
 	"time"
 
@@ -27,8 +29,9 @@ type runtime struct {
 	clusters map[string]*simnode.Cluster
 	// wake hears that something happened: an event, a run that ended, an action that was due.
 	wake chan struct{}
-	// starts are the actions due at the start, before any run.
+	// starts are the actions due at the start, before any run; timed those due at a time.
 	starts []action
+	timed  []timed
 	// models are each cluster's model state, without a model nil; imageNames the images' names
 	// by root hash; runKinds the runs' kinds by name.
 	models     map[string]*modelState
@@ -53,6 +56,15 @@ type runtime struct {
 	// way, by cluster and executor.
 	crashed map[[2]string]bool
 	running map[[2]string]*runWatch
+	// stores are the executors' stores, by cluster and executor; ctls the runs' controls.
+	stores map[[2]string]*engine.MemoryStore
+	ctls   map[string]*runCtl
+}
+
+// timed is an action due at a virtual time since the start.
+type timed struct {
+	at  time.Duration
+	act action
 }
 
 // action is what a trigger does, with the lock of cluster held, or no lock without a cluster.
@@ -88,6 +100,7 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 	rt := &runtime{sc: sc, w: w, res: res, clusters: map[string]*simnode.Cluster{}, wake: make(chan struct{}, 1),
 		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}, sometimes: map[string]bool{},
 		crashed: map[[2]string]bool{}, running: map[[2]string]*runWatch{},
+		stores: map[[2]string]*engine.MemoryStore{}, ctls: map[string]*runCtl{},
 		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
 	for _, img := range sc.Images {
 		rt.imageNames[string(img.root())] = img.Name
@@ -107,8 +120,19 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 		}
 		rt.clusters[c.Name] = cl
 	}
-	for i, r := range sc.Runs {
+	for i, r := range sc.runs() {
+		ctl := &runCtl{stopper: engine.NewStopper(), lease: &lease{}}
+		rt.ctls[r.Name] = ctl
 		rt.at(fmt.Sprintf("runs[%d].at", i), r.At, action{do: func() { rt.start(r) }})
+		if !r.Stop.IsZero() {
+			rt.at(fmt.Sprintf("runs[%d].stop", i), r.Stop, action{do: func() { ctl.stopper.Stop() }})
+		}
+		if !r.Crash.IsZero() {
+			rt.at(fmt.Sprintf("runs[%d].crash", i), r.Crash, action{cluster: r.Cluster, do: func() { rt.crash(r) }})
+		}
+		if !r.LeaseLapses.IsZero() {
+			rt.at(fmt.Sprintf("runs[%d].leaseLapses", i), r.LeaseLapses, action{do: func() { ctl.lease.lapsed.Store(true) }})
+		}
 	}
 	for i, a := range sc.Hooks {
 		rt.hooks = append(rt.hooks, rt.window(fmt.Sprintf("hooks[%d]", i), a.Window))
@@ -148,7 +172,8 @@ func (rt *runtime) at(path string, t Trigger, act action) {
 	case t.At == 0:
 		rt.starts = append(rt.starts, act)
 	default:
-		rt.after(t.At, act)
+		// simulate arms it, once every trigger is registered.
+		rt.timed = append(rt.timed, timed{t.At, act})
 	}
 }
 
@@ -339,9 +364,11 @@ func fault(cl *simnode.Cluster, f Fault) (revert func()) {
 }
 
 // start starts r on its cluster, through its executor's view, with a store that records the
-// run's changes as events.
+// run's changes as events; the store is the executor's, which a resume of its run reads. A
+// crashed executor's next run gets a new view, as a new process does.
 func (rt *runtime) start(r Run) {
 	cl := rt.clusters[r.Cluster]
+	ctl := rt.ctls[r.Name]
 	rt.mu.Lock()
 	rt.active++
 	key := [2]string{r.Cluster, r.executor()}
@@ -350,18 +377,37 @@ func (rt *runtime) start(r Run) {
 		view = cl.View(r.executor())
 		rt.views[key] = view
 	}
+	store, ok := rt.stores[key]
+	if !ok {
+		store = &engine.MemoryStore{}
+		rt.stores[key] = store
+	}
 	w := &runWatch{last: time.Now(), kinds: map[string]bool{}}
 	rt.running[key] = w
-	rt.mu.Unlock()
+	// A crashed executor's next run is a new process, whose requests are no dead executor's.
+	delete(rt.crashed, key)
 	ctx, cancel := context.WithCancel(rt.ctx)
+	ctl.view, ctl.cancel, ctl.out = view, cancel, &lines{said: w.said}
+	ctl.rec = &recorder{store: store, c: cl, rt: rt, watch: w, run: r.Name, executor: r.executor()}
+	rt.mu.Unlock()
+	ctx = engine.WithStopper(ctx, ctl.stopper)
 	done := make(chan struct{})
 	go rt.watchRun(r, w, time.Now(), cancel, done)
 	go func() {
 		defer cancel()
-		trail, rec := run(ctx, cl, view, &recorder{c: cl, rt: rt, watch: w, run: r.Name, executor: r.executor()}, r, w.said)
+		// start runs in OnEvent too, under the cluster's lock: the run's goroutine records.
+		if r.Resume != "" {
+			cl.Record(simnode.Event{Kind: KindResume, Run: r.Resume, Executor: r.executor()})
+		}
+		trail, rec := run(ctx, cl, view, ctl, r)
 		close(done)
+		if ctl.rec.killed() {
+			// A crashed run's record is what its store kept.
+			rec, _, _ = store.Load(context.Background())
+		}
 		rt.mu.Lock()
 		rt.res.trails[r.Name], rt.res.records[r.Name] = trail, rec
+		ctl.ended = true
 		delete(rt.running, key)
 		rt.active--
 		rt.ended++
@@ -370,11 +416,68 @@ func (rt *runtime) start(r Run) {
 	}()
 }
 
+// CrashDrain is how long a crashed run's goroutines may take to return once its context ended.
+const CrashDrain = 5 * time.Minute
+
+// runCtl is what a run's stop, crash and lease lapse act on, which start sets, under mu.
+type runCtl struct {
+	stopper *engine.Stopper
+	lease   *lease
+	view    *simnode.View
+	cancel  context.CancelFunc
+	out     *lines
+	rec     *recorder
+	ended   bool
+}
+
+// lease is a run's lease, which a trigger lets lapse.
+type lease struct{ lapsed atomic.Bool }
+
+func (l *lease) Check(time.Time) error {
+	if l.lapsed.Load() {
+		return errors.New("the executor's lease lapsed")
+	}
+	return nil
+}
+
+// crash kills run r's executor, with the lock of r's cluster held: its view refuses every call,
+// its store keeps nothing more, its trail ends and its context is cancelled. Its goroutines must
+// return within CrashDrain.
+func (rt *runtime) crash(r Run) {
+	rt.mu.Lock()
+	ctl := rt.ctls[r.Name]
+	started := ctl.cancel != nil && !ctl.ended
+	if started {
+		// The executor's next run is a new process, with a view of its own.
+		delete(rt.views, [2]string{r.Cluster, r.executor()})
+	}
+	rt.mu.Unlock()
+	if !started {
+		rt.problem("run %s: its crash came while it did not run", r.Name)
+		return
+	}
+	ctl.view.CrashLocked()
+	ctl.rec.kill()
+	ctl.out.kill()
+	ctl.cancel()
+	rt.after(CrashDrain, action{do: func() {
+		rt.mu.Lock()
+		ended := ctl.ended
+		rt.mu.Unlock()
+		if !ended {
+			rt.problem("run %s: the engine did not return within %v of its executor's crash: it ignores cancellation", r.Name, CrashDrain)
+		}
+	}})
+}
+
 // simulate does what is due at the start and waits until every run ended, or none can start
 // any more: no run is under way, no action is due and no node's boot is. It gives the problems
 // of the simulation: the triggers that never fired.
 func (rt *runtime) simulate(ctx context.Context) []string {
 	rt.ctx = ctx
+	for _, t := range rt.timed {
+		rt.after(t.at, t.act)
+	}
 	for _, act := range rt.starts {
 		rt.do(act)
 	}
@@ -416,13 +519,15 @@ func (rt *runtime) booting() bool {
 // as events of the run: "run R started", "paused", "resumed", the final state, "stage S" once a
 // stage runs, and "wave K" once a node of a stage's Kth wave left Pending.
 type recorder struct {
-	engine.MemoryStore
+	store         *engine.MemoryStore
 	c             *simnode.Cluster
 	rt            *runtime
 	watch         *runWatch
 	run, executor string
 
 	mu sync.Mutex
+	// dead is set once the run's executor crashed: it saves nothing more.
+	dead bool
 	// last is the record saved last.
 	last   *engine.Record
 	state  engine.RunState
@@ -432,7 +537,10 @@ type recorder struct {
 
 // Save saves rec and records what changed since the record saved before.
 func (r *recorder) Save(ctx context.Context, rec *engine.Record, version string) (string, error) {
-	v, err := r.MemoryStore.Save(ctx, rec, version)
+	if r.killed() {
+		return version, nil
+	}
+	v, err := r.store.Save(ctx, rec, version)
 	if err != nil || rec.ID == "" {
 		return v, err
 	}
@@ -452,6 +560,31 @@ func (r *recorder) Save(ctx context.Context, rec *engine.Record, version string)
 		r.c.Record(simnode.Event{Kind: KindRun, Run: r.run, Executor: r.executor, Detail: detail})
 	}
 	return v, nil
+}
+
+// Load loads the executor's record.
+func (r *recorder) Load(ctx context.Context) (*engine.Record, string, error) {
+	return r.store.Load(ctx)
+}
+
+// Trail appends to the run's trail, unless its executor crashed.
+func (r *recorder) Trail(ctx context.Context, e engine.TrailEntry) error {
+	if r.killed() {
+		return nil
+	}
+	return r.store.Trail(ctx, e)
+}
+
+func (r *recorder) kill() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dead = true
+}
+
+func (r *recorder) killed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dead
 }
 
 // runStates are the words of the events of a run that reaches a state.
