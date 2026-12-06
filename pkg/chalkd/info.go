@@ -24,7 +24,7 @@ func (s *Server) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoR
 		Fingerprint: s.CurrentFingerprint(),
 		Image:       release["CHALKOS_IMAGE"],
 		Platform:    release["CHALKOS_PLATFORM"],
-		Flavor:      s.Plugins.Flavor(),
+		Flavor:      s.flavorName(),
 		// In every mode: the installer and maintenance mode load the policy too.
 		ModulePolicy:   s.modulePolicyStatus(ctx),
 		ChalkosVersion: version.Version,

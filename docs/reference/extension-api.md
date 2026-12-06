@@ -252,8 +252,8 @@ The hooks of the image's flavor, those chalkd itself calls, and its orchestratio
 
 Type: map of submodule · Default: `{ }` · Declared in: [modules/node/orchestration.nix](https://github.com/trevex/chalkos/blob/main/modules/node/orchestration.nix)
 
-The hooks of the image's flavor by name: programs built with `pkg/hook`, or the built-in
-hooks of chalkd's plugin for the flavor. Their argument and facts schemas, effects and
+The hooks of the image's flavor by name: programs built with `pkg/hook`. Their argument and
+facts schemas, effects and
 reasons come from each program's Describe when the image builds. A hook program runs in a
 transient unit with `sandbox` on top of chalkd's floor: no capabilities, no devices, a
 private /tmp and STATE hidden; the sandbox widens it, as with `CapabilityBoundingSet`,
@@ -263,7 +263,6 @@ The options within each, by their path below `chalkos.hooks`:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `<name>.builtin`{ #chalkoshooksbuiltin } | boolean | `false` | Whether the hook is a built-in hook of chalkd's plugin for the image's flavor. |
 | `<name>.materials`{ #chalkoshooksmaterials } | list of string | `[ ]` | Materials of `chalkos.secrets`, and `node` for the node's own certificate and key, that the hook program gets as its credentials `material_<material>.<file>`, as a unit of `chalkos.secrets.grantTo` does. chalkd copies them for the hook when it runs it. Example: `[ "etcdCA" "node" ]` |
 | `<name>.on`{ #chalkoshookson } | function returning function returning attribute set, read-only | — | `hooks.<name>.on <where> <step>` is a step that calls this hook. |
 | `<name>.program`{ #chalkoshooksprogram } | list of a program and its arguments, command or package or null | `null` | The hook program, built with pkg/hook, which serves every hook of its Describe. |
@@ -839,9 +838,10 @@ carries one flavor at most. This module turns the files of `./examples` into tes
 }
 ```
 
-A node runs the flavor's API only with a chalkd built with the flavor's plugin.
-[Build programs with a flavor of your own](../contribute/internals/flavors.md#build-programs-with-a-flavor-of-your-own)
-shows how to build one and put it in the image.
+The stock chalkd runs every flavor: a flavor's own work runs in its hook programs and its own
+units.
+[The flavor's part on the node](../contribute/internals/flavors.md#the-flavors-part-on-the-node)
+lists what a flavor's module declares.
 
 Sources: the option declarations of the node modules in `modules/node/`, through
 nixosOptionsDoc, and `lib/chalkos.nix`.

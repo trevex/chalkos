@@ -16,7 +16,6 @@ buildGoProgram {
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/chalkd
-    ../../pkg/chalkd/flavor
     ../../pkg/chalkd/renewal
     ../../pkg/chalkd/rpc
     ../../pkg/check
@@ -51,6 +50,7 @@ buildGoProgram {
     ../../pkg/modulepolicy
     ../../pkg/networkdschema
     ../../pkg/nodeconfig
+    ../../pkg/nodetrust
     ../../pkg/ociimage
     ../../pkg/orchestration
     ../../pkg/outputs

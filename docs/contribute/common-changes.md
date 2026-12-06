@@ -14,14 +14,12 @@ files.
 
 ## Add a node API method
 
-The node API is `NodeService` in `api/chalkos/node/v1/node.proto`. A flavor's API is a service of
-its own, which the flavor's repository declares and serves through its chalkd plugin; the steps
-differ where noted.
+The node API is `NodeService` in `api/chalkos/node/v1/node.proto`. chalkd serves no API of a
+flavor: a flavor's API runs in its own units.
 
 1. Declare the RPC and its request and response messages in the proto file. Its comment says
    what it does, and ends with the modes and least role it is available in, such as
-   `Available in normal mode to operators.` A flavor's RPC adds the flavor:
-   `Available in normal mode to admins, on images with the acmedb flavor.` When the console may
+   `Available in normal mode to operators.` When the console may
    call it, add `The console may call it.`
 2. Generate the Go code and the API reference page:
 
@@ -31,17 +29,15 @@ differ where noted.
 
     This writes `pkg/api/node/v1/` and `docs/reference/api.md`.
 
-3. Implement the handler. A node API method is a method of `*Server` in `pkg/chalkd`. A flavor's
-   method belongs to its chalkd plugin.
+3. Implement the handler, a method of `*Server` in `pkg/chalkd`.
 4. Give the procedure its permission: the modes, the least role and the console's access. The
-   node API's are in `permissions` in `pkg/chalkd/server.go`, and a flavor's come from its
-   plugin's `Permissions`. chalkd refuses a procedure without an entry.
+   node API's are in `permissions` in `pkg/chalkd/server.go`. chalkd refuses a procedure without an
+   entry.
 5. Run the permission test of the API: `TestNodeAPIPermissions` in `pkg/chalkd/server_test.go`,
-   or the flavor's own. Both call `flavortest.CheckAPI`, which
+   which calls `rpctest.CheckAPI`, which
    fails unless each RPC's comment and its permission agree.
 6. Call the method from chalkctl. `client.Conn` embeds the generated `NodeServiceClient`, so a
-   command calls `conn.<Method>`. A flavor's chalkctl plugin creates its service's client on the
-   connection.
+   command calls `conn.<Method>`.
 7. Add the command that uses it, as the next checklist describes, and the tests of the handler.
 8. Build the checks `api-generated`, `docs-generated`, `go-unit` and `go-lint`.
 
@@ -112,10 +108,9 @@ into the generic parts the flavor builds on, so every flavor can use it.
    [Declare a kind](../build/declare-a-kind.md) describes. `pkg/constants/constants.json` names
    only chalkos's own groups.
 3. Go plugins are optional. When a flavor needs one, extend the interface it implements, in
-   `pkg/sdk/flavor`, `pkg/chalkd/flavor` or `pkg/chalkctl/flavor`, with an optional interface
+   `pkg/sdk/flavor` or `pkg/chalkctl/flavor`, with an optional interface
    that a program finds by type assertion, and document it on [Flavors](internals/flavors.md).
-4. Test the change with the `acmedb` flavor of `pkg/chalkctl/thirdparty_test.go`,
-   `pkg/chalkd/thirdparty_test.go` and `pkg/chalkd/daemon/flavors_test.go`, or with `chalktest`
+4. Test the change with the `acmedb` flavor of `pkg/chalkctl/thirdparty_test.go`, or with `chalktest`
    when it concerns hooks or the descriptor. `chalkosLib.orchestrationTest` tests a run of a
    descriptor, as [Image tests](testing.md#image-tests) describes.
 5. Add a row for each new directory of Go code to [Packages and programs](packages.md).

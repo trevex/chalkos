@@ -1,6 +1,6 @@
-// Package flavortest checks a flavor's API against the permissions its plugin gives, and the
-// arguments its commands refuse, for the tests of chalkd and of its plugins.
-package flavortest
+// Package rpctest checks the node API against the permissions chalkd gives its procedures, and
+// the arguments chalkd's commands refuse, for chalkd's tests.
+package rpctest
 
 import (
 	"os"

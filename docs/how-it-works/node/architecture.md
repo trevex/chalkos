@@ -117,17 +117,14 @@ starts and reports the flavor in `Info` and `Contract`.
 
 A hook is one step of the flavor's orchestration that the flavor writes itself: a gate, an action,
 a fact, a health check or a plan. chalkd runs each hook on its node through the
-[hook API](../../reference/api.md#hookservice): a hook program in a transient systemd unit, or a
-built-in hook of a flavor plugin in chalkd's own process. The orchestration descriptor tells
+[hook API](../../reference/api.md#hookservice): a hook program in a transient systemd unit. The orchestration descriptor tells
 chalkctl in which order, and around which hooks, it upgrades, reboots and reconfigures the
 flavor's nodes. [Write a hook](../../build/write-a-hook.md) and
 [Orchestrate a flavor](../../build/orchestrate-a-flavor.md) build both.
 
-chalkos's own chalkd and chalkctl carry no flavor plugin. A flavor that needs code in chalkd's
-process, such as a loop that holds state between deliveries, builds its own chalkd from
-`pkg/chalkd/daemon` with a plugin. chalkd starts the plugin only on an image that carries its
-flavor. The flavor's units run commands of its own binary, never of chalkd, and its effects
-restart, reload or run those units and programs.
+chalkd carries no flavor's code, and every image runs the same chalkd. A flavor's work that holds
+state between deliveries runs in its own units, which run its own binary; its effects restart,
+reload or run those units and programs.
 
 Kubernetes and router distributions built with chalkos live in
 [chalk8s](https://github.com/chalkos-dev/chalk8s) and

@@ -25,7 +25,7 @@ const tableJSON = `{
     },
     "member-remove": {"program": ["/nix/store/aaaa-acmedb-hooks/bin/acmedb-hooks"], "role": "admin",
       "schema": {"name": "member-remove", "effect": "EFFECT_WRITE", "args": {"type": "object"}, "facts": {"type": "object"}, "timeout": "300s"}},
-    "facts": {"builtin": true, "role": "reader",
+    "facts": {"program": ["/nix/store/aaaa-acmedb-hooks/bin/acmedb-hooks"], "role": "reader",
       "schema": {"name": "facts", "effect": "EFFECT_READ", "args": {"type": "object"}, "facts": {"type": "object"}, "timeout": "10s"}}
   }
 }`
@@ -48,7 +48,7 @@ func TestParseTable(t *testing.T) {
 	if schema.Effect != hookv1.HookSchema_EFFECT_READ || schema.Timeout.AsDuration().String() != "30s" || schema.Reasons[0] != "LAGGING" {
 		t.Errorf("schema %v", schema)
 	}
-	if entry, schema, ok := table.Hook("facts"); !ok || !entry.Builtin || schema.Name != "facts" {
+	if entry, schema, ok := table.Hook("facts"); !ok || len(entry.Program) != 1 || schema.Name != "facts" {
 		t.Errorf("facts: %+v %v %v", entry, schema, ok)
 	}
 	if _, _, ok := table.Hook("nope"); ok {
@@ -87,10 +87,10 @@ func TestParseTableRefuses(t *testing.T) {
 		"another version": {func(m map[string]any) { m["apiVersion"] = "hooks.chalkos.dev/v2" },
 			"hooks.json is of hooks.chalkos.dev/v2; this chalkd reads hooks.chalkos.dev/v1"},
 		"an unknown field": {func(m map[string]any) { m["extra"] = 1 }, `unknown field "extra"`},
-		"builtin and program": {func(m map[string]any) { hookOf(m, "facts")["program"] = []string{"/bin/x"} },
-			"hook facts: both builtin and a program"},
-		"neither": {func(m map[string]any) { delete(hookOf(m, "facts"), "builtin") },
-			"hook facts: neither builtin nor a program"},
+		"a built-in hook": {func(m map[string]any) { hookOf(m, "facts")["builtin"] = true },
+			`unknown field "builtin"`},
+		"no program": {func(m map[string]any) { delete(hookOf(m, "facts"), "program") },
+			"hook facts: it names no program"},
 		"a role": {func(m map[string]any) { hookOf(m, "facts")["role"] = "root" },
 			`hook facts: the role "root" is none of reader, operator, admin and node`},
 		"a relative program": {func(m map[string]any) { hookOf(m, "caught-up")["program"] = []string{"bin/x"} },

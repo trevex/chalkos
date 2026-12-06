@@ -24,10 +24,9 @@ A hook is one step of a flavor's orchestration that the flavor writes itself:
 | plan | lists the steps a change takes | the order to upgrade the nodes in |
 
 chalkd runs every hook on a node, through `HookService.Run` of the
-[hook API](../reference/api.md#hookservice). A hook is built in or a program. A built-in hook is
-Go code in chalkd's flavor plugin and runs in chalkd's own process. A hook program ships in the
-image, and chalkd starts it once per call in a transient systemd unit. Both are written with the
-same Go package, `pkg/hook`.
+[hook API](../reference/api.md#hookservice). A hook is a program: it ships in the image, and chalkd
+starts it once per call in a transient systemd unit. Hook programs are written with the Go package
+`pkg/hook`.
 
 Each hook declares its effect:
 
@@ -176,8 +175,7 @@ response. A panic while the hook runs exits 1 with the panic and its stack on st
 `SIGTERM` cancels the hook's context. `hook.Serve` sets the process's `slog` default logger, and
 with it the `log` package's output, to write JSON lines to standard error, so
 `slog.Info("lag", "bytes", lag)` becomes a journal line with a `bytes` field. `c.Log`, the call's
-logger, writes to the same place. A built-in hook of a chalkd plugin logs through `c.Log`, because
-chalkd's default logger is not the call's: `c.Log.Info("lag", "bytes", lag)` works in both.
+logger, writes to the same place.
 
 ### Arguments and facts
 
@@ -290,8 +288,8 @@ run as the program never reaches `m.Run`.
 
 ## Declare it in the image
 
-The flavor's module names each hook in `chalkos.hooks` with `chalkosLib.hook`: its program, or
-`builtin = true` for a hook of chalkd's plugin for the flavor, and the role a caller needs.
+The flavor's module names each hook in `chalkos.hooks` with `chalkosLib.hook`: its program and the
+role a caller needs.
 Schemas, effects and reasons come from the program's own description, so the module repeats none
 of them:
 
@@ -317,8 +315,7 @@ in
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `program` | `null` | the hook program, a package or a list of a program and its arguments |
-| `builtin` | `false` | a built-in hook of chalkd's plugin for the image's flavor; give it or `program` |
+| `program` | required | the hook program, a package or a list of a program and its arguments |
 | `role` | `"operator"` | the role a caller needs: `reader`, `operator`, `admin`, or `node` for the cluster's other nodes |
 | `sandbox` | `chalkosLib.sandbox.hardened` | the hook unit's settings on top of chalkd's floor |
 | `materials` | `[ ]` | materials of `chalkos.secrets`, and `node` for the node's own certificate and key, the program gets as its credentials `material_<material>.<file>`, as a granted unit does |

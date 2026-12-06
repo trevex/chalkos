@@ -147,9 +147,6 @@ applied, and no unit of the boot may have failed. A unit of the boot is one that
 start do not count, nor do the units listed in
 [`chalkos.upgrade.healthIgnoreUnits`](../../reference/image-options.md#chalkosupgradehealthignoreunits).
 
-A flavor plugin built into a flavor's own chalkd may check the flavor's services in place of the
-units, once they run; until then the criteria above decide.
-
 The units of
 [`chalkos.upgrade.healthUnits`](../../reference/image-options.md#chalkosupgradehealthunits), such as
 a flavor's own services, must be active. One still starting keeps the boot waiting, and the check

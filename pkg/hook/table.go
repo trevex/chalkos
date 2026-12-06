@@ -49,10 +49,9 @@ type Points struct {
 	DeliveryCheck string `json:"deliveryCheck,omitempty"`
 }
 
-// Entry is one hook of a table: a program, run with Sandbox, or a built-in hook of chalkd's
-// plugin for the flavor, with the role a caller needs and the schema the hook describes.
+// Entry is one hook of a table: a program, run with Sandbox, with the role a caller needs and the
+// schema the hook describes.
 type Entry struct {
-	Builtin bool     `json:"builtin,omitempty"`
 	Program []string `json:"program,omitempty"`
 	Role    string   `json:"role"`
 	// Sandbox are the hook's systemd service settings on top of chalkd's hardened ones, as
@@ -119,11 +118,9 @@ func (t *Table) checkPoints() error {
 // check checks the entry of the hook called name and returns its schema.
 func (e Entry) check(name string) (*hookv1.HookSchema, error) {
 	switch {
-	case e.Builtin && len(e.Program) > 0:
-		return nil, fmt.Errorf("both builtin and a program")
-	case !e.Builtin && len(e.Program) == 0:
-		return nil, fmt.Errorf("neither builtin nor a program")
-	case len(e.Program) > 0 && !filepath.IsAbs(e.Program[0]):
+	case len(e.Program) == 0:
+		return nil, fmt.Errorf("it names no program")
+	case !filepath.IsAbs(e.Program[0]):
 		return nil, fmt.Errorf("the program %q is not an absolute path", e.Program[0])
 	}
 	switch e.Role {

@@ -21,7 +21,7 @@ chalkos works page that explains the mechanism, and covers only the code.
 
     ---
 
-    The flavor contract in pkg/sdk/flavor, the plugins of chalkd and chalkctl, and how a flavor builds programs of its own
+    The flavor contract in pkg/sdk/flavor, a flavor's part on the node, chalkctl's plugins, and how a flavor builds chalkctl with its own
 
 -   __[Config redaction in code](redaction.md)__
 

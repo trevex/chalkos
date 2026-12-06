@@ -28,7 +28,6 @@ import (
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/command"
@@ -57,48 +56,46 @@ type echoFacts struct {
 	Peers   []string `json:"peers"`
 }
 
-// builtins are the test plugin's built-in hooks.
-func builtins() []hook.Handler {
+// extraHooks are hooks the fixture runner serves besides the fixture program's.
+func extraHooks() []hook.Handler {
 	return []hook.Handler{
-		hook.Read("builtin-echo", func(_ context.Context, c hook.Call, a echoArgs) hook.Result[echoFacts] {
+		hook.Read("extra-echo", func(_ context.Context, c hook.Call, a echoArgs) hook.Result[echoFacts] {
 			c.Log.Info("echoing", "message", a.Message)
 			return hook.OK(echoFacts{Message: a.Message, Self: c.Self}, "echoed %q", a.Message)
 		}),
-		hook.Read("builtin-refuse", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[hook.None] {
+		hook.Read("extra-refuse", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[hook.None] {
 			c.Log.Warn("looked at the calendar")
 			return hook.Denied[hook.None]("NOT_TODAY", "the built-in refuses")
 		}, hook.Reasons("NOT_TODAY")),
-		hook.Read("builtin-admin", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
+		hook.Read("extra-admin", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
 			return hook.OK(hook.None{}, "done")
 		}),
-		// builtin-node names the caller it was handed.
-		hook.Read("builtin-node", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[echoFacts] {
+		// extra-node names the caller it was handed.
+		hook.Read("extra-node", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[echoFacts] {
 			if c.Peer == nil {
 				return hook.OK(echoFacts{}, "no peer")
 			}
 			who := c.Peer.GetCommonName() + "@" + c.Peer.GetCluster()
 			return hook.OK(echoFacts{Message: who}, "called by %s", who)
 		}),
-		// builtin-late answers once its deadline passed.
-		hook.Read("builtin-late", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+		// extra-late answers once its deadline passed.
+		hook.Read("extra-late", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 			<-ctx.Done()
 			return hook.OK(hook.None{}, "done, late")
 		}, hook.Timeout(time.Second)),
 	}
 }
 
-// hookTable is the table of an image with the fixture program's hooks and the built-in hooks, of
-// the operator role but builtin-admin and builtin-node; edit changes the schemas first.
+// hookTable is the table of an image with the fixture program's hooks and extraHooks, of the
+// operator role but extra-admin and extra-node; edit changes the schemas first.
 func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *hook.Table {
 	t.Helper()
 	schemas := map[string]*hookv1.HookSchema{}
 	for _, s := range hook.Describe(fixture.Handlers()...).Hooks {
 		schemas[s.Name] = s
 	}
-	builtin := map[string]bool{}
-	for _, h := range builtins() {
+	for _, h := range extraHooks() {
 		schemas[h.Name()] = h.Schema()
-		builtin[h.Name()] = true
 	}
 	if edit != nil {
 		edit(schemas)
@@ -109,14 +106,11 @@ func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *
 		if err != nil {
 			t.Fatal(err)
 		}
-		role := map[string]string{"builtin-admin": hook.RoleAdmin, "builtin-node": hook.RoleNode}[name]
+		role := map[string]string{"extra-admin": hook.RoleAdmin, "extra-node": hook.RoleNode}[name]
 		if role == "" {
 			role = hook.RoleOperator
 		}
 		how := fmt.Sprintf(`"program": [%q]`, fixtureProgram)
-		if builtin[name] {
-			how = `"builtin": true`
-		}
 		entries = append(entries, fmt.Sprintf(`%q: {%s, "role": %q, "schema": %s}`, name, how, role, schema))
 	}
 	table, err := hook.ParseTable([]byte(fmt.Sprintf(`{"apiVersion": %q, "flavor": %q, "hooks": {%s}}`,
@@ -151,7 +145,7 @@ func (f *fixtureRunner) Run(ctx context.Context, p runner.Program, stderr io.Wri
 		log.SetFlags(flags)
 	}()
 	var stdout bytes.Buffer
-	if status := hook.ServeIO(ctx, bytes.NewReader(p.Stdin), &stdout, stderr, fixture.Handlers()...); status != 0 {
+	if status := hook.ServeIO(ctx, bytes.NewReader(p.Stdin), &stdout, stderr, append(fixture.Handlers(), extraHooks()...)...); status != 0 {
 		return stdout.Bytes(), &command.Error{Status: fmt.Sprintf("exit %d", status)}
 	}
 	return stdout.Bytes(), nil
@@ -188,17 +182,12 @@ func (j *fakeJournal) all() []journalLine {
 	return slices.Clone(j.lines)
 }
 
-// hookPlugin is a flavor of the hook tests' image with built-in hooks.
-type hookPlugin struct{ chalkdtest.Stub }
-
-func (hookPlugin) Hooks() []hook.Handler { return builtins() }
-
 // hookServer is a normal-mode server of an acmedb image with the hook table, the fixture's runner
 // and a journal the test reads.
 func hookServer(t *testing.T) (*Server, *fixtureRunner, *fakeJournal) {
 	t.Helper()
 	s, _ := newTestServer(t, normal, vda)
-	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Flavor = hookFlavor
 	s.HookTable = hookTable(t, nil)
 	r, j := &fixtureRunner{}, &fakeJournal{}
 	s.HookRunner = r
@@ -270,35 +259,6 @@ func TestHookRunsAProgram(t *testing.T) {
 	}
 }
 
-func TestHookRunsABuiltin(t *testing.T) {
-	s, r, j := hookServer(t)
-	resp, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "builtin-echo", Args: args(t, map[string]any{"message": "hi"})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if facts := resp.Facts.AsMap(); resp.Result != hookv1.RunResponse_RESULT_OK || facts["message"] != "hi" || facts["self"] != s.NodeName() {
-		t.Errorf("response %v", resp)
-	}
-	if len(r.programs()) != 0 {
-		t.Error("a built-in hook ran as a program")
-	}
-	// What a built-in hook logs through its call's logger is the call's log.
-	i := slices.IndexFunc(j.all(), func(l journalLine) bool { return l.line.Message == "builtin-echo attempt 0: echoing" })
-	if i < 0 || j.all()[i].fields["CHALKOS_CALL_ID"] != resp.CallId || j.all()[i].line.Fields["X_MESSAGE"] != "hi" {
-		t.Errorf("the built-in's log line: %+v", j.all())
-	}
-	denied, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "builtin-refuse"})
-	if err != nil || denied.Result != hookv1.RunResponse_RESULT_DENIED || !slices.Equal(denied.LogTail, []string{"looked at the calendar"}) {
-		t.Errorf("a built-in's denial: %v, %v", denied, err)
-	}
-	// An image whose plugin lacks the hook fails it.
-	s.Plugins = chalkdtest.Plugins(t, hookFlavor, chalkdtest.Stub{Name: hookFlavor})
-	_, err = runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "builtin-echo", Args: args(t, map[string]any{"message": "hi"})})
-	if reasonOf(err) != reason.HookFailed || !strings.Contains(err.Error(), "chalkd has no built-in hook builtin-echo for the acmedb flavor") {
-		t.Errorf("a missing built-in: %v", err)
-	}
-}
-
 func TestHookRoles(t *testing.T) {
 	s, _, _ := hookServer(t)
 	echo := &hookv1.RunRequest{Hook: "echo", Args: args(t, map[string]any{"message": "hi"})}
@@ -309,7 +269,7 @@ func TestHookRoles(t *testing.T) {
 	if _, err := runHook(s, asRole(pki.RoleOperator), echo); err != nil {
 		t.Errorf("an operator's call: %v", err)
 	}
-	admin := &hookv1.RunRequest{Hook: "builtin-admin"}
+	admin := &hookv1.RunRequest{Hook: "extra-admin"}
 	if _, err := runHook(s, asRole(pki.RoleOperator), admin); codeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("an operator's call of an admin hook: %v", err)
 	}
@@ -330,18 +290,18 @@ func TestHookNodeRole(t *testing.T) {
 	}
 	w1, _ := pki.ParseCertificate([]byte(ck.Certificate))
 	node := rpc.WithPeer(asRole(pki.RoleNode), w1)
-	resp, err := runHook(s, node, &hookv1.RunRequest{Hook: "builtin-node"})
+	resp, err := runHook(s, node, &hookv1.RunRequest{Hook: "extra-node"})
 	if want := "w1@lab"; err != nil || resp.Facts.Fields["message"].GetStringValue() != want {
 		t.Errorf("a node's call of a node hook: %v %v, want it called by %s", resp, err, want)
 	}
-	for _, name := range []string{"echo", "builtin-echo", "builtin-admin"} {
+	for _, name := range []string{"echo", "extra-echo", "extra-admin"} {
 		_, err := runHook(s, node, &hookv1.RunRequest{Hook: name, Args: args(t, map[string]any{"message": "hi"})})
 		if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "needs the") {
 			t.Errorf("a node's call of %s: %v", name, err)
 		}
 	}
-	_, err = runHook(s, asRole(pki.RoleAdmin), &hookv1.RunRequest{Hook: "builtin-node"})
-	if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "hook builtin-node needs the node role") {
+	_, err = runHook(s, asRole(pki.RoleAdmin), &hookv1.RunRequest{Hook: "extra-node"})
+	if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "hook extra-node needs the node role") {
 		t.Errorf("an admin's call of a node hook: %v", err)
 	}
 }
@@ -567,7 +527,7 @@ func TestHookDenialTailUTF8(t *testing.T) {
 func TestHookLateAnswerFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _, _ := hookServer(t)
-		_, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "builtin-late"})
+		_, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "extra-late"})
 		if reasonOf(err) != reason.HookFailed || !strings.Contains(err.Error(), "ran longer than its timeout 1s") {
 			t.Errorf("a late answer: %v", err)
 		}
@@ -867,7 +827,7 @@ func TestHookWithoutTable(t *testing.T) {
 
 func TestHookStagedProgram(t *testing.T) {
 	s, _ := stagedServer(t, nil)
-	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Flavor = hookFlavor
 	r, j := &fixtureRunner{}, &fakeJournal{}
 	s.HookRunner, s.HookJournal = r, j.open
 	// The running image declares no hooks; the staged one does.
@@ -895,15 +855,6 @@ func TestHookStagedProgram(t *testing.T) {
 	if len(calls) != 1 || calls[0].Store != dirStore(root).Dir() {
 		t.Errorf("programs %+v", calls)
 	}
-	r.script = nil
-	// A staged built-in runs the staged image's chalkd as a program.
-	req.Hook = "builtin-echo"
-	if _, err := runHook(s, asRole(pki.RoleOperator), req); err == nil {
-		t.Error("the fixture ran as the staged chalkd")
-	}
-	if calls := r.programs(); len(calls) != 2 || !slices.Equal(calls[1].Argv, []string{"/nix/store/x/sw/bin/chalkd", "hooks", "run", "--flavor", hookFlavor}) || calls[1].Store != dirStore(root).Dir() {
-		t.Errorf("the staged built-in: %+v", calls[len(calls)-1])
-	}
 	// Without a staged image.
 	s2, _, _ := hookServer(t)
 	if _, err := runHook(s2, asRole(pki.RoleOperator), req); codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "no image is staged") {
@@ -927,7 +878,7 @@ func writeTable(t *testing.T, table *hook.Table, dir string) string {
 // staged image's.
 func TestStagedHookFenced(t *testing.T) {
 	s, _ := stagedServer(t, nil)
-	s.Plugins = chalkdtest.Plugins(t, hookFlavor, hookPlugin{chalkdtest.Stub{Name: hookFlavor}})
+	s.Flavor = hookFlavor
 	s.HookRunner, s.HookJournal = &fixtureRunner{}, (&fakeJournal{}).open
 	// echo reads in the running image and writes in the staged one.
 	s.HookTable = hookTable(t, nil)

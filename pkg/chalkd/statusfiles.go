@@ -12,7 +12,6 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -52,11 +51,11 @@ func (s *Server) materialCertificates(now time.Time) []*nodev1.CertificateStatus
 	var list []*nodev1.CertificateStatus
 	for _, h := range all {
 		if h.leaf {
-			list = append(list, flavor.CertificateStatus("leaf "+h.name, h.cert, flavor.IssuerIn(h.cert, cas), flavor.LeafProblem(h.cert, now)))
+			list = append(list, certificateStatus("leaf "+h.name, h.cert, issuerIn(h.cert, cas), leafProblem(h.cert, now)))
 			continue
 		}
-		problem := flavor.CAProblem(h.cert, now, pki.CAWarning)
-		list = append(list, flavor.CertificateStatus("material "+h.name, h.cert, nil, problem))
+		problem := caProblem(h.cert, now, pki.CAWarning)
+		list = append(list, certificateStatus("material "+h.name, h.cert, nil, problem))
 	}
 	return list
 }
@@ -68,13 +67,13 @@ func (s *Server) fileCertificates(now time.Time) []*nodev1.CertificateStatus {
 	var list []*nodev1.CertificateStatus
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
 		c := declared[name]
-		cert, err := flavor.ReadPEMCertificate(c.File)
+		cert, err := readPEMCertificate(c.File)
 		switch {
 		case errors.Is(err, fs.ErrNotExist) && c.Optional:
 		case err != nil:
 			list = append(list, &nodev1.CertificateStatus{Name: name, Problem: fmt.Sprintf("cannot read %s: %v", c.File, err)})
 		default:
-			list = append(list, flavor.CertificateStatus(name, cert, nil, flavor.LeafProblem(cert, now)))
+			list = append(list, certificateStatus(name, cert, nil, leafProblem(cert, now)))
 		}
 	}
 	return list
@@ -115,8 +114,8 @@ func (s *Server) fileTrust() []*nodev1.TrustStatus {
 			continue
 		}
 		if t.IssuingLeaf != "" {
-			if leaf, err := flavor.ReadPEMCertificate(t.IssuingLeaf); err == nil {
-				if issuer := flavor.IssuerIn(leaf, certs); issuer != nil {
+			if leaf, err := readPEMCertificate(t.IssuingLeaf); err == nil {
+				if issuer := issuerIn(leaf, certs); issuer != nil {
 					st.Issuing = pki.Fingerprint(issuer.Raw)
 				}
 			}

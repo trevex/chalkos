@@ -83,11 +83,9 @@ in
 }
 ```
 
-`chalkosLib.hook` takes `program` or `builtin = true`, never both, and the `role` a caller needs:
-`reader`, `operator` (the default), `admin`, or `node` for a hook the cluster's other nodes call,
-which reads the calling node from the call's `peer`. A built-in hook is Go code of chalkd's plugin for
-the flavor. A flavor without a plugin, as a third party's, has programs alone; chalkd serves its
-image because the image declares hooks.
+`chalkosLib.hook` takes the `program` and the `role` a caller needs: `reader`, `operator` (the
+default), `admin`, or `node` for a hook the cluster's other nodes call, which reads the calling
+node from the call's `peer`.
 
 `hooks.<name>.on <where> <step>` builds a step that calls the hook. A step names its hook through
 the attribute, so a misspelt name fails the evaluation. `<where>` is one of:
@@ -244,8 +242,8 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | `bootstrap` and `join` go together; bootstrap's actions name a place to run and its `done` reasons are reasons one of them gives; `clusterId` gives a string; the `remove` and `revoke` phases have actions alone, and only `revoke` sees `entry` | image build |
 | a rotation names a material without a group, or a group, of the image's `secrets.json`; its `before`, `gate`, `finishGate` and `notes` are read hooks; `before`, `gate` and `hooks` run on the node in turn, `refresh`, `finishGate` and `notes` on `on.anyOf` or `on.each`; `pauseAfter` names `accept`, `switch` or `refresh`; `finishAfter` gives a duration | image build |
 
-The image's build runs each hook program's `Describe` and `chalkd hooks describe` for the built-in
-hooks in the build sandbox, then `chalkd orchestration check`. Nothing it builds is read back into
+The image's build runs each hook program's `Describe` in the build sandbox, then
+`chalkd orchestration check`. Nothing it builds is read back into
 the evaluation, so the evaluation never waits for a program's build. A problem fails the build and
 names the option:
 

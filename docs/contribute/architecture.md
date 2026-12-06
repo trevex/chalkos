@@ -60,7 +60,6 @@ the plugins from its `main`, and chalkos's own mains pass none:
 
 | Program | The flavor's plugin | Passed to |
 | --- | --- | --- |
-| chalkd | a `pkg/chalkd/flavor` plugin: the flavor's API, loops, hooks and actions | `daemon.Main` in the flavor's chalkd `main` |
 | chalkctl | a `pkg/chalkctl/flavor` plugin: commands, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `chalkctl.New` in the flavor's chalkctl `main` |
 | SDK | a `pkg/sdk/flavor` flavor: the facts of its images, its linked validators, the documents a node gets, its rotations, its part of a revocation and the expiry of its CAs | embedded by the chalkctl plugin; passed by other clients to `pkg/sdk` |
 
@@ -96,7 +95,7 @@ Each row names where a change goes and the checks that cover it. `nix build
 | To change | Edit | Check with |
 | --- | --- | --- |
 | A NodeService method | `api/chalkos/node/v1/node.proto`, then `buf generate`; the handler and its `permissions` entry in `pkg/chalkd` | `api-generated`, `docs-generated`, `go-unit`, `go-lint` |
-| A flavor plugin's interface | `pkg/sdk/flavor`, `pkg/chalkd/flavor`, `pkg/chalkctl/flavor`, and the third-party tests beside them | `go-unit`, `go-lint` |
+| A flavor plugin's interface | `pkg/sdk/flavor`, `pkg/chalkctl/flavor`, and the third-party tests beside them | `go-unit`, `go-lint` |
 | A chalkctl command or flag | `pkg/chalkctl` and its `help.go`, then `nix run .#docgen` | `go-unit`, `docs-generated`, `docs` |
 | A chalklab or chalkbuild command | `pkg/chalklab` or `pkg/chalkbuild` and its `help.go`, then `nix run .#docgen` | `go-unit`, `docs-generated` |
 | Parsing or translating config | `pkg/config`, `pkg/identity` | `go-unit`, `go-lint` |

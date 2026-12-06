@@ -22,7 +22,6 @@ import (
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/esp"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -33,13 +32,10 @@ import (
 )
 
 // Health decides whether a boot of the node is healthy, which a boot of a new image must be to
-// be blessed: chalkd serves, and then the image's flavor decides once it runs; until it does, and
-// on a plain image, the node's identity was applied and no unit failed. The node health hooks of
-// the image's descriptor, if it names any, decide last.
+// be blessed: chalkd serves, the node's identity was applied, no unit failed and the required units
+// run. The node health hooks of the image's descriptor, if it names any, decide last.
 type Health struct {
 	Run tool.Runner
-	// Flavor is the flavor's check; nil on a plain image.
-	Flavor flavor.Health
 	// Chalkd is where chalkd serves.
 	Chalkd string
 	// NodeCertificate is the file of the node's certificate and key, which the check presents to
@@ -194,12 +190,11 @@ func (h *Health) setUp() error {
 	return nil
 }
 
-// DefaultHealth checks the node's own services and those of the flavor given.
-func DefaultHealth(f flavor.Health) *Health {
+// DefaultHealth checks the node's own services.
+func DefaultHealth() *Health {
 	paths := DefaultPaths()
 	return &Health{
 		Run:             tool.ExecRunner{},
-		Flavor:          f,
 		Chalkd:          "127.0.0.1:50000",
 		NodeCertificate: filepath.Join(paths.StateDir, "chalkd", NodeCertificateFile),
 		ESP:             paths.ESP,
@@ -233,18 +228,8 @@ func (h *Health) check(ctx context.Context, ignore []string, recent bool) error 
 	if err := h.chalkdServes(ctx); err != nil {
 		return err
 	}
-	// Once the flavor checked, the units of the boot are its to judge.
-	checked := false
-	if h.Flavor != nil {
-		var err error
-		if checked, err = h.Flavor.Health(ctx); checked && err != nil {
-			return err
-		}
-	}
-	if !checked {
-		if err := h.applied(ctx, ignore); err != nil {
-			return err
-		}
+	if err := h.applied(ctx, ignore); err != nil {
+		return err
 	}
 	if err := h.required(ctx); err != nil {
 		return err

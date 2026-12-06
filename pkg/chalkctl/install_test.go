@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
@@ -378,7 +377,7 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	s := sdktest.Maintenance()
 	s.Installer = true
 	// The installer's image carries no flavor.
-	s.Plugins = chalkdtest.Plugins(t, flavor.None)
+	s.Flavor = flavor.None
 	// The installer's own image has no schemas: the config checks against those sent alone.
 	none := t.TempDir()
 	if err := os.Mkdir(filepath.Join(none, imagecontract.SchemasDir), 0o755); err != nil {
