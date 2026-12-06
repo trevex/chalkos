@@ -30,10 +30,6 @@ func check(args []string, out string) error {
 		return checkEach(args[1], args[2:], out)
 	case args[0] == "chrony" && len(args) == 2:
 		return checkChrony(args[1], out)
-	case args[0] == "chrony-server" && len(args) == 2:
-		return checkChronyServer(args[1], out)
-	case args[0] == "kea" && len(args) == 3:
-		return checkKea(args[1], args[2], out)
 	}
 	return errUsage
 }
@@ -142,17 +138,4 @@ func checkChrony(chronyd, out string) error {
 		return err
 	}
 	return checkLines(out, "servers.sources", chronySource, "server of a host")
-}
-
-// chronyServerLine is a line of the router's server.conf as renderChronyServer writes it:
-// chronyd -p takes any subnet of allow, such as 10 or all.
-var chronyServerLine = regexp.MustCompile(`^(# .*|allow [0-9A-Fa-f.:]+/[0-9]+|local stratum ([1-9]|1[0-5]) orphan|ratelimit interval 1 burst 16)$`)
-
-// checkChronyServer checks the router's output chrony-server: chronyd parses the files of the
-// directory as its confdir, and each line of server.conf is a directive the renderer writes.
-func checkChronyServer(chronyd, out string) error {
-	if err := chronyParse(chronyd, "confdir "+out); err != nil {
-		return err
-	}
-	return checkLines(out, chronyServerFile, chronyServerLine, "allow, local or ratelimit directive of the renderer")
 }

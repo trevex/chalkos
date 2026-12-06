@@ -111,54 +111,6 @@ func TestCheckChrony(t *testing.T) {
 		t.Error("a config chronyd refuses passes")
 	}
 
-	logged = withLog(t)
-	if err := checkIn(out, "chrony-server", chronyd); err != nil {
-		t.Fatalf("no server.conf: %v", err)
-	}
-	if want := "confdir " + out + "\n"; logged() != want {
-		t.Errorf("chronyd read:\n%s\nwant:\n%s", logged(), want)
-	}
-	conf := filepath.Join(out, "server.conf")
-	os.WriteFile(conf, []byte("# header\nallow 192.0.2.0/24\nallow 2001:db8:1::/64\nratelimit interval 1 burst 16\nlocal stratum 15 orphan\n"), 0o644)
-	if err := checkIn(out, "chrony-server", chronyd); err != nil {
-		t.Errorf("the renderer's lines: %v", err)
-	}
-	for _, bad := range []string{"allow 10", "allow all", "local stratum 10", "local stratum 16 orphan", "port 0"} {
-		os.WriteFile(conf, []byte(bad+"\n"), 0o644)
-		if err := checkIn(out, "chrony-server", chronyd); err == nil || !strings.HasPrefix(err.Error(), "server.conf:1 is no allow") {
-			t.Errorf("%q: %v", bad, err)
-		}
-	}
-}
-
-// The kea check runs each server's program on its config without the links it names, with its
-// numbers as they are.
-func TestCheckKea(t *testing.T) {
-	logged := withLog(t)
-	kea := func(family string) string {
-		return tool(t, `[ "$1" = -t ]; echo `+family+` >>"$LOG"; cat "$2" >>"$LOG"; echo >>"$LOG"`)
-	}
-	out := t.TempDir()
-	os.WriteFile(filepath.Join(out, "kea-dhcp4.json"), []byte(`{"Dhcp4": {"interfaces-config": {"interfaces": ["lan0"]}, "valid-lifetime": 4294967295, "subnet4": [{"id": 1, "interface": "lan0"}]}}`), 0o644)
-	os.WriteFile(filepath.Join(out, "kea-dhcp6-blue.json"), []byte(`{"Dhcp6": {"interfaces-config": {"interfaces": ["lan1"], "re-detect": false}, "subnet6": [{"id": 2, "interface": "lan1"}]}}`), 0o644)
-	if err := checkIn(out, "kea", kea("dhcp4"), kea("dhcp6")); err != nil {
-		t.Fatal(err)
-	}
-	want := `dhcp4
-{"Dhcp4":{"interfaces-config":{"interfaces":[]},"subnet4":[{"id":1,"interface":"lan0"}],"valid-lifetime":4294967295}}
-dhcp6
-{"Dhcp6":{"interfaces-config":{"interfaces":[],"re-detect":false},"subnet6":[{"id":2}]}}
-`
-	if logged() != want {
-		t.Errorf("kea read:\n%s\nwant:\n%s", logged(), want)
-	}
-	if err := checkIn(out, "kea", kea("dhcp4"), tool(t, "echo 'DHCP6_CONFIG_LOAD_FAIL' >&2; exit 1")); err == nil || !strings.HasPrefix(err.Error(), "kea-dhcp6-blue.json: tool refused the files") || !strings.Contains(err.Error(), "DHCP6_CONFIG_LOAD_FAIL") {
-		t.Errorf("a config Kea refuses: %v", err)
-	}
-	os.WriteFile(filepath.Join(out, "kea-dhcp6-blue.json"), []byte(`{"Dhcp4": {}}`), 0o644)
-	if err := checkIn(out, "kea", kea("dhcp4"), kea("dhcp6")); err == nil || err.Error() != "kea-dhcp6-blue.json: the config holds no Dhcp6 server" {
-		t.Errorf("a config of another family: %v", err)
-	}
 }
 
 // The jq renderer writes what jq prints, raw, into the file it names; the jq validator prints it
@@ -191,7 +143,7 @@ func TestJQ(t *testing.T) {
 
 func TestCheckUsage(t *testing.T) {
 	out := t.TempDir()
-	for _, args := range [][]string{{}, {"run"}, {"each", "*.conf"}, {"chrony"}, {"kea", "x"}, {"other", "x"}} {
+	for _, args := range [][]string{{}, {"run"}, {"each", "*.conf"}, {"chrony"}, {"chrony-server", "x"}, {"other", "x"}} {
 		if err := checkIn(out, args...); !errors.Is(err, errUsage) {
 			t.Errorf("check %v: %v", args, err)
 		}

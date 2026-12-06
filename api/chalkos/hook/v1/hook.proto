@@ -30,13 +30,13 @@ service HookService {
 
 // A call of one hook.
 message RunRequest {
-  // The hook, as the image's hooks.json names it, such as "etcd-quorum".
+  // The hook, as the image's hooks.json names it, such as "settle".
   string hook = 1;
   // The cluster the call belongs to.
   string cluster = 2;
   // The run the call belongs to; run and step are the result cache's key.
   string run = 3;
-  // Names the call within the run, with the node it is about: "upgrade/cp3/beforeReboot/etcd-quorum".
+  // Names the call within the run, with the node it is about: "upgrade/n3/beforeReboot/settle".
   string step = 4;
   // The node the hook is about; empty for a cluster-wide hook such as a health check.
   string target = 5;

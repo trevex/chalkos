@@ -1,15 +1,12 @@
 package clustersecrets
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -34,48 +31,6 @@ var phases = []Phase{PhaseAccept, PhaseSwitch, PhaseRefresh, PhaseFinish}
 // certificate.
 type Accepted struct {
 	OSCA []string `json:"osCA,omitempty"`
-}
-
-// KubernetesAccepted holds what the Kubernetes components still trust besides what issues or
-// signs: CA certificates, service-account public keys (PEM) and encryption keys, which decrypt
-// but no longer encrypt.
-type KubernetesAccepted struct {
-	CA                 []string        `json:"ca,omitempty"`
-	FrontProxyCA       []string        `json:"frontProxyCA,omitempty"`
-	EtcdCA             []string        `json:"etcdCA,omitempty"`
-	KubeletServingCA   []string        `json:"kubeletServingCA,omitempty"`
-	ServiceAccountKeys []string        `json:"serviceAccountKeys,omitempty"`
-	EncryptionKeys     []EncryptionKey `json:"encryptionKeys,omitempty"`
-}
-
-// String counts what is accepted and never prints an encryption key.
-func (a KubernetesAccepted) String() string {
-	return fmt.Sprintf("clustersecrets.KubernetesAccepted{ca: %d, frontProxyCA: %d, etcdCA: %d, kubeletServingCA: %d, serviceAccountKeys: %d, encryptionKeys: %v}",
-		len(a.CA), len(a.FrontProxyCA), len(a.EtcdCA), len(a.KubeletServingCA), len(a.ServiceAccountKeys), a.EncryptionKeys)
-}
-
-// GoString redacts like String.
-func (a KubernetesAccepted) GoString() string { return a.String() }
-
-// EncryptionKey is a key the API server decrypts with, under the name its ciphertexts carry.
-type EncryptionKey struct {
-	Name string `json:"name"`
-	Key  []byte `json:"key"`
-}
-
-// String names the key and never prints it.
-func (k EncryptionKey) String() string {
-	return fmt.Sprintf("clustersecrets.EncryptionKey{name: %s, redacted}", k.Name)
-}
-
-// GoString redacts like String.
-func (k EncryptionKey) GoString() string { return k.String() }
-
-// Fingerprint identifies the key without revealing it: a hash of the key, apart from the hashes
-// of certificates.
-func (k EncryptionKey) Fingerprint() string {
-	sum := sha256.Sum256(append([]byte("chalkos encryption key\x00"), k.Key...))
-	return hex.EncodeToString(sum[:])
 }
 
 // Rotation is a rotation in progress: of the OS CA at the top level of the secrets file, of one
@@ -685,44 +640,10 @@ func (s Secrets) OSCABundle() string {
 	return trustBundle(s.OSCA, s.Accepted.OSCA)
 }
 
-// CABundle is the Kubernetes CAs trusted, the one that issues first; FrontProxyCABundle,
-// EtcdCABundle and KubeletServingCABundle are those of the front-proxy, etcd and kubelet serving
-// CAs.
-func (k KubernetesSecrets) CABundle() string {
-	return trustBundle(k.CA, k.Accepted.CA)
-}
-
-func (k KubernetesSecrets) FrontProxyCABundle() string {
-	return trustBundle(k.FrontProxyCA, k.Accepted.FrontProxyCA)
-}
-
-func (k KubernetesSecrets) EtcdCABundle() string {
-	return trustBundle(k.EtcdCA, k.Accepted.EtcdCA)
-}
-
-func (k KubernetesSecrets) KubeletServingCABundle() string {
-	return trustBundle(k.KubeletServingCA, k.Accepted.KubeletServingCA)
-}
-
 // trustBundle is the bundle of a CA that issues and the certificates accepted besides it, the
 // issuing one first.
 func trustBundle(ca pki.CertKey, accepted []string) string {
 	return pki.Bundle(append([]string{ca.Certificate}, accepted...)...)
-}
-
-// EncryptionKeys are the keys the API server decrypts with, the one that encrypts first.
-func (k KubernetesSecrets) EncryptionKeys() []EncryptionKey {
-	return append([]EncryptionKey{{Name: k.EncryptionKeyName, Key: k.EncryptionKey}}, k.Accepted.EncryptionKeys...)
-}
-
-// ServiceAccountPublicKeys are the public keys the API server accepts tokens of, the signing
-// key's first.
-func (k KubernetesSecrets) ServiceAccountPublicKeys() ([]string, error) {
-	pub, err := pki.ServiceAccountPublicKey(k.ServiceAccountKey)
-	if err != nil {
-		return nil, err
-	}
-	return append([]string{pub}, k.Accepted.ServiceAccountKeys...), nil
 }
 
 // validateAccepted checks the accepted OS CAs.
@@ -731,68 +652,6 @@ func (s Secrets) validateAccepted() error {
 		if err := pki.ValidateRoot(c); err != nil {
 			return fmt.Errorf("accepted.osCA[%d]: %w", i, err)
 		}
-	}
-	return nil
-}
-
-// ValidateAccepted checks what the Kubernetes components accept besides what issues or signs:
-// certificates of CAs, P-256 public keys, and encryption keys of the right size under names of
-// their own that the API server can tell apart. Without a service-account and an encryption key,
-// as in a worker's share, it accepts CA certificates alone.
-func (k KubernetesSecrets) ValidateAccepted() error {
-	return k.validateAccepted("kubernetes.")
-}
-
-func (k KubernetesSecrets) validateAccepted(prefix string) error {
-	for _, slot := range k.caSlots() {
-		for i, c := range *slot.accepted {
-			if err := pki.ValidateRoot(c); err != nil {
-				return fmt.Errorf("%s%s.accepted[%d]: %w", prefix, slot.field, i, err)
-			}
-		}
-	}
-	if k.ServiceAccountKey == "" && len(k.EncryptionKey) == 0 {
-		if len(k.Accepted.ServiceAccountKeys) > 0 || len(k.Accepted.EncryptionKeys) > 0 {
-			return fmt.Errorf("%saccepted holds keys without the keys they are accepted besides", prefix)
-		}
-		return nil
-	}
-	signing, err := pki.ServiceAccountPublicKey(k.ServiceAccountKey)
-	if err != nil {
-		return fmt.Errorf("%s%s: %w", prefix, materialServiceAccountKey, err)
-	}
-	seen := map[string]bool{}
-	for i, pub := range append([]string{signing}, k.Accepted.ServiceAccountKeys...) {
-		fp, err := pki.PublicKeyFingerprint(pub)
-		if err != nil {
-			return fmt.Errorf("%s%s.accepted[%d]: %w", prefix, materialServiceAccountKey, i-1, err)
-		}
-		if seen[fp] {
-			return fmt.Errorf("%s%s.accepted repeats a key", prefix, materialServiceAccountKey)
-		}
-		seen[fp] = true
-	}
-	names := map[string]bool{}
-	for i, key := range k.EncryptionKeys() {
-		if err := validKeyName(key.Name); err != nil {
-			return fmt.Errorf("the encryption key %d: %w", i, err)
-		}
-		if names[key.Name] {
-			return fmt.Errorf("two encryption keys are named %s; the API server tells them apart by name", key.Name)
-		}
-		names[key.Name] = true
-		if len(key.Key) != EncryptionKeySize {
-			return fmt.Errorf("the encryption key %s must be %d bytes", key.Name, EncryptionKeySize)
-		}
-	}
-	return nil
-}
-
-// validKeyName checks a name the API server prefixes ciphertexts with,
-// k8s:enc:secretbox:v1:<name>:, and that chalkctl prints: no colon, space or control character.
-func validKeyName(name string) error {
-	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return fmt.Errorf("the name %q is empty or holds a colon, space or control character", name)
 	}
 	return nil
 }

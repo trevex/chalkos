@@ -1,9 +1,8 @@
 // Command chalkos-render renders chalkd's built-in outputs and those of chalkosLib.render's
-// helpers, checks the files of outputs, and is the program of the validator router and of
-// chalkosLib.validate.jq's validators. chalkd runs it in an output's or a validator's sandbox with
-// the input as JSON on standard input, {"node": {"name": …}, "documents": {"<Kind>": [<document>,
-// …]}}; a renderer writes into $OUT, the only path it may write, and a check reads the files
-// there. A router image's build runs it for the fallback ruleset.
+// helpers, checks the files of outputs, and is the program of chalkosLib.validate.jq's validators.
+// chalkd runs it in an output's or a validator's sandbox with the input as JSON on standard input,
+// {"node": {"name": …}, "documents": {"<Kind>": [<document>, …]}}; a renderer writes into $OUT,
+// the only path it may write, and a check reads the files there.
 package main
 
 import (
@@ -22,42 +21,24 @@ import (
 
 	"github.com/trevex/chalkos/pkg/jsonfile"
 	"github.com/trevex/chalkos/pkg/refusals"
-	"github.com/trevex/chalkos/pkg/router/derive"
 )
 
 const usage = `usage: chalkos-render template TEMPLATE FILE
        chalkos-render jq JQ PROGRAM FILE
        chalkos-render documents KIND...
        chalkos-render networkd SCHEMAS
-       chalkos-render router-networkd SCHEMAS
-       chalkos-render router-sysctl
-       chalkos-render router-nftables PORT
-       chalkos-render router-nftables-fallback PORT
-       chalkos-render frr
-       chalkos-render kubernetes-frr
-       chalkos-render kubernetes-bfd MARK
-       chalkos-render cluster-registry MARK
-       chalkos-render jool
-       chalkos-render unbound TRUST-ANCHOR ZONE-FILE
-       chalkos-render chrony-server
-       chalkos-render kea PD-HOOK
-       chalkos-render dhcp-relay
-       chalkos-render validate router
        chalkos-render validate-jq JQ PROGRAM validate NAME
        chalkos-render check run COMMAND ARG...
        chalkos-render check each GLOB COMMAND ARG...
        chalkos-render check chrony CHRONYD
-       chalkos-render check chrony-server CHRONYD
-       chalkos-render check kea KEA-DHCP4 KEA-DHCP6
 
 Each renderer reads the output's input on standard input and writes into $OUT; a config it
 refuses it prints as {"refusals": [...]} on standard output, and fails. jq runs the jq program
-JQ PROGRAM on the input and writes what it prints, raw for a string, to $OUT/FILE. validate
-router prints the validator's report on standard output, one of no refusals for a config it
-accepts, and succeeds; it fails on input it cannot read. validate-jq prints what the jq program
-makes of the input as the report. Each check reads the files in $OUT and fails when it refuses
-them: run runs the command once, and each once for every file of $OUT that GLOB matches, with
-$OUT in the arguments replaced by the directory and $FILE by the file.`
+JQ PROGRAM on the input and writes what it prints, raw for a string, to $OUT/FILE. validate-jq
+prints what the jq program makes of the input as the validator's report on standard output. Each
+check reads the files in $OUT and fails when it refuses them: run runs the command once, and each
+once for every file of $OUT that GLOB matches, with $OUT in the arguments replaced by the
+directory and $FILE by the file.`
 
 // main prints a refused config, a *refusals.Error, as a report on standard output for chalkd, and
 // every error on standard error, which only the journal sees, since it can echo the documents.
@@ -66,7 +47,7 @@ $OUT in the arguments replaced by the directory and $FILE by the file.`
 func main() {
 	args := os.Args[1:]
 	if err := run(args, os.Stdin, os.Stdout, os.Getenv("OUT")); err != nil {
-		if r, ok := errors.AsType[*refusals.Error](err); ok && args[0] != "validate" {
+		if r, ok := errors.AsType[*refusals.Error](err); ok {
 			printRefusal(os.Stdout, r)
 		}
 		fmt.Fprintln(os.Stderr, "chalkos-render: "+err.Error())
@@ -85,12 +66,6 @@ var errUsage = errors.New("unknown command line")
 func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 	if len(args) == 0 {
 		return errUsage
-	}
-	if args[0] == "validate" {
-		if len(args) != 2 {
-			return errUsage
-		}
-		return validate(args[1], stdin, stdout)
 	}
 	if args[0] == "validate-jq" {
 		// chalkd runs a validator as <program> validate <name>.
@@ -119,68 +94,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 		return writeDocuments(args[1:], in, out)
 	case args[0] == "networkd" && len(args) == 2:
 		return renderNetworkd(args[1], in, out)
-	case args[0] == "router-networkd" && len(args) == 2:
-		return renderRouterNetworkd(args[1], in, out)
-	case args[0] == "router-sysctl" && len(args) == 1:
-		return renderRouterSysctl(in, out)
-	case args[0] == "router-nftables" && len(args) == 2:
-		return renderRouterNftables(args[1], false, in, out)
-	case args[0] == "router-nftables-fallback" && len(args) == 2:
-		return renderRouterNftables(args[1], true, in, out)
-	case args[0] == "frr" && len(args) == 1:
-		return renderFRR(in, out)
-	case args[0] == "kubernetes-frr" && len(args) == 1:
-		return renderKubernetesFRR(in, out)
-	case args[0] == "kubernetes-bfd" && len(args) == 2:
-		return renderKubernetesBFD(args[1], in, out)
-	case args[0] == "cluster-registry" && len(args) == 2:
-		return renderClusterRegistry(args[1], in, out)
-	case args[0] == "jool" && len(args) == 1:
-		return renderJool(in, out)
-	case args[0] == "unbound" && len(args) == 3:
-		return renderUnbound(args[1], args[2], in, out)
-	case args[0] == "chrony-server" && len(args) == 1:
-		return renderChronyServer(in, out)
-	case args[0] == "kea" && len(args) == 2:
-		return renderKea(args[1], in, out)
-	case args[0] == "dhcp-relay" && len(args) == 1:
-		return renderDHCPRelay(in, out)
 	}
 	return errUsage
-}
-
-// validators are the validators chalkos-render runs, by name, from the router's table, which the
-// router flavor links for chalkctl too: each takes what a validator reads on standard input and
-// returns its refusals, as the outputs.ValidateFunc that chalkctl links does; chalkos-render takes
-// the standard library alone and so names no such type.
-var validators = derive.Validators()
-
-// validate runs the validator name on the input on stdin and prints its report on stdout,
-// one of no refusals for a config it accepts, with the runes of each message that
-// refusals.Unprintable reports as spaces, so that a message that quotes one stays a refusal. An
-// error is the validator's failure, which chalkd reports without the report.
-func validate(name string, stdin io.Reader, stdout io.Writer) error {
-	v, ok := validators[name]
-	if !ok {
-		return errUsage
-	}
-	data, err := io.ReadAll(stdin)
-	if err != nil {
-		return fmt.Errorf("read the input: %w", err)
-	}
-	rs, err := v(data)
-	if err != nil {
-		return fmt.Errorf("validator %s: %w", name, err)
-	}
-	for i := range rs {
-		rs[i].Message = refusals.Printable(rs[i].Message)
-	}
-	report, err := refusals.Encode(rs)
-	if err != nil {
-		return err
-	}
-	_, err = stdout.Write(report)
-	return err
 }
 
 // readInput reads the input with its numbers exact, as documents hold them.

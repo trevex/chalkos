@@ -252,7 +252,7 @@ type NodeServiceClient interface {
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
 	// Contract returns the config contract of the image the node runs: its name and the platform it
 	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
-	// such as the Kubernetes image.json, which chalkctl checks config against before it delivers
+	// which chalkctl checks config against before it delivers
 	// it. The installer refuses it: config is for the image it installs, whose contract comes with
 	// that image. Available in maintenance and normal mode to readers.
 	Contract(context.Context, *v1.ContractRequest) (*v1.ContractResponse, error)
@@ -555,7 +555,7 @@ type NodeServiceHandler interface {
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
 	// Contract returns the config contract of the image the node runs: its name and the platform it
 	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
-	// such as the Kubernetes image.json, which chalkctl checks config against before it delivers
+	// which chalkctl checks config against before it delivers
 	// it. The installer refuses it: config is for the image it installs, whose contract comes with
 	// that image. Available in maintenance and normal mode to readers.
 	Contract(context.Context, *v1.ContractRequest) (*v1.ContractResponse, error)

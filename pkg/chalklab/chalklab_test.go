@@ -37,7 +37,7 @@ func testApp() (*app, *bytes.Buffer) {
 	}, &out
 }
 
-// writeLabFiles writes fleet documents of the cluster lab, whose pool lab holds cp1 and w1, whose
+// writeLabFiles writes fleet documents of the cluster lab, whose pool lab holds n1 and n2, whose
 // image node-kvm is images/node-kvm, and whose pool metal holds m1, whose image node-metal is a
 // metal image, and of the cluster other with o1, and the lab file given; it returns the lab file's
 // path.
@@ -46,18 +46,18 @@ func writeLabFiles(t *testing.T, dir, labFile string) string {
 	files := map[string]string{
 		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: kubernetes, dependsOn: [{name: other}], files: [cluster.yaml]}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, dependsOn: [{name: other}], files: [cluster.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  nodes:\n" +
-			"    cp1: {address: 192.168.123.11, files: [cp1.yaml]}\n    w1: {address: 192.168.123.12, files: [w1.yaml]}\n" +
+			"    n1: {address: 192.168.123.11, files: [n1.yaml]}\n    n2: {address: 192.168.123.12, files: [n2.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  nodes:\n" +
 			"    m1: {files: [m1.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: other}\nspec: {}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: other}\nspec:\n  clusterRef: {name: other}\n  imageName: node-kvm\n  nodes:\n" +
 			"    o1: {address: 192.168.123.21}\n",
-		"cluster.yaml":  "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}}\n---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [192.168.123.11], ports: [{name: apiserver, port: 6443}]}\n",
-		"cp1.yaml":      "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: controlplane}\n",
-		"w1.yaml":       "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: worker}\n",
-		"m1.yaml":       "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: worker}\n",
+		"cluster.yaml":  "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [192.168.123.11], ports: [{name: api, port: 5000}]}\n",
+		"n1.yaml":       "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: n1}\nspec: {addresses: [192.168.123.11]}\n",
+		"n2.yaml":       "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: n2}\nspec: {addresses: [192.168.123.12]}\n",
+		"m1.yaml":       "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: m1}\nspec: {addresses: [192.168.123.13]}\n",
 		"chalklab.yaml": labFile,
 	}
 	for _, p := range []string{"kvm", "metal"} {
@@ -75,21 +75,21 @@ func writeLabFiles(t *testing.T, dir, labFile string) string {
 	return filepath.Join(dir, "chalklab.yaml")
 }
 
-// testLab runs cp1 with the defaults of a control plane, and w1 with its own machine.
+// testLab runs n1 with the default machine, and n2 with its own.
 const testLab = `apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
   fleet: ./chalkos.yaml
   nodes:
-    cp1: {mac: "52:54:00:7B:00:11", forwards: [5000]}
-    w1: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
+    n1: {mac: "52:54:00:7B:00:11", forwards: [5000]}
+    n2: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
 `
 
-// TestLabNodes runs the nodes of the lab file, each with its MAC address and the machine its type
-// gives it unless the lab file says otherwise, from the directory of its pool's image; it refuses a
-// node of a metal image, two nodes of one MAC address, a multicast MAC address, a node no pool
-// lists, and a forward of chalkd's or a control plane's API server's port.
+// TestLabNodes runs the nodes of the lab file, each with its MAC address and the default machine
+// unless the lab file says otherwise, from the directory of its pool's image; it refuses a node of
+// a metal image, two nodes of one MAC address, a multicast MAC address, a node no pool lists, and
+// a forward of chalkd's port.
 func TestLabNodes(t *testing.T) {
 	dir := t.TempDir()
 	lf, inv := loadLab(t, writeLabFiles(t, dir, testLab))
@@ -99,22 +99,21 @@ func TestLabNodes(t *testing.T) {
 	}
 	image := filepath.Join(dir, "images", "node-kvm")
 	want := []lab.Node{
-		{Name: "cp1", Kind: "controlplane", Image: image, MAC: "52:54:00:7b:00:11", MemoryMB: 3072, CPUs: 2, Disks: []lab.Disk{{Size: "16G"}}, Forwards: []lab.Forward{{Guest: 5000}}},
-		{Name: "w1", Kind: "worker", Image: image, MAC: "52:54:00:7b:00:12", MemoryMB: 1024, CPUs: 1, Disks: []lab.Disk{{Size: "20G"}, {Size: "1G", Serial: "chalk-data"}}},
+		{Name: "n1", Image: image, MAC: "52:54:00:7b:00:11", MemoryMB: 2048, CPUs: 2, Disks: []lab.Disk{{Size: "16G"}}, Forwards: []lab.Forward{{Guest: 5000}}},
+		{Name: "n2", Image: image, MAC: "52:54:00:7b:00:12", MemoryMB: 1024, CPUs: 1, Disks: []lab.Disk{{Size: "20G"}, {Size: "1G", Serial: "chalk-data"}}},
 	}
 	if !reflect.DeepEqual(nodes, want) {
 		t.Errorf("nodes = %+v, want %+v", nodes, want)
 	}
-	if images["cp1"] != image {
+	if images["n1"] != image {
 		t.Errorf("images = %v", images)
 	}
 	for name, tc := range map[string]struct{ lab, want string }{
-		"a metal image":         {strings.Replace(testLab, "    w1:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    w1:", 1), "chalklab runs kvm images, but the image node-metal of m1 is built for metal"},
-		"one MAC address":       {strings.Replace(testLab, "52:54:00:7b:00:12", "52:54:00:7b:00:11", 1), "the same MAC address 52:54:00:7b:00:11"},
-		"a multicast MAC":       {strings.Replace(testLab, "52:54:00:7b:00:12", "01:00:5e:00:00:12", 1), "the MAC address 01:00:5e:00:00:12 of w1 is a multicast address"},
-		"no node of a pool":     {strings.Replace(testLab, "    w1:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    w1:", 1), "no pool of the fleet lab lists the node x9"},
-		"chalkd's port":         {strings.Replace(testLab, "forwards: [5000]", "forwards: [50000]", 1), "chalklab forwards port 50000 of cp1 to its chalkd already"},
-		"the API server's port": {strings.Replace(testLab, "forwards: [5000]", "forwards: [6443]", 1), "chalklab forwards port 6443 of cp1 to its API server already"},
+		"a metal image":     {strings.Replace(testLab, "    n2:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    n2:", 1), "chalklab runs kvm images, but the image node-metal of m1 is built for metal"},
+		"one MAC address":   {strings.Replace(testLab, "52:54:00:7b:00:12", "52:54:00:7b:00:11", 1), "the same MAC address 52:54:00:7b:00:11"},
+		"a multicast MAC":   {strings.Replace(testLab, "52:54:00:7b:00:12", "01:00:5e:00:00:12", 1), "the MAC address 01:00:5e:00:00:12 of n2 is a multicast address"},
+		"no node of a pool": {strings.Replace(testLab, "    n2:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    n2:", 1), "no pool of the fleet lab lists the node x9"},
+		"chalkd's port":     {strings.Replace(testLab, "forwards: [5000]", "forwards: [50000]", 1), "chalklab forwards port 50000 of n1 to its chalkd already"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lf, inv := loadLab(t, writeLabFiles(t, t.TempDir(), tc.lab))
@@ -208,7 +207,7 @@ func TestImagesFromARegistry(t *testing.T) {
 
 	t.Run("a metal image", func(t *testing.T) {
 		dir := t.TempDir()
-		path := writeLabFiles(t, dir, strings.Replace(testLab, "    w1:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    w1:", 1))
+		path := writeLabFiles(t, dir, strings.Replace(testLab, "    n2:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    n2:", 1))
 		fromRegistry(t, dir, "node-metal", "metal", reg+"/lab/node-metal:v1")
 		lf, inv := loadLab(t, path)
 		want := "chalklab runs kvm images, but the image node-metal of m1 is built for metal"
@@ -228,8 +227,9 @@ func TestLabSchemaDefaults(t *testing.T) {
 					Nodes struct {
 						AdditionalProperties struct {
 							Properties struct {
-								CPUs  struct{ Default int }        `json:"cpus"`
-								Disks struct{ Default []lab.Disk } `json:"disks"`
+								Memory struct{ Default int }        `json:"memory"`
+								CPUs   struct{ Default int }        `json:"cpus"`
+								Disks  struct{ Default []lab.Disk } `json:"disks"`
 							}
 						}
 					}
@@ -246,13 +246,13 @@ func TestLabSchemaDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp1 := nodes[0]; machine.CPUs.Default != cp1.CPUs || !reflect.DeepEqual(machine.Disks.Default, cp1.Disks) {
-		t.Errorf("the schema's defaults are %d CPUs and the disks %+v, labNodes gives %d and %+v", machine.CPUs.Default, machine.Disks.Default, cp1.CPUs, cp1.Disks)
+	if n1 := nodes[0]; machine.Memory.Default != n1.MemoryMB || machine.CPUs.Default != n1.CPUs || !reflect.DeepEqual(machine.Disks.Default, n1.Disks) {
+		t.Errorf("the schema's defaults are %d MiB, %d CPUs and the disks %+v, labNodes gives %d, %d and %+v", machine.Memory.Default, machine.CPUs.Default, machine.Disks.Default, n1.MemoryMB, n1.CPUs, n1.Disks)
 	}
 }
 
-// TestAssignPorts gives cp1 distinct free ports for its chalkd, its API server and the guest port
-// its lab file forwards.
+// TestAssignPorts gives n1 distinct free ports for its chalkd and the guest port its lab file
+// forwards.
 func TestAssignPorts(t *testing.T) {
 	lf, inv := loadLab(t, writeLabFiles(t, t.TempDir(), testLab))
 	nodes, _, err := labNodes(inv, lf)
@@ -263,20 +263,20 @@ func TestAssignPorts(t *testing.T) {
 	if err := assignPorts(l); err != nil {
 		t.Fatal(err)
 	}
-	cp1 := l.Nodes[0]
-	if len(cp1.Forwards) != 1 || cp1.Forwards[0].Guest != 5000 {
-		t.Fatalf("cp1's forwards = %v", cp1.Forwards)
+	n1 := l.Nodes[0]
+	if len(n1.Forwards) != 1 || n1.Forwards[0].Guest != 5000 {
+		t.Fatalf("n1's forwards = %v", n1.Forwards)
 	}
-	ports := []int{cp1.ChalkdPort, cp1.APIPort, cp1.Forwards[0].Host}
-	if slices.Contains(ports, 0) || len(slices.Compact(slices.Sorted(slices.Values(ports)))) != 3 {
-		t.Errorf("cp1's ports = %v, want three distinct", ports)
+	ports := []int{n1.ChalkdPort, n1.Forwards[0].Host}
+	if slices.Contains(ports, 0) || ports[0] == ports[1] {
+		t.Errorf("n1's ports = %v, want two distinct", ports)
 	}
 }
 
 // TestReadLabFileRefuses refuses a lab file its schema does not accept.
 func TestReadLabFileRefuses(t *testing.T) {
 	for name, tc := range map[string]struct{ lab, want string }{
-		"no MAC address":  {strings.Replace(testLab, `cp1: {mac: "52:54:00:7B:00:11", forwards: [5000]}`, "cp1: {memory: 2048}", 1), "mac"},
+		"no MAC address":  {strings.Replace(testLab, `n1: {mac: "52:54:00:7B:00:11", forwards: [5000]}`, "n1: {memory: 2048}", 1), "mac"},
 		"a port too high": {strings.Replace(testLab, "forwards: [5000]", "forwards: [65536]", 1), "forwards"},
 		"a malformed MAC": {strings.Replace(testLab, "52:54:00:7B:00:11", "52-54-00-7b-00-11", 1), "52-54-00-7b-00-11"},
 		"no nodes":        {strings.SplitAfter(testLab, "  nodes:\n")[0] + "    {}\n", "nodes"},
@@ -368,7 +368,7 @@ func TestLabFleetDocuments(t *testing.T) {
 	dir := t.TempDir()
 	_, inv := loadLab(t, writeLabFiles(t, dir, testLab))
 	path := filepath.Join(t.TempDir(), "chalkos.yaml")
-	l := &lab.Lab{Nodes: []lab.Node{{Name: "cp1", ChalkdPort: 15001}}}
+	l := &lab.Lab{Nodes: []lab.Node{{Name: "n1", ChalkdPort: 15001}}}
 	if err := writeLabFleet(path, inv, l); err != nil {
 		t.Fatal(err)
 	}
@@ -380,13 +380,13 @@ func TestLabFleetDocuments(t *testing.T) {
 		t.Fatalf("the lab's clusters = %v, want lab alone", got.ClusterNames())
 	}
 	c, _ := got.Cluster("lab")
-	if !slices.Equal(c.NodeNames(), []string{"cp1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Nodes["cp1"].Address != "127.0.0.1:15001" ||
-		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || len(c.Spec.DependsOn) != 0 || c.Spec.Flavor != "kubernetes" {
+	if !slices.Equal(c.NodeNames(), []string{"n1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Nodes["n1"].Address != "127.0.0.1:15001" ||
+		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || len(c.Spec.DependsOn) != 0 || c.Spec.Flavor != "chalktest" {
 		t.Errorf("the lab's cluster = %+v, pools %+v", c.Spec, c.Pools)
 	}
-	nc, err := c.Node("cp1")
+	nc, err := c.Node("n1")
 	if err != nil || nc.ImageDir != filepath.Join(dir, "images", "node-kvm") {
-		t.Errorf("cp1's config = %+v, %v", nc, err)
+		t.Errorf("n1's config = %+v, %v", nc, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("the lab's fleet documents: %v, %v; want mode 0600", info.Mode(), err)
@@ -532,7 +532,7 @@ func TestLabDir(t *testing.T) {
 	}
 }
 
-// writeLab records a lab of cp1 and w1 that nothing runs, in a new state directory.
+// writeLab records a lab of n1 and n2 that nothing runs, in a new state directory.
 func writeLab(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -540,7 +540,7 @@ func writeLab(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	l := &lab.Lab{Dir: dir, Name: "lab", Nodes: []lab.Node{{Name: "cp1", ChalkdPort: 15001, APIPort: 16443, Forwards: []lab.Forward{{Host: 15005, Guest: 5000}}}, {Name: "w1", ChalkdPort: 15002}}}
+	l := &lab.Lab{Dir: dir, Name: "lab", Nodes: []lab.Node{{Name: "n1", ChalkdPort: 15001, Forwards: []lab.Forward{{Host: 15005, Guest: 5000}}}, {Name: "n2", ChalkdPort: 15002}}}
 	if err := l.Write(); err != nil {
 		t.Fatal(err)
 	}
@@ -604,10 +604,10 @@ func TestStatusOfAStoppedLab(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"no supervisor runs it", "cp1 and w1 do not run; chalklab start starts the lab again",
-		"NODE  TYPE  VM       CHALKD           API SERVER       FORWARDS              CONSOLE",
-		"127.0.0.1:16443  5000=127.0.0.1:15005  /",
-		"127.0.0.1:15002  -                -                     /",
+		"no supervisor runs it", "n1 and n2 do not run; chalklab start starts the lab again",
+		"NODE  VM       CHALKD           FORWARDS              CONSOLE",
+		"127.0.0.1:15001  5000=127.0.0.1:15005  /",
+		"127.0.0.1:15002  -                     /",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status = %q, want %q", out, want)
@@ -646,7 +646,7 @@ func TestStartSignalsTheSupervisor(t *testing.T) {
 	}
 	cancel()
 	<-done
-	if !strings.Contains(out.String(), "starting cp1 and w1") {
+	if !strings.Contains(out.String(), "starting n1 and n2") {
 		t.Errorf("start printed %q, want the VMs that do not run", out)
 	}
 
@@ -726,11 +726,11 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheLabsFiles names the kubeconfig, the fleet documents, the client file and the db
-// key and certificate an upgrade's images are signed with.
+// TestStatusNamesTheLabsFiles names the fleet documents, the client file and the db key and
+// certificate an upgrade's images are signed with.
 func TestStatusNamesTheLabsFiles(t *testing.T) {
 	dir := writeLab(t)
-	for _, name := range []string{kubeconfigFile, fleetFile, clientFile, "keys/db.key", "keys/db.crt"} {
+	for _, name := range []string{fleetFile, clientFile, "keys/db.key", "keys/db.crt"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -742,30 +742,10 @@ func TestStatusNamesTheLabsFiles(t *testing.T) {
 	if err := a.run(context.Background(), []string{"status"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"kubeconfig: " + dir + "/kubeconfig", "fleet documents: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
+	for _, want := range []string{"fleet documents: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status = %q, want %q", out, want)
 		}
-	}
-}
-
-// TestWaitBootstrapPrintsTheStatus waits for the control plane to wait for its bootstrap, and
-// prints the status line that says so, which names the cluster's endpoint.
-func TestWaitBootstrapPrintsTheStatus(t *testing.T) {
-	a, out := testApp()
-	const line = "kubernetes controlplane: waiting for the cluster at https://192.168.123.11:6443; bootstrap only the first control plane of a new cluster"
-	a.chalkctl = func(_ context.Context, w io.Writer, args ...string) error {
-		if args[0] != "status" || args[1] != "cp1" {
-			return errors.New("unexpected chalkctl " + strings.Join(args, " "))
-		}
-		_, err := io.WriteString(w, "config abc (the fleet documents')\n"+line+"\n")
-		return err
-	}
-	if err := a.waitBootstrap(context.Background(), "cp1", nil); err != nil {
-		t.Fatal(err)
-	}
-	if want := "cp1: " + line + "\n"; !strings.Contains(out.String(), want) {
-		t.Errorf("output %q, want %q", out, want)
 	}
 }
 
@@ -781,17 +761,17 @@ func (a *app) run(ctx context.Context, args []string) error {
 }
 
 func TestExecute(t *testing.T) {
-	// cp1's console holds a line, so console without --follow prints it and ends.
+	// n1's console holds a line, so console without --follow prints it and ends.
 	dir := writeLab(t)
-	console := filepath.Join(dir, "cp1", "console.log")
+	console := filepath.Join(dir, "n1", "console.log")
 	if err := os.MkdirAll(filepath.Dir(console), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(console, []byte("cp1 login:\n"), 0o600); err != nil {
+	if err := os.WriteFile(console, []byte("n1 login:\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for args, want := range map[string]int{
-		"supervise": 2, "console cp1 -f=false": 0,
+		"supervise": 2, "console n1 -f=false": 0,
 		// A flag before a subcommand's name is a usage error.
 		"--name x status": 2,
 	} {
@@ -842,53 +822,25 @@ func TestCommandsDescribed(t *testing.T) {
 }
 
 // TestPrintNext names the lab's client file and fleet documents in exports of CHALKOSCONFIG and
-// CHALKOSFLEET, so the chalkctl commands after it name neither, and the kubeconfig only once a
-// control plane runs.
+// CHALKOSFLEET, so the chalkctl commands after it name neither.
 func TestPrintNext(t *testing.T) {
 	a, out := testApp()
-	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "cp1", Kind: "controlplane"}, {Name: "w1", Kind: "worker"}}}
-	a.printNext(l, true)
+	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}}}
+	a.printNext(l)
 	want := `
-the lab lab runs cp1, w1; next:
-  export KUBECONFIG=/state/lab/kubeconfig
+the lab lab runs n1, n2; next:
   export CHALKOSCONFIG=/state/lab/chalkctl.json
   export CHALKOSFLEET=/state/lab/chalkos.yaml
-  kubectl get nodes
-  chalkctl status cp1
+  chalkctl status n1
   chalklab status
   chalklab destroy
 The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --allow-downtime
+  chalkctl upgrade --image <signed dir>
 `
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out, want)
-	}
-	out.Reset()
-	a.printNext(l, false)
-	if s := out.String(); strings.Contains(s, "KUBECONFIG") || strings.Contains(s, "kubectl") || !strings.Contains(s, "export CHALKOSCONFIG=/state/lab/chalkctl.json\n") {
-		t.Errorf("output without Kubernetes:\n%s", s)
-	}
-}
-
-// TestPrintNextAllowsDowntimeBelowThreeControlPlanes names --allow-downtime in the upgrade it
-// prints only for a lab of one or two control planes, whose etcd loses its quorum while one
-// reboots.
-func TestPrintNextAllowsDowntimeBelowThreeControlPlanes(t *testing.T) {
-	for _, tc := range []struct {
-		kinds []string
-		want  bool
-	}{{[]string{"controlplane", "worker"}, true}, {[]string{"controlplane", "controlplane"}, true}, {[]string{"controlplane", "controlplane", "controlplane"}, false}, {[]string{""}, false}} {
-		a, out := testApp()
-		l := &lab.Lab{Dir: "/state/lab", Name: "lab"}
-		for i, k := range tc.kinds {
-			l.Nodes = append(l.Nodes, lab.Node{Name: "n" + strconv.Itoa(i), Kind: k})
-		}
-		a.printNext(l, false)
-		if got := strings.Contains(out.String(), "--allow-downtime"); got != tc.want {
-			t.Errorf("%v: --allow-downtime %v, want %v:\n%s", tc.kinds, got, tc.want, out)
-		}
 	}
 }
 

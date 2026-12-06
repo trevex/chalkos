@@ -31,8 +31,6 @@ type Lab struct {
 // Node is the VM of a node of a lab.
 type Node struct {
 	Name string `json:"name"`
-	// Kind is the node's Kubernetes kind: controlplane, worker, or empty.
-	Kind string `json:"kind,omitempty"`
 	// Image is the image the node's first disk was made from: its directory, absolute, or its
 	// reference in a registry by digest, repository@sha256:….
 	Image string `json:"image"`
@@ -42,10 +40,8 @@ type Node struct {
 	CPUs     int    `json:"cpus"`
 	// Disks are the VM's disks: the first is backed by the node's image, the others start empty.
 	Disks []Disk `json:"disks"`
-	// ChalkdPort is the port on 127.0.0.1 that reaches the node's chalkd, and APIPort the one that
-	// reaches its API server; zero on a node without one.
+	// ChalkdPort is the port on 127.0.0.1 that reaches the node's chalkd.
 	ChalkdPort int `json:"chalkdPort"`
-	APIPort    int `json:"apiPort,omitempty"`
 	// Forwards are the further ports of the node the host reaches on 127.0.0.1, as the lab file
 	// names them.
 	Forwards []Forward `json:"forwards,omitempty"`
@@ -129,11 +125,7 @@ func (l *Lab) Node(name string) (Node, error) {
 // VMConfig is the VM of a node of the lab: its disks, firmware variables, TPM state and console
 // log are in the node's directory of the state directory, and the switch's sockets in switch.
 func (l *Lab) VMConfig(n Node) VMConfig {
-	forwards := []Forward{{Host: n.ChalkdPort, Guest: ChalkdPort}}
-	if n.APIPort != 0 {
-		forwards = append(forwards, Forward{Host: n.APIPort, Guest: 6443})
-	}
-	forwards = append(forwards, n.Forwards...)
+	forwards := append([]Forward{{Host: n.ChalkdPort, Guest: ChalkdPort}}, n.Forwards...)
 	return VMConfig{
 		Name:          n.Name,
 		Dir:           filepath.Join(l.Dir, n.Name),

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -281,4 +282,13 @@ func parsePublicKey(data string) (any, error) {
 		return nil, errors.New("the public key is no PEM PUBLIC KEY")
 	}
 	return x509.ParsePKIXPublicKey(block.Bytes)
+}
+
+// validKeyName checks the name of a named symmetric key, which a ciphertext may carry as a prefix
+// and chalkctl prints: no colon, space or control character.
+func validKeyName(name string) error {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return fmt.Errorf("the name %q is empty or holds a colon, space or control character", name)
+	}
+	return nil
 }

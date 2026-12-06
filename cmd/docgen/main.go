@@ -72,7 +72,6 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkbuild"
 	"github.com/trevex/chalkos/pkg/chalkcfg"
 	"github.com/trevex/chalkos/pkg/chalkctl"
-	chalkctlflavors "github.com/trevex/chalkos/pkg/chalkctl/flavors"
 	"github.com/trevex/chalkos/pkg/chalklab"
 )
 
@@ -113,7 +112,7 @@ func run(args []string) error {
 // command gets docgen's description, since cobra creates it bound to the running program's output.
 // chalkcfg has none, as nodes have no logins.
 func programs() []*cobra.Command {
-	roots := []*cobra.Command{chalkctl.New(chalkctl.Options{Flavors: chalkctlflavors.Builtin()}), chalklab.NewCommand(), chalkbuild.NewCommand(), chalkcfg.NewCommand()}
+	roots := []*cobra.Command{chalkctl.New(chalkctl.Options{}), chalklab.NewCommand(), chalkbuild.NewCommand(), chalkcfg.NewCommand()}
 	for _, root := range roots {
 		root.InitDefaultHelpCmd()
 		if root.CompletionOptions.DisableDefaultCmd {
