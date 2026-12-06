@@ -140,6 +140,9 @@ type Node struct {
 
 	// Flavor is another flavor's fake for this node, nil without one.
 	Flavor Flavor
+	// TrustErr is the error UpdateTrust refuses with when set, as a node that answers but does not
+	// take the bundle; Mu guards it.
+	TrustErr error
 }
 
 // Refuse reports the error of a call the node refuses as unavailable: while Down, or while the
@@ -263,6 +266,9 @@ func (n *Node) UpdateTrust(_ context.Context, req *nodev1.UpdateTrustRequest) (*
 	n.c.Record(n.Name + " update trust")
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
+	if n.TrustErr != nil {
+		return nil, n.TrustErr
+	}
 	if err := n.Cert.ReplaceTrust(req.Trust); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}

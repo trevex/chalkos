@@ -401,7 +401,8 @@ func (r *fleetRevocation) sayGeneration(from uint64) {
 
 // push gives every node of the fleet the new trust bundle of its cluster, once the trust
 // generation moved on from from, and says what it reached. Without fleet documents nothing is
-// pushed: the nodes get the lists with their next delivery.
+// pushed: the nodes get the lists with their next delivery. A cluster whose push fails, and a node
+// that refuses the bundle, fail the command once every cluster's nodes are asked.
 func (r *fleetRevocation) push(from uint64) error {
 	if r.cur.TrustGeneration == from {
 		return nil
@@ -411,14 +412,16 @@ func (r *fleetRevocation) push(from uint64) error {
 		return nil
 	}
 	var all pushReport
+	var errs []error
 	for _, c := range r.clusters {
 		rep, err := r.a.pushTrust(c.ctx, c.s, r.cur, c.s.names())
 		if err != nil {
-			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
+			errs = append(errs, fmt.Errorf("cluster %s: %w", c.s.cluster.name, err))
+			continue
 		}
 		all.add(rep)
 	}
 	slices.Sort(all.pushed)
 	all.say(r.a)
-	return nil
+	return errors.Join(append(errs, all.refused())...)
 }

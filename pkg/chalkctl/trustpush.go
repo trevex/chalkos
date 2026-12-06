@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -63,8 +64,9 @@ var closedConn = regexp.MustCompile(`^(.*) \((\d+) connections?\)$`)
 
 // pushTrust gives every node of names, of the cluster s reaches, the cluster's trust bundle of the
 // secrets with UpdateTrust, side by side, under the fence ctx carries, and reports who got it, who
-// was unreachable and which connections the nodes closed. A node that can't be reached gets the
-// lists with its next delivery.
+// was unreachable, who refused it and which connections the nodes closed. A node that can't be
+// reached gets the lists with its next delivery; the report's refused names those that answered
+// and did not take them.
 func (a *app) pushTrust(ctx context.Context, s nodeSet, secrets clustersecrets.Secrets, names []string) (pushReport, error) {
 	trust, err := sdk.TrustBundleOf(secrets, s.cluster.name)
 	if err != nil {
@@ -117,6 +119,17 @@ func unreachable(err error) bool {
 	return false
 }
 
+// refused is the error of the nodes that answered but did not take the trust bundle, nil when
+// none did: unlike a node that does not answer, such a node may refuse the bundle again with its
+// next delivery, so the lists it holds are not known to follow.
+func (r pushReport) refused() error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(r.failed)) {
+		errs = append(errs, fmt.Errorf("the trust bundle was refused: %w", r.failed[name]))
+	}
+	return errors.Join(errs...)
+}
+
 // say prints what the pushes reached.
 func (r pushReport) say(a *app) {
 	line := fmt.Sprintf("pushed to %d of %s", len(r.pushed), strs.Count(r.asked, "node"))
@@ -128,9 +141,6 @@ func (r pushReport) say(a *app) {
 		line += fmt.Sprintf(" (%s; %s the lists with %s next delivery)", strings.Join(missed, ", "), pick(len(missed) == 1, "it gets", "they get"), pick(len(missed) == 1, "its", "their"))
 	}
 	fmt.Fprintln(a.stdout, line)
-	for _, name := range slices.Sorted(maps.Keys(r.failed)) {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: %s refused the trust bundle: %v; it gets the lists with its next delivery\n", name, r.failed[name])
-	}
 	for _, peer := range slices.Sorted(maps.Keys(r.closed)) {
 		total := 0
 		for _, n := range r.closed[peer] {

@@ -162,19 +162,21 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		if _, err := a.moveCutoff(ctx, f.node.Secrets, t, pki.IssuedAt(leaf)); err != nil {
 			return err
 		}
+		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
+		// they get it first; one that does not answer gets it with its next delivery.
+		r, err := a.pushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
+		if err != nil {
+			return err
+		}
+		r.say(a)
+		if err := r.refused(); err != nil {
+			return err
+		}
 	}
 	err = a.deliverNodeCertificate(ctx, conn, t, cert)
 	// The renewal is reported once the node took the certificate.
 	if err == nil && due {
 		fmt.Fprintf(a.stdout, "renewed %s: its certificate was due from %s\n", t.name, dueFrom.UTC().Format(time.RFC3339))
-	}
-	if revoked != nil {
-		// The other nodes refuse the new certificate only once they hold the moved cutoff.
-		r, perr := a.pushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
-		if perr != nil {
-			return errors.Join(err, perr)
-		}
-		r.say(a)
 	}
 	return err
 }

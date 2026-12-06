@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/ssh"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
@@ -38,6 +39,14 @@ func revokeLab(t *testing.T) *rotationLab {
 	})
 	l.Nodes["w5"].Down = true
 	return l
+}
+
+// refuseTrust makes the node refuse UpdateTrust with err; nil takes it again.
+func (l *rotationLab) refuseTrust(name string, err error) {
+	n := l.Nodes[name]
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	n.TrustErr = err
 }
 
 // reissue gives the node a node certificate issued at at, as one it got before a cutoff; at is
@@ -199,6 +208,23 @@ func TestNodeUnrevoke(t *testing.T) {
 	}
 }
 
+// A node that answers but refuses the pushed lists fails the command: it may go on refusing what
+// the lists now allow.
+func TestNodeUnrevokeRefusedPush(t *testing.T) {
+	l := revokeLab(t)
+	if err := l.run("node", "revoke", "cp2"); err != nil {
+		t.Fatal(err)
+	}
+	l.refuseTrust("cp1", connect.NewError(connect.CodeInvalidArgument, "the lists do not verify"))
+	err := l.run("node", "unrevoke", "cp2")
+	if err == nil || err.Error() != "the trust bundle was refused: cp1: the lists do not verify" {
+		t.Errorf("unrevoke = %v, want cp1's refusal", err)
+	}
+	if _, ok := l.secrets().CutoffOf("cp2"); ok {
+		t.Error("cp2 keeps its cutoff")
+	}
+}
+
 func TestNodeUnrevokeRetired(t *testing.T) {
 	l := revokeLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -330,6 +356,41 @@ func TestIgnoreRevokedMovesTheCutoff(t *testing.T) {
 	}
 	if st := l.Nodes["cp1"].Cert.TrustState(); st.GetGeneration() != s.TrustGeneration {
 		t.Errorf("cp1 holds generation %d, want %d", st.GetGeneration(), s.TrustGeneration)
+	}
+}
+
+// With --ignore-revoked the other nodes hold the moved cutoff before the revoked node gets its
+// new certificate, and a node that answers but refuses the cutoff stops the renewal before it.
+func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
+	revoked := func() *rotationLab {
+		l := revokeLab(t)
+		l.reissue("cp2", time.Now().Add(-time.Hour))
+		l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+			_, err := s.Revoke("cp2", "", time.Now())
+			return err
+		})
+		l.TakeEvents()
+		return l
+	}
+	l := revoked()
+	if err := l.run("node", "renew", "cp2", "--ignore-revoked"); err != nil {
+		t.Fatal(err)
+	}
+	events := l.TakeEvents()
+	pushed, delivered := slices.Index(events, "cp1 update trust"), slices.Index(events, "cp2 node certificate")
+	if pushed < 0 || delivered < 0 || pushed > delivered {
+		t.Errorf("events %q: cp1 gets the moved cutoff after cp2 gets its certificate", events)
+	}
+
+	l = revoked()
+	l.refuseTrust("cp1", connect.NewError(connect.CodeInvalidArgument, "the lists do not verify"))
+	before := pki.IssuedAt(l.Nodes["cp2"].Cert.Current().Leaf)
+	err := l.run("node", "renew", "cp2", "--ignore-revoked")
+	if err == nil || err.Error() != "the trust bundle was refused: cp1: the lists do not verify" {
+		t.Fatalf("renew = %v, want cp1's refusal", err)
+	}
+	if issued := pki.IssuedAt(l.Nodes["cp2"].Cert.Current().Leaf); !issued.Equal(before) {
+		t.Error("cp2 got a new certificate that cp1 does not refuse")
 	}
 }
 

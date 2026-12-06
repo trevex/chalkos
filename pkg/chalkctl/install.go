@@ -158,6 +158,18 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		if _, err := a.moveCutoff(ctx, f.node.Secrets, t, now); err != nil {
 			return err
 		}
+		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
+		// they get it before the install; one that does not answer gets it with its next
+		// delivery.
+		others := slices.DeleteFunc(t.nodes.names(), func(name string) bool { return name == t.name })
+		r, err := a.pushTrust(ctx, t.nodes, t.secrets, others)
+		if err != nil {
+			return err
+		}
+		r.say(a)
+		if err := r.refused(); err != nil {
+			return err
+		}
 	}
 	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now}
 	fallback := d.Identity.Storage.Fallback
@@ -182,15 +194,6 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		if fallback == storage.FallbackRecoveryKey {
 			fmt.Fprintf(a.stdout, "chalkctl recovery-key %s prints the key that unlocks it when its TPM fails\n", t.name)
 		}
-	}
-	if f.ignoreRevoked && revoked {
-		// The other nodes refuse the new certificate only once they hold the moved cutoff.
-		others := slices.DeleteFunc(t.nodes.names(), func(name string) bool { return name == t.name })
-		r, perr := a.pushTrust(ctx, t.nodes, t.secrets, others)
-		if perr != nil {
-			return errors.Join(err, perr)
-		}
-		r.say(a)
 	}
 	return err
 }
