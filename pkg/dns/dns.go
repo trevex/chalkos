@@ -1,6 +1,6 @@
-// Package dns holds the syntax of the DNS names and record data of a Resolver's local zones. The
-// rules and chalkos-render's Unbound output share it, so the two cannot drift apart; it takes the
-// standard library alone, as chalkos-render does.
+// Package dns holds the syntax of DNS names and of the record data Unbound's local-data takes, which
+// the rules' isDNSName() and isRecordData() check. It takes the standard library alone, so that a
+// renderer built without chalkos's other packages can share it.
 package dns
 
 import (

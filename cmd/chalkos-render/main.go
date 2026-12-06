@@ -320,7 +320,7 @@ func writeDocuments(kinds []string, in map[string]any, out string) error {
 		}
 		for _, d := range docs {
 			obj, _ := d.(map[string]any)
-			name, err := derive.DocumentName(kind, obj)
+			name, err := documentName(kind, obj)
 			if err != nil {
 				return err
 			}
