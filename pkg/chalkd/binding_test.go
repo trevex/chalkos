@@ -274,9 +274,9 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 	}
 }
 
-// A trust-only delivery that drops the node CA the node's materials hold is refused before
-// anything changes: the node would go on renewing node certificates with a node CA its peers no
-// longer accept.
+// A trust-only delivery or trust update that drops the node CA the node's materials hold is
+// refused before anything changes: the node would go on renewing node certificates with a node CA
+// its peers no longer accept.
 func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	held := withNodeCertificate(t, s)
@@ -313,6 +313,13 @@ func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	}
 	if got := s.Certificate.Trust(); string(got.NodeCa) != string(before.NodeCa) {
 		t.Error("the refused delivery changed the trust")
+	}
+	_, err = s.UpdateTrust(context.Background(), &nodev1.UpdateTrustRequest{Trust: bundle(next)})
+	if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node CA chalkos node CA lab") {
+		t.Fatalf("a trust update without the held node CA: %v, want a refusal", err)
+	}
+	if got := s.Certificate.Trust(); string(got.NodeCa) != string(before.NodeCa) {
+		t.Error("the refused trust update changed the trust")
 	}
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: bundle(next, held)}); err != nil {
 		t.Errorf("a trust bundle with the held node CA: %v", err)
