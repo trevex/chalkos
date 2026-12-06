@@ -131,74 +131,111 @@ func memberMessage(m etcd.Member, unhealthy error) *kubernetesv1.EtcdMember {
 	return msg
 }
 
-func (p *Plugin) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
-	k := p.k
+// etcdState is what the etcd hooks read: the members with their health, the member that leads and
+// the cluster's ID as 16 hex digits, as the members' statuses report them; Leader and ClusterID
+// are zero when no member answered.
+type etcdState struct {
+	Members   []etcd.Member
+	Unhealthy map[uint64]error
+	Leader    etcd.Member
+	ClusterID string
+}
+
+// etcdState reads etcd's members, their health, the leader and the cluster's ID through the
+// node's own member. The node must be an etcd member.
+func (k *side) etcdState(ctx context.Context) (etcdState, error) {
 	cp, err := k.etcdMember()
 	if err != nil {
-		return nil, err
+		return etcdState{}, err
 	}
 	cli, err := k.dialEtcd(cp.cluster, cp.share)
 	if err != nil {
-		return nil, err
+		return etcdState{}, err
 	}
 	defer cli.Close()
 	ctx, cancel := k.etcdRequest(ctx)
 	defer cancel()
 	members, err := cli.Members(ctx)
 	if err != nil {
-		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
+		return etcdState{}, rpc.Errorf(connect.CodeUnavailable, "%w", err)
 	}
-	unhealthy := cli.Health(ctx, members)
+	c := cli.Check(ctx, members)
+	st := etcdState{Members: members, Unhealthy: c.Unhealthy}
+	if c.ClusterID != 0 {
+		st.ClusterID = fmt.Sprintf("%016x", c.ClusterID)
+	}
+	if i := slices.IndexFunc(members, func(m etcd.Member) bool { return m.ID == c.Leader }); c.Leader != 0 && i >= 0 {
+		st.Leader = members[i]
+	}
+	return st, nil
+}
+
+func (p *Plugin) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
+	st, err := p.k.etcdState(ctx)
+	if err != nil {
+		return nil, err
+	}
 	resp := &kubernetesv1.EtcdMembersResponse{}
-	for _, m := range members {
-		resp.Members = append(resp.Members, memberMessage(m, unhealthy[m.ID]))
+	for _, m := range st.Members {
+		resp.Members = append(resp.Members, memberMessage(m, st.Unhealthy[m.ID]))
 	}
 	return resp, nil
 }
 
 func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRemoveMemberRequest) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
+	m, err := p.removeMember(ctx, req.Member, req.Force, req.Leader)
+	if err != nil {
+		return nil, err
+	}
+	return &kubernetesv1.EtcdRemoveMemberResponse{Removed: memberMessage(m, nil)}, nil
+}
+
+// removeMember removes the etcd member, by name or ID in hex, through the node's own member, as
+// EtcdRemoveMemberRequest describes force and leader, and returns it. It holds the node's changes
+// and checks the call's fence first.
+func (p *Plugin) removeMember(ctx context.Context, member string, force bool, leader string) (etcd.Member, error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	if err := rpc.FenceStill(ctx); err != nil {
-		return nil, err
+		return etcd.Member{}, err
 	}
 	k := p.k
 	cp, err := k.etcdMember()
 	if err != nil {
-		return nil, err
+		return etcd.Member{}, err
 	}
 	name := cp.name
 	cli, err := k.dialEtcd(cp.cluster, cp.share)
 	if err != nil {
-		return nil, err
+		return etcd.Member{}, err
 	}
 	defer cli.Close()
 	rctx, cancel := k.etcdRequest(ctx)
 	members, err := cli.Members(rctx)
 	cancel()
 	if err != nil {
-		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
+		return etcd.Member{}, rpc.Errorf(connect.CodeUnavailable, "%w", err)
 	}
-	m, err := etcd.Find(members, req.Member)
+	m, err := etcd.Find(members, member)
 	if err != nil {
-		return nil, rpc.Errorf(connect.CodeNotFound, "%w", err)
+		return etcd.Member{}, rpc.Errorf(connect.CodeNotFound, "%w", err)
 	}
 	if self, ok, err := k.ownMember(members, name); err != nil {
-		return nil, err
+		return etcd.Member{}, err
 	} else if ok && self.ID == m.ID {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%s is this node's own member; chalkctl etcd leave %s takes the node out of etcd", name, name)
+		return etcd.Member{}, rpc.Errorf(connect.CodeFailedPrecondition, "%s is this node's own member; chalkctl etcd leave %s takes the node out of etcd", name, name)
 	}
 	rctx, cancel = k.etcdRequest(ctx)
-	err = cli.Remove(rctx, m.ID, req.Force, req.Leader)
+	err = cli.Remove(rctx, m.ID, force, leader)
 	cancel()
 	if _, ok := errors.AsType[*etcd.QuorumError](err); ok {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w; pass --ignore-quorum to remove it anyway", err)
+		return etcd.Member{}, rpc.Errorf(connect.CodeFailedPrecondition, "%w; pass --ignore-quorum to remove it anyway", err)
 	}
 	if err != nil {
-		return nil, removeError(err)
+		return etcd.Member{}, removeError(err)
 	}
 	log.Printf("kubernetes: removed the etcd member %s", m)
-	return &kubernetesv1.EtcdRemoveMemberResponse{Removed: memberMessage(m, nil)}, nil
+	return m, nil
 }
 
 // removeError gives a failed removal of a member its code: etcd that does not answer, or not in
@@ -247,36 +284,40 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sec
 }
 
 func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
+	if err := p.leave(ctx, req.Force, req.Leader); err != nil {
+		return nil, err
+	}
+	return &kubernetesv1.EtcdLeaveResponse{}, nil
+}
+
+// leave takes the node out of etcd, as EtcdLeaveRequest describes force and leader. It holds the
+// node's changes and checks the call's fence first.
+func (p *Plugin) leave(ctx context.Context, force bool, leader string) error {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	if err := rpc.FenceStill(ctx); err != nil {
-		return nil, err
+		return err
 	}
 	k := p.k
 	cp, err := k.controlPlane()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	m, leftovers, err := k.state.ReadMembership()
 	switch {
 	case err != nil:
-		return nil, err
+		return err
 	case m == knode.MembershipLeft && holdsMembership(leftovers):
 		// etcd removed the member already: what is left is local, and the cluster need not answer.
 		k.membership.Lock()
 		defer k.membership.Unlock()
-		err = k.finishLeave(ctx, cp.cluster)
+		return k.finishLeave(ctx, cp.cluster)
 	case m == knode.MembershipLeft:
-		return nil, notEtcdMemberError{message: "the node left etcd already; reinstall it to join the cluster again"}
+		return notEtcdMemberError{message: "the node left etcd already; reinstall it to join the cluster again"}
 	case mayBeMember(m, leftovers):
-		err = k.leaveEtcd(ctx, cp, m == knode.MembershipBootstrapped, req.Force, req.Leader)
-	default:
-		return nil, notEtcdMemberError{message: "the node is not an etcd member"}
+		return k.leaveEtcd(ctx, cp, m == knode.MembershipBootstrapped, force, leader)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.EtcdLeaveResponse{}, nil
+	return notEtcdMemberError{message: "the node is not an etcd member"}
 }
 
 // leaveEtcd removes the node's member through the other members, then finishes the leave.

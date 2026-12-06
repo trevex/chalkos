@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,47 +32,68 @@ const upgradeCordon = "chalkos.dev/upgrade-cordon"
 const defaultDrainTimeout = 5 * time.Minute
 
 func (p *Plugin) DrainNode(ctx context.Context, req *kubernetesv1.DrainNodeRequest) (*kubernetesv1.DrainNodeResponse, error) {
-	if err := checkNodeName(req.Node); err != nil {
-		return nil, err
-	}
-	cs, _, err := p.k.apiClient(p.k.etcdMember)
+	d, err := p.drain(ctx, drainArgs{Node: req.Node, Timeout: time.Duration(req.TimeoutSeconds) * time.Second, DeleteEmptyDir: req.DeleteEmptydirData})
 	if err != nil {
 		return nil, err
 	}
-	name := req.Node
-	marked, err := setCordon(ctx, cs, name, true)
-	if err != nil {
-		return nil, err
-	}
-	timeout := time.Duration(req.TimeoutSeconds) * time.Second
-	if timeout == 0 {
-		timeout = defaultDrainTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	d, err := p.k.evictPods(ctx, cs, name, req.DeleteEmptydirData)
-	if err != nil {
-		if de, ok := errors.AsType[*drainError](err); ok {
-			return nil, rpc.Errorf(de.code, "drain %s: %w; it stays cordoned", name, de.err)
-		}
-		return nil, rpc.Errorf(connect.CodeUnavailable, "drain %s: %w; it stays cordoned", name, err)
-	}
-	return &kubernetesv1.DrainNodeResponse{Marked: marked, Evicted: d.evicted, Kept: d.kept, Unmanaged: d.unmanaged}, nil
+	return &kubernetesv1.DrainNodeResponse{Marked: d.marked, Evicted: d.evicted, Kept: d.kept, Unmanaged: d.unmanaged}, nil
 }
 
 func (p *Plugin) UncordonNode(ctx context.Context, req *kubernetesv1.UncordonNodeRequest) (*kubernetesv1.UncordonNodeResponse, error) {
-	if err := checkNodeName(req.Node); err != nil {
-		return nil, err
-	}
-	cs, _, err := p.k.apiClient(p.k.etcdMember)
-	if err != nil {
-		return nil, err
-	}
-	uncordoned, err := setCordon(ctx, cs, req.Node, false)
+	uncordoned, err := p.uncordon(ctx, req.Node)
 	if err != nil {
 		return nil, err
 	}
 	return &kubernetesv1.UncordonNodeResponse{Uncordoned: uncordoned}, nil
+}
+
+// drainArgs are a drain's: the Node, how long to wait for its pods (zero waits five minutes), and
+// whether pods with emptyDir volumes are evicted too.
+type drainArgs struct {
+	Node           string
+	Timeout        time.Duration
+	DeleteEmptyDir bool
+}
+
+// drain cordons a Node of the cluster, marking it as an upgrade's, and evicts its pods, through
+// the API server of this control plane, which must be an etcd member.
+func (p *Plugin) drain(ctx context.Context, a drainArgs) (drained, error) {
+	if err := checkNodeName(a.Node); err != nil {
+		return drained{}, err
+	}
+	cs, _, err := p.k.apiClient(p.k.etcdMember)
+	if err != nil {
+		return drained{}, err
+	}
+	name := a.Node
+	marked, err := setCordon(ctx, cs, name, true)
+	if err != nil {
+		return drained{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.Timeout, defaultDrainTimeout))
+	defer cancel()
+	d, err := p.k.evictPods(ctx, cs, name, a.DeleteEmptyDir)
+	if err != nil {
+		if de, ok := errors.AsType[*drainError](err); ok {
+			return drained{}, rpc.Errorf(de.code, "drain %s: %w; it stays cordoned", name, de.err)
+		}
+		return drained{}, rpc.Errorf(connect.CodeUnavailable, "drain %s: %w; it stays cordoned", name, err)
+	}
+	d.marked = marked
+	return d, nil
+}
+
+// uncordon makes a Node an upgrade cordoned schedulable again, and reports whether it was so
+// cordoned.
+func (p *Plugin) uncordon(ctx context.Context, node string) (bool, error) {
+	if err := checkNodeName(node); err != nil {
+		return false, err
+	}
+	cs, _, err := p.k.apiClient(p.k.etcdMember)
+	if err != nil {
+		return false, err
+	}
+	return setCordon(ctx, cs, node, false)
 }
 
 // setCordon cordons a node and marks it, unless it was cordoned unmarked, or uncordons a node
@@ -113,9 +135,11 @@ func setCordon(ctx context.Context, cs kubernetes.Interface, name string, cordon
 	return marked, nil
 }
 
-// drained is what a drain did with the node's pods, as namespace/name.
+// drained is what a drain did with the node's pods, as namespace/name, and whether the Node is
+// marked as an upgrade's cordon.
 type drained struct {
 	evicted, kept, unmanaged []string
+	marked                   bool
 }
 
 // drainError is why a drain failed, with the code that tells a client whether another control

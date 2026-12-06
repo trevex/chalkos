@@ -175,6 +175,33 @@ func TestEtcdMembers(t *testing.T) {
 	}
 }
 
+// etcdState reads the members with their health, the leader and the cluster's ID; with statuses
+// that fail it still lists the members, every one unhealthy, without a leader or cluster ID.
+func TestEtcdState(t *testing.T) {
+	t.Parallel()
+	s, cli, _ := memberNode(t, "cp2")
+	ctx := context.Background()
+	st, err := s.k.etcdState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Members) != 2 || len(st.Unhealthy) != 0 {
+		t.Errorf("members %v, unhealthy %v", st.Members, st.Unhealthy)
+	}
+	leader, err := cli.Leader(ctx, st.Members, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Leader.ID != leader.ID || st.Leader.Name == "" || len(st.ClusterID) != 16 {
+		t.Errorf("leader %v, cluster %q; want %v and 16 hex digits", st.Leader, st.ClusterID, leader)
+	}
+	s.k.timing.EtcdStatusTimeout = time.Nanosecond
+	st, err = s.k.etcdState(ctx)
+	if err != nil || len(st.Members) != 2 || len(st.Unhealthy) != 2 || st.Leader.ID != 0 || st.ClusterID != "" {
+		t.Errorf("etcdState without statuses = %+v, %v", st, err)
+	}
+}
+
 func TestEtcdRemoveMember(t *testing.T) {
 	t.Parallel()
 	s, cli, members := memberNode(t, "cp2", "cp3")

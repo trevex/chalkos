@@ -587,3 +587,27 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 		})
 	}
 }
+
+// Check reads, with each member's health, the leader and the cluster's ID from the statuses the
+// health check asks for; a member that does not answer is unhealthy and tells neither.
+func TestCheck(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m1 := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m1)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	list := members(t, cli)
+	leader := waitLeader(t, ctx, cli, 0)
+	silent := Member{ID: 7, Name: "m2", ClientURLs: []string{etcdtest.Silent(t)}}
+	cli.StatusTimeout = 200 * time.Millisecond
+	c := cli.Check(ctx, append(list, silent, Member{ID: 8}))
+	if c.Leader != leader.ID || c.ClusterID == 0 {
+		t.Errorf("Check() leader %x, cluster %x; want leader %x and a cluster ID", c.Leader, c.ClusterID, leader.ID)
+	}
+	if c.Unhealthy[list[0].ID] != nil || c.Unhealthy[7] == nil || c.Unhealthy[8] == nil || len(c.Unhealthy) != 2 {
+		t.Errorf("Check() unhealthy %v, want m2 and the member not started", c.Unhealthy)
+	}
+	if got := cli.Check(ctx, []Member{silent}); got.Leader != 0 || got.ClusterID != 0 {
+		t.Errorf("Check() of a member that does not answer: %+v", got)
+	}
+}

@@ -102,36 +102,56 @@ func (cli *Client) Members(ctx context.Context) ([]Member, error) {
 // Health asks each member for its status at its client URLs and returns why each one that did
 // not answer is unhealthy. A member that has not started has no client URLs.
 func (cli *Client) Health(ctx context.Context, members []Member) map[uint64]error {
-	errs := make([]error, len(members))
-	var wg sync.WaitGroup
-	for i, m := range members {
-		wg.Go(func() { errs[i] = cli.status(ctx, m) })
-	}
-	wg.Wait()
-	unhealthy := map[uint64]error{}
-	for i, m := range members {
-		if errs[i] != nil {
-			unhealthy[m.ID] = errs[i]
-		}
-	}
-	return unhealthy
+	return cli.Check(ctx, members).Unhealthy
 }
 
-func (cli *Client) status(ctx context.Context, m Member) error {
+// Checked is what Check read of etcd: why each member that did not answer is unhealthy, and the
+// leader's ID and the cluster's ID as the first member that answered, in the members' order,
+// reports them; 0 when none answered.
+type Checked struct {
+	Unhealthy         map[uint64]error
+	Leader, ClusterID uint64
+}
+
+// Check asks each member for its status at its client URLs, as Health does, and keeps the leader
+// and the cluster's ID the statuses report, which costs no request of its own.
+func (cli *Client) Check(ctx context.Context, members []Member) Checked {
+	errs := make([]error, len(members))
+	statuses := make([]*clientv3.StatusResponse, len(members))
+	var wg sync.WaitGroup
+	for i, m := range members {
+		wg.Go(func() { statuses[i], errs[i] = cli.status(ctx, m) })
+	}
+	wg.Wait()
+	c := Checked{Unhealthy: map[uint64]error{}}
+	for i, m := range members {
+		if errs[i] != nil {
+			c.Unhealthy[m.ID] = errs[i]
+			continue
+		}
+		if c.ClusterID == 0 {
+			c.Leader, c.ClusterID = statuses[i].Leader, statuses[i].Header.ClusterId
+		}
+	}
+	return c
+}
+
+func (cli *Client) status(ctx context.Context, m Member) (*clientv3.StatusResponse, error) {
 	if len(m.ClientURLs) == 0 {
-		return errors.New("not started")
+		return nil, errors.New("not started")
 	}
 	timeout := cmp.Or(cli.StatusTimeout, 3*time.Second)
 	var err error
 	for _, url := range m.ClientURLs {
 		sctx, cancel := context.WithTimeout(ctx, timeout)
-		_, err = cli.Status(sctx, url)
+		var st *clientv3.StatusResponse
+		st, err = cli.Status(sctx, url)
 		cancel()
 		if err == nil {
-			return nil
+			return st, nil
 		}
 	}
-	return err
+	return nil, err
 }
 
 // Leader returns the member that leads etcd, as the first of the members that unhealthy does not
