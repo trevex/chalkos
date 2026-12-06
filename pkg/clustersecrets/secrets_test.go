@@ -598,7 +598,7 @@ func TestFixtureSecretsAreValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"bgp", "ha", "lab", "routers", "test"}; !slices.Equal(s.ClusterNames(), want) {
+	if want := []string{"test"}; !slices.Equal(s.ClusterNames(), want) {
 		t.Errorf("the clusters %v, want %v", s.ClusterNames(), want)
 	}
 	// ReadJSON validated each node CA: under the OS CA and naming its cluster.

@@ -3,8 +3,8 @@
 # `chalkctl gen secrets --plaintext` and `chalkctl secrets sync` write it for the fixtures' fleet
 # documents, and the Secure Boot keys PK, KEK and db with their certificates. Run it from the
 # development shell, which has openssl and jq, to rotate them; the test images and VMs then change
-# with them. Every certificate is valid from 2026-01-01 to
-# 2126-01-01, so no VM clock sees it outside its validity.
+# with them. Every certificate is valid from 2026-01-01 to 2126-01-01, so no VM clock sees it
+# outside its validity.
 set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -49,25 +49,12 @@ node_ca() {
   serial=$((serial + 1))
 }
 
-# The common names of the Kubernetes CAs, as the Kubernetes images declare them.
-declare -A cn=([ca]=kubernetes [front-proxy]=front-proxy-ca [etcd]=etcd-ca [kubelet-serving]=kubelet-serving-ca)
-# kubernetes <cluster>: the cluster's four CAs, service account key and encryption key.
-kubernetes() {
-  for name in ca front-proxy etcd kubelet-serving; do
-    ca "$1-$name" "${cn[$name]}" 0
-  done
-  key "$1-sa.key"
-  openssl rand -base64 32 >"$work/$1-encryption"
-}
-# The Kubernetes clusters of the fixtures' fleet documents.
-k8s=(lab bgp ha)
-for c in "${k8s[@]}"; do kubernetes "$c"; done
-clusters=(test routers "${k8s[@]}")
+# The cluster of the fixtures' fleet documents, of the test images' flavor chalktest.
+clusters=(test)
 for c in "${clusters[@]}"; do node_ca "$c"; done
 
-# Version 4: core material top-level, and a part for each cluster of the fixtures' fleet documents
-# (test, of the test images' flavor chalktest; routers, of the router flavor; lab, bgp and ha, of
-# the Kubernetes flavor), each with its node CA, and a Kubernetes cluster's materials.
+# Version 4: core material top-level, and a part for the cluster of the fixtures' fleet documents,
+# with its node CA.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
   --argjson nodeCAs "$(for c in "${clusters[@]}"; do
@@ -75,26 +62,10 @@ jq -n \
       '{($c): {type: "x509-ca", current: {certificate: $cert, key: $key}}}'
   done | jq -s add)" \
   --arg recovery "$(openssl rand -base64 32)" \
-  --argjson k8s "$(for c in "${k8s[@]}"; do
-    jq -n --arg c "$c" \
-      --rawfile ca "$work/$c-ca.crt" --rawfile caKey "$work/$c-ca.key" \
-      --rawfile fp "$work/$c-front-proxy.crt" --rawfile fpKey "$work/$c-front-proxy.key" \
-      --rawfile etcd "$work/$c-etcd.crt" --rawfile etcdKey "$work/$c-etcd.key" \
-      --rawfile ks "$work/$c-kubelet-serving.crt" --rawfile ksKey "$work/$c-kubelet-serving.key" \
-      --rawfile sa "$work/$c-sa.key" --rawfile enc "$work/$c-encryption" \
-      '{($c): {
-        ca: {type: "x509-ca", current: {certificate: $ca, key: $caKey}},
-        frontProxyCA: {type: "x509-ca", current: {certificate: $fp, key: $fpKey}},
-        etcdCA: {type: "x509-ca", current: {certificate: $etcd, key: $etcdKey}},
-        kubeletServingCA: {type: "x509-ca", current: {certificate: $ks, key: $ksKey}},
-        serviceAccountKey: {type: "signing-key", current: {key: $sa}},
-        encryptionKey: {type: "named-symmetric-key", current: {name: "chalkos-20260101t000000z", key: ($enc | rtrimstr("\n"))}}}}'
-  done | jq -s add)" \
   '{version: 4, storeVersion: 1,
     osCA: {certificate: $caCert, key: $caKey}, recoverySecret: $recovery,
-    clusters: ({test: {flavor: "chalktest"}, routers: {flavor: "router"}}
-      + ($k8s | map_values({flavor: "kubernetes", materials: .})))
-      | with_entries(.value += {nodeCA: $nodeCAs[.key]})}' \
+    clusters: ({test: {flavor: "chalktest"}}
+      | with_entries(.value += {nodeCA: $nodeCAs[.key]}))}' \
   >secrets.json
 
 # Trust generation 1 and the two lists, empty at version 1, each signed with the OS CA key over
