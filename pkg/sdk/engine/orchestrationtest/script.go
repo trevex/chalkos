@@ -1,7 +1,8 @@
-// Package orchestrationtest runs a flavor's orchestration descriptor and hooks against a fake
+// Package orchestrationtest runs a flavor's orchestration descriptor and hooks against a simulated
 // cluster in virtual time and gives the run's trail, which an orchestration test compares with a
 // golden file. chalkosLib.orchestrationTest writes the test's script; the package's test binary,
-// chalkos-orchestration-test, runs it.
+// chalkos-orchestration-test, runs it. A script is a scenario of package sim of one cluster and one
+// run, which sim simulates.
 package orchestrationtest
 
 // Script is an orchestration test: the run, the nodes with their config and facts, the hooks'

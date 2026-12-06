@@ -8,9 +8,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/trevex/chalkos/pkg/sdk/sim"
 )
 
 // TestScript runs the orchestration test of the directory $CHALKOS_ORCHESTRATION_TEST names, which
@@ -52,35 +53,38 @@ func TestFailingGolden(t *testing.T) {
 
 // Refusals of a script that cannot run.
 func TestScriptRefusals(t *testing.T) {
-	orch, err := os.ReadFile(filepath.Join("testdata", "acmedb", "orchestration.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	hooks, err := os.ReadFile(filepath.Join("testdata", "acmedb", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join("testdata", "acmedb")
 	node := map[string]ScriptNode{"db-1": {Config: "{}"}}
 	for _, c := range []struct {
 		s    Script
 		want string
 	}{
 		{Script{Run: "upgrade", Nodes: node}, "an upgrade needs an image"},
-		{Script{Run: "reboot", Node: "db-2", Nodes: node}, `a reboot needs the node it reboots, not "db-2"`},
+		{Script{Run: "reboot", Node: "db-2", Nodes: node}, "runs[0].nodes: no node db-2 in cluster lab"},
 		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot or deliver`},
-		{Script{Run: "deliver"}, "the script has no nodes"},
-		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"drain": {"db-2": {"OK"}}}}, "hooks.drain: no node db-2"},
-		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"dran": {"db-1": {"OK"}}}}, "hooks.dran: the image has no hook dran"},
-		{Script{Run: "deliver", Nodes: map[string]ScriptNode{"db-1": {Config: "{}", HookFacts: map[string]map[string]any{"plan": {}}}}}, "nodes.db-1.hookFacts.plan: the image has no hook plan"},
+		{Script{Run: "deliver"}, "clusters[0].nodes: the cluster has no nodes"},
+		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"drain": {"db-2": {"OK"}}}}, "hooks[0].on: no node db-2"},
+		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"dran": {"db-1": {"OK"}}}}, `hooks[0].hook: no hook "dran" in the bundles`},
+		{Script{Run: "deliver", Nodes: map[string]ScriptNode{"db-1": {Config: "{}", HookFacts: map[string]map[string]any{"plan": {}}}}}, "clusters[0].nodes[0].hookFacts.plan: no hook plan"},
 		{Script{Run: "deliver", Nodes: map[string]ScriptNode{"db-1": {Config: "{}", Status: map[string]map[string]any{"kubernetes": {}}}}}, "nodes.db-1.status.kubernetes: the image is of flavor acmedb"},
 	} {
-		if _, err := newRun(orch, hooks, c.s); err == nil || err.Error() != c.want {
+		if _, err := scenario(dir, t.TempDir(), c.s); err == nil || err.Error() != c.want {
 			t.Errorf("%+v: %v, want %s", c.s, err, c.want)
 		}
 	}
 	// Health needs a descriptor with cluster health hooks.
-	noHealth := []byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"}}`)
-	if _, err := newRun(noHealth, hooks, Script{Run: "deliver", Nodes: node, Health: []string{"OK"}}); err == nil || err.Error() != "health: the descriptor has no cluster health hook" {
+	noHealth := t.TempDir()
+	if err := os.WriteFile(filepath.Join(noHealth, "orchestration.json"), []byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hooks, err := os.ReadFile(filepath.Join(dir, "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(noHealth, "hooks.json"), hooks, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scenario(noHealth, t.TempDir(), Script{Run: "deliver", Nodes: node, Health: []string{"OK"}}); err == nil || err.Error() != "health[0]: the bundle's descriptor has no cluster health hook" {
 		t.Errorf("health without cluster health hooks: %v", err)
 	}
 }
@@ -144,36 +148,6 @@ func diff(want, got string) string {
 	return out.String()
 }
 
-// The lines of the nodes of a wave that change at once are grouped by node in the wave's order;
-// other lines stay where they are.
-func TestGroupedLines(t *testing.T) {
-	lines := []string{
-		"cluster: settle 1m: OK",
-		"db-3: installing acmedb-2",
-		"db-1: installing acmedb-2",
-		"db-3: installed acmedb-2",
-		"db-1 runs config 1234abcd",
-		"cluster: health OK",
-		"db-3: rebooting into acmedb-2",
-		"db-2: installing acmedb-2",
-		"db-2: installed acmedb-2",
-	}
-	want := []string{
-		"cluster: settle 1m: OK",
-		"db-1: installing acmedb-2",
-		"db-1 runs config 1234abcd",
-		"db-3: installing acmedb-2",
-		"db-3: installed acmedb-2",
-		"cluster: health OK",
-		"db-3: rebooting into acmedb-2",
-		"db-2: installing acmedb-2",
-		"db-2: installed acmedb-2",
-	}
-	if got := grouped(lines, [][]string{{"db-1", "db-3"}, {"db-2"}}); !slices.Equal(got, want) {
-		t.Errorf("grouped:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
 // A reboot, a delivery and a plan the engine refuses, on the package's own fixture.
 func TestRuns(t *testing.T) {
 	dir := filepath.Join("testdata", "acmedb")
@@ -191,7 +165,7 @@ func TestRuns(t *testing.T) {
 			n := s.Nodes["db-3"]
 			n.Running = "apiVersion: acmedb.example.org/v1\nkind: Database\nmetadata:\n  name: old\nspec: {}\n"
 			s.Nodes["db-3"] = n
-		}, []string{"db-1 runs config " + version(s.Nodes["db-1"].Config) + " already\n", "db-3 keeps config " + version(s.Nodes["db-3"].Config) + ": the trial is confirmed\n", "run Succeeded\n"}},
+		}, []string{"db-1 runs config " + sim.Version(s.Nodes["db-1"].Config) + " already\n", "db-3 keeps config " + sim.Version(s.Nodes["db-3"].Config) + ": the trial is confirmed\n", "run Succeeded\n"}},
 		{"refused", func(s *Script) { s.Set = map[string]map[string]any{"acmedb": {"maxLag": 5}} },
 			[]string{"plan refused: "}},
 	} {

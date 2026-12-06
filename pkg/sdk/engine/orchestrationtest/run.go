@@ -1,311 +1,97 @@
 package orchestrationtest
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
-
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/sim"
 )
 
-// Run runs the script against a fake cluster of its nodes, whose images carry dir's
-// orchestration.json and hooks.json, and gives the run's trail. The run goes in a synctest
-// bubble, whose clock starts at 2000-01-01T00:00:00Z, so its waits take no real time and the
-// times it says are the same on every run.
-//
-// The trail is the waves of the run's stages as it planned them, "wave <n>: <nodes>", then each
-// line the run says, then "run <state>", with the reason of a run that did not succeed. A plan
-// the engine refuses ends the trail with "plan refused: <error>".
+// Run runs the script against a simulated cluster of its nodes, whose images carry dir's
+// orchestration.json and hooks.json, and gives the run's trail, as sim.Simulate runs the
+// scenario the script is and Result.Trail gives it.
 func Run(t *testing.T, dir string, s Script) string {
 	t.Helper()
-	orch, err := os.ReadFile(filepath.Join(dir, orchestration.File))
+	sc, err := scenario(dir, t.TempDir(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sim.Simulate(t, sc).Trail(runName)
+}
+
+// runName is the name of the script's run in its scenario.
+const runName = "run"
+
+// scenario is the script as a scenario of one cluster, lab, and one run, whose nodes' documents
+// it writes to files in tmp. It is checked as Simulate checks it.
+func scenario(dir, tmp string, s Script) (sim.Scenario, error) {
 	hooks, err := os.ReadFile(filepath.Join(dir, "hooks.json"))
 	if err != nil {
-		t.Fatal(err)
+		return sim.Scenario{}, err
 	}
-	var trail string
-	synctest.Test(t, func(t *testing.T) {
-		r, err := newRun(orch, hooks, s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		trail = r.run(t.Context())
-	})
-	if t.Failed() {
-		// A refused script has no trail.
-		t.FailNow()
-	}
-	return trail
-}
-
-// run is a script's run: its cluster, engine and request, and the lines the run says.
-type run struct {
-	c   *simnode.Cluster
-	e   *engine.Engine
-	req engine.Request
-
-	mu    sync.Mutex
-	lines []string
-}
-
-func newRun(orch, hooks []byte, s Script) (*run, error) {
 	table, err := hook.ParseTable(hooks)
 	if err != nil {
-		return nil, err
+		return sim.Scenario{}, err
 	}
-	b, err := orchestration.Load(orch, hooks)
-	if err != nil {
-		return nil, err
+	sc := sim.Scenario{Name: "orchestration test", Bundle: dir, Clusters: []sim.Cluster{{Name: "lab"}}}
+	write := func(name, text string) (string, error) {
+		path := filepath.Join(tmp, name)
+		return path, os.WriteFile(path, []byte(text), 0o644)
 	}
-	health := map[string]bool{}
-	if b.Descriptor != nil && b.Descriptor.Health != nil {
-		for _, step := range b.Descriptor.Health.Cluster {
-			health[step.Hook] = true
-		}
-	}
-	if len(s.Nodes) == 0 {
-		return nil, fmt.Errorf("the script has no nodes")
-	}
-	if len(s.Health) > 0 && len(health) == 0 {
-		return nil, fmt.Errorf("health: the descriptor has no cluster health hook")
-	}
-	for h := range s.Hooks {
-		if _, _, ok := table.Hook(h); !ok {
-			return nil, fmt.Errorf("hooks.%s: the image has no hook %s", h, h)
-		}
-	}
-	running := root(1)
-	var nodes []*simnode.Node
 	for _, name := range slices.Sorted(maps.Keys(s.Nodes)) {
 		sn := s.Nodes[name]
 		for fl := range sn.Status {
 			if fl != table.Flavor {
-				return nil, fmt.Errorf("nodes.%s.status.%s: the image is of flavor %s", name, fl, table.Flavor)
+				return sc, fmt.Errorf("nodes.%s.status.%s: the image is of flavor %s", name, fl, table.Flavor)
 			}
 		}
-		for h := range sn.HookFacts {
-			if _, _, ok := table.Hook(h); !ok {
-				return nil, fmt.Errorf("nodes.%s.hookFacts.%s: the image has no hook %s", name, h, h)
-			}
-		}
-		n := &simnode.Node{
-			Name: name, Running: running, Desired: sn.Config, Config: sn.Config,
-			Facts: sn.Status[table.Flavor], HookFacts: sn.HookFacts, Script: map[string][]string{},
+		n := sim.Node{Name: name, Facts: sn.Status[table.Flavor], HookFacts: sn.HookFacts}
+		if n.Config, err = write(name+".yaml", sn.Config); err != nil {
+			return sc, err
 		}
 		if sn.Running != "" {
-			n.Config = sn.Running
-		}
-		n.Version = version(n.Config)
-		if n.FlavorFacts, err = structFacts(sn.Image); err != nil {
-			return nil, fmt.Errorf("node %s: image: %w", name, err)
-		}
-		for h := range health {
-			if len(s.Health) > 0 {
-				n.Script[h] = s.Health
+			if n.Running, err = write(name+"-running.yaml", sn.Running); err != nil {
+				return sc, err
 			}
 		}
-		nodes = append(nodes, n)
-	}
-	c := simnode.New("lab", orch, hooks, nodes...)
-	for h, byNode := range s.Hooks {
-		for name, answers := range byNode {
-			n, ok := c.Nodes[name]
-			if !ok {
-				return nil, fmt.Errorf("hooks.%s: no node %s", h, name)
-			}
-			n.Script[h] = answers
+		if sn.Image != nil {
+			// Every node runs the image of root 01…, whatever its facts.
+			n.Image = "running-" + name
+			sc.Images = append(sc.Images, sim.Image{Name: n.Image, Facts: sn.Image, Root: strings.Repeat("01", 32)})
 		}
+		sc.Clusters[0].Nodes = append(sc.Clusters[0].Nodes, n)
 	}
-	r := &run{c: c}
-	r.e = &engine.Engine{
-		Nodes: c, Executor: "orchestration-test", Say: r.say, Warn: r.say, Dial: c.Dial,
-		FrontEnd: frontEnd{c},
-	}
-	all := c.Cluster().NodeNames()
-	r.req = engine.Request{
-		All: all, Nodes: all, MaxUnavailable: s.MaxUnavailable, AllowDisruption: s.AllowDisruption,
-		AllowDegraded: s.AllowDegraded, Set: options(s.Set),
-	}
-	switch s.Run {
-	case "upgrade":
+	r := sim.Run{Name: runName, Cluster: "lab", Executor: "orchestration-test", Kind: engine.Kind(s.Run), Flags: sim.Flags{
+		MaxUnavailable: s.MaxUnavailable, AllowDisruption: s.AllowDisruption, AllowDegraded: s.AllowDegraded, Set: s.Set,
+	}}
+	switch r.Kind {
+	case engine.KindUpgrade:
 		if s.Image == nil {
-			return nil, fmt.Errorf("an upgrade needs an image")
+			return sc, fmt.Errorf("an upgrade needs an image")
 		}
-		img := simnode.Image{ImageName: s.Image.Name, Root: root(2), Orchestration: orch, Hooks: hooks}
-		if img.FlavorFacts, err = structFacts(s.Image.Facts); err != nil {
-			return nil, fmt.Errorf("image: %w", err)
-		}
-		c.Images = []simnode.Image{img}
-		r.req.Kind, r.req.Images = engine.KindUpgrade, map[string]engine.Image{}
-		for _, name := range all {
-			r.req.Images[name] = img
-		}
-	case "reboot":
-		if _, ok := s.Nodes[s.Node]; !ok {
-			return nil, fmt.Errorf("a reboot needs the node it reboots, not %q", s.Node)
-		}
-		r.req.Kind, r.req.Nodes = engine.KindReboot, []string{s.Node}
-	case "deliver":
-		r.req.Kind = engine.KindDeliver
+		r.Image = s.Image.Name
+		sc.Images = append(sc.Images, sim.Image{Name: s.Image.Name, Facts: s.Image.Facts})
+	case engine.KindReboot:
+		r.Nodes = []string{s.Node}
+	case engine.KindDeliver:
 	default:
-		return nil, fmt.Errorf("run %q is not upgrade, reboot or deliver", s.Run)
+		return sc, fmt.Errorf("run %q is not upgrade, reboot or deliver", s.Run)
 	}
-	return r, nil
-}
-
-func (r *run) say(format string, args ...any) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.lines = append(r.lines, fmt.Sprintf(format, args...))
-}
-
-// run plans, starts and runs the request and gives the trail.
-func (r *run) run(ctx context.Context) string {
-	rec, err := r.e.Plan(ctx, r.req)
-	if err != nil {
-		r.say("plan refused: %v", err)
-		return r.trail(nil)
-	}
-	if ctx, _, err = r.e.Start(ctx, rec); err == nil {
-		err = r.e.Run(ctx)
-	}
-	rec = r.e.Record()
-	end := "run " + string(rec.State)
-	if rec.Reason != "" {
-		end += " (" + rec.Reason + ")"
-	}
-	if err != nil {
-		end += ": " + err.Error()
-	}
-	r.say("%s", end)
-	return r.trail(rec)
-}
-
-// trail is the waves of rec's stages and the lines the run said, each line ending in a newline.
-func (r *run) trail(rec *engine.Record) string {
-	var b strings.Builder
-	var waves [][]string
-	if rec != nil {
-		for _, st := range rec.Plan {
-			if len(rec.Plan) > 1 {
-				fmt.Fprintf(&b, "stage %s\n", st.Stage)
-			}
-			for i, w := range st.Waves {
-				fmt.Fprintf(&b, "wave %d: %s\n", i+1, strings.Join(w, ", "))
-			}
-			waves = append(waves, st.Waves...)
+	sc.Runs = []sim.Run{r}
+	for _, h := range slices.Sorted(maps.Keys(s.Hooks)) {
+		for _, node := range slices.Sorted(maps.Keys(s.Hooks[h])) {
+			sc.Hooks = append(sc.Hooks, sim.Answer{Hook: h, On: node, Answers: s.Hooks[h][node]})
 		}
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, line := range grouped(r.lines, waves) {
-		b.WriteString(line + "\n")
+	if len(s.Health) > 0 {
+		sc.Health = []sim.Health{{Answers: s.Health}}
 	}
-	return b.String()
-}
-
-// grouped are the lines with those of the nodes of a wave that change at once grouped by node, in
-// the wave's order, so the trail does not depend on how their goroutines interleaved: each run of
-// lines that start with names of nodes of one wave keeps each node's lines in their order.
-func grouped(lines []string, waves [][]string) []string {
-	// wave and at are a node's wave of more than one node and its place in it.
-	wave, at := map[string]int{}, map[string]int{}
-	for i, w := range waves {
-		for j, name := range w {
-			if len(w) > 1 {
-				wave[name], at[name] = i+1, j
-			}
-		}
-	}
-	nodeOf := func(line string) string {
-		word, _, _ := strings.Cut(line, " ")
-		return strings.TrimSuffix(word, ":")
-	}
-	out := slices.Clone(lines)
-	for start := 0; start < len(out); {
-		w := wave[nodeOf(out[start])]
-		end := start + 1
-		for w != 0 && end < len(out) && wave[nodeOf(out[end])] == w {
-			end++
-		}
-		slices.SortStableFunc(out[start:end], func(a, b string) int { return at[nodeOf(a)] - at[nodeOf(b)] })
-		start = end
-	}
-	return out
-}
-
-// frontEnd delivers each node the version of its desired documents.
-type frontEnd struct{ c *simnode.Cluster }
-
-func (frontEnd) BeforeStage(context.Context, *client.Conn, string) error { return nil }
-func (frontEnd) Progress(string, uint64) func(uint64)                    { return nil }
-func (f frontEnd) Version(_ context.Context, _ *client.Conn, node string) (string, error) {
-	defer f.c.Lock()()
-	return version(f.c.Nodes[node].Desired), nil
-}
-func (f frontEnd) Delivery(_ context.Context, _ *client.Conn, node string, _ time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
-	defer f.c.Lock()()
-	n := f.c.Nodes[node]
-	v := version(n.Desired)
-	return &nodev1.ApplyConfigRequest{Config: v}, engine.DeliveredConfig{Version: v, Running: n.Version}, nil
-}
-func (frontEnd) Applied(string, *nodev1.ApplyConfigResponse)         {}
-func (frontEnd) Finish(_ context.Context, _ string, err error) error { return err }
-
-// version names documents by the first eight hex digits of their SHA-256.
-func version(docs string) string {
-	sum := sha256.Sum256([]byte(docs))
-	return hex.EncodeToString(sum[:4])
-}
-
-// root is the root hash of the image the nodes run, 1, or of an upgrade's image, 2.
-func root(b byte) []byte { return slices.Repeat([]byte{b}, 32) }
-
-// structFacts are facts as an image's flavor facts: a google.protobuf.Struct, whose fields a
-// descriptor reads as node.image; nil without facts.
-func structFacts(facts map[string]any) (*anypb.Any, error) {
-	if facts == nil {
-		return nil, nil
-	}
-	s, err := structpb.NewStruct(facts)
-	if err != nil {
-		return nil, err
-	}
-	return anypb.New(s)
-}
-
-// options are --set values as strings, as the command line gives them.
-func options(set map[string]map[string]any) engine.Options {
-	if len(set) == 0 {
-		return nil
-	}
-	o := engine.Options{}
-	for fl, flags := range set {
-		o[fl] = map[string]string{}
-		for name, v := range flags {
-			o[fl][name] = fmt.Sprint(v)
-		}
-	}
-	return o
+	return sc, sc.Validate()
 }

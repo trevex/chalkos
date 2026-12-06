@@ -1,0 +1,5 @@
+apiVersion: acmedb.example.org/v1
+kind: Database
+metadata:
+  name: db
+spec: {}

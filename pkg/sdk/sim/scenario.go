@@ -1,0 +1,592 @@
+// Package sim simulates orchestration runs of a flavor's bundle, its orchestration descriptor and
+// hook table, against simulated clusters in virtual time. A Scenario, written as a YAML or JSON
+// file or built in Go, gives the clusters, the images, the runs and the hooks' scripted answers;
+// Simulate runs it with the real engine against simnode clusters inside a testing/synctest
+// bubble and gives each run's trail, record and the history of events.
+//
+//	sc, err := sim.Load("scenarios/upgrade.yaml")
+//	...
+//	r := sim.Simulate(t, sc)
+//	got := r.Trail("upgrade")
+//
+// Triggers, such as a scripted answer's window or a fault's instant, are parsed and checked
+// against the scenario's nodes, hooks, runs and executors; firing them during a run comes later,
+// and Simulate refuses a scenario that needs it.
+package sim
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/sdk/engine"
+)
+
+// APIVersion and Kind are a scenario file's apiVersion and kind.
+const (
+	APIVersion = "sim.chalkos.dev/v1alpha1"
+	Kind       = "Scenario"
+)
+
+// Scenario is a simulation: clusters of nodes, the images they run and are given, the runs on
+// them, and what the hooks answer. Paths in it are relative to the scenario file's directory, as
+// Load resolves them, or to the working directory of a Scenario built in Go.
+type Scenario struct {
+	// APIVersion and Kind are a file's APIVersion and Kind; a Scenario built in Go leaves them
+	// empty.
+	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
+	Kind       string `yaml:"kind,omitempty" json:"kind,omitempty"`
+	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
+	// Bundle is the directory of the bundle under test, its orchestration.json and hooks.json,
+	// which every image carries unless it names its own.
+	Bundle   string    `yaml:"bundle,omitempty" json:"bundle,omitempty"`
+	Clusters []Cluster `yaml:"clusters" json:"clusters"`
+	Images   []Image   `yaml:"images,omitempty" json:"images,omitempty"`
+	Runs     []Run     `yaml:"runs" json:"runs"`
+	// Hooks script hooks' answers, Health the cluster health hooks', Faults what goes wrong.
+	Hooks  []Answer `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	Health []Health `yaml:"health,omitempty" json:"health,omitempty"`
+	Faults []Fault  `yaml:"faults,omitempty" json:"faults,omitempty"`
+}
+
+// Cluster is a simulated cluster: its nodes, the image they run and the documents they are
+// given.
+type Cluster struct {
+	Name string `yaml:"name" json:"name"`
+	// Image is the image every node runs unless it names its own; empty, an image of the bundle
+	// under test without facts.
+	Image string `yaml:"image,omitempty" json:"image,omitempty"`
+	// Config is the file of the documents every node runs and is given, unless it names its own.
+	Config string `yaml:"config,omitempty" json:"config,omitempty"`
+	Nodes  []Node `yaml:"nodes" json:"nodes"`
+}
+
+// Node is a node of a cluster, or with Group a group of nodes that share the rest of its fields.
+type Node struct {
+	Name  string `yaml:"name,omitempty" json:"name,omitempty"`
+	Group *Group `yaml:"group,omitempty" json:"group,omitempty"`
+	// Image replaces the cluster's Image for the node.
+	Image string `yaml:"image,omitempty" json:"image,omitempty"`
+	// Config replaces the cluster's Config: the file of the documents the node is given. Running
+	// is the file of those it runs, when they differ.
+	Config  string `yaml:"config,omitempty" json:"config,omitempty"`
+	Running string `yaml:"running,omitempty" json:"running,omitempty"`
+	// Facts are what the node's facts hook answers, node.status of its flavor; HookFacts replace
+	// them for the hooks they name, as a cluster health hook's or a plan hook's.
+	Facts     map[string]any            `yaml:"facts,omitempty" json:"facts,omitempty"`
+	HookFacts map[string]map[string]any `yaml:"hookFacts,omitempty" json:"hookFacts,omitempty"`
+}
+
+// Group generates nodes: Count of them, named by the format Name with their number from 1, as
+// "w%03d".
+type Group struct {
+	Name  string `yaml:"name" json:"name"`
+	Count int    `yaml:"count" json:"count"`
+}
+
+// Image is an image the nodes run or an upgrade gives them.
+type Image struct {
+	Name string `yaml:"name" json:"name"`
+	// Bundle is the directory of the image's bundle, when it is not the bundle under test.
+	Bundle string `yaml:"bundle,omitempty" json:"bundle,omitempty"`
+	// Facts are the image's flavor facts, node.image.
+	Facts map[string]any `yaml:"facts,omitempty" json:"facts,omitempty"`
+	// Root is the image's root hash in hex, as a trail names an image without a name by its first
+	// twelve digits; empty, the SHA-256 of the image's name.
+	Root string `yaml:"root,omitempty" json:"root,omitempty"`
+}
+
+// Run is an engine run on a cluster, of one executor.
+type Run struct {
+	Name    string `yaml:"name" json:"name"`
+	Cluster string `yaml:"cluster" json:"cluster"`
+	// Executor is the executor that runs it, the run's name when empty.
+	Executor string      `yaml:"executor,omitempty" json:"executor,omitempty"`
+	Kind     engine.Kind `yaml:"kind" json:"kind"`
+	// Image is the image an upgrade gives the nodes.
+	Image string `yaml:"image,omitempty" json:"image,omitempty"`
+	// Nodes are the nodes the run changes, every node of the cluster when empty; a reboot's one.
+	Nodes []string `yaml:"nodes,omitempty" json:"nodes,omitempty"`
+	// At is when the run starts.
+	At    Trigger `yaml:"at,omitempty" json:"at,omitzero"`
+	Flags Flags   `yaml:"flags,omitempty" json:"flags,omitzero"`
+}
+
+// Flags are a run's command-line flags.
+type Flags struct {
+	MaxUnavailable  int    `yaml:"maxUnavailable,omitempty" json:"maxUnavailable,omitempty"`
+	AllowDisruption bool   `yaml:"allowDisruption,omitempty" json:"allowDisruption,omitempty"`
+	AllowDegraded   string `yaml:"allowDegraded,omitempty" json:"allowDegraded,omitempty"`
+	// MaxPause and Timeout are the engine's defaults when zero; Until is how far the run takes its
+	// nodes.
+	MaxPause time.Duration `yaml:"maxPause,omitempty" json:"maxPause,omitempty"`
+	Timeout  time.Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Until    engine.Until  `yaml:"until,omitempty" json:"until,omitempty"`
+	// Set are --set values by flavor and flag.
+	Set map[string]map[string]any `yaml:"set,omitempty" json:"set,omitempty"`
+}
+
+// Window is when a scripted answer holds: from From, for Lasting or until Until. The zero Window
+// is the whole run.
+type Window struct {
+	From    Trigger       `yaml:"from,omitempty" json:"from,omitzero"`
+	Lasting time.Duration `yaml:"lasting,omitempty" json:"lasting,omitempty"`
+	Until   Trigger       `yaml:"until,omitempty" json:"until,omitzero"`
+}
+
+// IsZero reports whether the window is the whole run.
+func (w Window) IsZero() bool { return w.From.IsZero() && w.Lasting == 0 && w.Until.IsZero() }
+
+// Answer scripts a hook's answers: on a node, or any when On is empty, for calls for Target, or
+// any; by call, the last one repeating. Answers are "OK [message]", "RETRY [delay [message]]",
+// "DENIED REASON [message]", "FAILED [message]" or "HANG". The latest Answer that matches a call
+// gives its answers.
+type Answer struct {
+	Hook    string   `yaml:"hook" json:"hook"`
+	On      string   `yaml:"on,omitempty" json:"on,omitempty"`
+	Target  string   `yaml:"target,omitempty" json:"target,omitempty"`
+	Answers []string `yaml:"answers" json:"answers"`
+	Window  `yaml:",inline" json:",inline"`
+}
+
+// Health scripts the answer of every cluster health hook of the descriptor, on whichever node the
+// engine asks: Answer, or Answers by call on each node, the last one repeating.
+type Health struct {
+	Answer  string   `yaml:"answer,omitempty" json:"answer,omitempty"`
+	Answers []string `yaml:"answers,omitempty" json:"answers,omitempty"`
+	Window  `yaml:",inline" json:",inline"`
+}
+
+// FaultKind is what a Fault does to its node.
+type FaultKind string
+
+// The faults of a node.
+const (
+	// Down makes the node unreachable while it keeps running; from one executor only with From.
+	Down FaultKind = "down"
+	// BootFails, FallsBack and BootHangs make its boots unhealthy, come up on the image it ran, or
+	// never come up.
+	BootFails FaultKind = "bootFails"
+	FallsBack FaultKind = "fallsBack"
+	BootHangs FaultKind = "bootHangs"
+	// LoseAnswers loses the answers of its next Count calls after it took them; Unreached makes
+	// its next Count calls not reach it.
+	LoseAnswers FaultKind = "loseAnswers"
+	Unreached   FaultKind = "unreached"
+	// SlowPull makes an upgrade's pull take Lasting.
+	SlowPull FaultKind = "slowPull"
+	// DeactivateFails makes DeactivateImage fail.
+	DeactivateFails FaultKind = "deactivateFails"
+)
+
+var faultKinds = []FaultKind{Down, BootFails, FallsBack, BootHangs, LoseAnswers, Unreached, SlowPull, DeactivateFails}
+
+// Fault is something that goes wrong with a node, At an instant and for Lasting, or for good.
+type Fault struct {
+	Node    string        `yaml:"node" json:"node"`
+	Do      FaultKind     `yaml:"do" json:"do"`
+	At      Trigger       `yaml:"at,omitempty" json:"at,omitzero"`
+	Lasting time.Duration `yaml:"lasting,omitempty" json:"lasting,omitempty"`
+	Count   int           `yaml:"count,omitempty" json:"count,omitempty"`
+	// From is the executor a Down node is unreachable from, every executor when empty.
+	From string `yaml:"from,omitempty" json:"from,omitempty"`
+}
+
+// Load reads the scenario file at path, YAML or JSON, strictly: an unknown field, a second
+// document or a field of the wrong type is an error that names its line. Its relative paths are
+// made relative to path's directory. Load does not check the scenario against its bundle;
+// Validate and Simulate do.
+func Load(path string) (Scenario, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Scenario{}, err
+	}
+	sc, err := Decode(data)
+	if err != nil {
+		return Scenario{}, fmt.Errorf("%s: %w", path, err)
+	}
+	sc.resolve(filepath.Dir(path))
+	return sc, nil
+}
+
+// Decode reads a scenario, YAML or JSON, as Load does, without resolving its paths.
+func Decode(data []byte) (Scenario, error) {
+	var sc Scenario
+	if err := yaml.Load(data, &sc, yaml.WithKnownFields(), yaml.WithUniqueKeys(), yaml.WithSingleDocument()); err != nil {
+		return Scenario{}, err
+	}
+	if rest := bytes.SplitN(data, []byte("\n---"), 2); len(rest) == 2 && len(bytes.TrimSpace(rest[1])) > 0 {
+		return Scenario{}, errors.New("a scenario file holds one document")
+	}
+	if sc.APIVersion != APIVersion {
+		return Scenario{}, fmt.Errorf("apiVersion: %q is not %s", sc.APIVersion, APIVersion)
+	}
+	if sc.Kind != Kind {
+		return Scenario{}, fmt.Errorf("kind: %q is not %s", sc.Kind, Kind)
+	}
+	return sc, nil
+}
+
+// resolve makes the scenario's relative paths relative to dir.
+func (sc *Scenario) resolve(dir string) {
+	join := func(p *string) {
+		if *p != "" && !filepath.IsAbs(*p) {
+			*p = filepath.Join(dir, *p)
+		}
+	}
+	join(&sc.Bundle)
+	for i := range sc.Images {
+		join(&sc.Images[i].Bundle)
+	}
+	for i := range sc.Clusters {
+		c := &sc.Clusters[i]
+		join(&c.Config)
+		for j := range c.Nodes {
+			join(&c.Nodes[j].Config)
+			join(&c.Nodes[j].Running)
+		}
+	}
+}
+
+// bundle is a bundle's files and what the scenario's checks read of them.
+type bundle struct {
+	orch, hooks []byte
+	table       *hook.Table
+	// health are the descriptor's cluster health hooks.
+	health []string
+}
+
+// loadBundle reads the bundle in dir.
+func loadBundle(dir string) (*bundle, error) {
+	b := &bundle{}
+	var err error
+	if b.orch, err = os.ReadFile(filepath.Join(dir, orchestration.File)); err != nil {
+		return nil, err
+	}
+	if b.hooks, err = os.ReadFile(filepath.Join(dir, "hooks.json")); err != nil {
+		return nil, err
+	}
+	if b.table, err = hook.ParseTable(b.hooks); err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	loaded, err := orchestration.Load(b.orch, b.hooks)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if d := loaded.Descriptor; d != nil && d.Health != nil {
+		for _, step := range d.Health.Cluster {
+			if !slices.Contains(b.health, step.Hook) {
+				b.health = append(b.health, step.Hook)
+			}
+		}
+	}
+	return b, nil
+}
+
+// world is what a scenario refers to, as Validate builds it: the bundles, the nodes of each
+// cluster and the cluster of each node, the hooks of every bundle, the runs and the executors.
+type world struct {
+	under     *bundle
+	images    map[string]*bundle
+	nodes     map[string][]string
+	clusterOf map[string]string
+	hooks     map[string]bool
+	runs      map[string]Run
+	executors map[string]bool
+}
+
+// errs collects a scenario's errors, each with its field's path.
+type errs []error
+
+func (e *errs) add(path, format string, args ...any) {
+	*e = append(*e, fmt.Errorf("%s: %s", path, fmt.Sprintf(format, args...)))
+}
+
+// Validate checks the scenario against itself and its bundles: every name it uses exists, every
+// trigger selects events that can happen, and the runs, answers and faults are complete. The
+// error lists each problem with its field's path, as "runs[0].image: no image acmedb-3".
+func (sc Scenario) Validate() error {
+	_, err := sc.world()
+	return err
+}
+
+// world validates the scenario and gives what it refers to.
+func (sc Scenario) world() (*world, error) {
+	if sc.Bundle == "" {
+		return nil, errors.New("bundle: no bundle under test")
+	}
+	under, err := loadBundle(sc.Bundle)
+	if err != nil {
+		return nil, fmt.Errorf("bundle: %w", err)
+	}
+	w := &world{under: under, images: map[string]*bundle{}, nodes: map[string][]string{}, clusterOf: map[string]string{},
+		hooks: map[string]bool{}, runs: map[string]Run{}, executors: map[string]bool{}}
+	var e errs
+	for name := range under.table.Hooks {
+		w.hooks[name] = true
+	}
+	for i, img := range sc.Images {
+		path := fmt.Sprintf("images[%d]", i)
+		switch _, dup := w.images[img.Name]; {
+		case img.Name == "":
+			e.add(path+".name", "an image needs a name")
+		case dup:
+			e.add(path+".name", "a second image %s", img.Name)
+		}
+		b := under
+		if img.Bundle != "" {
+			if b, err = loadBundle(img.Bundle); err != nil {
+				e.add(path+".bundle", "%v", err)
+				b = under
+			}
+			for name := range b.table.Hooks {
+				w.hooks[name] = true
+			}
+		}
+		w.images[img.Name] = b
+		if _, err := hex.DecodeString(img.Root); err != nil || img.Root != "" && len(img.Root) != 2*sha256.Size {
+			e.add(path+".root", "%q is not %d hex digits", img.Root, 2*sha256.Size)
+		}
+	}
+	image := func(path, name string) {
+		if _, ok := w.images[name]; name != "" && !ok {
+			e.add(path, "no image %s", name)
+		}
+	}
+	if len(sc.Clusters) == 0 {
+		e.add("clusters", "the scenario has no cluster")
+	}
+	for i, c := range sc.Clusters {
+		path := fmt.Sprintf("clusters[%d]", i)
+		switch _, dup := w.nodes[c.Name]; {
+		case c.Name == "":
+			e.add(path+".name", "a cluster needs a name")
+		case dup:
+			e.add(path+".name", "a second cluster %s", c.Name)
+		}
+		image(path+".image", c.Image)
+		names, nerrs := c.names()
+		for _, err := range nerrs {
+			e.add(path, "%v", err)
+		}
+		if len(names) == 0 {
+			e.add(path+".nodes", "the cluster has no nodes")
+		}
+		for _, n := range names {
+			if other, ok := w.clusterOf[n]; ok && other != c.Name {
+				e.add(path+".nodes", "node %s is a node of cluster %s as well", n, other)
+			}
+			w.clusterOf[n] = c.Name
+		}
+		w.nodes[c.Name] = names
+		for j, n := range c.Nodes {
+			npath := fmt.Sprintf("%s.nodes[%d]", path, j)
+			image(npath+".image", n.Image)
+			for h := range n.HookFacts {
+				if !w.hooks[h] {
+					e.add(npath+".hookFacts."+h, "no hook %s", h)
+				}
+			}
+			if c.Config == "" && n.Config == "" {
+				e.add(npath+".config", "neither the node nor its cluster gives a config")
+			}
+		}
+	}
+	for i, r := range sc.Runs {
+		path := fmt.Sprintf("runs[%d]", i)
+		switch _, dup := w.runs[r.Name]; {
+		case r.Name == "":
+			e.add(path+".name", "a run needs a name")
+		case dup:
+			e.add(path+".name", "a second run %s", r.Name)
+		}
+		w.runs[r.Name] = r
+		w.executors[r.executor()] = true
+		nodes, ok := w.nodes[r.Cluster]
+		if !ok {
+			e.add(path+".cluster", "no cluster %q", r.Cluster)
+		}
+		for _, n := range r.Nodes {
+			if ok && !slices.Contains(nodes, n) {
+				e.add(path+".nodes", "no node %s in cluster %s", n, r.Cluster)
+			}
+		}
+		switch r.Kind {
+		case engine.KindUpgrade:
+			if r.Image == "" {
+				e.add(path+".image", "an upgrade needs an image")
+			}
+			image(path+".image", r.Image)
+		case engine.KindReboot:
+			if len(r.Nodes) != 1 {
+				e.add(path+".nodes", "a reboot reboots one node, not %d", len(r.Nodes))
+			}
+		case engine.KindDeliver, engine.KindRollback:
+		default:
+			e.add(path+".kind", "%q is not upgrade, reboot, deliver or rollback", r.Kind)
+		}
+		if r.Kind != engine.KindUpgrade && r.Image != "" {
+			e.add(path+".image", "only an upgrade takes an image")
+		}
+	}
+	if len(sc.Runs) == 0 {
+		e.add("runs", "the scenario has no run")
+	}
+	// Triggers are checked once every run and executor is known.
+	for i, r := range sc.Runs {
+		w.trigger(&e, fmt.Sprintf("runs[%d].at", i), r.At)
+	}
+	for i, a := range sc.Hooks {
+		path := fmt.Sprintf("hooks[%d]", i)
+		if !w.hooks[a.Hook] {
+			e.add(path+".hook", "no hook %q in the bundles", a.Hook)
+		}
+		w.node(&e, path+".on", a.On)
+		w.node(&e, path+".target", a.Target)
+		w.answers(&e, path+".answers", a.Answers)
+		w.window(&e, path, a.Window)
+	}
+	for i, h := range sc.Health {
+		path := fmt.Sprintf("health[%d]", i)
+		if len(under.health) == 0 {
+			e.add(path, "the bundle's descriptor has no cluster health hook")
+		}
+		switch {
+		case (h.Answer == "") == (len(h.Answers) == 0):
+			e.add(path, "takes answer or answers")
+		case h.Answer != "":
+			w.answers(&e, path+".answer", []string{h.Answer})
+		default:
+			w.answers(&e, path+".answers", h.Answers)
+		}
+		w.window(&e, path, h.Window)
+	}
+	for i, f := range sc.Faults {
+		path := fmt.Sprintf("faults[%d]", i)
+		if f.Node == "" {
+			e.add(path+".node", "a fault needs a node")
+		}
+		w.node(&e, path+".node", f.Node)
+		if !slices.Contains(faultKinds, f.Do) {
+			e.add(path+".do", "%q is not one of %v", f.Do, faultKinds)
+		}
+		if f.From != "" && !w.executors[f.From] {
+			e.add(path+".from", "no executor %s", f.From)
+		}
+		if f.From != "" && f.Do != Down {
+			e.add(path+".from", "only down takes from")
+		}
+		if (f.Count > 0) != (f.Do == LoseAnswers || f.Do == Unreached) {
+			e.add(path+".count", "loseAnswers and unreached take a count, and only they")
+		}
+		if f.Do == SlowPull && f.Lasting == 0 {
+			e.add(path+".lasting", "slowPull takes how long the pull lasts")
+		}
+		w.trigger(&e, path+".at", f.At)
+	}
+	if len(e) > 0 {
+		return nil, errors.Join(e...)
+	}
+	return w, nil
+}
+
+// names are the names of the cluster's nodes, groups expanded, and the errors of its node
+// entries.
+func (c Cluster) names() ([]string, []error) {
+	var names []string
+	var errs []error
+	seen := map[string]bool{}
+	add := func(j int, name string) {
+		if seen[name] {
+			errs = append(errs, fmt.Errorf("nodes[%d]: a second node %s", j, name))
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	for j, n := range c.Nodes {
+		switch {
+		case (n.Name == "") == (n.Group == nil):
+			errs = append(errs, fmt.Errorf("nodes[%d]: takes name or group", j))
+		case n.Group != nil:
+			if n.Group.Count < 1 || !strings.Contains(n.Group.Name, "%") {
+				errs = append(errs, fmt.Errorf("nodes[%d].group: takes a name with a %% verb and a count from 1", j))
+				continue
+			}
+			for k := range n.Group.Count {
+				add(j, fmt.Sprintf(n.Group.Name, k+1))
+			}
+		default:
+			add(j, n.Name)
+		}
+	}
+	return names, errs
+}
+
+// executor is the run's executor.
+func (r Run) executor() string {
+	if r.Executor != "" {
+		return r.Executor
+	}
+	return r.Name
+}
+
+// node checks a field that names a node, empty for any.
+func (w *world) node(e *errs, path, name string) {
+	if _, ok := w.clusterOf[name]; name != "" && !ok {
+		e.add(path, "no node %s", name)
+	}
+}
+
+// answers checks scripted answers.
+func (w *world) answers(e *errs, path string, answers []string) {
+	if len(answers) == 0 {
+		e.add(path, "no answers")
+	}
+	for i, a := range answers {
+		if word, _, _ := strings.Cut(a, " "); !slices.Contains(results, word) {
+			e.add(fmt.Sprintf("%s[%d]", path, i), "%q is not %s", a, strings.Join(results, ", "))
+		}
+	}
+}
+
+// window checks a window: Lasting or Until, each only after a From.
+func (w *world) window(e *errs, path string, win Window) {
+	if win.Lasting != 0 && !win.Until.IsZero() {
+		e.add(path, "takes lasting or until, not both")
+	}
+	w.trigger(e, path+".from", win.From)
+	w.trigger(e, path+".until", win.Until)
+}
+
+// trigger checks that a trigger's selector names what the scenario has.
+func (w *world) trigger(e *errs, path string, t Trigger) {
+	s := t.Event
+	if s == nil {
+		return
+	}
+	w.node(e, path, s.Node)
+	w.node(e, path, s.Target)
+	if s.Hook != "" && !w.hooks[s.Hook] {
+		e.add(path, "no hook %q in the bundles", s.Hook)
+	}
+	if s.Executor != "" && !w.executors[s.Executor] {
+		e.add(path, "no executor %s among %v", s.Executor, slices.Sorted(maps.Keys(w.executors)))
+	}
+	if s.Run != "" {
+		if _, ok := w.runs[s.Run]; !ok {
+			e.add(path, "no run %s", s.Run)
+		}
+	}
+}

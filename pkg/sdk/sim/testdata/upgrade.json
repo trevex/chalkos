@@ -1,0 +1,21 @@
+{
+  "apiVersion": "sim.chalkos.dev/v1alpha1",
+  "kind": "Scenario",
+  "name": "upgrade",
+  "bundle": "../../engine/orchestrationtest/testdata/acmedb",
+  "clusters": [
+    {
+      "name": "lab",
+      "config": "db.yaml",
+      "nodes": [
+        {"name": "db-1", "facts": {"member": true, "leader": false}},
+        {"name": "db-2", "facts": {"member": true, "leader": true}},
+        {"name": "db-3", "facts": {"member": true, "leader": false}}
+      ]
+    }
+  ],
+  "images": [{"name": "acmedb-2"}],
+  "runs": [{"name": "upgrade", "cluster": "lab", "kind": "upgrade", "image": "acmedb-2"}],
+  "hooks": [{"hook": "leader-transfer", "on": "db-2", "answers": ["RETRY", "OK"]}],
+  "health": [{"answers": ["OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "DENIED LAGGING db-3 is behind", "OK"]}]
+}
