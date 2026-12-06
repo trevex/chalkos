@@ -396,3 +396,65 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 		t.Errorf("the materials the install writes: %v, for %q", ok, share.Node())
 	}
 }
+
+// wipingInstall is a node in maintenance mode that runs the installer, an image directory for it,
+// and the arguments of an install of n1 onto it with --wipe-disk; installs counts what the
+// installer received.
+func wipingInstall(t *testing.T, ta *testApp, extra ...string) (args []string, installs *int) {
+	t.Helper()
+	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
+	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
+	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
+	s := sdktest.Maintenance()
+	s.Installer = true
+	installs = new(int)
+	s.FromParts = func(_ context.Context, req install.PartsRequest) error {
+		*installs++
+		_, err := io.Copy(io.Discard, req.Parts)
+		return err
+	}
+	addr := ta.startNode(t, s)
+	return ta.args(append([]string{"install", "n1", "--fingerprint", s.Fingerprint, "--image", imageDir, "--wipe-disk"}, extra...), addr), installs
+}
+
+// TestInstallRefusesARetirementCommittedMeanwhile checks the secrets file again before the
+// installer gets the header: a retirement committed while the install ran, here while it asked to
+// wipe the disk, would otherwise leave the installed node with lists from before it, which no
+// trust update reaches in maintenance mode.
+func TestInstallRefusesARetirementCommittedMeanwhile(t *testing.T) {
+	ta := newTestApp(t)
+	args, installs := wipingInstall(t, ta)
+	ta.ask = func(context.Context, string) (string, error) {
+		ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+			_, err := s.Retire("n1")
+			return err
+		})
+		return "n1", nil
+	}
+	err := ta.run(context.Background(), args)
+	if want := "the secrets file moved on to trust generation "; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("install = %v, want %q", err, want)
+	}
+	if *installs != 0 {
+		t.Error("installed a node retired during the install")
+	}
+}
+
+// TestInstallIgnoreRevokedConfirmsBeforeTheCutoff asks to wipe the disk before it moves the
+// revoked node's cutoff: a declined install leaves the cutoff where it was.
+func TestInstallIgnoreRevokedConfirmsBeforeTheCutoff(t *testing.T) {
+	ta := newTestApp(t)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now().Add(-time.Minute))
+		return err
+	})
+	before, _ := ta.readSecrets(t).CutoffOf("n1")
+	args, installs := wipingInstall(t, ta, "--ignore-revoked")
+	ta.ask = func(context.Context, string) (string, error) { return "no", nil }
+	if err := ta.run(context.Background(), args); err == nil {
+		t.Fatal("a declined install succeeded")
+	}
+	if after, _ := ta.readSecrets(t).CutoffOf("n1"); !after.Equal(before) || *installs != 0 {
+		t.Errorf("cutoff %v → %v, %d installs; want the cutoff kept and nothing installed", before, after, *installs)
+	}
+}

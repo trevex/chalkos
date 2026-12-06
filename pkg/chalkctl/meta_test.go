@@ -234,8 +234,8 @@ func TestUpgradeConfirmsEveryNode(t *testing.T) {
 	}
 }
 
-// install --wipe-disk asks for the node's name once it printed the disk, before the installer is
-// sent anything, and refuses without a terminal unless --yes is given.
+// install --wipe-disk asks for the node's name, naming the disk, before the installer is sent
+// anything, and refuses without a terminal unless --yes is given.
 func TestInstallWipeDiskConfirms(t *testing.T) {
 	ta := newTestApp(t)
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
@@ -256,8 +256,8 @@ func TestInstallWipeDiskConfirms(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the installer replaces whatever the disk") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("without a terminal: %v, want a refusal naming --yes", err)
 	}
-	if !strings.Contains(ta.stdout.String(), "installing n1 onto") || len(installs) != 0 {
-		t.Errorf("printed %q and installed %d times, want the disk printed and nothing sent", ta.stdout, len(installs))
+	if len(installs) != 0 {
+		t.Errorf("installed %d times, want nothing sent", len(installs))
 	}
 	var prompts []string
 	ta.ask = func(_ context.Context, prompt string) (string, error) {

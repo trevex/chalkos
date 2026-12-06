@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/storage"
@@ -150,6 +151,21 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		return err
 	}
 	a.warnUnpinned(t.name, d)
+	fallback := d.Identity.Storage.Fallback
+	var password string
+	if fallback == storage.FallbackPassword {
+		if password, err = a.password(ctx, t, f.passwordFile); err != nil {
+			return err
+		}
+	}
+	// The wipe is confirmed with the other input before anything changes: a moved cutoff stays
+	// whether or not the install goes ahead.
+	wipeDisk := f.wipeDisk && img != nil
+	if wipeDisk {
+		if err := a.confirmWipe(ctx, t, d); err != nil {
+			return err
+		}
+	}
 	now := time.Now()
 	_, revoked := t.secrets.CutoffOf(t.name)
 	if f.ignoreRevoked && revoked {
@@ -171,13 +187,8 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			return err
 		}
 	}
-	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now}
-	fallback := d.Identity.Storage.Fallback
-	if fallback == storage.FallbackPassword {
-		if r.Password, err = a.password(ctx, t, f.passwordFile); err != nil {
-			return err
-		}
-	}
+	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now, Password: password}
+	recheck := func() error { return a.recheckTrust(ctx, f.node.Secrets, t) }
 	if img == nil {
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked
 		// it above to warn of unpinned images and learn whether the storage needs a password.
@@ -185,9 +196,12 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		if r.Declarations, err = declarationsOf(t, c, "fleet documents that name the node's image"); err != nil {
 			return err
 		}
+		if err := recheck(); err != nil {
+			return err
+		}
 		err = sdk.Install(ctx, conn, r)
 	} else {
-		err = a.installOnto(ctx, conn, t, f.wipeDisk, r, d, img, definitions)
+		err = a.installOnto(ctx, conn, t, wipeDisk, recheck, r, d, img, definitions)
 	}
 	if err == nil {
 		fmt.Fprintf(a.stdout, "%s is installed and reboots\n", t.name)
@@ -218,10 +232,37 @@ func (a *app) checkInstalledTrust(ctx context.Context, t *target) error {
 	return engine.CheckTrust(generation, file, map[string]uint64{t.name: st.GetTrustState().GetGeneration()})
 }
 
+// recheckTrust refuses the install of t when the secrets file sf names moved on to a newer trust
+// generation since t's secrets were read, as a revocation or retirement committed meanwhile moves
+// it: the installed node would start with the lists from before, which no trust update reaches
+// while it waits in maintenance mode. An install that runs again reads the file anew. The secrets
+// file from standard input has no newer copy.
+func (a *app) recheckTrust(ctx context.Context, sf flavor.SecretsFlags, t *target) error {
+	path, err := a.secretsPath(ctx, sf)
+	if err != nil || path == "-" {
+		return err
+	}
+	_, err = a.updateSecrets(ctx, sf, func(s *clustersecrets.Secrets) error {
+		if s.TrustGeneration > t.secrets.TrustGeneration {
+			return fmt.Errorf("the secrets file moved on to trust generation %d while %s was being installed from generation %d, as a revocation or retirement does; nothing was installed, install it again", s.TrustGeneration, t.name, t.secrets.TrustGeneration)
+		}
+		return errUnchanged
+	})
+	return err
+}
+
+// confirmWipe asks before the installer replaces whatever the system disk of the config d holds.
+func (a *app) confirmWipe(ctx context.Context, t *target, d sdk.Delivery) error {
+	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref
+	return a.confirm(ctx, fmt.Sprintf("with --wipe-disk, the installer replaces whatever the disk %s of the machine at %s holds, an installed node included", ref, t.addr), t.name)
+}
+
 // installOnto has the installer that conn reaches install img onto the node's system disk with
 // the request r and the checked config d: from the registry the image's source names, or from
-// img's files, which it sends with its contract's repart definitions, definitions.
-func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wipeDisk bool, r sdk.InstallRequest, d sdk.Delivery, img *diskImage, definitions map[string]string) error {
+// img's files, which it sends with its contract's repart definitions, definitions. wipeDisk, which
+// the caller confirmed, lets the installer replace what the disk holds; recheck refuses the
+// install just before the installer gets anything.
+func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wipeDisk bool, recheck func() error, r sdk.InstallRequest, d sdk.Delivery, img *diskImage, definitions map[string]string) error {
 	var err error
 	if r.Declarations, err = img.contract.Declarations(); err != nil {
 		return err
@@ -250,10 +291,8 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 	} else {
 		fmt.Fprintf(a.stdout, "installing %s onto %s from %s: %s %s, sending %s of store, hash tree, UKI and boot loader\n", t.name, ref, img.path, img.header.GetImageId(), img.Name(), binarySize(img.Size()))
 	}
-	if wipeDisk {
-		if err := a.confirm(ctx, fmt.Sprintf("with --wipe-disk, the installer replaces whatever the disk %s of the machine at %s holds, an installed node included", ref, t.addr), t.name); err != nil {
-			return err
-		}
+	if err := recheck(); err != nil {
+		return err
 	}
 	stream, err := conn.Install(ctx)
 	if err != nil {
