@@ -364,9 +364,10 @@ func waitFor(t *testing.T, timeout time.Duration, what string, check func() erro
 	}
 }
 
-// nodeCertificate issues a node certificate for name from the node CA of the cluster in the
-// secrets file CHALKLAB_SECRETS names, as the node itself would present it to a peer.
-func nodeCertificate(t *testing.T, cluster, name string) *tls.Certificate {
+// nodeCertificate issues a node certificate for name, issued at issued, from the node CA of the
+// cluster in the secrets file CHALKLAB_SECRETS names, as the node itself would present it to a
+// peer.
+func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.Certificate {
 	t.Helper()
 	s, err := readSecrets()
 	if err != nil {
@@ -376,7 +377,7 @@ func nodeCertificate(t *testing.T, cluster, name string) *tls.Certificate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, time.Now())
+	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -296,7 +296,9 @@ func revocation(t *testing.T, ctx context.Context, nodes map[string]*node, dir, 
 
 	// A node peer may call a node-role hook and no reader's procedure: Status is denied, after
 	// cp1 authenticated w1's certificate.
-	w1Cert := nodeCertificate(t, "lab", "w1")
+	// A cutoff is to the second, so the certificate is issued a minute before the revocation: one
+	// issued within the cutoff's second would pass it.
+	w1Cert := nodeCertificate(t, "lab", "w1", time.Now().Add(-time.Minute))
 	status := func() error {
 		c, err := dialInstalled(cp1, "cp1", w1Cert)
 		if err != nil {
