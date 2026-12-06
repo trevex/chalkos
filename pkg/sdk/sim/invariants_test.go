@@ -69,6 +69,9 @@ func TestTakenAndDeadExecutors(t *testing.T) {
 	rt.taken("upgrade", &engine.Record{Plan: []engine.Stage{{Stage: "upgrade", Waves: [][]string{{"db-1"}, {"db-2"}}, Nodes: map[string]*engine.NodeRecord{
 		"db-1": {State: engine.Rebooting}, "db-2": {State: engine.Holding, Held: true},
 	}}}})
+	rt.taken("upgrade", &engine.Record{Plan: []engine.Stage{{Stage: "upgrade", Waves: [][]string{{"db-1"}, {"db-2"}}, Nodes: map[string]*engine.NodeRecord{
+		"db-1": {State: engine.Releasing, Held: true}, "db-2": {State: engine.Holding, Held: true},
+	}}}})
 	rt.taken("upgrade", &engine.Record{Plan: []engine.Stage{{Stage: "upgrade", Waves: [][]string{{"db-1", "db-2"}}, Nodes: map[string]*engine.NodeRecord{
 		"db-1": {State: engine.Rebooting}, "db-2": {State: engine.Holding, Held: true},
 	}}}})

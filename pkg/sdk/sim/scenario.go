@@ -19,6 +19,9 @@
 // reacts to the nodes' events and checks invariants after every event; a scenario's scripted
 // answers override it for the calls they match.
 //
+// A run can be stopped, its executor crashed or its lease lapsed at a trigger; a later run
+// resumes it from the record its executor's store kept, as chalkctl --resume does.
+//
 // Built-in invariants hold in every simulation unless a scenario disables them: runs make
 // progress and end, the simulation does not deadlock, a run takes the nodes of one wave at a
 // time, a crashed executor reaches no node, and no node is left held without a run's record
@@ -39,6 +42,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -156,6 +160,49 @@ type Run struct {
 	// At is when the run starts.
 	At    Trigger `yaml:"at,omitempty" json:"at,omitzero"`
 	Flags Flags   `yaml:"flags,omitempty" json:"flags,omitzero"`
+	// Stop asks the run to stop at its next safe point, as Ctrl-C does. Crash kills its executor
+	// at that instant: its view of the nodes refuses every call, the record it saves after is
+	// lost, and its context ends. LeaseLapses makes its lease fail from then on.
+	Stop        Trigger `yaml:"stop,omitempty" json:"stop,omitzero"`
+	Crash       Trigger `yaml:"crash,omitempty" json:"crash,omitzero"`
+	LeaseLapses Trigger `yaml:"leaseLapses,omitempty" json:"leaseLapses,omitzero"`
+	// Resume names the run this one resumes, as chalkctl --resume: it loads the record its
+	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes and flags
+	// are the resumed run's unless it sets them.
+	Resume string `yaml:"resume,omitempty" json:"resume,omitempty"`
+}
+
+// runs are the scenario's runs, a resume completed from the run it resumes.
+func (sc Scenario) runs() []Run {
+	byName := map[string]Run{}
+	for _, r := range sc.Runs {
+		byName[r.Name] = r
+	}
+	out := slices.Clone(sc.Runs)
+	for i := range out {
+		r := &out[i]
+		// A resume of a resume takes from the first run, at most as deep as the runs go.
+		seen := map[string]bool{}
+		for from, ok := byName[r.Resume]; ok && !seen[from.Name]; from, ok = byName[from.Resume] {
+			seen[from.Name] = true
+			r.Cluster = cmpOr(r.Cluster, from.Cluster)
+			r.Executor = cmpOr(r.Executor, from.Executor)
+			if r.Kind == "" {
+				r.Kind = from.Kind
+			}
+			r.Image = cmpOr(r.Image, from.Image)
+			if r.Nodes == nil {
+				r.Nodes = from.Nodes
+			}
+			if reflect.ValueOf(r.Flags).IsZero() {
+				r.Flags = from.Flags
+			}
+			if r.Executor == "" {
+				r.Executor = from.executor()
+			}
+		}
+	}
+	return out
 }
 
 // Flags are a run's command-line flags.
@@ -455,8 +502,11 @@ func (sc Scenario) world() (*world, error) {
 			}
 		}
 	}
-	for i, r := range sc.Runs {
+	for i, r := range sc.runs() {
 		path := fmt.Sprintf("runs[%d]", i)
+		if _, ok := w.runs[r.Resume]; r.Resume != "" && (!ok || r.Resume == r.Name) {
+			e.add(path+".resume", "no run %s before it to resume", r.Resume)
+		}
 		switch _, dup := w.runs[r.Name]; {
 		case r.Name == "":
 			e.add(path+".name", "a run needs a name")
@@ -498,6 +548,9 @@ func (sc Scenario) world() (*world, error) {
 	// Triggers are checked once every run and executor is known.
 	for i, r := range sc.Runs {
 		w.trigger(&e, fmt.Sprintf("runs[%d].at", i), r.At)
+		w.trigger(&e, fmt.Sprintf("runs[%d].stop", i), r.Stop)
+		w.trigger(&e, fmt.Sprintf("runs[%d].crash", i), r.Crash)
+		w.trigger(&e, fmt.Sprintf("runs[%d].leaseLapses", i), r.LeaseLapses)
 	}
 	for i, a := range sc.Hooks {
 		path := fmt.Sprintf("hooks[%d]", i)
