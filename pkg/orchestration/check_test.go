@@ -7,6 +7,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/display"
+	"github.com/trevex/chalkos/pkg/materials"
 )
 
 // validDescriptor is the descriptor of testdata/orchestration.json, which checks clean.
@@ -312,3 +313,99 @@ func TestCheckStatus(t *testing.T) {
 		})
 	}
 }
+
+// A rotation names a material without a group or a group of the image's secrets.json; before,
+// gate, finishGate and notes call read hooks; before, gate and hooks run on the node in turn, the
+// others on.anyOf or on.each; pauseAfter names accept, switch or refresh; finishAfter gives a
+// duration.
+func TestCheckRotations(t *testing.T) {
+	decl := &materials.Declarations{Materials: map[string]materials.Material{
+		"ca": {Type: materials.X509CA, Group: "cas"}, "proxyCA": {Type: materials.X509CA, Group: "cas"},
+		"tokenKey": {Type: materials.SigningKey},
+	}}
+	valid := Rotation{
+		Each:        "role.voter",
+		Before:      &Step{Hook: "caught-up"},
+		Gate:        &Step{Hook: "local-ready", On: On{Target: true}},
+		Hooks:       []Step{{Hook: "leader-transfer", Args: map[string]string{"away": "target.name + rotation.phase"}}},
+		Refresh:     &Step{Hook: "leader-transfer", On: On{AnyOf: "role.leader"}, Args: map[string]string{"away": "rotation.target"}},
+		FinishAfter: "duration(string(cluster.nodes.size()) + 'm')",
+		FinishGate:  &Step{Hook: "caught-up", On: On{AnyOf: "role.leader"}},
+		PauseAfter:  []string{"accept", "refresh"},
+		Notes:       &Step{Hook: "local-ready", On: On{Each: "true"}},
+	}
+	const at = "chalkos.orchestration.rotations."
+	for name, tc := range map[string]struct {
+		key   string
+		edit  func(r *Rotation)
+		decl  *materials.Declarations
+		wants []string
+	}{
+		"valid group":    {"cas", func(*Rotation) {}, decl, nil},
+		"valid material": {"tokenKey", func(*Rotation) {}, decl, nil},
+		"grouped material": {"ca", func(*Rotation) {}, decl, []string{
+			at + "ca: ca rotates with its group cas; name the entry cas",
+		}},
+		"undeclared": {"secret", func(*Rotation) {}, decl, []string{
+			at + "secret: no material or group secret in the image's secrets.json (it has: cas, tokenKey)",
+		}},
+		"no declarations": {"cas", func(*Rotation) {}, nil, []string{
+			at + "cas: the image's secrets.json declares no materials, so it has no cas to rotate",
+		}},
+		"write gates": {"cas", func(r *Rotation) {
+			r.Before, r.FinishGate = &Step{Hook: "leader-transfer", Args: map[string]string{"away": "'x'"}}, &Step{Hook: "leader-transfer", On: On{AnyOf: "true"}, Args: map[string]string{"away": "'x'"}}
+		}, decl, []string{
+			at + "cas.before: hook leader-transfer is a write hook; a rotation's before, gate, finishGate and notes are read hooks",
+			at + "cas.finishGate: hook leader-transfer is a write hook; a rotation's before, gate, finishGate and notes are read hooks",
+		}},
+		"places": {"cas", func(r *Rotation) {
+			r.Gate.On, r.Refresh.On, r.Notes.On = On{AnyOf: "true"}, On{Target: true}, On{}
+		}, decl, []string{
+			at + "cas.gate.on: gate runs on the node in turn; it takes on.target or no on",
+			at + "cas.notes.on: notes runs on.anyOf or on.each",
+			at + "cas.refresh.on: refresh runs on.anyOf or on.each",
+		}},
+		"completion and disruptive": {"cas", func(r *Rotation) {
+			r.Hooks[0].Completion, r.Gate.Disruptive = true, &Disruptive{When: "true", Reason: "'x'"}
+		}, decl, []string{
+			at + "cas.gate.disruptive: only a phase's gates are disruptive",
+			at + "cas.hooks[0].completion: only afterReboot actions complete",
+		}},
+		"pause": {"cas", func(r *Rotation) { r.PauseAfter = []string{"finish"} }, decl, []string{
+			at + `cas.pauseAfter[0]: "finish"; a rotation pauses after accept, refresh, switch`,
+		}},
+		"finishAfter of a string": {"cas", func(r *Rotation) { r.FinishAfter = "'1h'" }, decl, []string{
+			at + "cas.finishAfter: gives string; it must give google.protobuf.Duration",
+		}},
+		"finishAfter reads no node": {"cas", func(r *Rotation) { r.FinishAfter = "duration(node.name)" }, decl, []string{
+			at + "cas.finishAfter: ERROR: <input>:1:10: undeclared reference to 'node'",
+		}},
+		"unknown argument": {"cas", func(r *Rotation) { r.Hooks[0].Args = map[string]string{"to": "'x'"} }, decl, []string{
+			at + `cas.hooks[0]: hook leader-transfer needs the argument "away"`,
+			at + `cas.hooks[0]: hook leader-transfer takes no argument "to" (it takes: away)`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, r := validDescriptor(t), valid
+			r.Before, r.Gate, r.Refresh, r.FinishGate, r.Notes = ptr(*valid.Before), ptr(*valid.Gate), ptr(*valid.Refresh), ptr(*valid.FinishGate), ptr(*valid.Notes)
+			r.Hooks = []Step{valid.Hooks[0]}
+			tc.edit(&r)
+			d.Rotations = map[string]Rotation{tc.key: r}
+			table, err := hook.ParseTable(tableOf(t, acmeHandlers()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Check(&Bundle{Descriptor: d, Hooks: table}, tc.decl)
+			if len(got) != len(tc.wants) {
+				t.Fatalf("got %q, want %q", got, tc.wants)
+			}
+			for i, want := range tc.wants {
+				if !strings.HasPrefix(string(got[i]), want) {
+					t.Errorf("problem %d: got %q, want %q", i, got[i], want)
+				}
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -1,6 +1,7 @@
 # The hooks of the image's flavor and its orchestration descriptor: chalkos.hooks names the hook
 # programs and chalkd's built-in hooks, chalkos.nodeHooks those chalkd itself calls, and
-# chalkos.orchestration tells fleet tools how to upgrade and reconfigure the flavor's nodes. A check derivation runs each program's Describe and chalkd's
+# chalkos.orchestration tells fleet tools how to upgrade, reconfigure and rotate the materials of
+# the flavor's nodes. A check derivation runs each program's Describe and chalkd's
 # built-in descriptions, checks the descriptor against them with chalkd orchestration check, and
 # gives the image /etc/chalkos/hooks.json and /etc/chalkos/orchestration.json only when every check
 # passes. Nothing it builds is read back into the evaluation.
@@ -158,6 +159,60 @@ let
       };
     };
   };
+  optionalStep =
+    description:
+    mkOption {
+      type = types.nullOr stepType;
+      default = null;
+      inherit description;
+    };
+  rotationType = types.submodule {
+    options = {
+      each = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "The nodes that take each phase one at a time, in the order chalkctl passes them; every node when null.";
+      };
+      before = optionalStep "A read hook that must answer OK on a node before its turn.";
+      gate = optionalStep "A read hook that must answer OK on a node after its turn before the node counts and the next one's turn comes.";
+      hooks = steps "Hooks that run on a node in its turn after its materials are delivered, in each phase that changes them.";
+      refresh = optionalStep "A hook that runs on `on.anyOf` or `on.each` once every node applied the refresh phase.";
+      finishAfter = mkOption {
+        type = types.nullOr celType;
+        default = null;
+        description = "CEL over cluster and rotation that gives a duration: the finish waits that long after the switch. It is evaluated at the time of each call.";
+      };
+      finishGate = optionalStep "A read hook on `on.anyOf` or `on.each` that must answer OK before the finish; RETRY runs `refresh` again, at most once per `--timeout`.";
+      pauseAfter = mkOption {
+        type = types.listOf (
+          types.enum [
+            "accept"
+            "switch"
+            "refresh"
+          ]
+        );
+        default = [ ];
+        description = "The phases after which the rotation pauses for the operator.";
+      };
+      notes = optionalStep "A read hook on `on.anyOf` or `on.each` whose message lines a pause prints.";
+    };
+  };
+  rotationJSON =
+    r:
+    let
+      opt = s: if s == null then null else stepJSON s;
+    in
+    nonEmpty {
+      each = if r.each == null then null else r.each.__cel;
+      before = opt r.before;
+      gate = opt r.gate;
+      hooks = map stepJSON r.hooks;
+      refresh = opt r.refresh;
+      finishAfter = if r.finishAfter == null then null else r.finishAfter.__cel;
+      finishGate = opt r.finishGate;
+      inherit (r) pauseAfter;
+      notes = opt r.notes;
+    };
   ruleType = types.submodule {
     options = {
       name = mkOption {
@@ -291,6 +346,7 @@ let
     consistency = map ruleJSON cfg.consistency;
     commands = if cfg.commands.names == [ ] then null else { inherit (cfg.commands) names; };
     operations = lib.mapAttrs (_: operationJSON) cfg.operations;
+    rotations = lib.mapAttrs (_: rotationJSON) cfg.rotations;
     inherit (cfg) flags maxNodes;
     status = nonEmpty {
       hook = if cfg.status.hook == null then null else cfg.status.hook.name;
@@ -450,7 +506,7 @@ in
   options.chalkos.orchestration = mkOption {
     description = ''
       The flavor's orchestration descriptor: its roles, waves, health, phases, constraints,
-      consistency rules, flags and plan hook, checked against `chalkos.hooks` when the image
+      consistency rules, flags, plan hook and rotations, checked against `chalkos.hooks` when the image
       builds. Null for a flavor whose nodes the engine orchestrates without one.
     '';
     default = null;
@@ -641,6 +697,15 @@ in
               The flavor's operations by name, each a subcommand of its commands, as
               `chalkosLib.operation` gives it: its help, arguments and steps, checked when the image
               builds.
+            '';
+          };
+          rotations = mkOption {
+            type = types.attrsOf rotationType;
+            default = { };
+            description = ''
+              What the rotations of the flavor's materials do, by the material or group of
+              `chalkos.secrets` that `chalkctl rotate` names. A material or group without an entry
+              rotates generically: each holder gets its materials in every phase, without a pause.
             '';
           };
           maxNodes = mkOption {

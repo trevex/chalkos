@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func bundle(t *testing.T) *Bundle {
@@ -38,18 +39,20 @@ func TestEnvPlaces(t *testing.T) {
 	b := bundle(t)
 	// Each place, with a variable it sees and one it does not.
 	for place, tc := range map[Place][2]string{
-		PlaceRoles:       {"node.status.acmedb.member", "role.voter"},
-		PlaceChanges:     {"desired.config.version == running.config.version", "node.status"},
-		PlaceOrder:       {"role.voter && change.image && cluster.nodes.size() > 0", "facts"},
-		PlaceStep:        {"target.name != node.name", "stage"},
-		PlaceHealth:      {"facts.leader != '' && cluster.name != ''", "target"},
-		PlaceExpect:      {"facts.leader != '' && target.name != ''", "node"},
-		PlaceConstraint:  {"cluster.nodes.all(n, n.after.change.image)", "node"},
-		PlaceConsistency: {"cluster.nodes.all(n, n.config.documents.size() > 0)", "change"},
-		PlaceStage:       {"stage.name != '' && node.name != '' && role.voter", "facts"},
-		PlaceStageRule:   {"stage.name != '' && cluster.nodes.size() > 0 && flags == flags", "node"},
-		PlaceStatus:      {"role.voter || node.name == ''", "cluster"},
-		PlaceNodeHealth:  {"node.name == target.name", "node.status"},
+		PlaceRoles:          {"node.status.acmedb.member", "role.voter"},
+		PlaceChanges:        {"desired.config.version == running.config.version", "node.status"},
+		PlaceOrder:          {"role.voter && change.image && cluster.nodes.size() > 0", "facts"},
+		PlaceStep:           {"target.name != node.name", "stage"},
+		PlaceHealth:         {"facts.leader != '' && cluster.name != ''", "target"},
+		PlaceExpect:         {"facts.leader != '' && target.name != ''", "node"},
+		PlaceConstraint:     {"cluster.nodes.all(n, n.after.change.image)", "node"},
+		PlaceConsistency:    {"cluster.nodes.all(n, n.config.documents.size() > 0)", "change"},
+		PlaceStage:          {"stage.name != '' && node.name != '' && role.voter", "facts"},
+		PlaceStageRule:      {"stage.name != '' && cluster.nodes.size() > 0 && flags == flags", "node"},
+		PlaceStatus:         {"role.voter || node.name == ''", "cluster"},
+		PlaceNodeHealth:     {"node.name == target.name", "node.status"},
+		PlaceRotation:       {"role.voter && target.name != node.name && rotation.phase == 'accept' && cluster.nodes.size() > 0", "change"},
+		PlaceRotationFinish: {"rotation.materials.size() > 0 && cluster.nodes.size() > 0", "node"},
 	} {
 		env, err := Env(b, place)
 		if err != nil {
@@ -78,6 +81,29 @@ func TestEnvFactsTypes(t *testing.T) {
 	}
 	if _, iss := env.Compile("facts.voters.all(v, v.lag < 1048576)"); iss.Err() == nil || !strings.Contains(iss.Err().Error(), "ERROR: <input>:1:22: undefined field 'lag'") {
 		t.Errorf("expect: %v", iss.Err())
+	}
+}
+
+// A rotation's finishAfter is evaluated at the time of the call, over the cluster's documents as
+// they are then.
+func TestEvalDuration(t *testing.T) {
+	c := compiled(t)
+	expr := "duration(string(cluster.nodes.map(n, n.config.documents[0].spec.ttl).sort()[cluster.nodes.size() - 1]) + 's') + duration('1m')"
+	cluster := func(ttls ...int) map[string]any {
+		var nodes []any
+		for _, ttl := range ttls {
+			nodes = append(nodes, map[string]any{"config": map[string]any{"documents": []any{map[string]any{"spec": map[string]any{"ttl": ttl}}}}})
+		}
+		return map[string]any{"cluster": map[string]any{"nodes": nodes}}
+	}
+	if d, err := c.Duration(PlaceRotationFinish, expr, cluster(60, 3600)); err != nil || d != time.Hour+time.Minute {
+		t.Errorf("finishAfter: %v, %v", d, err)
+	}
+	if d, err := c.Duration(PlaceRotationFinish, expr, cluster(60)); err != nil || d != 2*time.Minute {
+		t.Errorf("finishAfter of a shorter lifetime: %v, %v", d, err)
+	}
+	if _, err := c.Duration(PlaceRotationFinish, "rotation.target", map[string]any{"rotation": map[string]any{"target": "x"}}); err == nil || err.Error() != "rotation.target gives string, not a duration" {
+		t.Errorf("a string: %v", err)
 	}
 }
 
