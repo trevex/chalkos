@@ -2,6 +2,7 @@ package simnode
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,8 @@ type Event struct {
 	At   time.Time
 	Kind Kind
 	Node string
+	// Run is the run an event a simulator records is of, as a run's change of state.
+	Run string
 	// Executor is the executor whose View sent the request, or made the change or hook call, or
 	// that crashed; it is empty for the cluster's own calls and for what a node does by itself,
 	// such as a boot or a trial's rollback at its deadline.
@@ -59,7 +62,8 @@ type Event struct {
 }
 
 // String is the event as Events gives it: "reboot cp1", "apply cp1 on trial", "hook drain on cp1
-// for w1: OK", "request cp1 Status", "crash alice". It leaves out the executor of a change.
+// for w1: OK", "request cp1 Status", "crash alice", "run upgrade paused". It leaves out the
+// executor of a change.
 func (e Event) String() string {
 	switch e.Kind {
 	case KindCrash:
@@ -72,10 +76,13 @@ func (e Event) String() string {
 		}
 		return fmt.Sprintf("hook %s: %s", e.call(), e.Result)
 	}
-	if e.Detail != "" {
-		return fmt.Sprintf("%s %s %s", e.Kind, e.Node, e.Detail)
+	words := []string{string(e.Kind)}
+	for _, w := range []string{e.Node, e.Run, e.Detail} {
+		if w != "" {
+			words = append(words, w)
+		}
 	}
-	return fmt.Sprintf("%s %s", e.Kind, e.Node)
+	return strings.Join(words, " ")
 }
 
 // call is a hook call as the trail names it: "quorum on cp2 (staged) for cp1 with {...}".

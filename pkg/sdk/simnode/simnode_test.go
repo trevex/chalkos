@@ -451,3 +451,73 @@ func awaitEvent(c *Cluster, kind Kind) (wait func()) {
 	}
 	return func() { <-happened }
 }
+
+// Answer answers a call before the node's script; a node down from one executor is reached by
+// another; Record adds a simulator's event, which OnEvent hears; Booting holds while a boot is due.
+func TestAnswerDownFromRecordAndBooting(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", nil, Table(t, "acmedb", ok("quorum")), &Node{Name: "db-1", Running: []byte{1}, Script: map[string][]string{"quorum": {"RETRY"}}})
+		var calls []Call
+		c.Answer = func(call Call) (string, bool) {
+			calls = append(calls, call)
+			return "DENIED LAGGING behind", call.Target == "db-2"
+		}
+		alice, bob := c.View("alice"), c.View("bob")
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		quorum := func(v *View, target string) (string, error) {
+			var resp *hookv1.RunResponse
+			err := v.Call(ctx, "db-1", func(conn *client.Conn) (err error) {
+				resp, err = hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "quorum", Target: target, Attempt: 3})
+				return err
+			})
+			return resp.GetResult().String(), err
+		}
+		if got, err := quorum(alice, "db-2"); err != nil || got != "RESULT_DENIED" {
+			t.Errorf("quorum for db-2: %s, %v; want Answer's DENIED", got, err)
+		}
+		if got, err := quorum(alice, "db-3"); err != nil || got != "RESULT_RETRY" {
+			t.Errorf("quorum for db-3: %s, %v; want the script's RETRY", got, err)
+		}
+		if want := (Call{Node: "db-1", Hook: "quorum", Target: "db-2", Executor: "alice", Attempt: 3}); len(calls) != 2 || calls[0] != want {
+			t.Errorf("Answer heard %+v, want %+v first", calls, want)
+		}
+
+		unlock := c.Lock()
+		c.Nodes["db-1"].DownFrom = map[string]bool{"alice": true}
+		unlock()
+		if _, err := quorum(alice, "db-3"); !client.NotSent(err) {
+			t.Errorf("alice's call while db-1 is down from her: %v", err)
+		}
+		if _, err := quorum(bob, "db-3"); err != nil {
+			t.Errorf("bob's call while db-1 is down from alice: %v", err)
+		}
+
+		var heard []string
+		c.OnEvent = func(e Event) {
+			heard = append(heard, e.String())
+			if e.Kind == "run" {
+				c.RecordLocked(Event{Kind: "wave", Run: e.Run, Detail: "1"})
+			}
+		}
+		c.Record(Event{Kind: "run", Run: "upgrade", Detail: "paused"})
+		if want := []string{"run upgrade paused", "wave upgrade 1"}; !slices.Equal(heard, want) {
+			t.Errorf("OnEvent heard %q, want %q", heard, want)
+		}
+
+		c.OnEvent = nil
+		c.Boot = simrand.Range{Min: time.Minute}
+		if err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !c.Booting() {
+			t.Error("not booting after a reboot")
+		}
+		time.Sleep(2 * time.Minute)
+		if c.Booting() {
+			t.Error("booting once the boot time ran out")
+		}
+	})
+}

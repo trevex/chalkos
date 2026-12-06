@@ -70,6 +70,10 @@ type Cluster struct {
 	OnCall func(hook, node string)
 	// OnEvent, when set, hears each event as History records it, with the cluster's lock held.
 	OnEvent func(Event)
+	// Answer, when set, answers each hook call a node runs before the node's Script does: the
+	// answer, in Script's words, when ok. It runs with the cluster's lock held; a call the node
+	// answers again from a write hook's recorded result does not reach it.
+	Answer func(Call) (answer string, ok bool)
 	// Operator makes the nodes answer the run as to a client of the operator role, which may not
 	// read their config, as chalkd does. Partial makes the cluster one known without its
 	// documents, as without fleet documents.
@@ -141,6 +145,9 @@ type Node struct {
 	DeactivateFails bool
 	// Boot replaces the cluster's Boot for this node when set.
 	Boot simrand.Range
+	// DownFrom makes the node unreachable from the executors it names, as a network cut between
+	// them and it, while the others reach it.
+	DownFrom map[string]bool
 	// FallsBack makes a boot into an activated image come up on the image it ran instead, the
 	// staged image staged again; BootHangs makes a boot never come up. Each holds for every
 	// reboot while it is set; Unhealthy makes the boots that do come up unhealthy.
@@ -151,6 +158,8 @@ type Node struct {
 	// it is up again, while which it is not reached.
 	bootID, reboots int
 	down            bool
+	// booting is set while a boot is due, from a reboot until its boot time ran out.
+	booting bool
 	// requests counts its requests by method, which key their latency.
 	requests map[string]int
 	// deactivated is set while the staged image waits under its staged name after DeactivateImage.
@@ -291,7 +300,7 @@ func (v *View) refused(n *Node) error {
 	switch {
 	case v.crashed:
 		return connect.NewError(connect.CodeUnavailable, "reach "+n.Name+": executor "+v.executor+" crashed")
-	case n.Down || n.down:
+	case n.Down || n.down || n.DownFrom[v.executor]:
 		return connect.NewError(connect.CodeUnavailable, "reach "+n.Name+": connection refused")
 	}
 	return nil
@@ -414,6 +423,48 @@ func (c *Cluster) record(e Event) {
 	if c.OnEvent != nil {
 		c.OnEvent(e)
 	}
+}
+
+// Call is a hook call a node runs, as Cluster.Answer sees it: the node, the hook, the node the
+// call is for, the executor whose view sent it, whether it runs the staged image's hook, and the
+// caller's attempt.
+type Call struct {
+	Node, Hook, Target, Executor string
+	Staged                       bool
+	Attempt                      uint32
+}
+
+// answer is Answer's answer to call, if any. The lock is held.
+func (c *Cluster) answer(call Call) (string, bool) {
+	if c.Answer == nil {
+		return "", false
+	}
+	return c.Answer(call)
+}
+
+// Record adds e to the history at the current virtual time, for what a simulator records beside
+// the nodes' own events, such as a run's changes or a fault it injects; OnEvent hears it. The
+// caller must not hold the cluster's lock: OnEvent, which runs under it, calls RecordLocked.
+func (c *Cluster) Record(e Event) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.record(e)
+}
+
+// RecordLocked is Record with the cluster's lock held, as in OnEvent.
+func (c *Cluster) RecordLocked(e Event) { c.record(e) }
+
+// Booting reports whether a node's boot is still due, which its boot time brings: a boot that
+// hangs is not due any more once its boot time ran out.
+func (c *Cluster) Booting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, n := range c.Nodes {
+		if n.booting {
+			return true
+		}
+	}
+	return false
 }
 
 // event records a change of kind to node n, which a request of executor made, or with no
@@ -720,10 +771,12 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 		n.up()
 		return &nodev1.RebootResponse{}, nil
 	}
+	n.booting = true
 	go func() {
 		time.Sleep(d)
 		unlock := n.c.Lock()
 		defer unlock()
+		n.booting = false
 		n.up()
 	}()
 	return &nodev1.RebootResponse{}, nil

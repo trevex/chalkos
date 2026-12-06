@@ -247,15 +247,17 @@ func (s *Selector) parseHook(args []string) error {
 	return nil
 }
 
-// Matches reports whether the node's event e is one s selects, regardless of Nth. A selector of a
-// run's event, a fault's or a resume matches no node's event.
+// Matches reports whether e is an event s selects, regardless of Nth: a node's event, or one a
+// simulation records of a run, a fault or a resume.
 func (s Selector) Matches(e simnode.Event) bool {
 	if e.Kind != s.Kind || s.Node != "" && e.Node != s.Node {
 		return false
 	}
 	switch s.Kind {
-	case KindRun, KindDown, KindUp, KindResume:
-		return false
+	case KindRun:
+		return e.Run == s.Run && e.Detail == s.RunEvent
+	case KindResume:
+		return e.Run == s.Run
 	case simnode.KindHook:
 		return e.Hook == s.Hook && (s.Target == "" || e.Target == s.Target) && wordsPrefix(e.Result, s.Result)
 	case simnode.KindCrash:

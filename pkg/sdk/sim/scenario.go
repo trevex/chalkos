@@ -9,9 +9,11 @@
 //	r := sim.Simulate(t, sc)
 //	got := r.Trail("upgrade")
 //
-// Triggers, such as a scripted answer's window or a fault's instant, are parsed and checked
-// against the scenario's nodes, hooks, runs and executors; firing them during a run comes later,
-// and Simulate refuses a scenario that needs it.
+// Triggers start runs, open and close the windows of scripted answers and health, and inject
+// faults, at a virtual time or at an event: a node's, as simnode records it, or one the simulation
+// records of a run ("run upgrade paused", "run upgrade wave 2") or a fault ("down db-2"). Each is
+// checked against the scenario's nodes, hooks, runs and executors before the simulation, and one
+// that never fired is reported after it.
 package sim
 
 import (
@@ -298,8 +300,10 @@ func loadBundle(dir string) (*bundle, error) {
 // world is what a scenario refers to, as Validate builds it: the bundles, the nodes of each
 // cluster and the cluster of each node, the hooks of every bundle, the runs and the executors.
 type world struct {
-	under     *bundle
-	images    map[string]*bundle
+	under  *bundle
+	images map[string]*bundle
+	// health are the cluster health hooks of every bundle.
+	health    map[string]bool
 	nodes     map[string][]string
 	clusterOf map[string]string
 	hooks     map[string]bool
@@ -331,11 +335,14 @@ func (sc Scenario) world() (*world, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
-	w := &world{under: under, images: map[string]*bundle{}, nodes: map[string][]string{}, clusterOf: map[string]string{},
+	w := &world{under: under, images: map[string]*bundle{}, health: map[string]bool{}, nodes: map[string][]string{}, clusterOf: map[string]string{},
 		hooks: map[string]bool{}, runs: map[string]Run{}, executors: map[string]bool{}}
 	var e errs
 	for name := range under.table.Hooks {
 		w.hooks[name] = true
+	}
+	for _, h := range under.health {
+		w.health[h] = true
 	}
 	for i, img := range sc.Images {
 		path := fmt.Sprintf("images[%d]", i)
@@ -353,6 +360,9 @@ func (sc Scenario) world() (*world, error) {
 			}
 			for name := range b.table.Hooks {
 				w.hooks[name] = true
+			}
+			for _, h := range b.health {
+				w.health[h] = true
 			}
 		}
 		w.images[img.Name] = b
@@ -460,8 +470,8 @@ func (sc Scenario) world() (*world, error) {
 	}
 	for i, h := range sc.Health {
 		path := fmt.Sprintf("health[%d]", i)
-		if len(under.health) == 0 {
-			e.add(path, "the bundle's descriptor has no cluster health hook")
+		if len(w.health) == 0 {
+			e.add(path, "the bundles' descriptors have no cluster health hook")
 		}
 		switch {
 		case (h.Answer == "") == (len(h.Answers) == 0):

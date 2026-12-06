@@ -88,7 +88,7 @@ func TestScriptRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(noHealth, "hooks.json"), hooks, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scenario(noHealth, t.TempDir(), Script{Run: "deliver", Nodes: node, Health: []string{"OK"}}); err == nil || err.Error() != "health[0]: the bundle's descriptor has no cluster health hook" {
+	if _, err := scenario(noHealth, t.TempDir(), Script{Run: "deliver", Nodes: node, Health: []string{"OK"}}); err == nil || err.Error() != "health[0]: the bundles' descriptors have no cluster health hook" {
 		t.Errorf("health without cluster health hooks: %v", err)
 	}
 }

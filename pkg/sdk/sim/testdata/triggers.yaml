@@ -1,0 +1,35 @@
+# The acmedb upgrade with what happens at triggers: the upgrade starts after 90s, a quorum for
+# db-3 is denied for 20s once db-3 staged, db-3's drain retries once it is asked, db-2
+# is down for 20s once db-3 stages, health is degraded for 50s after db-3 boots, and bob reboots
+# db-1 five minutes after the upgrade succeeded.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: triggers
+bundle: ../../engine/orchestrationtest/testdata/acmedb
+clusters:
+  - name: lab
+    config: db.yaml
+    nodes:
+      - {name: db-1, facts: {member: true, leader: false}}
+      - {name: db-2, facts: {member: true, leader: true}}
+      - {name: db-3, facts: {member: true, leader: false}}
+images:
+  - name: acmedb-2
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: acmedb-2, at: 90s}
+  - {name: again, cluster: lab, executor: bob, kind: reboot, nodes: [db-1], at: run upgrade succeeded +5m}
+hooks:
+  - hook: quorum
+    target: db-3
+    from: stage db-3
+    lasting: 20s
+    answers: [DENIED LAGGING db-1 is catching up]
+  - hook: drain
+    on: db-3
+    from: "hook quorum on db-1 for db-3: OK"
+    until: boot db-3
+    answers: [RETRY 5s, OK]
+health:
+  - {answer: DENIED LAGGING db-3 is behind, from: boot db-3, lasting: 50s}
+faults:
+  - {node: db-2, do: down, at: stage db-3, lasting: 20s}
