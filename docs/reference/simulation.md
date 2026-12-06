@@ -44,6 +44,7 @@ A scenario has `kind: Scenario` and these fields:
 | `image` | The image every node runs unless it names its own; without it, an image of the bundle under test without facts. |
 | `config` | The file of the documents every node runs and is given, unless it names its own. |
 | `state` | The model's state of the cluster, beside the model's defaults. |
+| `from` | The file of a run record, as chalkctl keeps it, that the cluster starts as: its nodes hold the record's fence and the images its upgrade staged, activated or booted, and the store of the record's executor keeps it. A run with `resume` set to the cluster's name continues the record, with the record's executor, kind, image, nodes and flags unless it sets them. |
 | `nodes` | The nodes: each a `name`, or a `group` of `count` nodes named by the format `name`, as `{name: "w%03d", count: 200}`, which share the entry's other fields. |
 
 A node entry also takes `image`, `config`, `running` (the file of the documents it runs when they

@@ -148,6 +148,14 @@ func newRuntime(sc Scenario, w *world, res *Result, opts simOptions) (*runtime, 
 		if w.model != nil {
 			rt.models[c.Name] = newModelState(w.model.m, c)
 		}
+		if rec := w.records[c.Name]; rec != nil {
+			// The record's executor's store keeps it, for a resume of the cluster's name.
+			store := &engine.MemoryStore{}
+			if _, err := store.Save(context.Background(), rec, ""); err != nil {
+				return nil, fmt.Errorf("cluster %s: %w", c.Name, err)
+			}
+			rt.stores[[2]string{c.Name, rec.Executor}] = store
+		}
 		rt.clusters[c.Name] = cl
 	}
 	if opts.explore != nil {

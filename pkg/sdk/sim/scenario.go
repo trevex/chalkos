@@ -118,6 +118,10 @@ type Cluster struct {
 	// State sets the model's state of the cluster, beside its defaults.
 	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
 	Nodes []Node         `yaml:"nodes" json:"nodes"`
+	// From is the file of a run record, as chalkctl keeps it, that the cluster starts as: its
+	// nodes hold the record's fence and the images its upgrade staged, activated or booted, and
+	// the store of the record's executor keeps it, for a run that resumes the cluster's name.
+	From string `yaml:"from,omitempty" json:"from,omitempty"`
 }
 
 // Node is a node of a cluster, or with Group a group of nodes that share the rest of its fields.
@@ -367,6 +371,7 @@ func (sc *Scenario) Resolve(dir string) {
 	for i := range sc.Clusters {
 		c := &sc.Clusters[i]
 		join(&c.Config)
+		join(&c.From)
 		for j := range c.Nodes {
 			join(&c.Nodes[j].Config)
 			join(&c.Nodes[j].Running)
@@ -419,8 +424,10 @@ func loadBundle(dir string) (*bundle, error) {
 type world struct {
 	under  *bundle
 	images map[string]*bundle
-	// model is the scenario's model, compiled; nil without one.
-	model *compiled
+	// model is the scenario's model, compiled; nil without one. records are the run records
+	// clusters start from.
+	model   *compiled
+	records map[string]*engine.Record
 	// health are the cluster health hooks of every bundle.
 	health    map[string]bool
 	nodes     map[string][]string
@@ -441,8 +448,26 @@ func (e *errs) add(path, format string, args ...any) {
 // trigger selects events that can happen, and the runs, answers and faults are complete. The
 // error lists each problem with its field's path, as "runs[0].image: no image acmedb-3".
 func (sc Scenario) Validate() error {
-	_, err := sc.world()
+	_, _, err := sc.expanded()
 	return err
+}
+
+// startsFromRecord reports whether name is a cluster of sc that starts from a record.
+func startsFromRecord(sc Scenario, name string) bool {
+	return slices.ContainsFunc(sc.Clusters, func(c Cluster) bool { return c.Name == name && c.From != "" })
+}
+
+// expanded is the scenario expanded from its records, and its world.
+func (sc Scenario) expanded() (Scenario, *world, error) {
+	sc, records, err := sc.expand()
+	if err != nil {
+		return sc, nil, err
+	}
+	w, err := sc.world()
+	if w != nil {
+		w.records = records
+	}
+	return sc, w, err
 }
 
 // world validates the scenario and gives what it refers to.
@@ -535,8 +560,8 @@ func (sc Scenario) world() (*world, error) {
 	}
 	for i, r := range sc.runs() {
 		path := fmt.Sprintf("runs[%d]", i)
-		if _, ok := w.runs[r.Resume]; r.Resume != "" && (!ok || r.Resume == r.Name) {
-			e.add(path+".resume", "no run %s before it to resume", r.Resume)
+		if _, ok := w.runs[r.Resume]; r.Resume != "" && (!ok || r.Resume == r.Name) && !startsFromRecord(sc, r.Resume) {
+			e.add(path+".resume", "no run %s before it, nor a cluster from a record, to resume", r.Resume)
 		}
 		switch _, dup := w.runs[r.Name]; {
 		case r.Name == "":
