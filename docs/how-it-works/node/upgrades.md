@@ -503,7 +503,11 @@ steps of one hook in a phase have a result and a pinned node each.
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` pauses the run at
 a gate's timeout, as [Cluster health and pauses](#cluster-health-and-pauses) describes, and runs
 the phase again once the cluster's health settled. The `ready` gates of a rebooted node are
-retried until the phase's `timeout`, else until `--timeout`. Each distinct answer goes into the
+retried until the phase's `timeout`, else until `--timeout`. A `ready` phase whose `onTimeout` is
+`pause` pauses the run there, at the node's ready gate: the node stays held on its new image and is
+not rolled back, and the gates are asked again once the cluster's health settled. Pauses longer
+than `--max-pause` stop the run Paused, and `--resume` waits for the node's ready gates again. A
+run that fails at a ready gate names it, as `waiting for db-1's ready gate: …`. Each distinct answer goes into the
 trail once, as
 `db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind by 4 MiB"`.
 

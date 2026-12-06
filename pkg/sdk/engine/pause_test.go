@@ -650,3 +650,67 @@ func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 		}
 	})
 }
+
+// readyPause is a ready gate that pauses the run once it outlasts its timeout.
+const readyPause = `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m", "onTimeout": "pause"}}`
+
+// A ready gate's timeout in a ready phase that pauses on one pauses the run at the node's ready
+// gate, with the node held on its new image, and asks the gates again once health settled.
+func TestReadyGateTimeoutPauses(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, readyPause)
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		go func() {
+			time.Sleep(4 * time.Minute)
+			unlock := c.Lock()
+			defer unlock()
+			nodes[0].Script = nil
+		}()
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if !out.has("run: paused: GateTimeout at a safe point (at db-1's ready gate); resumes 1m after the cluster is healthy") || !out.has("run: resumed") {
+			t.Errorf("lines:\n%s", out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// Pauses at a ready gate longer than MaxPause stop the run Paused with the gate's last answer and
+// the node held on its new image; --resume waits for its ready gates again, without a reboot.
+func TestReadyGatePauseStopsAndResumeContinues(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, readyPause)
+		nodes[0].Script = map[string][]string{"caught-up": {"DENIED LAGGING behind"}}
+		store := &MemoryStore{}
+		e.Store = store
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		req.MaxPause = 5 * time.Minute
+		rec, err := runAll(t, e, req)
+		if paused, ok := errors.AsType[*PausedError](err); !ok || paused.At != "at db-1's ready gate" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		if rec.State != Paused || rec.Reason != PausedGateTimeout || rec.Health == nil || rec.Health.Result != "DENIED" || rec.Health.Reason != "acmedb/LAGGING" {
+			t.Errorf("record %s %s %+v", rec.State, rec.Reason, rec.Health)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
+			t.Errorf("reboots %q", got)
+		}
+		unlock := c.Lock()
+		nodes[0].Script = nil
+		unlock()
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		rec, err = resumeIn(t.Context(), e2, req)
+		if err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v, %s\n%s", err, rec.State, out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
+			t.Errorf("reboots after the resume %q", got)
+		}
+	})
+}

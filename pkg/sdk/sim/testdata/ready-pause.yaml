@@ -1,0 +1,25 @@
+# The acmedb upgrade with a ready gate that pauses on its timeout: db-1 is not ready for three
+# minutes after its reboot, which pauses the run at its ready gate with db-1 held on its new
+# image, until the gate passes. Its trail is ready-pause.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: ready-pause
+bundle: acmedb-ready
+clusters:
+  - name: lab
+    config: db.yaml
+    nodes:
+      - {name: db-1, facts: {member: true, leader: false}}
+      - {name: db-2, facts: {member: true, leader: true}}
+      - {name: db-3, facts: {member: true, leader: false}}
+images:
+  - name: acmedb-2
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: acmedb-2}
+hooks:
+  - {hook: quorum, on: db-1, target: db-1, answers: ["DENIED LAGGING db-1 is behind"], from: boot db-1, lasting: 3m}
+golden: ready-pause.golden
+expect:
+  - trail: {run: upgrade, has: ["db-1: rebooting into acmedb-2", "run: paused: GateTimeout at a safe point (at db-1's ready gate)", "run: resumed", "db-1: runs acmedb-2, found healthy"]}
+  - rebooted: [db-1, db-2, db-3]
+  - run: {name: upgrade, state: Succeeded}
