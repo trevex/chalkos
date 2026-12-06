@@ -514,7 +514,7 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
 	role, _ := ctx.Value(roleKey{}).(pki.Role)
-	if !role.Allows(r.Role) && !(r.nodePeers && role == pki.RoleNode) {
+	if !role.Allows(r.Role) && (!r.nodePeers || role != pki.RoleNode) {
 		return connect.Errorf(connect.CodePermissionDenied, "%s needs the %s role", procedure, r.Role)
 	}
 	return nil
