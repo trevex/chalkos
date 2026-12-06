@@ -38,6 +38,7 @@ buildGoProgram {
     ../../pkg/flavor
     ../../pkg/golden
     ../../pkg/hook
+    ../../pkg/hook/display
     ../../pkg/hook/runner
     ../../pkg/identity
     ../../pkg/image
@@ -61,11 +62,13 @@ buildGoProgram {
     ../../pkg/schema
     ../../pkg/schema/schematest
     ../../pkg/sdk
+    ../../pkg/sdk/bringup
     ../../pkg/sdk/engine
     ../../pkg/sdk/engine/orchestrationtest
     ../../pkg/sdk/flavor
     ../../pkg/sdk/hookcall
     ../../pkg/sdk/materials
+    ../../pkg/sdk/phase
     ../../pkg/sdk/rotation
     ../../pkg/sdk/rotation/rotationtest
     ../../pkg/sdk/sdktest

@@ -477,8 +477,6 @@ message InstallHeader {
     // installed as without a source.
     ImageSource source = 11;
   }
-  // The node's materials, cut from the secrets file for its role, which the node keeps on STATE.
-  Materials materials = 12;
 }
 
 // The contract of the image an installer writes, as its image directory holds it.

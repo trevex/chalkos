@@ -398,15 +398,9 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if checked.Config.Version == "" {
 		t.Errorf("checked config = %+v, want it translated for the image sent", checked.Config)
 	}
-	// The installer writes the node's materials: n1, no coordinator, holds its client leaf.
-	state := t.TempDir()
-	for _, write := range checked.State {
-		if err := write(state); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := materials.Read(filepath.Join(state, "materials"), "client"); err != nil {
-		t.Errorf("the materials the install writes: %v", err)
+	// An install delivers no materials: the node gets them with its first config apply.
+	if len(checked.State) != 0 {
+		t.Errorf("the install writes %d parts of STATE, want none", len(checked.State))
 	}
 }
 

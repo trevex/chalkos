@@ -120,4 +120,16 @@ in
     };
     expect = ./orchestration/rotate.golden;
   };
+
+  chalkos.tests.fixture-bring-up = chalkosLib.orchestrationTest {
+    run = "bring-up";
+    nodes = {
+      node-1 = {
+        config = ./orchestration/node.yaml;
+        hookFacts.echo.self = "node-1";
+      };
+      node-2.config = ./orchestration/node.yaml;
+    };
+    expect = ./orchestration/bring-up.golden;
+  };
 }

@@ -246,7 +246,6 @@ func TestInstallDeliveryCheck(t *testing.T) {
 			h.Config = endpointConfig
 			contractOf(h).Schemas = fixtureSchemas(t)
 			contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
-			h.Materials = labMaterials(t, false, "n1")
 			declared, err := json.Marshal(secretstest.Declarations())
 			if err != nil {
 				t.Fatal(err)
@@ -272,8 +271,8 @@ func TestInstallDeliveryCheck(t *testing.T) {
 			if err := json.Unmarshal(b, &d); err != nil {
 				t.Fatal(err)
 			}
-			ca := d.Materials.Items["ca"]
-			if d.Phase != hook.PhaseInstall || d.Config == nil || d.Running != nil || !d.Trust.Replaced || ca.Type != "x509-ca" || !strings.Contains(ca.Certificate, "BEGIN CERTIFICATE") {
+			// An install delivers no materials.
+			if d.Phase != hook.PhaseInstall || d.Config == nil || d.Running != nil || !d.Trust.Replaced || d.Materials != nil {
 				t.Errorf("delivery %+v", d)
 			}
 			if strings.Contains(string(b), "PRIVATE KEY") {

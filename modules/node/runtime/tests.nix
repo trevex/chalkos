@@ -91,11 +91,13 @@ let
           "reboot"
           "deliver"
           "rotate"
+          "bring-up"
         ];
         description = ''
           The run: an upgrade of every node to `image`, a reboot of `node`, a delivery of every
-          node's `config`, or a rotation of `target` on a cluster lab whose materials are generated
-          from `chalkos.secrets`, going past every pause.
+          node's `config`, a rotation of `target` on a cluster lab whose materials are generated
+          from `chalkos.secrets`, going past every pause, or a bring-up of that cluster from
+          nothing through the descriptor's `bootstrap` and `join`.
         '';
       };
       target = lib.mkOption {

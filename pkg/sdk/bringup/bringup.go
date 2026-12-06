@@ -1,0 +1,316 @@
+// Package bringup brings a cluster up as the descriptor of its images declares it: it bootstraps a
+// cluster the secrets file does not record as initialized on one node, checks an initialized one
+// against the ID its nodes report, and has every node that holds no materials join, wave by wave.
+// chalkctl config apply runs it; orchestration tests run it against fake nodes.
+package bringup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/trevex/chalkos/pkg/sdk/hookcall"
+	"github.com/trevex/chalkos/pkg/sdk/phase"
+)
+
+// Request is a bring-up of a cluster.
+type Request struct {
+	// Bundle is the descriptor and hooks of the cluster's images; its descriptor declares
+	// bootstrap and join.
+	Bundle *orchestration.Bundle
+	// Cluster is the cluster's name; Nodes its nodes in name order, with their desired
+	// documents.
+	Cluster string
+	Nodes   []phase.Node
+	// Initialized is the cluster's bootstrap the secrets file records; nil before it.
+	Initialized *clustersecrets.Initialized
+	// Call runs fn on a connection to the node, under the fence ctx carries; its error names
+	// the node.
+	Call func(ctx context.Context, node string, fn func(conn *client.Conn) error) error
+	// DeliverMaterials sends the node its materials, cut from the secrets.
+	DeliverMaterials func(ctx context.Context, node string) error
+	// Endpoints checks that the Endpoint documents of the names answer; nil checks none.
+	Endpoints func(ctx context.Context, names []string) error
+	// Record records the cluster's bootstrap with the ID in the secrets file.
+	Record func(ctx context.Context, id string) error
+	// Poll is the time between two looks at a joining node.
+	Poll time.Duration
+	// Say, when set, hears each line of the bring-up.
+	Say func(format string, args ...any)
+}
+
+// run is a bring-up under way.
+type run struct {
+	Request
+	comp  *orchestration.Compiled
+	d     *orchestration.Descriptor
+	nodes map[string]map[string]any
+	names []string
+}
+
+// Run brings the cluster up: a bootstrap when it is not initialized, else a check of its ID, then
+// the joins. A descriptor without bootstrap does nothing.
+func Run(ctx context.Context, r Request) error {
+	if r.Bundle == nil || r.Bundle.Descriptor == nil || r.Bundle.Descriptor.Bootstrap == nil {
+		return nil
+	}
+	comp, err := orchestration.Compile(r.Bundle)
+	if err != nil {
+		return err
+	}
+	u := &run{Request: r, comp: comp, d: r.Bundle.Descriptor, nodes: map[string]map[string]any{}}
+	for _, n := range r.Nodes {
+		node := orchestration.DeclaredNode(u.d.Flavor, n.Name, n.Documents)
+		node["role"] = comp.DeclaredRoles(node)
+		u.nodes[n.Name] = node
+		u.names = append(u.names, n.Name)
+	}
+	if r.Initialized == nil {
+		if err := u.bootstrap(ctx); err != nil {
+			return err
+		}
+	} else if err := u.checkID(ctx, *r.Initialized); err != nil {
+		return err
+	}
+	return u.join(ctx)
+}
+
+func (u *run) say(format string, args ...any) {
+	if u.Say != nil {
+		u.Say(format, args...)
+	}
+}
+
+// cluster is the cluster as a descriptor reads it.
+func (u *run) cluster() map[string]any {
+	var list []any
+	for _, name := range u.names {
+		list = append(list, u.nodes[name])
+	}
+	return map[string]any{"name": u.Cluster, "nodes": list}
+}
+
+// vars are the variables of an expression about the node, as node and target.
+func (u *run) vars(name string) map[string]any {
+	n := u.nodes[name]
+	return map[string]any{"node": n, "target": n, "role": n["role"], "cluster": u.cluster(), "flags": orchestration.FlagDefaults(u.d)}
+}
+
+// bootstrap initializes the cluster on the first node by name bootstrap selects, which gets its
+// materials first, and records the ID clusterId gives.
+func (u *run) bootstrap(ctx context.Context) error {
+	bs := u.d.Bootstrap
+	first := ""
+	for _, name := range u.names {
+		ok, err := u.comp.Bool(orchestration.PlaceBootstrap, bs.Select, u.vars(name))
+		if err != nil {
+			return fmt.Errorf("bootstrap.select of %s: %w", name, err)
+		}
+		if ok {
+			first = name
+			break
+		}
+	}
+	if first == "" {
+		return fmt.Errorf("cluster %s: no node is one bootstrap's select %q takes, so none can initialize the cluster", u.Cluster, bs.Select)
+	}
+	u.say("bootstrap %s on %s", u.Cluster, first)
+	if err := u.deliver(ctx, first); err != nil {
+		return err
+	}
+	r := &phase.Runner{Compiled: u.comp, Cluster: u.Cluster, Run: "bootstrap-" + u.Cluster, Nodes: u.Nodes, Call: u.Call,
+		Say: func(format string, args ...any) { u.say("  "+format, args...) }}
+	err := r.Actions(ctx, "bootstrap", orchestration.PlaceBootstrap, bs.Actions, first, nil)
+	if denied, ok := errors.AsType[*hookcall.Denied](err); ok && denied.Done(bs.Done) {
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("the bootstrap of cluster %s on %s stopped: %w", u.Cluster, first, err)
+	}
+	vars := u.vars(first)
+	vars["steps"] = r.Steps
+	v, err := u.comp.Eval(orchestration.PlaceBootstrap, bs.ClusterID, vars)
+	if err != nil {
+		return fmt.Errorf("bootstrap.clusterId: %w", err)
+	}
+	id, _ := v.(string)
+	if err := u.Record(ctx, id); err != nil {
+		return err
+	}
+	u.say("  store     %s initialized, cluster ID %s", u.Cluster, id)
+	return nil
+}
+
+// checkID compares the ID clusterIdOf gives of the first node that reports one with the recorded
+// one; a cluster none of whose nodes answers stops. Without clusterIdOf it checks nothing.
+func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) error {
+	expr := u.d.Bootstrap.ClusterIDOf
+	if expr == "" {
+		return nil
+	}
+	var unanswered []string
+	for _, name := range u.names {
+		node, err := u.status(ctx, name)
+		if err != nil {
+			unanswered = append(unanswered, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		v, err := u.comp.Eval(orchestration.PlaceJoined, expr, map[string]any{"node": node, "role": node["role"]})
+		if err != nil {
+			return fmt.Errorf("bootstrap.clusterIdOf of %s: %w", name, err)
+		}
+		switch id, _ := v.(string); {
+		case id != "" && id != init.ID:
+			return fmt.Errorf("cluster %s: %s reports the cluster ID %s, but the secrets file records %s, initialized at %s: the cluster was created again behind the secrets file's back",
+				u.Cluster, name, id, init.ID, init.At.UTC().Format(time.RFC3339))
+		case id != "":
+			return nil
+		}
+	}
+	return fmt.Errorf("cluster %s: no node reports its cluster ID (%s), but the secrets file records it as initialized at %s (cluster ID %s). chalkctl never bootstraps an initialized cluster again. Bring a node back, or restore the cluster from a backup",
+		u.Cluster, strings.Join(unanswered, "; "), init.At.UTC().Format(time.RFC3339), init.ID)
+}
+
+// join has the nodes that hold no materials join in the waves of join.order: before a wave the
+// endpoints join.endpoints names must answer, then each node of the wave gets its materials, at
+// most maxParallel at once, and the next batch goes once joined holds for each, within the
+// timeout.
+func (u *run) join(ctx context.Context) error {
+	j := u.d.Join
+	var joining []string
+	for _, name := range u.names {
+		var st *nodev1.StatusResponse
+		if err := u.Call(ctx, name, func(conn *client.Conn) error {
+			var err error
+			st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+			return err
+		}); err != nil {
+			return err
+		}
+		if st.GetMaterials() == nil {
+			joining = append(joining, name)
+		}
+	}
+	timeout := time.Duration(j.Timeout)
+	if timeout == 0 {
+		timeout = orchestration.DefaultJoinTimeout
+	}
+	for i, w := range j.Order {
+		var wave []string
+		for _, name := range joining {
+			vars := u.vars(name)
+			vars["change"] = map[string]any{"image": false, "documents": []any{}, u.d.Flavor: map[string]any{}}
+			ok, err := u.comp.Bool(orchestration.PlaceOrder, w.Select, vars)
+			if err != nil {
+				return fmt.Errorf("join.order[%d].select of %s: %w", i, name, err)
+			}
+			if ok {
+				wave = append(wave, name)
+			}
+		}
+		joining = slices.DeleteFunc(joining, func(n string) bool { return slices.Contains(wave, n) })
+		if len(wave) == 0 {
+			continue
+		}
+		if err := u.endpoints(ctx); err != nil {
+			return err
+		}
+		parallel := max(w.MaxParallel, 1)
+		for len(wave) > 0 {
+			batch := wave[:min(parallel, len(wave))]
+			wave = wave[len(batch):]
+			for _, name := range batch {
+				if err := u.deliver(ctx, name); err != nil {
+					return err
+				}
+			}
+			for _, name := range batch {
+				if err := u.waitJoined(ctx, name, timeout); err != nil {
+					return err
+				}
+				u.say("join %s: joined", name)
+			}
+		}
+	}
+	return nil
+}
+
+// endpoints checks the endpoints join.endpoints names.
+func (u *run) endpoints(ctx context.Context) error {
+	expr := u.d.Join.Endpoints
+	if expr == "" || u.Endpoints == nil {
+		return nil
+	}
+	v, err := u.comp.Eval(orchestration.PlaceEndpoints, expr, map[string]any{"cluster": u.cluster()})
+	if err != nil {
+		return fmt.Errorf("join.endpoints: %w", err)
+	}
+	var names []string
+	for _, n := range v.([]any) {
+		names = append(names, fmt.Sprint(n))
+	}
+	return u.Endpoints(ctx, names)
+}
+
+// waitJoined looks at the node until joined holds for it, for at most timeout.
+func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		node, err := u.status(ctx, name)
+		if err == nil {
+			ok, jerr := u.comp.Bool(orchestration.PlaceJoined, u.d.Join.Joined, map[string]any{"node": node, "role": node["role"]})
+			if jerr == nil && ok {
+				return nil
+			}
+			err = jerr
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("%s did not join within %s: joined %q does not hold (%v)", name, timeout, u.d.Join.Joined, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(u.Poll, time.Until(deadline))):
+		}
+	}
+}
+
+// status is the node as joined and clusterIdOf read it: its declared node with the facts its
+// flavor's facts hook answers, none without a facts hook.
+func (u *run) status(ctx context.Context, name string) (map[string]any, error) {
+	node := map[string]any{}
+	for k, v := range u.nodes[name] {
+		node[k] = v
+	}
+	facts := map[string]any{}
+	if fh := u.d.Facts; fh != nil {
+		err := u.Call(ctx, name, func(conn *client.Conn) error {
+			a, err := hookcall.Call(ctx, conn, hookcall.Request{Hook: fh.Hook, Cluster: u.Cluster, Target: name})
+			if err == nil && a.Facts != nil {
+				facts = a.Facts
+			}
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	node["status"] = map[string]any{u.d.Flavor: facts}
+	return node, nil
+}
+
+// deliver sends the node its materials and says so.
+func (u *run) deliver(ctx context.Context, name string) error {
+	if err := u.DeliverMaterials(ctx, name); err != nil {
+		return err
+	}
+	u.say("  materials %s", name)
+	return nil
+}

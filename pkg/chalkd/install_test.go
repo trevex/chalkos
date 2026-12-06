@@ -36,7 +36,6 @@ import (
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/imagepart"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/outputs"
@@ -410,8 +409,6 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	h.Config = endpointConfig
 	contractOf(h).Schemas = fixtureSchemas(t)
 	contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
-	share := labMaterials(t, false, "n1")
-	h.Materials = share
 	declared, err := json.Marshal(secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
@@ -432,53 +429,9 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if checked.Config.Version != hashOf(t, endpointConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
 	}
-	if len(checked.State) != 1 {
-		t.Fatalf("the check gave %d writers of STATE, want the materials'", len(checked.State))
-	}
-	state := t.TempDir()
-	if err := checked.State[0](state); err != nil {
-		t.Fatal(err)
-	}
-	if index, err := materials.ReadIndex(filepath.Join(state, "materials")); err != nil || index.Materials["ca"].Digest != materials.Digest(share.Materials[0]) {
-		t.Errorf("the materials kept = %+v, %v", index, err)
-	}
-}
-
-// An install from the installer of a plain image keeps the materials the image declares, here a
-// CA named ca, and records nothing else of them.
-func TestInstallFromPartsPlainImageKeepsACANamedCA(t *testing.T) {
-	s, _ := newTestServer(t, maintenance, vda)
-	s.Installer = true
-	var got install.PartsRequest
-	var checked install.Checked
-	s.FromParts = checkedFromParts(imageWith(t, s, fixtureSchemas(t), ""), &got, &checked)
-	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
-	contractOf(h).Schemas = fixtureSchemas(t)
-	declared, err := json.Marshal(materials.Declarations{
-		APIVersion: materials.APIVersion,
-		Materials:  map[string]materials.Material{"ca": {Type: materials.X509CA, Subject: &materials.Subject{CommonName: "acme"}, Algorithm: "ecdsa-p256", Lifetime: "10y"}},
-		Shares:     []materials.Share{{To: "true", Trust: []string{"ca"}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	contractOf(h).Secrets = declared
-	ca := labMaterials(t, false, "n1").Materials[0]
-	h.Materials = &nodev1.Materials{Cluster: "lab", StoreVersion: 1, Materials: []*nodev1.Material{ca}}
-	h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal", Architecture: "x86-64", RootHash: newImage}
-
-	if err := sendInstall(t, s, h, nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(checked.State) != 1 {
-		t.Fatalf("the check gave %d writers of STATE, want the materials' alone", len(checked.State))
-	}
-	state := t.TempDir()
-	if err := checked.State[0](state); err != nil {
-		t.Fatal(err)
-	}
-	if index, err := materials.ReadIndex(filepath.Join(state, "materials")); err != nil || index.Materials["ca"].Digest != materials.Digest(ca) {
-		t.Errorf("the materials kept = %+v, %v", index, err)
+	// An install delivers no materials: the node gets them with its first config apply.
+	if len(checked.State) != 0 {
+		t.Errorf("the check gave %d writers of STATE, want none", len(checked.State))
 	}
 }
 
@@ -578,17 +531,6 @@ func TestInstallRefusesConfig(t *testing.T) {
 			contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
 			contractOf(h).Schemas = map[string][]byte{"../x.json": []byte("{}")}
 		}, `"../x.json" is not the name of a schema file`},
-		// The materials are checked against the image's declarations before the disk changes.
-		"from the installer with materials the image does not declare": {true, func(h *nodev1.InstallHeader) {
-			fromInstaller(h)
-			h.Materials = labMaterials(t, false, "n1")
-		}, "which the image does not declare"},
-		"from the installer with a material delivered twice": {true, func(h *nodev1.InstallHeader) {
-			fromInstaller(h)
-			contractOf(h).Secrets, _ = json.Marshal(secretstest.Declarations())
-			h.Materials = labMaterials(t, false, "n1")
-			h.Materials.Materials = append(h.Materials.Materials, h.Materials.Materials[0])
-		}, "the material ca is delivered twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := newTestServer(t, maintenance, vda)

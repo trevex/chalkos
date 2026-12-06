@@ -86,9 +86,9 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Demo %s", d.Name)
 		}
 	}
-	// The node's materials.
-	if len(got.State) != 1 {
-		t.Errorf("%d writers of STATE, want the materials'", len(got.State))
+	// An install delivers no materials: the node gets them with its first config apply.
+	if len(got.State) != 0 {
+		t.Errorf("%d writers of STATE, want none", len(got.State))
 	}
 }
 

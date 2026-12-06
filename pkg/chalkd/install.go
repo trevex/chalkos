@@ -143,19 +143,11 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	switch target := h.Target.(type) {
 	case *nodev1.InstallHeader_InPlace:
 		if placing {
-			// The materials are planned against chalkd's own translation before anything changes,
-			// as from the installer.
-			if _, err := s.installState(declared, h); err != nil {
-				return nil, err
-			}
 			log.Printf("installing in place %q with the root hash %x, pulled from %s", h.Image.GetImageId(), h.Image.GetRootHash(), h.GetSource().GetOci().GetReference())
 			err = s.placeInPlace(ctx, h, declared, name, stored, req, pull)
 			break
 		}
 		req.Config = stored
-		if req.State, err = s.installState(declared, h); err != nil {
-			return nil, err
-		}
 		src, herr := s.inPlaceHooks()
 		if herr != nil {
 			return nil, herr
@@ -168,13 +160,6 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	case *nodev1.InstallHeader_Disk:
 		d := target.Disk
 		ref := storage.Ref{Path: d.Path, Selector: storage.Selector{Model: d.Model, Serial: d.Serial, WWN: d.Wwn, Size: d.Size, Type: d.Type}}
-		// The materials are planned against the installer's own translation before the disk
-		// changes, so undeclared ones, or those of another node or kind, are refused with the disk
-		// untouched. installCheck plans them again against the identity the image's checker
-		// gives, which STATE records them with.
-		if _, err := s.installState(declared, h); err != nil {
-			return nil, err
-		}
 		img := imageHeader(h.Image)
 		parts := chunks(stream)
 		from := ""
@@ -213,9 +198,8 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 // installer writes in the target's slot A, or the image an install in place pulled into the
 // inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
 // read null; its hardware is the node's. In place every fact reads null, as the running image
-// reads them there. The image's delivery check, run from st, then sees the config, the header's
-// materials and its trust. It returns the image's config slot, Secret values restored, and the
-// header's materials. Install holds s.mu.
+// reads them there. The image's delivery check, run from st, then sees the config and the header's
+// trust. It returns the image's config slot, Secret values restored. Install holds s.mu.
 func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, declared []byte, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
 	next, warnings, err := s.checkWithImage(ctx, st, system, h.GetImage().GetPlatform(), name, imageCheck{delivered: docs, secret: h.FallbackSecret, image: root, writing: root, install: !s.Installer})
@@ -223,10 +207,6 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 		return install.Checked{}, err
 	}
 	logWarnings(root, warnings)
-	state, err := s.installState(declared, h)
-	if err != nil {
-		return install.Checked{}, err
-	}
 	src, err := imageHooks(st, system)
 	if err != nil {
 		return install.Checked{}, err
@@ -234,7 +214,7 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 	if err := s.checkInstall(ctx, src, h, name, next); err != nil {
 		return install.Checked{}, err
 	}
-	return install.Checked{Config: next, State: state}, nil
+	return install.Checked{Config: next}, nil
 }
 
 // placeInPlace installs the node in place with the image pull, which the node does not run, with
@@ -295,24 +275,13 @@ func (s *Server) installDeclarations(c *nodev1.ImageContract) []byte {
 	return nil
 }
 
-// installState checks the header's materials against the declarations of the image installed and
-// returns what writes them on STATE.
-func (s *Server) installState(declared []byte, h *nodev1.InstallHeader) ([]func(stateDir string) error, error) {
-	// An install lays out STATE afresh, so the node holds no materials yet.
-	write, err := planMaterials(h.Materials, declared, "")
-	if err != nil || write == nil {
-		return nil, err
-	}
-	return []func(stateDir string) error{write}, nil
-}
-
 // checkInstall runs the delivery check of the image an install writes, whose hooks src holds, on
-// the config stored, the header's materials and its trust, for the node called name.
+// the config stored and the header's trust, for the node called name: an install delivers no
+// materials, which the node gets with its first config apply.
 func (s *Server) checkInstall(ctx context.Context, src hookSource, h *nodev1.InstallHeader, name string, stored slot.Stored) error {
 	warnings, err := s.checkDelivery(ctx, src, name, hook.Delivery{
 		Phase:           hook.PhaseInstall,
 		Config:          deliveryConfig(stored.Version, stored.Documents),
-		Materials:       deliveryMaterials(h.Materials),
 		Trust:           hook.DeliveryTrust{Cluster: h.GetTrust().GetCluster(), Replaced: true, OSCA: pki.Bundle(string(h.GetTrust().GetOsCa()))},
 		NodeCertificate: len(h.NodeCertificate) > 0,
 	})
@@ -514,9 +483,6 @@ func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	chain, err := pki.ParseBundle(string(h.NodeCertificate))
 	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node CA of the trust bundle does not issue the header's node certificate")
-	}
-	if err := t.checkMaterials(h.Materials); err != nil {
-		return nil, nil, err
 	}
 	file, err := TrustFileOf(h.GetTrust())
 	if err != nil {
