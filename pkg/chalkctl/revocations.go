@@ -94,14 +94,18 @@ func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target,
 		}
 		return err
 	})
-	if err != nil || !moved {
+	if err != nil {
 		return s, err
 	}
-	fmt.Fprintf(a.stderr, "chalkctl: %s stays revoked: its cutoff moves to %s, past the certificate it gets (trust generation %d)\n",
-		t.name, e.IssuedBefore.UTC().Format(time.RFC3339), s.TrustGeneration)
+	// The file as read back is kept even when another command moved the cutoff already: its
+	// lists are the ones pushed and delivered.
 	t.secrets = s
 	if t.creds.secrets != nil {
 		*t.creds.secrets = s
+	}
+	if moved {
+		fmt.Fprintf(a.stderr, "chalkctl: %s stays revoked: its cutoff moves to %s, past the certificate it gets (trust generation %d)\n",
+			t.name, e.IssuedBefore.UTC().Format(time.RFC3339), s.TrustGeneration)
 	}
 	return s, nil
 }
