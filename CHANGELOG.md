@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.17.0](https://github.com/chalkos-dev/chalkos/compare/v0.16.0...v0.17.0) (2026-12-06)
+
+
+### Features
+
+* **lab:** node helpers, NTP and goPackage for flavors' e2e tests ([#292](https://github.com/chalkos-dev/chalkos/issues/292)) ([b4631a3](https://github.com/chalkos-dev/chalkos/commit/b4631a3e095605247f8253b59496e7ae60af3223))
+* **lab:** public e2e harness and chalkos.lib.e2eCheck ([#287](https://github.com/chalkos-dev/chalkos/issues/287)) ([f3f04b0](https://github.com/chalkos-dev/chalkos/commit/f3f04b0145d34953eb1e7e55635c95065ed42a89))
+* **nix:** kind groups for the project's flavors ([#289](https://github.com/chalkos-dev/chalkos/issues/289)) ([671140e](https://github.com/chalkos-dev/chalkos/commit/671140eab63dad04631702fdb395576d359cb862))
+* **outputs:** render helpers for renderers in Go ([#285](https://github.com/chalkos-dev/chalkos/issues/285)) ([59157c6](https://github.com/chalkos-dev/chalkos/commit/59157c6f331af96681d9322db552c9771acc2169))
+* **outputs:** the networkd renderer as a Go package ([#288](https://github.com/chalkos-dev/chalkos/issues/288)) ([b2dc87e](https://github.com/chalkos-dev/chalkos/commit/b2dc87e4122756f30ff59735d0d07482f828d0db))
+
+
+### Bug Fixes
+
+* **chalkctl:** a trial the node rolled back ends the run rolled back ([#291](https://github.com/chalkos-dev/chalkos/issues/291)) ([3fe716d](https://github.com/chalkos-dev/chalkos/commit/3fe716d8417151345e26faee4b6d5719cd0e4837))
+* **deps:** Renovate's dependencyDashboard is a boolean ([#290](https://github.com/chalkos-dev/chalkos/issues/290)) ([2d63127](https://github.com/chalkos-dev/chalkos/commit/2d63127ecaacce65c8411fd1259a0432c4ee5a10))
+* **release:** the release bot's identity is chalkos-releaser ([#293](https://github.com/chalkos-dev/chalkos/issues/293)) ([785ebb8](https://github.com/chalkos-dev/chalkos/commit/785ebb81300732ebaca0dd970ede33e794bcbe7e))
+
 ## [0.16.0](https://github.com/chalkos-dev/chalkos/compare/v0.15.0...v0.16.0) (2026-12-06)
 
 This release refuses the files, images and nodes of v0.15 and earlier; fleets are set up again
