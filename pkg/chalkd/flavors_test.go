@@ -2,16 +2,11 @@ package chalkd
 
 import (
 	"context"
-	"strings"
 	"testing"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/flavor"
-	"github.com/trevex/chalkos/pkg/pki"
 )
 
 // chalktestSystemFacts is the file of the flavor facts in an image's NixOS system.
@@ -27,7 +22,7 @@ func withFacts(t *testing.T, s *Server, facts string) {
 func TestInfoAndContractNameTheFlavor(t *testing.T) {
 	for _, want := range []string{flavor.None, "chalktest"} {
 		s, _ := newTestServer(t, normal, vda)
-		s.Plugins = chalkdtest.Plugins(t, want, chalkdtest.Stub{Name: "chalktest"})
+		s.Flavor = want
 		info, err := s.Info(context.Background(), &nodev1.InfoRequest{})
 		if err != nil {
 			t.Fatal(err)
@@ -38,34 +33,6 @@ func TestInfoAndContractNameTheFlavor(t *testing.T) {
 		}
 		if info.Flavor != want || contract.Flavor != want {
 			t.Errorf("flavor %q in Info and %q in Contract, want %q", info.Flavor, contract.Flavor, want)
-		}
-	}
-}
-
-// An RPC of a flavor the image lacks is unimplemented in either mode, before the mode and the role
-// are checked; on an image with the flavor, the mode and the role decide as before.
-func TestFlavorGate(t *testing.T) {
-	c := newCreds(t)
-	for _, mode := range []nodev1.Mode{normal, maintenance} {
-		s, _ := newTestServer(t, mode, vda)
-		s.Plugins = chalkdtest.Plugins(t, flavor.None, acme{})
-		err := acmeFact(t, s, c, pki.RoleAdmin)
-		if want := "the acmedb flavor is not in this image"; connect.CodeOf(err) != connect.CodeUnimplemented || !strings.Contains(err.Error(), want) {
-			t.Errorf("the acmedb API in %v without the flavor: %v, want %q", mode, err, want)
-		}
-	}
-	for _, tc := range []struct {
-		mode nodev1.Mode
-		role pki.Role
-		want connect.Code
-	}{
-		{normal, pki.RoleReader, connect.CodePermissionDenied},
-		{maintenance, pki.RoleAdmin, connect.CodeFailedPrecondition},
-	} {
-		s, _ := newTestServer(t, tc.mode, vda)
-		s.Plugins = chalkdtest.Plugins(t, "acmedb", acme{})
-		if got := connect.CodeOf(acmeFact(t, s, c, tc.role)); got != tc.want {
-			t.Errorf("the acmedb API in %v as %s with the flavor: code %v, want %v", tc.mode, tc.role, got, tc.want)
 		}
 	}
 }

@@ -39,7 +39,7 @@ func (s *Server) Contract(ctx context.Context, req *nodev1.ContractRequest) (*no
 		Schemas:     s.Loader.Contract.Schemas.Files(),
 		Image:       release["CHALKOS_IMAGE"],
 		Platform:    release["CHALKOS_PLATFORM"],
-		Flavor:      s.Plugins.Flavor(),
+		Flavor:      s.flavorName(),
 		FlavorFacts: s.Loader.Contract.FlavorFacts,
 	}
 	dir := s.Loader.Contract.Dir

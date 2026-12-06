@@ -1,8 +1,8 @@
 # The hooks of the image's flavor and its orchestration descriptor: chalkos.hooks names the hook
-# programs and chalkd's built-in hooks, chalkos.nodeHooks those chalkd itself calls, and
-# chalkos.orchestration tells fleet tools how to upgrade, reconfigure and rotate the materials of
-# the flavor's nodes. A check derivation runs each program's Describe and chalkd's
-# built-in descriptions, checks the descriptor against them with chalkd orchestration check, and
+# programs, chalkos.nodeHooks those chalkd itself calls, and chalkos.orchestration tells fleet
+# tools how to upgrade, reconfigure and rotate the materials of the flavor's nodes. A check
+# derivation runs each program's Describe, checks the descriptor against them with chalkd
+# orchestration check, and
 # gives the image /etc/chalkos/hooks.json and /etc/chalkos/orchestration.json only when every check
 # passes. Nothing it builds is read back into the evaluation.
 {
@@ -55,7 +55,7 @@ let
     }
   );
   # A hook given where a step goes, as health.node takes them, is a step that calls it.
-  hookValue = types.addCheck types.attrs (v: v ? builtin && v ? program && v ? name);
+  hookValue = types.addCheck types.attrs (v: v ? program && v ? name);
   stepType = types.coercedTo hookValue (h: { hook = h.name; }) (
     types.submodule {
       options = {
@@ -492,18 +492,15 @@ let
     ++
       lib.optional (cfg != null && flavor == null)
         "chalkos.orchestration is set, but ${image} carries no flavor; set chalkos.flavor in the flavor's module"
-    ++ lib.mapAttrsToList (
-      name: _: "chalkos.hooks.${name}: give it a program or builtin = true, not both"
-    ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks)
+    ++ lib.mapAttrsToList (name: _: "chalkos.hooks.${name}: give it a program") (
+      lib.filterAttrs (_: h: h.program == null) hooks
+    )
     ++ lib.concatLists (
       lib.mapAttrsToList (
         name: h:
         map (m: "chalkos.hooks.${name}.materials: ${m} is declared neither as a material nor as a leaf") (
           lib.filter (m: m != "node" && !(declaredMaterials ? ${m})) h.materials
         )
-        ++ lib.optional (
-          h.builtin && h.materials != [ ]
-        ) "chalkos.hooks.${name}: a built-in hook runs in chalkd and is granted no materials"
       ) hooks
     )
     ++ lib.optional (
@@ -517,13 +514,12 @@ let
     builtins.toJSON (
       lib.mapAttrs (_: h: {
         inherit (h)
-          builtin
           role
           sandbox
           materials
           ;
         program = if h.program == null then null else chalkosLib.internal.argv h.program;
-        describe = if h.builtin then "builtin.json" else describeOf h.program;
+        describe = describeOf h.program;
       }) hooks
     )
   );
@@ -545,7 +541,6 @@ let
         ${lib.concatMapStrings (p: ''
           echo ${lib.escapeShellArg envelope} | ${lib.escapeShellArgs (chalkosLib.internal.argv p)} > describe/${describeOf p}
         '') programs}
-        chalkd hooks describe --flavor ${lib.escapeShellArg flavor} > describe/builtin.json
         cd describe
         chalkd orchestration check --flavor ${lib.escapeShellArg flavor} --hooks ${hooksSpec} --out $out ${
           lib.optionalString (
@@ -559,8 +554,8 @@ in
 {
   options.chalkos.hooks = mkOption {
     description = ''
-      The hooks of the image's flavor by name: programs built with `pkg/hook`, or the built-in
-      hooks of chalkd's plugin for the flavor. Their argument and facts schemas, effects and
+      The hooks of the image's flavor by name: programs built with `pkg/hook`. Their argument and
+      facts schemas, effects and
       reasons come from each program's Describe when the image builds. A hook program runs in a
       transient unit with `sandbox` on top of chalkd's floor: no capabilities, no devices, a
       private /tmp and STATE hidden; the sandbox widens it, as with `CapabilityBoundingSet`,
@@ -583,11 +578,6 @@ in
               type = types.nullOr chalkosLib.internal.commandType;
               default = null;
               description = "The hook program, built with pkg/hook, which serves every hook of its Describe.";
-            };
-            builtin = mkOption {
-              type = types.bool;
-              default = false;
-              description = "Whether the hook is a built-in hook of chalkd's plugin for the image's flavor.";
             };
             role = mkOption {
               type = types.enum [

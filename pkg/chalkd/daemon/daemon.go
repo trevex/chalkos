@@ -29,7 +29,6 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/units"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/contract"
@@ -43,49 +42,20 @@ import (
 	"github.com/trevex/chalkos/pkg/tool"
 )
 
-// Options are what Main builds chalkd from.
-type Options struct {
-	// Flavors bind the plugins of the flavors this chalkd serves to its node, those a flavor's
-	// program passes; cmd/chalkd passes none. Two flavors of one name are an error of the program
-	// that builds chalkd: Main exits through log.Fatal, as chalkctl.New panics.
-	Flavors []flavor.Factory
-}
-
-// Main runs chalkd with the flavors of opts and exits with its status.
-func Main(opts Options) {
+// Main runs chalkd and exits with its status.
+func Main() {
 	log.SetFlags(0)
 	log.SetPrefix("chalkd: ")
-	d := daemon{flavors: opts.Flavors}
-	os.Exit(chalkd.Execute(d.newCommand()))
+	os.Exit(chalkd.Execute(daemon{}.newCommand()))
 }
 
-// daemon is chalkd built with its flavors.
-type daemon struct {
-	flavors []flavor.Factory
-}
+// daemon is chalkd.
+type daemon struct{}
 
-// plugins are the flavors' plugins, bound to node.
-func (d daemon) plugins(node flavor.Node) []flavor.Plugin {
-	list := make([]flavor.Plugin, 0, len(d.flavors))
-	for _, f := range d.flavors {
-		list = append(list, f(node))
-	}
-	return list
-}
-
-// registry is the registry of the flavors this chalkd serves, bound to node, for an image of the
-// flavor its flavor file names; an image with a hook table may carry a flavor of hook programs
-// alone.
-func (d daemon) registry(node flavor.Node) (*flavor.Registry, error) {
-	f, err := imageflavor.Read(imageflavor.File)
-	if err != nil {
-		return nil, err
-	}
-	_, err = os.Stat(filepath.Join(contract.DefaultDir, hook.TableFile))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	return flavor.NewRegistry(f, err == nil, d.plugins(node)...)
+// imageFlavor is the flavor the image's flavor file names, imageflavor.None for an image of the
+// base alone.
+func imageFlavor() (string, error) {
+	return imageflavor.Read(imageflavor.File)
 }
 
 // newCommand is chalkd's command tree: its own commands alone.
@@ -107,7 +77,6 @@ func (d daemon) newCommand() *cobra.Command {
 		},
 		healthCommand(d.health),
 		d.checkCommand(),
-		d.hooksCommand(),
 		orchestrationCommand(),
 	}
 	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
@@ -148,9 +117,6 @@ func (d daemon) checkConfig(system, socket string, stdin io.Reader, stdout io.Wr
 	}
 	defer os.RemoveAll(dir)
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	if node.Plugins, err = flavor.NewRegistry(imageflavor.None, false, d.plugins(node)...); err != nil {
-		return err
-	}
 	return node.Check(context.Background(), system, socket, dir, stdin, stdout)
 }
 
@@ -222,17 +188,15 @@ func (d daemon) loadConfig() error {
 func (d daemon) health(a healthArgs) error {
 	// Only the health hooks of the image's flavor are asked.
 	node := chalkd.Offline(chalkd.DefaultPaths())
-	reg, err := d.registry(node)
-	if err != nil {
+	var err error
+	if node.Flavor, err = imageFlavor(); err != nil {
 		return err
 	}
-	f, _ := flavor.Active[flavor.Health](reg)
-	h := chalkd.DefaultHealth(f)
+	h := chalkd.DefaultHealth()
 	h.IgnoreUnits, h.RequireUnits = a.ignore, a.require
-	// The flavor's node health hooks run in this process, as chalkd runs them for a caller:
-	// built-in hooks through the image's plugin, programs as transient units. They are set up in
-	// the checks, so an error doing so is waited out and then recorded as the boot's failure.
-	node.Plugins = reg
+	// The flavor's node health hooks run as transient units, as chalkd runs them for a caller.
+	// They are set up in the checks, so an error doing so is waited out and then recorded as the
+	// boot's failure.
 	h.NodeHooksAtCheck(node, func() (*orchestration.Bundle, error) {
 		b, err := loadBundle(contract.DefaultDir)
 		node.HookTable = hookTable(b)
@@ -437,7 +401,7 @@ func (d daemon) serve() error {
 	// The image's chalkos.console options: serve the console on its socket, and let it act.
 	serveConsole := os.Getenv("CHALKD_CONSOLE") == "1"
 	srv.ConsoleActions = os.Getenv("CHALKD_CONSOLE_ACTIONS") == "1"
-	if srv.Plugins, err = d.registry(srv); err != nil {
+	if srv.Flavor, err = imageFlavor(); err != nil {
 		return err
 	}
 
@@ -451,8 +415,8 @@ func (d daemon) serve() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	// The active flavor's loops run until chalkd stops. On every way out, a signal or a server that
-	// failed, ctx ends and chalkd waits for them, so the node releases the VIPs first.
+	// The trial's resumption and the pruning of hook results run until chalkd stops. On every way
+	// out, a signal or a server that failed, ctx ends and chalkd waits for them.
 	var loops sync.WaitGroup
 	defer func() {
 		stop()
@@ -465,8 +429,7 @@ func (d daemon) serve() error {
 	if creds.mode == nodev1.Mode_MODE_NORMAL {
 		// A config's trial is confirmed only on a node the boot's health check would find
 		// healthy, ignoring the units it ignores (CHALKD_HEALTH_IGNORE_UNITS, separated by spaces).
-		f, _ := flavor.Active[flavor.Health](srv.Plugins)
-		h := chalkd.DefaultHealth(f)
+		h := chalkd.DefaultHealth()
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
 		h.RequireUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_REQUIRE_UNITS"))
 		// An error setting up the node health hooks leaves chalkd serving; the health checks
@@ -484,13 +447,6 @@ func (d daemon) serve() error {
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}
-		if p := srv.Plugins.Active(); p != nil {
-			loops.Go(func() {
-				if err := p.Start(ctx); err != nil {
-					log.Printf("%s: %v", p.Flavor().Name(), err)
-				}
-			})
-		}
 		// A node renews its certificate from the node CA it holds, or through the node its image
 		// names. An image that does neither leaves the renewal to log once it is due, and Status
 		// names chalkctl node renew.
@@ -506,7 +462,7 @@ func (d daemon) serve() error {
 		go srv.Renewal.Run(ctx)
 		// A trial recorded before chalkd started reads srv.Renewal and the image's flavor, so it
 		// resumes once they run and once chalkd listens, which keeps the node reachable meanwhile.
-		// It ends with ctx, and chalkd waits for it as for the loops.
+		// It ends with ctx, and chalkd waits for it.
 		loops.Go(func() { srv.ResumeTrial(ctx) })
 		loops.Go(func() { srv.PruneHookResults(ctx) })
 	}

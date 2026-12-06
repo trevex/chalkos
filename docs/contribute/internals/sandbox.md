@@ -45,8 +45,7 @@ may choose the call ID, so the random part keeps two calls of one ID in units of
 - chalkd writes the `ProgramRequest` to standard input and reads at most 1 MiB of standard output.
   More fails the call.
 - A staged call mounts the store of the image in the inactive slot as the unit's `/nix/store` and
-  runs the program from it, as a staged command fact does. A staged built-in hook runs that
-  image's own chalkd as `chalkd hooks run --flavor <flavor>`, in a unit with the same floor.
+  runs the program from it, as a staged command fact does.
 
 The floor gives a hook no capabilities, no devices, a private `/tmp`, and STATE hidden behind an
 empty read-only tmpfs. A hook that needs more declares it in its sandbox, which comes after the
@@ -66,9 +65,7 @@ below an `InaccessiblePaths=` path.
 
 A unit started with `--pipe` sends its standard error through a pipe to chalkd, and systemd puts
 none of it in the journal, so the unit's `LogExtraFields=` would tag nothing. chalkd writes what a
-program writes there to the journal itself, through the journal's native protocol. A built-in hook
-logs through its call's logger, `hook.Call.Log`, which writes the same JSON lines to the same
-place.
+program writes there to the journal itself, through the journal's native protocol.
 
 chalkd writes a hook's standard error to the journal as the hook wrote it, and looks for no
 secrets in it. The hook is part of the image, so keeping secrets out of its log is the image

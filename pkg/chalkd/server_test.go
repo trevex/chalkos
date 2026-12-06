@@ -35,8 +35,8 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc/rpctest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
@@ -152,7 +152,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	writeFacts(t, s)
 	writeServices(t, s, "{}")
 	writeEffects(t, s, "{}")
-	s.Plugins = chalkdtest.Plugins(t, imageflavor.None)
+	s.Flavor = imageflavor.None
 	return s, r
 }
 
@@ -864,7 +864,7 @@ func TestShutdownAfterResponse(t *testing.T) {
 // actions are those named here alone.
 func TestNodeAPIPermissions(t *testing.T) {
 	service := nodev1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService")
-	flavortest.CheckAPI(t, filepath.Join("..", "..", "api", "chalkos", "node", "v1", "node.proto"), service, permissions, "", nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceShutdownProcedure, nodev1connect.NodeServiceRollbackImageProcedure, nodev1connect.NodeServiceRollbackConfigProcedure, nodev1connect.NodeServiceFenceProcedure)
+	rpctest.CheckAPI(t, filepath.Join("..", "..", "api", "chalkos", "node", "v1", "node.proto"), service, permissions, "", nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceShutdownProcedure, nodev1connect.NodeServiceRollbackImageProcedure, nodev1connect.NodeServiceRollbackConfigProcedure, nodev1connect.NodeServiceFenceProcedure)
 }
 
 func TestRequestSizeLimit(t *testing.T) {

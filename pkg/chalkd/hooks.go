@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -29,7 +28,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/hook"
@@ -427,11 +425,7 @@ func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunRespo
 	}
 	var resp *hookv1.RunResponse
 	var err error
-	if c.entry.Builtin && c.store == "" {
-		resp, err = c.builtin(ctx, preq, lines)
-	} else {
-		resp, err = c.program(ctx, preq, timeout, lines)
-	}
+	resp, err = c.program(ctx, preq, timeout, lines)
 	// An answer after the deadline is no answer, even one of success.
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("it ran longer than its timeout %s", timeout)
@@ -442,34 +436,9 @@ func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunRespo
 	return resp, c.check(resp)
 }
 
-// builtin runs a built-in hook of the active plugin in chalkd's process; it logs to lines as a
-// program logs to its standard error.
-func (c hookCall) builtin(ctx context.Context, preq *hookv1.ProgramRequest, lines io.Writer) (*hookv1.RunResponse, error) {
-	var handler *hook.Handler
-	if p, ok := flavor.Active[flavor.Hooks](c.s.Plugins); ok {
-		hooks := p.Hooks()
-		if i := slices.IndexFunc(hooks, func(h hook.Handler) bool { return h.Name() == c.req.Hook }); i >= 0 {
-			handler = &hooks[i]
-		}
-	}
-	if handler == nil {
-		return nil, fmt.Errorf("chalkd has no built-in hook %s for the %s flavor", c.req.Hook, c.table.Flavor)
-	}
-	r := c.req
-	deadline := preq.Deadline.AsTime()
-	return handler.Run(ctx, hook.Call{ID: c.id, Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step,
-		Target: r.Target, Self: preq.Self, Attempt: r.Attempt, Staged: r.Staged, Deadline: deadline,
-		Peer: preq.Peer, Log: slog.New(slog.NewJSONHandler(lines, nil))}, r.Args)
-}
-
-// program runs a hook program, or a staged image's built-in hook through that image's chalkd, as
-// a transient unit.
+// program runs a hook program as a transient unit.
 func (c hookCall) program(ctx context.Context, preq *hookv1.ProgramRequest, timeout time.Duration, stderr io.Writer) (*hookv1.RunResponse, error) {
 	argv := c.entry.Program
-	if c.entry.Builtin {
-		// A staged image's built-in hooks are its own chalkd's.
-		argv = []string{filepath.Join(c.system, "sw/bin/chalkd"), "hooks", "run", "--flavor", c.table.Flavor}
-	}
 	stdin, err := protojson.Marshal(preq)
 	if err != nil {
 		return nil, err

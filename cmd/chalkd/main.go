@@ -5,5 +5,5 @@ package main
 import "github.com/trevex/chalkos/pkg/chalkd/daemon"
 
 func main() {
-	daemon.Main(daemon.Options{})
+	daemon.Main()
 }

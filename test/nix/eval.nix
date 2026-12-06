@@ -27,9 +27,9 @@ let
   acmeFlavor = {
     chalkos.flavor = "acmedb";
     chalkos.hooks = {
-      quorum = flakeLib.hook { builtin = true; };
+      quorum = flakeLib.hook { program = "/bin/acmedb-hooks"; };
       facts = flakeLib.hook {
-        builtin = true;
+        program = "/bin/acmedb-hooks";
         role = "reader";
       };
     };
@@ -398,70 +398,41 @@ in
       }).nixos.config.environment.etc."chalkos/flavor".text;
     expected = "acmedb\n";
   };
-  # Hooks and a descriptor need a flavor, and each hook is a program or a built-in one.
+  # Hooks and a descriptor need a flavor, and each hook is a program.
   testHooksNeedAFlavor = {
-    expr = fails (acme [ { chalkos.hooks.x = flakeLib.hook { builtin = true; }; } ]).environment.etc;
+    expr =
+      fails
+        (acme [ { chalkos.hooks.x = flakeLib.hook { program = "/bin/x"; }; } ]).environment.etc;
     expected = true;
   };
   testOrchestrationNeedsAFlavor = {
     expr = fails (acme [ { chalkos.orchestration.roles.a = flakeLib.cel "true"; } ]).environment.etc;
     expected = true;
   };
-  testHookNeedsProgramOrBuiltin = {
-    expr = {
-      neither =
-        fails
-          (acme [
-            acmeFlavor
-            { chalkos.hooks.x = flakeLib.hook { }; }
-          ]).environment.etc;
-      both =
-        fails
-          (acme [
-            acmeFlavor
-            {
-              chalkos.hooks.x = flakeLib.hook {
-                builtin = true;
-                program = "/bin/x";
-              };
-            }
-          ]).environment.etc;
-    };
-    expected = {
-      neither = true;
-      both = true;
-    };
+  # A hook without a program fails: chalkd runs no hook of its own.
+  testHookNeedsAProgram = {
+    expr =
+      fails
+        (acme [
+          acmeFlavor
+          { chalkos.hooks.x.role = "reader"; }
+        ]).environment.etc;
+    expected = true;
   };
-  # A program and a built-in hook both take the node role: chalkd tells either which node calls.
+  # A program hook takes the node role: chalkd tells it which node calls.
   testHooksTakeTheNodeRole = {
-    expr = {
-      program =
-        fails
-          (acme [
-            acmeFlavor
-            {
-              chalkos.hooks.x = flakeLib.hook {
-                program = "/bin/x";
-                role = "node";
-              };
-            }
-          ]).environment.etc."chalkos/hooks.json".source;
-      builtin =
-        fails
-          (acme [
-            acmeFlavor
-            {
-              chalkos.hooks.x = flakeLib.hook {
-                builtin = true;
-                role = "node";
-              };
-            }
-          ]).chalkos.hooks.x.role;
-    };
-    expected = {
-      program = false;
-      builtin = false;
-    };
+    expr =
+      fails
+        (acme [
+          acmeFlavor
+          {
+            chalkos.hooks.x = flakeLib.hook {
+              program = "/bin/x";
+              role = "node";
+            };
+          }
+        ]).environment.etc."chalkos/hooks.json".source;
+    expected = false;
   };
   # The certificates and trusts of services Status reports, as chalkd reads them.
   testStatusFiles = {

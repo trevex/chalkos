@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/runner"
 	"github.com/trevex/chalkos/pkg/orchestration"
@@ -89,40 +88,6 @@ func TestHealthOfAPlainImage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &Health{Run: &tooltest.Runner{Rules: tc.rules}, Chalkd: tc.chalkd, NodeCertificate: cert, IgnoreUnits: tc.ignore}
 			checkHealth(t, h, tc.want)
-		})
-	}
-}
-
-// healthHook is a flavor's health check with a fixed verdict.
-type healthHook struct {
-	checked bool
-	err     error
-}
-
-func (h healthHook) Health(context.Context) (bool, error) { return h.checked, h.err }
-
-// The flavor decides once it checked; until then, and on a plain image, the common checks decide.
-func TestHealthAsksTheFlavor(t *testing.T) {
-	addr, cert := chalkdServing(t)
-	notApplied := tooltest.Rule{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}
-	for _, tc := range []struct {
-		name   string
-		flavor flavor.Health
-		want   string
-		// common is whether the common checks run.
-		common bool
-	}{
-		{"the flavor decides", healthHook{true, errors.New("the service is not ready")}, "the service is not ready", false},
-		{"the flavor does not decide", healthHook{}, "the config was not applied", true},
-		{"the flavor is healthy", healthHook{true, nil}, "", false},
-		{"a plain image", nil, "the config was not applied", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &tooltest.Runner{Rules: []tooltest.Rule{notApplied}}
-			checkHealth(t, &Health{Run: r, Flavor: tc.flavor, Chalkd: addr, NodeCertificate: cert}, tc.want)
-			if common := len(r.Calls) > 0; common != tc.common {
-				t.Errorf("common checks ran: %v, want %v (%q)", common, tc.common, r.Calls)
-			}
 		})
 	}
 }
@@ -464,21 +429,6 @@ func TestHealthNodeHookDenied(t *testing.T) {
 	record, _ := os.ReadFile(h.Record)
 	if lines := strings.Split(strings.TrimSpace(string(record)), "\n"); lines[0] != failedHeader || lines[len(lines)-1] != want {
 		t.Errorf("record:\n%s", record)
-	}
-}
-
-// Once the flavor's own check fails, the hooks are not asked.
-func TestHealthNodeHookAfterPlugin(t *testing.T) {
-	addr, cert := chalkdServing(t)
-	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
-	h.Flavor = healthHook{true, errors.New("the service is not ready")}
-	if err := h.Check(context.Background()); err == nil || err.Error() != "the service is not ready" || len(r.programs()) != 0 {
-		t.Errorf("check = %v after %d calls", err, len(r.programs()))
-	}
-	// A flavor that found the node healthy leaves the hooks to decide.
-	h.Flavor = healthHook{true, nil}
-	if err := h.Check(context.Background()); err != nil || len(r.programs()) != 1 {
-		t.Errorf("check = %v after %d calls", err, len(r.programs()))
 	}
 }
 

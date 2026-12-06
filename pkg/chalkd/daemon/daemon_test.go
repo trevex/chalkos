@@ -12,7 +12,7 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
+	"github.com/trevex/chalkos/pkg/chalkd/rpc/rpctest"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -259,7 +259,7 @@ func TestCallSites(t *testing.T) {
 	} {
 		root := daemon{}.newCommand()
 		cmd, rest, err := root.Find(args)
-		if err != nil || cmd.HasSubCommands() || flavortest.Refused(cmd, rest) {
+		if err != nil || cmd.HasSubCommands() || rpctest.Refused(cmd, rest) {
 			t.Errorf("chalkd %q is refused as %s, %v", args, cmd.CommandPath(), err)
 		}
 	}

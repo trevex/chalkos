@@ -25,7 +25,6 @@ import (
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/renewal"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/diagnostics"
@@ -204,9 +203,9 @@ type Server struct {
 	HookRunner runner.Runner
 	// HookJournal emits a hook's log lines; nil sends them to the journal. Tests replace it.
 	HookJournal func(fields map[string]string) func(runner.Line)
-	// Plugins are the flavors chalkd is built with and the one of them the image carries; nil
-	// serves the node API alone, as on an image of the base alone.
-	Plugins *flavor.Registry
+	// Flavor is the flavor the image carries, as its flavor file names it; imageflavor.None for
+	// an image of the base alone.
+	Flavor string
 	// Renewal renews the node certificate in normal mode, through the image's issuer when it has
 	// one; nil in maintenance mode.
 	Renewal *renewal.Renewal
@@ -348,11 +347,6 @@ func (s *Server) gates() map[string]gate {
 		// has the hook's role; a read hook unfenced. Run checks each hook's own role again.
 		Fenced: true, Unfenced: s.readHook,
 	}, imageflavor.None, s.hookFenceRole, true}
-	for _, plugin := range s.Plugins.All() {
-		for procedure, p := range plugin.Permissions() {
-			g[procedure] = gate{Permission: p, flavor: plugin.Flavor().Name()}
-		}
-	}
 	return g
 }
 
@@ -448,9 +442,6 @@ type responseKey struct{}
 func (s *Server) mux() http.Handler {
 	server := connect.NewServer(authorizer{s: s, gates: s.gates()}.intercept, errorCodes)
 	nodev1connect.RegisterNodeServiceHandler(server, s)
-	for _, p := range s.Plugins.All() {
-		p.Register(server)
-	}
 	hookv1connect.RegisterHookServiceHandler(server, hookService{s})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server,
@@ -496,9 +487,6 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	r, ok := a.gates[procedure]
 	if !ok {
 		return connect.Errorf(connect.CodeUnimplemented, "%s is not served", procedure)
-	}
-	if r.flavor != imageflavor.None && r.flavor != a.s.Plugins.Flavor() {
-		return connect.Errorf(connect.CodeUnimplemented, "the %s flavor is not in this image", r.flavor)
 	}
 	if !slices.Contains(r.Modes, a.s.Mode) {
 		if a.s.Mode == maintenance {
@@ -745,12 +733,9 @@ func (s *Server) nodeName() string {
 	return "<node>"
 }
 
-// Server is the flavor.Node its plugins are given.
-var _ flavor.Node = (*Server)(nil)
-
 func (s *Server) NodeName() string { return s.nodeName() }
 
-func (s *Server) NodeCertificate() flavor.Certificate {
+func (s *Server) NodeCertificate() *NodeCertificate {
 	if s.Certificate == nil {
 		return nil
 	}
@@ -762,3 +747,11 @@ func (s *Server) Changes() sync.Locker { return &s.mu }
 func (s *Server) Runner() tool.Runner { return s.Run }
 
 func (s *Server) Slot() (string, error) { return s.Loader.Slot() }
+
+// flavorName is the image's flavor, imageflavor.None without one.
+func (s *Server) flavorName() string {
+	if s.Flavor == "" {
+		return imageflavor.None
+	}
+	return s.Flavor
+}

@@ -232,13 +232,12 @@ in
     __functor = _: expr: { __cel = expr; };
   };
 
-  # A hook of chalkos.hooks: a program built with pkg/hook, or a built-in hook of chalkd's plugin
-  # for the image's flavor, with the role a caller needs, the program's sandbox, which widens
-  # chalkd's floor for hook units, and the materials the program gets as credentials.
+  # A hook of chalkos.hooks: a program built with pkg/hook, with the role a caller needs, the
+  # program's sandbox, which widens chalkd's floor for hook units, and the materials the program
+  # gets as credentials.
   hook =
     {
-      program ? null,
-      builtin ? false,
+      program,
       role ? "operator",
       sandbox ? hardened,
       materials ? [ ],
@@ -246,7 +245,6 @@ in
     {
       inherit
         program
-        builtin
         role
         sandbox
         materials

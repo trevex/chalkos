@@ -87,8 +87,8 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/secureboot/secureboottest` | TPM event logs as firmware writes them | `pkg/chalkd`, `pkg/chalkctl` |
 | `pkg/pki/pkitest` | the cluster's CAs | no package's tests at present |
 | `pkg/schema/schematest` | the fixture schemas of `test/fixtures`, loaded or copied | `pkg/chalkctl`, `cmd/chalkos-rules` |
-| `pkg/chalkd/chalkdtest` | a registry of flavor plugins and a test image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd`, `pkg/chalkd/daemon` |
-| `pkg/chalkd/flavor/flavortest` | a flavor's API checked against its plugin's permissions, and the arguments its commands refuse | `pkg/chalkd`, `pkg/chalkd/daemon` |
+| `pkg/chalkd/chalkdtest` | a test image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd`, `pkg/chalkd/daemon` |
+| `pkg/chalkd/rpc/rpctest` | the node API checked against the permissions of its procedures, and the arguments chalkd's commands refuse | `pkg/chalkd`, `pkg/chalkd/daemon` |
 | `pkg/chalkd/renewal/renewaltest` | the waits of a `Renewal`, run in the test's synctest bubble, which hands the test each check | `pkg/chalkd` |
 | `pkg/clustersecrets/secretstest` | a fleet's secrets file with a cluster of the `chalktest` flavor whose materials are those its declarations declare | `pkg/chalkctl`, `pkg/chalkd`, `pkg/clustersecrets`, `pkg/sdk` |
 | `pkg/sdk/sdktest` | a chalkd node served over TLS, in maintenance mode or normal mode with a node certificate, for the tests that dial it | `pkg/sdk`, `pkg/chalkctl` |

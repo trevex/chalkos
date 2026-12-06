@@ -312,7 +312,7 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	// The storage rules compare the config with the section STATE records.
 	sdktest.WriteContract(t, s, imagecontract.FactsFile, `{"recorded": {"file": "`+filepath.Join(s.Paths.StateDir, "storage", "storage.json")+`"}}`)
 	writeFile(t, s.Paths.MountInfo, "41 30 253:1 / /var rw - ext4 /dev/mapper/var rw\n")
-	s.Plugins = chalkdtest.Plugins(t, imageflavor.None)
+	s.Flavor = imageflavor.None
 	writeEffects(t, s)
 	return s, r
 }

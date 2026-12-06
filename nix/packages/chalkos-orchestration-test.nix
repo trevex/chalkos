@@ -16,7 +16,6 @@ buildGoProgram {
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/chalkd
-    ../../pkg/chalkd/flavor
     ../../pkg/chalkd/renewal
     ../../pkg/chalkd/rpc
     ../../pkg/check

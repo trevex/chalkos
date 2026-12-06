@@ -21,13 +21,13 @@ The API is defined in three files below `api/chalkos/`:
 [Node API](../../reference/api.md) page, so they are written for users.
 
 chalkd serves NodeService and HookService over Connect on TCP port 50000 with mutual TLS. A flavor
-with an API of its own defines it in its own repository and serves it through its chalkd plugin;
-chalkd mounts the service of each flavor plugin it is built with beside its own.
+serves nothing through chalkd: its hooks answer through HookService, and an API of its own runs in
+its own units.
 
 ## Each method has a permission entry
 
 One table per API says which client role may call a method, and in which mode. NodeService's is
-`permissions` in `pkg/chalkd/server.go`. Each flavor plugin has its own `Permissions`.
+`permissions` in `pkg/chalkd/server.go`.
 
 ```go
 nodev1connect.NodeServiceInfoProcedure:        {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
@@ -71,7 +71,7 @@ A call without the header never matches, so a tool that calls `NodeService.Fence
 fenced procedure sends an executor of its own, unique to each of its runs. chalkctl appends a random
 suffix to `chalkctl/<user>@<host>` for each invocation.
 
-`Fenced` in `rpc.Permission` marks the procedures, and a flavor plugin marks its own.
+`Fenced` in `rpc.Permission` marks the procedures.
 `Permission.Unfenced` exempts the requests of a fenced procedure that change nothing: an
 `ApplyConfig` dry run is admitted without a token, or with any token, and leaves the fence as it
 was. The authoriser admits such a procedure's calls once it has read the request. Reads,
@@ -195,7 +195,7 @@ table, or `operator` for a staged call, whose hook's role it does not read.
    hook. While another change holds the lock, it answers `RESULT_RETRY` after 5 seconds, naming the
    change, without running the hook or recording a result.
 5. It checks the fence once more, just before the hook starts, and refuses the call with the
-   fence's reason when a newer token was admitted meanwhile. It runs the hook: a built-in hook in chalkd's process, a program as a transient unit
+   fence's reason when a newer token was admitted meanwhile. It runs the hook program as a transient unit
    ([Hook units](sandbox.md#hook-units)). A staged call holds the lock of upgrades while it runs,
    so the inactive slot stays as it is, and leaves the node's other changes free.
 6. It checks the answer: it came within the hook's timeout, a result is given and is one of
@@ -248,6 +248,4 @@ ID itself and follows the call's lines while it calls `HookService.Run`: chalkd 
 once the call has a line, and journalctl starts at the boot's first line, so none is missed. It
 stops at the line chalkd ends every call with.
 
-A flavor of hook programs alone has no chalkd plugin. `flavor.NewRegistry` takes whether the image
-declares hooks, from `/etc/chalkos/hooks.json`, and serves such an image with no active plugin;
-`Registry.Flavor` still names its flavor, which `Info` and `Contract` report.
+chalkd reads the image's flavor from `/etc/chalkos/flavor`, which `Info` and `Contract` report.

@@ -31,8 +31,8 @@ func orchestrationCommand() *cobra.Command {
 		Short: "Check a descriptor against its hooks and write hooks.json and orchestration.json",
 		Long: "Check the descriptor against the hooks --hooks names, write hooks.json and the descriptor,\n" +
 			"normalised, as orchestration.json to --out, and print each problem on a line of its own.\n" +
-			"--hooks maps each hook's name to its builtin, program, role and sandbox, and to describe:\n" +
-			"the file holding the description its program, or chalkd hooks describe, printed. Without a\n" +
+			"--hooks maps each hook's name to its program, role and sandbox, and to describe: the file\n" +
+			"holding the description its program printed. Without a\n" +
 			"descriptor it writes hooks.json alone. --secrets names the image's secrets.json, whose\n" +
 			"materials the descriptor's operations issue from. --delivery-check names the hook chalkd calls\n" +
 			"before a delivery changes the node, which must be a delivery check.",
@@ -70,7 +70,6 @@ func orchestrationCommand() *cobra.Command {
 // hookSpec is what an image's modules declare of a hook, without its schema, which the
 // description in the file Describe names gives.
 type hookSpec struct {
-	Builtin   bool           `json:"builtin"`
 	Program   []string       `json:"program"`
 	Role      string         `json:"role"`
 	Sandbox   map[string]any `json:"sandbox"`
@@ -123,7 +122,7 @@ func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descripto
 		if err := json.Compact(&compact, schema); err != nil {
 			return nil, err
 		}
-		table.Hooks[name] = hook.Entry{Builtin: s.Builtin, Program: s.Program, Role: s.Role, Sandbox: s.Sandbox, Materials: s.Materials, Schema: compact.Bytes()}
+		table.Hooks[name] = hook.Entry{Program: s.Program, Role: s.Role, Sandbox: s.Sandbox, Materials: s.Materials, Schema: compact.Bytes()}
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)

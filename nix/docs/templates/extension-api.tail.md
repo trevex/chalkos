@@ -72,6 +72,7 @@ carries one flavor at most. This module turns the files of `./examples` into tes
 }
 ```
 
-A node runs the flavor's API only with a chalkd built with the flavor's plugin.
-[Build programs with a flavor of your own](../contribute/internals/flavors.md#build-programs-with-a-flavor-of-your-own)
-shows how to build one and put it in the image.
+The stock chalkd runs every flavor: a flavor's own work runs in its hook programs and its own
+units.
+[The flavor's part on the node](../contribute/internals/flavors.md#the-flavors-part-on-the-node)
+lists what a flavor's module declares.

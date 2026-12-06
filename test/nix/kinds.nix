@@ -3141,7 +3141,7 @@ in
         && flakeLib ? hook
         && flakeLib ? on
         && flakeLib ? orchestrationTest;
-      hook = (chalkosLib.hook { builtin = true; }).role;
+      hook = (chalkosLib.hook { program = "/bin/x"; }).role;
       on = chalkosLib.on.anyOf (chalkosLib.cel "role.voter");
       orchestrationTest = chalkosLib.orchestrationTest { run = "reboot"; };
       internal = lib.filter (n: chalkosLib.internal ? ${n}) [
