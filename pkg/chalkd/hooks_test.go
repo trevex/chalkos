@@ -523,10 +523,15 @@ func TestHookDenialTailUTF8(t *testing.T) {
 	}
 }
 
-// A built-in hook that answers after its deadline failed: its late answer is no result.
+// A hook program that answers after its deadline failed: its late answer is no result.
 func TestHookLateAnswerFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _, _ := hookServer(t)
+		s, r, _ := hookServer(t)
+		// The program answers only once the call's time is up, as a unit the runner did not stop.
+		r.script = func(ctx context.Context, p runner.Program, stderr io.Writer) ([]byte, error) {
+			<-ctx.Done()
+			return (&fixtureRunner{}).Run(context.Background(), p, stderr)
+		}
 		_, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "extra-late"})
 		if reasonOf(err) != reason.HookFailed || !strings.Contains(err.Error(), "ran longer than its timeout 1s") {
 			t.Errorf("a late answer: %v", err)
