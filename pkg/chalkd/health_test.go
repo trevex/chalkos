@@ -670,3 +670,29 @@ func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
 		}
 	})
 }
+
+// The units the image requires must be active: one that is starting keeps the boot from being
+// healthy and says what it waits for, as must one that is inactive or failed.
+func TestHealthRequiredUnits(t *testing.T) {
+	addr, cert := chalkdServing(t)
+	units := tooltest.Rule{Prefix: "systemctl list-dependencies --all --plain --no-legend --no-pager multi-user.target sysinit.target", Out: bootUnits}
+	show := func(out string) tooltest.Rule {
+		return tooltest.Rule{Prefix: "systemctl show --property=Id,ActiveState,StatusText acme-agent.service", Out: out}
+	}
+	for _, tc := range []struct {
+		name string
+		show tooltest.Rule
+		want string
+	}{
+		{"active", show("Id=acme-agent.service\nActiveState=active\nStatusText=serving\n"), ""},
+		{"starting", show("Id=acme-agent.service\nActiveState=activating\nStatusText=waiting for member db-2\n"),
+			`acme-agent.service is activating ("waiting for member db-2")`},
+		{"inactive", show("Id=acme-agent.service\nActiveState=inactive\nStatusText=\n"), "acme-agent.service is inactive"},
+		{"unknown", tooltest.Rule{Prefix: "systemctl show", Err: errors.New("exit status 1")}, "the units the image requires"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &Health{Run: &tooltest.Runner{Rules: []tooltest.Rule{units, tc.show}}, Chalkd: addr, NodeCertificate: cert, RequireUnits: []string{"acme-agent.service"}}
+			checkHealth(t, h, tc.want)
+		})
+	}
+}

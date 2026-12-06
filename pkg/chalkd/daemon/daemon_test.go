@@ -194,6 +194,7 @@ func TestHealthArgs(t *testing.T) {
 		{nil, healthArgs{}, true},
 		{[]string{"--wait", "300"}, healthArgs{wait: 300 * time.Second}, true},
 		{[]string{"--wait", "300", "--ignore-unit", "a.service", "--ignore-unit", "b.timer"}, healthArgs{wait: 300 * time.Second, ignore: []string{"a.service", "b.timer"}}, true},
+		{[]string{"--wait", "300", "--require-unit", "acme.service"}, healthArgs{wait: 300 * time.Second, require: []string{"acme.service"}}, true},
 		{[]string{"--stopped"}, healthArgs{stopped: true}, true},
 		{[]string{"--wait", "0"}, healthArgs{}, false},
 		{[]string{"--wait", "x"}, healthArgs{}, false},
@@ -209,7 +210,7 @@ func TestHealthArgs(t *testing.T) {
 		cmd.SetErr(io.Discard)
 		cmd.SetOut(io.Discard)
 		err := cmd.Execute()
-		if (err == nil) != tc.ok || tc.ok && (got == nil || got.wait != tc.want.wait || got.stopped != tc.want.stopped || !slices.Equal(got.ignore, tc.want.ignore)) {
+		if (err == nil) != tc.ok || tc.ok && (got == nil || got.wait != tc.want.wait || got.stopped != tc.want.stopped || !slices.Equal(got.ignore, tc.want.ignore) || !slices.Equal(got.require, tc.want.require)) {
 			t.Errorf("health %q ran with %+v, %v", tc.args, got, err)
 		}
 	}

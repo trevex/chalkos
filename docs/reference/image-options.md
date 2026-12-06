@@ -172,6 +172,17 @@ chalkd reboots the node, so the boot loader tries again or falls back. A boot th
 not healthy this long after systemd finished starting it has settled, also when it is not
 counted, and chalkctl stops waiting for it.
 
+### `chalkos.upgrade.healthUnits` { #chalkosupgradehealthunits }
+
+Type: list of string · Default: `[ ]` · Declared in: [modules/node/upgrade.nix](https://github.com/trevex/chalkos/blob/main/modules/node/upgrade.nix)
+
+Units that must be active for a boot to be healthy, such as a flavor's services, by their
+full names. A unit still starting keeps the boot waiting, and the health check names the
+status text a `Type=notify` service last reported, as what it waits for. A config's trial
+checks them too.
+
+Example: `[ "acmedb-agent.service" ]`
+
 ## Console { #console }
 
 The kernel's consoles, where the boot and its passphrase prompts appear, whether chalkd serves the console on the machine's screen, and whether the console may act on the node.

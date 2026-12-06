@@ -189,9 +189,10 @@ type healthArgs struct {
 	wait    time.Duration
 	stopped bool
 	ignore  []string
+	require []string
 }
 
-// healthCommand is chalkd health [--wait SECONDS | --stopped] [--ignore-unit UNIT]..., which runs
+// healthCommand is chalkd health [--wait SECONDS | --stopped] [--ignore-unit UNIT]... [--require-unit UNIT]..., which runs
 // run with what it takes.
 func healthCommand(run func(healthArgs) error) *cobra.Command {
 	var a healthArgs
@@ -201,13 +202,14 @@ func healthCommand(run func(healthArgs) error) *cobra.Command {
 		Long: "Check whether this boot is healthy. With --wait, check until it is, and reboot after an\n" +
 			"unhealthy boot of an image the boot loader counts. With --stopped, after a wait ended before it\n" +
 			"decided, do as it would have: record the boot, and reboot when that leads on. The failure of a\n" +
-			"unit --ignore-unit names does not count.",
+			"unit --ignore-unit names does not count. A unit --require-unit names must be active.",
 		Args: cli.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return run(a) },
 	}
 	cmd.Flags().Var((*seconds)(&a.wait), "wait", "check until the boot is healthy, for this many seconds at most")
 	cmd.Flags().BoolVar(&a.stopped, "stopped", false, "end a wait that systemd stopped before it decided")
 	cmd.Flags().StringArrayVar(&a.ignore, "ignore-unit", nil, "unit whose failure does not count; repeat it for more units")
+	cmd.Flags().StringArrayVar(&a.require, "require-unit", nil, "unit that must be active; repeat it for more units")
 	cmd.MarkFlagsMutuallyExclusive("wait", "stopped")
 	return cmd
 }
@@ -255,7 +257,7 @@ func (d daemon) health(a healthArgs) error {
 	}
 	f, _ := flavor.Active[flavor.Health](reg)
 	h := chalkd.DefaultHealth(f)
-	h.IgnoreUnits = a.ignore
+	h.IgnoreUnits, h.RequireUnits = a.ignore, a.require
 	// The flavor's node health hooks run in this process, as chalkd runs them for a caller:
 	// built-in hooks through the image's plugin, programs as transient units. They are set up in
 	// the checks, so an error doing so is waited out and then recorded as the boot's failure.
@@ -495,6 +497,7 @@ func (d daemon) serve() error {
 		f, _ := flavor.Active[flavor.Health](srv.Plugins)
 		h := chalkd.DefaultHealth(f)
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
+		h.RequireUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_REQUIRE_UNITS"))
 		// An error setting up the node health hooks leaves chalkd serving; the health checks
 		// try again and report it.
 		if err := h.UseNodeHooks(srv, bundle, srv.NodeName()); err != nil {
