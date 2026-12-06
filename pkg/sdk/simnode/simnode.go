@@ -4,13 +4,18 @@
 // its waits cost no wall time.
 //
 // A node runs a root hash, keeps an image staged and activated, holds config, trials and a fence as
-// chalkd does, reboots at once into what it boots next, and answers each hook from its Script, else
-// OK. A write hook's final result is replayed to a call of the same run and step. Fields of Node
-// inject faults: a node that is down, calls that do not reach it or lose their answers, slow
-// pulls and unhealthy boots.
+// chalkd does, and answers each hook from its Script, else OK. A write hook's final result is
+// replayed to a call of the same run and step. A reboot takes the node down for a boot time drawn
+// from Cluster.Seed, at once by default, then boots what boots next. Each request takes a latency
+// drawn the same way. Fields of Node inject faults: a node that is down, calls that do not reach
+// it or lose their answers, slow pulls, and boots that are unhealthy, fall back or hang.
 //
 // Every request a node takes and every change it makes is an Event, stamped with the bubble's
 // virtual time; History gives them in order, and OnEvent hears each one as it happens.
+//
+// Each executor, an engine standing for one chalkctl process, reaches the cluster through its
+// own View, whose requests and changes carry its name. View.Crash cuts an executor off at an
+// instant, as a process that died: its view then reaches no node.
 //
 //	c := simnode.New("lab", orchestration, hooks,
 //		&simnode.Node{Name: "db-1", Running: root1, Facts: map[string]any{"leader": true}},
@@ -83,6 +88,8 @@ type Cluster struct {
 
 	mu      sync.Mutex
 	history []Event
+	// self is the view the cluster's own Call and Dial go through, of no executor.
+	self *View
 	// table is the cluster's hook table; tables are the hook tables of the images the nodes run
 	// or stage, each parsed once, by its hooks.json.
 	table  *hook.Table
@@ -157,12 +164,22 @@ type Node struct {
 	mux     http.Handler
 }
 
+// executorKey is the context key of the executor whose view sent a request.
+type executorKey struct{}
+
+// executorOf is the executor whose view sent the request of ctx, empty for the cluster's own.
+func executorOf(ctx context.Context) string {
+	e, _ := ctx.Value(executorKey{}).(string)
+	return e
+}
+
 // New is the cluster name of the nodes, each served in process. orchestration and hooks are the
 // orchestration.json and hooks.json of the image the nodes run unless a node gives its own; Table
 // makes a hooks.json. A node without a flavor gets the flavor of hooks. New panics when hooks does
 // not parse.
 func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 	c := &Cluster{Name: name, Orchestration: orchestration, Hooks: hooks, Nodes: map[string]*Node{}, tables: map[string]*hook.Table{}}
+	c.self = &View{c: c}
 	if len(hooks) > 0 {
 		t, err := c.parse(hooks)
 		if err != nil {
@@ -193,7 +210,7 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 				time.Sleep(d)
 				c.mu.Lock()
 			}
-			c.record(Event{Kind: KindRequest, Node: n.Name, Procedure: method})
+			c.record(Event{Kind: KindRequest, Node: n.Name, Executor: executorOf(r.Context()), Procedure: method})
 			c.mu.Unlock()
 			mux.ServeHTTP(w, r)
 		})
@@ -206,54 +223,146 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 // Config.
 func (c *Cluster) Cluster() flavor.Cluster { return cluster{c} }
 
-// Call runs fn on a connection to node; fn's error names the node. A node that is Down, or down
-// for a reboot, is not reached; a connection made before then still reaches it.
+// Call runs fn on a connection to node, as the cluster's own view does: see View.Call.
 func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
-	n, ok := c.Nodes[node]
+	return c.self.Call(ctx, node, fn)
+}
+
+// Dial connects to node anew, as the cluster's own view does: see View.Dial.
+func (c *Cluster) Dial(ctx context.Context, node string) (*client.Conn, error) {
+	return c.self.Dial(ctx, node)
+}
+
+// ViaFirst calls fn on the first of names that answers, as flavor.Nodes does.
+func (c *Cluster) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return c.self.ViaFirst(ctx, names, next, fn)
+}
+
+// View is the cluster as one executor reaches it, as the chalkctl process of one operator does: a
+// flavor.Nodes for an engine's Nodes, and a Dial for its Dial. Its requests and the changes and
+// hook calls they make are events of its executor. Once Crash cuts the executor off, the view
+// reaches no node any more, on connections it made before as well.
+type View struct {
+	c        *Cluster
+	executor string
+	// crashed is set by Crash, under the cluster's lock.
+	crashed bool
+}
+
+// View is the view of the executor named executor. Each call makes a new view, which has not
+// crashed.
+func (c *Cluster) View(executor string) *View { return &View{c: c, executor: executor} }
+
+// Executor is the name of the view's executor.
+func (v *View) Executor() string { return v.executor }
+
+// Cluster is the cluster the nodes are of, as Cluster.Cluster gives it.
+func (v *View) Cluster() flavor.Cluster { return cluster{v.c} }
+
+// Crash cuts the view's executor off, as a process that died: from now on every request of the
+// view fails unsent, and the history records a crash of the executor. A request a node took
+// before still runs there. Crash of a view that crashed does nothing. The caller must not hold the
+// cluster's lock; OnEvent, which runs under it, calls CrashLocked.
+func (v *View) Crash() {
+	v.c.mu.Lock()
+	defer v.c.mu.Unlock()
+	v.CrashLocked()
+}
+
+// CrashLocked is Crash with the cluster's lock held, as in OnEvent: the crash happens at the
+// instant of the event it hears, before any other request.
+func (v *View) CrashLocked() {
+	if !v.crashed {
+		v.crashed = true
+		v.c.record(Event{Kind: KindCrash, Executor: v.executor})
+	}
+}
+
+// Crashed reports whether Crash cut the view's executor off.
+func (v *View) Crashed() bool {
+	v.c.mu.Lock()
+	defer v.c.mu.Unlock()
+	return v.crashed
+}
+
+// refused is why a request of the view does not reach n, nil when it does: the view's executor
+// crashed, or n is Down or down for a reboot. The lock is held.
+func (v *View) refused(n *Node) error {
+	switch {
+	case v.crashed:
+		return connect.NewError(connect.CodeUnavailable, "reach "+n.Name+": executor "+v.executor+" crashed")
+	case n.Down || n.down:
+		return connect.NewError(connect.CodeUnavailable, "reach "+n.Name+": connection refused")
+	}
+	return nil
+}
+
+// conn is a connection of the view to n, which asks before each request whether it reaches n.
+func (v *View) conn(n *Node) *client.Conn {
+	h := n.mux
+	if v.executor != "" {
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), executorKey{}, v.executor)))
+		})
+	}
+	return client.InProcessReaching(h, func() error {
+		v.c.mu.Lock()
+		defer v.c.mu.Unlock()
+		return v.refused(n)
+	})
+}
+
+// Call runs fn on a connection to node; fn's error names the node. A request does not reach a
+// node that is Down or down for a reboot, nor any node once the view crashed: it fails unsent, as
+// a refused connection does. Unreached and LoseAnswers count calls of Call, not requests.
+func (v *View) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	n, ok := v.c.Nodes[node]
 	if !ok {
 		return flavor.Named(node, fmt.Errorf("no node %s", node))
 	}
-	c.mu.Lock()
-	down := n.Down || n.down || n.Unreached > 0
-	if n.Unreached > 0 {
+	v.c.mu.Lock()
+	err := v.refused(n)
+	if err == nil && n.Unreached > 0 {
 		n.Unreached--
+		err = connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")
 	}
-	c.mu.Unlock()
-	if down {
-		return flavor.Named(node, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused")))
+	v.c.mu.Unlock()
+	if err != nil {
+		return flavor.Named(node, client.Unsent(err))
 	}
-	err := fn(client.InProcess(n.mux))
-	c.mu.Lock()
+	err = fn(v.conn(n))
+	v.c.mu.Lock()
 	lost := n.LoseAnswers > 0
 	if lost {
 		n.LoseAnswers--
 	}
-	c.mu.Unlock()
+	v.c.mu.Unlock()
 	if lost {
 		err = connect.NewError(connect.CodeUnavailable, "read "+node+": connection reset by peer")
 	}
 	return flavor.Named(node, err)
 }
 
-// Dial connects to node anew, as an engine's Dial does; a node that is Down, or down for a
-// reboot, is not reached.
-func (c *Cluster) Dial(_ context.Context, node string) (*client.Conn, error) {
-	n, ok := c.Nodes[node]
+// Dial connects to node anew, as an engine's Dial does. A node that is Down or down for a reboot,
+// or any node once the view crashed, is not reached, by Dial nor later by a request of the
+// connection.
+func (v *View) Dial(_ context.Context, node string) (*client.Conn, error) {
+	n, ok := v.c.Nodes[node]
 	if !ok {
 		return nil, fmt.Errorf("no node %s", node)
 	}
-	c.mu.Lock()
-	down := n.Down || n.down
-	c.mu.Unlock()
-	if down {
-		return nil, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused"))
+	v.c.mu.Lock()
+	err := v.refused(n)
+	v.c.mu.Unlock()
+	if err != nil {
+		return nil, client.Unsent(err)
 	}
-	return client.InProcess(n.mux), nil
+	return v.conn(n), nil
 }
 
 // ViaFirst calls fn on the first of names that answers, as flavor.Nodes does.
-func (c *Cluster) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
-	return flavor.ViaFirst(ctx, c.Call, names, next, fn)
+func (v *View) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
+	return flavor.ViaFirst(ctx, v.Call, names, next, fn)
 }
 
 // History is every event so far, in order.
@@ -307,9 +416,10 @@ func (c *Cluster) record(e Event) {
 	}
 }
 
-// event records a change of kind to node n. The lock is held.
-func (n *Node) event(kind Kind, detail string) {
-	n.c.record(Event{Kind: kind, Node: n.Name, Detail: detail})
+// event records a change of kind to node n, which a request of executor made, or with no
+// executor the node itself. The lock is held.
+func (n *Node) event(executor string, kind Kind, detail string) {
+	n.c.record(Event{Kind: kind, Node: n.Name, Executor: executor, Detail: detail})
 }
 
 // parse is the hook table of hooks, parsed once. The lock is held, or the cluster is new.
@@ -439,7 +549,7 @@ func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*
 func (n *Node) expire() {
 	if n.trial != nil && !time.Now().Before(n.trial.Deadline.AsTime()) {
 		n.Version, n.trial = n.trial.PreviousVersion, nil
-		n.event(KindRollbackConfig, "at the trial's deadline")
+		n.event("", KindRollbackConfig, "at the trial's deadline")
 	}
 }
 
@@ -516,7 +626,7 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 	n, unlock := s.lock()
 	pull := n.Pull
 	if pull > 0 {
-		n.event(KindPull, "")
+		n.event(executorOf(ctx), KindPull, "")
 	}
 	unlock()
 	time.Sleep(pull)
@@ -534,7 +644,7 @@ func (s nodeService) Upgrade(ctx context.Context, stream nodev1connect.NodeServi
 			n.StagedOrchestration, n.StagedHooks, n.StagedFlavorFacts = img.Orchestration, img.Hooks, img.FlavorFacts
 		}
 	}
-	n.event(KindStage, "")
+	n.event(executorOf(ctx), KindStage, "")
 	return &nodev1.UpgradeResponse{Entry: "chalkos_2.efi"}, nil
 }
 
@@ -551,7 +661,7 @@ func (s nodeService) ActivateImage(ctx context.Context, req *nodev1.ActivateImag
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the image %x is not staged", req.GetRootHash()))
 	}
 	n.Active, n.deactivated = true, false
-	n.event(KindActivate, "")
+	n.event(executorOf(ctx), KindActivate, "")
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
 }
 
@@ -571,7 +681,7 @@ func (s nodeService) DeactivateImage(ctx context.Context, req *nodev1.Deactivate
 		return &nodev1.DeactivateImageResponse{AlreadyInactive: true}, nil
 	}
 	n.Active, n.deactivated = false, true
-	n.event(KindDeactivate, "")
+	n.event(executorOf(ctx), KindDeactivate, "")
 	return &nodev1.DeactivateImageResponse{}, nil
 }
 
@@ -600,7 +710,7 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	}
 	n.reboots++
 	n.down = true
-	n.event(KindReboot, "")
+	n.event(executorOf(ctx), KindReboot, "")
 	boot := n.c.Boot
 	if n.Boot != (simrand.Range{}) {
 		boot = n.Boot
@@ -623,7 +733,7 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 // falls back or hangs. The lock is held.
 func (n *Node) up() {
 	if n.BootHangs {
-		n.event(KindHang, "")
+		n.event("", KindHang, "")
 		return
 	}
 	n.down = false
@@ -631,7 +741,7 @@ func (n *Node) up() {
 	switch {
 	case n.Active && n.FallsBack:
 		n.Active = false
-		n.event(KindFallback, "")
+		n.event("", KindFallback, "")
 		return
 	case n.Active:
 		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
@@ -642,7 +752,7 @@ func (n *Node) up() {
 		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
 		n.FlavorFacts, n.StagedFlavorFacts = n.StagedFlavorFacts, n.FlavorFacts
 	}
-	n.event(KindBoot, "")
+	n.event("", KindBoot, "")
 }
 
 // ApplyConfig takes the request's config as its version, as a test's front end sends a version
@@ -655,9 +765,9 @@ func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReq
 	}
 	if req.GetTry() != nil {
 		n.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: n.Version, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}
-		n.event(KindApply, "on trial")
+		n.event(executorOf(ctx), KindApply, "on trial")
 	} else {
-		n.event(KindApply, "")
+		n.event(executorOf(ctx), KindApply, "")
 	}
 	n.Version, n.Activation = req.Config, nil
 	return &nodev1.ApplyConfigResponse{}, nil
@@ -674,7 +784,7 @@ func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfi
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
 	}
 	n.trial = nil
-	n.event(KindConfirm, "")
+	n.event(executorOf(ctx), KindConfirm, "")
 	return &nodev1.ConfirmConfigResponse{}, nil
 }
 
@@ -688,6 +798,6 @@ func (s nodeService) RollbackConfig(ctx context.Context, req *nodev1.RollbackCon
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial rolls back to config %q", req.GetVersion()))
 	}
 	n.Version, n.trial = n.trial.PreviousVersion, nil
-	n.event(KindRollbackConfig, "")
+	n.event(executorOf(ctx), KindRollbackConfig, "")
 	return &nodev1.RollbackConfigResponse{}, nil
 }

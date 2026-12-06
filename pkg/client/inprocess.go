@@ -11,17 +11,31 @@ import (
 // InProcess is a client of the node API, and of every service h serves, that calls h in this
 // process: requests and responses pass through pipes, so a test in a synctest bubble waits on no
 // socket. It carries fences, and bounds unary calls by CallTimeout, as a network client does.
-func InProcess(h http.Handler) *Conn {
+func InProcess(h http.Handler) *Conn { return InProcessReaching(h, nil) }
+
+// InProcessReaching is InProcess whose every request first asks reach whether the node can be
+// reached, as a network client dials it: an error of reach fails the request unsent, as a refused
+// connection does, and the next request asks again. A nil reach always reaches the node.
+func InProcessReaching(h http.Handler, reach func() error) *Conn {
 	c := &Conn{callTimeout: CallTimeout}
-	c.connect(&http.Client{Transport: handlerTransport{h}}, "http://chalkd")
+	c.connect(&http.Client{Transport: handlerTransport{h, reach}}, "http://chalkd")
 	return c
 }
 
 // handlerTransport serves each request with its handler in a goroutine, the request's body
-// streaming in and the response's out through a pipe, so client and server streams work.
-type handlerTransport struct{ h http.Handler }
+// streaming in and the response's out through a pipe, so client and server streams work. reach,
+// when set, is asked before each request.
+type handlerTransport struct {
+	h     http.Handler
+	reach func() error
+}
 
 func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.reach != nil {
+		if err := t.reach(); err != nil {
+			return nil, Unsent(err)
+		}
+	}
 	// The handler's request ends with the client's, or once the client closed the response's
 	// body, as a server's does when its client goes away.
 	hctx, hcancel := context.WithCancel(req.Context())

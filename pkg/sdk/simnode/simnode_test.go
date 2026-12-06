@@ -374,3 +374,64 @@ func TestBootTimeAndLatency(t *testing.T) {
 		})
 	}
 }
+
+// Each executor reaches the cluster through its own view, whose requests and changes are its
+// events. A crashed view reaches no node, on a connection it dialled before as well, while
+// another executor's view still does; a connection dialled before a reboot does not reach the
+// node until it is up.
+func TestViewsAndCrash(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true})
+		c.Boot = simrand.Range{Min: time.Minute}
+		alice, bob := c.View("alice"), c.View("bob")
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+		info := func(conn *client.Conn) error {
+			_, err := conn.Info(ctx, &nodev1.InfoRequest{})
+			return err
+		}
+		conn, err := alice.Dial(ctx, "db-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := info(conn); !client.NotSent(err) {
+			t.Errorf("Info on alice's connection while db-1 boots: %v, want it unsent", err)
+		}
+		time.Sleep(time.Minute)
+		if err := info(conn); err != nil {
+			t.Errorf("Info on alice's connection once db-1 is up: %v", err)
+		}
+
+		alice.Crash()
+		alice.Crash()
+		if err := info(conn); !client.NotSent(err) {
+			t.Errorf("Info on the connection alice dialled before she crashed: %v, want it unsent", err)
+		}
+		if err := alice.Call(ctx, "db-1", info); !client.NotSent(err) {
+			t.Errorf("a call of crashed alice: %v, want it unsent", err)
+		}
+		if _, err := alice.Dial(ctx, "db-1"); !client.NotSent(err) {
+			t.Errorf("Dial of crashed alice: %v, want it unsent", err)
+		}
+		if err := bob.Call(ctx, "db-1", info); err != nil {
+			t.Errorf("bob's call after alice crashed: %v", err)
+		}
+		if !alice.Crashed() || bob.Crashed() || alice.Executor() != "alice" {
+			t.Errorf("crashed: alice %v, bob %v", alice.Crashed(), bob.Crashed())
+		}
+
+		var got []string
+		for _, e := range c.History() {
+			got = append(got, e.Executor+": "+e.String())
+		}
+		want := []string{
+			"alice: request db-1 Reboot", "alice: reboot db-1", ": boot db-1",
+			"alice: request db-1 Info", "alice: crash alice", "bob: request db-1 Info",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("history %q, want %q", got, want)
+		}
+	})
+}

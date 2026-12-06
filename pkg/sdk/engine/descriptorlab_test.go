@@ -10,6 +10,7 @@ import (
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/trevex/chalkos/pkg/testwait"
 )
 
 // The acmedb flavor's hooks, as the spec's examples write them.
@@ -184,4 +185,44 @@ func reboots(c *simnode.Cluster) []string {
 		}
 	}
 	return out
+}
+
+// An engine whose executor's view is cut off once db-1 staged its image changes no node after
+// the crash, even with its context alive: db-1 is not activated, the other nodes are not staged,
+// and the run fails.
+func TestCrashedExecutorChangesNothing(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
+		alice := c.View("alice")
+		e.Nodes, e.Dial = alice, alice.Dial
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindStage && ev.Node == "db-1" {
+				alice.CrashLocked()
+			}
+		}
+		if _, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d))); err == nil {
+			t.Fatalf("the run of a crashed executor succeeded\n%s", out)
+		}
+		crashed := false
+		for _, ev := range c.History() {
+			switch {
+			case ev.Kind == simnode.KindCrash:
+				crashed = true
+			case crashed && ev.Executor == "alice":
+				t.Errorf("alice's %q after her crash", ev)
+			}
+		}
+		if !crashed {
+			t.Error("no crash in the history")
+		}
+		for _, name := range []string{"db-2", "db-3"} {
+			if c.Nodes[name].Staged != nil {
+				t.Errorf("%s staged an image after alice crashed", name)
+			}
+		}
+		if c.Nodes["db-1"].Active {
+			t.Error("db-1 was activated after alice crashed")
+		}
+	})
 }

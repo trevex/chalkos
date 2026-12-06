@@ -142,7 +142,7 @@ func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				resp, err := (handlerTransport{h}).RoundTrip(req)
+				resp, err := (handlerTransport{h: h}).RoundTrip(req)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -176,11 +176,36 @@ func TestInProcessBodyCloseEndsTheHandler(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := (handlerTransport{h}).RoundTrip(req)
+		resp, err := (handlerTransport{h: h}).RoundTrip(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
 		<-done
+	})
+}
+
+// InProcessReaching asks reach before each request: while it refuses, a request fails unsent and
+// does not reach the handler; once it allows, the same connection reaches the node again.
+func TestInProcessReaching(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		node := &inProcessNode{}
+		server := connect.NewServer()
+		nodev1connect.RegisterNodeServiceHandler(server, node)
+		mux := http.NewServeMux()
+		connecthttp.Mount(mux, server)
+		var refuse error
+		conn := InProcessReaching(mux, func() error { return refuse })
+		defer conn.Close()
+
+		refuse = errors.New("reach n1: connection refused")
+		ctx := WithFence(t.Context(), Fence{Cluster: "lab", Generation: 4})
+		if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); !NotSent(err) || FromNode(err) || node.fence != "" {
+			t.Errorf("Info while refused: %v, want it unsent and the handler not reached", err)
+		}
+		refuse = nil
+		if info, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil || info.NodeName != "n1" {
+			t.Errorf("Info once reached: %v, %v", info, err)
+		}
 	})
 }
