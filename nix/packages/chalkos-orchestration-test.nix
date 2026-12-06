@@ -49,6 +49,7 @@ buildGoProgram {
     ../../pkg/sdk/engine/orchestrationtest
     ../../pkg/sdk/flavor
     ../../pkg/sdk/materials
+    ../../pkg/sdk/sim
     ../../pkg/sdk/simnode
     ../../pkg/sdk/simrand
     ../../pkg/statusview
