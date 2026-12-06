@@ -65,8 +65,7 @@
       [ "$(id -u)" -ne 0 ]
       grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status
       [ ! -e /state/chalkd ]
-      # A check may talk netlink in a user and network namespace of its own, as the router's
-      # nft --check does.
+      # A check may talk netlink in a user and network namespace of its own, as nft --check does.
       echo 'table inet greeting { }' | ${pkgs.util-linux}/bin/unshare --map-root-user --net ${pkgs.nftables}/bin/nft --check --file -
     '';
   };

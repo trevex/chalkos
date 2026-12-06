@@ -39,11 +39,10 @@ let
       modules = lib.mkOption {
         type = lib.types.listOf lib.types.deferredModule;
         default = [ ];
-        example = lib.literalExpression "[ chalkos.nixosModules.kubernetes ./site.nix ]";
+        example = lib.literalExpression "[ ./flavor.nix ./site.nix ]";
         description = ''
-          NixOS modules of the image, after chalkos's modules of its platform. A flavor, such as
-          `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router`, is one of them; an
-          image lists one flavor at most.
+          NixOS modules of the image, after chalkos's modules of its platform. A flavor's module,
+          which sets `chalkos.flavor`, may be one of them; an image carries one flavor at most.
         '';
       };
     };
@@ -175,12 +174,12 @@ in
               {
                 name = "node-metal";
                 platform = "metal";
-                modules = [ chalkos.nixosModules.kubernetes ];
+                modules = [ ./site.nix ];
               }
               {
-                name = "router-metal";
-                platform = "metal";
-                modules = [ chalkos.nixosModules.router ];
+                name = "node-kvm";
+                platform = "kvm";
+                modules = [ ./site.nix ];
               }
             ]
           '';

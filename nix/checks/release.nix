@@ -3,7 +3,7 @@
 # release-image-<name> check, with its name's dots as dashes, builds the image and its OCI image
 # layout, whose manifest carries the annotations its metadata.json names, and its SBOM, which it
 # validates. A KVM image's check also builds its containerDisk and checks its layout, its layer and
-# that its annotations name the image's root hash. sbom builds and validates the SBOMs of the router
+# that its annotations name the image's root hash. sbom builds and validates the SBOMs of the KVM
 # test image, which the image checks build too, and of chalkctl and chalkbuild, so a broken SBOM
 # fails before a release.
 {
@@ -28,7 +28,7 @@ in
     pkgs.runCommand "chalkos-sbom"
       {
         nativeBuildInputs = sbom.validateInputs;
-        image = testing.router-kvm.sbom;
+        image = testing.test-kvm.sbom;
         chalkctl = self.packages.${system}.chalkctl.sbom;
         chalkbuild = self.packages.${system}.chalkbuild.sbom;
       }

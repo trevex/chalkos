@@ -1,7 +1,6 @@
 # Links below /usr to programs or directories of the store. /usr is the store's file system,
 # read-only and checked by dm-verity, so the links are part of the image: chalkos.usr.links adds
-# them to the store partition, on every image that sets any. A flavor fills it, as the Kubernetes
-# flavor does from chalkos.kubernetes.hostTools.
+# them to the store partition, on every image that sets any. A flavor fills it.
 {
   config,
   lib,

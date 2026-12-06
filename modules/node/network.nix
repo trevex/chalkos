@@ -1,14 +1,13 @@
-# What the flavors share of the node's network: forwarding, which a flavor turns on, and the target
-# after which the node's addresses have settled.
+# What every image has of the node's network: forwarding, which a flavor may turn on, and the
+# target after which the node's addresses have settled.
 { config, lib, ... }:
 {
   options.chalkos.forwarding.enable = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = ''
-      Whether the node forwards IPv4 and IPv6 packets between its interfaces, as a Kubernetes node
-      does for its pods and a router for its networks. The Kubernetes and the router flavor turn it
-      on.
+      Whether the node forwards IPv4 and IPv6 packets between its interfaces, as a node that runs
+      containers or routes between networks does. A flavor that needs it turns it on.
     '';
   };
 
@@ -28,7 +27,7 @@
 
     # The node's addresses have settled. A unit that configures or announces addresses, such as a
     # routing daemon's, orders itself before the target and is wanted by it; a unit that picks the
-    # node's addresses, such as the Kubernetes preparation, orders itself after it.
+    # node's addresses orders itself after it.
     systemd.targets.chalkos-node-addresses = {
       description = "The node's addresses have settled";
       wants = [ "network-online.target" ];

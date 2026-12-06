@@ -109,8 +109,7 @@ in
       ExecStart = "${chalkd} chrony-dhcp ${dhcpSources}/dhcp.sources";
     };
   };
-  # nixpkgs's chronyd, with the time server's config on router images, runs no program but its
-  # own.
+  # nixpkgs's chronyd runs no program but its own.
   systemd.services.chronyd.serviceConfig = noExec;
 
   # The sources file holds the TimeSync's servers, or chalkos's own without a TimeSync. chronyd

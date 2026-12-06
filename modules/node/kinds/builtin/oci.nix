@@ -1,4 +1,4 @@
-# The OCI registries chalkd and containerd pull from: their credentials, transport and mirrors.
+# The OCI registries chalkd pulls from: their credentials, transport and mirrors.
 { chalkosLib, lib, ... }:
 let
   inherit (lib) mkOption types;
@@ -13,7 +13,7 @@ in
   chalkos.kinds = {
     Registry = builtin groups.oci // {
       multiple = true;
-      description = "The credentials and transport of an OCI registry host, with which chalkd pulls OS images and, on images that run Kubernetes, containerd pulls container images.";
+      description = "The credentials and transport of an OCI registry host, with which chalkd pulls OS images. A flavor that runs containers may hand them to its container runtime too.";
       # chalkd sends a user and a password together, so a Registry gives both or neither.
       rules = [
         {
@@ -34,12 +34,12 @@ in
             hint = "give one Registry per host";
           };
           example = "ghcr.io";
-          description = "Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set. On images that run Kubernetes, the kubelet hands these credentials to containerd for the container images of this host, and containerd sends them to every endpoint of the host's Mirror too, over plain HTTP to an endpoint whose host is insecure. The kubelet compares the host, in lower case and with its port, case-sensitively with the image's host as the pod spec writes it, so pods name the host in lower case. An IPv6 host with credentials needs its port, 443 included, for the kubelet to match it.";
+          description = "Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set.";
         };
         username = mkOption {
           type = types.nullOr types.nonEmptyStr;
           default = null;
-          description = "User chalkd authenticates to the host as, with the password, and containerd too on images that run Kubernetes; null pulls anonymously.";
+          description = "User chalkd authenticates to the host as, with the password; null pulls anonymously.";
         };
         password = mkOption {
           type = types.nullOr chalkosLib.types.secretRef;
@@ -49,15 +49,15 @@ in
         insecure = mkOption {
           type = types.bool;
           default = false;
-          description = "Whether chalkd and containerd reach this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.";
+          description = "Whether chalkd reaches this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.";
         };
       };
     };
     Mirror = builtin groups.oci // {
       multiple = true;
-      description = "The mirror endpoints that chalkd and containerd try, in order, before a registry itself.";
+      description = "The mirror endpoints that chalkd tries, in order, before a registry itself.";
       spec = {
-        # chalkd and containerd try one list of endpoints for a registry, so a registry has one,
+        # chalkd tries one list of endpoints for a registry, so a registry has one,
         # whichever way the documents name it, as for a Registry's host.
         registry = chalkosLib.mkOption {
           type = types.strMatching "${host}(:[0-9]+)?";
@@ -71,7 +71,7 @@ in
         endpoints = mkOption {
           type = types.nonEmptyListOf (types.strMatching "https?://${host}(:[0-9]+)?(/[A-Za-z0-9._~%/-]*)?");
           example = [ "https://mirror.example.com" ];
-          description = "URLs of the mirror's endpoints, which chalkd and containerd try in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2 as containerd takes it. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.";
+          description = "URLs of the mirror's endpoints, which chalkd tries in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.";
         };
       };
     };

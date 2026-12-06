@@ -3,7 +3,7 @@
 # can, so a kernel update brings a subsystem's new drivers along; module names fill the gaps.
 # The copy also holds the modules of boot.extraModulePackages, as files of its own, so it is the
 # image's one module tree: the running system's, the initrd's and the one /lib/modules shows
-# pods on Kubernetes images, which need no store to read it.
+# containers, which need no store to read it.
 # Modules need no signatures: they live in the dm-verity store, whose root hash the signed UKI
 # pins, and the module policy (base/module-policy.nix) lets the kernel load modules from that
 # store and the initrd alone. The groups of the hardware an image may run on are declared here;

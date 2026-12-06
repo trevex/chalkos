@@ -91,13 +91,6 @@ rec {
       }
     );
 
-  # A Kubernetes object, which the control planes apply as it is. Built-in kinds alone use it:
-  # chalkosLib.types does not offer it, as extensions get no raw schemas.
-  kubernetesObject = lib.types.attrsOf lib.types.anything // {
-    name = "chalkosKubernetesObject";
-    description = "Kubernetes object";
-  };
-
   # An IPv4 or IPv6 address, which the rules read with ip(), and an address range, which they read
   # with cidr(). The schema converter gives them the formats ip and cidr, which chalkctl and chalkd
   # check with the parsers of ip() and cidr() and refuse what they read but the outputs may not,
@@ -126,7 +119,7 @@ rec {
     description = "image reference with a version tag";
   };
 
-  # A port from 1, or a range of ports written "<first>-<last>", which the router kinds take. The
+  # A port from 1, or a range of ports written "<first>-<last>". The
   # schema converter gives the range the format port-range, which chalkctl and chalkd check: both
   # ports from 1 to 65535 and the first no higher than the last.
   portRange =

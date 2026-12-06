@@ -8,20 +8,20 @@
 {
   pkgs,
   self,
-  checkLib,
   testing,
+  fixtures,
   ...
 }:
 let
   inherit (pkgs) lib;
-  inherit (checkLib) router worker;
-  # The images whose units the unit checks read: the worker, the router, the installer and the
-  # Kubernetes images with each feature that is off by default.
+  # The image without a flavor, built as a release builds its images: without the debug tools or
+  # chalkos.shell.allow.
+  plain = fixtures.plain-metal.nixos;
+  # The images whose units the unit checks read: the plain image and the installer.
   unitImages = {
-    inherit worker router;
+    inherit plain;
     installer = testing.installer.nixos;
-  }
-  // lib.mapAttrs (_: image: image.nixos) checkLib.featureImages;
+  };
   # The enabled units that chalkos's modules, the node modules, the platforms and the installer,
   # define or change in each of unitImages. The test images' modules are left out.
   ownUnits = lib.mapAttrs (
@@ -41,21 +41,19 @@ let
   servicesOf = name: unitImages.${name}.config.systemd.services;
 in
 {
-  # The worker, the router, the release images and the feature images have no /bin/sh and no shell
-  # on the system path: nixos-init, which sets the system up in the initrd, is given no sh or env
-  # binary to link, and the system has no bash activation script. The release images build with
-  # neither the debug tools nor chalkos.shell.allow, so their builds hold that no shell is in
-  # their systems or what their initrds' store paths reference. The feature images carry the
-  # Kubernetes features that are off by default. The worker's NixOS firewall stays on: NixOS's
-  # bashless profile, which chalkos does not import, would turn it off. The router runs a
-  # firewall of its own. The Longhorn feature image's build fails with a host tool that is a
-  # shell script, whose shell only the links below /usr reference, and with one named sh.
+  # The plain image and the release images have no /bin/sh and no shell on the system path:
+  # nixos-init, which sets the system up in the initrd, is given no sh or env binary to link, and
+  # the system has no bash activation script. They build with neither the debug tools nor
+  # chalkos.shell.allow, so their builds hold that no shell is in their systems or what their
+  # initrds' store paths reference. The plain image's NixOS firewall stays on: NixOS's bashless
+  # profile, which chalkos does not import, would turn it off. The plain image's build fails with
+  # a link below /usr to a shell script, whose shell only the links reference, and with one to a
+  # program named sh.
   no-shell =
     let
       release = self.releaseImages.${pkgs.stdenv.hostPlatform.system};
       images = {
-        worker = worker.config;
-        router = router.config;
+        plain = plain.config;
       }
       // lib.mapAttrs (
         name: image:
@@ -66,17 +64,15 @@ in
           !c.chalkos.debug.tools && !c.chalkos.shell.allow
         ) "no-shell: the release image ${name} allows a shell";
         c
-      ) release
-      // lib.mapAttrs (_: image: image.nixos.config) checkLib.featureImages;
-      # The Longhorn feature image's builds with a host tool that must fail them: the test worker
-      # allows a shell.
+      ) release;
+      # The plain image's builds with a link below /usr that must fail them.
       refused =
         lib.mapAttrs
           (
             _: tool:
             pkgs.testers.testBuildFailure
-              (checkLib.featureImages.longhorn.nixos.extendModules {
-                modules = [ { chalkos.kubernetes.hostTools.foo = tool; } ];
+              (plain.extendModules {
+                modules = [ { chalkos.usr.links."bin/foo" = tool; } ];
               }).config.system.build.toplevel
           )
           {
@@ -90,13 +86,18 @@ in
               }
             }/bin/sh";
           };
+      # The script NixOS runs to load and reload the plain image's firewall.
+      firewall =
+        lib.findFirst (lib.hasSuffix "-nftables-rules")
+          (throw "the plain image's nftables.service runs no nftables-rules script")
+          plain.config.systemd.services.nftables.serviceConfig.ExecStart;
     in
     pkgs.runCommand "chalkos-no-shell" ({ nativeBuildInputs = [ pkgs.jq ]; } // refused) ''
       fail() { echo "error: $*" >&2; exit 1; }
       grep -q "the image's extra dependencies holds a shell" $shellScript/testBuildFailure.log \
-        || fail "the Kubernetes image builds with a host tool that is a shell script"
+        || fail "the plain image builds with a link below /usr to a shell script"
       grep -q "holds programs named after a shell" $programNamedSh/testBuildFailure.log \
-        || fail "the Kubernetes image builds with a host tool named sh"
+        || fail "the plain image builds with a link below /usr to a program named sh"
       ${lib.concatStrings (
         lib.mapAttrsToList (name: c: ''
           top=${c.system.build.toplevel}
@@ -111,15 +112,15 @@ in
           done
         '') images
       )}
-      grep -q '^ *table inet nixos-fw {' ${checkLib.firewall} || fail "the worker's firewall has no nixos-fw table"
+      grep -q '^ *table inet nixos-fw {' ${firewall} || fail "the plain image's firewall has no nixos-fw table"
       touch $out
     '';
 
-  # The release and feature images' ELF files that may run a shell: those that import system,
+  # The plain and release images' ELF files that may run a shell: those that import system,
   # popen or wordexp, which glibc runs /bin/sh for, and those that hold /bin/sh as a string, as Go
   # and execl do. Each must be on the allow-list, by its package's name without the version and its
-  # path below the package, such as frr/bin/vtysh, or a glob of those, with the reason it never
-  # runs a shell on a node. A new caller, as FRR's watchfrr was, fails the check: run it without
+  # path below the package, such as less/bin/less, or a glob of those, with the reason it never
+  # runs a shell on a node. A new caller fails the check: run it without
   # the shell, drop it from the image or add it here with its reason. The scan covers each
   # image's system and what its initrd's store paths reference. libkbdfile pipes a compressed
   # keymap or font through a tool only when it cannot open the tool's library, so each image's
@@ -128,7 +129,12 @@ in
   no-shell-calls =
     let
       release = self.releaseImages.${pkgs.stdenv.hostPlatform.system};
-      images = lib.attrValues release;
+      checked = {
+        plain = {
+          nixos = plain;
+        };
+      }
+      // release;
       keymaps = lib.concatStrings (
         lib.mapAttrsToList (
           name: image:
@@ -141,7 +147,7 @@ in
               || fail "the ${name}'s keymap ${c.console.keyMap} does not load with the decompression tools disabled"
             initrdZlib ${name} ${c.boot.initrd.systemd.package.kbd} ${c.system.build.initialRamdisk}/initrd
           ''
-        ) release
+        ) checked
       );
       closure = pkgs.closureInfo {
         rootPaths = lib.concatMap (
@@ -149,7 +155,7 @@ in
             toplevel
             chalkosInitrdSources
           ]
-        ) (images ++ lib.attrValues checkLib.featureImages);
+        ) (lib.attrValues checked);
       };
       allowed = {
         "glibc/lib/libc.so.6" = "implements system, popen and wordexp";
@@ -166,12 +172,8 @@ in
         "kmod/*" = "runs the install and remove commands of modprobe.d, which no image sets";
         "e2fsprogs/*" =
           "mke2fs -c and e2fsck -c run badblocks, debugfs runs a pager and libss runs a command after !; chalkos runs mke2fs and e2fsck without -c";
-        "frr/bin/vtysh" = "runs VTYSH_PAGER as a pager, which chalkos's vtysh -c and -b leave unset";
-        "frr/lib/libfrr.so*" = "show configuration compare runs diff, which nothing asks";
-        "frr/libexec/frr/nhrpd" = "asks strongSwan's ipsec for its directory; no image runs nhrpd";
         "chrony/bin/chronyd" =
           "mails a clock change through the mailonchange directive, which chrony.conf never sets";
-        "dnsmasq/bin/dnsmasq" = "runs dhcp-script, which the router's dnsmasq config never sets";
         "gnused/bin/sed" = "the e command and the e flag of s, which no unit's sed script uses";
         "kbd/bin/spawn_console" = "nothing runs it";
         "kbd/bin/spawn_login" = allowed."kbd/bin/spawn_console";
@@ -200,14 +202,6 @@ in
         "nixos-init/bin/nixos-init" =
           "links /bin/sh when the bootspec names a shell, which the no-shell check holds it does not";
         "nixos-system-nixos/init" = allowed."nixos-init/bin/nixos-init";
-        "cni-plugins-chalkos/bin/portmap" = "a string of Go's tables, which no code executes";
-        "chalkd/bin/chalkd" = "the command of flannel's container, which runs in the container";
-        "nvidia-driver-root/bin/nvidia-smi" =
-          "NVIDIA's closed driver, which the GPU operator's containers run from the driver root; on the node, which has no /bin/sh, such a call fails instead of running a shell";
-        "nvidia-driver-root/lib64/libcudadebugger.so*" = allowed."nvidia-driver-root/bin/nvidia-smi";
-        "nvidia-driver-root/lib64/libnvidia-nvvm.so*" = allowed."nvidia-driver-root/bin/nvidia-smi";
-        "open-iscsi-chalkos/bin/*" =
-          "runs iscsid.conf's iscsid.startup when iscsid does not answer, which the image's iscsid.conf leaves unset";
       };
     in
     pkgs.runCommand "chalkos-no-shell-calls" { nativeBuildInputs = [ pkgs.pax-utils ]; } ''
@@ -243,31 +237,39 @@ in
       touch $out
     '';
 
-  # No writable file system of the worker or the router lets a file run as a program, take
-  # set-user-ID effect or open as a device, as fstab gives their options: the root tmpfs, /run,
-  # /dev/shm, the outputs' tmpfs and the ESP. /dev, which holds the devices, is noexec. The
-  # worker's exec paths, containerd's and the kubelet's roots, reach chalkos-storage's generator,
-  # which mounts them, and containerd and the kubelet wait for them; the router has none. Every
-  # unit that chalkos's modules define or change in the images of the unit checks runs programs
-  # from the store alone, through chalkosLib.sandbox.noExec, or is one of mayExec, with the reason
-  # it may not.
+  # No writable file system of the plain image lets a file run as a program, take set-user-ID
+  # effect or open as a device, as fstab gives their options: the root tmpfs, /run, /dev/shm, the
+  # outputs' tmpfs and the ESP. /dev, which holds the devices, is noexec. The plain image has no
+  # exec paths; those an image's modules add reach chalkos-storage's generator, which mounts them.
+  # Every unit that chalkos's modules define or change in the images of the unit checks runs
+  # programs from the store alone, through chalkosLib.sandbox.noExec, or is one of mayExec, with
+  # the reason it may not.
   noexec-mounts =
     let
       images = {
-        worker = worker.config;
-        router = router.config;
+        plain = plain.config;
       };
+      # The plain image with exec paths of its own.
+      withExecPaths =
+        (plain.extendModules {
+          modules = [
+            {
+              chalkos.storage.execPaths = {
+                "/var/lib/acme" = {
+                  suid = true;
+                };
+                "/var/lib/acme-dev" = {
+                  dev = true;
+                };
+              };
+            }
+          ];
+        }).config;
       # The units of chalkos's modules that may run programs from outside the store, by the
       # reason: a unit whose mounts the host must see can have no mount namespace of its own, and
       # systemd's units keep the sandboxes systemd gives them.
       mayExec = {
         chalkd = "mounts volumes and the ESP, which the host must see";
-        chalkos-nat64 = "ip netns add mounts each instance's namespace on /run/netns";
-        containerd = "mounts the containers' file systems, which run from its exec path";
-        iscsid = "Longhorn runs iscsiadm in its mount and network namespaces, which must be the host's";
-        kubelet = "mounts the pods' volumes, whose programs run from its exec path";
-        systemd-networkd = "systemd's; the router gives it credentials alone";
-        systemd-sysctl = "systemd's; the router orders it alone";
         systemd-bless-boot = "systemd's; chalkos names its ESP alone";
       };
       noExec =
@@ -329,61 +331,29 @@ in
         ++ lib.optional (
           c.boot.kernel.sysctl."fs.protected_regular" != 2
         ) "the ${name}'s fs.protected_regular is not 2";
-      w = images.worker;
-      requiresMountsFor =
-        unit: lib.toList (w.systemd.services.${unit}.unitConfig.RequiresMountsFor or [ ]);
       failures =
         lib.concatLists (lib.mapAttrsToList mountFailures images)
-        ++ lib.optional (
-          w.chalkos.storage.execPaths != {
-            "/var/lib/containerd" = {
-              suid = true;
-              dev = false;
-            };
-            "/var/lib/kubelet" = {
-              suid = false;
-              dev = true;
-            };
-          }
-        ) "the worker's exec paths are ${builtins.toJSON w.chalkos.storage.execPaths}"
-        ++ lib.optional (
-          !lib.elem "/var/lib/containerd" (requiresMountsFor "containerd")
-        ) "containerd does not wait for /var/lib/containerd"
-        ++ lib.optional (
-          !lib.elem "/var/lib/kubelet" (requiresMountsFor "kubelet")
-        ) "the kubelet does not wait for /var/lib/kubelet"
+        ++
+          lib.optional (images.plain.chalkos.storage.execPaths != { })
+            "the plain image has exec paths: ${toString (lib.attrNames images.plain.chalkos.storage.execPaths)}"
         ++ lib.concatLists (lib.mapAttrsToList unitFailures units)
-        ++ lib.optional (lib.any (unit: !lib.elem unit units.worker) [
-          "chalkos-console"
-          "chalkos-registry"
-          "chalkos-kubernetes"
-        ]) "the worker lacks a unit the check expects of it"
-        ++ lib.optional (lib.any (unit: !lib.elem unit units.router) [
-          "chalkos-console"
-          "chalkos-firewall"
-          "frr-bgpd"
-          "kea-dhcp4@"
-          "unbound@"
-          "dnsmasq-relay@"
-          "chronyd"
-        ]) "the router lacks a unit the check expects of it"
+        ++ lib.optional (
+          !lib.elem "chalkos-console" units.plain
+        ) "the plain image lacks a unit the check expects of it"
         ++ map (
           unit:
           "mayExec in nix/checks/hardening.nix lists ${unit}, which no image's node modules define without noExec"
-        ) stale
-        ++ lib.optional (
-          images.router.chalkos.storage.execPaths != { }
-        ) "the router has exec paths: ${toString (lib.attrNames images.router.chalkos.storage.execPaths)}";
+        ) stale;
     in
     pkgs.runCommand "chalkos-noexec-mounts" { } ''
       fail() { echo "error: $*" >&2; exit 1; }
       ${lib.concatMapStrings (f: "fail ${lib.escapeShellArg f}\n") failures}
-      generator=${w.systemd.generators.chalkos-storage}
-      for arg in --exec-path /var/lib/containerd=exec,suid,nodev /var/lib/kubelet=exec,nosuid,dev; do
-        grep -qaF -- "$arg" $generator || fail "the worker's storage generator lacks $arg"
+      generator=${withExecPaths.systemd.generators.chalkos-storage}
+      for arg in --exec-path /var/lib/acme=exec,suid,nodev /var/lib/acme-dev=exec,nosuid,dev; do
+        grep -qaF -- "$arg" $generator || fail "the storage generator of an image with exec paths lacks $arg"
       done
-      ! grep -qaF -- --exec-path ${images.router.systemd.generators.chalkos-storage} \
-        || fail "the router's storage generator mounts exec paths"
+      ! grep -qaF -- --exec-path ${images.plain.systemd.generators.chalkos-storage} \
+        || fail "the plain image's storage generator mounts exec paths"
       touch $out
     '';
 
@@ -402,13 +372,6 @@ in
         chalkos-health = "decides the boot's health: it asks chalkd, reads the ESP and EFI variables, records a failed boot on STATE and reboots; the capabilities this takes are not yet tested on a node";
         chalkos-links = "has udev read its rules again and replays the network devices' add events through /sys, which a sandbox's read-only /sys stops; the capabilities this takes are not yet tested on a node";
         chalkos-chrony-dhcp = "runs chronyc, which binds its socket in chronyd's directory, and ignores its failure, so a missing capability would go unnoticed";
-        chalkos-kubernetes = "prepares the node's Kubernetes certificates, kubeconfigs and kubelet flags and fills the firewall's VXLAN table; the capabilities this takes are not yet tested on a node";
-        chalkos-controlplane = "makes etcd's directory and loads or deletes the control plane's nftables table; the capabilities this takes are not yet tested on a node";
-        chalkos-nvidia-cdi = "makes NVIDIA's device nodes, and NVML, which runs as root, those of each GPU";
-        containerd = "runs the containers, privileged ones among them, with every capability its bounding set keeps; it drops CAP_SYS_MODULE and CAP_MAC_ADMIN";
-        kubelet = "mounts the pods' volumes and manages their cgroups and devices";
-        systemd-networkd = "systemd's; the router gives it credentials alone";
-        systemd-sysctl = "systemd's; the router orders it alone";
         systemd-bless-boot = "systemd's; chalkos names its ESP alone";
       };
       # Whether the unit keeps every capability: an empty list writes no CapabilityBoundingSet=, and

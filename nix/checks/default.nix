@@ -24,7 +24,6 @@ let
         pkgs
         self
         testing
-        fixtures
         ;
     };
   };

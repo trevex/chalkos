@@ -2,8 +2,7 @@
 # matches, with the image directories the variables named give and the further variables given.
 { pkgs, checkLib, ... }:
 let
-  inherit (pkgs) lib;
-  inherit (checkLib) chalkPkgs testEnv;
+  inherit (checkLib) testEnv;
   e2e =
     name: pattern: imageDirs: vars:
     pkgs.runCommand "chalkos-e2e-${name}"
@@ -21,7 +20,6 @@ let
         ${checkLib.runTests "chalklab-e2e -test.v -test.run '${pattern}' -test.timeout 60m"}
         touch $out
       '';
-  kubernetesImages = "${chalkPkgs.test-kubernetes-images}/images.json";
   # A disk that a previous system left with an LVM volume group on its one partition, as the
   # installer's target: the group's volume stays inactive, so the install can wipe the disk. The
   # volume is created without activating it, which needs no device mapper in the build's VM.
@@ -64,28 +62,4 @@ in
     "CHALKLAB_UPGRADE_IMAGE_DIR"
     "CHALKLAB_UNHEALTHY_IMAGE_DIR"
   ] { };
-  e2e-kubernetes = e2e "kubernetes" "^TestKubernetesCluster$" [ "CHALKLAB_K8S_IMAGE_DIR" ] {
-    CHALKLAB_CHALKLAB = lib.getExe pkgs.chalkos.chalklab;
-    CHALKLAB_K8S_IMAGES = kubernetesImages;
-    CHALKLAB_OUTSIDE_MODULE = "${chalkPkgs.test-outside-module}/chalkos_e2e_outside.ko";
-  };
-  e2e-router =
-    e2e "router" "^TestRouterLab$"
-      [
-        "CHALKLAB_ROUTER_IMAGE_DIR"
-        "CHALKLAB_K8S_IMAGE_DIR"
-      ]
-      {
-        CHALKLAB_CHALKLAB = lib.getExe pkgs.chalkos.chalklab;
-        CHALKLAB_K8S_IMAGES = kubernetesImages;
-      };
-  e2e-kubernetes-ha =
-    e2e "kubernetes-ha" "^TestKubernetesHA$"
-      [
-        "CHALKLAB_K8S_HA_IMAGE_DIR"
-        "CHALKLAB_K8S_HA_UPGRADE_IMAGE_DIR"
-      ]
-      {
-        CHALKLAB_K8S_IMAGES = kubernetesImages;
-      };
 }

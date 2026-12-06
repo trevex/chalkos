@@ -135,8 +135,7 @@ in
   # whose fsck.<type> is missing. The tools reference nothing of the original and btrfsck links to
   # btrfs within the copy, so btrfs-progs is not rebuilt. containerd builds against btrfs-progs's
   # headers and references nothing of it: built against the original, it stays the binary
-  # cache's. The overlay goes first, as Kubernetes's module overlays containerd with a copy of its
-  # binaries.
+  # cache's. The overlay goes first, so a flavor's module may overlay containerd again.
   nixpkgs.overlays = lib.mkBefore [
     (final: prev: {
       btrfs-progs = final.chalkos.trimPackage {

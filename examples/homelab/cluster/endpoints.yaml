@@ -1,9 +1,0 @@
-# The API server's endpoint, the VIP of cluster.yaml.
-apiVersion: chalkos.dev/v1alpha1
-kind: Endpoint
-metadata: {name: api}
-spec:
-  addresses: ["fdc8:a1b2:c3d4:ff::10"]
-  ports:
-    - {name: apiserver, port: 6443}
-    - {name: chalkd, port: 50000}

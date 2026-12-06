@@ -26,7 +26,7 @@ in
     );
     default = { };
     example = {
-      "/var/lib/containerd".suid = true;
+      "/var/lib/acmedb".suid = true;
     };
     description = ''
       Directories programs run from, below the noexec VAR or root, by absolute path. Each is

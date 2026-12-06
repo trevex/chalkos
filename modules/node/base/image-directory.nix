@@ -120,7 +120,7 @@ in
       `chalkbuild oci` writes into the manifest. The image sets
       `org.opencontainers.image.revision` and `org.opencontainers.image.version` from mkImage's
       [`revision`](mkimages.md#revision) and [`tag`](mkimages.md#tag) when it is given them, and
-      a flavor adds its own, such as the Kubernetes flavor's `dev.chalkos.kubernetes.version`.
+      a flavor may add its own.
       Like the revision and tag, they change no root hash.
     '';
   };

@@ -1,35 +1,17 @@
 # The images the checks and the documentation evaluate without booting them, from one call of
-# mkImages so each is evaluated once: docs, with the Kubernetes flavor; plain, without a flavor;
-# edge, a router image; and examples, with the Kubernetes flavor and the BGP, Rack and Hardware
-# extensions.
+# mkImages so each is evaluated once: plain, without a flavor; and examples, with the Rack and
+# Hardware extensions of examples/extensions.
 { self }:
-let
-  inherit (self.nixosModules) kubernetes router;
-in
 self.lib.mkImages {
   images = [
-    {
-      name = "docs-metal";
-      platform = "metal";
-      modules = [ kubernetes ];
-    }
     {
       name = "plain-metal";
       platform = "metal";
     }
     {
-      name = "edge-metal";
-      platform = "metal";
-      modules = [ router ];
-    }
-    {
       name = "examples-metal";
       platform = "metal";
-      modules = [
-        kubernetes
-        ../../examples/bgp-extension/extensions
-        ../../examples/extensions
-      ];
+      modules = [ ../../examples/extensions ];
     }
   ];
 }

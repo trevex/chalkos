@@ -17,7 +17,6 @@ buildGoProgram {
     ../../pkg/chalkd
     ../../pkg/check
     ../../pkg/client
-    ../../pkg/clustersecrets
     ../../pkg/command
     ../../pkg/config
     ../../pkg/contract
@@ -39,7 +38,6 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/materials
-    ../../pkg/kubernetes
     ../../pkg/flavor
     ../../pkg/modulepolicy
     ../../pkg/nodeconfig
@@ -50,22 +48,15 @@ buildGoProgram {
     ../../pkg/trustlists
     ../../pkg/reason
     ../../pkg/refusals
-    ../../pkg/router
     ../../pkg/rules
     ../../pkg/networkdschema
     ../../pkg/schema
-    # The flavor contract and the SDK flavors chalkd's plugins return: the Kubernetes flavor's
-    # image facts alone, and the router flavor, whose status reads the router's status view.
+    # The flavor contract chalkd's plugins return.
     ../../pkg/sdk/flavor
-    ../../pkg/sdk/flavors/kubernetes/kubefacts
-    ../../pkg/sdk/flavors/router
-    ../../pkg/statusview
     ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage
     ../../pkg/storeslot
-    ../../pkg/frr/credentials
-    ../../pkg/frr/status
     ../../pkg/tool
     ../../pkg/uki
     ../../pkg/upgrade

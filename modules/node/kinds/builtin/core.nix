@@ -45,12 +45,12 @@ in
           type = types.nullOr (types.strMatching lowerDNSName);
           default = null;
           fixed = "cluster";
-          description = "DNS name of the endpoint, in lower case. URLs, kubeconfigs and the API server certificate name it; health checks and the VIP keep using the addresses.";
+          description = "DNS name of the endpoint, in lower case, which URLs and certificates name; health checks keep using the addresses.";
         };
         addresses = chalkosLib.mkOption {
           type = types.nonEmptyListOf address;
           fixed = "cluster";
-          description = "The endpoint's addresses, at most one per family for a Kubernetes API server's.";
+          description = "The endpoint's addresses.";
         };
         ports = chalkosLib.mkOption {
           type = types.listOf (

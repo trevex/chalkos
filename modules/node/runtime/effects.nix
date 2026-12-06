@@ -142,11 +142,10 @@ let
       chalkd = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "[a-z][a-z0-9-]*:[a-z][a-z0-9-]*");
         default = null;
-        example = "kubernetes:reload";
+        example = "acmedb:reload";
         description = ''
           An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`,
-          such as `kubernetes:restart`, which starts chalkd's Kubernetes loops again, or
-          `kubernetes:reload`, which starts the control plane's loop again. chalkd runs the
+          such as one that starts a loop of the flavor's chalkd plugin again. chalkd runs the
           actions of the due effects once each, after their batch's restarts. The flavor must be
           the image's.
         '';
@@ -185,24 +184,9 @@ let
     name: e:
     let
       where = "chalkos.effects.${name}";
-      # The flavor an effect's chalkd action names, or a run of chalkd <flavor> <command> does.
+      # The flavor an effect's chalkd action names.
       chalkdFlavor = if e.chalkd == null then null else lib.head (lib.splitString ":" e.chalkd);
-      runWords = if e.run == null then [ ] else chalkosLib.internal.argv e.run;
-      # A run of chalkd whose subcommand is the name of a flavor of chalkos runs that flavor's
-      # command; chalkd's own subcommands name no flavor.
-      runFlavor =
-        if
-          lib.length runWords >= 2
-          && baseNameOf (lib.head runWords) == "chalkd"
-          && lib.elem (lib.elemAt runWords 1) chalkosLib.internal.flavorNames
-        then
-          lib.elemAt runWords 1
-        else
-          null;
-      missing = lib.filter (f: f != null && f != flavor) [
-        chalkdFlavor
-        runFlavor
-      ];
+      missing = lib.filter (f: f != null && f != flavor) [ chalkdFlavor ];
     in
     map (
       o:

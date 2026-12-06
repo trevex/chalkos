@@ -12,7 +12,6 @@ buildGoProgram {
     ../../pkg/constants
     ../../pkg/strs
     ../../pkg/jsonfile
-    ../../pkg/flavor
     ../../pkg/pki
     ../../pkg/reason
     ../../pkg/statusview

@@ -1,9 +1,0 @@
-# cp1 on the lab network: the API server of the only control plane.
-apiVersion: chalkos.dev/v1alpha1
-kind: Endpoint
-metadata: {name: api}
-spec:
-  addresses: [192.168.123.11]
-  ports:
-    - {name: apiserver, port: 6443}
-    - {name: chalkd, port: 50000}
