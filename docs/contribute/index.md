@@ -38,7 +38,7 @@ These pages take a first change from setup to commit.
 
     ---
 
-    Checklists for adding an API method, a chalkctl command, a built-in kind, a router feature or a flavor, and for updating a Kubernetes release
+    Checklists for adding a node API method, a chalkctl command or a built-in kind, and for supporting a flavor of your own
 
 -   __[Code conventions](conventions.md)__
 
@@ -78,7 +78,7 @@ These pages are for maintainers: continuous integration, releases and dependency
 
     ---
 
-    How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions, the Kubernetes releases and the flake's inputs up to date
+    How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions and the flake's inputs up to date
 
 </div>
 <!-- end docgen cards -->
@@ -170,7 +170,7 @@ A change needs:
   for what needs a booted node, and extends an existing end-to-end test where it can.
   [Testing](testing.md) explains which to write and the budget the VM tests keep to.
 - Documentation of what the change does for a user: the command help in
-  `pkg/chalkctl/help.go`, `pkg/chalkctl/flavors/*/help.go`, `pkg/chalklab/help.go` or
+  `pkg/chalkctl/help.go`, `pkg/chalklab/help.go` or
   `pkg/chalkbuild/help.go`, an option's description in `modules/`, a comment in a proto file
   below `api/chalkos/`, and the hand-written pages it affects.
   [Writing documentation](writing-docs.md) explains how.

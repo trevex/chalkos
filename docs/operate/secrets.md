@@ -16,7 +16,10 @@ The secrets file is a JSON document of version 4 with two levels. Core material 
 the OS CA, the secret every node's recovery key derives from, the age recipients the file is
 encrypted to, the trust generation and the two revocation lists. Under `clusters`, each cluster of
 the fleet documents has a part of its own: its flavor, its node CA, and the managed materials its
-images declare, such as a Kubernetes cluster's CAs, service-account key and encryption key.
+images declare, such as the replication CA and cluster token of a database flavor. The examples on
+this page follow a fleet of two clusters: `db`, whose image carries the database flavor `acmedb` of
+[Declare managed materials](../build/pass-secrets.md#declare-managed-materials), and `site`, whose
+image carries no flavor.
 
 ```json
 {
@@ -30,17 +33,15 @@ images declare, such as a Kubernetes cluster's CAs, service-account key and encr
   "retired": {"version": 1, "list": "eyJ2ZXJzaW9uIjoxLC…", "signature": "MEQCIF…"},
   "longestClientLifetime": "17520h0m0s",
   "clusters": {
-    "lab": {
-      "flavor": "kubernetes",
+    "db": {
+      "flavor": "acmedb",
       "nodeCA": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}},
       "materials": {
-        "ca": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}, "declaration": "sha256:…"},
-        "serviceAccountKey": {"type": "signing-key", "current": {"key": "…"}, "declaration": "sha256:…"},
-        "encryptionKey": {"type": "named-symmetric-key", "current": {"name": "chalkos-20261204t093000z", "key": "…"}, "declaration": "sha256:…"}
+        "replicationCA": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}, "declaration": "sha256:…"},
+        "clusterToken": {"type": "random", "current": {"value": "…"}, "declaration": "sha256:…"}
       }
     },
-    "edge": {
-      "flavor": "router",
+    "site": {
       "nodeCA": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}}
     }
   }
@@ -54,15 +55,15 @@ images declare, such as a Kubernetes cluster's CAs, service-account key and encr
   `declaration` it was generated from. `orphaned` marks a material no image of its cluster
   declares any more.
 - Every cluster holds a node CA of its own, signed by the OS CA, whose subject names the cluster,
-  such as `chalkos node CA lab 2026-12`. It issues the certificates of that cluster's nodes alone.
+  such as `chalkos node CA site 2026-12`. It issues the certificates of that cluster's nodes alone.
 - `trustGeneration` moves on with every change of what nodes trust or refuse: each phase of an OS
   CA or node CA rotation, a new cluster's node CA, and every change of the lists. Nodes keep the
   highest generation they were given, and chalkctl refuses a file whose generation is lower than
   theirs, as a stale copy:
 
     ```console
-    $ chalkctl config apply --cluster lab --secrets old-secrets.age
-    chalkctl: the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. A rotation or revocation finished with a newer copy of old-secrets.age; use that copy. Nothing was delivered
+    $ chalkctl config apply --cluster site --secrets old-secrets.age
+    chalkctl: the secrets file is stale: trust generation 6 is older than 8, which node1 and node2 hold. A rotation or revocation finished with a newer copy of old-secrets.age; use that copy. Nothing was delivered
     ```
 
 - `revocations` and `retired` are the revocation list, a cutoff per name, and the retired names.
@@ -75,9 +76,8 @@ images declare, such as a Kubernetes cluster's CAs, service-account key and encr
   certificate for. `chalkctl node prune-revoked` keeps a cutoff until that long, or a node
   certificate's year when that is longer, has passed since it, so a cutoff stays while a
   certificate it refuses is still valid. `chalkctl client new` raises it and never lowers it.
-- `pendingRevocations` lists, per cluster, the retired names whose flavor part failed, such as
-  the Kubernetes API server's admission policy while no control plane answered. The cluster's next
-  command runs them again first.
+- `pendingRevocations` lists, per cluster, the retired names whose flavor part failed, as when no
+  node of the cluster answered. The cluster's next command runs them again first.
 
 Whoever holds the file can install a node into any cluster of the fleet, issue themselves any
 client certificate and decrypt every node's disks with physical access to them.
@@ -100,15 +100,9 @@ the images of the cluster's pools declare, for each image already built:
 ```console
 $ chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)" \
     --recipient age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
-edge  nodeCA             x509-ca                         generated
-lab   nodeCA             x509-ca                         generated
-lab   ca                 x509-ca, CN kubernetes          generated
-lab   encryptionKey      named-symmetric-key, 32 bytes   generated
-lab   etcdCA             x509-ca, CN etcd-ca             generated
-lab   frontProxyCA       x509-ca, CN front-proxy-ca      generated
-lab   kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
-lab   serviceAccountKey  signing-key, ecdsa-p256         generated
-edge: the image router-metal is not built yet; run chalkctl secrets sync --cluster edge once it is
+db    nodeCA  x509-ca  generated
+site  nodeCA  x509-ca  generated
+db: the image acmedb-metal is not built yet; run chalkctl secrets sync --cluster db once it is
 encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation, age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
 wrote secrets.age and secrets.pub.json
 ```
@@ -171,8 +165,9 @@ file in step: it adds the clusters the file lacks, with their node CA, and gener
 declared material the file lacks.
 
 ```console
-$ chalkctl secrets sync --cluster db-a
-db-a  clusterToken  random, 32 bytes  generated
+$ chalkctl secrets sync --cluster db
+db  clusterToken   random, 32 bytes                generated
+db  replicationCA  x509-ca, CN acmedb replication  generated
 secrets.age: store version 318 → 319
 ```
 
@@ -198,8 +193,8 @@ new one. Prune keeps a material the fleet's images declare again, and it refuses
 image is not built or that has no StaticMachinePool:
 
 ```console
-$ chalkctl secrets prune --cluster lab
-lab  oldToken  random  removed
+$ chalkctl secrets prune --cluster db
+db  oldToken  random  removed
 secrets.age: store version 319 → 320
 ```
 
@@ -207,9 +202,9 @@ secrets.age: store version 319 → 320
 they change any node. An image that declares a material the file lacks stops the command:
 
 ```console
-$ chalkctl config apply --cluster db-a
-chalkctl: cluster db-a: the image acmedb-metal@9f86d081884c declares materials the secrets file lacks:
-  clusterToken (random). Generate them with chalkctl secrets sync --cluster db-a; nothing was delivered
+$ chalkctl config apply --cluster db
+chalkctl: cluster db: the image acmedb-metal@9f86d081884c declares materials the secrets file lacks:
+  clusterToken (random). Generate them with chalkctl secrets sync --cluster db; nothing was delivered
 ```
 
 An image that declares a material the file holds as another type stops the command too. A sync
@@ -219,8 +214,8 @@ A material whose declared generation parameters changed since it was generated g
 and the command goes on with the value the file holds:
 
 ```console
-$ chalkctl config apply --cluster lab
-chalkctl: warning: cluster lab: material ca: generation parameters changed; rotate to adopt them
+$ chalkctl config apply --cluster db
+chalkctl: warning: cluster db: material replicationCA: generation parameters changed; rotate to adopt them
 ```
 
 ## Generate the fleet's secrets with SOPS
@@ -275,23 +270,22 @@ A target is one of these:
 |---|---|
 | `os-ca` | the OS CA, on the nodes of every cluster; it signs each cluster's node CA anew with its key |
 | `<cluster>/node-ca` | the node CA of one cluster |
-| `<cluster>/<material>` | a material the cluster's images declare, such as `lab/serviceAccountKey` |
-| `<cluster>/<group>` | the materials of a group together, such as `lab/cas`, the four Kubernetes CAs |
+| `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
+| `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
 
 On a fleet of one cluster, or with `--cluster`, the name alone names the target, as in
-`chalkctl rotate cas`. A material that belongs to a group rotates with its group. A leaf is issued
+`chalkctl rotate replicationCA`. A material that belongs to a group rotates with its group. A leaf is issued
 per node and never rotated by name: rotate the material that issues it.
 
 ```sh
-chalkctl rotate lab/cas --secrets=secrets.enc.json
-chalkctl rotate lab/node-ca --secrets=secrets.enc.json
+chalkctl rotate db/replicationCA --secrets=secrets.enc.json
+chalkctl rotate site/node-ca --secrets=secrets.enc.json
 ```
 
 Follow the command's instructions at each pause. For SOPS, use version 3.11 or newer: chalkctl
 updates the file in place, using its existing SOPS keys and encryption settings. Native JSON and
-age bundles also support `--out`, which a rotation from standard input needs. See the
-[Kubernetes CA rotation guide](../kubernetes/rotate-kubernetes-cas.md) and the
-[OS CA rotation guide](access.md#rotate-the-os-ca).
+age bundles also support `--out`, which a rotation from standard input needs.
+[Rotate the OS CA](access.md#rotate-the-os-ca) walks through the OS CA's rotation.
 
 ### What the file records
 
@@ -319,7 +313,7 @@ file as it is.
 gives them. It waits for a lock another command holds and says so:
 
 ```text
-waiting for the run of lab (chalkctl rotate lab/serviceAccountKey (pid 41377))
+waiting for the run of db (chalkctl rotate db/clusterToken (pid 41377))
 ```
 
 With `--out`, or with the secrets from standard input, it holds the secrets file's lock for the
@@ -344,8 +338,8 @@ With the secrets file, `chalkctl status` lists the rotations that run and those 
 due from the renewal window of the CA it replaces, two thirds into its lifetime:
 
 ```text
-rotation running: lab/serviceAccountKey, phase refresh (applied)
-rotation due: lab/cas expires 2027-03-01 (renewal window since 2026-12-01); run chalkctl rotate lab/cas
+rotation running: db/clusterToken, phase refresh (applied)
+rotation due: db/replicationCA expires 2027-03-01 (renewal window since 2026-12-01); run chalkctl rotate db/replicationCA
 ```
 
 A `rotationPolicy` of `{auto: true}` on the `Fleet`, or on a `Cluster`, which narrows the Fleet's,
@@ -357,8 +351,8 @@ names until it does.
 
 A `Secret` document is a config document, unrelated to the secrets file. It holds values that
 the node's services read, such as the access token of a private registry, and it reaches the node
-with the rest of the node's config. In the cluster-metal template, a file such as
-`cluster/registry.yaml` gives the three nodes one, which a `Registry` names in a `secretRef`, as
+with the rest of the node's config. A file such as `cluster/registry.yaml` gives every node of the
+cluster `site` one, which a `Registry` names in a `secretRef`, as
 [Registries and mirrors](registries.md#give-the-nodes-the-registrys-credentials) shows:
 
 ```yaml title="cluster/registry.yaml"

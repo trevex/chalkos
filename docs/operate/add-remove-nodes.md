@@ -6,8 +6,9 @@ description: "Add a node to the fleet documents and install it, reinstall a node
 # Add and remove nodes
 
 This page is for an operator who changes which machines belong to a running cluster. It adds a
-worker `w1` to the cluster of the `cluster-metal` template, reinstalls a node on its machine,
-revokes a node's old certificates, and retires `w1` when its machine leaves for good. At the end
+fourth server, `node4`, to the cluster `site` of three servers that
+[Set up your workstation](workstation.md#lay-out-the-repository) lays out, reinstalls a node on its
+machine, revokes a node's old certificates, and retires `node4` when its machine leaves for good. At the end
 the fleet documents name exactly the nodes that run, and `chalkctl validate` accepts them.
 
 ## Before you begin
@@ -22,22 +23,16 @@ You need to know the new machine's disks and network interfaces, as for any node
 
 A new node needs an entry in a pool's `nodes` and a file of its own. Its name, the key in
 `nodes`, stays the node's name until it is reinstalled. Its recovery key derives from that
-name. The cluster gains a worker `w1` on the network of the control planes. Its file
-`nodes/w1.yaml` is a copy of `cp1`'s with the new machine's disk, the MAC address of its port,
-the address `192.168.1.14` and `type: worker`:
+name. The cluster gains a server `node4` on the network of the others. Its file
+`nodes/node4.yaml` is a copy of `node1`'s with the new machine's disk, the MAC address of its port
+and the address `192.168.1.14`:
 
-```yaml title="nodes/w1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Node
-metadata: {name: default}
-spec:
-  type: worker
----
+```yaml title="nodes/node4.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}
 spec:
-  disk: {path: /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100003}
+  disk: {path: /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100004}
 ---
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -47,99 +42,75 @@ spec:
   network: {address: [192.168.1.14/24], gateway: 192.168.1.1, dns: [192.168.1.1]}
 ```
 
-The fleet documents name `w1` with its address and file in the pool `control-plane`, here, which
-gives it the image, and its cluster gives it the files of `cluster/`, as it does the control
-planes. A pool `workers` of its own would hold the workers apart:
+The fleet documents name `node4` with its address and file in the pool `servers`, which gives it
+the image, and its cluster gives it the files of `cluster/`, as it does the other nodes. A pool of
+its own would give it another image:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
-metadata: {name: cluster}
+metadata: {name: site}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
+  secrets: {file: {path: secrets.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
-metadata: {name: cluster}
+metadata: {name: site}
 spec:
-  flavor: kubernetes
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: servers}
 spec:
-  clusterRef: {name: cluster}
+  clusterRef: {name: site}
   imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
-    w1: {address: 192.168.1.14, files: [nodes/w1.yaml]}
+    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
+    node4: {address: 192.168.1.14, files: [nodes/node4.yaml]}
 ```
 
 Check the new node's config against its image:
 
 ```console
-$ chalkctl validate w1
-w1: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config d293e0172dbc6c5bef6eba9da6cd05d1ec9ae19c1a93f604662d1dc5adc2dd41
+$ chalkctl validate node4
+node4: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config d293e0172dbc6c5bef6eba9da6cd05d1ec9ae19c1a93f604662d1dc5adc2dd41
 ```
 
-Adding a node changes no other node's config, so the other nodes need no `config apply`.
-
-With the Kubernetes flavor, the `Node` document sets the node's type. `type: worker` makes `w1` a
-worker. A node with `type: controlplane` joins etcd and the control plane. Grow the control planes
-to an odd number, as [Add a control plane](../kubernetes/ha-control-plane.md#add-a-control-plane)
-explains.
-
-In a cluster with a `ClusterRegistry`, a new control plane changes the other nodes' config: every
-control plane serves the cluster registry, so its address goes into the document's `endpoints`
-before you install it, and its config is refused until the list names it. Apply the config to
-every node, and after the install push the cluster registry's images again, so the new endpoint
-holds them. [Add or remove a control plane](../kubernetes/cluster-registry.md#add-or-remove-a-control-plane)
-lists the steps.
+Adding a node changes no other node's config, so the other nodes need no `config apply`. An
+image whose flavor gives nodes roles reads the new node's role from its config; the flavor's own
+documentation says which roles a cluster can grow by.
 
 ## Install the new node
 
-Install `w1` as [Install a node](install.md) describes: boot it into maintenance mode, note the
+Install `node4` as [Install a node](install.md) describes: boot it into maintenance mode, note the
 address and the fingerprint, and run `chalkctl install`:
 
 ```sh
-chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 `<address>` and `<fingerprint>` are the ones the console shows.
-
-!!! note "With the Kubernetes flavor, the new node joins on its own"
-
-    The cluster runs already, so the new node needs no bootstrap. A worker registers with the
-    cluster endpoint with the kubelet certificate chalkctl gave it. A control plane joins etcd
-    and the control plane.
 
 ## Reinstall a node on its machine
 
 A reinstall gives a node a new disk layout, new keys sealed to its TPM and a fresh VAR, from the
 node's config in the fleet documents' files. Everything on its disks is lost. chalkctl has no
 command that wipes or resets a whole node. An installed node runs no maintenance mode, so chalkctl
-cannot reach it for an install until it boots the installer again.
+cannot reach it for an install until it boots the installer again. When the image's flavor keeps
+state across nodes, take the node out of it first, as the flavor's documentation describes.
 
-!!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
-
-    Drain a worker with `kubectl drain w1`, and uncordon it with `kubectl uncordon w1` once it is
-    `Ready` again. Its kubelet registers its Node again. Take a control plane out of etcd with
-    `chalkctl etcd leave` before the reinstall, so that the others keep a correct membership. It
-    joins etcd as a new member.
-    [Reinstall a control plane](../kubernetes/ha-control-plane.md#reinstall-a-control-plane)
-    shows the commands.
-
-To reinstall `w1`:
+To reinstall `node4`:
 
 1. Boot the machine into the installer, through its BMC or its boot menu.
 2. Install the node, and let the installer replace what the disk holds:
 
     ```sh
-    chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \
+    chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \
       --wipe-disk
     ```
 
@@ -158,37 +129,24 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 
 Removing a node retires its name and takes it out of the fleet documents and the repository. A
 retired name is never issued a certificate again, so the machine cannot come back with the
-certificates it still holds.
+certificates it still holds. When the image's flavor keeps state across nodes, take the node out
+of it first, as the flavor's documentation describes.
 
-!!! note "With the Kubernetes flavor, take the node out of Kubernetes before step 1"
+To remove `node4`:
 
-    Drain a worker with `kubectl drain w1`. Take a control plane out of etcd with
-    `chalkctl etcd leave`, which refuses when the remaining voters would lose their quorum.
-    [Remove a control plane](../kubernetes/ha-control-plane.md#remove-a-control-plane) covers the
-    control plane. A control plane whose machine is gone leaves through the others, as
-    [Replace a failed machine](../kubernetes/ha-control-plane.md#replace-a-failed-machine)
-    describes.
-
-To remove `w1`:
-
-1. Retire the name with `chalkctl node revoke w1 --retire`, as
+1. Retire the name with `chalkctl node revoke node4 --retire`, as
    [Retire a node's name](#retire-a-nodes-name) describes. Retire it while the fleet documents
    still list it, so the cluster's flavor refuses the name too.
 2. Power the machine off.
 3. Delete its entry from its pool's `nodes` in `chalkos.yaml`.
-4. Delete its file, `nodes/w1.yaml`, unless another node still names it.
+4. Delete its file, `nodes/node4.yaml`, unless another node still names it.
 
 chalkctl then no longer knows the node:
 
 ```console
-$ chalkctl validate w1
-chalkctl: usage: the cluster cluster of chalkos.yaml has no node w1; its nodes are cp1, cp2, cp3
+$ chalkctl validate node4
+chalkctl: usage: the cluster site of chalkos.yaml has no node node4; its nodes are node1, node2, node3
 ```
-
-A control plane of a cluster with a `ClusterRegistry` serves an endpoint of the cluster registry.
-Once it is out of the fleet documents, take its address out of the document's `endpoints` and apply
-the config to every remaining node. Until then, containerd passes over the missing endpoint to the
-next source.
 
 Removing a node from the fleet documents changes nothing on the machine. Its disk still holds the
 installed node, with its encrypted volumes sealed to the machine's TPM. The node's recovery key
@@ -204,11 +162,10 @@ so a node reinstalled under the name is let in. Revoke a node this way before it
 hands, when its machine may be compromised, or when a copy of its key may exist:
 
 ```console
-$ chalkctl node revoke w1 --reason "disk replaced; reinstalling" --secrets=secrets.age
-revocations v2: certificates of w1 issued before 2026-12-04T09:14:00Z are revoked
+$ chalkctl node revoke node4 --reason "disk replaced; reinstalling" --secrets=secrets.age
+revocations v2: certificates of node4 issued before 2026-12-04T09:14:00Z are revoked
 trust generation 7 → 8
 pushed to 4 of 4 nodes
-chalkctl: warning: cluster cluster (kubernetes): a time cutoff can't block kubelet client certificates by name; w1's kubelet client certificates issued before the cutoff stay valid at the API server until they expire (at most 2027-12-04T09:14:00Z). If w1 may be compromised, rotate the Kubernetes CAs: chalkctl rotate cluster/cas
 ```
 
 The command needs the secrets file, and writes the new list into it. It takes the run lock of every
@@ -217,37 +174,31 @@ pushes the new lists to every node that answers. A node that does not answer get
 next delivery that reaches it, and the command names it:
 
 ```text
-pushed to 3 of 4 nodes (w1: unreachable; it gets the lists with its next delivery)
+pushed to 3 of 4 nodes (node4: unreachable; it gets the lists with its next delivery)
 ```
 
 From then on:
 
-- chalkd on every node refuses the old certificates of `w1`, as a client and as a node peer, and
+- chalkd on every node refuses the old certificates of `node4`, as a client and as a node peer, and
   closes the connections they opened.
-- No control plane renews `w1`'s node certificate, because the old one it would authenticate with
-  is refused.
+- No flavor that renews node certificates renews `node4`'s, because the old certificate it would
+  authenticate with is refused.
 - `chalkctl config apply`, `chalkctl node renew` and the other commands that reach a node refuse
-  `w1` while it presents a certificate from before the cutoff:
+  `node4` while it presents a certificate from before the cutoff:
 
     ```text
-    chalkctl: w1 is revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z; pass --ignore-revoked to reach it
+    chalkctl: node4 is revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z; pass --ignore-revoked to reach it
     ```
 
     `chalkctl node renew --ignore-revoked` and `chalkctl install --ignore-revoked` give the node a
     new certificate all the same, and move the cutoff past it, so the node stays revoked.
     `chalkctl rotate` skips the node and names it.
 
-The warning comes from the Kubernetes flavor. The API server knows nothing of the revocation list,
-and a kubelet client certificate names its node, so the old machine's kubelet keeps writing to the
-API server until its certificate expires. Rotate the Kubernetes CAs, as
-[Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) describes, when that
-matters. A retired name has no such gap, because the Kubernetes flavor refuses it at the API server
-as well.
-
-A control plane holds the node CA's key and, with the Kubernetes flavor, the Kubernetes CAs' keys.
-A cutoff refuses its old certificates, but whoever holds a copy of its disk can issue new ones. A
-compromised control plane needs rotations of `os-ca`, its cluster's `node-ca` and, with Kubernetes,
-its cluster's `cas`, as [Manage access and certificates](access.md#rotate-the-os-ca) describes.
+An image's flavor can add a warning after the push, about credentials of its own that a cutoff
+does not reach. A node that holds the node CA's key, as a flavor may give one, can issue new
+certificates: a cutoff refuses its old certificates, but whoever holds a copy of its disk can
+issue new ones. Such a node needs rotations of `os-ca` and its cluster's `node-ca`, as
+[Manage access and certificates](access.md#rotate-the-os-ca) describes.
 
 ### Reinstall the node under its name
 
@@ -255,11 +206,10 @@ A revoked name installs as usual. The install issues a certificate after the cut
 reinstalled node is let in, and its old certificates stay refused:
 
 ```sh
-chalkctl install w1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
+chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
 ```
 
-[Reinstall a node on its machine](#reinstall-a-node-on-its-machine) gives the steps. With the
-Kubernetes flavor, the reinstalled node's kubelet registers its Node again under the same name.
+[Reinstall a node on its machine](#reinstall-a-node-on-its-machine) gives the steps.
 
 ### Drop a cutoff
 
@@ -267,8 +217,8 @@ Kubernetes flavor, the reinstalled node's kubelet registers its Node again under
 certificates then work again until they expire:
 
 ```console
-$ chalkctl node unrevoke w1 --secrets=secrets.age
-revocations v3: w1 has no cutoff any more
+$ chalkctl node unrevoke node4 --secrets=secrets.age
+revocations v3: node4 has no cutoff any more
 trust generation 8 → 9
 pushed to 4 of 4 nodes
 ```
@@ -281,7 +231,7 @@ cutoffs:
 
 ```console
 $ chalkctl node prune-revoked --secrets=secrets.age
-revocations v4: pruned w1, whose certificates have all expired
+revocations v4: pruned node4, whose certificates have all expired
 trust generation 9 → 10
 pushed to 4 of 4 nodes
 ```
@@ -296,24 +246,19 @@ a retired name again, and every certificate of the name is refused, whenever it 
 a name when its machine leaves the fleet for good:
 
 ```console
-$ chalkctl node revoke w1 --retire --secrets=secrets.age
-retired: w1 (cluster cluster). The name can never be issued again.
+$ chalkctl node revoke node4 --retire --secrets=secrets.age
+retired: node4 (cluster site). The name can never be issued again.
 trust generation 8 → 9
-kubernetes (cluster): revoke on cp1: w1 added to the admission-policy list; its Node deleted
 pushed to 4 of 4 nodes
-chalkctl: remove w1 from StaticMachinePool control-plane (chalkos.yaml); a retired name can't be listed
+chalkctl: remove node4 from StaticMachinePool servers (chalkos.yaml); a retired name can't be listed
 ```
 
-The cluster whose fleet documents list the name has its flavor refuse it too. With the Kubernetes
-flavor, a control plane adds the name to the API server's admission policy and deletes its Node,
-so the old machine's kubelet can write nothing, and chalkd approves none of its kubelet serving
-certificates.
-[A retired name's kubelet can write nothing](../how-it-works/kubernetes/certificates.md#a-retired-names-kubelet-can-write-nothing)
-lists what that covers. When the flavor's part fails, for example because no control plane
+The cluster whose fleet documents list the name has its flavor refuse it too, when the flavor
+keeps credentials of its own. When the flavor's part fails, for example because none of its nodes
 answers, the command warns, and the secrets file records the revocation as pending:
 
 ```text
-chalkctl: warning: cluster cluster (kubernetes): revoke: ...; the revocation is pending, and the cluster's next command runs it again
+chalkctl: warning: cluster <cluster> (<flavor>): revoke: ...; the revocation is pending, and the cluster's next command runs it again
 ```
 
 Every later run of the cluster from the secrets file, `chalkctl rotate` and
@@ -325,37 +270,35 @@ A retired name is never dropped, so it cannot be given to a new node. Give the n
 name. `chalkctl node unrevoke` refuses a retired name:
 
 ```console
-$ chalkctl node unrevoke w1 --secrets=secrets.age
-chalkctl: w1 is retired, and retired names can't be restored; a replacement node needs a new name
+$ chalkctl node unrevoke node4 --secrets=secrets.age
+chalkctl: node4 is retired, and retired names can't be restored; a replacement node needs a new name
 ```
 
 `chalkctl install` refuses a retired name before it reaches the machine, and every command of a
 cluster whose fleet documents still list a retired name refuses to deliver to it:
 
 ```text
-chalkctl: w1 is retired, but StaticMachinePool control-plane lists it; remove it from the fleet documents
+chalkctl: node4 is retired, but StaticMachinePool servers lists it; remove it from the fleet documents
 ```
 
 ## Check that it worked
 
-`chalkctl validate` lists exactly the nodes of the fleet documents. After `w1` is added, it lists
-the three nodes before it and `w1`:
+`chalkctl validate` lists exactly the nodes of the fleet documents. After `node4` is added, it lists
+the three nodes before it and `node4`:
 
 ```console
 $ chalkctl validate
-cp1: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 91a07f018b112dd92925b568babd16a428cee713fbb9e9c393ac11a2f4f5976e
-cp2: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 138189d54c5a0f2d15e197b349f23afbe71ded1b6179bde77bfdaf63a7ed93d7
-cp3: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 52a62aa28b05f78a15e09f984db2709f79a89fe79a87a87c3d8a9066f0d8e7d5
-w1: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config d293e0172dbc6c5bef6eba9da6cd05d1ec9ae19c1a93f604662d1dc5adc2dd41
+node1: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 91a07f018b112dd92925b568babd16a428cee713fbb9e9c393ac11a2f4f5976e
+node2: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 138189d54c5a0f2d15e197b349f23afbe71ded1b6179bde77bfdaf63a7ed93d7
+node3: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config 52a62aa28b05f78a15e09f984db2709f79a89fe79a87a87c3d8a9066f0d8e7d5
+node4: valid for the image node-metal (node-metal on metal, root hash 98bb85096ed9), config d293e0172dbc6c5bef6eba9da6cd05d1ec9ae19c1a93f604662d1dc5adc2dd41
 ```
 
-`chalkctl status w1` shows the new node's config, image and volumes, as
-[Install a node](install.md#check-that-it-worked) describes. After `w1` is
+`chalkctl status node4` shows the new node's config, image and volumes, as
+[Install a node](install.md#check-that-it-worked) describes. After `node4` is
 removed again, `validate` lists the other three alone.
 
 ## What next
 
 - [Install a node](install.md) covers maintenance mode, the system disk and `--wipe-disk`.
 - [Recover a node](recover-node.md) helps a node that no longer unlocks, boots or rejoins.
-- [Run a highly available control plane](../kubernetes/ha-control-plane.md) adds and removes
-  control planes with the Kubernetes flavor.

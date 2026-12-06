@@ -7,46 +7,11 @@
   images,
 }:
 let
-  inherit (self.lib) version kubernetesReleases;
+  inherit (self.lib) version;
   tag = "v${version}";
-  published = lib.attrNames (lib.filterAttrs (_: release: release.publish) kubernetesReleases);
-  # Each published image by its repository's name: its image name, platform, flavor and Kubernetes
-  # release.
-  expected = lib.listToAttrs (
-    lib.concatMap
-      (
-        kind:
-        map
-          (
-            platform:
-            lib.nameValuePair "${kind.repository}-${platform}" {
-              name = "${kind.name}-${platform}";
-              inherit platform;
-              inherit (kind) flavor kubernetes;
-            }
-          )
-          [
-            "metal"
-            "kvm"
-          ]
-      )
-      (
-        map (minor: {
-          repository = "kubernetes-${minor}";
-          name = "kubernetes";
-          flavor = "kubernetes";
-          kubernetes = kubernetesReleases.${minor}.version;
-        }) published
-        ++ [
-          {
-            repository = "router";
-            name = "router";
-            flavor = "router";
-            kubernetes = null;
-          }
-        ]
-      )
-  );
+  # Each published image by its repository's name: its image name, platform and flavor. A release
+  # publishes no node images for now.
+  expected = { };
   config = i: i.nixos.config;
   # The lines of each file release-please updates, an entry of its extra-files: a path or a
   # {type, path}.
@@ -65,8 +30,7 @@ let
         builtins.split "((github:)?trevex/chalkos/(releases/(download|tag)/)?v[0-9]+\\.[0-9]+\\.[0-9]+|ghcr\\.io/trevex/chalkos/[a-z0-9.-]+:v[0-9]+\\.[0-9]+\\.[0-9]+)" line
       )
     );
-  # The pages, the README, and the files of the templates and the examples, which name releases of
-  # chalkos.
+  # The pages, the README, and the files of the examples, which name releases of chalkos.
   mentionFiles =
     let
       root = toString ../..;
@@ -87,7 +51,6 @@ let
       map (f: lib.removePrefix "${root}/" (toString f)) (
         lib.concatMap lib.filesystem.listFilesRecursive [
           ../../docs
-          ../../templates
           ../../examples
         ]
       )
@@ -97,14 +60,10 @@ let
     line: lib.concatLists (lib.filter lib.isList (builtins.split "([0-9]+\\.[0-9]+\\.[0-9]+)" line));
 in
 {
-  # One image of each published Kubernetes minor and of the router on each platform, named after
-  # its repository below ghcr.io/trevex/chalkos and tagged v<version>.
+  # The published images, each named after its repository below ghcr.io/trevex/chalkos and tagged
+  # v<version>.
   testImages = {
-    expr = lib.mapAttrs (_: i: {
-      inherit (i) name platform flavor;
-      kubernetes =
-        if i.flavor == "kubernetes" then (config i).chalkos.kubernetes.package.version else null;
-    }) images;
+    expr = lib.mapAttrs (_: i: { inherit (i) name platform flavor; }) images;
     inherit expected;
   };
   testRepositories = {
@@ -168,7 +127,7 @@ in
     }) expected;
   };
   # The manifests' annotations: the tag as the version, the revision, chalkos's source and
-  # licence, the commit's time in RFC 3339, and a Kubernetes image's release.
+  # licence, and the commit's time in RFC 3339.
   testAnnotations = {
     expr = lib.mapAttrs (
       _: i:
@@ -182,7 +141,7 @@ in
       }
     ) images;
     expected = lib.mapAttrs (
-      _: image:
+      _: _:
       {
         "org.opencontainers.image.version" = tag;
         "org.opencontainers.image.source" = "https://github.com/trevex/chalkos";
@@ -191,9 +150,6 @@ in
       }
       // lib.optionalAttrs (self ? rev || self ? dirtyRev) {
         "org.opencontainers.image.revision" = self.rev or self.dirtyRev;
-      }
-      // lib.optionalAttrs (image.kubernetes != null) {
-        "dev.chalkos.kubernetes.version" = image.kubernetes;
       }
     ) expected;
   };
@@ -277,7 +233,7 @@ in
     expected = [ ];
   };
   # The generic updater replaces every x.y.z of a line its marker comment ends, so such a line
-  # names no other, such as the Kubernetes release 1.37.2.
+  # names no other, such as a dependency's version.
   testVersionLines = {
     expr = lib.unique (
       lib.concatMap versions (

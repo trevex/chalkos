@@ -18,7 +18,7 @@ example, or paused for the operator continues with --resume. See
 The target is os-ca, the OS CA every cluster trusts, which runs over the nodes of every cluster
 and signs each cluster's node CA anew with its key; &lt;cluster>/node-ca, the node CA of one
 cluster; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's images declare,
-such as lab/cas, the four Kubernetes CAs, or lab/serviceAccountKey. On a fleet of one cluster, or
+such as lab/cas, a group of CAs, or lab/tokenKey. On a fleet of one cluster, or
 with --cluster, the name alone does. A material is generated anew from its declaration as the
 images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
 no flavor rotates itself is delivered to its holders in each phase, without a pause.
@@ -37,12 +37,12 @@ file then stays locked for the command's life, and --recipient can change the ag
 --secrets - and --out, rotate reads the secrets from standard input and locks no file, so it cannot
 tell when another rotation of the same cluster runs: run one at a time.
 
-Nodes whose names are retired, and nodes whose certificates were issued before their names'
-cutoffs, are skipped and named; a node whose name has a cutoff waits until its certificate can be
-read. --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet
-documents first. Each cluster's pending revocations run first. --finish refuses while a target
-asks to wait, as the service-account key does until the cluster's token lifetime has passed since
-its switch; --finish --now finishes all the same.
+Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
+are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
+--ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet documents
+first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
+as a signing key may until the tokens it signed have expired since its switch; --finish --now
+finishes all the same.
 
 The command needs the secrets file.
 
@@ -68,9 +68,9 @@ The command needs the secrets file.
 ## Examples
 
 ```sh
-# Rotate the Kubernetes CAs of the cluster lab. It pauses after the accept phase, so kubeconfigs
-# and workloads can trust the new CAs before they issue certificates. It pauses again after the
-# refresh.
+# Rotate the CAs of the group cas of the cluster lab. A flavor that rotates them itself may pause
+# after the accept phase, so clients can trust the new CAs before they issue certificates, and
+# again after the refresh.
 chalkctl rotate lab/cas --secrets secrets.age
 chalkctl rotate lab/cas --secrets secrets.age --resume
 chalkctl rotate lab/cas --secrets secrets.age --finish

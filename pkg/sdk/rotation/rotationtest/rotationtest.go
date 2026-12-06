@@ -1,8 +1,7 @@
 // Package rotationtest serves fake chalkd nodes that answer a rotation as chalkd does: they trust
 // and serve what they are delivered and report it in their status. A Spec's Flavor, when it has
-// one, adds another flavor's own API and its own part of the status, as
-// pkg/sdk/flavors/kubernetes/kuberotationtest's Node does for a node of the Kubernetes flavor.
-// rotationtest names no flavor; it serves the tests of the rotation driver and of chalkctl rotate.
+// one, adds another flavor's own API and its own part of the status. rotationtest names no
+// flavor; it serves the tests of the rotation driver and of chalkctl rotate.
 package rotationtest
 
 import (
@@ -31,8 +30,8 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
-// Spec is a node of a Cluster: its name, and optionally the Flavor another package built for it,
-// such as kuberotationtest's Node for a node of the Kubernetes flavor. nil is a node without one.
+// Spec is a node of a Cluster: its name, and optionally the Flavor another package built for it.
+// nil is a node without one.
 type Spec struct {
 	Name   string
 	Flavor Flavor
@@ -78,8 +77,8 @@ func (c *Cluster) HoldFor(what, node string, polls int) {
 }
 
 // Held reports whether the node is to report what now, counting the poll; the last one records
-// that the hold cleared. A Flavor calls it for its own holds, such as kuberotationtest's for a
-// stale control plane, a learner or an unhealthy etcd member.
+// that the hold cleared. A Flavor calls it for its own holds, such as a member that is not yet
+// healthy.
 func (c *Cluster) Held(what, node string) bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
@@ -102,8 +101,8 @@ func (c *Cluster) TakeEvents() []string {
 	return events
 }
 
-// Flavor is another flavor's fake for a Node, such as kuberotationtest's Node for the Kubernetes
-// flavor, given to a Spec. The node's RPCs ask it for what it adds, as chalkd asks its flavors.
+// Flavor is another flavor's fake for a Node, given to a Spec. The node's RPCs ask it for what it
+// adds, as chalkd asks its flavors.
 type Flavor interface {
 	// FlavorName is the flavor Info names.
 	FlavorName() string

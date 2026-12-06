@@ -25,19 +25,44 @@ func newDir(t testing.TB, files map[string]string) string {
 	return dir
 }
 
+// vaultSchema is a kind whose documents the image withholds: they and the values their
+// secretRefs name stay with chalkd.
+const vaultSchema = `{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Vault", "type": "object",
+	"properties": {
+		"apiVersion": {"const": "demo.example.org/v1alpha1"}, "kind": {"const": "Vault"},
+		"metadata": {"type": "object"}, "spec": {"type": "object"}
+	},
+	"x-chalkos-kind": {"group": "demo.example.org", "version": "v1alpha1", "kind": "Vault", "multiple": true, "withheld": true}
+}`
+
+// vaultFile is the name of the Vault kind's schema in a contract directory.
+const vaultFile = "demo.example.org_v1alpha1_Vault.json"
+
+// newWithheldDir is newDir with the schema of Vault, a kind the image withholds.
+func newWithheldDir(t testing.TB, files map[string]string) string {
+	t.Helper()
+	dir := newDir(t, files)
+	if err := os.WriteFile(filepath.Join(dir, SchemasDir, vaultFile), []byte(vaultSchema), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestLoad(t *testing.T) {
 	effects, err := os.ReadFile("../../test/fixtures/kinds/effects.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := newDir(t, map[string]string{
-		FactsFile:       `{"cluster": {"file": "/state/kubernetes/cluster.json"}, "share": {"file": "/state/kubernetes/share.json"}}`,
+		FactsFile:       `{"cluster": {"file": "/state/chalktest/cluster.json"}, "share": {"file": "/state/chalktest/share.json"}}`,
 		EffectsFile:     string(effects),
 		ServicesFile:    `{"demo.service": {"kinds": ["TimeSync"]}}`,
 		OutputsFile:     `{"demo": {"inputs": ["TimeSync"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
 		ValidatorsFile:  `{"demo": {"inputs": ["TimeSync"], "program": ["/nix/store/x-demo/bin/validate"]}}`,
 		DiagnosticsFile: `{"links": {"description": "The node's links.", "command": ["/nix/store/x-iproute2/bin/ip", "-json", "link"], "role": "reader", "timeout": "10s"}}`,
-		SecretsFile:     `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "kubernetes"}`,
+		SecretsFile:     `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "chalktest"}`,
 	})
 	c, err := Load(dir)
 	if err != nil {
@@ -49,7 +74,7 @@ func TestLoad(t *testing.T) {
 	if len(c.Facts) != 2 || len(c.Services) != 1 || len(c.Outputs) != 1 || len(c.Validators) != 1 || len(c.Diagnostics) != 1 {
 		t.Errorf("the definitions: %+v", c)
 	}
-	if !strings.Contains(string(c.Secrets), `"flavor": "kubernetes"`) {
+	if !strings.Contains(string(c.Secrets), `"flavor": "chalktest"`) {
 		t.Errorf("the material declarations: %q", c.Secrets)
 	}
 	compiled, err := c.EffectRules()
@@ -108,14 +133,14 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesWithheldKinds refuses a granted unit, an output and a validator of Addon, a kind
+// TestLoadRefusesWithheldKinds refuses a granted unit, an output and a validator of Vault, a kind
 // the schemas withhold, whose documents and the values their secretRefs name stay with chalkd, and
 // a unit granted Secret or of a name that is no unit's.
 func TestLoadRefusesWithheldKinds(t *testing.T) {
-	dir := newDir(t, map[string]string{
-		ServicesFile:   `{"demo": {"kinds": ["TimeSync", "Addon"]}, "secrets": {"kinds": ["Secret"]}, "..": {"kinds": []}}`,
-		OutputsFile:    `{"demo": {"inputs": ["Addon"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
-		ValidatorsFile: `{"demo": {"inputs": ["Addon"], "program": ["/nix/store/x-demo/bin/validate"]}}`,
+	dir := newWithheldDir(t, map[string]string{
+		ServicesFile:   `{"demo": {"kinds": ["TimeSync", "Vault"]}, "secrets": {"kinds": ["Secret"]}, "..": {"kinds": []}}`,
+		OutputsFile:    `{"demo": {"inputs": ["Vault"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
+		ValidatorsFile: `{"demo": {"inputs": ["Vault"], "program": ["/nix/store/x-demo/bin/validate"]}}`,
 	})
 	_, err := Load(dir)
 	for _, want := range []string{
@@ -126,14 +151,14 @@ func TestLoadRefusesWithheldKinds(t *testing.T) {
 			t.Errorf("err = %v\nwant one with %q", err, want)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, ServicesFile), []byte(`{"demo": {"kinds": ["TimeSync", "Addon"]}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ServicesFile), []byte(`{"demo": {"kinds": ["TimeSync", "Vault"]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Load(dir)
 	for _, want := range []string{
-		filepath.Join(dir, ServicesFile) + ": service demo: the image withholds Addon documents",
-		filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Addon documents",
-		filepath.Join(dir, ValidatorsFile) + ": validator demo: the image withholds Addon documents",
+		filepath.Join(dir, ServicesFile) + ": service demo: the image withholds Vault documents",
+		filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Vault documents",
+		filepath.Join(dir, ValidatorsFile) + ": validator demo: the image withholds Vault documents",
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v\nwant one with %q", err, want)
@@ -221,13 +246,13 @@ func TestZeroContractHasNoRules(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesWithheldKindOfOneVersion refuses an output of Addon while one of the schemas of
+// TestLoadRefusesWithheldKindOfOneVersion refuses an output of Vault while one of the schemas of
 // that name withholds it, also when the schema of another version, read after it, does not.
 func TestLoadRefusesWithheldKindOfOneVersion(t *testing.T) {
-	dir := newDir(t, map[string]string{
-		OutputsFile: `{"demo": {"inputs": ["Addon"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
+	dir := newWithheldDir(t, map[string]string{
+		OutputsFile: `{"demo": {"inputs": ["Vault"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,
 	})
-	raw, err := os.ReadFile(filepath.Join(dir, SchemasDir, "kubernetes.chalkos.dev_v1alpha1_Addon.json"))
+	raw, err := os.ReadFile(filepath.Join(dir, SchemasDir, vaultFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,15 +260,15 @@ func TestLoadRefusesWithheldKindOfOneVersion(t *testing.T) {
 	if err := json.Unmarshal(raw, &sch); err != nil {
 		t.Fatal(err)
 	}
-	sch["properties"].(map[string]any)["apiVersion"] = map[string]any{"const": "kubernetes.chalkos.dev/v1alpha2"}
+	sch["properties"].(map[string]any)["apiVersion"] = map[string]any{"const": "demo.example.org/v1alpha2"}
 	kind := sch["x-chalkos-kind"].(map[string]any)
 	kind["version"] = "v1alpha2"
 	kind["withheld"] = false
 	raw, _ = json.Marshal(sch)
-	if err := os.WriteFile(filepath.Join(dir, SchemasDir, "kubernetes.chalkos.dev_v1alpha2_Addon.json"), raw, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, SchemasDir, "demo.example.org_v1alpha2_Vault.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Addon documents"
+	want := filepath.Join(dir, OutputsFile) + ": output demo: the image withholds Vault documents"
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v\nwant one with %q", err, want)
 	}

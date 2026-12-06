@@ -56,7 +56,7 @@ var (
 	HookArgs = Reason{Core, "HOOK_ARGS"}
 )
 
-// String is domain/NAME, such as kubernetes.chalkos.dev/REVOKED_LIST_FULL; NAME alone without a
+// String is domain/NAME, such as storage.chalkos.dev/NO_FALLBACK_SECRET; NAME alone without a
 // domain; empty for the zero Reason.
 func (r Reason) String() string {
 	switch {

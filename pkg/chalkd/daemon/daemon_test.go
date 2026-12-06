@@ -12,8 +12,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/chalkd"
+	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor/flavortest"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -227,28 +227,15 @@ func TestCommandsRefuseArguments(t *testing.T) {
 		{"check", "--system", "/nix/store/x"},
 		{"check", "--system", "", "--facts", ""},
 		{"check", "--system", "/nix/store/x", "--facts", "/run/f.sock", "now"},
-		{"prepare-kubernetes"},
 		{"prepare"},
-		{"kubernetes"},
-		{"kubernetes", "prepare", "--vxlan"},
-		{"router", "prepare"},
-		{"router", "services", "bind"},
+		{"acmedb"},
+		{"acmedb", "backup", "now"},
 		{"apply-links", "eth0"},
 		{"chrony-dhcp"},
 		{"chrony-reload-sources", "now"},
 		{"tcp-connect", "192.0.2.1"},
-		{"frr-credentials", "/run/chalkos/outputs/frr/frr.conf"},
-		{"router", "nat64", "start"},
-		{"router", "prune-devices", "guest"},
-		{"router", "record-device", "kea-dhcp4"},
-		{"router", "resolver-vrfs-ready", "guest"},
-		{"router", "load-firewall", "/run/ruleset.nft"},
-		{"router", "dhcp6-pd"},
-		{"router", "ntp-clients", "now"},
-		{"router", "nat64-sessions"},
-		{"router", "dhcp-leases", "office"},
 	} {
-		root, err := daemon{flavors: flavors.Builtin()}.newCommand()
+		root, err := daemon{flavors: []flavor.Factory{factory("acmedb")}}.newCommand()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +248,8 @@ func TestCommandsRefuseArguments(t *testing.T) {
 	}
 }
 
-// TestCallSites takes each command line the image's units and the kubelet run, as they run it.
+// TestCallSites takes each command line the image's units run, as they run it, and a flavor's
+// command below the flavor's name.
 func TestCallSites(t *testing.T) {
 	for _, args := range [][]string{
 		{"serve"},
@@ -274,34 +262,9 @@ func TestCallSites(t *testing.T) {
 		{"chrony-dhcp", "/run/chalkos/chrony-dhcp/dhcp.sources"},
 		{"chrony-reload-sources"},
 		{"tcp-connect", "2001:db8::1", "443"},
-		{"frr-credentials", "/run/chalkos/outputs/frr/frr.conf", "/nix/store/x-frr-fallback.conf"},
-		{"kubernetes", "prepare"},
-		{"kubernetes", "prepare", "--vxlan-rule"},
-		{"kubernetes", "vxlan-rule"},
-		{"kubernetes", "controlplane"},
-		{"kubernetes", "controlplane", "--firewall-mark", "0x02000000"},
-		{"kubernetes", "registry-mirrors"},
-		{"kubernetes", "containerd-config", "/run/chalkos/containerd/cluster.toml"},
-		{"kubernetes", "registry-credentials"},
-		{"kubernetes", "credential-provider"},
-		{"router", "dhcp6-routes"},
-		{"router", "services", "kea"},
-		{"router", "services", "kea", "stop"},
-		{"router", "services", "unbound"},
-		{"router", "services", "relay", "stop"},
-		{"router", "nat64"},
-		{"router", "nat64", "stop"},
-		{"router", "prune-devices"},
-		{"router", "record-device", "kea-dhcp4", "access"},
-		{"router", "resolver-vrfs-ready"},
-		{"router", "load-firewall", "/run/chalkos/outputs/router-nftables/ruleset.nft", "/nix/store/x-fallback.nft"},
-		{"router", "dhcp6-pd", "leases6_committed"},
-		{"router", "ntp-clients", "--chronyc", "/nix/store/x-chrony/bin/chronyc"},
-		{"router", "nat64-sessions", "--jool", "/nix/store/x-jool/bin/jool", "edge"},
-		{"router", "dhcp-leases", "--subnet=", "--mac="},
-		{"router", "dhcp-leases", "--subnet=office", "--mac=52:54:00:12:34:56"},
+		{"acmedb", "backup"},
 	} {
-		root, err := daemon{flavors: flavors.Builtin()}.newCommand()
+		root, err := daemon{flavors: []flavor.Factory{factory("acmedb")}}.newCommand()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -312,22 +275,21 @@ func TestCallSites(t *testing.T) {
 	}
 }
 
-// A link chalkd-<flavor>-<command> runs chalkd <flavor> <command> with the link's arguments, as
-// Kea's run_script hook runs chalkd-router-dhcp6-pd; chalkd and other names run chalkd's own
-// command line.
+// A link chalkd-<flavor>-<command> runs chalkd <flavor> <command> with the link's arguments;
+// chalkd and other names run chalkd's own command line.
 func TestLinkedCommand(t *testing.T) {
-	args, ok := linkedCommand([]string{"/nix/store/x-chalkos-dhcp6-pd/bin/chalkd-router-dhcp6-pd", "leases6_committed"})
-	if want := []string{"router", "dhcp6-pd", "leases6_committed"}; !ok || !slices.Equal(args, want) {
+	args, ok := linkedCommand([]string{"/nix/store/x-acmedb-backup/bin/chalkd-acmedb-backup"})
+	if want := []string{"acmedb", "backup"}; !ok || !slices.Equal(args, want) {
 		t.Errorf("linked command = %q, %v, want %q", args, ok, want)
 	}
-	root, err := daemon{flavors: flavors.Builtin()}.newCommand()
+	root, err := daemon{flavors: []flavor.Factory{factory("acmedb")}}.newCommand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd, rest, err := root.Find(args); err != nil || cmd.CommandPath() != "chalkd router dhcp6-pd" || flavortest.Refused(cmd, rest) {
+	if cmd, rest, err := root.Find(args); err != nil || cmd.CommandPath() != "chalkd acmedb backup" || flavortest.Refused(cmd, rest) {
 		t.Errorf("chalkd %q is refused as %s, %v", args, cmd.CommandPath(), err)
 	}
-	for _, argv0 := range []string{"/nix/store/x-chalkd/bin/chalkd", "chalkd", "chalkd-router"} {
+	for _, argv0 := range []string{"/nix/store/x-chalkd/bin/chalkd", "chalkd", "chalkd-acmedb"} {
 		if args, ok := linkedCommand([]string{argv0, "serve"}); ok {
 			t.Errorf("%s runs %q", argv0, args)
 		}

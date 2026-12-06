@@ -52,11 +52,6 @@ STATE is small and holds what makes the node itself:
 VAR, mounted at `/var`, holds what the node writes while it runs, such as container images and
 the journal. The root file system is a tmpfs, so nothing else survives a reboot.
 
-!!! note "With the Kubernetes flavor, STATE and VAR also hold Kubernetes data"
-
-    STATE holds the node's Kubernetes materials, and on a control plane its etcd markers and pinned
-    addresses. VAR holds etcd's data, containerd's images and the kubelet's state.
-
 ## Each node's documents declare its storage
 
 Two kinds of config document declare a node's storage:
@@ -82,8 +77,8 @@ A `Volume`'s `repart` field passes further systemd-repart keys through, for exam
 keys the typed fields set are refused there.
 
 STATE, VAR and volumes are mounted `nosuid,nodev,noexec`. A `Volume` with `exec: true` is mounted
-`exec,nosuid,nodev`, and a volume at one of the image's exec paths, such as `/var/lib/kubelet` with
-the Kubernetes flavor, takes that path's options.
+`exec,nosuid,nodev`, and a volume at one of the image's exec paths, such as the data directory of a
+flavor's container runtime, takes that path's options.
 [Mount options](../../reference/image-layout.md#mount-options) lists them.
 
 ## A disk is found once and then pinned

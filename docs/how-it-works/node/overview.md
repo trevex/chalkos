@@ -61,12 +61,7 @@ through upgrades and recoveries, until a reinstall. The state diagram shows thes
 stateDiagram-v2
     state "Blank machine" as Blank
     state "Maintenance mode" as Maintenance
-    state "Normal mode" as Normal {
-        state "Installed" as Installed
-        state "Bootstrapped or joined" as Joined
-        [*] --> Installed
-        Installed --> Joined: Kubernetes flavor only
-    }
+    state "Normal mode" as Normal
     state "Staged" as Staged
     state "Counted boot" as Counted
     state "Rolled back" as RolledBack
@@ -114,12 +109,6 @@ applied before the network comes up, and chalkd starts in normal mode with the n
 from STATE. [Boot, health and rollback](boot-and-rollback.md) follows the boot chain.
 [Storage and encryption](storage.md) explains STATE, VAR and the unlock.
 
-!!! note "With the Kubernetes flavor, the nodes form a Kubernetes cluster after their first boot"
-
-    `chalkctl bootstrap` starts etcd and the control plane on the first control plane, once per
-    cluster. Further control planes and workers join on their own.
-    [The control plane](../kubernetes/control-plane.md) describes the bootstrap and the joins.
-
 ## YAML documents configure the node without a reboot
 
 Everything that differs between nodes is config: YAML documents of kinds such as `Host`,
@@ -133,10 +122,9 @@ storage change that would destroy data.
 
 ## chalkd carries out every operation
 
-A node has no login shell. Status, logs, reboots, config, upgrades, etcd membership and rotations
-all go through the node API that chalkd serves on port 50000. Every call carries a client
-certificate, and its role (reader, operator or admin) decides which methods it may call. chalkctl
-signs itself a short-lived admin certificate from the secrets file, or uses a client file that
+A node has no login shell. Status, logs, reboots, config, upgrades and rotations all go through
+the node API that chalkd serves on port 50000. Every call carries a client certificate, and its role
+(reader, operator or admin) decides which methods it may call. chalkctl signs itself a short-lived admin certificate from the secrets file, or uses a client file that
 holds a certificate of one role. [Security model](security.md) explains the roles, and
 [Roles and credentials](../../reference/access.md) lists who may call what.
 
@@ -174,13 +162,6 @@ so no node ever presents a certificate that another node does not trust yet. Ren
 rotation: it issues a node a new certificate from the same CA before the old one expires.
 [Certificates](certificates.md) explains renewal, rotation and revocation.
 
-!!! note "With the Kubernetes flavor, the API server refuses a retired name"
-
-    The API server reads no revocation list. A retired name's kubelet is denied every write
-    through an admission policy, and a cutoff leaves the kubelet's client certificates valid.
-    [Revocation reaches Kubernetes through retired names](../kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
-    lists what revocation leaves open.
-
 ## What chalkos does not do
 
 - A node has no SSH server, no passwords and no interactive accounts, as
@@ -194,7 +175,7 @@ rotation: it issues a node a new certificate from the same CA before the old one
   installing does not check that Secure Boot is on. The
   [Security model's limits](security.md#limits) say who enrols them otherwise.
 - chalkctl never builds or signs images and never runs Nix.
-- Nothing revokes a single certificate or a kubeconfig. A cutoff refuses every certificate of a
-  name issued before it, as
+- Nothing revokes a single certificate. A cutoff refuses every certificate of a name issued before
+  it, as
   [A revocation list refuses certificates by name](certificates.md#a-revocation-list-refuses-certificates-by-name)
-  explains, and a kubeconfig works until it expires or the Kubernetes CA is rotated out.
+  explains.

@@ -53,7 +53,7 @@ without notice.
 
 ### A flavor module { #a-flavor-module }
 
-A flavor outside chalkos uses the same helpers as chalkos's own flavors. Its NixOS module sets
+A flavor is what an image's own module adds: the module sets
 `chalkos.flavor` to the flavor's name, which the image writes to `/etc/chalkos/flavor`. An image
 carries one flavor at most. This module turns the files of `./examples` into tests and restarts
 `acmedb.service` when the specs of the `Database` documents change:

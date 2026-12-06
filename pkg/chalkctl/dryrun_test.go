@@ -19,15 +19,15 @@ func TestApplyConfigDryRun(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
+	ta.writeNode(t, n1SystemDisk, n1Network, n1TimeSync)
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "--dry-run", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
 	want := "n1: config 4 added, 0 removed, 0 changed\n" +
-		"+ Endpoint \"api\"\n+ Cluster \"default\"\n+ Network \"10-uplink\"\n+ SystemDisk \"system\"\n" +
+		"+ Endpoint \"api\"\n+ Network \"10-uplink\"\n+ SystemDisk \"system\"\n+ TimeSync \"default\"\n" +
 		"n1: config none → " + ta.configVersion(t) + "\n" +
 		"  outputs:  none\n" +
-		"  effects:  containerd-config: restart chalkos-containerd-config.service containerd.service (rule)\n" +
-		"            kubernetes: restart chalkos-kubernetes.service kubelet.service (rule)\n" +
+		"  effects:  chrony-dhcp: restart chalkos-chrony-dhcp.service (rule)\n" +
 		"  storage:  none\n"
 	if ta.stdout.String() != want {
 		t.Errorf("stdout = %q, want %q", ta.stdout, want)

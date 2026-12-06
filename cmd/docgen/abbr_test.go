@@ -32,12 +32,12 @@ func TestAbbreviations(t *testing.T) {
 
 func TestLowerForm(t *testing.T) {
 	for term, want := range map[string]string{
-		"Boot counting":    "boot counting",
-		"Secure Boot":      "",
-		"Kubernetes share": "kubernetes share",
-		"UKI":              "",
-		"db and dbx":       "",
-		"Node CA":          "node CA",
+		"Boot counting": "boot counting",
+		"Secure Boot":   "",
+		"Recovery key":  "recovery key",
+		"UKI":           "",
+		"db and dbx":    "",
+		"Node CA":       "node CA",
 	} {
 		if got := lowerForm(term); got != want {
 			t.Errorf("lowerForm(%q) = %q, want %q", term, got, want)

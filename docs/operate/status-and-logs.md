@@ -7,8 +7,8 @@ description: "Read what chalkctl status reports, follow a unit's journal, run th
 
 This page is for an operator who wants to know what a node is doing. It explains each line of
 `chalkctl status`, then the four places that tell more: a unit's journal, the image's
-diagnostics, the serial console and a shell on a node with the debug tools. The examples read
-`cp1` of the cluster-metal template, a control plane.
+diagnostics, the serial console and the debug tools an image can carry. The examples read `node1`,
+one of three bare-metal servers of the cluster `site` that run an image without a flavor.
 
 At the machine itself, the console on its screen shows the same status, the node's network,
 storage and journal, without a workstation or a network, as
@@ -25,11 +25,11 @@ operator's. The boot and the serial console need the machine's BMC, a screen, or
 ## Read chalkctl status from the top
 
 `chalkctl status` asks the node's chalkd for what it checks, and compares the node's config and
-image with the fleet documents. A healthy `cp1` reads:
+image with the fleet documents. A healthy `node1` reads:
 
 ```console
-$ chalkctl status cp1
-cp1: healthy
+$ chalkctl status node1
+node1: healthy
 config <version> (the fleet documents')
 platform metal (the fleet documents')
 image <image>, booted from chalkos_1.efi
@@ -37,31 +37,16 @@ module policy: enforced (version <policy-version>)
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
 OUTPUT    HASH    STATE
-bgp       <hash>  rendered
 chrony    <hash>  rendered
 networkd  <hash>  rendered
-kubernetes controlplane: bootstrapped, node ready: True, vip holder, control plane current
-kubernetes versions: API server 1.37.2, kubelet 1.37.2, control-plane pods current
 certificates:
-  node                      expires <date>
-  OS CA                     expires <date>
-  node CA                   expires <date>
-  Kubernetes CA             expires <date>
-  front-proxy CA            expires <date>
-  etcd CA                   expires <date>
-  kubelet serving CA        expires <date>
-  Kubernetes control plane  expires <date>
-  kubelet client            expires <date>
-  kubelet serving           expires <date>
+  node     expires <date>
+  OS CA    expires <date>
+  node CA  expires <date>
 trust:
-  OS CA                 <fingerprint>
-  Kubernetes CA         <fingerprint> (issues)
-  front-proxy CA        <fingerprint> (issues)
-  etcd CA               <fingerprint> (issues)
-  kubelet serving CA    <fingerprint> (issues)
-  service-account keys  <fingerprint> (issues)
-  encryption keys       <fingerprint> (issues)
-materials: cluster cluster, store version <n>
+  OS CA    <fingerprint>
+  node CA  <fingerprint> (issues)
+materials: cluster site, store version <n>
 time: synchronised to <server>, offset <offset> s
 ```
 
@@ -83,35 +68,33 @@ its lines out.
 
 ## Read the summary line
 
-The first line sums up the lines below it: `cp1: healthy`, or the problems they show, each in
+The first line sums up the lines below it: `node1: healthy`, or the problems they show, each in
 a few words, such as:
 
 ```text
-cp1: 3 problems: boot not found healthy yet, volume data missing, unit demo.service failed
+node1: 3 problems: boot not found healthy yet, volume data missing, unit demo.service failed
 ```
 
 A problem is a line that needs a look: a config or image that is not the fleet documents', a trial
 or an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
 policy that failed, a volume missing or not mounted, a disk not found, an output whose renderer
 failed, a certificate with a problem, a pending unit, a clock that is not synchronised, a failed
-unit, and what each flavor counts, such as a Kubernetes Node that is not Ready or a BGP session
-that is not established.
-The sections below explain each.
+unit, and what the image's flavor counts in its own section. The sections below explain each.
 
 ## Read the config line
 
 `config <version> (the fleet documents')` means the node runs the config the fleet documents give
 it. The parentheses say otherwise when they differ:
 
--  `not the fleet documents'; chalkctl config apply cp1 delivers it`: the node's files changed since
+-  `not the fleet documents'; chalkctl config apply node1 delivers it`: the node's files changed since
   the last delivery.
--  `not the fleet documents'; chalkctl config apply cp1 delivers it if the image <image> in the
+-  `not the fleet documents'; chalkctl config apply node1 delivers it if the image <image> in the
   inactive slot, which is not the fleet documents', accepts it too`: the node runs the fleet
   documents' image, but another image is staged or active, as an upgrade with `--until stage` of an
   image the fleet documents name no longer leaves it. A delivery writes that image's config slot
   too, so that image checks the config, and no command removes it. An upgrade to a new image
   replaces it.
-- `not the fleet documents'; chalkctl upgrade cp1 delivers it with the image <image>`: the
+- `not the fleet documents'; chalkctl upgrade node1 delivers it with the image <image>`: the
   node runs another image than the fleet documents'. `config apply` checks the config against the
   image the node runs, which may refuse it, so the config comes with the upgrade.
 -   `not the fleet documents'; it comes with the image <image> in the inactive slot`: the node has
@@ -120,16 +103,16 @@ it. The parentheses say otherwise when they differ:
   shows.
 -   `not the fleet documents'; the node boots the image <image> next with the config it last ran;
    once it
-  runs it, chalkctl config apply cp1 delivers it`: the fleet documents' image is the known-good
+  runs it, chalkctl config apply node1 delivers it`: the fleet documents' image is the known-good
   image of a rollback from a boot that was not found healthy. It keeps the config it last ran.
 - `not the fleet documents'; the node takes no delivery until the trial of config <version> ends`: a
   config is on trial. A trial whose rollback at the deadline failed holds nothing back, as the
   node finishes that rollback before the next delivery.
-- `not the fleet documents'; the node takes no delivery until chalkctl config rollback cp1 removes
+- `not the fleet documents'; the node takes no delivery until chalkctl config rollback node1 removes
   the record of a config's trial that cannot be read`: the node cannot read its trial record and
   refuses every change but a rollback.
 - `not compared with the fleet documents', which take Secret values from sops or age sources that
-  status does not decrypt; chalkctl config apply --diff cp1 compares them`: a `Secret` of the
+  status does not decrypt; chalkctl config apply --diff node1 compares them`: a `Secret` of the
   node's config takes a value from a `sops://` or `age://` source. The config's version hashes
   that value, and status decrypts nothing, so it asks for no key and cannot compare the versions.
   `--diff` decrypts the sources and compares the documents.
@@ -140,17 +123,17 @@ it. The parentheses say otherwise when they differ:
 
 `config none` is a node installed before config documents existed. A node with an image staged or
 active in its inactive slot adds `staged config <version> (...)`, the config that image boots with.
-When it differs, its parentheses name `chalkctl config apply cp1`, which writes the config slots of
-both images, or `chalkctl config apply --staged cp1` when the running image runs the fleet
+When it differs, its parentheses name `chalkctl config apply node1`, which writes the config slots of
+both images, or `chalkctl config apply --staged node1` when the running image runs the fleet
 documents' config already, or when the staged image is the fleet documents' and the running image is
-not. When neither image is the fleet documents', they name `chalkctl upgrade cp1`, as the config
+not. When neither image is the fleet documents', they name `chalkctl upgrade node1`, as the config
 line does. A staged image that is not the fleet documents' on a node that runs the fleet documents'
 image adds the same condition as the config line. When status cannot compare the config, the staged
-line names `chalkctl config apply --staged --diff cp1`, which compares the staged slot. After a
+line names `chalkctl config apply --staged --diff node1`, which compares the staged slot. After a
 rollback from a boot that was not found healthy, the staged image is the rollback image, and the
 parentheses say that it keeps the config it last ran until the boot is found healthy. During a trial
 the node takes no delivery. When the fleet documents' config is on trial, the parentheses name
-`chalkctl config confirm cp1`, because the confirmation writes the staged config. Otherwise they say
+`chalkctl config confirm node1`, because the confirmation writes the staged config. Otherwise they say
 what must end the trial first, as the config line does.
 
 A node that holds config for its next upgrade adds
@@ -222,13 +205,13 @@ still checks ends in `, not found healthy yet`. More lines follow after an upgra
   [A node rolled back during the upgrade](upgrade.md#a-node-rolled-back-during-the-upgrade)
   says what to do.
 -  `its store's root hash is ..., not that of the image ... the fleet documents name, ...`: the
-  image was rebuilt since the node's upgrade. The line ends in `chalkctl upgrade cp1 installs that
-  image`, in `it has ... staged: chalkctl node activate cp1 makes it boot next` when the image waits
+  image was rebuilt since the node's upgrade. The line ends in `chalkctl upgrade node1 installs that
+  image`, in `it has ... staged: chalkctl node activate node1 makes it boot next` when the image waits
   for its activation, or in `it has ... active, which it boots with its next reboot: chalkctl node
-  reboot cp1` when it waits for a reboot. After a rollback from a boot that was not found healthy,
+  reboot node1` when it waits for a reboot. After a rollback from a boot that was not found healthy,
   the fleet documents' image can be the known-good image the node falls back to, and the line says
   `it has ... active as its known-good image, which it boots with the config it last ran at its next
-  reboot: chalkctl node reboot cp1`.
+  reboot: chalkctl node reboot node1`.
 
 `image ...; its boot is unknown: ...` means chalkd could not read the boot entries on the ESP or
 the running store, for the reason named.
@@ -242,7 +225,7 @@ running image alone. The other states are these:
 - `failed`: Secure Boot is on, but the policy did not load. Check that db holds the certificate of
   the key the image was signed with.
 - `tampered`: something switched IPE to permissive or activated another policy during this boot.
-  `chalkctl logs cp1` shows the kernel's audit records, and the line stays until the node
+  `chalkctl logs node1` shows the kernel's audit records, and the line stays until the node
   reboots.
 
 The console's header shows the same line, in maintenance mode and on the installer too.
@@ -259,7 +242,7 @@ Each row names a volume, the disk it lives on, its mount point and its state:
 - `missing`: the node never created the volume's partition.
 
 A line `disk <name>: <problem>` after the table names a disk chalkd could not use, such as
-`disk longhorn: pinned disk ... is missing`.
+`disk data: pinned disk ... is missing`.
 [Add storage volumes](storage-volumes.md#if-something-goes-wrong) covers those problems.
 
 ## Read the output table
@@ -274,50 +257,26 @@ Each row names an output, the hash of the files the node serves, and its state:
 The image author declares the outputs, as
 [Render config into files](../build/render-config.md) describes.
 
-## Read the Kubernetes line
+## Read a flavor's section
 
-With the Kubernetes flavor, `kubernetes worker: joined, node ready: True` names the node's kind, its
-state and whether its Node is Ready. A control plane adds its VIP role, `vip holder` or
-`vip standby`, and `control plane current` when its API server and etcd serve the current
-certificates and the API server answers ready. A Node that is not Ready adds the reason and the
-message of its Ready condition, such as
-`node ready: False (KubeletNotReady: container runtime network not ready)`.
-[Kubernetes status states](../reference/kubernetes.md#kubernetes-status-states)
-lists every state, and [Troubleshoot Kubernetes](../kubernetes/troubleshooting.md) acts on them.
-
-The line after it, `kubernetes versions: API server 1.37.2, kubelet 1.37.2`, names the Kubernetes
-version of the API server the node's config names and the release of its image's kubelet. A
-bootstrapped control plane adds `control-plane pods current` once its API server, controller-manager
-and scheduler run the images its config names and are Ready, or says which of them does not yet.
-
-A node with pods that do not run lists them after these lines, with each pod's phase and reason:
-
-```text
-pods not running:
-  web/pending-pod  Pending  -
-  web/crash        Running  CrashLoopBackOff
-  and 1 more
-```
-
-A pod counts when its phase is neither `Running` nor `Succeeded`, or when it runs with a container
-that waits. The reason is that of the first init container that waits or failed, prefixed `Init:`,
-else of the first container that waits, else the pod's own. A failed pod of a Job is left out, as
-the Job's record of a run. Pending pods come first, then running ones, then failed ones. The list
-holds at most 20 pods and counts the rest in `and <n> more`. `pods unknown: <error>` means the node
-could not list its pods.
+A flavor whose chalkctl plugin reads the flavor's status adds a section of its own after the
+output table, and counts its problems in the summary line. A section the node could not answer
+shows as `<flavor> unknown`. An image without a flavor has no such section, and neither has a
+flavor that ships only hooks, as [Write a hook](../build/write-a-hook.md) describes.
 
 ## Read the certificates section
 
 Each line names a certificate the node holds or issues and its expiry. A third column names what
 needs doing:
 
-- `less than a third of its lifetime remains`: the node certificate is due for renewal, and a node
-  of a Kubernetes cluster renews it through a control plane.
-- `the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew router`:
-  the node certificate is due for renewal on a node whose image runs no Kubernetes, such as a
-  router. Run the command it names. Once the certificate has expired, the line says `expired on`.
-- `renewal failing: <reason>; expires <time>`: the node could not renew through a control plane.
-  Fix what the reason names, often a cluster endpoint that does not reach chalkd on port 50000.
+- `less than a third of its lifetime remains`: the node certificate is due for renewal on a node
+  whose image renews it on its own.
+- `the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew node1`:
+  the node certificate is due for renewal on a node whose image has no issuer of its own, such as
+  an image without a flavor. Run the command it names. Once the certificate has expired, the line
+  says `expired on`.
+- `renewal failing: <reason>; expires <time>`: the node could not renew its certificate. Fix what
+  the reason names.
 - `expired`: the certificate expired.
   [The node certificate expired](recover-node.md#the-node-certificate-expired) brings the node
   back.
@@ -329,11 +288,8 @@ needs doing:
 
 `expiry unknown` in the second column means the node could not read the certificate's expiry.
 
-With the Kubernetes flavor, the Kubernetes certificates follow: its CAs, a control plane's own
-certificates and the kubelet's. `Kubernetes CA expires <date>` warns a year ahead.
-`less than a tenth of its lifetime remains, though the kubelet renews it itself` means the kubelet
-did not renew its certificate. [Troubleshoot Kubernetes](../kubernetes/troubleshooting.md) and
-[Rotate the Kubernetes CAs](../kubernetes/rotate-kubernetes-cas.md) cover these lines.
+The certificates of the materials an image declares follow, such as a CA a flavor's service
+trusts.
 
 ## Read the trust section
 
@@ -376,11 +332,11 @@ of each:
 
 ```console
 $ chalkctl status
-CLUSTER  FLAVOR      NODE  IMAGE    BOOT         CONFIG                               FENCE  PROBLEMS
-cluster  kubernetes  cp1   <image>  healthy      fleet documents'                     -      0
-cluster  kubernetes  cp2   <image>  not healthy  on trial until 2026-11-26T10:15:00Z  -      2
-cluster  kubernetes  cp3   -        unreachable  -                                    -      -
-chalkctl: cp3 is unreachable: <error>
+CLUSTER  FLAVOR  NODE   IMAGE    BOOT         CONFIG                               FENCE  PROBLEMS
+site     -       node1  <image>  healthy      fleet documents'                     -      0
+site     -       node2  <image>  not healthy  on trial until 2026-11-26T10:15:00Z  -      2
+site     -       node3  -        unreachable  -                                    -      -
+chalkctl: node3 is unreachable: <error>
 ```
 
 CLUSTER and FLAVOR name the node's cluster and its flavor, `-` for none. BOOT says whether the node
@@ -394,22 +350,22 @@ all the same.
 ## Check the endpoints
 
 `chalkctl status --endpoints` reads no node's status. It checks the cluster's `Endpoint`
-documents, such as the one a Kubernetes cluster's API server is reached through: for every port of
-every address, a TCP connection, then a TLS handshake, each within 5 seconds. Every check runs at
+documents, such as the one a cluster's service is reached through: for every port of every
+address, a TCP connection, then a TLS handshake, each within 5 seconds. Every check runs at
 the same time:
 
 ```console
-$ chalkctl status --cluster lab --endpoints
-CLUSTER  ENDPOINT  ADDRESS       PORT             TCP      TLS
-lab      api       192.168.1.10  apiserver 6443   ok       ok
-lab      api       192.168.1.10  chalkd 50000     refused  -
+$ chalkctl status --cluster site --endpoints
+CLUSTER  ENDPOINT  ADDRESS       PORT          TCP      TLS
+site     web       192.168.1.10  https 443     ok       ok
+site     web       192.168.1.10  chalkd 50000  refused  -
 chalkctl: 1 of 2 endpoint checks failed
 ```
 
 TCP is `ok`, `refused`, `timeout` or the connection's error. TLS is `ok`, `failed:` and the
 handshake's error, or `-` without a connection. The handshake verifies no certificate: the check
-tests reachability alone. A server that asks for a client certificate, as chalkd
-and the API server do, counts as `ok`. The check dials the addresses and never the `Endpoint`'s
+tests reachability alone. A server that asks for a client certificate, as chalkd does, counts as
+`ok`. The check dials the addresses and never the `Endpoint`'s
 `host`, so it works without DNS; the handshake names the `host` as its server name, for a listener
 that picks its certificate by it. It reads the `Endpoint` documents of the cluster's first node,
 because every node of a cluster holds the same ones. The command exits 1 when any check fails,
@@ -422,13 +378,12 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
 
 ```json
 {
-  "node": "cp1",
+  "node": "node1",
   "healthy": true,
   "problems": [],
   "fleet": {"config": "same", "image": "same", "platform": "same"},
-  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "cp1", "chalkosVersion": "0.8.0", "flavor": "kubernetes"},
-  "status": {"configVersion": "<version>", "boot": {"running": {"rootHash": "<base64>"}, "blessed": true}},
-  "flavorStatus": {"kind": "controlplane", "nodeReady": "True"}
+  "info": {"mode": "MODE_NORMAL", "imageId": "chalkos", "nodeName": "node1", "chalkosVersion": "0.8.0"},
+  "status": {"configVersion": "<version>", "boot": {"running": {"rootHash": "<base64>"}, "blessed": true}}
 }
 ```
 
@@ -451,8 +406,8 @@ chalkctl status -o json | jq -e '
   .nodes | all(.healthy and .fleet.image == "same" and .fleet.config == "same")'
 ```
 
-`jq -e` exits 1 when a node is not, and the job fails. `chalkctl disks`, `chalkctl node diag`,
-`chalkctl validate`, `chalkctl etcd members` and `chalkctl registry list` take `-o json` too.
+`jq -e` exits 1 when a node is not, and the job fails. `chalkctl disks`, `chalkctl node diag` and
+`chalkctl validate` take `-o json` too.
 
 
 ## Follow a unit's journal with chalkctl logs
@@ -461,14 +416,14 @@ chalkctl status -o json | jq -e '
 alone. `-f` follows it, starting with the last 100 entries:
 
 ```sh
-chalkctl logs cp1 --unit=chalkd.service -f
+chalkctl logs node1 --unit=chalkd.service -f
 ```
 
 `-n` or `--lines` starts with that many of the last entries; `-n 0` starts with the boot's first
 entry, which is what `chalkctl logs` without `-f` prints by default:
 
 ```sh
-chalkctl logs cp1 -n 20
+chalkctl logs node1 -n 20
 ```
 
 A node serves eight journal streams to the clients of its network at a time, four of them to one
@@ -485,11 +440,8 @@ These units cover most of a node's own work:
 | `chalkos-health.service` | Decides whether a boot after an upgrade is healthy. |
 | `chalkos-chrony-dhcp.service` | Passes time servers that DHCP offers to chrony. |
 
-The Kubernetes flavor adds `chalkos-kubernetes.service`, which prepares the node's addresses and
-Kubernetes files before the kubelet starts, and `kubelet.service` and `containerd.service`.
-`chalkos-registry-credentials.service` and `chalkos-registry-mirrors.service` write the
-credentials and mirrors for the pods' image pulls. `chalkos-registry.service` serves the cluster
-registry on the nodes that a `ClusterRegistry` names.
+An image's flavor and extensions add units of their own, such as the services whose config an
+output renders.
 
 `chalkctl logs` shows the current boot only. For a boot that fell back after an upgrade,
 `chalkctl status` shows the lines the failed boot logged.
@@ -497,7 +449,7 @@ registry on the nodes that a `ClusterRegistry` names.
 A node in maintenance mode answers `chalkctl logs` too, with `--fingerprint` or `--insecure`:
 
 ```sh
-chalkctl logs cp1 --insecure --unit=chalkd.service
+chalkctl logs node1 --insecure --unit=chalkd.service
 ```
 
 ## Run the image's diagnostics with chalkctl node diag
@@ -507,20 +459,9 @@ chalkd runs it on the node and sends back what it prints, so a node without a lo
 its addresses, routes and firewall. Without a diagnostic, `chalkctl node diag` lists them:
 
 ```console
-$ chalkctl node diag cp1
+$ chalkctl node diag node1
 DIAGNOSTIC            ROLE      DESCRIPTION
 addresses             reader    The addresses of the node's interfaces, as ip -json address show prints them.
-bfd-peers             reader    One VRF's BFD sessions and their state, as show bfd peers prints them.
-  [vrf=<pattern>]               VRF to ask about: default for the default VRF, or a router's VRF by the name of its VRF document. Matches ^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$. Default: default.
-bgp-neighbor          reader    One BGP session in detail, as show bgp neighbors prints it: its state, timers, capabilities and routes.
-  peer=<pattern>                The neighbour's address or the session's interface, as bgp-summary lists it. Matches ^([0-9A-Fa-f:.]+|[A-Za-z0-9_.:@-]{1,15})$.
-  [vrf=<pattern>]               VRF to ask about: default for the default VRF, or a router's VRF by the name of its VRF document. Matches ^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$. Default: default.
-bgp-route             reader    One VRF's BGP paths to a prefix, as show bgp prints them: each path's AS path, next hop and attributes, and the best.
-  prefix=<prefix>               Address range of the family, such as ::/0.
-  [vrf=<pattern>]               VRF to ask about: default for the default VRF, or a router's VRF by the name of its VRF document. Matches ^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$. Default: default.
-  [family=<enum>]               Address family of the prefix. One of ipv4, ipv6. Default: ipv6.
-bgp-summary           reader    One VRF's BGP sessions of each address family, as show bgp summary prints them.
-  [vrf=<pattern>]               VRF to ask about: default for the default VRF, or a router's VRF by the name of its VRF document. Matches ^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$. Default: default.
 dns-query             operator  Looks up a name in DNS, through the node's resolver or the server given.
   name=<hostname>               Name to look up.
   [type=<enum>]                 Record type; A when left out. One of A, AAAA, CAA, CNAME, DS, DNSKEY, MX, NS, PTR, SOA, SRV, TXT.
@@ -545,16 +486,16 @@ tcp-connect           operator  Opens a TCP connection to an address and port, c
 
 Each diagnostic names the least role that runs it. Readers run those that read the node's state.
 `ping`, `dns-query` and `tcp-connect` send traffic from the node, and `nft-ruleset` shows its
-firewall, so they need an operator. A parameter in brackets may be left out. `bfd-peers`,
-`bgp-neighbor`, `bgp-route` and `bgp-summary` come with FRR, which the Kubernetes flavor's BGP
-speaker runs. Every image has the others.
+firewall, so they need an operator. A parameter in brackets may be left out. Every image has
+these; an image's flavor and extensions add their own, as
+[Add a diagnostic](../build/add-a-diagnostic.md) describes.
 
 Name the diagnostic and give each parameter as `<parameter>=<value>`:
 
 ```sh
-chalkctl node diag cp1 route-get address=192.168.1.1
-chalkctl node diag cp1 routes table=all
-chalkctl node diag cp1 tcp-connect address=192.0.2.10 port=443
+chalkctl node diag node1 route-get address=192.168.1.1
+chalkctl node diag node1 routes table=all
+chalkctl node diag node1 tcp-connect address=192.0.2.10 port=443
 ```
 
 The command's output goes to standard output and its errors to standard error. chalkctl fails
@@ -580,7 +521,7 @@ A node in maintenance mode answers `chalkctl node diag` too, with `--fingerprint
 `--insecure`. The installer then shows whether the machine reaches a registry before it installs:
 
 ```sh
-chalkctl node diag cp1 --insecure tcp-connect address=192.168.1.5 port=443
+chalkctl node diag node1 --insecure tcp-connect address=192.168.1.5 port=443
 ```
 --8<-- "docs/includes/no-os-ca.md"
 
@@ -616,34 +557,23 @@ its console to the serial port alone. In a lab, `chalklab console` prints a VM's
 and follows it:
 
 ```sh
-chalklab console w1
+chalklab console node1
 ```
 
 The lab's console is read-only, so a lab node cannot answer a passphrase prompt.
 
-## Reach the node's tools through kubectl debug
+## Reach the node's debug tools
 
 Nodes have no logins and no SSH. Every image has systemd, less, nftables and kmod, but no shell.
 An image built with `chalkos.debug.tools` adds bash, coreutils, grep, sed, findutils, procps,
-iproute2 and util-linux, and crictl with the Kubernetes flavor. The image author sets the option,
-and it reaches running nodes with an upgrade to the new image.
+iproute2 and util-linux to the system path, `/run/current-system/sw/bin`. The image author sets the
+option, and it reaches running nodes with an upgrade to the new image.
 
-With the Kubernetes flavor and the debug tools, a privileged pod on the node reaches the tools
-through the host's root:
-
-```sh
-kubectl debug node/cp1 -it --profile=sysadmin --image=busybox -- \
-  chroot /host /run/current-system/sw/bin/bash
-```
-
-`--profile=sysadmin` makes the pod privileged, which tools such as `nft` need. kubectl's default
-profile leaves the pod without their capabilities. A node has no `/bin/bash` and no `/bin/sh`, so
-the command names the bash that the debug tools put on the system path.
-
-This needs the node's kubelet and the API server. A node that has not joined the cluster has
-`chalkctl logs`, `chalkctl node diag` and its console. On an image without the Kubernetes flavor, the
-image author adds diagnostics for its services, as [Add a diagnostic](../build/add-a-diagnostic.md)
-describes.
+No account logs in, so the tools serve whatever the image runs with access to the host's root,
+such as a privileged workload of a flavor that runs workloads. A node has no `/bin/bash` and no
+`/bin/sh`, so such a workload names the bash on the system path. Without one, a node has
+`chalkctl logs`, `chalkctl node diag` and its console, and the image author adds diagnostics for
+its services, as [Add a diagnostic](../build/add-a-diagnostic.md) describes.
 
 ## What next
 

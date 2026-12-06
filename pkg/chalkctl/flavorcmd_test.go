@@ -345,7 +345,7 @@ func TestOperationWriteHookTakesAFence(t *testing.T) {
 // no flavor command may take, and each of those is one; an operation's command takes no flag
 // besides orchestration.ReservedFlags and those of its arguments and outputs.
 func TestCoreCommandsKnownToTheChecker(t *testing.T) {
-	root := newCommand(builtin())
+	root := newCommand(&app{})
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	var names []string

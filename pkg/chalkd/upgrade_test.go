@@ -22,12 +22,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	"github.com/trevex/chalkos/pkg/contract"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagepart"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/storeslot"
@@ -433,8 +433,8 @@ func (d dirStore) Resolve(name string) (string, error) {
 func (d dirStore) Dir() string { return filepath.Join(string(d), "nix", "store") }
 
 // imageWith is the store of an image whose system /nix/store/x holds a checker, the schemas
-// files, the facts s declares and, when facts is not empty, the image.json facts. Its checker is
-// the test's own: s.CheckImage, an imagecheck.Local, runs s.Check in the test's process.
+// files, the facts s declares and, when facts is not empty, the chalktest flavor's facts. Its
+// checker is the test's own: s.CheckImage, an imagecheck.Local, runs s.Check in the test's process.
 func imageWith(t *testing.T, s *Server, files map[string][]byte, facts string) dirStore {
 	t.Helper()
 	root := t.TempDir()
@@ -449,7 +449,7 @@ func imageWith(t *testing.T, s *Server, files map[string][]byte, facts string) d
 	}
 	write(t, filepath.Join(system, "etc/chalkos/facts.json"), string(declared))
 	if facts != "" {
-		write(t, filepath.Join(system, k8s.ImageFile), facts)
+		write(t, filepath.Join(system, chalktestSystemFacts), facts)
 	}
 	return dirStore(root)
 }
@@ -515,14 +515,14 @@ func TestStageConfigRefuses(t *testing.T) {
 	}{
 		"an unknown kind":           {withoutDemo, "", "", `does not accept kind "Demo"`},
 		"an unknown delivered kind": {withoutDemo, "", baseConfig, `does not accept kind "Demo"`},
-		"Kubernetes without a Node": {fixtureSchemas(t), kubernetestest.Image, "", "no Node: the config of a node whose image runs Kubernetes holds one Node document"},
-		"a broken image.json":       {fixtureSchemas(t), `{"version": ""}`, "", "the image's Kubernetes facts"},
+		"broken flavor facts":       {fixtureSchemas(t), `{"version": `, "", "the image's chalktest facts"},
 		"no schemas":                {nil, "", "", "the image's schemas"},
 		"a VAR of another size":     {fixtureSchemas(t), "", strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), "VAR: size 1G instead of filling its disk; only a reinstall of n1 carries it out"},
 		"unparsable config":         {fixtureSchemas(t), "", "kind: [", "parse the config"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := configServer(t)
+			s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 			_, err := s.stageConfig(context.Background(), imageWith(t, s, tc.schemas, tc.facts), "/nix/store/x", "metal", newImage, tc.config, "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)
@@ -645,23 +645,6 @@ func TestApplyConfigNamesAVolumeAnotherImageAdded(t *testing.T) {
 	}
 	if _, err := sendConfig(s, next); err == nil || !strings.Contains(err.Error(), "name it in this config too") || strings.Contains(err.Error(), "cdcdcdcdcdcd") {
 		t.Errorf("err = %v, want the volume named without another image's slot", err)
-	}
-}
-
-// TestStageConfigKeepsTheFixedFields refuses config that changes what a node holding a share was
-// set up for, as ApplyConfig does: here the node's type.
-func TestStageConfigKeepsTheFixedFields(t *testing.T) {
-	s, _ := clusterServer(t, k8s.KindWorker)
-	if _, err := sendConfig(s, workerConfig); err != nil {
-		t.Fatal(err)
-	}
-	next := strings.Replace(workerConfig, "type: worker", "type: controlplane", 1)
-	_, err := s.stageConfig(context.Background(), imageWith(t, s, fixtureSchemas(t), kubernetestest.Image), "/nix/store/x", "metal", newImage, next, "")
-	if err == nil || !strings.Contains(err.Error(), `changes the node's type from "worker" to "controlplane"`) {
-		t.Errorf("err = %v", err)
-	}
-	if _, err := s.stageConfig(context.Background(), imageWith(t, s, fixtureSchemas(t), kubernetestest.Image), "/nix/store/x", "metal", newImage, workerConfig, ""); err != nil {
-		t.Errorf("the same config: %v", err)
 	}
 }
 

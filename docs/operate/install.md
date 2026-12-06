@@ -7,9 +7,8 @@ description: "Boot a physical machine from the installer and install a node of t
 
 This page is for an operator who turns a physical machine into a node of the fleet documents. At the
 end the node runs its image from its system disk with its config, and chalkctl reaches it at the
-address the fleet documents name. The page installs `cp1` of the `cluster-metal` template, as [Write
-a node's config](node-config.md) describes it. [Build a cluster on real
-machines](../guides/cluster-on-machines.md) installs all three of the template's machines. [Install
+address the fleet documents name. The page installs `node1` of three bare-metal servers, as [Write
+a node's config](node-config.md) describes it; `node2` and `node3` install the same way. [Install
 a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead.
 
 In short:
@@ -18,12 +17,11 @@ In short:
 nix build .#installer -o installer
 chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
 chalkctl disks --address=<address> --fingerprint=<fingerprint> --secrets=secrets.age
-chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
-chalkctl status cp1
+chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl status node1
 ```
 
-With the published images of a chalkos release, the release's installer takes the place of the
-first two commands.
+The installer a chalkos release publishes can take the place of the first two commands.
 
 ## Before you begin
 
@@ -35,9 +33,8 @@ file `secrets.age` and a client file. `chalkctl validate` accepts every node's c
 Images and an installer of your own carry the cluster's OS CA, as
 [Build the images with the cluster's OS CA](workstation.md#build-the-images-with-the-clusters-os-ca)
 describes. A machine in maintenance mode then accepts only a chalkctl that holds the secrets file
-or a client file of this cluster. The published images of a chalkos release and its installer
-carry none, as
-[Published images or your own](../get-started/decisions.md#published-images-or-your-own)
+or a client file of this cluster. The installer a chalkos release publishes carries none, as
+[The OS CA in the images](../get-started/decisions.md#the-os-ca-in-the-images)
 explains.
 
 --8<-- "docs/includes/no-os-ca.md"
@@ -77,9 +74,8 @@ shows the whole life of a node.
 The fleet documents' `spec.images` names the node's image in one of two forms, and `chalkctl
 install` takes either:
 
-- A reference in a registry, `source.oci`, pinned by its digest: an image a chalkos release
-  publishes, as [Releases](../get-started/releases.md#name-an-image-by-its-digest) shows, or your
-  own, pushed as [Publish images to a registry](../build/publish-images.md) describes. chalkctl
+- A reference in a registry, `source.oci`, pinned by its digest: your own image, pushed as
+  [Publish images to a registry](../build/publish-images.md) describes. chalkctl
   sends the installer the reference, and the installer pulls the image itself, so the machine
   needs a route and DNS to the registry.
 - An image directory, `source.directory`: your own build or its signed copy. chalkctl reads the
@@ -90,7 +86,7 @@ A site whose machines reach no registry takes an image from a registry as a dire
 checks every part of the image as a node would:
 
 ```sh
-chalkctl image pull ghcr.io/trevex/chalkos/kubernetes-1.37-metal:<tag>@sha256:<digest> images/node-metal
+chalkctl image pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
 The fleet documents then names `images/node-metal` as the image's `directory` source.
@@ -98,9 +94,7 @@ The fleet documents then names `images/node-metal` as the image's `directory` so
 ## Sign the image for machines that enforce Secure Boot
 
 Skip this step on a machine that does not enforce Secure Boot: it takes the unsigned
-`images/node-metal` as it is. The published images carry no signature, so a machine that enforces
-Secure Boot runs your own images, signed with your db key. The firmware of a machine that
-enforces Secure Boot boots only a
+`images/node-metal` as it is. The firmware of a machine that enforces Secure Boot boots only a
 boot loader and a UKI signed by a certificate in its db. Sign a copy of the build with
 [`chalkbuild sign`](../reference/cli/chalkbuild_sign.md), which also checks the copy against
 `db.crt`:
@@ -118,13 +112,11 @@ build again before you install or upgrade with it.
 
 ## Boot the machine into maintenance mode
 
-A physical machine boots the installer. With the published images, download the installer of the
-same release, as
+A physical machine boots the installer. The installer a chalkos release publishes, as
 [Download chalkctl and the installer](../get-started/releases.md#download-chalkctl-and-the-installer)
-shows, and write its ISO to the USB stick as below. It has no OS CA, and it is not signed for
-Secure Boot.
+shows, has no OS CA and is not signed for Secure Boot; write its ISO to the USB stick as below.
 
-With images of your own, build the installer from the repository's directory:
+The cluster's own installer carries its OS CA. Build it from the repository's directory:
 
 ```console
 $ nix build .#installer -o installer
@@ -135,9 +127,9 @@ chalkos-installer.iso  chalkos-installer.iso.json  chalkos-installer.raw  metada
 The `.iso` boots from a CD, from virtual media and written to a USB stick. The `.raw` is the same
 system as a plain disk image, for machines that boot better from one. The installer takes its
 addresses by DHCP and SLAAC; [Customise the installer](../build/customise-installer.md) gives it
-static addresses, VLANs, bonds or extra drivers. With images of your own, use the cluster's
-installer: the generic one of the chalkos flake, `github:trevex/chalkos#installer`, has no OS CA
-and accepts any client, as the release's does.
+static addresses, VLANs, bonds or extra drivers. Use the cluster's installer: the generic one of
+the chalkos flake, `github:trevex/chalkos#installer`, has no OS CA and accepts any client, as the
+release's does.
 
 Sign a copy of the installer's directory, its raw image and its ISO, with the same key as the
 images:
@@ -224,9 +216,9 @@ output lists each disk with the properties a selector matches, as
 `boot`.
 
 Name the disk by a `/dev/disk/by-id/` path or a selector, because device names such as
-`/dev/sda` can change between boots. Here `cp1` names its NVMe disk by its `by-id` path:
+`/dev/sda` can change between boots. Here `node1` names its NVMe disk by its `by-id` path:
 
-```yaml title="nodes/cp1.yaml"
+```yaml title="nodes/node1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}
@@ -235,7 +227,7 @@ spec:
 ```
 
 chalkctl reads the file as it is when a command runs. After a change, check it again with
-`chalkctl validate cp1`.
+`chalkctl validate node1`.
 
 ## Install the node
 
@@ -243,20 +235,20 @@ Run [`chalkctl install`](../reference/cli/chalkctl_install.md) with the node's n
 and the fingerprint:
 
 ```sh
-chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 When reading the console is impractical, `--insecure` accepts any certificate and prints
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console
 afterwards. chalkctl sends the node its config, certificates and secrets, and the materials its
-image declares for its role, such as its
-[Kubernetes materials](../how-it-works/kubernetes/overview.md#the-kubernetes-materials-hold-the-secrets-of-a-node). It refuses a node that is installed already, with
-`cp1 at <address> is installed already`.
+image declares for its role, as
+[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes. It refuses a node that is installed already, with
+`node1 at <address> is installed already`.
 
 !!! note "A retired name is refused, and a revoked name installs"
 
     chalkctl refuses a name that `chalkctl node revoke --retire` retired before it reaches the
-    machine, with `cp3 is retired; a retired name can't be issued again. Give the machine a new
+    machine, with `node3 is retired; a retired name can't be issued again. Give the machine a new
     name`. A name with a cutoff, which `chalkctl node revoke` sets, installs: the install issues
     its certificate after the cutoff, so the reinstalled node is let in. `--ignore-revoked` keeps
     the name revoked instead: the cutoff moves past the new certificate, and chalkctl pushes the
@@ -272,9 +264,9 @@ loader. The output below is illustrative: its lines are chalkctl's, and the disk
 the size are an example's.
 
 ```text
-installing cp1 onto /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100001 from /home/alice/cluster/images/node-metal-signed: chalkos 5f1e60980b55, sending 297.3 MiB of store, hash tree, UKI and boot loader
-cp1 is installed and reboots
-chalkctl recovery-key cp1 prints the key that unlocks it when its TPM fails
+installing node1 onto /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100001 from /home/alice/cluster/images/node-metal-signed: chalkos 5f1e60980b55, sending 297.3 MiB of store, hash tree, UKI and boot loader
+node1 is installed and reboots
+chalkctl recovery-key node1 prints the key that unlocks it when its TPM fails
 ```
 
 The first line names the disk, the image directory, the image's ID `chalkos` and the image's name,
@@ -348,7 +340,7 @@ them when the TPM does not. [`chalkctl recovery-key`](../reference/cli/chalkctl_
 derives the key from the secrets file:
 
 ```sh
-chalkctl recovery-key cp1 --secrets=secrets.age
+chalkctl recovery-key node1 --secrets=secrets.age
 ```
 
 No file stores the keys, and installing never changes the secrets file, so a backup of the
@@ -361,14 +353,6 @@ covers the prompt.
 Install the remaining nodes the same way. Boot each into maintenance mode, note the address and
 the fingerprint, choose the disk and run `chalkctl install`.
 
-!!! note "With the Kubernetes flavor, only the first control plane needs a bootstrap"
-
-    Once `cp1` is back up in normal mode, [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md)
-    starts the cluster on it. The other nodes need no bootstrap. Workers join at the cluster
-    endpoint with the kubelet certificate chalkctl gave them. Further control planes join etcd
-    and the control plane on their own, as
-    [Run a highly available control plane](../kubernetes/ha-control-plane.md) describes.
-
 ## Check that it worked
 
 [`chalkctl status`](../reference/cli/chalkctl_status.md) shows the node's config, image, platform,
@@ -376,7 +360,7 @@ volumes, certificates and failed units, as
 [Status, logs and the console](status-and-logs.md) explains:
 
 ```sh
-chalkctl status cp1
+chalkctl status node1
 ```
 
 The node shows its volumes as mounted and no failed units.
@@ -385,10 +369,10 @@ The node shows its volumes as mounted and no failed units.
 
 A config that the image's checker refuses ends `chalkctl install` with the image's message, such as
 that of the validator `hardware-rack` from
-[Validate config with a program](../build/validate-config.md), on the node `cp1`:
+[Validate config with a program](../build/validate-config.md), on the node `node1`:
 
 ```text
-chalkctl: install cp1: failed_precondition: install: the config is refused: Hardware/hardware: metadata.name: a node with a Hardware document needs a Rack document, which says where the server is mounted; the target disk boots nothing, and an install of the image continues on it
+chalkctl: install node1: failed_precondition: install: the config is refused: Hardware/hardware: metadata.name: a node with a Hardware document needs a Rack document, which says where the server is mounted; the target disk boots nothing, and an install of the image continues on it
 ```
 
 The machine stays in maintenance mode. Fix the config and run the same `chalkctl install` again: the
@@ -407,7 +391,7 @@ chalkctl reports the installer's other refusals as its error. The common errors 
 | `Secure Boot would refuse the UKI: ...` or `Secure Boot would refuse the boot loader: ...` | The image is unsigned, or signed with a key whose certificate is not in this machine's db. Sign the build again with `chalkbuild sign` and the enrolled key, or enrol the key's certificate. |
 | `under the new db, Secure Boot would refuse the drivers the firmware loaded ...` from `chalkctl secureboot enroll` | The machine's cards carry option ROMs that db would not allow under the new keys. Enrol their digests with `--option-roms` or Microsoft's CAs with `--microsoft`, as [Allow the cards' option ROMs](secure-boot.md#allow-the-cards-option-roms) explains. |
 | `STATE on the target disk ... does not open on this machine, so it belongs to another node` | The disk was installed in another machine. Use `--wipe-disk` if its data may go. |
-| The first boot asks for a recovery key | The installer and the image were signed with different keys, or Secure Boot changed between install and boot. Type the key that `chalkctl recovery-key cp1` prints. |
+| The first boot asks for a recovery key | The installer and the image were signed with different keys, or Secure Boot changed between install and boot. Type the key that `chalkctl recovery-key node1` prints. |
 
 [The console asks for a passphrase at boot](recover-node.md#the-console-asks-for-a-passphrase-at-boot)
 explains the recovery-key prompt and how to make it go away. [Troubleshooting](troubleshooting.md)
@@ -420,5 +404,3 @@ covers a node that does not come up after the reboot.
   an install step by step through chalkctl, chalkd and the disk.
 - [Sign images for Secure Boot](../build/sign-images.md) covers the key's life and why it must
   not change for an installed node.
-
-With the Kubernetes flavor, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).

@@ -9,12 +9,7 @@
 # a draft pull request runs in place of the tiers, in one job.
 { lib, names }:
 let
-  examples = [
-    "example-bgp-extension"
-    "example-bgp-extension-validator-docs"
-    "example-extensions"
-    "example-homelab"
-  ];
+  examples = [ "example-extensions" ];
   e2eLabels =
     lib.listToAttrs (
       map (name: lib.nameValuePair ("e2e:" + lib.removePrefix "e2e-" name) [ name ]) (
@@ -30,38 +25,25 @@ let
       "api-generated"
       "chrony-dhcp"
       "ci-tiers"
-      "containerd-config"
-      "controlplane-ports"
       "docs"
       "docs-generated"
       "eval"
       "eval-kinds"
-      "frr-credentials"
       "go-lint"
       "go-unit"
-      "kubernetes-bgp-nht"
       "module-paths"
       "nix-lint"
       "noexec-mounts"
-      "registry-mirrors"
+      "quick-start"
       "renovate"
       "release-eval"
-      "router-dhcp"
-      "router-dhcp-relay"
-      "router-dhcp6"
-      "router-firewall"
-      "router-nat64"
-      "router-policy-routing"
-      "router-vrf"
       "security-insights"
       "unit-sandbox"
-      "vxlan-rule"
       "workflows"
     ];
     images = [
       "bootspec"
       "fixtures"
-      "frr-reload"
       "image-checker"
       "image-contract"
       "image-oci"
@@ -73,9 +55,6 @@ let
       "no-shell-calls"
       "rules"
       "sbom"
-      "template-cluster-metal"
-      "template-lab"
-      "template-router-lab"
     ];
     e2e = lib.concatLists (lib.attrValues e2eLabels);
   };

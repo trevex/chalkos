@@ -12,29 +12,16 @@ let
   inherit (pkgs) lib;
   inherit (checkLib)
     chalkPkgs
-    router
-    routerRendered
-    routerRuleset
     worker
     ;
   testLib = import ../../test/nix/lib.nix {
     inherit lib;
     flakeLib = self.lib;
-    flavors = self.nixosModules;
   };
   examples = fixtures.examples-metal.nixos.config;
-  # The router features an image may leave out.
-  inherit (router._module.args.routerLib) features;
-  # The router image without each of the features alone and without all six, by the names of
-  # the features left out joined by dashes.
-  routerWithout = lib.listToAttrs (
-    map (
-      without: lib.nameValuePair (lib.concatStringsSep "-" without) (testLib.routerWithout without)
-    ) (map lib.singleton features ++ [ features ])
-  );
 in
 {
-  # The worker's and the router's kernel module trees, and one with the gpu group: a module outside
+  # The test image's kernel module tree, and one with the gpu group: a module outside
   # an image's groups is not in its tree, and neither a name the kernel does not know, a directory
   # without modules, a module the image loads but its tree lacks, nor one whose dependency the tree
   # lacks gets past the build. Out-of-tree modules bring the in-tree modules they depend on.
@@ -90,14 +77,9 @@ in
         done
         if has ${tree} amdgpu; then fail "the worker's tree holds amdgpu"; fi
         has ${gpu} amdgpu || fail "the gpu group's tree lacks amdgpu"
-        # The Kubernetes flavor's group holds what pod networks load, such as Open vSwitch and SCTP;
-        # a router image carries the netfilter and queueing modules every image does, without it.
-        for module in openvswitch sctp; do
-          has ${tree} $module || fail "the worker's tree lacks $module"
-          if has ${treeOf router} $module; then fail "the router's tree holds $module"; fi
-        done
+        # Every image carries the netfilter and queueing modules of the base.
         for module in nf_tables nft_nat sch_cake act_mirred ifb; do
-          has ${treeOf router} $module || fail "the router's tree lacks $module"
+          has ${tree} $module || fail "the worker's tree lacks $module"
         done
 
         echo drivers/nvme >directories
@@ -111,11 +93,10 @@ in
         refuses "the check of a module outside the tree" 'does not hold: amdgpu' ${tool} check ${tree} loaded
 
         has ${treeOf v4l2loopback} videodev || fail "the tree of an image with v4l2loopback lacks videodev"
-        # An image's tree holds its out-of-tree modules too, as its own files: pods that mount it
-        # read it without the store.
+        # An image's tree holds its out-of-tree modules too, as its own files: containers that
+        # mount it read it without the store.
         has ${treeOf v4l2loopback} v4l2loopback || fail "the tree of an image with v4l2loopback lacks it"
-        has ${treeOf router} jool || fail "the router's tree lacks jool"
-        for t in ${treeOf v4l2loopback} ${treeOf router} ${tree}; do
+        for t in ${treeOf v4l2loopback} ${tree}; do
           links=$(find "$t" -type l)
           [ -z "$links" ] || fail "the module tree $t holds links: $links"
         done
@@ -214,7 +195,7 @@ in
         check() {
           local name=$1 raw=$2 partitions=$3 uki=$4 closure=$5 sizes verity data hash over=()
           local -A ceiling=([storeData]=$6 [hashTree]=$7 [uki]=$8)
-          # Python takes over 100 MiB; a package that names it, as FRR's build did, brings it in:
+          # Python takes over 100 MiB; a package that names it brings it in:
           # python3-3.x, python3-minimal and the like, or a package of Python's, python3.x-*.
           if grep -E -- '-python3[.-]' "$closure/store-paths" >python; then
             echo "error: $name's closure holds Python: $(cat python)" >&2
@@ -313,24 +294,15 @@ in
     '';
 
   # An image builds only when its rules compile and read the facts it declares, and its effects
-  # act on units it defines. The test image's Greeting and the examples' Rack, Hardware and Peer
-  # bring extension kinds with their own rules, facts, effects and outputs; a rule that does not
+  # act on units it defines. The test image's Greeting and the examples' Rack and Hardware bring
+  # extension kinds with their own rules, facts, effects and outputs; a rule that does not
   # compile, one that reads a fact no module declares, an effect's rule that does not compile, an
   # effect on a unit the image lacks and a diagnostic whose regex does not compile fail the check
-  # of their image. A router image checks its rules and holds the modules of its firewall and
-  # Jool, its firewall check refuses what the kernel would, its FRR check what vtysh would, its
-  # Jool check what jool would and its Unbound check what unbound-checkconf would. A Kubernetes
-  # image's FRR check refuses what vtysh would. A router image
-  # without BGP, NAT64, the resolver, DHCP, the DHCP relay or WireGuard, and one without all six,
-  # checks its rules. image-tests renders the images' outputs.
+  # of their image. image-tests renders the images' outputs.
   rules =
     let
       build = modules: (testLib.worker modules).system.build;
       examplesBuild = examples.system.build;
-      routerBuild = router.config.system.build;
-      # The router image loads nf_conntrack, the modules of its firewall and Jool, which its module
-      # tree must hold with what they depend on.
-      routerModules = routerBuild.chalkosKernelModulesCheck;
       demo = rule: {
         chalkos.kinds.Demo = {
           group = "demo.example.org";
@@ -395,10 +367,7 @@ in
         checked = [
           testing.test-metal.nixos.config.system.build.chalkosRulesCheck
           examplesBuild.chalkosRulesCheck
-          routerBuild.chalkosRulesCheck
-          routerModules
-        ]
-        ++ lib.mapAttrsToList (_: c: c.system.build.chalkosRulesCheck) routerWithout;
+        ];
       }
       ''
         ${checkLib.prelude}
@@ -420,91 +389,22 @@ in
           printf '%s\n' "$bad" >chrony/servers.sources
           refuses "chrony's check of $bad" "" env OUT=$PWD/chrony "''${check[@]}" </dev/null
         done
-        # The check of the router's time server passes the lines its renderer writes, and refuses
-        # a subnet chronyd -p takes and any line of another form.
-        mapfile -t check < <(jq -r '."chrony-server".check[]' ${routerBuild.chalkosOutputs})
-        mkdir chrony-server
-        printf '# header\nallow 192.0.2.0/24\nallow 2001:db8:1::/64\nratelimit interval 1 burst 16\nlocal stratum 15 orphan\n' >chrony-server/server.conf
-        OUT=$PWD/chrony-server "''${check[@]}" </dev/null
-        for bad in 'allow 10' 'allow all' 'local stratum 10' 'local stratum 16 orphan' 'port 0'; do
-          printf '%s\n' "$bad" >chrony-server/server.conf
-          refuses "chrony-server's check of $bad" "" env OUT=$PWD/chrony-server "''${check[@]}" </dev/null
-        done
-        # The check of the router's firewall passes the LAN example's ruleset and refuses one the
-        # kernel would not load, with nft in a user and network namespace of its own.
-        mapfile -t check < <(jq -r '."router-nftables".check[]' ${routerBuild.chalkosOutputs})
-        mkdir nftables
-        install -m 644 ${routerRuleset "lan"} nftables/ruleset.nft
-        OUT=$PWD/nftables "''${check[@]}" </dev/null
-        printf 'table inet chalkos {\n  chain input {\n    iif "nosuchif0" accept\n  }\n}\n' >nftables/ruleset.nft
-        refuses "the router's nftables check" 'Error: Interface does not exist' env OUT=$PWD/nftables "''${check[@]}" </dev/null
-        # The check of FRR's config passes the edge example's and the IPv4 and IPv6 tracking of
-        # the renderer's tests, and refuses a command no daemon takes, with vtysh alone.
-        mapfile -t check < <(jq -r '.frr.check[]' ${routerBuild.chalkosOutputs})
-        mkdir frr
-        install -m 644 ${../../cmd/chalkos-render/testdata/router/tracked.frr} frr/frr.conf
-        OUT=$PWD/frr "''${check[@]}" </dev/null
-        install -m 644 ${routerRendered "edge"}/frr/frr.conf frr/frr.conf
-        OUT=$PWD/frr "''${check[@]}" </dev/null
-        sed -i 's/^ neighbor peer-fabric bfd$/ neighbor peer-fabric bfd sometimes/' frr/frr.conf
-        refuses "the router's FRR check" 'Unknown command' env OUT=$PWD/frr "''${check[@]}" </dev/null
-        grep -qF 'neighbor peer-fabric bfd sometimes' refused.log || fail "the router's FRR check refused another command: $(cat refused.log)"
-        # The check of the Kubernetes flavor's FRR config passes the homelab's nodes' and that of
-        # unnumbered and address sessions side by side, and refuses a command no daemon takes,
-        # with vtysh alone.
-        mapfile -t check < <(jq -r '.bgp.check[]' ${examplesBuild.chalkosOutputs})
-        mkdir bgp
-        install -m 644 ${../../modules/node/kubernetes/bgp/tests/mixed/bgp/frr.conf} bgp/frr.conf
-        OUT=$PWD/bgp "''${check[@]}" </dev/null
-        install -m 644 ${../../modules/node/kubernetes/bgp/tests/address-interface/bgp/frr.conf} bgp/frr.conf
-        OUT=$PWD/bgp "''${check[@]}" </dev/null
-        sed -i 's/^ neighbor peer-router-enp1s0 bfd$/ neighbor peer-router-enp1s0 bfd sometimes/' bgp/frr.conf
-        refuses "the Kubernetes FRR check" 'Unknown command' env OUT=$PWD/bgp "''${check[@]}" </dev/null
-        grep -qF 'neighbor peer-router-enp1s0 bfd sometimes' refused.log || fail "the Kubernetes FRR check refused another command: $(cat refused.log)"
-        # The check of Jool's instances passes the edge example's and refuses a port past 65535,
-        # with jool alone. It gets the edge example's instance file without its .veth.
-        mapfile -t check < <(jq -r '.jool.check[]' ${routerBuild.chalkosOutputs})
-        mkdir jool
-        install -m 644 ${routerRendered "edge"}/jool/edge.json jool/edge.json
-        OUT=$PWD/jool "''${check[@]}" </dev/null
-        sed -i 's/"61001-65535"/"61001-70000"/' jool/edge.json
-        refuses "the router's Jool check" "'70000' is out of bounds" env OUT=$PWD/jool "''${check[@]}" </dev/null
-        # The check of Unbound's config passes the LAN example's, with the trust anchor and zone
-        # the image renders it with in place of the test result's, whose store paths have their
-        # hashes written as e's, and refuses a record Unbound does not take.
-        mapfile -t check < <(jq -r '.unbound.check[]' ${routerBuild.chalkosOutputs})
-        anchor=$(jq -r '.unbound.render[2]' ${routerBuild.chalkosOutputs})
-        zone=$(jq -r '.unbound.render[3]' ${routerBuild.chalkosOutputs})
-        mkdir unbound
-        sed -e "s|^\( *trust-anchor-file: \).*|\1\"$anchor\"|" -e "s|^\( *zonefile: \).*|\1\"$zone\"|" \
-          ${routerRendered "lan"}/unbound/unbound.conf >unbound/unbound.conf
-        grep -qF "trust-anchor-file: \"$anchor\"" unbound/unbound.conf \
-          || fail "the LAN example's unbound.conf names no trust anchor to put $anchor in place of"
-        OUT=$PWD/unbound "''${check[@]}" </dev/null
-        sed -i 's/IN A 192.0.2.1/IN A 192.0.2.300/' unbound/unbound.conf
-        refuses "the router's Unbound check" 'Bad local-data RR' env OUT=$PWD/unbound "''${check[@]}" </dev/null
         touch $out
       '';
 
-  # The tests of chalkos.tests of the test image, the router image with every feature, without
-  # each of the features an image may leave out and without all six, and the image of the
-  # examples' extensions, as nix flake check runs an image's tests: the router's examples, the
-  # networkd, chrony and Greeting examples, and those of the Hardware and bird-conf outputs
-  # render, pass the outputs' checks and the validators accept them.
+  # The tests of chalkos.tests of the test image and the image of the examples' extensions, as nix
+  # flake check runs an image's tests: the networkd, chrony and Greeting examples and those of
+  # the Hardware output render, pass the outputs' checks and the validators accept them.
   image-tests = pkgs.linkFarm "chalkos-image-tests" (
-    lib.mapAttrs (_: c: c.system.build.chalkosTests) (
-      {
-        test = testing.test-metal.nixos.config;
-        # The test image with a descriptor and an orchestration test of it.
-        orchestration =
-          (testing.test-metal.nixos.extendModules {
-            modules = [ ../../modules/testing/orchestration.nix ];
-          }).config;
-        router = router.config;
-        inherit examples;
-      }
-      // lib.mapAttrs' (without: c: lib.nameValuePair "router-without-${without}" c) routerWithout
-    )
+    lib.mapAttrs (_: c: c.system.build.chalkosTests) {
+      test = testing.test-metal.nixos.config;
+      # The test image with a descriptor and an orchestration test of it.
+      orchestration =
+        (testing.test-metal.nixos.extendModules {
+          modules = [ ../../modules/testing/orchestration.nix ];
+        }).config;
+      inherit examples;
+    }
   );
 
   # An image directory describes itself and carries the schemas of its kinds.
@@ -529,7 +429,6 @@ in
           and .platform == "metal"
           and (.rootHash | test("^[0-9a-f]{64}$"))
           and (has("kinds") | not)
-          and (has("kubernetes") | not)
         ' $dir/metadata.json
         # The test image carries the fixture hook program as the chalktest flavor: its directory
         # holds the checked hook table, and the descriptor of the flavor's commands, whose
@@ -568,18 +467,12 @@ in
         }
         test -f $dir/schemas/networkd.chalkos.dev_v1alpha1_Network.json
         if [ -n "$(ls -A $dir/facts)" ]; then
-          echo "error: the test image runs no Kubernetes, but its directory has facts: $(ls $dir/facts)" >&2
+          echo "error: the test image's flavor declares no facts, but its directory has some: $(ls $dir/facts)" >&2
           exit 1
         fi
-        k=${chalkPkgs.test-kubernetes-image}
-        test "$(ls $k/facts)" = kubernetes.json
-        jq -e '.cni == "flannel" and (keys == ["cni", "version"])' $k/facts/kubernetes.json
-        jq -e 'has("kubernetes") | not' $k/metadata.json
-        jq -e '.name == "k8s-kvm"' $k/metadata.json
         # A flavored image's directory carries the materials its flavor declares: none for the
-        # test image's chalktest, the six of the Kubernetes flavor.
-        jq -e '.flavor == "chalktest" and .materials == {}' $dir/secrets.json
-        jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "kubernetes" and (.materials | length) == 6' $k/secrets.json
+        # test image's chalktest.
+        jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "chalktest" and .materials == {}' $dir/secrets.json
         touch $out
       '';
 

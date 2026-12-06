@@ -369,59 +369,7 @@ in
         inherit (api) version;
         builtin = true;
       };
-      # The option <name>.enable of a feature of a flavor's images, on unless default is false,
-      # beside options, the feature's other options. Its description says that the flavor's images
-      # carry `carries` and accept the kinds named, if any; flavor is the flavor as the description
-      # names it, such as router. enable also carries the declaration as chalkosFeature, from which
-      # the documentation's features tables are generated.
-      feature =
-        flavor: name:
-        {
-          carries,
-          kinds ? [ ],
-          default ? true,
-          options ? { },
-        }:
-        let
-          names = map (k: "`${k}`") kinds;
-          kindsText =
-            if lib.length names == 1 then
-              "the kind ${lib.head names}"
-            else
-              "the kinds ${lib.concatStringsSep ", " (lib.init names)} and ${lib.last names}";
-          accepts = lib.optionalString (kinds != [ ]) " and accept ${kindsText}";
-          how =
-            if default then
-              "set it false in an image's modules to leave the feature out of it."
-            else
-              "set it true in an image's modules to add the feature to it.";
-        in
-        {
-          ${name} = options // {
-            enable =
-              lib.mkOption {
-                type = lib.types.bool;
-                inherit default;
-                description = "Whether ${flavor} images carry ${carries}${accepts}. Only with the ${flavor} flavor; ${how}";
-              }
-              // {
-                chalkosFeature = {
-                  inherit carries kinds default;
-                };
-              };
-          };
-        };
-      # feature of a flavor whose features an image may leave out are those of the list features,
-      # which listName names, such as routerLib.features: the tests build an image without each.
-      # A name missing from the list fails the evaluation.
-      flavorFeature =
-        flavor: listName: features: name: args:
-        refuseLib.refuse (lib.optional (
-          !lib.elem name features
-        ) "the ${flavor} feature ${name} is missing from ${listName}") (feature flavor name args);
       inherit commandType argv;
-      # The names of chalkos's flavors, those of the flake's nixosModules.
-      flavorNames = lib.attrNames (import ./flavors.nix);
       # The type of a program option: a value of commandType, or an attribute set of a builder,
       # such as chalkosLib.render's, which the option's module checks.
       programType =

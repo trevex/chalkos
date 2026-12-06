@@ -10,33 +10,99 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
-	kuberotationtest "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes/kuberotationtest"
 	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // rotationLab is a cluster of fake nodes and chalkctl with its secrets file.
 type rotationLab struct {
-	*kuberotationtest.Cluster
+	*rotationtest.Cluster
 	t  *testing.T
 	ta *testApp
 	// failIn makes the failNodes refuse every call while the secrets file records that phase
 	// not yet applied; Mu guards them.
 	failIn    clustersecrets.Phase
 	failNodes []string
+	// OnShare, when set, runs as a node of the chalktest flavor receives its materials; Mu guards
+	// it.
+	OnShare func(node string)
+	// nodeCAs are the fingerprints of the node CA each node of the chalktest flavor holds, as its
+	// materials last delivered it; Mu guards them.
+	nodeCAs map[string]string
+}
+
+// labNode is the chalktest flavor's part of a node of a rotationLab: it records each delivery of
+// the node's materials as "<node> share", runs the lab's OnShare, and reports the node CA the
+// materials carry in its status, as chalkd does.
+type labNode struct {
+	l    *rotationLab
+	name string
+}
+
+var _ rotationtest.Flavor = labNode{}
+
+func (labNode) FlavorName() string       { return secretstest.Flavor }
+func (labNode) Register(*connect.Server) {}
+
+func (n labNode) AddStatus(st *nodev1.StatusResponse) {
+	n.l.Mu.Lock()
+	defer n.l.Mu.Unlock()
+	if fp, ok := n.l.nodeCAs[n.name]; ok {
+		st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: client.NameNodeCA, Fingerprint: fp})
+	}
+}
+
+func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
+	n.l.Record(n.name + " share")
+	for _, m := range ms.GetMaterials() {
+		if m.GetName() != materials.NodeCA {
+			continue
+		}
+		cert, err := pki.ParseCertificate(m.GetCurrent())
+		if err != nil {
+			return err
+		}
+		n.l.Mu.Lock()
+		if n.l.nodeCAs == nil {
+			n.l.nodeCAs = map[string]string{}
+		}
+		n.l.nodeCAs[n.name] = pki.Fingerprint(cert.Raw)
+		n.l.Mu.Unlock()
+	}
+	// OnShare runs without Mu, so it may take it.
+	n.l.Mu.Lock()
+	onShare := n.l.OnShare
+	n.l.Mu.Unlock()
+	if onShare != nil {
+		onShare(n.name)
+	}
+	return nil
+}
+
+// holdsNodeCA reports whether the node was delivered the node CA ca among its materials.
+func holdsNodeCA(t *testing.T, n *rotationtest.Node, ca pki.CertKey) bool {
+	t.Helper()
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	for _, m := range n.Materials.GetMaterials() {
+		if m.GetName() == materials.NodeCA {
+			return rotationtest.Fingerprint(t, string(m.GetCurrent())) == rotationtest.Fingerprint(t, ca.Certificate)
+		}
+	}
+	return false
 }
 
 // failing reports whether the node is to refuse calls now.
@@ -57,10 +123,10 @@ func (l *rotationLab) failing(node string) bool {
 
 func newRotationLab(t *testing.T) *rotationLab {
 	t.Helper()
-	// Two control planes, a worker and a node without Kubernetes.
+	// Two coordinators and two other nodes of the chalktest flavor.
 	return newRotationLabOf(t, []testNode{
-		{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"cp2", kubernetes.KindControlPlane, "cp-metal"},
-		{"w1", kubernetes.KindWorker, "w-metal"}, {"n1", "", "plain-metal"},
+		{"cp1", secretstest.Flavor, "cp-metal"}, {"cp2", secretstest.Flavor, "cp-metal"},
+		{"w1", secretstest.Flavor, "w-metal"}, {"n1", secretstest.Flavor, "n-metal"},
 	})
 }
 
@@ -70,24 +136,43 @@ func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	return newRotationLabWith(t, newTestApp(t), nodes)
 }
 
-// newRotationLabWith builds a lab of the nodes with the test app ta.
+// newRotationLabWith builds a lab of the nodes with the test app ta, which knows the chalktest
+// flavor.
 func newRotationLabWith(t *testing.T, ta *testApp, nodes []testNode) *rotationLab {
 	t.Helper()
 	ta.pollInterval = 5 * time.Millisecond
+	ta.setFlavors([]ctlflavor.Plugin{chalktest{}})
 	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
-	// The images of the cluster's flavor, from which chalkctl reads what each node's materials are
-	// cut by: every image of a cluster declares the same materials.
-	kubernetes := slices.ContainsFunc(nodes, func(n testNode) bool { return n.kind != "" })
-	for _, n := range nodes {
-		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, kubernetes)
-	}
-	var specs []kuberotationtest.Spec
-	for _, n := range nodes {
-		specs = append(specs, kuberotationtest.Spec{Name: n.name, Kind: n.kind})
-	}
-	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, specs), t: t, ta: ta}
+	l := &rotationLab{t: t, ta: ta}
+	l.Cluster = rotationtest.New(t, ta.secrets, l.specs(t, nodes, ""))
 	l.Failing = l.failing
 	return l
+}
+
+// specs writes the images of the nodes, from which chalkctl reads what each node's materials are
+// cut by, and returns the nodes' specs in the cluster, "" for New's: a node of the chalktest
+// flavor gets the lab's part of it.
+func (l *rotationLab) specs(t *testing.T, nodes []testNode, cluster string) []rotationtest.Spec {
+	t.Helper()
+	var specs []rotationtest.Spec
+	for _, n := range nodes {
+		writeImageDir(t, filepath.Join(l.ta.dir, "images", n.image), n.image, "metal", testRootHash, n.flavor != "")
+		spec := rotationtest.Spec{Name: n.name, Cluster: cluster}
+		if n.flavor != "" {
+			spec.Flavor = labNode{l: l, name: n.name}
+		}
+		specs = append(specs, spec)
+	}
+	return specs
+}
+
+// run runs chalkctl with the lab's fleet documents and every node's address.
+func (l *rotationLab) run(args ...string) error {
+	args = append(slices.Clone(args), "--fleet", l.ta.fleetFile)
+	for name, addr := range l.Addrs {
+		args = append(args, "--address", name+"="+addr)
+	}
+	return l.ta.run(context.Background(), args)
 }
 
 // rotate runs chalkctl rotate with the lab's cluster.
@@ -124,7 +209,7 @@ func (l *rotationLab) phase() string {
 }
 
 // TestRotateOSCA runs the OS CA's rotation: every node trusts both OS CAs and the rotation pauses
-// for new client files, control planes get the new node CA, every node a certificate of it, and
+// for new client files, coordinators get the new node CA, every node a certificate of it, and
 // the finish leaves the new OS CA alone, after which a client file of the old one is refused and
 // one issued at the pause still works.
 func TestRotateOSCA(t *testing.T) {
@@ -170,7 +255,7 @@ func TestRotateOSCA(t *testing.T) {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != secretstest.NodeCA(t, s) {
+		if strings.HasPrefix(name, "cp") && !holdsNodeCA(t, n, secretstest.NodeCA(t, s)) {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
@@ -306,46 +391,15 @@ func (l *rotationLab) authenticatesWith(config, node string) error {
 	return err
 }
 
-// TestRotateControlPlanesWaitForEachOther checks, for every kind that restarts control planes,
-// that cp2 takes a phase only once cp1 runs on its new files again and etcd has every member a
-// healthy voter: it gets no share while cp1 reports a learner, an unhealthy member or a stale
-// control plane.
-func TestRotateControlPlanesWaitForEachOther(t *testing.T) {
-	// Every kind reaches the same wait; TestRotateControlPlanesInTurn runs each kind.
-	kind := clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}
-	for _, hold := range []string{"learner", "unhealthy", "stale"} {
-		t.Run(hold, func(t *testing.T) {
-			l := newRotationLab(t)
-			var once sync.Once
-			l.OnShare = func(node string) {
-				if node == "cp1" {
-					once.Do(func() { l.HoldFor(hold, "cp1", 5) })
-				}
-			}
-			if err := l.rotate(kind.String()); err != nil {
-				t.Fatal(err)
-			}
-			events := l.TakeEvents()
-			cp1, cleared, cp2 := slices.Index(events, "cp1 share"), slices.Index(events, hold+" cleared"), slices.Index(events, "cp2 share")
-			if cp1 < 0 || cleared < cp1 || cp2 < cleared {
-				t.Errorf("events %v: want cp1's share, cp1 held back for five polls, and only then cp2's share", events)
-			}
-		})
-	}
-}
-
 // TestRotateTimeoutNamesTheNode checks that a node that does not confirm a phase within the
 // timeout stops it, naming the node and what it waited for.
 func TestRotateTimeoutNamesTheNode(t *testing.T) {
 	l := newRotationLab(t)
-	l.OnShare = func(node string) {
-		if node == "cp2" {
-			l.HoldFor("stale", "cp2", 1<<30)
-		}
-	}
+	// cp2's unit granted the materials does not start again on its delivery.
+	l.Nodes["cp2"].Stuck = []string{"chalktest.service"}
 	err := l.rotate("encryptionKey", "--timeout", "200ms")
-	if err == nil || !strings.Contains(err.Error(), "cp2") || !strings.Contains(err.Error(), "waiting for") || !strings.Contains(err.Error(), "stale") {
-		t.Errorf("err = %v, want the phase stopped naming cp2 and its stale control plane", err)
+	if err == nil || !strings.Contains(err.Error(), "cp2") || !strings.Contains(err.Error(), "waiting for") || !strings.Contains(err.Error(), "chalktest.service") {
+		t.Errorf("err = %v, want the phase stopped naming cp2 and its pending unit", err)
 	}
 	if l.phase() != string(clustersecrets.PhaseAccept) {
 		t.Errorf("the secrets file records %q, want the accept phase not applied", l.phase())
@@ -356,7 +410,7 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 // and checks that the phase stays unapplied and that --resume completes the rotation once the
 // node answers again.
 func TestRotateResumesEveryPhase(t *testing.T) {
-	for _, kind := range []clustersecrets.Target{{Name: "os-ca"}, {Cluster: "lab", Name: "node-ca"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "serviceAccountKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
+	for _, kind := range []clustersecrets.Target{{Name: "os-ca"}, {Cluster: "lab", Name: "node-ca"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "tokenKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
 		for _, phase := range []clustersecrets.Phase{clustersecrets.PhaseAccept, clustersecrets.PhaseSwitch, clustersecrets.PhaseRefresh, clustersecrets.PhaseFinish} {
 			// The node CA's accept and finish reach no node, so no node can stop them.
 			if kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}) && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
@@ -364,13 +418,8 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 			}
 			t.Run(kind.String()+"/"+string(phase), func(t *testing.T) {
 				l := newRotationLab(t)
-				failing := []string{"cp2"}
-				// The refresh of these kinds runs through whichever control plane answers.
-				if phase == clustersecrets.PhaseRefresh && (kind == (clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}) || kind == (clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"})) {
-					failing = []string{"cp1", "cp2"}
-				}
 				l.Mu.Lock()
-				l.failIn, l.failNodes = phase, failing
+				l.failIn, l.failNodes = phase, []string{"cp2"}
 				l.Mu.Unlock()
 				// next runs what continues the rotation from where the secrets file is.
 				next := func() error {
@@ -390,10 +439,10 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						break
 					}
 				}
-				// The run that reaches the finish runs with --finish, which continues it, as
-				// --resume would stop short of it.
+				// The run that reaches the OS CA's finish runs with --finish, which continues it, as
+				// --resume would stop short of it; a material's rotation pauses nowhere.
 				continues := "--resume"
-				if phase == clustersecrets.PhaseFinish {
+				if phase == clustersecrets.PhaseFinish && kind.IsOSCA() {
 					continues = "--finish"
 				}
 				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+kind.String()+" "+continues) {
@@ -418,9 +467,14 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 					if fps, _ := pki.Fingerprints(n.Cert.OSCA()); kind == (clustersecrets.Target{Name: clustersecrets.TargetOSCA}) && len(fps) != 1 {
 						t.Errorf("%s trusts %d OS CAs after the rotation", name, len(fps))
 					}
-					if n.Share != nil && n.Share.Accepted != nil {
-						t.Errorf("%s still accepts %v", name, n.Share.Accepted)
+					n.Mu.Lock()
+					// The node CA's finish reaches no node, so its holders keep the old one accepted.
+					for _, m := range n.Materials.GetMaterials() {
+						if len(m.GetAccepted()) > 0 && m.GetName() != materials.NodeCA {
+							t.Errorf("%s still accepts an old %s", name, m.GetName())
+						}
 					}
+					n.Mu.Unlock()
 				}
 				if s.Rotating() || s.Accepted.OSCA != nil {
 					t.Errorf("the secrets file still records the rotation: %v", s)
@@ -465,7 +519,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		t.Errorf("%s.lock: %v, want mode 0600", path, err)
 	}
 	l.OnShare = nil
-	if err := l.rotate("cas", "--resume"); err != nil {
+	if err := l.rotate("cas"); err != nil {
 		t.Errorf("the lock outlived the rotation that held it: %v", err)
 	}
 }
@@ -475,6 +529,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 // of its saves, stays.
 func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	l := newRotationLab(t)
+	before := l.secrets().Clusters["lab"].Materials["ca"].Current.Certificate
 	path := filepath.Join(l.ta.dir, "secrets.json")
 	changed := false
 	l.OnShare = func(string) {
@@ -496,8 +551,8 @@ func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	if err := l.rotate("cas"); err != nil {
 		t.Fatal(err)
 	}
-	if s := l.secrets(); !changed || !slices.Equal(s.Recipients, []string{"age1meanwhile"}) || s.RotationOf("lab") == nil {
-		t.Errorf("after the rotation's saves the file records recipients %q and rotation %v", s.Recipients, s.RotationOf("lab"))
+	if s := l.secrets(); !changed || !slices.Equal(s.Recipients, []string{"age1meanwhile"}) || s.Clusters["lab"].Materials["ca"].Current.Certificate == before {
+		t.Errorf("after the rotation's saves the file records recipients %q, and ca rotated: %v", s.Recipients, s.Clusters["lab"].Materials["ca"].Current.Certificate != before)
 	}
 }
 
@@ -568,7 +623,7 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 func TestRotateUnknownTarget(t *testing.T) {
 	l := newRotationLab(t)
 	err := l.rotate("nope")
-	if want := "cluster lab declares no material or group nope (it has: cas, encryptionKey, serviceAccountKey)"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "cluster lab declares no material or group nope (it has: cas, encryptionKey, tokenKey)"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	// A cluster without a flavor declares none.
@@ -585,7 +640,7 @@ func TestRotateUnknownTarget(t *testing.T) {
 	}
 }
 
-// TestRotateNodeCA runs the node CA's rotation in one go: the control planes hold the new node
+// TestRotateNodeCA runs the node CA's rotation in one go: the coordinators hold the new node
 // CA, every node serves a certificate of it, nobody's trust changes, and the secrets file records
 // no rotation afterwards.
 func TestRotateNodeCA(t *testing.T) {
@@ -613,7 +668,7 @@ func TestRotateNodeCA(t *testing.T) {
 		if cas := n.Cert.NodeCAs(); len(cas) != 1 || pki.Fingerprint(cas[0].Raw) != nodeCA {
 			t.Errorf("%s trusts %d node CAs, want the new one alone", name, len(cas))
 		}
-		if n.Kind == kubernetes.KindControlPlane && *n.Share.NodeCA != secretstest.NodeCA(t, s) {
+		if strings.HasPrefix(name, "cp") && !holdsNodeCA(t, n, secretstest.NodeCA(t, s)) {
 			t.Errorf("%s does not hold the new node CA", name)
 		}
 	}
@@ -629,7 +684,7 @@ func TestRotateNodeCA(t *testing.T) {
 }
 
 // TestRotateNodeCAWithoutHolders rotates the node CA of a cluster no node of which holds it, as
-// a router fleet: every node gets a certificate of the new node CA.
+// a cluster of plain images: every node gets a certificate of the new node CA.
 func TestRotateNodeCAWithoutHolders(t *testing.T) {
 	l := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
 	if err := l.rotate("node-ca"); err != nil {
@@ -646,13 +701,14 @@ func TestRotateNodeCAWithoutHolders(t *testing.T) {
 	}
 }
 
-// A rotation takes the coordinators first, then every other node in name order: a node without
-// Kubernetes comes between the workers by its name, not after them.
+// A rotation takes the coordinators first, then every other node in name order.
 func TestRotationOrdersAllNodes(t *testing.T) {
 	path := writeNodes(t, t.TempDir(), []testNode{
-		{"w1", kubernetes.KindWorker, "w-metal"}, {"a0", "", "plain-metal"}, {"cp1", kubernetes.KindControlPlane, "cp-metal"},
+		{"w1", secretstest.Flavor, "w-metal"}, {"a0", secretstest.Flavor, "a-metal"}, {"cp1", secretstest.Flavor, "cp-metal"},
 	}, nil)
-	c, err := builtin().loadAt(context.Background(), path)
+	a := &app{}
+	a.setFlavors([]ctlflavor.Plugin{chalktest{}})
+	c, err := a.loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,8 +741,8 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 // read of the revoked nodes failed with --finish, which --resume would stop short of.
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Rotation: clustersecrets.Rotation{Target: clustersecrets.TargetOSCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
-	req := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
-	if err := (&rotation{a: builtin()}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
+	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
+	if err := (&rotation{a: &app{}}).stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate os-ca --finish") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 }
@@ -696,15 +752,15 @@ func TestStepErrorRepeatsTheRequest(t *testing.T) {
 func TestStoppedRepeatsTheRequest(t *testing.T) {
 	osCA := clustersecrets.Target{Name: clustersecrets.TargetOSCA}
 	rot := clustersecrets.Rotation{Target: clustersecrets.TargetOSCA, Phase: clustersecrets.PhaseFinish}
-	finish := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
+	finish := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedFinish}
 	if err := stopped(osCA, rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("err = %v, want it to continue with --finish", err)
 	}
 	pe := &sdkrotation.PhaseError{Target: osCA, Rotation: rot, Started: true, Err: errors.New("no answer")}
-	if err := (&rotation{a: builtin()}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
+	if err := (&rotation{a: &app{}}).stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --finish") || strings.Contains(err.Error(), "--resume") {
 		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
 	}
-	resume := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedSwitch}
+	resume := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Proceed: sdkrotation.ProceedSwitch}
 	if err := stopped(osCA, rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate os-ca --resume") || strings.Contains(err.Error(), "--finish") {
 		t.Errorf("err = %v, want it to continue with --resume", err)
 	}
@@ -713,12 +769,12 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 // A run with --finish --now that stops continues with --finish --now, so the retry passes the
 // guard the operator chose to pass; --finish alone continues with --finish.
 func TestAgainKeepsNow(t *testing.T) {
-	req := sdkrotation.Request{Declarations: secretstest.KubernetesDeclarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "serviceAccountKey"}, Proceed: sdkrotation.ProceedFinish, Now: true}
-	if got := again(req); got != "chalkctl rotate lab/serviceAccountKey --finish --now" {
+	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Proceed: sdkrotation.ProceedFinish, Now: true}
+	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish --now" {
 		t.Errorf("again = %q", got)
 	}
 	req.Now = false
-	if got := again(req); got != "chalkctl rotate lab/serviceAccountKey --finish" {
+	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish" {
 		t.Errorf("again = %q", got)
 	}
 }
@@ -770,8 +826,9 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
-	nodes := []testNode{{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"w1", kubernetes.KindWorker, "w-metal"}, {"n1", "", "plain-metal"}}
-	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
+	ta.setFlavors([]ctlflavor.Plugin{chalktest{}})
+	lab, edge := []testNode{{"cp1", secretstest.Flavor, "cp-metal"}, {"w1", secretstest.Flavor, "w-metal"}}, []testNode{{"n1", "", "plain-metal"}}
+	ta.fleetFile = writeNodes(t, ta.dir, append(slices.Clone(lab), edge...), nil)
 	fleetDocs, err := os.ReadFile(ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
@@ -779,12 +836,8 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 	split := strings.Replace(string(fleetDocs), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1) +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n"
 	writeFile(t, ta.fleetFile, split)
-	for _, n := range nodes {
-		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, n.kind != "")
-	}
-	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
-		{Name: "cp1", Kind: kubernetes.KindControlPlane}, {Name: "w1", Kind: kubernetes.KindWorker}, {Name: "n1", Cluster: "edge"},
-	}), t: t, ta: ta}
+	l := &rotationLab{t: t, ta: ta}
+	l.Cluster = rotationtest.New(t, ta.secrets, append(l.specs(t, lab, ""), l.specs(t, edge, "edge")...))
 	for _, args := range [][]string{{"os-ca"}, {"os-ca", "--resume"}, {"os-ca", "--finish"}} {
 		if err := l.rotate(args...); err != nil {
 			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
@@ -794,7 +847,7 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 		t.Errorf("the rotation did not finish:\n%s", ta.stdout)
 	}
 	for name, cluster := range map[string]string{"cp1": "lab", "w1": "lab", "n1": "edge"} {
-		n := l.Cluster.Cluster.Nodes[name]
+		n := l.Nodes[name]
 		if f := n.DeliveredFence(); !strings.HasPrefix(f, cluster+"/") {
 			t.Errorf("%s's last delivery carried the fence %q, want one of %s", name, f, cluster)
 		}
@@ -807,18 +860,19 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 	}
 }
 
-// rotate lab2/cas, on a fleet of two Kubernetes clusters, changes the four Kubernetes CAs of lab2
+// rotate lab2/cas, on a fleet of two chalktest clusters, changes the four CAs of lab2's group cas
 // alone and delivers to lab2's nodes alone: lab's nodes serve no fake, so a call to one fails.
-func TestRotateCASOfOneOfTwoKubernetesClusters(t *testing.T) {
+func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	ta := newTestApp(t)
 	ta.pollInterval = 5 * time.Millisecond
-	secretstest.AddKubernetes(t, &ta.secrets, "lab2", time.Now())
+	ta.setFlavors([]ctlflavor.Plugin{chalktest{}})
+	secretstest.AddCluster(t, &ta.secrets, "lab2", time.Now())
 	data, err := ta.secrets.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
-	nodes := []testNode{{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"w1", kubernetes.KindWorker, "w-metal"}}
+	nodes := []testNode{{"cp1", secretstest.Flavor, "cp-metal"}, {"w1", secretstest.Flavor, "w-metal"}}
 	ta.fleetFile = writeNodes(t, ta.dir, nodes, nil)
 	docs, err := os.ReadFile(ta.fleetFile)
 	if err != nil {
@@ -831,26 +885,20 @@ func TestRotateCASOfOneOfTwoKubernetesClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "cpa.yaml"), strings.Replace(string(cpa), "10.0.0.11/24", "10.0.0.21/24", 1))
-	lab2 += "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: kubernetes, files: [cluster.yaml]}\n" +
+	lab2 += "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, files: [cluster.yaml]}\n" +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: pool-lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: cp-metal\n  nodes:\n    cpa: {address: 10.0.0.21, files: [nodes/cpa.yaml]}\n"
 	writeFile(t, ta.fleetFile, lab2)
-	for _, n := range nodes {
-		writeImageDir(t, filepath.Join(ta.dir, "images", n.image), n.image, "metal", testRootHash, true)
-	}
-	l := &rotationLab{Cluster: kuberotationtest.New(t, ta.secrets, []kuberotationtest.Spec{
-		{Name: "cp1", Kind: kubernetes.KindControlPlane, Cluster: "lab2"}, {Name: "w1", Kind: kubernetes.KindWorker, Cluster: "lab2"},
-	}), t: t, ta: ta}
+	l := &rotationLab{t: t, ta: ta}
+	l.Cluster = rotationtest.New(t, ta.secrets, l.specs(t, nodes, "lab2"))
 	before := ta.secrets
-	for _, args := range [][]string{{"lab2/cas"}, {"lab2/cas", "--resume"}, {"lab2/cas", "--finish"}} {
-		if err := l.rotate(args...); err != nil {
-			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
-		}
+	if err := l.rotate("lab2/cas"); err != nil {
+		t.Fatalf("rotate lab2/cas: %v\n%s", err, ta.stdout)
 	}
 	after := l.secrets()
 	if after.Rotating() {
 		t.Fatalf("the secrets file still records a rotation: %v", anyRotation(after))
 	}
-	for _, m := range []string{"ca", "etcdCA", "frontProxyCA", "kubeletServingCA"} {
+	for _, m := range []string{"ca", "proxyCA", "storeCA", "servingCA"} {
 		if after.Clusters["lab2"].Materials[m].Current.Certificate == before.Clusters["lab2"].Materials[m].Current.Certificate {
 			t.Errorf("lab2's %s did not rotate", m)
 		}
@@ -871,7 +919,7 @@ func TestRotateTargetCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"os-ca", "lab/node-ca", "lab/cas", "lab/encryptionKey", "lab/serviceAccountKey"}; !slices.Equal(out, want) {
+	if want := []string{"os-ca", "lab/node-ca", "lab/cas", "lab/encryptionKey", "lab/tokenKey"}; !slices.Equal(out, want) {
 		t.Errorf("targets %q, want %q", out, want)
 	}
 	if err := l.ta.run(context.Background(), []string{"__complete", "rotate", "--fleet", l.ta.fleetFile, ""}); err != nil {

@@ -7,17 +7,12 @@ description: "Build, customise, sign and publish chalkos images"
 
 These pages are for image authors who build a cluster's images in Nix with
 `chalkos.lib.mkImages`. They assume some Nix and NixOS modules, and the
-[Kubernetes quick start](../get-started/quick-start-kubernetes.md).
-
-A cluster that needs nothing of its own runs the images each chalkos release publishes, and needs
-none of these pages, as
-[Published images or your own](../get-started/decisions.md#published-images-or-your-own)
-explains.
+[quick start](../get-started/quick-start.md).
 
 ## Read in this order
 
-1. [Upgrade the lab to your own image](upgrade-the-lab.md) builds, signs and rolls out a first
-   image on the quick start's lab.
+1. [Upgrade a lab to a new image](upgrade-the-lab.md) changes, builds, signs and rolls out the
+   image of a lab.
 2. [Your first image flake](first-image.md) explains the flake every later page builds on.
 3. [Images and platforms](images-and-platforms.md) adds images, flavors and features.
 4. [Add software, drivers and kernel modules](add-software.md) puts your own packages in an image.
@@ -58,7 +53,7 @@ anything reaches the node.
 | `chalkos.kinds` | chalkctl and the node, against the kind's schema | yes | Declare a config kind |
 | `chalkos.kinds.<name>.rules`, `specRules` | chalkctl, for the rules that read no facts; the node, for every rule | yes | Guard changes with rules and facts |
 | `chalkos.facts` | the node, when a rule or an effect's `when` reads the fact | no | Guard changes with rules and facts |
-| `chalkos.validators` | the node; chalkctl runs only the router flavor's `router` | yes | Validate config with a program |
+| `chalkos.validators` | the node; chalkctl runs only the validators a flavor's chalkctl plugin links | yes | Validate config with a program |
 | `chalkos.outputs` | the node, before a delivery changes anything, and at boot | yes | Render config files |
 | `chalkos.effects` | the node, once a delivery is applied | no | React to changes |
 | `systemd.services.<unit>.chalkos.kinds` | the node, for the unit the grant names | no | Read config in a service, Pass secrets to a service |
@@ -90,11 +85,11 @@ software it carries.
 <!-- docgen cards: upgrade-the-lab.md first-image.md images-and-platforms.md add-software.md shell-free.md -->
 <div class="grid cards" markdown>
 
--   __[Upgrade the lab to your own image](upgrade-the-lab.md)__
+-   __[Upgrade a lab to a new image](upgrade-the-lab.md)__
 
     ---
 
-    Build an image of your own from the lab template's flake, sign it and roll it through the quick start's lab
+    Change the image a chalklab lab runs, sign the build with the lab's key and roll it through the lab's nodes
 
 -   __[Your first image flake](first-image.md)__
 

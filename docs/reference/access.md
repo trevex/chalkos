@@ -21,7 +21,7 @@ role its Organization names. A certificate whose chain passes through the node C
 | reader | a client certificate with the Organization `reader` | the methods that need reader |
 | operator | a client certificate with the Organization `operator` | the methods that need reader or operator |
 | admin | a client certificate with the Organization `admin`, or the certificate chalkctl issues itself from the secrets file | every method that needs reader, operator or admin |
-| `node` | a node certificate, which chains through a node CA of the node's own cluster | HookService.Run of the hooks whose role is `node`, such as the Kubernetes flavor's `issue-node-certificate`, and nothing else |
+| `node` | a node certificate, which chains through a node CA of the node's own cluster | HookService.Run of the hooks whose role is `node`, such as a flavor's hook that issues node certificates, and nothing else |
 
 No other role allows a hook that needs `node`, and `node` allows no other method or hook. A node
 certificate from the node CA of another cluster is refused as a peer, and so is any certificate
@@ -34,16 +34,15 @@ caller without a certificate may install it and run every diagnostic.
 
 chalkd checks the image's flavor first, then the mode, then the certificate, then the role. A
 method of a flavor the image lacks fails with `UNIMPLEMENTED` and
-`the kubernetes flavor is not in this image`. A method called in a mode it is not served in fails
+`the acmedb flavor is not in this image`. A method called in a mode it is not served in fails
 with `the node is in maintenance mode; install it first` or `the node is installed`. A
 certificate that does not chain to an OS CA the node trusts at that moment fails with
 `the client certificate does not verify against the OS CAs the node trusts: ...`. A call whose
 role is too low fails with a message that names the role it needs, such as
 `/chalkos.node.v1.NodeService/Reboot needs the operator role`.
 
-chalkd serves NodeService on every image and the API of each flavor beside it:
-KubernetesService on images with the `kubernetes` flavor, and RouterService on images with the
-`router` flavor.
+chalkd serves NodeService and HookService on every image. A chalkd built with a flavor's plugin
+also serves the plugin's API, on images that carry the flavor alone.
 
 The Console column says whether [the console](#the-console) may call the method: `yes`, or
 `action` while the image allows the console's actions.
@@ -54,9 +53,11 @@ The Console column says whether [the console](#the-console) may call the method:
 | NodeService | ApplyConfig | admin | normal mode | |
 | NodeService | ConfirmConfig | admin | normal mode | |
 | NodeService | Contract | reader | maintenance and normal mode | |
+| NodeService | DeactivateImage | operator | normal mode | |
 | NodeService | Diagnostics | reader | maintenance and normal mode | yes |
 | NodeService | Disks | reader | maintenance and normal mode | yes |
 | NodeService | EnrollSecureBoot | admin | maintenance mode | |
+| NodeService | Fence | operator | normal mode | action |
 | NodeService | GetConfig | admin | normal mode | |
 | NodeService | Info | reader | maintenance and normal mode | yes |
 | NodeService | Install | admin | maintenance mode | |
@@ -71,21 +72,14 @@ The Console column says whether [the console](#the-console) may call the method:
 | NodeService | Status | reader | normal mode | yes |
 | NodeService | UpdateTrust | admin | normal mode | |
 | NodeService | Upgrade | operator; admin when the request carries config or a fallback secret | normal mode | |
-| HookService | Run of `issue-node-certificate` | `node` | normal mode, answered by control planes of the Kubernetes flavor | |
-| HookService | Run of `revoke` | admin | normal mode, answered by control planes of the Kubernetes flavor | |
-| KubernetesService | Bootstrap | admin | normal mode | |
-| KubernetesService | DrainNode | operator | normal mode | |
-| KubernetesService | EtcdLeave | admin | normal mode | |
-| KubernetesService | EtcdMembers | reader | normal mode | |
-| KubernetesService | EtcdRemoveMember | admin | normal mode | |
-| KubernetesService | RotationStep | admin | normal mode | |
-| KubernetesService | Status | reader | normal mode | yes |
-| KubernetesService | UncordonNode | operator | normal mode | |
-| RouterService | Routes | reader | normal mode | |
-| RouterService | Status | reader | normal mode | yes |
+| HookService | Run | reader, and the hook's own role | normal mode | yes |
 
 An Upgrade with config or a fallback secret from an operator fails with
 `/chalkos.node.v1.NodeService/Upgrade with config or a fallback secret needs the admin role; without them the node gives the image its pending config, else carries its own config over`.
+
+HookService.Run also needs the role the hook declares in
+[`chalkos.hooks`](extension-api.md#chalkoshooks). A hook of the role `node` admits the node
+certificates of the node's own cluster alone.
 
 RunDiagnostic also needs the role the diagnostic names, which `chalkctl node diag` lists. A
 reader who runs `ping` fails with `the diagnostic ping needs the operator role`.
@@ -125,14 +119,10 @@ admin:
 | `upgrade` with config, `upgrade --diff` | yes | yes | no | no |
 | `upgrade` without config, `reboot` | yes | yes | yes | no |
 | `status`, `logs`, `disks` | yes | yes | yes | yes |
-| `bootstrap`, `etcd remove-member`, `etcd leave` (Kubernetes) | yes | yes | no | no |
-| `etcd members` (Kubernetes) | yes | yes | yes | yes |
-| `kubeconfig` (Kubernetes) | yes | no | no | no |
 
 `validate` and `gen secrets` need neither. A command that needs the secrets file says so when
 `--secrets` is missing, whatever client file there is:
-`pass the secrets file with --secrets FILE, or --secrets - to read it from standard input`. During
-an upgrade, the operator role also lets chalkctl drain and uncordon the nodes.
+`pass the secrets file with --secrets FILE, or --secrets - to read it from standard input`.
 
 ## Where chalkctl finds its credentials
 
@@ -156,5 +146,4 @@ chalkctl refuses a client file whose certificate expired, with
 during the certificate's last 30 days.
 
 Sources: `pkg/chalkd/server.go`, `pkg/chalkd/console.go`, `pkg/chalkd/diagnostics.go`,
-`pkg/chalkd/flavors/kubernetes/plugin.go`, `pkg/chalkd/flavors/router/router.go`,
-`pkg/chalkd/upgrade.go`, `pkg/pki/roles.go` and `pkg/chalkctl/credentials.go`.
+`pkg/chalkd/hooks.go`, `pkg/chalkd/upgrade.go`, `pkg/pki/roles.go` and `pkg/chalkctl/credentials.go`.

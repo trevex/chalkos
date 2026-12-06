@@ -6,9 +6,9 @@ description: "Size VAR and add encrypted or raw volumes on the system disk or on
 # Add storage volumes
 
 This page is for an operator who gives nodes storage beyond VAR. At the end a node has a volume
-for a CSI driver, local persistent volumes, Ceph or swap, encrypted or not, formatted and mounted
-or left raw. The page gives `cp1` of the cluster-metal template a second disk, a SATA SSD for
-Longhorn, then a scratch volume on its system disk.
+for a service's data, a Ceph OSD or swap, encrypted or not, formatted and mounted or left raw. The
+page gives `node1` a second disk, a SATA SSD for a service's data, then a scratch volume on its
+system disk.
 
 A node's storage is two kinds of document. One `SystemDisk` names the system disk, sizes VAR and
 sets the encryption. A `Volume` adds each further volume, named by its `metadata.name`. A volume
@@ -30,7 +30,7 @@ partitions on each and what each disk is used for. The output below is illustrat
 are chalkctl's, and the disks, serials and WWNs are an example machine's.
 
 ```console
-$ chalkctl disks cp1
+$ chalkctl disks node1
 DEVICE            SIZE    TYPE         MODEL                    SERIAL          WWN                   USE
 /dev/nvme0n1      1.8T    nvme         Samsung SSD 990 PRO 2TB  S7KHNJ0W100002  eui.0025385b11b0c4d2  boot
   /dev/nvme0n1p1  1G      esp          vfat
@@ -51,18 +51,18 @@ chalkctl disks --address=<address> --insecure --secrets=secrets.age
 
 ## Put a volume on a disk of its own
 
-A `Volume` with `disk` takes that disk alone. With a SATA SSD beside its NVMe disk, `cp1` gives
-the SSD to Longhorn:
+A `Volume` with `disk` takes that disk alone. With a SATA SSD beside its NVMe disk, `node1` gives
+the SSD to a service's data:
 
-```yaml title="nodes/cp1.yaml"
-# A SATA SSD for Longhorn replicas next to the NVMe system disk.
+```yaml title="nodes/node1.yaml"
+# A SATA SSD for the service's data next to the NVMe system disk.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: Volume
-metadata: {name: longhorn}
+metadata: {name: data}
 spec:
   disk: {model: "Samsung SSD 870*", type: ssd}
   format: xfs
-  mountPoint: /var/lib/longhorn
+  mountPoint: /var/lib/data
 ```
 
 Storage documents go in the node's own file, because they name that machine's disks. Nodes with
@@ -93,7 +93,7 @@ Two volumes may not share a disk, and a volume with `disk` may not name the syst
 
 A `Volume` without `disk` goes on the system disk, behind VAR:
 
-```yaml title="nodes/cp1.yaml"
+```yaml title="nodes/node1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: Volume
 metadata: {name: scratch}
@@ -102,8 +102,8 @@ spec:
   mountPoint: /var/lib/scratch
 ```
 
-At most one partition per disk may fill its disk, and VAR counts. The template's `SystemDisk` sets
-no `var.size`, so VAR takes the whole disk and leaves no room behind it. Size VAR in `cp1`'s
+At most one partition per disk may fill its disk, and VAR counts. A `SystemDisk` that sets
+no `var.size` lets VAR take the whole disk and leaves no room behind it. Size VAR in `node1`'s
 `SystemDisk` before the install, at `200G` as
 [Write a node's config](node-config.md#choose-the-system-disk-and-the-size-of-var) shows, since
 VAR does not shrink once installed. The scratch volume then takes its size, or fills the rest
@@ -116,8 +116,8 @@ ending with a letter or digit, at most 32 characters. `esp`, `store`, `store-ver
 ## Size VAR
 
 `spec.var.size` of the `SystemDisk` limits VAR. Without it, VAR fills the rest of the system
-disk. VAR holds etcd, containerd's images and the logs, so give a control plane, or a worker with
-large images, tens of gigabytes at least.
+disk. VAR holds the logs and whatever the image's services keep below `/var`, so size it by
+those services; a node whose services keep large data there needs tens of gigabytes at least.
 
 VAR grows later without losing data. It does not shrink: shrinking is destructive, and VAR cannot
 be reset while the node runs. A smaller VAR takes a reinstall.
@@ -127,7 +127,7 @@ be reset while the node runs. A smaller VAR takes a reinstall.
 `format` is `ext4` by default, or `xfs`, `btrfs`, `swap` or `raw`. A raw volume is a block device
 for software that brings its own format, such as a Ceph OSD:
 
-```yaml title="nodes/cp1.yaml"
+```yaml title="nodes/node1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: Volume
 metadata: {name: osd}
@@ -148,15 +148,10 @@ The mounts are `nofail`, so a missing disk does not stop the boot. They are not 
 `local-fs.target`, so nothing waits for them. A service that writes below a mount point needs
 `RequiresMountsFor=` on that path in its image, or it writes into the directory on VAR underneath.
 
-!!! note "With the Kubernetes flavor, a pod can start before a volume is mounted"
-
-    The kubelet is not ordered after the mounts. A pod with a host path below a mount point can
-    start before its volume is mounted, and write to VAR.
-
 Volumes are mounted `nosuid,nodev,noexec`, so nothing on them runs as a program. Set `exec: true`
 for a volume whose programs must run, such as a build cache that holds compiled tools:
 
-```yaml title="nodes/cp1.yaml"
+```yaml title="nodes/node1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: Volume
 metadata: {name: tools}
@@ -167,9 +162,9 @@ spec:
 ```
 
 The volume is then mounted `exec,nosuid,nodev`. A volume mounted at one of the image's exec paths
-takes that path's options and ignores `exec`. With the Kubernetes flavor, a volume at
-`/var/lib/containerd` is mounted `exec,suid,nodev` and one at `/var/lib/kubelet` `exec,nosuid,dev`,
-as [Mount options](../reference/image-layout.md#mount-options) lists. Changing `exec` is an
+takes that path's options and ignores `exec`, as
+[Mount options](../reference/image-layout.md#mount-options) lists. An image names its exec paths
+in `chalkos.storage.execPaths`. Changing `exec` is an
 additive change: the node mounts the volume again with the new options.
 
 ## Choose the encryption
@@ -179,14 +174,14 @@ A volume is encrypted like the node, by `spec.encryption.mode` of the `SystemDis
 overrides it, and `spec.var.encryption.mode` of the `SystemDisk` overrides it for VAR. A volume
 whose data is not secret can go without encryption:
 
-```yaml title="nodes/cp1.yaml"
+```yaml title="nodes/node1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: Volume
-metadata: {name: longhorn}
+metadata: {name: data}
 spec:
   disk: {model: "Samsung SSD 870*", type: ssd}
   format: xfs
-  mountPoint: /var/lib/longhorn
+  mountPoint: /var/lib/data
   encryption: {mode: none}
 ```
 
@@ -220,16 +215,16 @@ two volumes share is refused before that, on a line of its own such as
 Run the check:
 
 ```sh
-chalkctl validate cp1
+chalkctl validate node1
 ```
 
 Then deliver the config:
 
 ```console
-$ chalkctl config apply cp1 --secrets=secrets.age
-cp1: config 1 added, 0 removed, 0 changed
+$ chalkctl config apply node1 --secrets=secrets.age
+node1: config 1 added, 0 removed, 0 changed
 volume scratch: new volume
-cp1 runs config 45095fb6414e5f6744a8bf134254107d7d943537457d513fc51e7440deace75f
+node1 runs config 45095fb6414e5f6744a8bf134254107d7d943537457d513fc51e7440deace75f
 ```
 
 The first line counts the documents the config adds, removes and changes: here the `Volume`
@@ -254,7 +249,7 @@ Every other change is destructive, and the node refuses the whole config:
 The refusal names the volume and what carries the change out:
 
 ```text
-the config takes chalkctl storage reset: Volume scratch: format xfs instead of ext4; reset it with chalkctl storage reset cp1 scratch
+the config takes chalkctl storage reset: Volume scratch: format xfs instead of ext4; reset it with chalkctl storage reset node1 scratch
 ```
 
 [Change a node's config](change-config.md#if-it-fails) explains the
@@ -267,10 +262,10 @@ refusals. VAR, a removed volume and a volume that moves to another disk take a r
 document now defines it:
 
 ```console
-$ chalkctl storage reset cp1 scratch --secrets=secrets.age
-chalkctl: storage reset wipes the volume scratch of cp1 at <address>, and its data is lost.
-Type cp1 to go ahead: cp1
-volume scratch of cp1 was wiped and created again
+$ chalkctl storage reset node1 scratch --secrets=secrets.age
+chalkctl: storage reset wipes the volume scratch of node1 at <address>, and its data is lost.
+Type node1 to go ahead: node1
+volume scratch of node1 was wiped and created again
 ```
 
 !!! danger "A reset deletes the volume's data"
@@ -300,10 +295,10 @@ other changes one at a time.
 `chalkctl status` lists the node's volumes, the disk each lives on, its mount point and its state:
 
 ```console
-$ chalkctl status cp1
+$ chalkctl status node1
 ...
 VOLUME    DISK      MOUNT POINT        STATE
-longhorn  longhorn  /var/lib/longhorn  mounted
+data      data      /var/lib/data      mounted
 scratch   system    /var/lib/scratch   mounted
 var       system    /var               mounted
 ...
@@ -316,7 +311,7 @@ could not use.
 
 ## If something goes wrong
 
-- `disk longhorn: pinned disk ... is missing`: the disk the volume was created on is gone, or
+- `disk data: pinned disk ... is missing`: the disk the volume was created on is gone, or
   its controller did not come up. chalkd never moves a volume to another disk by itself. Put the
   disk back and reboot. A replacement disk takes a reinstall.
 - A disk whose storage controller has no driver in the initrd is not found at boot. Its volumes

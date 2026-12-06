@@ -19,12 +19,10 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
@@ -72,7 +70,7 @@ func TestApplyConfigReplacesTheOSCAs(t *testing.T) {
 	nextClient, nextAdmin := adminOf(t, next)
 	both := pki.Bundle(osCA.Certificate, next.Certificate)
 	leaf, _ := pki.IssueLeaf(next, pki.Leaf{CommonName: "leaf", Client: true}, time.Now())
-	renewed, _ := pki.IssueNode(kubernetestest.NodeCA(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, _ := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 
 	addr := serveTLS(t, s.Handler(), TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs))
 	roots, _ := pki.BundlePool(both)
@@ -97,7 +95,7 @@ func TestApplyConfigReplacesTheOSCAs(t *testing.T) {
 		"OS CAs without the caller's":                                         {nextAdmin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}},
 		"a key":                                                               {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+next.Key)}},
 		"a leaf":                                                              {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+leaf.Certificate)}},
-		"a node CA as a root":                                                 {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+kubernetestest.NodeCA(t).Certificate)}},
+		"a node CA as a root":                                                 {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both+testNodeCA(t).Certificate)}},
 		"OS CAs with a node certificate":                                      {admin, &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, both), NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key)}},
 	} {
 		_, err := s.ApplyConfig(asCaller(tc.caller), tc.req)
@@ -157,43 +155,31 @@ func TestApplyConfigReplacesTheOSCAs(t *testing.T) {
 	}
 }
 
-// TestTrustKeepsTheControlPlanesNodeCA checks that a control plane refuses OS CAs its node CA
-// does not chain to, so it never renews node certificates nobody trusts.
-func TestTrustKeepsTheControlPlanesNodeCA(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, false)
-	withNodeCertificate(t, s)
-	osCA, _ := testOSCA()
-	next, _ := pki.NewOSCA(time.Now())
-	// The node's node CA, signed anew by the next OS CA, as the switch of its rotation leaves it.
-	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
-	k := secretstest.KubernetesSecrets(t, time.Now())
-	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
-	_, admin := adminOf(t, osCA)
-	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "node CA") {
-		t.Errorf("OS CAs without the node CA's: %v, want a refusal naming the node CA", err)
-	}
-	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate))}); err != nil {
-		t.Errorf("OS CAs with the node CA's: %v", err)
+// coordinatorMaterials gives s the materials of a coordinator of the chalktest cluster lab whose
+// node CA is nodeCA.
+func coordinatorMaterials(t *testing.T, s *Server, nodeCA pki.CertKey) {
+	t.Helper()
+	ms := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), nodeCA, true, "n1", time.Now())
+	if err := materials.Write(materialsDir(s.Paths.StateDir), ms); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestRefusedTrustLeavesTheBaseline checks that OS CAs refused once the effects loaded
-// leave no baseline of their own, which would make the next delivery compare with a state nothing
-// changed, and leave one an earlier delivery that failed part way recorded as it was.
+// TestRefusedTrustLeavesTheBaseline checks that a trust bundle refused once the effects loaded,
+// here one that leaves out the node CA the node's materials hold, leaves no baseline of its own,
+// which would make the next delivery compare with a state nothing changed, and leaves one an
+// earlier delivery that failed part way recorded as it was.
 func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, false)
+	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	osCA, _ := testOSCA()
-	next, _ := pki.NewOSCA(time.Now())
-	// The node's node CA, signed anew by the next OS CA, as the switch of its rotation leaves it.
-	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
-	k := secretstest.KubernetesSecrets(t, time.Now())
-	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, *k, nextNodeCA, k8s.KindControlPlane, "n1", time.Now()))
+	held, _ := pki.NewNodeCA(osCA, "lab", time.Now())
+	coordinatorMaterials(t, s, held)
 	_, admin := adminOf(t, osCA)
 	refuse := func() {
 		t.Helper()
-		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument {
-			t.Fatalf("OS CAs without the node CA's: %v, want a refusal", err)
+		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, osCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node CA") {
+			t.Fatalf("a trust bundle without the held node CA: %v, want a refusal", err)
 		}
 	}
 	refuse()
@@ -234,64 +220,6 @@ func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 	}
 }
 
-// trustOf returns the node's status's trust entries by name.
-func trustByName(t *testing.T, s *Server) map[string]*nodev1.TrustStatus {
-	t.Helper()
-	trust := map[string]*nodev1.TrustStatus{}
-	for _, tr := range status(t, s).Trust {
-		trust[tr.Name] = tr
-	}
-	return trust
-}
-
-// TestStatusReportsKubernetesTrust checks that a control plane reports the CAs and keys its
-// components run with, the issuing ones marked, and a worker the CAs its kubelet trusts.
-func TestStatusReportsKubernetesTrust(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, false)
-	secrets := secretstest.Kubernetes(t, "lab", time.Now())
-	if err := secrets.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	k, err := secrets.KubernetesOf("lab")
-	if err != nil {
-		t.Fatal(err)
-	}
-	kubernetestest.WriteMaterials(t, kubernetesState(s).Paths, secretstest.KubernetesMaterials(t, k, kubernetestest.NodeCA(t), k8s.KindControlPlane, "n1", time.Now()))
-	if err := kubernetesState(s).Prepare(time.Now(), kubernetestest.NodeIP("192.168.100.11"), nil); err != nil {
-		t.Fatal(err)
-	}
-	trust := trustByName(t, s)
-	ca, _ := pki.ParseCertificate([]byte(k.CA.Certificate))
-	for name, want := range map[string][]string{
-		"Kubernetes CA":      {pki.Fingerprint(ca.Raw)},
-		"front-proxy CA":     nil,
-		"etcd CA":            nil,
-		"kubelet serving CA": nil,
-		"encryption keys":    {k.EncryptionKeys()[0].Fingerprint(), k.EncryptionKeys()[1].Fingerprint()},
-	} {
-		tr := trust[name]
-		if tr == nil || len(tr.Fingerprints) == 0 || tr.Issuing != tr.Fingerprints[0] {
-			t.Errorf("%s: %v, want the issuing value first and marked", name, tr)
-			continue
-		}
-		if want != nil && !slices.Equal(tr.Fingerprints, want) {
-			t.Errorf("%s: %v, want %v", name, tr.Fingerprints, want)
-		}
-	}
-	pub, _ := pki.ServiceAccountPublicKey(k.ServiceAccountKey)
-	fp, _ := pki.PublicKeyFingerprint(pub)
-	if tr := trust["service-account keys"]; tr == nil || !slices.Equal(tr.Fingerprints, []string{fp}) || tr.Issuing != fp {
-		t.Errorf("service-account keys: %v, want %s", tr, fp)
-	}
-
-	w, _ := kubernetesServer(t, k8s.KindWorker, true)
-	workerShare, _ := kubernetesState(w).ReadSecrets()
-	want, _ := pki.Fingerprints(workerShare.CABundle())
-	if tr := trustByName(t, w)["Kubernetes CA"]; tr == nil || !slices.Equal(tr.Fingerprints, want) || tr.Issuing != "" {
-		t.Errorf("worker: Kubernetes CA %v, want %v and nothing issuing", tr, want)
-	}
-}
-
 // TestCallsVerifyAgainstTheCurrentOSCAs checks that every call is authorised by the OS CAs the
 // node trusts when the call arrives, not when its connection was made: a client of a root the
 // node stopped trusting, or whose certificate expired, is refused on a connection it kept open.
@@ -303,7 +231,7 @@ func TestCallsVerifyAgainstTheCurrentOSCAs(t *testing.T) {
 	osCA, _ := testOSCA()
 	next, _ := pki.NewOSCA(time.Now())
 	// The new root signs the node CA anew, with its key, as the rotation of the OS CA does.
-	nextNodeCA, _ := pki.ResignNodeCA(next, kubernetestest.NodeCA(t), time.Now())
+	nextNodeCA, _ := pki.ResignNodeCA(next, testNodeCA(t), time.Now())
 	oldClient, oldAdmin := adminOf(t, osCA)
 	nextClient, nextAdmin := adminOf(t, next)
 	both := pki.Bundle(osCA.Certificate, next.Certificate)

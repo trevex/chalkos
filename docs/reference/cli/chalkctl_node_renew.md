@@ -13,10 +13,11 @@ Issues the node a new node certificate and key from its cluster's node CA and de
 once the node's own certificate expired. Without a node, it renews every node of the cluster, the
 one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
 thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
-unless the cluster's flavor holds the node CA and renews them itself, as Kubernetes does. Such a node is verified by the OS CA as of its certificate's
-start, so chalkctl trusts the node's old key: someone holding a leaked, expired key of the node
-and sitting in its network path could receive the new certificate in its place. That is inherent
-to recovering a node; renewing node certificates before they expire avoids it.
+unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by
+the OS CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
+leaked, expired key of the node and sitting in its network path could receive the new certificate
+in its place. That is inherent to recovering a node; renewing node certificates before they
+expire avoids it.
 
 A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
 is refused, and so is every node of a cluster whose fleet documents list a retired name.

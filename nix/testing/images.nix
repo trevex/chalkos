@@ -4,10 +4,8 @@
 let
   secrets = import ./secrets.nix { inherit pkgs; };
   # Every image has the test image's small partitions and the probe the tests read. test, which
-  # most VM tests boot, carries chalklab's Greeting kind and the fixture hook program as the
-  # chalktest flavor, whose hooks TestUpgrade calls through chalkd; k8s is the image of the Kubernetes
-  # tests' control planes and workers, on metal without BGP for the HA test; router that of the
-  # router test's routers.
+  # the VM tests boot, carries chalklab's Greeting kind and the fixture hook program as the
+  # chalktest flavor, whose hooks TestUpgrade calls through chalkd.
   shared = {
     osCA = "${secrets}/secrets.pub.json";
     modules = [ ../../modules/testing/test-image.nix ];
@@ -17,38 +15,6 @@ let
       ../../modules/testing/greeting.nix
       ../../modules/testing/hooks.nix
     ];
-    k8s = [
-      self.nixosModules.kubernetes
-      ../../modules/testing/module-load.nix
-      { chalkos.kubernetes.longhorn.enable = true; }
-    ];
-    router = [
-      self.nixosModules.router
-      {
-        # The test asks r2's resolver of fabric on edge0's address from within fabric, over a
-        # socket bound to the VRF's device, which needs no privilege on a socket not bound
-        # before. The query asks for the A records of ipv4only.arpa with the ID 0x1234; any
-        # answer shows that the resolver's sockets are bound to the VRF's device.
-        chalkos.diagnostics.chalktest-fabric-dns = {
-          description = "The first bytes of r2's fabric resolver's answer, asked from within fabric.";
-          command = [
-            (toString (
-              pkgs.writeShellScript "chalktest-fabric-dns" ''
-                printf '\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x08ipv4only\x04arpa\x00\x00\x01\x00\x01' |
-                  ${pkgs.socat}/bin/socat -t 3 -T 5 - 'UDP6:[2001:db8:ffff::2]:53,so-bindtodevice=fabric' |
-                  ${pkgs.coreutils}/bin/od -An -tx1 -N4
-              ''
-            ))
-          ];
-          role = "reader";
-          timeout = "10s";
-        };
-      }
-    ];
-  };
-  # The HA test's control planes leave BGP out, so a cluster's lifecycle runs without FRR too.
-  withoutBGP = {
-    chalkos.kubernetes.bgp.enable = false;
   };
   # The image of modules.<base> on a platform, <base>-<platform>.
   image = base: platform: {
@@ -62,13 +28,6 @@ let
       images = [
         (image "test" "metal")
         (image "test" "kvm")
-        {
-          name = "k8s-metal";
-          platform = "metal";
-          modules = modules.k8s ++ [ withoutBGP ];
-        }
-        (image "k8s" "kvm")
-        (image "router" "kvm")
       ];
     }
   );
@@ -143,15 +102,9 @@ images
       };
     };
   };
-  # The Kubernetes image the HA test's rolling upgrade installs.
-  haUpgradeImage = imageAs "k8s" "upgrade" withoutBGP;
-  kubernetesImages = import ./kubernetes-images.nix {
-    inherit pkgs;
-    inherit (self.lib) kubernetesReleases;
-  };
-  # A kernel module for the Kubernetes test image's kernel, from outside the image.
+  # A kernel module for the test image's kernel, from outside the image.
   outsideModule = import ./outside-module.nix {
     inherit pkgs;
-    inherit (images.k8s-kvm.nixos.config.boot.kernelPackages) kernel;
+    inherit (images.test-metal.nixos.config.boot.kernelPackages) kernel;
   };
 }

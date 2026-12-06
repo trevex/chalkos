@@ -211,7 +211,7 @@ func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 
 // A config the node could not read compares as unknown with the fleet documents', not as differing.
 func TestCompareUnreadConfig(t *testing.T) {
-	c, err := builtin().loadAt(t.Context(), writeFleet(t, t.TempDir()))
+	c, err := (&app{}).loadAt(t.Context(), writeFleet(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 	}
 	writeFile(t, path, nodes)
 	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
-	a := builtin()
+	a := &app{}
 	set, err := a.loadFleet(context.Background(), ctlflavor.ClusterFlags{Fleet: path})
 	if err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 // window on, each with the command that rotates it, and the cluster's rotationPolicy.
 func TestStatusReportsDueRotations(t *testing.T) {
 	ta := newTestApp(t)
-	c, err := builtin().loadAt(context.Background(), ta.fleetFile)
+	c, err := (&app{}).loadAt(context.Background(), ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}

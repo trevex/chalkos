@@ -17,10 +17,8 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -280,7 +278,7 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	held := withNodeCertificate(t, s)
-	osCA, err := kubernetestest.OSCA()
+	osCA, err := testOSCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +301,7 @@ func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	if err := s.Certificate.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := materials.Write(materialsDir(s.Paths.StateDir), kubernetestest.Materials(t, k8s.KindControlPlane, "n1")); err != nil {
+	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, true, "n1")); err != nil {
 		t.Fatal(err)
 	}
 	before := s.Certificate.Trust()

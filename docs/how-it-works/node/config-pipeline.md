@@ -5,15 +5,15 @@ description: "How a delivery passes a node's documents through rules, outputs an
 
 # The config pipeline
 
-A delivery of config to a node either changes nothing or changes everything it carries. When the
-`Peer` documents of the [BGP extension example](../../guides/bgp-extension.md) give bird a config that its own parser rejects,
-`chalkctl config apply` fails, and its error names the output:
+A delivery of config to a node either changes nothing or changes everything it carries. When an
+image's output renders documents into an `acmedb.conf` that the database's own parser rejects in
+the output's check, `chalkctl config apply` fails, and its error names the output:
 
 ```text
-output bird-conf: its check refused the rendered files (exit 1); see chalkctl logs node1 --unit=chalkos-render-bird-conf-1234.service
+output acmedb-conf: its check refused the rendered files (exit 1); see chalkctl logs n1 --unit=chalkos-render-acmedb-conf-1234.service
 ```
 
-The node then still runs its old documents, its old `bird.conf` and an unreloaded bird. This page
+The node then still runs its old documents, its old `acmedb.conf` and an unrestarted database. This page
 explains the stages that make that so. The build pages show how an image declares each stage:
 [rules](../../build/guard-changes.md), [validators](../../build/validate-config.md),
 [outputs](../../build/render-config.md) and [effects](../../build/react-to-changes.md).
@@ -78,8 +78,8 @@ the running image's or the installer's chalkd has.
 chalkctl evaluates the rules that read no facts, because the facts are the node's. `chalkctl
 validate` has no running config, so it runs the rules of kinds and the rules of fields that do not
 read `oldSelf`. `chalkctl config apply` fetches the node's config first and runs those rules
-against it too, so a change that the `asn` rule of the BGP extension refuses fails without
-reaching the node. The `Rack` rule of the extensions example reads a fact, so it runs on the node
+against it too, so a change that a rule of a field refuses, such as one that keeps the field's
+value once set, fails without reaching the node. The `Rack` rule of the extensions example reads a fact, so it runs on the node
 alone.
 
 `chalkctl storage reset` evaluates the storage kinds' rules against STATE's storage records
@@ -133,17 +133,6 @@ before the reset. The volume being reset may hold the node's only password keysl
 does not open that keyslot then refuses the reset, and so does a keyslot cryptsetup cannot read,
 as when its header is damaged, although the reset would wipe it.
 
-!!! note "Kubernetes: the Node and Cluster kinds keep the node's settings"
-
-    Images with Kubernetes add rules that keep, once the node holds Kubernetes materials, the
-    `Node`'s type, labels and taints, and the `Cluster`'s `allowSchedulingOnControlPlanes`,
-    `ipFamilies`, and the ranges and DNS addresses of the families both configs have. Ranges and
-    addresses compare as what they denote; an unset DNS address is the 10th of its service range.
-    The fact `materials`, read from `/state/kubernetes/materials.json`, holds the kind of node the
-    materials are for and the digest of each material, so their certificates and private keys stay
-    out. The fact `cluster` is the node's cluster as
-    chalkd last wrote it.
-
 ## chalkd takes the due effects in one order
 
 Once a delivery is applied, chalkd collects every effect that fires and takes their actions
@@ -181,16 +170,8 @@ The diagram shows the decision for each effect and the order of the actions of a
 5. It restarts the other units in one `systemctl try-restart`. A unit that runs, or ran and stays
    active, restarts. A unit that never started or was stopped stays so.
 6. It runs the flavor's actions that the effects' `chalkd` options name, each once, on what
-   chalkd itself holds.
-
-!!! note "Kubernetes: chalkd's own loops"
-
-    The Kubernetes flavor's loops run inside chalkd and have no unit, so an effect acts on them
-    through its `chalkd` option. `kubernetes:restart` starts every Kubernetes loop again, and
-    each reads the cluster when it starts. `kubernetes:reload` starts the control plane's loop
-    again, which reads the materials and applies the control plane's objects. chalkd runs each due
-    action once, however many effects name it. chalkos's own Kubernetes effects use them; an
-    image without the Kubernetes flavor has neither.
+   chalkd itself holds. Only a flavor plugin built into the image's chalkd has actions, such as
+   one that starts a loop of the plugin again, which has no unit to restart.
 
 chalkd takes the due effects in batches and uses this action order within each batch. A batch
 holds the effects whose due prerequisites ran in an earlier batch, so a delivery whose effects
@@ -201,14 +182,9 @@ dependency chains can still run. A readiness probe runs before its effect, with 
 deadline, and a timeout has the same effect on its dependents as a failed action. A retry or a
 trial rollback still uses the baseline described below.
 
-On a router, the `networkd` effect runs after `vrf`, so networkd creates a VRF again only once
-`chalkos-vrf.service` removed the old one. A delivery whose `chalkos-vrf.service` fails
-therefore reloads no networkd, and no effect that runs after `networkd`, such as `frr` or
-`resolvers`. The delivery fails, and a retry takes those effects again.
-
 Once chalkd writes the slot, the node runs the delivered config, and the rest of the delivery
-goes on when chalkctl goes away: a flavor action left out would leave chalkd's loops on the config
-from before. chalkd stopping ends it, and so does the earliest of 10 minutes, the deadline of the
+goes on when chalkctl goes away: a flavor action left out would leave a flavor plugin's loops on
+the config from before. chalkd stopping ends it, and so does the earliest of 10 minutes, the deadline of the
 request and, for `--try`, the trial's deadline. The rollback at a trial's deadline keeps its own bound
 of 5 minutes. When the effects end early or a batch fails,
 chalkd still runs the flavor actions of the due effects that did not run, and the error says
@@ -219,7 +195,7 @@ whether the time ran out or chalkd stopped.
 Every image renders the node's network and time servers as outputs of its own. A delivery checks
 them as it checks an extension's, and every boot renders them before networkd and chrony start.
 [Built-ins](../../reference/builtins.md#outputs) lists these outputs and the
-[effects](../../reference/builtins.md#effects) of every image and of images with Kubernetes.
+[effects](../../reference/builtins.md#effects) of every image.
 
 The output `networkd` writes one unit per document to `/run/systemd/network`, named as the
 document with its kind's suffix, such as `20-enp1s0.network`. networkd has no offline validator,
@@ -233,14 +209,6 @@ chalkos's own servers without one. Its check parses the file with `chronyd -p` a
 `server` lines of a host name or address. Its effect runs `chalkd chrony-reload-sources`, which
 runs `chronyc reload sources` while `chronyd.service` is active. The time servers that DHCP
 announces are no output, because they come from the network at runtime.
-
-!!! note "Kubernetes: effects on the materials and chalkd's loops"
-
-    Images with Kubernetes add effects that restart their services and act on chalkd's own
-    loops. Their `when` rules leave out materials that differ in the node CA alone, and
-    `chalkd-materials` also fires on a control plane when the objects of the `Addon` documents
-    changed. chalkd acts on its loops also when a delivery fails part way, as when it cannot
-    write the cluster file, the node certificate, the materials or the slot.
 
 ## The baseline survives a failed delivery
 
@@ -345,9 +313,8 @@ match the storage the image's checker gets from the config.
 
 - A renderer reads documents and the node's name alone.
 - chalkctl cannot run an image's renderers, so `chalkctl config apply --diff` shows the documents
-  a delivery changes, not the rendered files. It runs only the validators it links, the router
-  flavor's `router` on router images, so `chalkctl validate` accepts a config that another
-  validator of the image refuses on the node.
+  a delivery changes, not the rendered files. It runs none of the image's validators, so `chalkctl
+  validate` accepts a config that a validator of the image refuses on the node.
 - An effect's `when` compares documents as written, so a change that makes no difference to the
   unit still fires the effect, such as a value spelt another way that means the same.
 

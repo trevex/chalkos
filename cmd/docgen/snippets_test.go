@@ -8,7 +8,7 @@ import (
 )
 
 // Each refused document is reported at its first line, and a syntax error at its line; the
-// documents the check passes over (a valid one, a Kubernetes object, a fragment, a list, the
+// documents the check passes over (a valid one, an object of another API, a fragment, a list, the
 // plan's, one that takes a valid section of a file) are not. A document after a section of several
 // lines is reported at its page's line.
 func TestCheckYAML(t *testing.T) {
@@ -25,7 +25,7 @@ func TestCheckYAML(t *testing.T) {
 	}
 	want := []struct{ prefix, contains string }{
 		{"testdata/snippets/docs/page.md:16: ", `Node "w2"`},
-		{"testdata/snippets/docs/page.md:26: ", `does not accept kind "Manifest" of apiVersion "kubernetes.chalkos.dev/v1alpha1"`},
+		{"testdata/snippets/docs/page.md:26: ", `does not accept kind "Manifest" of apiVersion "storage.chalkos.dev/v1alpha1"`},
 		{"testdata/snippets/docs/page.md:47: ", `Rack "rack"`},
 		{"testdata/snippets/docs/page.md:56: ", "document 1"},
 		{"testdata/snippets/docs/page.md:86: ", `Node "w5"`},

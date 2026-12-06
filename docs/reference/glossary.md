@@ -20,9 +20,8 @@ image it ran before stays on disk for a [rollback](#rollback). See
 <!-- abbr: none -->
 
 The [client role](#client-role) that may call almost every method of the node API. It may call
-every method but the one nodes renew their certificates with, which needs the role `node`:
-install, config changes, volume resets, bootstrap, etcd membership changes and rotations among
-them. See [Security model](../how-it-works/node/security.md).
+every method but the hooks of the role `node`, through which a flavor may let nodes renew their
+certificates: install, config changes, volume resets and rotations among them. See [Security model](../how-it-works/node/security.md).
 
 ## Blessed boot { #blessed-boot }
 
@@ -38,13 +37,6 @@ uses a try; with none left, systemd-boot boots the previous image. The number of
 [`chalkos.upgrade.bootTries`](image-options.md#chalkosupgradeboottries). See
 [Boot, health and rollback](../how-it-works/node/boot-and-rollback.md).
 
-## Bootstrap { #bootstrap }
-
-The one-time start of a cluster's etcd on its first [control plane](#control-plane). It runs
-with [`chalkctl bootstrap`](cli/chalkctl_bootstrap.md) and is refused on a node that is bootstrapped or holds etcd data, so a cluster is never initialised
-twice; further control planes join on their own. See
-[The control plane](../how-it-works/kubernetes/control-plane.md).
-
 ## chalkbuild { #chalkbuild }
 
 The command that prepares the images Nix builds for a cluster's nodes. `chalkbuild sign` signs
@@ -58,7 +50,7 @@ to nodes. See [its commands](cli/chalkbuild.md) and
 The command on every node that prints the node's [config documents](#config-document). It reads them
 from `/run/chalkos/config` and prints them by kind and name, as names, JSON, YAML, a jsonpath
 expression or a Go template. It has no network access and never prints `Secret`s or the documents of
-withheld kinds, such as `Addon`s. An image's NixOS modules build its commands with
+withheld kinds. An image's NixOS modules build its commands with
 [`chalkos.kinds.<Kind>.get`](extension-api.md#chalkoskindsget), which checks a path against the
 kind's options when the image is evaluated. See [its commands](cli/chalkcfg.md).
 
@@ -73,14 +65,16 @@ never builds or signs images or runs Nix. See [its commands](cli/chalkctl.md) an
 ## chalkd { #chalkd }
 
 The agent on every node. It serves the [node API](api.md) on TCP port 50000 over mutual TLS,
-installs and upgrades the node, applies its [config](#config), runs the Kubernetes control
-plane and decides whether a boot is healthy. See [Architecture](../how-it-works/node/architecture.md).
+installs and upgrades the node, applies its [config](#config), runs the hooks of its image's
+[flavor](#flavor) and decides whether a boot is healthy. See
+[Architecture](../how-it-works/node/architecture.md).
 
 ## chalklab { #chalklab }
 
 The command that runs a cluster's `kvm` nodes as QEMU virtual machines on one machine. Each
-virtual machine has Secure Boot and a TPM, and chalklab installs and bootstraps them. See
-[its commands](cli/chalklab.md) and the [quick start](../get-started/quick-start-kubernetes.md).
+virtual machine has Secure Boot and a TPM, and `chalklab create` installs the nodes and writes a
+client file. See [its commands](cli/chalklab.md) and the
+[quick start](../get-started/quick-start.md).
 
 ## Change rule { #change-rule }
 <!-- abbr: change rules, Change rules -->
@@ -109,29 +103,11 @@ and each role is allowed what the roles before it are. A certificate issued thro
 [node CA](#node-ca) has the role `node`, which may only renew its node certificate. See
 [Security model](../how-it-works/node/security.md).
 
-## Cluster endpoint { #cluster-endpoint }
-
-Where kubelets, kubeconfigs and joining control planes reach the cluster's API server: the
-[`Endpoint`](kinds.md#endpoint) document that `spec.endpoint` of the [`Cluster`](kinds.md#cluster)
-document references. Its URL names the `Endpoint`'s host, or else its first address. Nodes also
-renew their [node certificates](#node-certificate) at its first address on its `chalkd` port,
-50000 when it declares none, so it points at a control plane, a [VIP](#vip) or a load balancer
-that forwards both ports. See
-[Kubernetes networking](../how-it-works/kubernetes/networking.md).
-
-## Cluster registry { #cluster-registry }
-
-A container registry on a Kubernetes cluster's control planes, which containerd on every node asks
-first for the images of the hosts it mirrors. The [`ClusterRegistry`](kinds.md#clusterregistry)
-document lists its endpoints, and `chalkctl registry push` fills each of them, since they do not
-copy images to each other. See
-[Run an air-gapped cluster with the cluster registry](../kubernetes/cluster-registry.md).
-
 ## Config { #config }
 <!-- abbr: none -->
 
 A node's configuration at runtime: a set of [config documents](#config-document). Each document is
-of a [kind](#kind) its image accepts, such as `Node`, `Network`, `SystemDisk`, `Cluster` or an
+of a [kind](#kind) its image accepts, such as `Host`, `Network`, `SystemDisk`, `TimeSync` or an
 extension's own. The [fleet documents](#fleet-documents) name the YAML files whose documents form a
 node's set. chalkctl checks the set against the schemas of the node's image and delivers it at
 install and with [`chalkctl config apply`](cli/chalkctl_config_apply.md); chalkd checks it again,
@@ -145,8 +121,7 @@ referencing them. See [Config and fleet documents](../how-it-works/node/config.m
 One object of a node's [config](#config), written in YAML like a Kubernetes object. It has an
 `apiVersion` of a group and a version, a `kind`, a `metadata.name` and a `spec`. The schema of its
 [kind](#kind) defines the `spec`; [Config kinds](kinds.md) lists the fields of the built-in kinds.
-On the node, chalkd writes each document except `Secret`s and those of withheld kinds, such as
-`Addon`s, to `/run/chalkos/config/<group>/<Kind>/<name>.json`. See [Config and fleet
+On the node, chalkd writes each document except `Secret`s and those of withheld kinds to `/run/chalkos/config/<group>/<Kind>/<name>.json`. See [Config and fleet
 documents](../how-it-works/node/config.md#a-config-document-is-an-object-of-one-kind).
 
 ## Config slot { #config-slot }
@@ -163,23 +138,15 @@ slots of images no UKI on the ESP boots any more, so a node holds at most two. S
 
 ## Contract { #contract }
 
-What an image accepts as [config](#config): its name, platform, kind schemas and what it fixes
-about Kubernetes. The name and platform are the ones the image was built with, and the schemas
-are the JSON Schemas of its [kinds](#kind). The image carries the schemas in
-`/etc/chalkos/schemas` and the Kubernetes facts in `/etc/chalkos/kubernetes/image.json`, and its
-[image directory](#image-directory) has them as `schemas/` and `facts/kubernetes.json`. chalkctl
-reads the contract from the image directory when it validates config, installs from the
-[installer](#installer) or upgrades a node, and from the running node with the
-[Contract](api.md#method-contract) method when it applies config. On an upgrade, the node reads
-it from the image it wrote. See [Image and partition layout](image-layout.md).
-
-## Control plane { #control-plane }
-<!-- abbr: control planes, Control planes -->
-
-A node that runs etcd and the Kubernetes API server, controller-manager and scheduler. Its `Node`
-document sets `spec.type: controlplane`. It runs those components as static pods that chalkd
-renders, besides containerd and the kubelet, and it is the only kind of node chalkctl delivers
-`Addon` documents to. See [The control plane](../how-it-works/kubernetes/control-plane.md).
+What an image accepts as [config](#config) and declares about itself: its name, platform,
+flavor, kind schemas and its flavor's facts, hooks, orchestration descriptor and materials. The
+name and platform are the ones the image was built with, and the schemas are the JSON Schemas of
+its [kinds](#kind). The image carries them below `/etc/chalkos`, and its
+[image directory](#image-directory) has them as `metadata.json`, `schemas/`, `facts/` and the
+flavor's JSON files. chalkctl reads the contract from the image directory when it validates
+config, installs from the [installer](#installer) or upgrades a node, and from the running node
+with the [Contract](api.md#method-contract) method when it applies config. On an upgrade, the node
+reads it from the image it wrote. See [Image and partition layout](image-layout.md).
 
 ## db and dbx { #db-and-dbx }
 
@@ -229,20 +196,11 @@ The EFI system partition, a FAT file system at the start of the system disk. It 
 systemd-boot and the [UKIs](#uki) of both [slots](#slot), and is 1 GiB by default. See
 [Image and partition layout](image-layout.md).
 
-## etcd member { #etcd-member }
-<!-- abbr: etcd members -->
-
-A control plane that belongs to the cluster's etcd. It is a learner while it catches up and a
-voter after. A control plane pins its addresses on [STATE](#state) when it bootstraps, or before
-it adds itself as a learner, and every later boot waits for exactly them;
-[`chalkctl etcd leave`](cli/chalkctl_etcd_leave.md) undoes both. See [The control
-plane](../how-it-works/kubernetes/control-plane.md).
-
 ## Exec path { #exec-path }
 <!-- abbr: exec paths, Exec paths -->
 
 A directory that a [flavor](#flavor) lets programs run from, although its file system is mounted
-`noexec`, such as `/var/lib/kubelet` with the Kubernetes flavor. Apart from the store, the exec
+`noexec`, such as the state directory of a container runtime the flavor runs. Apart from the store, the exec
 paths and [volumes](#volume) with `spec.exec`, a node runs no program from any file system. See
 [Programs run from the store alone](../how-it-works/node/security.md#programs-run-from-the-store-alone).
 
@@ -253,16 +211,16 @@ NixOS modules outside chalkos that add services to an image and may declare conf
 kinds. An extension sits in an [image](#image)'s modules and declares its [kinds](#kind) under
 [`chalkos.kinds`](extension-api.md#chalkoskinds), whose documents a node's YAML files then carry. The
 services read those documents through a [grant](#grant) or as [outputs](#output) rendered from
-them, and [effects](#effect) restart them when they change. chalkos's own Kubernetes support
-declares its kinds and effects the same way. See
+them, and [effects](#effect) restart them when they change. A [flavor](#flavor) declares its
+kinds and effects the same way. See
 [Declare a config kind](../build/declare-a-kind.md).
 
 ## Fact { #fact }
 <!-- abbr: facts, Facts -->
 
 Node state that a [change rule](#change-rule) reads. Facts are declared in
-[`chalkos.facts`](extension-api.md#chalkosfacts): the JSON of a file, such as the
-[Kubernetes materials](#kubernetes-materials), or of a program of the image's store, which chalkd runs in
+[`chalkos.facts`](extension-api.md#chalkosfacts): the JSON of a file, such as one a
+service writes on [STATE](#state), or of a program of the image's store, which chalkd runs in
 a sandbox. See
 [Guard changes with rules and facts](../build/guard-changes.md#read-node-state-from-a-fact).
 
@@ -273,32 +231,6 @@ It holds the node's [recovery key](#recovery-key) by default, or a password, or 
 none, as `spec.encryption.fallback` of the node's [`SystemDisk`](kinds.md#systemdisk) chooses.
 See
 [Storage and encryption](../how-it-works/node/storage.md).
-
-## Feature { #feature }
-<!-- abbr: nolower, Features, router feature, router features -->
-
-A part of a [flavor](#flavor) that an image keeps or leaves out with an image option of its own,
-such as [`chalkos.router.bgp.enable`](image-options.md#chalkosrouterbgpenable) or
-[`chalkos.kubernetes.longhorn.enable`](image-options.md#chalkoskuberneteslonghornenable). An image
-without a feature carries none of its software and refuses the documents of its kinds. Most
-features are on by default. See
-[Leave router features out](../build/images-and-platforms.md#leave-router-features-out) and
-[Storage and GPU workloads](../kubernetes/storage-and-gpu.md).
-
-## Firewall policy { #firewall-policy }
-<!-- abbr: firewall policies, Firewall policies -->
-
-A `FirewallPolicy` document: what a router's firewall does with new connections from one
-[firewall zone](#firewall-zone) to another, or to the router itself, as rules in order and a
-default. Once one policy goes between zones, the router forwards only what a policy accepts. See
-[Filter and translate traffic](../router/firewall-and-nat.md).
-
-## Firewall zone { #firewall-zone }
-<!-- abbr: firewall zones, Firewall zones -->
-
-A `FirewallZone` document: a named set of a router's interfaces and [VRFs](#vrf) whose
-connections the [firewall policies](#firewall-policy) treat alike. The zone `local` is the router
-itself and has no document. See [Filter and translate traffic](../router/firewall-and-nat.md).
 
 ## Fleet documents { #fleet-documents }
 
@@ -315,14 +247,16 @@ keys of `nodes` are the [node names](#node-name). See [Fleet documents](fleet-do
 documents](../how-it-works/node/config.md#fleet-documents-give-each-node-a-set-of-files).
 
 ## Flavor { #flavor }
-<!-- abbr: nolower, Flavors, Kubernetes flavor, router flavor -->
+<!-- abbr: nolower, Flavors -->
 
-A predefined set of NixOS modules that chalkos ships, which an [image](#image) lists in its
-modules like any other module to take on a role. `chalkos.nixosModules.kubernetes` enables
-chalkos's Kubernetes modules, and `chalkos.nixosModules.router` its router modules. An image
-lists one flavor at most, and an image without one runs chalkos's base alone. A flavor's module
-sets `chalkos.flavor`, the image holds its name in `/etc/chalkos/flavor`, and chalkd and chalkctl
-run the flavor's plugin for it. See [mkImages](mkimages.md#flavors).
+The role an [image](#image)'s own modules give it, named by the image option
+[`chalkos.flavor`](extension-api.md#chalkosflavor). A flavor's module sets the name, declares the
+flavor's hooks and [orchestration descriptor](extension-api.md#chalkosorchestration), and adds the
+services and [kinds](#kind) of the role. An image carries one flavor at most, and an image without
+one runs chalkos's base alone. The image holds the name in `/etc/chalkos/flavor`, a cluster of the
+[fleet documents](#fleet-documents) names it, and chalkd and chalkctl run the flavor's hooks and
+operations for it. chalkos's test images carry the flavor `chalktest`. See
+[mkImages](mkimages.md#flavors).
 
 ## Generation { #generation }
 
@@ -346,20 +280,19 @@ the documents of those kinds below `/run/chalkos/config` and the values their
 
 ## Health check { #health-check }
 
-The check that decides whether a counted boot is healthy. `chalkos-health.service` runs it. chalkd must serve on every node, and on a node with Kubernetes the preparation must
-have succeeded. Then a control plane that is an etcd member needs its local etcd member, its API
-server and its kubelet healthy, and a worker its kubelet healthy and its Node registered. A node
-without Kubernetes, or a control plane not bootstrapped yet, needs its config applied and no unit
-of the boot failed. A boot that passes within
-[`chalkos.upgrade.healthTimeout`](image-options.md#chalkosupgradehealthtimeout) is
+The check that decides whether a counted boot is healthy. `chalkos-health.service` runs it.
+chalkd must serve on every node. Then the image's [flavor](#flavor) decides once it runs; until it
+does, and on an image without a flavor, the node's config must be applied and no unit of the boot
+failed. The node health hooks of the flavor's orchestration descriptor decide last. A boot that
+passes within [`chalkos.upgrade.healthTimeout`](image-options.md#chalkosupgradehealthtimeout) is
 [blessed](#blessed-boot). See [Boot, health and rollback](../how-it-works/node/boot-and-rollback.md).
 
 ## Identity { #identity }
 <!-- abbr: none -->
 
 The secret-free form that chalkd translates a node's [config](#config) into before applying it.
-It holds the node's hostname, static addresses, labels, taints, storage and Kubernetes
-addresses. chalkd keeps it on [STATE](#state) in each image's config slot, translated with
+It holds the node's hostname, platform, network, storage and the part its
+[flavor](#flavor) adds. chalkd keeps it on [STATE](#state) in each image's config slot, translated with
 that image's schemas, and the image's boot applies it. `chalkctl validate` translates a set the
 same way to check it. See [Image and partition layout](image-layout.md#files-on-state).
 
@@ -382,8 +315,8 @@ is what `chalkos.lib.mkImage` returns, such as `images.node-metal` of `chalkos.l
 holds the raw image, systemd-repart's report of its partitions, the definitions of the system
 region, `metadata.json`, which names the image's name, platform, [root hash](#root-hash),
 [provenance](#provenance), [OS CA](#os-ca) and kinds, the kinds' JSON Schemas in `schemas/` and the
-facts of its flavor in `facts/`. An image with Kubernetes has `facts/kubernetes.json`, which names
-the release of its kubelet and its pod network. The [fleet documents](#fleet-documents) name the
+facts of its flavor in `facts/`, and its flavor's hooks, orchestration descriptor and materials
+as JSON files. The [fleet documents](#fleet-documents) name the
 image directory in an image's `source.directory`, [chalkbuild](#chalkbuild) signs a copy of it, and
 chalkctl reads it to validate config, install and upgrade. See [Image and partition
 layout](image-layout.md#outputs-of-an-image-build).
@@ -406,31 +339,31 @@ refuses any other. A unit reads the documents of the kinds it is [granted](#gran
 fleet documents](../how-it-works/node/config.md#chalkoss-kinds-live-in-the-group-chalkosdev) and
 [Config kinds](kinds.md).
 
-## Kubernetes materials { #kubernetes-materials }
-<!-- abbr: nolower -->
-
-The Kubernetes CAs, keys and certificates a node receives from the cluster's secrets file. A
-control plane holds the cluster, front-proxy, etcd and kubelet serving CAs with their keys, the
-service-account key, the encryption key and the node CA; a worker holds the certificates of the
-cluster CA and the kubelet serving CA, and a kubelet client certificate issued for it. chalkd keeps
-them on [STATE](#state) below `/state/materials`. See
-[How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md#the-kubernetes-materials-hold-the-secrets-of-a-node).
-
 ## Lab { #lab }
 <!-- abbr: none -->
 
 A cluster that [chalklab](#chalklab) runs as virtual machines, described by a lab file. The lab
-file, `chalklab.yaml`, names the [fleet documents](#fleet-documents) and each
-VM's MAC address, memory, CPUs and disks. The lab's state (disks, firmware variables, TPM state,
-keys, logs, kubeconfig, client file and fleet documents that reach the nodes at forwarded ports)
-lives in `$XDG_STATE_HOME/chalklab/<name>`, after the lab file's `metadata.name`. See the
-[quick start](../get-started/quick-start-kubernetes.md) and [Config kinds](kinds.md#lab).
+file, `chalklab.yaml`, names the [fleet documents](#fleet-documents) and each VM's MAC address,
+memory, CPUs, disks and forwarded ports. The lab's state (disks, firmware variables, TPM state,
+keys, logs, client file and fleet documents that reach the nodes at forwarded ports) lives in
+`$XDG_STATE_HOME/chalklab/<name>`, after the lab file's `metadata.name`. See the
+[quick start](../get-started/quick-start.md) and [Config kinds](kinds.md#lab).
 
 ## Maintenance mode { #maintenance-mode }
 
 The mode chalkd runs in on a node that is not installed. In it, chalkd serves a self-signed
 certificate, shows its fingerprint and the node's addresses on the console, and accepts only
 reads, diagnostics, a reboot, a shutdown, the enrolment of Secure Boot keys and an install. See [Architecture](../how-it-works/node/architecture.md#maintenance-mode-serves-a-node-that-is-not-installed).
+
+## Material { #material }
+<!-- abbr: materials, Materials -->
+
+A CA, key or random value of a cluster that a [flavor](#flavor) declares in
+[`chalkos.secrets`](extension-api.md#managed-secrets). chalkctl generates it into the
+[secrets file](#secrets-file) with `chalkctl secrets sync`, delivers it to the nodes of the roles
+the declaration names, and replaces it with `chalkctl rotate <cluster>/<material>`. chalkd keeps a
+node's materials on [STATE](#state) below `/state/materials`. See
+[Image and partition layout](image-layout.md#files-on-state).
 
 ## Module group { #module-group }
 <!-- abbr: module groups, Module groups -->
@@ -439,9 +372,8 @@ A named set of kernel modules an [image](#image) carries. Modules declare groups
 [`chalkos.kernel.groups`](image-options.md#chalkoskernelgroups), and an image's groups are listed
 in [`chalkos.kernel.moduleGroups`](image-options.md#chalkoskernelmodulegroups). Every image
 carries the base groups `storage`, `network`, `virtualisation`, `filesystems`, `firewall` and
-`platform`. An image with Kubernetes adds `kubernetes`, and `kubevirt` while its `kubevirt`
-feature is on. `gpu`, `sound`, `media`, `wireless`,
-`infiniband`, `can` and `industrial` are added in an image's modules. See
+`platform`. `gpu`, `sound`, `media`, `wireless`, `infiniband`, `can` and `industrial` are added
+in an image's modules, and a [flavor](#flavor)'s module may declare groups of its own. See
 [The image](../how-it-works/node/image.md).
 
 ## Module policy { #module-policy }
@@ -456,18 +388,19 @@ whether the kernel enforces it. See
 ## Node { #node }
 <!-- abbr: none -->
 
-A machine of the cluster, named in the [fleet documents](#fleet-documents). The fleet documents also
-name the [image](#image) it runs. On an image with Kubernetes, its `Node` document of the group
-`kubernetes.chalkos.dev` says whether it is a [control plane](#control-plane) or a
-[worker](#worker), and gives its labels, taints and Kubernetes addresses. It is installed from that
-image's [image directory](#image-directory). See [Config and fleet
+A machine of a cluster, named in a [pool](#pool) of the [fleet documents](#fleet-documents), which
+also name the [image](#image) it runs. It is installed from that image's
+[image directory](#image-directory), and its [config](#config) is the documents of the files the
+fleet documents give it. See [Config and fleet
 documents](../how-it-works/node/config.md).
 
 ## Node CA { #node-ca }
 
-An intermediate CA under the [OS CA](#os-ca) that may issue only server and client certificates.
-On a Kubernetes cluster, control planes hold it and renew every node's certificate with it, so
-they never hold the OS CA's key. `chalkctl rotate node-ca` replaces it. See
+An intermediate CA under the [OS CA](#os-ca) that may issue only server and client certificates,
+one per cluster. chalkctl issues the [node certificates](#node-certificate) with it from the
+[secrets file](#secrets-file); a [flavor](#flavor) may share it, key and all, with nodes of the
+cluster, which then renew every node's certificate with it, so they never hold the OS CA's key.
+`chalkctl rotate <cluster>/node-ca` replaces it. See
 [Certificates](../how-it-works/node/certificates.md).
 
 ## Node certificate { #node-certificate }
@@ -475,8 +408,9 @@ they never hold the OS CA's key. `chalkctl rotate node-ca` replaces it. See
 
 The certificate chalkd serves and authenticates with. The [node CA](#node-ca) issues it for the
 node's name, host name and addresses, valid for one year. chalkd takes the node's name from its
-subject. Once two thirds of its lifetime have passed, a Kubernetes node renews it through a control
-plane, and any other node reports that `chalkctl node renew` is due. See
+subject. Once two thirds of its lifetime have passed, a chalkctl run with the secrets file renews
+it; a node whose [flavor](#flavor) issues node certificates renews it itself, and any other node
+reports that `chalkctl node renew` is due. See
 [Certificates](../how-it-works/node/certificates.md).
 
 ## Node name { #node-name }
@@ -484,8 +418,8 @@ plane, and any other node reports that `chalkctl node renew` is due. See
 
 A [node](#node)'s key in its [pool](#pool)'s `nodes`, such as `cp1`. chalkctl puts it into the [node
 certificate](#node-certificate) at install, and chalkd reads it from there. The hostname defaults to
-it unless a `Host` document gives another, and the Kubernetes node name, the etcd member, the seed
-of the partition UUIDs and the [recovery key](#recovery-key) derive from it, so renaming a node
+it unless a `Host` document gives another, and the seed of the partition UUIDs and the
+[recovery key](#recovery-key) derive from it, so renaming a node
 takes a reinstall. See [Config and fleet
 documents](../how-it-works/node/config.md#a-nodes-name-is-its-key-in-its-pool).
 
@@ -506,7 +440,7 @@ images to a registry](../build/publish-images.md).
 <!-- abbr: none -->
 
 The [client role](#client-role) that may do what a [reader](#reader) may, and also reboot,
-upgrade, drain and uncordon nodes. An upgrade that delivers config
+shut down and upgrade nodes and activate staged images. An upgrade that delivers config
 needs an [admin](#admin). See [Security model](../how-it-works/node/security.md).
 
 ## OS CA { #os-ca }
@@ -567,8 +501,8 @@ them. See [The image](../how-it-works/node/image.md#the-root-hash-identifies-an-
 ## Reader { #reader }
 <!-- abbr: none -->
 
-The [client role](#client-role) that may read node information, disks, status, logs and etcd
-members. See [Security model](../how-it-works/node/security.md).
+The [client role](#client-role) that may read node information, disks, status and logs, and run
+the diagnostics and hooks of readers. See [Security model](../how-it-works/node/security.md).
 
 ## Recovery key { #recovery-key }
 <!-- abbr: recovery keys, Recovery keys -->
@@ -584,8 +518,7 @@ does not unseal. chalkos derives it from the
 
 A node name on the secrets file's retired list, set with
 [`chalkctl node revoke --retire`](cli/chalkctl_node_revoke.md). No certificate is ever issued for
-it again, and chalkd on every node refuses every certificate of it. With the Kubernetes flavor,
-the API server's admission policy denies every write by its kubelet. A retired name is never
+it again, and chalkd on every node refuses every certificate of it. A retired name is never
 dropped. See
 [Chain of trust](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name).
 
@@ -626,8 +559,8 @@ See
 ## Secrets file { #secrets-file }
 
 The file that holds every secret of a cluster, written once by
-[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the OS CA and node CA, the
-Kubernetes CAs and keys, and the secret recovery keys derive from. It is `secrets.age`, encrypted
+[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the OS CA, each cluster's node CA,
+the materials its images' [flavor](#flavor) declares, and the secret recovery keys derive from. It is `secrets.age`, encrypted
 with age, or `secrets.json`; its public part is `secrets.pub.json`. chalkctl reads it only where
 `--secrets` or the Fleet's `spec.secrets.file.path` names it, or from standard input with
 `--secrets -`. See
@@ -705,8 +638,7 @@ as `chalkos_<generation>.efi`. See [The image](../how-it-works/node/image.md).
 
 The installation of another image into a node's inactive [slot](#slot), from which it boots next.
 That boot uses [boot counting](#boot-counting).
-[`chalkctl upgrade`](cli/chalkctl_upgrade.md) rolls it through a cluster. A Kubernetes upgrade is
-an image upgrade. See [Upgrades](../how-it-works/node/upgrades.md).
+[`chalkctl upgrade`](cli/chalkctl_upgrade.md) rolls it through a cluster. See [Upgrades](../how-it-works/node/upgrades.md).
 
 ## Validator { #validator }
 <!-- abbr: none -->
@@ -718,17 +650,10 @@ declares it. See [Validate config with a program](../build/validate-config.md).
 
 ## VAR { #var }
 
-The partition mounted at `/var` that holds what a node writes. That includes etcd, containerd,
-the kubelet and logs. The node's [`SystemDisk`](kinds.md#systemdisk) document sizes it; by
+The partition mounted at `/var` that holds what a node writes, such as the state of its
+services and its logs. The node's [`SystemDisk`](kinds.md#systemdisk) document sizes it; by
 default it fills the rest of the system disk, and it is encrypted like [STATE](#state). See
 [Storage and encryption](../how-it-works/node/storage.md).
-
-## VIP { #vip }
-<!-- abbr: VIPs -->
-
-A virtual IP address of the API server, one per IP family, that one healthy control plane
-holds. chalkd elects the holder through etcd and announces the address on the local network.
-See [Kubernetes networking](../how-it-works/kubernetes/networking.md#one-healthy-control-plane-holds-the-vip).
 
 ## Volume { #volume }
 <!-- abbr: volumes, Volumes -->
@@ -737,19 +662,3 @@ A partition beyond [VAR](#var), declared by a [`Volume`](kinds.md#volume) docume
 config. It sits on the system disk or a disk of its own,
 encrypted or not, formatted and mounted or left raw. See
 [Storage and encryption](../how-it-works/node/storage.md).
-
-## VRF { #vrf }
-<!-- abbr: nolower, VRFs -->
-
-A routing table of its own for a set of a router's links, declared by a `VRF` document. The
-router routes a packet that arrives on a VRF's link by that table alone, so two VRFs may use the
-same addresses. See [Separate routing with VRFs](../router/vrfs.md).
-
-## Worker { #worker }
-<!-- abbr: workers, Workers -->
-
-A node that runs containerd and the kubelet but no control plane components. Its `Node` document
-sets `spec.type: worker`. Its kubelet joins the cluster at the
-[cluster endpoint](#cluster-endpoint) with the certificate in its
-[Kubernetes materials](#kubernetes-materials). See
-[How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md).

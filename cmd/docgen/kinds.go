@@ -22,36 +22,31 @@ const kindsDescription = "The fields of the config kinds of chalkos's images, of
 // kindsIntro opens the page of config kinds, after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
 	"This page is for operators who write a node's config documents, fleet documents or a lab file.\n" +
-	"It lists the config kinds that an image with the Kubernetes flavor accepts, and those a router\n" +
-	"image adds, by API group, and the fields of the fleet documents and the lab file that chalkctl\n" +
-	"and chalklab read. An image whose modules declare kinds of their own under\n" +
-	"[`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
+	"It lists the config kinds that every image accepts, by API group, and the fields of the fleet\n" +
+	"documents and the lab file that chalkctl and chalklab read. An image whose modules declare kinds\n" +
+	"of their own under [`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
 	"Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,\n" +
 	"`-` and `.`, and a `spec`, whose fields the tables list. A field within another is listed by its\n" +
 	"whole path, where `<name>` stands for each key of a map and `[]` for each item of a list:\n" +
 	"`spec.vip.mode` is the field `mode` of the object `spec.vip`. An object has a row of\n" +
 	"its own only when it has a description, may be null or must be set; an object a document leaves\n" +
 	"out takes the defaults of its fields. A default that reads \"required\" means the field must be\n" +
-	"set, and `—` means it has no default. A field the tables do not list is refused, except within a\n" +
-	"Kubernetes object or an object whose type reads \"object, any fields\".\n"
+	"set, and `—` means it has no default. A field the tables do not list is refused, except within an\n" +
+	"object whose type reads \"object, any fields\".\n"
 
 // kindsSources closes the page of config kinds.
 const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of an image\n" +
-	"[build](image-layout.md#outputs-of-an-image-build) with the Kubernetes flavor and of a\n" +
-	"router image, from `modules/node/kinds/builtin/`, `modules/node/kubernetes/kinds.nix`, the\n" +
-	"`kinds.nix` files of `modules/node/router/` and the tables of the image's systemd-networkd, and\n" +
-	"the schemas of fleet documents in `pkg/fleet/schemas/` and\n" +
-	"`pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
+	"[build](image-layout.md#outputs-of-an-image-build) without a flavor, from\n" +
+	"`modules/node/kinds/builtin/` and the tables of the image's systemd-networkd, and the schemas\n" +
+	"of fleet documents in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
 
 // groupIntros open the sections of chalkos's API groups.
 var groupIntros = map[string]string{
-	"chalkos.dev":            "The kinds of `chalkos.dev` set the node's host name and hold the secrets and the endpoints that other documents name.",
-	"kubernetes.chalkos.dev": "The kinds of `kubernetes.chalkos.dev` set up the Kubernetes cluster and the node's part in it. Only images that run Kubernetes accept them, and Flannel only those whose CNI is flannel.",
-	"networkd.chalkos.dev":   "The kinds of `networkd.chalkos.dev` are the .link, .netdev and .network files of the image's systemd as documents. Their schemas are generated from that systemd, so they accept the sections and keys it reads.",
-	"oci.chalkos.dev":        "The kinds of `oci.chalkos.dev` set how the node reaches OCI registries: the credentials of each host and the mirrors of a registry.",
-	"router.chalkos.dev":     "The kinds of `router.chalkos.dev` set how a router forwards and filters: its forwarding and reverse-path filter, its firewall's zones, policies and address sets, and its NAT rules. Only router images accept them.",
-	"storage.chalkos.dev":    "The kinds of `storage.chalkos.dev` lay out the node's disks: the system disk and the volumes.",
-	"time.chalkos.dev":       "The kinds of `time.chalkos.dev` set how the node synchronises its clock.",
+	"chalkos.dev":          "The kinds of `chalkos.dev` set the node's host name and hold the secrets and the endpoints that other documents name.",
+	"networkd.chalkos.dev": "The kinds of `networkd.chalkos.dev` are the .link, .netdev and .network files of the image's systemd as documents. Their schemas are generated from that systemd, so they accept the sections and keys it reads.",
+	"oci.chalkos.dev":      "The kinds of `oci.chalkos.dev` set how the node reaches OCI registries: the credentials of each host and the mirrors of a registry.",
+	"storage.chalkos.dev":  "The kinds of `storage.chalkos.dev` lay out the node's disks: the system disk and the volumes.",
+	"time.chalkos.dev":     "The kinds of `time.chalkos.dev` set how the node synchronises its clock.",
 }
 
 // filesHeading and filesIntro open the section of the files given to writeKinds.
@@ -193,7 +188,7 @@ func sharedKindNames(kinds ...[]schema.Kind) map[string]bool {
 
 // kindAnchor is a kind's anchor on the page of config kinds: its name in lower case, followed,
 // for a name kinds of several API groups share, by its group's first label, such as
-// bgppeer-router.
+// volume-demo.
 func kindAnchor(k schema.Kind, shared map[string]bool) string {
 	a := strings.ToLower(k.Kind)
 	if shared[k.Kind] {
@@ -296,7 +291,7 @@ type section struct {
 // walkSpec walks the spec of k's schema. A field has a row of its own, in the order of the walk,
 // which is by path, and the fields within it follow it: an object's fields, the fields of a
 // map's values at <name> and those of a list's items at []. An object that only groups its
-// fields has their rows alone; the fields of a secret reference or a Kubernetes object have none.
+// fields has their rows alone; the fields of a secret or endpoint reference have none.
 func walkSpec(k kindSchema) spec {
 	var s spec
 	// required are the required fields of each object, by its path, which an anyOf and each of
@@ -344,7 +339,7 @@ func walkSpec(k kindSchema) spec {
 				s.rows = append(s.rows, r)
 			}
 		}
-		return !(a.Ref != nil && (a.Ref.Key || a.Ref.Port)) && !a.KubernetesObject
+		return !(a.Ref != nil && (a.Ref.Key || a.Ref.Port))
 	})
 	for _, name := range slices.Sorted(maps.Keys(sections)) {
 		s.sections = append(s.sections, *sections[name])
@@ -380,8 +375,6 @@ func typeOf(s map[string]any, sch *jsonschema.Schema) string {
 		return "endpoint reference"
 	case a.Ref != nil:
 		return refType(a.Ref)
-	case a.KubernetesObject:
-		return "Kubernetes object"
 	case s["const"] != nil:
 		return "`" + display(s["const"]) + "`"
 	case len(asSlice(s["enum"])) == 1:

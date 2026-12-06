@@ -12,8 +12,8 @@ explains with what each attacker position reaches:
   cluster's db key, and Microsoft's CAs when `--microsoft` enrolled them or the firmware kept them
   in db. dm-verity checks every block of the store.
 - Outside containers, nothing runs that the image did not bring: there is no shell, every writable
-  file system is mounted noexec except the directories a flavor runs programs from, such as
-  containerd's root for container images, and with Secure Boot on and the module policy left on,
+  file system is mounted noexec except the directories the image's modules run programs from, such
+  as a container runtime's root, and with Secure Boot on and the module policy left on,
   as it is by default, kernel modules load only from the signed image.
 - The TPM releases the disk keys only under the Secure Boot state the node was installed under.
 - Nobody logs in: chalkd serves the only API, over mutual TLS, and checks the role of every call.
@@ -21,15 +21,11 @@ explains with what each attacker position reaches:
 - A revoked certificate is refused on every node that holds the current lists.
   `chalkctl node revoke` sets a cutoff for a node's or a client's name, signs the list with the
   OS CA's key and pushes it to every node, and chalkd refuses the name's certificates issued before
-  the cutoff, on new and open connections. The Kubernetes API server reads no such list: a revoked
-  node's kubelet client certificates stay valid there until they expire, unless the name is
-  retired with `--retire` or the Kubernetes CAs are rotated, as
-  [Revocation reaches Kubernetes through retired names](../how-it-works/kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
-  explains.
+  the cutoff, on new and open connections.
 
 This page is for operators who run chalkos and for anyone who finds a vulnerability in it. It holds
 the project's security policy, which `SECURITY.md` in the repository also holds, and describes how
-chalkos scans its code and its release images for known vulnerabilities.
+chalkos scans its code and images for known vulnerabilities.
 
 --8<-- "SECURITY.md:policy"
 
@@ -40,7 +36,7 @@ Three tools look for known vulnerabilities, each in a different part of what a r
 | Tool | Scans | When | Result |
 | --- | --- | --- | --- |
 | [govulncheck](https://go.dev/doc/security/vuln/) | The Go code against the Go vulnerability database | Every pull request, every push to `main` and every night | Fails CI when the code calls a function with a known vulnerability |
-| [vulnix](https://github.com/nix-community/vulnix) | The NixOS system of each release image against the CVEs of the National Vulnerability Database | Every night | A report in the nightly run, which never fails it, and an issue labelled `security` for a new match with a CVSS v3 score of 7 or more |
+| [vulnix](https://github.com/nix-community/vulnix) | The NixOS system of each image a release publishes against the CVEs of the National Vulnerability Database | Every night | A report in the nightly run, which never fails it, and an issue labelled `security` for a new match with a CVSS v3 score of 7 or more |
 | [Renovate](https://docs.renovatebot.com/) | The Go modules and the GitHub Actions against the GitHub Advisory Database and OSV | Continuously | A pull request labelled `security` per fixed version, outside the weekly schedule |
 
 govulncheck checks reachability: a vulnerable function in a module that chalkos requires but never
@@ -61,13 +57,12 @@ the run's summary alone.
 
 ## Software bills of materials
 
-Each release publishes a software bill of materials (SBOM) for every image, in SPDX 2.3 JSON, and
-for chalkctl and chalkbuild, in CycloneDX JSON. An image's SBOM lists the packages of its NixOS
-system and its kernel with their versions, licences and sources; a program's lists the Go modules
-in its binary. The SBOMs are release assets, signed like the others, and attestations on the
-images and the binaries, so a scanner can read what a release ships without building it.
-[Fetch and verify an SBOM](releases.md#fetch-and-verify-an-sbom) shows how to download and check
-one.
+Each release publishes a software bill of materials (SBOM) for chalkctl and chalkbuild, in
+CycloneDX JSON, which lists the Go modules in each binary. The SBOMs are release assets, signed like
+the others, and attestations on the binaries, so a scanner can read what a release ships without
+building it. [Fetch and verify an SBOM](releases.md#fetch-and-verify-an-sbom) shows how to download
+and check one. An image built with `mkImages` has an SPDX 2.3 SBOM as its `sbom` attribute, which
+lists the packages of its NixOS system and its kernel with their versions, licences and sources.
 
 ## OpenSSF Scorecard
 
@@ -86,17 +81,19 @@ attested, where their SBOMs are, and the licence.
 
 ## Limits
 
-- govulncheck reads Go code alone. The C and other programs of the images, such as the kernel,
-  systemd or FRR, are vulnix's.
-- vulnix scans the release images' NixOS systems. An image you build with `mkImages` adds your own
-  extensions and packages, which no scan of chalkos covers.
+- govulncheck reads Go code alone. The C and other programs of the images, such as the kernel or
+  systemd, are vulnix's.
+- vulnix scans the NixOS systems of the images a release publishes. A release publishes no node
+  images for now, so the nightly run has no image to scan, and an image you build with `mkImages`
+  is covered by no scan of chalkos.
 - vulnix knows a package by its name and version, and the National Vulnerability Database by the
   products its entries name, so it misses a vulnerability filed under another product name.
 - A vulnerability that nobody has published yet shows in no scan. Report one as
   [Report a vulnerability](#report-a-vulnerability) describes.
 
 To scan an image of your own as the nightly job does, build its system and run vulnix on it, here
-for the `node-metal` image of the `cluster-metal` template:
+for an image `node-metal` whose flake exports `nixosConfigurations`, as
+[Your first image flake](../build/first-image.md) shows:
 
 ```sh
 nix build -o system .#nixosConfigurations.node-metal.config.system.build.toplevel

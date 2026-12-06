@@ -11,9 +11,6 @@ chalkcfg, and the image's evaluation checks each field the unit asks for. The ex
 `Rack` kind of the [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions),
 which records the rack and height unit a node is mounted in.
 
-See it in a full extension: [Run bird](../guides/bgp-extension.md#run-bird) of the BGP guide
-grants bird a kind for its passwords alone.
-
 ## Before you begin
 
 You need an image module that declares the kind, as [Declare a config kind](declare-a-kind.md)

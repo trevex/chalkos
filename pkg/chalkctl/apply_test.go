@@ -21,6 +21,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{"hostname": "old"}`))
 	addr := ta.startNode(t, s)
+	ta.writeNode(t, n1SystemDisk, n1Network, n1TimeSync)
 
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
@@ -34,9 +35,8 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	// The config's Network is new: the units that read the node's static addresses restart, and so
-	// does containerd, for the Cluster's pod sandbox image is new too.
-	if !slices.Contains(r.calls, "systemctl restart chalkos-kubernetes.service kubelet.service") || !slices.Contains(r.calls, "systemctl try-restart chalkos-containerd-config.service containerd.service") {
+	// The config's TimeSync is new: the unit that reads the time servers of DHCP restarts.
+	if !slices.Contains(r.calls, "systemctl try-restart chalkos-chrony-dhcp.service") {
 		t.Errorf("node ran %v", r.calls)
 	}
 	want := ta.configVersion(t)
@@ -81,7 +81,7 @@ func TestApplyConfigWarnsOfRulesThatFail(t *testing.T) {
 	if ta.stderr.String() != want {
 		t.Errorf("stderr = %q, want %q", ta.stderr, want)
 	}
-	if !slices.Contains(r.calls, "systemctl try-restart chalkos-containerd-config.service containerd.service report.service") {
+	if !slices.Contains(r.calls, "systemctl try-restart report.service") {
 		t.Errorf("node ran %v, want report restarted", r.calls)
 	}
 }

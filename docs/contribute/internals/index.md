@@ -15,13 +15,13 @@ chalkos works page that explains the mechanism, and covers only the code.
 
     ---
 
-    Where the node API and the flavors' APIs are defined, how chalkd serves them and where their permissions live
+    Where the node API is defined, how chalkd serves it and a flavor's API, and where their permissions live
 
 -   __[Flavors](flavors.md)__
 
     ---
 
-    The flavor contract in pkg/sdk/flavor, the adapters of chalkd, chalkctl, the console and the status view, and the hooks each one implements
+    The flavor contract in pkg/sdk/flavor, the plugins of chalkd, chalkctl and the console, and how a flavor builds programs of its own
 
 -   __[Config redaction in code](redaction.md)__
 

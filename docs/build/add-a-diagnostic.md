@@ -10,12 +10,9 @@ a node, such as the server's PCI devices. At the end, `chalkctl node diag server
 prints them.
 
 A diagnostic is a read-only command of the image that chalkd runs on a node for a client of the
-node API. Nodes have no logins. On a node without Kubernetes no pod can debug the host either,
-so a diagnostic is how an operator reads a service's state there. Every image declares the base
+node API. Nodes have no logins and no SSH, so a diagnostic is how an operator reads a service's
+state there. Every image declares the base
 diagnostics, which [Built-ins](../reference/builtins.md#diagnostics) lists.
-
-See it in a full extension: [Add a diagnostic](../guides/bgp-extension.md#add-a-diagnostic) of
-the BGP guide shows bird's sessions through bird's control socket.
 
 ## Before you begin
 
@@ -120,8 +117,8 @@ base diagnostic `nft-ruleset` gets `CAP_NET_ADMIN` to read nftables, and `ping` 
 
 A service that runs in a network namespace of its own answers there alone. `networkNamespace`
 names such a namespace below `/run/netns`, and may name parameters as `command` does. chalkd then
-runs the unit with `NetworkNamespacePath=/run/netns/<name>`. The router's `nat64-sessions` reads
-a NAT64's sessions in the NAT64's namespace:
+runs the unit with `NetworkNamespacePath=/run/netns/<name>`. A diagnostic `nat64-sessions` reads
+the sessions of a NAT64 instance in that instance's namespace:
 
 ```nix
 networkNamespace = "nat64-{instance}";

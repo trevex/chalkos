@@ -12,29 +12,25 @@ change that takes one up needs.
 
 ## Good first changes
 
-These changes are small, and a check proves each of them. The code or the docs need each one
-today:
+This change is small, and a check proves it. The code needs it today:
 
 - Carry the kernel modules of every `NetDev` kind. A `NetDev` document's schema accepts
   `spec.l2tp`, `spec.macsec`, `spec.batmanAdvanced` and `spec.bareUDP`, but no group of
   `chalkos.kernel.groups` carries their modules, so networkd cannot create the device. Add the
   directories `net/l2tp` and `net/batman-adv` and the modules `macsec` and `bareudp` to the
   `network` group in `modules/node/kernel.nix`, and build `kernel-modules` and `image-size`.
-- Open the NodePort range for UDP. `modules/node/kubernetes/firewall.nix` opens ports 30000 to
-  32767 for TCP alone, as [Known limits](#networking) says. Add the same range to
-  `allowedUDPPortRanges`, and update
-  [Ports and firewall](../reference/ports-and-firewall.md) and this page.
 
 ## Planned work
 
 Each item says what chalkos does today and what the plan changes.
 
-### An in-cluster upgrade controller
+### Kubernetes and router distributions on the new format
 
-Today [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) rolls an upgrade through a
-cluster from an operator's machine. The plan adds a controller in the cluster, driven by a
-`NodeUpgrade` resource, that upgrades nodes through chalkd with an
-operator certificate, with the nodes pulling the images from a registry.
+The Kubernetes and router flavors left chalkos. Distributions built with chalkos carry them:
+[chalk8s](https://github.com/chalkos-dev/chalk8s) for Kubernetes and
+[chalknos](https://github.com/chalkos-dev/chalknos) for routers. Both are frozen on chalkos v0.15,
+and labs, clusters and the Cluster API provider that run them stay on v0.15 too. The plan rebuilds
+both on chalkos's coming format release, as flavors of their images' own modules.
 
 ### Boot loader updates
 
@@ -69,27 +65,12 @@ compares the evidence with reference values. Each item builds on the ones before
 chalkos defines the platforms `metal` and `kvm`. Planned are ESXi and cloud platforms, PXE and
 HTTP boot, and compressed images for distribution.
 
-### More router protocols
-
-Today the router flavor routes dynamically with BGP alone, through FRR, and routers share no
-address. The plan adds these protocols, each as a feature an image can leave out:
-
-| Item | What it adds |
-| --- | --- |
-| OSPF | OSPFv2 and OSPFv3 through FRR, beside BGP. |
-| VRRP | Addresses that move to another router when one fails, and later the sync of connection tracking state between the routers. |
-| LLDP | Discovery of the neighbours on the router's links, and announcement of the router to them. |
-
 ### Smaller items
 
 | Item | What it adds |
 | --- | --- |
 | Delta transfers | Upgrades that send only the changed parts of the store, instead of the whole store to every node. |
 | KMS and SSH unlock | Unlocking encrypted partitions in the initrd through a key management service, or over SSH, besides the TPM and the recovery key. |
-| Adding an IP family | Turning a single-stack cluster into a dual-stack one while it runs. |
-| etcd backup and restore | Snapshots of etcd and a restore into a new control plane. |
-| Replication of the cluster registry | Images pushed to one endpoint of the cluster registry copied to the others, so an endpoint that missed a push, or a new control plane, catches up without another push. |
-| Cilium | A CNI besides flannel. |
 | External secret sources | The secrets file's contents in Vault or OpenBao. |
 
 ## Known limits
@@ -122,31 +103,9 @@ These limits hold in the current code, grouped by area.
 
 ### Upgrades
 
-- An upgrade sends the whole store, its hash tree and the UKI to each node, about 300 MiB for
-  an image with Kubernetes as [The image](../how-it-works/node/image.md#every-build-leaves-room-for-the-next-image) measures it.
+- An upgrade sends the whole store, its hash tree and the UKI to each node, whose sizes
+  [The image](../how-it-works/node/image.md#every-build-leaves-room-for-the-next-image) measures.
 - The boot loader is never updated after install, as above.
-
-### Networking
-
-- A control plane's addresses are pinned when it becomes an etcd
-  member, so its addresses cannot change while it runs.
-  Changing them takes [`chalkctl etcd leave`](../reference/cli/chalkctl_etcd_leave.md) and a
-  reinstall.
-- A cluster's IP families are fixed when it is created.
-- The firewall opens etcd's ports 2379 and 2380 on control planes to every source, not only to
-  the other control planes; etcd accepts only certificates of its CA there.
-- The firewall opens the NodePort range for TCP only.
-- Packets a node receives lose the packet mark bit 0x02000000, which the firewall's rule for the
-  control plane's ports uses, on a node that serves the cluster registry the bit 0x04000000
-  of its port's rule, and on a node that runs FRR the bit 0x08000000 of BFD's rule. A network plugin of the cluster's own (`chalkos.cni.provider = "none"`)
-  must not use them.
-- The endpoints of the cluster registry do not replicate. Each holds what was pushed to it, and
-  `chalkctl registry list` shows where they differ.
-- The Kubernetes flavor's BGP speaker announces the addresses of interfaces alone, such as the
-  node's address and a routed VIP: no pod ranges and no LoadBalancer addresses.
-
-[Ports and firewall](../reference/ports-and-firewall.md) lists the rules and
-[Kubernetes networking](../how-it-works/kubernetes/networking.md) the design behind them.
 
 ### Storage
 

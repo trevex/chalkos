@@ -16,7 +16,7 @@ Each page is written for one of three readers. Write for that reader's task.
 
 | Reader | Works with | Reads |
 | --- | --- | --- |
-| Operator | chalkctl, YAML files and signed images | Get started, Guides, Operate nodes, Run Kubernetes, Run a router |
+| Operator | chalkctl, YAML files and signed images | Get started, Guides, Operate nodes |
 | Image author | Nix, NixOS modules and `chalkos.lib.mkImages` | Guides, Build images |
 | Contributor | the chalkos repository | Contribute |
 
@@ -72,8 +72,8 @@ some Nix but has not met chalkos. An operator does not need Nix, so operator pag
 - No serial comma, unless an item contains "and".
 - chalkos is always lower case, also at the start of a sentence. chalkd, chalkctl, chalklab,
   chalkbuild and chalkcfg are names in prose. Use code font for them only in a command or path.
-- Keep upstream spelling: Kubernetes, etcd, containerd, kubelet, systemd-boot, NixOS, erofs,
-  dm-verity, Secure Boot, TPM, UEFI.
+- Keep upstream spelling: systemd-boot, systemd-networkd, NixOS, erofs, dm-verity, Secure Boot,
+  TPM, UEFI.
 - chalkos terms: STATE and VAR in capitals, A/B, UKI, OS CA, node CA, db and dbx, PCR 7. Sizes
   use binary units with a space: 128 MiB.
 
@@ -100,24 +100,22 @@ page to page:
 
 | Section | Example | Names and addresses |
 | --- | --- | --- |
-| Get started | the `lab` and `router-lab` templates | `cp1` and `w1`; `router` and `client` |
-| Operate nodes, Run Kubernetes, Build images | the `cluster-metal` template | `cp1` to `cp3` at `192.168.1.11` to `.13`, the VIP `192.168.1.10`, a worker `w1` at `192.168.1.14` where a page needs one |
-| Run a router | a router `r1` with the documents each page shows | `r1` |
-| Guides | each guide's own: `cluster-metal` for the cluster and air-gapped guides, the homelab example for the home lab and the BGP extension | as the guide sets them |
+| Get started | the quick start's flake, with the image `node-kvm` and the cluster `quickstart` | `node1` at `192.168.123.11` |
+| Operate nodes, Build images | three bare-metal servers of the cluster `site` | `node1` to `node3` at `192.168.1.11` to `.13`, the gateway `192.168.1.1` |
+| Guides | each guide's own | as the guide sets them |
 
-The tutorials of Build images, which run on the quick start's lab, keep its `cp1` and `w1`.
-Run Kubernetes > Announce addresses with BGP uses the homelab example, whose routed VIP and BGP
-fabric are the page's subject. A page never mixes the names of two examples.
+The tutorials of Build images, which run on the quick start's lab, keep its `node1`. A page never
+mixes the names of two examples.
 
 ## Credentials in examples
 
 An example runs with the credential an operator uses every day. Pass the secrets file only to
 the commands that need it: `chalkctl install`, `config apply`, `client new`, `recovery-key`,
-`node renew`, `rotate` and `kubeconfig`. Write it as `--secrets=secrets.age`. Leave the flag off
+`node renew` and `rotate`. Write it as `--secrets=secrets.age`. Leave the flag off
 the commands a client file runs, which find one by themselves, as
 [Set up your workstation](../operate/workstation.md#pass-the-secrets-file-or-a-client-file)
-describes. Keep it where the step needs more than an operator file, such as `chalkctl bootstrap`
-or an upgrade that delivers config. The `docs` check refuses `--secrets` on the commands that
+describes. Keep it where the step needs more than an operator file, such as an upgrade that delivers
+config. The `docs` check refuses `--secrets` on the commands that
 only read.
 
 ## Diagrams
@@ -134,11 +132,13 @@ stateDiagram-v2
     Counted --> RolledBack: no tries left
 ```
 
-## Nodes before Kubernetes
+## Nodes before flavors
 
-A chalkos node does not need Kubernetes. First say how a node behaves on its own. Then say what
-Kubernetes adds. Material that only applies to Kubernetes goes in Run Kubernetes or in the
-Kubernetes flavor of How chalkos works, so another flavor can add a section of its own.
+A chalkos node needs no flavor. Say how a node behaves with chalkos's base first, then what a
+flavor adds, with the example flavor of [Orchestrate a flavor](../build/orchestrate-a-flavor.md) or
+a flavor of the reader's own, such as `acmedb`. Material about a Kubernetes or router distribution
+belongs in that distribution's documentation, in
+[chalk8s](https://github.com/chalkos-dev/chalk8s) or [chalknos](https://github.com/chalkos-dev/chalknos).
 
 ## Terms and links
 
@@ -199,7 +199,7 @@ from its page, and on a grid of cards written by hand.
 
 ### Tutorial
 
-For a new reader, on one fixed path with real values, such as the lab's `cp1` and `w1`.
+For a new reader, on one fixed path with real values, such as the quick start's `node1`.
 
 1. What the reader has at the end, and how long it takes.
 2. "Before you begin": machine, tools and access.

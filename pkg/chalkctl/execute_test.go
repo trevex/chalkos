@@ -146,5 +146,5 @@ func TestAddressValueName(t *testing.T) {
 
 // Every command is described for its help and the reference pages.
 func TestCommandsDescribed(t *testing.T) {
-	clitest.CheckDescribed(t, newCommand(builtin()))
+	clitest.CheckDescribed(t, newCommand(&app{}))
 }

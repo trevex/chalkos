@@ -6,45 +6,38 @@ description: "The choices that shape a chalkos cluster before its first install,
 # Decisions before you install
 
 A few choices are hard to change once nodes run. Make them before the first install of a cluster
-on your own machines. The [quick start](quick-start-kubernetes.md) makes all of them for you, so you can
-skip this page for a lab.
+on your own machines. The [quick start](quick-start.md) makes all of them for you, so you can skip
+this page for a lab.
 
 | Decision | Default choice | Changing it later |
 | --- | --- | --- |
-| Published images or your own | Published, unless the cluster needs something of its own | An upgrade moves the nodes to the other kind of image. |
+| The OS CA in the images and the installer | In them, from `secrets.pub.json` | An upgrade moves the nodes to images with or without it. |
 | Secure Boot or not | Secure Boot | Turning it on for an installed node changes PCR 7, so the node's next boot asks for its recovery key. |
-| One or three control planes, with Kubernetes | Three | A cluster can grow from one to three; the endpoint should allow for it. |
-| VIP announced on layer 2 or routed, with Kubernetes | Layer 2 | The mode changes with a config delivery; moving the endpoint means reissuing every kubeconfig. |
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
 
-## Published images or your own
+A release of chalkos publishes no node images, so every fleet builds its own with `mkImages`, as
+[Your first image flake](../build/first-image.md) describes, and hands them to the nodes from a
+directory or from a registry of its own, as
+[Release your own images](../guides/release-your-images.md) describes. A flavor, such as a
+database's or one from another repository, comes with the image's modules and brings choices of
+its own. [chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos), the Kubernetes and router distributions built
+with chalkos, document theirs; both stay on chalkos v0.15 until they are rebuilt on chalkos's
+coming format release.
 
-Each chalkos release publishes signed OCI images: a Kubernetes image for each Kubernetes minor and
-platform, and a router image for each platform. A cluster that runs them builds no image. Its
-fleet documents name them by digest, and the nodes pull them from the registry.
-[Releases](releases.md) lists the images and shows how to verify them.
+## The OS CA in the images
 
-A published image holds a flavor as chalkos ships it, and nothing of any one cluster. Build
-and release your own images when the cluster needs one of these:
-
-- the cluster's OS CA in the images and the installer;
-- Secure Boot with your own keys, which sign the images and the installer;
-- an extension, a package, a driver or an option of your own.
-
-A published image carries no OS CA. An installed node holds its cluster's OS CA, whichever image it
-runs.
+`mkImages` takes the public part of the secrets file as `osCA`. An image and an installer built
+with it accept only the fleet's clients in maintenance mode, before a machine is installed. An
+installed node holds its cluster's OS CA, whichever image it runs, so the choice matters only for
+machines that wait for their install. The installer a release publishes carries no OS CA.
 
 --8<-- "docs/includes/no-os-ca.md"
 
-A published image carries no Secure Boot signature either, and firmware that enforces Secure Boot
-refuses to boot it.
-
-Your own images take a Nix build for each change, and a registry or a directory that hands them to
-the nodes. [Your first image flake](../build/first-image.md) builds them, and [Release your own
-images](../guides/release-your-images.md) pushes them to a registry of your own. A node whose image
-in the fleet documents changes from one kind to the other gets the new image at its next upgrade, so
-the choice stays open after the install.
+Generate the secrets before the first build, as
+[Manage secrets](../operate/secrets.md) describes, and build the images and the installer with
+`osCA`.
 
 ## Secure Boot or not
 
@@ -58,27 +51,6 @@ enrolment of your keys in each machine's firmware.
 [Secure Boot limits a node to images the key holder signed](../how-it-works/node/security.md#secure-boot-limits-a-node-to-images-the-key-holder-signed)
 explains the mechanism, and [Sign images for Secure Boot](../build/sign-images.md) creates the
 keys and signs the images.
-
-## One or three control planes
-
-With the Kubernetes flavor, every control plane is an etcd member, and etcd needs a majority to
-accept a write. One control plane survives no machine's loss, and its API server is down while it
-reboots, so each upgrade needs `--allow-downtime`. Three survive the loss of one and upgrade one
-at a time. [Plan a cluster](../kubernetes/plan.md#choose-one-or-three-control-planes) compares
-the counts, and [Run a highly available control plane](../kubernetes/ha-control-plane.md)
-installs three.
-
-## A VIP on layer 2 or routed
-
-The cluster endpoint must outlive any one control plane. A VIP that a healthy control plane holds
-does that. In the default mode, `l2`, the holder announces the VIP with ARP and neighbour
-advertisements, so the control planes share one layer-2 segment. In `routed` mode, a routing
-daemon on each control plane announces it, and the control planes may sit on different links. A
-load balancer you run in front of the control planes replaces the VIP.
-[Choose the cluster endpoint](../kubernetes/plan.md#choose-the-cluster-endpoint) explains each.
-
-Every kubeconfig names the endpoint, so moving it later means issuing every kubeconfig again. A
-VIP from the start, even on one control plane, keeps the endpoint when control planes join.
 
 ## age or plaintext secrets
 

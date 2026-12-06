@@ -8,8 +8,9 @@ description: "Roll a new image through the nodes with chalkctl upgrade, and act 
 This page is for an operator who installs a new image on running nodes. At the end every node runs
 the new image, and its boot was found healthy. A node whose new image never becomes healthy boots
 its previous image again. Any change to what the image holds goes this way: a new chalkos release,
-a new Kubernetes release or a change to the image's modules. The page upgrades the three
-control planes of the `cluster-metal` template.
+a new release of the software the image carries, or a change to the image's modules. The page
+upgrades three bare-metal servers, `node1` to `node3`, which run the image `node-metal` in the
+cluster `site`.
 
 In short:
 
@@ -17,16 +18,14 @@ In short:
 rm -rf images/node-metal-signed
 chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-metal images/node-metal-signed
 chalkctl validate
-chalkctl upgrade cp3 --secrets=secrets.age
+chalkctl upgrade node3 --secrets=secrets.age
 chalkctl upgrade --secrets=secrets.age
-chalkctl status cp3
+chalkctl status node3
 ```
 
-A new chalkos release arrives in one of two ways. With the published images, the release publishes
-new ones, and the fleet documents name the new image's digest. With images of your own, the image
-author updates the `chalkos` input in the flake's `flake.lock` and builds the images again. Either
-way, take chalkctl from the same release, as [Set up your workstation](workstation.md#get-chalkctl)
-describes.
+A new chalkos release reaches the nodes through the image author: they update the `chalkos` input
+in the flake's `flake.lock` and build the images again. Take chalkctl from the same release, as
+[Set up your workstation](workstation.md#get-chalkctl) describes.
 
 ## Before you begin
 
@@ -59,25 +58,26 @@ out boots its previous image again. [Upgrades](../how-it-works/node/upgrades.md)
 
 ## Recover a node whose cluster is unavailable
 
-When chalkd is reachable but Kubernetes or etcd cannot start, run `chalkctl upgrade --recover` to
-install the repair image over the node API. Name every target explicitly:
+When chalkd is reachable but the flavor's cluster cannot serve an ordinary upgrade, such as when
+its hooks fail or its cluster lost its quorum, run `chalkctl upgrade --recover` to install the
+repair image over the node API. Name every target explicitly:
 
 ```sh
-chalkctl upgrade cp1 --recover --secrets=secrets.age
+chalkctl upgrade node1 --recover --secrets=secrets.age
 ```
 
 The run reaches only the selected nodes, in batches of `--max-unavailable` without coordinator
 ordering. It skips cluster version checks, the guard against config changes that normally need an
-ordered rollout, and the flavor's role queries, quorum checks, drains and uncordons. Workloads can
-be interrupted and etcd can lose quorum. The node's image and config checks, Secure Boot checks
-and protection of its fallback image still apply. chalkctl still waits for the new boot to pass
-the node's health checks and stops if it falls back. A node cordoned before recovery stays
-cordoned. If the node refuses to overwrite the fallback of an unblessed boot,
-`chalkctl upgrade cp1 --rollback --recover --secrets=secrets.age` recovers by booting the
+ordered rollout, and the flavor's role queries, gates and actions around the reboot. Workloads can
+be interrupted and the flavor's cluster can lose its quorum. The node's image and config checks,
+Secure Boot checks and protection of its fallback image still apply. chalkctl still waits for the
+new boot to pass the node's health checks and stops if it falls back. A node its flavor held
+before recovery stays held. If the node refuses to overwrite the fallback of an unblessed boot,
+`chalkctl upgrade node1 --rollback --recover --secrets=secrets.age` recovers by booting the
 previous image first.
 
 `--recover` is a client option; the installed chalkd needs no new API. Use it with `--until stage`
-or `--until activate` to stop before rebooting. Repeat `upgrade cp1 --recover` to continue
+or `--until activate` to stop before rebooting. Repeat `upgrade node1 --recover` to continue
 from the staged or activated image.
 
 ## Name the new image in the fleet documents
@@ -85,17 +85,17 @@ from the staged or activated image.
 Without `--image`, `chalkctl upgrade` gives each node its image in the fleet documents, in one of
 two forms:
 
-- A reference in a registry, `source.oci`, such as a published image of a chalkos release or your
-  own image pushed as [Publish images to a registry](../build/publish-images.md) describes.
-  Replace the digest with the new image's, from the release notes or from `chalkbuild push`:
+- A reference in a registry, `source.oci`, such as your own image pushed as
+  [Publish images to a registry](../build/publish-images.md) describes. Replace the digest with
+  the new image's, from `chalkbuild push`:
 
     ```yaml title="chalkos.yaml"
-        node-metal: {source: {oci: "ghcr.io/trevex/chalkos/kubernetes-1.37-metal:<tag>@sha256:<digest>"}}
+        node-metal: {source: {oci: "registry.example.com/site/node-metal:<tag>@sha256:<digest>"}}
     ```
 
     Each node pulls the image itself, so it needs a route to the registry, and a private
     registry's credentials in a `Registry` document, as [Registries and mirrors](registries.md)
-    describes. The published images are not signed for Secure Boot, so skip the next section.
+    describes. Sign the image before you push it, as the next section describes.
 
 - An image directory, `source.directory`, such as the build `images/node-metal` or its signed
   copy. chalkctl sends the image to each node. A site whose nodes reach no registry pulls a new
@@ -103,7 +103,7 @@ two forms:
   [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md):
 
     ```sh
-    chalkctl image pull ghcr.io/trevex/chalkos/kubernetes-1.37-metal:<tag>@sha256:<digest> images/node-metal-new
+    chalkctl image pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal-new
     ```
 
     The directory must not exist yet, so give each new image a directory of its own and point
@@ -111,9 +111,8 @@ two forms:
 
 ## Sign the new image and validate it
 
-Your own builds for nodes that enforce Secure Boot need signing. The template's fleet documents name
-the image directory `images/node-metal` for every node. For machines that enforce Secure Boot it
-names the signed copies, such as `images/node-metal-signed`. Sign each new build again into its
+Builds for nodes that enforce Secure Boot need signing. Fleet documents for such machines name the
+signed copy of the build, such as `images/node-metal-signed`, in place of `images/node-metal`. Sign each new build again into its
 copy. The output directory must not
 exist, so remove the copy of the previous build first:
 
@@ -137,8 +136,8 @@ it changes with `--diff`, which prints each node's changes as
 [`config apply --diff`](change-config.md#preview-the-change) does and changes nothing:
 
 ```sh
-chalkctl validate cp3
-chalkctl upgrade cp3 --diff --secrets=secrets.age
+chalkctl validate node3
+chalkctl upgrade node3 --diff --secrets=secrets.age
 ```
 
 The run also stops before it sends anything when a node runs another platform than its image in the
@@ -146,51 +145,50 @@ fleet documents. Changing a node's platform is a reinstall. A node whose image i
 documents has another name than the image it runs gets that image, and chalkctl prints the change.
 
 A lab catches a broken image before it reaches the cluster. It runs a kvm image with each metal
-image's modules, so it tests the modules, the config and Kubernetes, but not the drivers and
-firmware of the cluster's machines. Upgrade a lab that runs the same software first, with copies
+image's modules, so it tests the modules, the config and the services they run, but not the
+drivers and firmware of the cluster's machines. Upgrade a lab that runs the same software first, with copies
 that `chalklab sign` signed, as
 [Sign images for a lab](../build/sign-images.md#sign-images-for-a-lab) shows.
 
 ## Upgrade one node, then all
 
 Run the command in the fleet documents' directory, or name the fleet documents with `--fleet` or
-`$CHALKOSFLEET`. Start with one node, `chalkctl upgrade cp3`, and check it. Then run the command
+`$CHALKOSFLEET`. Start with one node, `chalkctl upgrade node3`, and check it. Then run the command
 without a node for the rest. A run that names no node takes every node of the fleet documents, so
 chalkctl prints the nodes it upgrades and asks before the first change; without a terminal, as in a
 script, it refuses unless `--yes` is given. `--diff` and `--until stage` change no running node and
-do not ask. This run upgrades the template's three control planes, `cp1` to `cp3`:
+do not ask. This run upgrades the three servers, `node1` to `node3`:
 
 ```console
 $ chalkctl upgrade --secrets=secrets.age
-upgrading node-metal on metal to <new>: cp1, cp2, cp3
-chalkctl: upgrade with no node named changes every node of cluster, 3 nodes.
+upgrading node-metal on metal to <new>: node1, node2, node3
+chalkctl: upgrade with no node named changes every node of site, 3 nodes.
 Go ahead? [y/N] y
-cp1: installing <new>
-cp1: config unchanged
-cp1: installed <new>, staged as .staged-chalkos_2.efi
-cp1: cordoned, evicted <n> pods, kept <n>
-cp1: activated <new>, which boots next as chalkos_2+3.efi
-cp1: rebooting into <new>
-cp1: it did not reboot yet
-cp1: unreachable: <error>
-cp1: its boot is not healthy yet: units failed: kubelet.service
-cp1: runs <new>, found healthy
-cp1: uncordoned
-cp2: installing <new>
+node1: installing <new>
+node1: config unchanged
+node1: installed <new>, staged as .staged-chalkos_2.efi
+node1: activated <new>, which boots next as chalkos_2+3.efi
+node1: rebooting into <new>
+node1: it did not reboot yet
+node1: unreachable: <error>
+node1: its boot is not healthy yet: units failed: <unit>
+node1: runs <new>, found healthy
+node2: installing <new>
 ...
-cp3: uncordoned
+node3: runs <new>, found healthy
 upgraded 3 nodes to <new>
 ```
 
 `<new>` stands for the new image's name. chalkctl names an image by the first
 12 hex characters of its root hash. When the build names a tag or a git revision, they follow in
-parentheses, the revision cut to 12 characters, as in `<root hash> (<tag>, <revision>)`. `<n>`
-stands for numbers of pods, and `<error>` for the error of a look that did not reach the node.
+parentheses, the revision cut to 12 characters, as in `<root hash> (<tag>, <revision>)`.
+`<error>` stands for the error of a look that did not reach the node, and `<unit>` for a unit that
+failed.
 `.staged-chalkos_2.efi` is the staged UKI on a node that was installed with `chalkos_1.efi`, and
 `chalkos_2+3.efi` the boot entry its activation gives it: generation 2, with three tries.
 
 The first line names the image, its platform and the nodes that get it. `...` stands
-for the lines of cp2 and cp3, which repeat cp1's. Each node shows its steps:
+for the lines of node2 and node3, which repeat node1's. Each node shows its steps:
 
 1. `installing` starts sending the image.
 2. The config line says what the node's config changes with the image. `config unchanged` means
@@ -205,14 +203,15 @@ for the lines of cp2 and cp3, which repeat cp1's. Each node shows its steps:
 6. `runs ..., found healthy` means the boot was blessed.
 
 On a terminal, an image sent from a directory also prints its progress about every tenth of its
-size, such as `cp1: sent 40%, 120.0 MiB of 297.3 MiB`. Sizes are in MiB or GiB. Output to a
+size, such as `node1: sent 40%, 120.0 MiB of 297.3 MiB`. Sizes are in MiB or GiB. Output to a
 file or a pipe, as in CI, gets no progress lines.
 
 The last line counts the nodes upgraded.
 
-The control planes go first, one at a time, and the other nodes after them in batches of
-`--max-unavailable`, 1 by default. Raise it when the workloads have spare capacity, because each
-batch takes its nodes away for one reboot.
+Without a flavor, the nodes go in batches of `--max-unavailable`, 1 by default. Raise it when the
+workloads have spare capacity, because each batch takes its nodes away for one reboot. An image
+with a flavor takes its nodes in the waves that the `order` of the flavor's orchestration
+descriptor declares.
 [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists every flag.
 
 `--image` installs an image directory, or a raw image with `repart-output.json` next to it, in
@@ -231,20 +230,13 @@ registry, and [Registries and mirrors](registries.md) the credentials and mirror
 cannot reach the registry, [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md) writes
 the image into an image directory, which the fleet documents' `source.directory` or `--image` names.
 
-!!! note "With the Kubernetes flavor, chalkctl also drains each node and guards etcd's quorum"
+A flavor's descriptor holds each node around its reboot: its `beforeReboot` gates and actions run
+once the image is staged, and the image is activated only after them, so a refused gate leaves the
+image staged and the node boots its current image. Its `ready` gates and `afterReboot` actions
+run once the node booted the new image and complete the reboot.
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md) describes the phases.
 
-    The `cordoned` and `uncordoned` lines belong to Kubernetes. chalkctl drains a node once its
-    image is staged, and activates the image only after the drain, so a refused drain leaves the
-    image staged and the node boots its current image. chalkctl also waits until the node's Node
-    is Ready. Before a control plane is drained, chalkctl checks that etcd keeps its quorum without
-    it. The template has three control planes, so etcd keeps its quorum while each reboots. A
-    cluster of one or two control planes loses its quorum while one reboots, and its run needs
-    `--allow-downtime`. The Kubernetes flavor also adds `--delete-emptydir-data`.
-    [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md) covers the drain, the quorum, the
-    flags and Kubernetes releases.
-
-A flavor whose images carry an orchestration descriptor may refuse a run that takes its cluster's
-availability away, such as a database that loses its quorum while one of its two voters reboots.
+A flavor may refuse a run that takes its cluster's availability away, such as a database that loses its quorum while one of its two voters reboots.
 The refusal names each reason:
 
 ```console
@@ -271,31 +263,29 @@ and resuming](runs.md) covers the record, `--resume` and Ctrl-C.
 `--until` stops each node after a step. A later command runs the next step, for one node at a time:
 
 ```console
-$ chalkctl upgrade cp3 --until stage --secrets=secrets.age
-upgrading node-metal on metal to <new>: cp3
-cp3: installing <new>
-cp3: config unchanged
-cp3: installed <new>, staged as .staged-chalkos_2.efi
+$ chalkctl upgrade node3 --until stage --secrets=secrets.age
+upgrading node-metal on metal to <new>: node3
+node3: installing <new>
+node3: config unchanged
+node3: installed <new>, staged as .staged-chalkos_2.efi
 staged <new> on 1 node; chalkctl node activate makes it boot next
-$ chalkctl node activate cp3
-cp3: activated <new>, which boots next as chalkos_2+3.efi
-cp3: chalkctl node reboot cp3 boots it
-$ chalkctl node reboot cp3
-cp3: cordoned, evicted <n> pods, kept <n>
-cp3: rebooting into <new>
-cp3: runs <new>, found healthy
-cp3: uncordoned
+$ chalkctl node activate node3
+node3: activated <new>, which boots next as chalkos_2+3.efi
+node3: chalkctl node reboot node3 boots it
+$ chalkctl node reboot node3
+node3: rebooting into <new>
+node3: runs <new>, found healthy
 ```
 
 - `--until stage` stages the image on each node and stops. The node keeps booting its current
   image, also across a reboot or a restart of chalkd.
 - `chalkctl node activate <node>` makes the image staged on the node boot next. After
   `chalkctl upgrade --image <dir> --until stage`, pass the same `--image <dir>` to it.
-- `--until activate` stages and activates the image on each node, and stops before any drain or
-  reboot. Each node boots the image at its next reboot.
-- `chalkctl node reboot <node>` drains the node, reboots it into the image it boots next, waits
-  until its boot is found healthy and uncordons it, as the upgrade does for each node.
-  `--no-drain` reboots the node without the drain and still waits for it.
+- `--until activate` stages and activates the image on each node, and stops before its flavor
+  holds it or it reboots. Each node boots the image at its next reboot.
+- `chalkctl node reboot <node>` has the node's flavor hold it, reboots it into the image it boots
+  next, waits until its boot is found healthy and has the flavor release it, as the upgrade does
+  for each node.
 
 Between the steps, `chalkctl config apply <node>` delivers config to the running image and to the
 staged one, as [Deliver config to a staged image](change-config.md#deliver-config-to-a-staged-image)
@@ -307,7 +297,7 @@ describes.
 was found healthy:
 
 ```console
-$ chalkctl status cp3
+$ chalkctl status node3
 ...
 image <new>, booted from chalkos_2.efi
 ...
@@ -330,21 +320,17 @@ previous image <old> (upgrade --rollback boots it)
 `chalkctl upgrade --rollback` boots that image again in place of installing one:
 
 ```console
-$ chalkctl upgrade cp1 cp2 cp3 --rollback
-rolling back 3 nodes to <old>: cp1, cp2, cp3
-cp1: cordoned, evicted <n> pods, kept <n>
-cp1: rolling back to <old>
-cp1: <old> boots next as chalkos_3+3.efi
-cp1: rebooting into <old>
-cp1: runs <old>, found healthy
-cp1: uncordoned
+$ chalkctl upgrade node1 node2 node3 --rollback
+rolling back 3 nodes to <old>: node1, node2, node3
+node1: rolling back to <old>
+node1: <old> boots next as chalkos_3+3.efi
+node1: rebooting into <old>
+node1: runs <old>, found healthy
 ...
-cp3: cordoned, evicted <n> pods, kept <n>
-cp3: rolling back to <old>
-cp3: <old> boots next as chalkos_3+3.efi
-cp3: rebooting into <old>
-cp3: runs <old>, found healthy
-cp3: uncordoned
+node3: rolling back to <old>
+node3: <old> boots next as chalkos_3+3.efi
+node3: rebooting into <old>
+node3: runs <old>, found healthy
 rolled back 3 nodes to <old>
 ```
 
@@ -361,8 +347,8 @@ run picks its image and when a node keeps none.
 Once an upgrade has written over the slot, the way back is an upgrade to the older image directory.
 chalkctl and chalkd do not know older from newer and do not warn. Use the image built from the same
 commit and `flake.lock`, and keep its directory until the new image has proven itself. Whether the
-older image can read what the newer one wrote is for you to check in either case, such as etcd's
-data after a Kubernetes upgrade.
+older image can read what the newer one wrote is for you to check in either case, such as a
+database's files after an upgrade of the database.
 
 ## If it fails
 
@@ -372,16 +358,15 @@ A node whose new image is not found healthy within its tries boots its previous 
 at that node:
 
 ```text
-chalkctl: cp3: upgrade to <new> failed: rolled back to <old>; it stays cordoned; its boots logged:
+chalkctl: node3: upgrade to <new> failed: rolled back to <old>; its boots logged:
   <journal lines>
 ```
 
 `<old>` is the image the node runs again. `<journal lines>` are the last 30 lines that chalkd and the
 health check logged during the failed boot, such as
-`the node did not become healthy within 5m0s: ...`. `; it stays cordoned` appears on a node
-its flavor holds, such as a node of a Kubernetes cluster; a flavor without a word of its own makes
-it `; it stays held by its flavor`. `chalkctl status cp3`
-shows the same lines for as long as the failed image stays on the disk.
+`the node did not become healthy within 5m0s: ...`. On a node its flavor holds, `; it stays held by
+its flavor` follows `<old>`, or `; it stays` with the words of the descriptor's `holdNote`.
+`chalkctl status node3` shows the same lines for as long as the failed image stays on the disk.
 
 The node runs its previous image, and that boot is healthy. To go on:
 
@@ -395,8 +380,7 @@ The node runs its previous image, and that boot is healthy. To go on:
 
 Without `--retry-failed`, chalkctl refuses to install an image again on a node that fell back from
 it, with the same error, so that an image known to fail does not boot a second time by accident.
-[Uncordon a node that rolled back](../kubernetes/upgrade-kubernetes.md#uncordon-a-node-that-rolled-back)
-gives a cordoned node back to the scheduler.
+A node its flavor holds stays held until a run boots an image on it that is found healthy.
 
 A volume that the failed image's config added stays on the node, and the previous image mounts it
 too. The next `chalkctl config apply` for the previous image must name the volume. Without it, the
@@ -411,7 +395,6 @@ the other messages that stop an upgrade or a rollback, and their fixes.
 ## What next
 
 - [Change a node's config](change-config.md) delivers YAML changes without a new image.
-- [Upgrade Kubernetes](../kubernetes/upgrade-kubernetes.md) moves a cluster to a new Kubernetes
-  release in two steps, the control plane first: `chalkctl config apply` delivers the release's
-  images in the `Cluster` document, then `chalkctl upgrade` installs images with the new kubelet.
+- [Orchestrate a flavor](../build/orchestrate-a-flavor.md) declares how a flavor's nodes are held,
+  ordered and checked during an upgrade.
 - [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists every flag.

@@ -15,15 +15,13 @@ names another; commands read it from there, or from the path --config or $CHALKO
 client file names no cluster: its OS CA ties it to one, and a node of another cluster fails the TLS
 handshake, which chalkctl reports as a node that does not accept the client file.
 
-A client file works for bootstrap, disks, etcd leave, etcd members, etcd remove-member, logs, node
-activate, node certificate, node diag, node hook, node reboot, node routes, registry delete,
-registry gc, registry list, registry push, secureboot enroll, status, storage reset and upgrade;
-every other command needs the secrets file or neither file.
+A client file works for disks, logs, node activate, node certificate, node diag, node hook, node
+reboot, secureboot enroll, status, storage reset and upgrade; every other command needs the secrets
+file or neither file.
 
-A reader may read nodes' information, disks, status and logs, etcd's members and the cluster
-registry's images; an operator may also upgrade, activate staged images, reboot, drain and
-uncordon nodes; an admin may call every method of chalkd but the node's own renewal, and push,
-delete and collect garbage in the cluster registry. See
+A reader may read nodes' information, disks, status and logs; an operator may also upgrade,
+activate staged images and reboot nodes; an admin may call every method of chalkd but the node's
+own renewal. See
 [chalkd checks the role of every request](../../how-it-works/node/security.md#chalkd-checks-the-role-of-every-request).
 
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and

@@ -1,14 +1,13 @@
 // Renovate's configuration: the Mend Renovate App opens a pull request per group each Monday
 // morning. docs/contribute/dependencies.md describes the groups, the automerge rules and the
 // workflows that finish Renovate's pull requests: renovate-fixup.yml sets the Go modules' vendor
-// hash and the Kubernetes pins after Renovate's commit, and update-nixpkgs.yml updates
-// flake.lock, which Renovate leaves alone.
+// hash after Renovate's commit, and update-nixpkgs.yml updates flake.lock, which Renovate leaves
+// alone.
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
-  // Go modules, the actions of the workflows, and the Kubernetes releases of releases.nix and the
-  // Hestia version beside its action, which the custom managers below find. Neither the nix
-  // manager nor any other runs.
+  // Go modules, the actions of the workflows, and the Hestia version beside its action, which the
+  // custom manager below finds. Neither the nix manager nor any other runs.
   enabledManagers: ['gomod', 'github-actions', 'custom.regex'],
   timezone: 'Europe/Berlin',
   schedule: ['before 6am on monday'],
@@ -16,8 +15,8 @@
   dependencyDashboard: { enabled: true },
   labels: ['dependencies'],
   semanticCommits: 'enabled',
-  // deps is release-please's patch-releasing type: an update of what chalkos ships
-  // (Go modules, Kubernetes pins) releases. CI's own dependencies stay ci(deps), which do not.
+  // deps is release-please's patch-releasing type: an update of what chalkos ships (Go modules)
+  // releases. CI's own dependencies stay ci(deps), which do not.
   semanticCommitType: 'deps',
   semanticCommitScope: null,
   rebaseWhen: 'behind-base-branch',
@@ -44,35 +43,6 @@
   automergeStrategy: 'squash',
   ignoreTests: false,
   customManagers: [
-    {
-      // The patch release of each Kubernetes minor of releases.nix, a dependency per minor:
-      // kubernetes-1.37 and so on.
-      customType: 'regex',
-      description: 'The Kubernetes release of each minor',
-      managerFilePatterns: ['/^modules/node/kubernetes/releases\\.nix$/'],
-      matchStrings: [
-        '"(?<depType>\\d+\\.\\d+)" = \\{\\s*version = "(?<currentValue>\\d+\\.\\d+\\.\\d+)";',
-      ],
-      depNameTemplate: 'kubernetes-{{{depType}}}',
-      packageNameTemplate: 'kubernetes/kubernetes',
-      datasourceTemplate: 'github-releases',
-      extractVersionTemplate: '^v(?<version>\\d+\\.\\d+\\.\\d+)$',
-      versioningTemplate: 'semver',
-    },
-    {
-      // The newest Kubernetes minor, the first of releases.nix, which the renovate check holds
-      // to the newest, to show a new minor on the Dependency Dashboard. A minor's x.y.0 counts
-      // for nothing: update-pins needs a patch release before the newest one.
-      customType: 'regex',
-      description: 'The newest Kubernetes minor',
-      managerFilePatterns: ['/^modules/node/kubernetes/releases\\.nix$/'],
-      matchStrings: ['\\{\\s*"(?<currentValue>\\d+\\.\\d+)" = \\{\\s*version = '],
-      depNameTemplate: 'kubernetes-minor',
-      packageNameTemplate: 'kubernetes/kubernetes',
-      datasourceTemplate: 'github-releases',
-      extractVersionTemplate: '^v(?<version>\\d+\\.\\d+)\\.[1-9]\\d*$',
-      versioningTemplate: 'loose',
-    },
     {
       // Hestia's version input, which names the release of the action's own tag.
       customType: 'regex',
@@ -114,7 +84,6 @@
     },
     {
       matchManagers: ['github-actions', 'custom.regex'],
-      matchDepNames: ['!kubernetes-*'],
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
       groupName: 'the GitHub Actions',
       groupSlug: 'github-actions',
@@ -143,14 +112,6 @@
       automerge: false,
     },
     {
-      // The Kubernetes modules, which follow the newest Kubernetes minor, with etcd's.
-      matchManagers: ['gomod'],
-      matchPackageNames: ['k8s.io/**', 'sigs.k8s.io/**', 'go.etcd.io/**'],
-      groupName: 'the Kubernetes Go modules',
-      groupSlug: 'go-kubernetes',
-      addLabels: ['e2e'],
-    },
-    {
       matchManagers: ['gomod'],
       matchPackageNames: ['golang.org/x/**'],
       groupName: 'the golang.org/x modules',
@@ -161,7 +122,7 @@
       // release gets a pull request of its own.
       matchManagers: ['gomod'],
       matchDepTypes: ['require', 'indirect'],
-      matchPackageNames: ['!k8s.io/**', '!sigs.k8s.io/**', '!go.etcd.io/**', '!golang.org/x/**'],
+      matchPackageNames: ['!golang.org/x/**'],
       matchUpdateTypes: ['minor', 'patch', 'digest'],
       groupName: 'the Go modules',
       groupSlug: 'go-deps',
@@ -173,32 +134,6 @@
       groupName: 'Go',
       groupSlug: 'go-toolchain',
       rangeStrategy: 'bump',
-      addLabels: ['e2e'],
-    },
-    {
-      // The newest patch release of each Kubernetes minor, a pull request per minor. A minor's
-      // dependency never leaves its minor: a new minor is the dashboard's, below.
-      matchManagers: ['custom.regex'],
-      matchDepNames: ['kubernetes-*', '!kubernetes-minor'],
-      separateMinorPatch: true,
-      commitMessageTopic: 'Kubernetes {{{depType}}}',
-      addLabels: ['e2e'],
-    },
-    {
-      matchManagers: ['custom.regex'],
-      matchDepNames: ['kubernetes-*', '!kubernetes-minor'],
-      matchUpdateTypes: ['major', 'minor'],
-      enabled: false,
-    },
-    {
-      // A new Kubernetes minor waits on the Dependency Dashboard: adding one is a change by hand,
-      // which docs/contribute/common-changes.md describes, and approving it opens a pull request
-      // that only shows the release.
-      matchDepNames: ['kubernetes-minor'],
-      groupName: 'a new Kubernetes minor',
-      groupSlug: 'kubernetes-minor',
-      commitMessageTopic: 'the newest Kubernetes minor',
-      dependencyDashboardApproval: true,
       addLabels: ['e2e'],
     },
     {

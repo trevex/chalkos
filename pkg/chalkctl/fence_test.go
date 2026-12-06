@@ -26,7 +26,6 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config/slot"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
@@ -364,45 +363,17 @@ func TestReadRecordTakesTheNewest(t *testing.T) {
 // A command reads the nodes it plans from under the run lock: while another command holds it, the
 // command fails before it sends the node anything.
 func TestCommandsReadUnderTheRunLock(t *testing.T) {
-	for _, tc := range []struct {
-		cmd []string
-		// kubernetes runs n1 as a Kubernetes control plane, whose flavor reads its revocations;
-		// n2 adds a second control plane that does not answer, which a bootstrap asks first.
-		kubernetes, n2 bool
-	}{
-		{cmd: []string{"bootstrap", "n1"}, kubernetes: true, n2: true},
-		{cmd: []string{"config", "apply", "n1"}},
-		{cmd: []string{"node", "renew", "n1"}, kubernetes: true},
-		{cmd: []string{"node", "renew", "n1", "--ignore-revoked"}, kubernetes: true},
-		{cmd: []string{"node", "reboot", "n1"}},
-		{cmd: []string{"storage", "reset", "n1", "var", "--yes"}},
+	for _, cmd := range [][]string{
+		{"config", "apply", "n1"},
+		{"node", "renew", "n1"},
+		{"node", "renew", "n1", "--ignore-revoked"},
+		{"node", "reboot", "n1"},
+		{"storage", "reset", "n1", "var", "--yes"},
 	} {
-		cmd := tc.cmd
 		t.Run(strings.Join(cmd, " "), func(t *testing.T) {
 			ta := newTestApp(t)
-			var s *chalkd.Server
-			if tc.kubernetes {
-				withKind(t, ta, k8s.KindControlPlane)
-				s, _ = kubernetesNode(t, ta)
-			} else {
-				s, _ = installedNode(t, ta, []byte(`{}`))
-			}
-			addr := ta.startNode(t, s)
-			args := ta.args(cmd, addr)
-			if tc.n2 {
-				fleetPath, err := os.ReadFile(ta.fleetFile)
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, ta.fleetFile, string(fleetPath)+"    n2: {address: 10.0.0.12, files: [nodes/n2.yaml]}\n")
-				node, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "n1.yaml"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(node))
-				// Nothing listens on port 1 of the loopback address.
-				args = append(cmd, "--fleet", ta.fleetFile, "--address", "n1="+addr, "--address", "n2=127.0.0.1:1")
-			}
+			s, _ := installedNode(t, ta, []byte(`{}`))
+			args := ta.args(cmd, ta.startNode(t, s))
 			held, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "chalkctl upgrade lab-1 (pid 1)")
 			if err != nil {
 				t.Fatal(err)

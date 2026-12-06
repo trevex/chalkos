@@ -49,10 +49,7 @@ images = chalkos.lib.mkImages {
     {
       name = "node-metal";
       platform = "metal";
-      modules = [
-        chalkos.nixosModules.kubernetes
-        ./extensions
-      ];
+      modules = [ ./extensions ];
     }
   ];
 };
@@ -72,7 +69,7 @@ such as bash, gets into the image: through a unit's `script`, a shell script or 
 scripts. [Keep an image shell-free](shell-free.md) shows how to find what brought it in and how to
 do without it.
 `environment.systemPackages` works as on any NixOS system. It is the place for what other programs
-look up on the system path, such as a mount helper (`mount.nfs`) that a CSI driver runs.
+look up on the system path, such as a mount helper (`mount.nfs`) that a storage daemon runs.
 
 ## Find the kernel module a device needs
 
@@ -98,7 +95,8 @@ $ modinfo -n mt7921e
 `drivers/net/wireless` belongs to the `wireless` group. Next, check whether the image carries the
 module. The image's module tree is a build output of its own, so this needs no full image build.
 A flake that exports the images' NixOS systems,
-`nixosConfigurations = chalkos.lib.nixosOf images;` as the `cluster-metal` template's does, builds the tree alone.
+`nixosConfigurations = chalkos.lib.nixosOf images;`, as the flake of
+[Your first image flake](first-image.md) does, builds the tree alone.
 Build it and look for the module:
 
 ```console
@@ -131,12 +129,7 @@ drivers. Every image carries the base groups:
 | `platform` | TPM, IPMI, watchdogs, sensors, ACPI, CPU frequency, crypto, the console keyboard |
 
 The base groups keep about a third of the kernel's 7,300 modules, about 45 MiB of the full tree's
-145 MiB. An image with Kubernetes adds the `kubernetes` group, which holds SCTP and Open vSwitch
-for the cluster's pod network, and the `kubevirt` group of its `kubevirt` feature, which holds
-KVM, vhost, VFIO and UIO for KubeVirt's virtual machines. The Kubernetes features for Ceph,
-Longhorn and NVIDIA's GPU driver add their modules too, as
-[Storage and GPU workloads](../kubernetes/storage-and-gpu.md) describes. The further groups are
-`gpu`, `sound`, `media`, `wireless`, `infiniband`, `can` and `industrial`. Your own modules can declare more groups in
+145 MiB. The further groups are `gpu`, `sound`, `media`, `wireless`, `infiniband`, `can` and `industrial`. Your own modules can declare more groups in
 [`chalkos.kernel.groups`](../reference/image-options.md#chalkoskernelgroups). Add a group or
 single modules in the modules of the image whose nodes need them, here an image `gpu-metal`:
 
@@ -145,7 +138,6 @@ single modules in the modules of the image whose nodes need them, here an image 
   name = "gpu-metal";
   platform = "metal";
   modules = [
-    chalkos.nixosModules.kubernetes
     {
       chalkos.kernel.moduleGroups = [ "gpu" ];
       chalkos.kernel.extraModules = [ "kvm_amd" ];
@@ -257,8 +249,7 @@ build fails when such a module depends on one the kernel does not have.
 ## Add the debug tools
 
 [`chalkos.debug.tools`](../reference/image-options.md#chalkosdebugtools) adds bash, coreutils, grep, sed,
-findutils, procps, iproute2 and util-linux to the system path, and crictl on images with
-Kubernetes:
+findutils, procps, iproute2 and util-linux to the system path:
 
 ```nix
 {
@@ -271,12 +262,9 @@ carries bash, and its build lets a shell in, as
 [`chalkos.shell.allow`](../reference/image-options.md#chalkosshellallow) does. It still has no
 `/bin/sh`.
 
-!!! note "Kubernetes: a shell through a privileged pod"
-
-    Nodes have no logins and no SSH. On a node with Kubernetes, a privileged pod reaches the
-    tools through the host's root, as
-    [Status, logs and the console](../operate/status-and-logs.md#reach-the-nodes-tools-through-kubectl-debug)
-    shows. A node without Kubernetes has `chalkctl logs` and its console.
+Nodes have no logins and no SSH, so the tools serve what reaches the node's root otherwise, such
+as a privileged workload of a flavor that runs them. A node without such a flavor has
+`chalkctl logs`, `chalkctl node diag` and its console.
 
 ## Leave chalkos's own parts alone
 
@@ -293,20 +281,20 @@ anything, and these settings break the node or are refused:
   directories. The evaluation refuses a directory that two outputs share.
 - `mkImage` sets `chalkos.image.name`, `chalkos.platform.name`, `chalkos.maintenance.osCA` and
   `chalkos.provenance`. Set the image's `name` and `platform` and the arguments `osCA`, `revision`
-  and `tag` instead. A flavor's module sets `chalkos.kubernetes.enable` or `chalkos.router.enable`,
-  so list `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router` instead.
+  and `tag` instead.
 - The partition sizes under `chalkos.disk` are laid out when a node is installed. A changed size
   applies only to nodes installed afterwards.
-- On an image without Kubernetes, a boot is healthy only when no unit that `multi-user.target` or
-  `sysinit.target` pulls in failed. A unit of yours that fails makes the next upgrade roll back.
+- A boot is healthy only when no unit that `multi-user.target` or `sysinit.target` pulls in
+  failed, and the node health hooks of the image's flavor, if it has one, pass. A unit of yours that fails makes the next upgrade roll back.
   Jobs that timers and sockets start never count, and
   [`chalkos.upgrade.healthIgnoreUnits`](../reference/image-options.md#chalkosupgradehealthignoreunits)
   lists units whose failure does not count.
 
 Your own image options take a namespace of their own, such as `rack.*` or `chalkos.rack.*`. Under
-`chalkos`, these names are taken: `cni`, `debug`, `disk`, `effects`, `facts`, `image`, `kernel`,
-`kinds`, `kubernetes`, `maintenance`, `outputs`, `platform`, `provenance`, `router`, `shell` and
-`upgrade`.
+`chalkos`, these names are taken: `console`, `consoles`, `debug`, `diagnostics`, `disk`, `effects`,
+`facts`, `flavor`, `forwarding`, `hooks`, `image`, `imageDirectory`, `kernel`, `kinds`,
+`maintenance`, `orchestration`, `outputs`, `platform`, `provenance`, `secrets`, `shell`,
+`storage`, `tests`, `testsOnBuild`, `upgrade`, `usr` and `validators`.
 
 ## Keep the image within its slot
 
@@ -337,10 +325,7 @@ fit the ESP's free space, before it changes anything.
 
 Each image has a software bill of materials (SBOM) as its `sbom` attribute. It is an SPDX 2.3
 JSON document that lists each package of the image's NixOS system and its kernel, with the
-package's version, licence, source URL and package URL (purl). A chalkos release publishes the
-same document for its own images, as
-[Fetch and verify an SBOM](../get-started/releases.md#fetch-and-verify-an-sbom) describes. Build
-it and list the packages with their versions; the first entry is the image itself:
+package's version, licence, source URL and package URL (purl). Build it and list the packages with their versions; the first entry is the image itself:
 
 ```sh
 nix build .#node-metal.sbom -o node-metal.spdx.json
@@ -376,8 +361,8 @@ that are not installed yet may need the same driver in the installer, which
 On the node, `chalkctl status` names failed units, and `chalkctl logs` shows a unit's journal:
 
 ```sh
-chalkctl status w1
-chalkctl logs w1 --unit=disk-report.service
+chalkctl status node1
+chalkctl logs node1 --unit=disk-report.service
 ```
 
 ## If it fails

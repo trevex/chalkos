@@ -69,12 +69,11 @@ in
     default = false;
     description = ''
       Add bash, coreutils, grep, sed, findutils, procps, iproute2 and util-linux to the system
-      path, and crictl on images with Kubernetes; systemd, less, nftables and kmod are on it
-      already. Without the debug tools the system path holds no shell, and the build fails when
-      a shell gets into the image unless [`chalkos.shell.allow`](#chalkosshellallow) is set.
-      With them the image carries bash and allows a shell, and still has no `/bin/sh`.
-      Nodes have no logins; use the tools from a privileged pod on the node, for example
-      `kubectl debug node/<node> -it --profile=sysadmin --image=busybox -- chroot /host /run/current-system/sw/bin/bash`.
+      path; systemd, less, nftables and kmod are on it already. Without the debug tools the
+      system path holds no shell, and the build fails when a shell gets into the image unless
+      [`chalkos.shell.allow`](#chalkosshellallow) is set. With them the image carries bash and
+      allows a shell, and still has no `/bin/sh`. Nodes have no logins; a flavor that runs
+      workloads may reach the tools from a privileged workload on the node.
     '';
   };
 

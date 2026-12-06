@@ -12,7 +12,6 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -29,7 +28,7 @@ func TestUpdateTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cp2, err := pki.IssueNode(kubernetestest.NodeCA(t), pki.NodeNames{CommonName: "cp2"}, time.Now())
+	cp2, err := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "cp2"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +46,7 @@ func TestUpdateTrust(t *testing.T) {
 	defer admin.Close()
 
 	cutoff := time.Now().Add(time.Minute)
-	trust := kubernetestest.Trust(t)
+	trust := testTrust(t)
 	newer := withLists(trust, 4, revocationsOf(t, osCA, 13, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff}), retiredOf(t, osCA, 4))
 	resp, err := admin.UpdateTrust(fencedCtx("lab/5"), &nodev1.UpdateTrustRequest{Trust: newer})
 	if err != nil {

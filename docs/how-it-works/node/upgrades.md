@@ -9,23 +9,17 @@ An upgrade installs a new image on a node. `chalkctl upgrade` prints each node's
 for one node of a run, shortened:
 
 ```text
-cp1: installing 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
-cp1: installed 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), staged as .staged-chalkos_2.efi
-cp1: activated 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), which boots next as chalkos_2+3.efi
-cp1: rebooting into 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
-cp1: runs 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), found healthy
+n1: installing 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
+n1: installed 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), staged as .staged-chalkos_2.efi
+n1: activated 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), which boots next as chalkos_2+3.efi
+n1: rebooting into 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)
+n1: runs 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6), found healthy
 ```
 
 chalkd writes the image into the node's inactive slot and stages it there once the image's own
 checker accepted the node's config. Activating the image gives its UKI a boot entry's name with a
 fixed number of tries. The node then boots the new image, and an image that does not become
 healthy is replaced by the one before. This page follows one node's upgrade.
-
-!!! note "With the Kubernetes flavor, chalkctl rolls the upgrade through the cluster"
-
-    chalkctl upgrades the control planes first, one at a time, while etcd keeps its quorum, and
-    drains each node before it reboots. [Kubernetes upgrades](../kubernetes/upgrades.md) describes
-    the roll.
 
 For recovery while chalkd answers but the cluster does not, `chalkctl upgrade <node>
 --recover` skips cluster version checks and flavor coordination. It still validates the image and
@@ -172,7 +166,7 @@ default that changed between the images is no change to a rule that keeps a fiel
 each change takes.
 
 Before it sends a node the image, chalkctl prints a line of what the config changes against the
-running image's, the slot the new one replaces, such as `w1: config 1 added, 0 removed, 1 changed`.
+running image's, the slot the new one replaces, such as `n1: config 1 added, 0 removed, 1 changed`.
 Without fleet documents, the line says there is nothing to compare with. `chalkctl upgrade --diff`
 prints the whole comparison for every node and changes nothing.
 
@@ -245,7 +239,7 @@ upgrade` and `chalkctl node activate` call.
    sandbox whose `/nix/store` is the image's store. The image checks the config the upgrade
    carries, or without one the node's pending config, or without that the running slot's
    documents, as it checks a delivery once it runs: the set rules, each document's schema, the
-   cluster it gives on an image with Kubernetes, the image's change rules against the running
+   image's change rules against the running
    slot's documents as they were delivered, with the image's own defaults filled in, the storage
    STATE records and the facts the image declares, and every output's renderer and check. The
    checker never sees a Secret's value. chalkd then makes the storage changes the image's rules
@@ -288,7 +282,7 @@ health check's checks when chalkctl asks, finds the boot itself healthy. The sta
 covers the boot of an entry blessed before, which systemd-boot does not count.
 `chalkctl node reboot` runs the same step. Once the boot has settled, after systemd finished
 starting it and the image's health timeout passed, chalkctl stops when the boot stays unhealthy for
-a minute. A check that fails once, such as an etcd health check that answered late, does not stop
+a minute. A check that fails once, such as a health hook that answered late, does not stop
 it, and a healthy look starts the minute over. systemd-boot counts the new entry's tries, and the
 health check blesses the entry once the boot is good. A boot is good when chalkd serves, the
 flavor's plugin or the common checks of the config and the boot's units pass, and then each node
@@ -296,9 +290,9 @@ health hook of the image's descriptor answers `OK`, in this order.
 [Boot, health and rollback](boot-and-rollback.md) explains the counted tries, the health check,
 the blessed boot and the fallback.
 
-chalkctl upgrades the nodes that act for the others, such as Kubernetes control planes, one at a
-time, and then the other nodes in batches of `--max-unavailable`, 1 by default. A node without
-Kubernetes counts among the other nodes. Within each of the two groups the nodes go in the order
+chalkctl upgrades the nodes that act for the others, the coordinators a flavor names, one at a
+time, and then the other nodes in batches of `--max-unavailable`, 1 by default. A node whose
+flavor names no coordinators counts among the other nodes. Within each of the two groups the nodes go in the order
 of their names. A batch that fails stops the run once the batch's other nodes finish. With
 `--until stage`, it stages the image on every node and stops, and `chalkctl node activate` later
 makes it boot next. With `--until activate`, it stages and activates the image on every node
@@ -315,14 +309,13 @@ is a rollback: a node that fell back from the new image. The error names the nod
 runs again, and the journal lines its failed boot recorded follow it:
 
 ```text
-chalkctl: w2: upgrade to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6) failed: rolled back to 81bd02c4a9e1 (v1.4.0, 0f1e2d3c4b5a); it stays cordoned; its boots logged:
+chalkctl: n2: upgrade to 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6) failed: rolled back to 81bd02c4a9e1 (v1.4.0, 0f1e2d3c4b5a); it stays held by its flavor; its boots logged:
 ```
 
 A run also stops when a node does not come back healthy within `--timeout`, 30 minutes by
 default. On a node its flavor holds, the error then ends with
-`it stays cordoned; run the command again to wait for it and release it`, in the words of the
-flavor that holds it: Kubernetes cordons a node, and a flavor that gives no word of its own makes it
-`it stays held by its flavor`.
+`it stays held by its flavor; run the command again to wait for it and release it`. A flavor that
+names its hold replaces `held by its flavor` with its own word, such as `cordoned`.
 
 ## Running the command again continues
 
@@ -332,7 +325,7 @@ Running the same command again continues where the last run stopped:
 - A node that booted the new image and is still being counted is waited for.
 - A node that has the image staged or active already is activated, where it is staged, and
   rebooted without the image being sent again.
-- chalkctl uncordons only the nodes it cordoned itself.
+- chalkctl releases only the nodes it held itself.
 
 An image whose transfer was interrupted leaves the inactive slot empty, and the node keeps booting
 its current image. The next run writes the slot in full.
@@ -359,9 +352,9 @@ directly and leaves no run record.
 
 The plan reads the nodes the run changes before anything is sent: their images, their status and
 their roles in their flavors' clusters. It also finds the cluster's coordinators, the nodes that act
-for the others, such as Kubernetes control planes: those the fleet documents declares and, without
-fleet documents, those that report the role when asked. `chalkctl node reboot w2 --no-drain` reads
-only `w2`. Coordinators form a wave of their own each. The other nodes follow in waves of
+for the others, such as a database's voters: those the fleet documents declares and, without
+fleet documents, those that report the role when asked. `chalkctl node reboot n2 --no-drain` reads
+only `n2`. Coordinators form a wave of their own each. The other nodes follow in waves of
 `--max-unavailable`. Before the first wave, the engine takes a fencing token over every node of the
 cluster. It then saves the run's record in the run directory, `runs/` beside the secrets file by
 default, as `<cluster>.json`, with its trail beside it.
@@ -373,12 +366,12 @@ report.
 | Step | Done when the node reports | Otherwise |
 |---|---|---|
 | `ensure-staged` | the image's root hash staged, with the run's config version | `Upgrade` with `stage_only` |
-| `hold` | (recorded) | the flavor's `beforeReboot` gates, then actions, such as Kubernetes's etcd quorum and drain |
+| `hold` | (recorded) | the flavor's `beforeReboot` gates, then actions, such as a quorum check and moving a leader away |
 | `ensure-activated` | the staged image boots next, or runs | `ActivateImage`, or `RollbackImage` for a rollback |
 | `ensure-rebooted` | another boot ID | `Reboot` |
 | `ensure-booted` | the image runs, blessed and healthy | wait; a fall-back ends the run |
 | `ready` | the flavor's `ready` gates pass | wait |
-| `release` | (recorded) | the flavor's `afterReboot` actions, such as uncordon |
+| `release` | (recorded) | the flavor's `afterReboot` actions, such as letting the node take work again |
 
 `--until stage` stops after `ensure-staged` and `--until activate` after `ensure-activated`.
 `chalkctl node reboot` starts at `hold`, and with `--no-drain` it skips `hold` and `release`. The
@@ -396,12 +389,13 @@ names them:
 
 | Step | Done when the node reports | Otherwise |
 |---|---|---|
-| `hold-delivery` | (recorded) | the flavor's `beforeDelivery` gates, then actions, such as Kubernetes's etcd quorum |
+| `hold-delivery` | (recorded) | the flavor's `beforeDelivery` gates, then actions, such as a quorum check |
 | `ensure-delivered` | the config version with its activation finished, or a trial of it | `ApplyConfig`, on trial for an ordered coordinator |
 | `delivered` | the flavor's `delivered` gates pass | wait until the trial's deadline, then roll back |
 | `ensure-confirmed` | no trial, the config version runs | `ConfirmConfig` over a new connection |
 
-A flavor's constraint, such as Kubernetes's version skew, bounds how far apart the versions its
+A flavor's constraint, such as a database's rule that its nodes run at most one minor version
+apart, bounds how far apart the versions its
 cluster's nodes run may be. When the config changes what a constraint bounds, the plan has the
 constraint check what the cluster's nodes run, and the delivery is ordered: the coordinators go
 first, one at a time, each held by `hold-delivery` and on trial until its `delivered` gates pass,
@@ -431,7 +425,7 @@ each node of its wave reached `release` or the end of its trial.
 
 A flavor whose images carry an orchestration descriptor, as [Orchestrate a
 flavor](../../build/orchestrate-a-flavor.md) writes one, is run from it. A flavor without one keeps
-the Go policy of its SDK flavor, as Kubernetes does in this release, and a flavor with neither has
+the Go policy of its SDK flavor, when its chalkctl is built with one, and a flavor with neither has
 no roles: its nodes change in batches of `--max-unavailable`, with no holds and no gates. One run
 can hold flavors of both kinds; each node follows its own flavor's rules.
 
@@ -514,8 +508,8 @@ trail once, as
 `db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind by 4 MiB"`.
 
 A node counts as held from its hold's first action on. When the hold fails after that action
-started, such as a drain that cordoned the node and then timed out, the run runs the phase's
-completion actions before it fails, so the node does not stay cordoned. When a node answers that
+started, such as a leader transfer that started and then timed out, the run runs the phase's
+completion actions before it fails, so the node does not stay held. When a node answers that
 it runs the run's image already and runs other config than the run gives it, the engine delivers
 that config before the node is done.
 
@@ -733,7 +727,7 @@ and status reports that record while the node runs or stages the image. A node's
 record, else its previous image. Nodes that already run the target are skipped, so a run started
 again continues instead of booting the rolled-back nodes forward, and a second rollback after a
 finished one changes nothing. Nodes whose votes differ are refused before anything changes. Votes
-differ on a cluster whose control planes and workers run different images, and for a node that
+differ on a cluster whose pools run different images, and for a node that
 went through other upgrades, such as one installed after the others' last upgrade: its previous
 image is the one it was installed with. A rollback run with `--until activate` boots at the next
 reboot.
@@ -749,7 +743,7 @@ chalkd has no notion of older or newer. A downgrade is an upgrade to another roo
 as the next generation, so systemd-boot boots it first like any upgrade. When its tries are used
 up, the node falls back to the image it ran. When the inactive slot still holds the older image,
 as after one upgrade, its store is not written again. Neither chalkctl nor chalkd warns of a
-downgrade. Whether the older image still suits the node's data, such as etcd's or a workload's,
+downgrade. Whether the older image still suits the node's data, such as a database's,
 is for the operator to know.
 
 ## Secure Boot decides which images a node trusts
@@ -781,7 +775,6 @@ again later.
 
 - [Boot, health and rollback](boot-and-rollback.md) for boot counting and the health check.
 - [The image](image.md) for what an image holds and how its root hash identifies it.
-- [Kubernetes upgrades](../kubernetes/upgrades.md) for the roll through a cluster.
 - [Upgrade nodes](../../operate/upgrade.md) for the task, step by step.
 - [`chalkctl upgrade`](../../reference/cli/chalkctl_upgrade.md) and the
   [Upgrade](../../reference/api.md#method-upgrade) method for the details.

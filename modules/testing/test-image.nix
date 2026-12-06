@@ -19,9 +19,8 @@
   };
 
   # chalklab attaches disks as virtio-blk-pci, which the initrd needs to find the store. The kvm
-  # platform loads them itself, and the Kubernetes tests boot its images to prove it. The metal
-  # platform leaves them out, as real machines have no virtio disks, so its test images, which run
-  # under QEMU too, get them here.
+  # platform loads them itself. The metal platform leaves them out, as real machines have no
+  # virtio disks, so its test images, which run under QEMU too, get them here.
   boot.initrd.availableKernelModules = lib.mkMerge [
     (lib.mkIf (config.chalkos.platform.name != "kvm") [
       "virtio_pci"

@@ -166,7 +166,7 @@ let
                 };
                 description = lib.mkOption {
                   type = lib.types.strMatching "[^\"\\\\[:cntrl:]]+";
-                  example = "the node holds Kubernetes materials";
+                  example = "the node holds its materials";
                   description = "What holding the state means, as the generated rules' messages say it after \"fixed once\"; without quotes, backslashes or line breaks.";
                 };
                 remedy = lib.mkOption {

@@ -33,20 +33,20 @@ chalkd on every node. The sections below take them in that order.
 
 ## Nix builds the software and the config carries the rest
 
-Nix builds the software a node runs: the operating system, Kubernetes and chalkd.
+Nix builds the software a node runs: the operating system, the services of the image and chalkd.
 [`chalkos.lib.mkImages`](../../reference/mkimages.md#mkimages-arguments) evaluates one NixOS system
 per image the flake lists, each with a name and a platform. Each system comes from chalkos's node
 modules, the platform's modules, the modules every image shares and the image's own. Nix builds each
 into an unsigned raw disk image in an image directory. It also builds one installer, which installs
 images of every platform. mkImages takes no node, address or cluster setting. Its only input of a
 cluster is the optional public part of its secrets, for the OS CA. So one image serves every node
-the [fleet documents](../../reference/fleet-documents.md) give it, control planes and workers alike.
+the [fleet documents](../../reference/fleet-documents.md) give it.
 [Images and platforms](../../build/images-and-platforms.md) explains images, platforms and how their
 modules combine.
 
 Everything that differs between nodes is config, delivered at runtime. The split keeps the images
-few, so a cluster of three control planes and fifty workers that run the same software builds and
-signs one image per platform. A change to what the image fixes, such as the kernel or a
+few, so a cluster of fifty nodes that run the same software builds and signs one image per
+platform. A change to what the image fixes, such as the kernel or a
 service, is a new image and an [upgrade](upgrades.md). A change to the config, such as the
 hostname or the time servers, is a change to YAML files, delivered with
 [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) without a reboot. A storage
@@ -78,14 +78,14 @@ explains both.
 chalklab runs the nodes a lab file names as QEMU virtual machines on one machine, each with Secure
 Boot and a TPM. It never builds images. It copies the `kvm` image the fleet documents name for each
 node, signs the copy with lab keys it enrols in the VMs' firmware, boots each node and installs it
-with chalkctl. A lab is how the [quick start](../../get-started/quick-start-kubernetes.md) runs.
+with chalkctl. A lab is how the [quick start](../../get-started/quick-start.md) runs.
 
 ## A node runs its image from a read-only store
 
 A node runs its image from a read-only store checked by dm-verity, with its root file system in
 memory. What it writes goes to two encrypted partitions. STATE, 128 MiB by default, holds the
-node's config, certificates and Kubernetes secrets. VAR, mounted at `/var`, holds etcd,
-containerd, the kubelet and logs. [The image](image.md) describes the disk, and
+node's config, certificates and the materials of its secrets. VAR, mounted at `/var`, holds the
+data of the image's services and the logs. [The image](image.md) describes the disk, and
 [Storage and encryption](storage.md) describes STATE and VAR.
 
 At every boot, two units in the initrd unlock STATE and mount VAR. A unit before networkd applies
@@ -102,41 +102,39 @@ The machine's screen shows chalkos-console, the [console](../../operate/console.
 login prompt. It reaches chalkd through a local socket and calls the node API there, for the reads
 and the few actions the console may call. It changes nothing on the node itself.
 
-!!! note "With the Kubernetes flavor, chalkd also runs the control plane"
-
-    On a control plane, chalkd renders the static pods of etcd, the API server, the
-    controller-manager and the scheduler. It holds the VIP when elected, renews the node
-    certificates of the cluster and drains nodes for upgrades.
-    [The control plane](../kubernetes/control-plane.md) covers that side.
-
 ## An image carries the base and at most one flavor
 
 Every image carries the base: chalkd, the config pipeline, storage, upgrades and the node API. A
-flavor is a predefined set of NixOS modules that chalkos ships, which an image lists in its modules
-like any other module. It enables chalkos's modules of one role on top of the base. The
-Kubernetes flavor, [`chalkos.nixosModules.kubernetes`](../../reference/mkimages.md#flavors), runs
-containerd and the kubelet and makes a node a control plane or a worker. The router flavor,
-[`chalkos.nixosModules.router`](../../reference/mkimages.md#flavors), forwards packets between the
-node's interfaces. An image carries one flavor at most, and one that lists two fails to build.
+flavor adds one role on top of the base, such as a database whose nodes elect a leader. The flavor
+is a set of the image's own NixOS modules. One of them sets `chalkos.flavor` to the flavor's name
+and declares the flavor's hooks in `chalkos.hooks` and its orchestration descriptor in
+`chalkos.orchestration`.
+An image carries one flavor at most, and one whose modules set two names fails to evaluate. The
+test images carry the flavor `chalktest`, from `modules/testing/hooks.nix`.
 
-A flavor's module sets `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`.
-chalkd reads the file when it starts and reports the flavor in `Info` and `Contract`.
+`chalkos.flavor` writes the flavor's name to `/etc/chalkos/flavor`. chalkd reads the file when it
+starts and reports the flavor in `Info` and `Contract`.
 
-chalkd and chalkctl each carry a plugin of every flavor they are built with; chalkos's builds carry
-the Kubernetes and router flavors. chalkd starts a flavor's
-plugin only on an image that carries the flavor. In chalkd, the plugin serves the flavor's API beside
-NodeService: KubernetesService for the Kubernetes flavor, RouterService for the router flavor. It
-also runs the flavor's loops, adds its certificates and health check to the node's, and takes its
-part of a delivery, such as the check of the Kubernetes materials a node receives. On an image
-without the flavor, a method of its API fails with `UNIMPLEMENTED` and the message `the kubernetes flavor is not in this image`, before
-chalkd checks the mode or the role. In chalkctl, the plugin adds the flavor's commands, such as
-`chalkctl etcd`, its section of `chalkctl status`, and its steps of an upgrade or a rotation.
+A hook is one step of the flavor's orchestration that the flavor writes itself: a gate, an action,
+a fact, a health check or a plan. chalkd runs each hook on its node through the
+[hook API](../../reference/api.md#hookservice): a hook program in a transient systemd unit, or a
+built-in hook of a flavor plugin in chalkd's own process. The orchestration descriptor tells
+chalkctl in which order, and around which hooks, it upgrades, reboots and reconfigures the
+flavor's nodes. [Write a hook](../../build/write-a-hook.md) and
+[Orchestrate a flavor](../../build/orchestrate-a-flavor.md) build both.
 
-A flavor's units run its chalkd subcommands as `chalkd <flavor> <command>`, such as
-`chalkd kubernetes prepare`. An effect may name an action of a flavor as `<flavor>:<action>`, such
-as `kubernetes:restart`, which acts on what only the running chalkd holds;
-[React to changes](../../build/react-to-changes.md#choose-what-the-effect-does)
-covers both. An image whose effects name a flavor it does not carry fails to evaluate.
+chalkos's own chalkd and chalkctl carry no flavor plugin. A flavor that needs code in chalkd's
+process, such as a loop that holds state between deliveries, builds its own chalkd from
+`pkg/chalkd/daemon` with a plugin. chalkd starts the plugin only on an image that carries its
+flavor. The plugin's units run its subcommands as `chalkd <flavor> <command>`, and an effect may
+name its action as `<flavor>:<action>`, which acts on what only the running chalkd holds;
+[React to changes](../../build/react-to-changes.md#choose-what-the-effect-does) covers the action.
+An image whose effects name a flavor it does not carry fails to evaluate.
+
+Kubernetes and router distributions built with chalkos live in
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos). Both are frozen until they are rebuilt on
+chalkos's coming format release, and the clusters that run them stay on chalkos v0.15.
 
 ## The installed marker decides chalkd's mode
 

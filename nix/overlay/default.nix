@@ -36,10 +36,6 @@ final: _: {
           stdenv
           ;
       };
-      # kea.nix and frr.nix wrap nixpkgs's packages, whose names inside the scope are their own,
-      # so they are passed nixpkgs's explicitly.
-      kea = self.callPackage ../packages/kea.nix { inherit (final) kea; };
-      frr = self.callPackage ../packages/frr.nix { inherit (final) frr; };
     }
   );
 }

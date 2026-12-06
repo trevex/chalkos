@@ -46,7 +46,7 @@ esac
 	}
 	defer f.Close()
 	secrets := f.secrets
-	if err := secrets.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.KubernetesDeclarations(), time.Now()); err != nil {
+	if err := secrets.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SOPS_TEST_FAIL", "1")
@@ -86,7 +86,7 @@ func TestSOPSRotationKeepsItsPublicOut(t *testing.T) {
 	if err := os.Chmod(filepath.Join(ta.dir, "sops"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	other, err := encodePublic(secretstest.Kubernetes(t, "lab", time.Now()))
+	other, err := encodePublic(secretstest.Cluster(t, "lab", time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}

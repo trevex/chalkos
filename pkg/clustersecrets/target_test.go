@@ -42,19 +42,19 @@ func TestParseTarget(t *testing.T) {
 }
 
 func TestTargetMaterials(t *testing.T) {
-	d := secretstest.KubernetesDeclarations()
+	d := secretstest.Declarations()
 	for _, tc := range []struct {
 		name string
 		want []string
 		err  string
 	}{
-		{name: "cas", want: []string{"ca", "etcdCA", "frontProxyCA", "kubeletServingCA"}},
-		{name: "serviceAccountKey", want: []string{"serviceAccountKey"}},
+		{name: "cas", want: []string{"ca", "proxyCA", "servingCA", "storeCA"}},
+		{name: "tokenKey", want: []string{"tokenKey"}},
 		{name: "node-ca"},
-		{name: "kubeletClient", err: "kubeletClient is a leaf, issued per node; rotate cas, the group of ca, which issues it"},
+		{name: "client", err: "client is a leaf, issued per node; rotate cas, the group of ca, which issues it"},
 		{name: "ca", err: "ca rotates with its group cas; rotate lab/cas"},
 		{name: "", err: "no target of cluster lab named"},
-		{name: "nope", err: "cluster lab declares no material or group nope (it has: cas, encryptionKey, serviceAccountKey)"},
+		{name: "nope", err: "cluster lab declares no material or group nope (it has: cas, encryptionKey, tokenKey)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := clustersecrets.Target{Cluster: "lab", Name: tc.name}

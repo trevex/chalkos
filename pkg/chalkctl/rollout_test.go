@@ -1,7 +1,6 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -16,42 +15,10 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 )
-
-// apiServerTag reads the API server's version from a config's text.
-var apiServerTag = regexp.MustCompile(`kube-apiserver:v([0-9]+\.[0-9]+\.[0-9]+)`)
-
-// apiServerVersion is the API server the node's config names; before any delivery its apiServer,
-// 1.37.1 unless the test sets another.
-func (n *upgradeFake) apiServerVersion() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if m := apiServerTag.FindStringSubmatch(n.config); m != nil {
-		return m[1]
-	}
-	return cmp.Or(n.apiServer, "1.37.1")
-}
-
-// kubeletVersion is the kubelet of the node's image: its kubelet, 1.37.1 unless the test sets
-// another.
-func (n *upgradeFake) kubeletVersion() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return cmp.Or(n.kubelet, "1.37.1")
-}
-
-// controlPlanePods is "current" unless the lab's stuck holds the node, whose static pods never
-// run the images its config names.
-func (n *upgradeFake) controlPlanePods() string {
-	n.lab.mu.Lock()
-	defer n.lab.mu.Unlock()
-	if n.lab.stuck[n.name] {
-		return "kube-apiserver is not Ready"
-	}
-	return "current"
-}
 
 // refusedConfig is the node's refusal of its next delivery, as the lab's refuseConfig names it.
 func (l *upgradeLab) refusedConfig(name string) error {
@@ -86,22 +53,41 @@ func (n *upgradeFake) RollbackConfig(ctx context.Context, req *nodev1.RollbackCo
 	return &nodev1.RollbackConfigResponse{}, nil
 }
 
-// rollTo names the API server, controller-manager and scheduler of the version in the lab's
-// cluster file.
-func (l *upgradeLab) rollTo(t *testing.T, version string) {
+// rollTo has the lab's cluster file name the release in its Endpoint release.
+func (l *upgradeLab) rollTo(t *testing.T, release string) {
 	t.Helper()
 	path := filepath.Join(filepath.Dir(l.fleetFile), "cluster.yaml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := componentTags.ReplaceAllString(string(data), "${1}:v"+version)
+	text := releaseHost.ReplaceAllString(string(data), "release-"+strings.ReplaceAll(release, ".", "-")+".test")
 	writeFile(t, path, text)
 }
 
-// newRolloutLab is a lab of three control planes and w1 whose fleet documents name an image
-// directory for each image name, which config apply checks the config against. Its Kubernetes nodes
-// run a config of the lab's Cluster document alone, which names the API server 1.37.1.
+// releaseHost is the host of the Endpoint release in a config's text.
+var releaseHost = regexp.MustCompile(`release-[0-9]+-[0-9]+-[0-9]+\.test`)
+
+// useRelease has the lab's cluster file name the release in its Endpoint release, and the lab's
+// flavored nodes run a config of the cluster file alone.
+func (l *upgradeLab) useRelease(t *testing.T, release string) {
+	t.Helper()
+	writeFile(t, filepath.Join(l.ta.dir, "cluster.yaml"), testClusterYAML+"---\n"+releaseYAML(release))
+	l.runRelease(release)
+}
+
+// release is the release the config the node runs names in its Endpoint release; "" for none.
+func (n *upgradeFake) release() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	docs, _ := config.Parse(strings.NewReader(n.config))
+	return releaseIn(docs)
+}
+
+// newRolloutLab is a lab of three coordinators and w1 whose fleet documents name an image
+// directory for each image name, which config apply checks the config against, and whose cluster
+// file names the release 1.37.1 in its Endpoint release. Its flavored nodes run a config of the
+// lab's cluster file alone.
 func newRolloutLab(t *testing.T) *upgradeLab {
 	t.Helper()
 	l := newUpgradeLabOf(t, 3, []string{"w1"}, "cp-metal", "w-metal")
@@ -110,25 +96,21 @@ func newRolloutLab(t *testing.T) *upgradeLab {
 		images[v] = testUpgradeImage(t, v, "0.1.0")
 	}
 	l.useFleet(t, images)
-	l.runAPIServer("1.37.1")
+	l.useRelease(t, "1.37.1")
 	return l
 }
 
-// componentTags are the tags of the components a Cluster document names that run on a control
-// plane, digests included.
-var componentTags = regexp.MustCompile(`(kube-(apiserver|controller-manager|scheduler)):v[0-9.]+(@sha256:[0-9a-f]+)?`)
-
-// runAPIServer has the nodes named, or else every Kubernetes node of the lab, run a config of the
-// lab's Cluster document alone, with the components of the control plane on the version.
-func (l *upgradeLab) runAPIServer(version string, names ...string) {
+// runRelease has the nodes named, or else every flavored node of the lab, run a config of the
+// lab's cluster file alone, with the release named.
+func (l *upgradeLab) runRelease(release string, names ...string) {
 	if len(names) == 0 {
 		for name, n := range l.nodes {
-			if n.kind != "" {
+			if n.flavor != "" {
 				names = append(names, name)
 			}
 		}
 	}
-	text := componentTags.ReplaceAllString(testClusterYAML, "${1}:v"+version)
+	text := testClusterYAML + "---\n" + releaseYAML(release)
 	for _, name := range names {
 		n := l.nodes[name]
 		n.mu.Lock()
@@ -154,14 +136,11 @@ func (l *upgradeLab) confirmConfigOf(name string) error {
 	return l.run("config", "confirm", name)
 }
 
-// deliveries are the events of deliveries, confirmations, rollbacks and etcd's quorum checks, the
-// last as "members" whichever control plane was asked.
+// deliveries are the events of deliveries, confirmations and rollbacks.
 func deliveries(events []string) []string {
 	var got []string
 	for _, e := range events {
 		switch {
-		case strings.HasSuffix(e, " members"):
-			got = append(got, "members")
 		case strings.Contains(e, "config apply"), strings.HasSuffix(e, " confirm"), strings.HasSuffix(e, " rollback"):
 			got = append(got, e)
 		}
@@ -169,8 +148,8 @@ func deliveries(events []string) []string {
 	return got
 }
 
-// A config that keeps the API server goes to the nodes in the order given, without trials or
-// quorum checks; a run again leaves the nodes that run it alone.
+// A config that keeps the release goes to the nodes in the order given, without trials; a run again
+// leaves the nodes that run it alone.
 func TestApplyConfigToSeveralNodes(t *testing.T) {
 	l := newRolloutLab(t)
 	if err := l.applyConfigTo([]string{"w1", "cp1"}); err != nil {
@@ -205,11 +184,11 @@ func TestApplyConfigRefusesAnUnknownNode(t *testing.T) {
 	}
 }
 
-// A config that keeps the API server asks no node's Kubernetes side anything, so it reaches nodes
-// whose Kubernetes side does not answer, as a delivery that mends them does.
+// A config that keeps the release asks no node's flavor anything, so it reaches nodes whose flavor
+// does not answer, as a delivery that mends them does.
 func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
 	l := newRolloutLab(t)
-	l.kubernetesFails = map[string]bool{"cp1": true, "cp2": true, "w1": true}
+	l.flavorFails = map[string]bool{"cp1": true, "cp2": true, "w1": true}
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
 		t.Fatalf("one node: %v\n%s", err, l.ta.stdout)
 	}
@@ -222,19 +201,18 @@ func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
 	}
 }
 
-// A config that changes the API server's version goes to the control planes first, one at a
-// time, each after etcd's quorum check, on trial and confirmed once its control plane runs it;
-// then the workers, without a trial.
-func TestApplyConfigRollsOutTheAPIServer(t *testing.T) {
+// A config that changes the release goes to the coordinators first, one at a time, each on trial
+// and confirmed once its flavor finds it ready; then the other nodes, without a trial.
+func TestApplyConfigRollsOutARelease(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
 	if err := l.applyConfigTo([]string{"w1", "cp2", "cp1", "cp3"}); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	want := []string{
-		"members", "cp1 config apply staged=false", "cp1 confirm",
-		"members", "cp2 config apply staged=false", "cp2 confirm",
-		"members", "cp3 config apply staged=false", "cp3 confirm",
+		"cp1 config apply staged=false", "cp1 confirm",
+		"cp2 config apply staged=false", "cp2 confirm",
+		"cp3 config apply staged=false", "cp3 confirm",
 		"w1 config apply staged=false",
 	}
 	if got := deliveries(l.takeEvents()); !slices.Equal(got, want) {
@@ -244,72 +222,40 @@ func TestApplyConfigRollsOutTheAPIServer(t *testing.T) {
 	if kept, next := strings.Index(out, "cp1 keeps config "), strings.Index(out, "cp2: delivering config "); kept < 0 || next < 0 || kept > next {
 		t.Errorf("cp2 got the config before cp1 kept it:\n%s", out)
 	}
-	if !strings.Contains(out, "cp1: waiting for kubernetes to serve with the config\n") {
+	if !strings.Contains(out, "cp1: waiting for chalktest to serve with the config\n") {
 		t.Errorf("stdout = %s", out)
 	}
 	for name, n := range l.nodes {
-		if name != "n1" && n.apiServerVersion() != "1.37.2" {
-			t.Errorf("%s runs the API server %s", name, n.apiServerVersion())
+		if name != "n1" && n.release() != "1.37.2" {
+			t.Errorf("%s runs the release %s", name, n.release())
 		}
 	}
 }
 
-// A control plane whose etcd would lose its quorum stops the run before anything is delivered;
-// a cluster of one control plane needs --allow-downtime.
-func TestApplyConfigRolloutKeepsQuorum(t *testing.T) {
-	defer func(w time.Duration) { rolloutQuorumWait = w }(rolloutQuorumWait)
-	rolloutQuorumWait = 100 * time.Millisecond
-	l := newRolloutLab(t)
-	l.rollTo(t, "1.37.2")
-	l.unhealthyMembers = []string{"cp3"}
-	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"})
-	if err == nil || !strings.Contains(err.Error(), "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs") {
-		t.Errorf("err = %v", err)
-	}
-	if got := deliveries(l.takeEvents()); slices.ContainsFunc(got, func(e string) bool { return e != "members" }) {
-		t.Errorf("events %q, want quorum checks alone", got)
-	}
-
-	single := newUpgradeLabOf(t, 1, []string{"w1"}, "cp-metal", "w-metal")
-	single.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0")})
-	single.runAPIServer("1.37.1")
-	single.rollTo(t, "1.37.2")
-	err = single.applyConfigTo([]string{"cp1"})
-	if err == nil || !strings.Contains(err.Error(), "the API server of cp1 restarts, and with no other control plane the cluster's API may be unavailable meanwhile; pass --allow-downtime to accept that") {
-		t.Errorf("one control plane: %v", err)
-	}
-	if err := single.applyConfigTo([]string{"cp1"}, "--allow-downtime"); err != nil {
-		t.Fatalf("%v\n%s", err, single.ta.stdout)
-	}
-	if got := deliveries(single.takeEvents()); !slices.Contains(got, "cp1 confirm") {
-		t.Errorf("events %q", got)
-	}
-}
-
-// The first control plane whose components do not come up stops the run: its config is rolled
-// back, the nodes after it get nothing, chalkctl prints who runs which API server, and the run
+// The first coordinator its flavor does not find ready stops the run: its config is rolled back,
+// the nodes after it get nothing, chalkctl prints who runs which release, and the run
 // again continues with it.
 func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
-	l.stuck = map[string]bool{"cp2": true}
+	l.notReady = map[string]bool{"cp2": true}
 	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}, "--try", "200ms")
-	if err == nil || !strings.HasPrefix(err.Error(), "cp2: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: its control plane: kube-apiserver is not Ready") {
+	if err == nil || !strings.HasPrefix(err.Error(), "cp2: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: it is not ready") {
 		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
 	}
-	want := []string{"members", "cp1 config apply staged=false", "cp1 confirm", "members", "cp2 config apply staged=false", "cp2 rollback"}
+	want := []string{"cp1 config apply staged=false", "cp1 confirm", "cp2 config apply staged=false", "cp2 rollback"}
 	if got := deliveries(l.takeEvents()); !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	out := l.ta.stdout.String()
-	for _, line := range []string{"API server 1.37.1: cp2, cp3, w1\n", "API server 1.37.2: cp1\n", "cp2 runs config "} {
+	for _, line := range []string{"release 1.37.1: cp2, cp3, w1\n", "release 1.37.2: cp1\n", "cp2 runs config "} {
 		if !strings.Contains(out, line) {
 			t.Errorf("stdout lacks %q:\n%s", line, out)
 		}
 	}
-	l.stuck = nil
+	l.notReady = nil
 	if err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -336,52 +282,8 @@ func TestApplyConfigRolloutStopsAtARefusal(t *testing.T) {
 			t.Errorf("the run went on: %s", e)
 		}
 	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "API server 1.37.2: cp1\n") || !strings.Contains(out, "API server 1.37.1: cp2, cp3, w1\n") {
+	if out := l.ta.stdout.String(); !strings.Contains(out, "release 1.37.2: cp1\n") || !strings.Contains(out, "release 1.37.1: cp2, cp3, w1\n") {
 		t.Errorf("stdout = %s", out)
-	}
-}
-
-// The version skew a delivery would break is refused before anything is delivered.
-func TestApplyConfigRefusesSkew(t *testing.T) {
-	controlPlanesOn := func(v string) func(l *upgradeLab) {
-		return func(l *upgradeLab) { l.runAPIServer(v, "cp1", "cp2", "cp3") }
-	}
-	for name, tc := range map[string]struct {
-		roll  string
-		setup func(l *upgradeLab)
-		nodes []string
-		args  []string
-		want  string
-	}{
-		"two minors newer":     {"1.39.0", nil, []string{"cp1", "cp2", "cp3", "w1"}, nil, "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs"},
-		"a downgrade, allowed": {"", controlPlanesOn("1.38.0"), []string{"cp1", "cp2", "cp3", "w1"}, []string{"--allow-downgrade"}, ""},
-		"a worker down": {"1.37.2", func(l *upgradeLab) { l.nodes["w1"].rebooting = true }, []string{"cp1", "cp2", "cp3"}, nil,
-			"the versions w1 runs are unknown: "},
-		"a node without Kubernetes down": {"1.37.2", func(l *upgradeLab) { l.nodes["n1"].rebooting = true }, []string{"cp1", "cp2", "cp3"}, nil, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			l := newRolloutLab(t)
-			if tc.roll != "" {
-				l.rollTo(t, tc.roll)
-			}
-			if tc.setup != nil {
-				tc.setup(l)
-			}
-			err := l.applyConfigTo(tc.nodes, tc.args...)
-			events := deliveries(l.takeEvents())
-			if tc.want == "" {
-				if err != nil {
-					t.Fatalf("err = %v\n%s", err, l.ta.stdout)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("err = %v, want one mentioning %q\n%s", err, tc.want, l.ta.stdout)
-			}
-			if len(events) != 0 {
-				t.Errorf("delivered: %q", events)
-			}
-		})
 	}
 }
 
@@ -394,7 +296,7 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	if err := l.applyConfigTo(all, "--until", "deliver"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got, want := deliveries(l.takeEvents()), []string{"members", "cp1 config apply staged=false"}; !slices.Equal(got, want) {
+	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	if !strings.Contains(l.ta.stdout.String(), engine.EndTrialHint("cp1")) {
@@ -412,7 +314,7 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	if err := l.applyConfigTo(all, "--until", "deliver"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got, want := deliveries(l.takeEvents()), []string{"members", "cp2 config apply staged=false"}; !slices.Equal(got, want) {
+	if got, want := deliveries(l.takeEvents()), []string{"cp2 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	if !strings.Contains(l.ta.stdout.String(), "cp1 runs config ") {
@@ -426,12 +328,12 @@ func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
 	l := newRolloutLab(t)
-	l.stuck = map[string]bool{"cp1": true}
+	l.notReady = map[string]bool{"cp1": true}
 	if err := l.applyConfigTo([]string{"cp1"}, "--try", "2s", "--no-confirm"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	err := l.confirmConfigOf("cp1")
-	if err == nil || !strings.HasPrefix(err.Error(), "cp1: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: its control plane: kube-apiserver is not Ready") {
+	if err == nil || !strings.HasPrefix(err.Error(), "cp1: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: it is not ready") {
 		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false", "cp1 rollback"}; !slices.Equal(got, want) {
@@ -476,7 +378,7 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A delivery that changes the API server goes without --materials.
+// A delivery that changes the release goes without --materials.
 func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -494,7 +396,7 @@ func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 // from fleet documents that keep the version, which then succeeds, as the rollout after it does.
 func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l := newRolloutLab(t)
-	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	declared, err := json.Marshal(secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,22 +404,24 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	images := map[string]string{}
 	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
 		images[v] = testUpgradeImage(t, v, "0.1.0")
-		if runsKubernetes(v) {
+		if flavored(v) {
 			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(declared))
 		}
 	}
 	l.useFleet(t, images)
+	// The fleet documents written anew name the release again.
+	l.useRelease(t, "1.37.1")
 	l.rollTo(t, "1.37.2")
 	err = l.applyConfigTo([]string{"cp1"})
 	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from fleet documents that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q\n%s", err, want, l.ta.stdout)
 	}
-	if got := deliveries(l.takeEvents()); slices.ContainsFunc(got, func(e string) bool { return e != "members" }) {
-		t.Errorf("events %q, want quorum checks alone", got)
+	if got := deliveries(l.takeEvents()); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
 	}
 	l.rollTo(t, "1.37.1")
 	if err := l.applyConfigTo([]string{"cp1"}, "--materials"); err != nil {
-		t.Fatalf("--materials from fleet documents that keep the API server: %v\n%s", err, l.ta.stdout)
+		t.Fatalf("--materials from fleet documents that keep the release: %v\n%s", err, l.ta.stdout)
 	}
 	if l.nodes["cp1"].materials == nil {
 		t.Fatal("cp1 holds no materials")
@@ -526,8 +430,8 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
 		t.Fatalf("the rollout after the materials: %v\n%s", err, l.ta.stdout)
 	}
-	if got := l.nodes["cp1"].apiServerVersion(); got != "1.37.2" {
-		t.Errorf("cp1 runs the API server %s", got)
+	if got := l.nodes["cp1"].release(); got != "1.37.2" {
+		t.Errorf("cp1 runs the release %s", got)
 	}
 }
 
@@ -554,79 +458,21 @@ func TestApplyConfigAddresses(t *testing.T) {
 	}
 }
 
-// testImageWithKubelet is a test image of the name whose Kubernetes facts name a kubelet of
-// the version.
-func testImageWithKubelet(t *testing.T, imageName, label, version string) string {
-	t.Helper()
-	dir := testUpgradeImage(t, imageName, label)
-	writeFile(t, filepath.Join(dir, "facts", "kubernetes.json"), `{"version": "`+version+`", "cni": "flannel"}`)
-	return dir
-}
-
-// An image whose kubelet would be newer than the oldest API server the control planes run is
-// refused before any node is sent anything; patch releases pass, and a rollback asks nothing.
-func TestUpgradeRefusesAKubeletNewerThanTheAPIServer(t *testing.T) {
-	l := newUpgradeLab(t, 3)
-	newer := testImageWithKubelet(t, "w-metal", "0.2.0", "1.38.0")
-	upgraded := func() bool {
-		return slices.ContainsFunc(l.takeEvents(), func(e string) bool { return strings.HasSuffix(e, " upgrade") })
-	}
-	err := l.upgrade(newer, "w1", "--until", "activate")
-	if want := "w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.1"; err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("err = %v, want %q", err, want)
-	}
-	if upgraded() {
-		t.Error("a refused image was sent")
-	}
-
-	l.nodes["cp2"].rebooting = true
-	if err := l.upgrade(testImageWithKubelet(t, "w-metal", "0.3.0", "1.37.5"), "w1", "--until", "activate"); err == nil || !strings.Contains(err.Error(), "the versions cp2 runs are unknown: ") || !strings.Contains(err.Error(), "the version skew check needs every control plane") {
-		t.Errorf("cp2 down: %v", err)
-	}
-	if upgraded() {
-		t.Error("an image was sent while cp2 was down")
-	}
-	l.nodes["cp2"].rebooting = false
-
-	if err := l.upgrade(testImageWithKubelet(t, "w-metal", "0.3.0", "1.37.5"), "w1", "--until", "activate"); err != nil {
-		t.Errorf("a patch release: %v\n%s", err, l.ta.stdout)
-	}
-	l.nodes["w2"].rebooting = true
-	if err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "cp1", "--until", "activate"); err != nil {
-		t.Errorf("w2 down: %v\n%s", err, l.ta.stdout)
-	}
-	l.nodes["w2"].rebooting = false
-	for _, name := range []string{"cp1", "cp2", "cp3"} {
-		l.nodes[name].apiServer = "1.38.0"
-	}
-	l.rollTo(t, "1.38.0")
-	if err := l.upgrade(newer, "w3"); err != nil {
-		t.Fatalf("API servers on 1.38: %v\n%s", err, l.ta.stdout)
-	}
-	l.takeEvents()
-	// A rollback opens no image, so it checks none, and a control plane that is down does not
-	// stop it.
-	l.nodes["cp2"].rebooting = true
-	if err := l.run("upgrade", "--rollback", "w3"); err != nil {
-		t.Errorf("a rollback: %v\n%s", err, l.ta.stdout)
-	}
-}
-
-// An upgrade whose config would change the API server a node runs is refused before any node is
-// sent anything; once config apply delivered the config, the upgrade goes ahead.
-func TestUpgradeRefusesAConfigThatChangesTheAPIServer(t *testing.T) {
+// An upgrade whose config would change the release a node runs is refused before any node is sent
+// anything; once config apply delivered the config, the upgrade goes ahead.
+func TestUpgradeRefusesAConfigThatChangesTheRelease(t *testing.T) {
 	l := newUpgradeLab(t, 1)
-	l.runAPIServer("1.37.1")
+	l.useRelease(t, "1.37.1")
 	l.rollTo(t, "1.37.2")
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	err := l.upgrade(img, "w1", "--until", "activate")
-	if want := "w1: the fleet documents' config changes the API server from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "w1: the fleet documents' config changes the release from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	if events := l.takeEvents(); len(events) != 0 {
 		t.Errorf("events %q, want none", events)
 	}
-	l.runAPIServer("1.37.2")
+	l.runRelease("1.37.2")
 	if err := l.upgrade(img, "w1", "--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -635,9 +481,9 @@ func TestUpgradeRefusesAConfigThatChangesTheAPIServer(t *testing.T) {
 	}
 }
 
-// An upgrade of a node outside the Kubernetes cluster reaches none of the cluster's nodes, so a
-// control plane that does not answer does not stop it; nor does it stop config apply to that node,
-// whose config names the cluster's API server too.
+// An upgrade of a node outside the flavored cluster reaches none of the cluster's nodes, so a
+// coordinator that does not answer does not stop it; nor does it stop config apply to that node,
+// whose config names the cluster's release too.
 func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	l := newRolloutLab(t)
 	// n1's plain image is of a cluster without a flavor.
@@ -647,7 +493,7 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 		t.Fatalf("upgrade: %v\n%s", err, l.ta.stdout)
 	}
 	l.takeEvents()
-	l.runAPIServer("1.37.1", "n1")
+	l.runRelease("1.37.1", "n1")
 	l.rollTo(t, "1.37.2")
 	if err := l.applyConfigTo([]string{"n1"}); err != nil {
 		t.Fatalf("config apply: %v\n%s", err, l.ta.stdout)

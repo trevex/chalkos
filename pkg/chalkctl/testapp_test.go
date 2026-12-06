@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,26 +18,20 @@ import (
 	"time"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	chalkctlflavors "github.com/trevex/chalkos/pkg/chalkctl/flavors"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config/slot"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 	"github.com/trevex/chalkos/pkg/storage"
 	"github.com/trevex/chalkos/pkg/tool"
@@ -55,8 +48,6 @@ type testApp struct {
 	secrets   clustersecrets.Secrets
 	stdout    *bytes.Buffer
 	stderr    *bytes.Buffer
-	// kind is n1's Kubernetes kind, which withKind gives it.
-	kind string
 	// prompts records what chalkctl asked on the terminal; answers are given in order.
 	prompts []string
 	answers []string
@@ -94,7 +85,7 @@ func newTestApp(t *testing.T) *testApp {
 func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	t.Helper()
 	dir := t.TempDir()
-	secrets := secretstest.Kubernetes(t, "lab", now)
+	secrets := secretstest.Cluster(t, "lab", now)
 	data, _ := secrets.Encode()
 	writeFile(t, filepath.Join(dir, "secrets.json"), string(data))
 	ta := &testApp{dir: dir, fleetFile: writeFleet(t, dir), secrets: secrets, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
@@ -106,7 +97,6 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		// A node admits a token equal to its own only from the executor that sent it.
 		executor: "chalkctl/test@host#0000",
 	}
-	ta.setFlavors(chalkctlflavors.Builtin())
 	ta.readSecret = func(_ context.Context, prompt string) ([]byte, error) {
 		ta.prompts = append(ta.prompts, prompt)
 		if len(ta.answers) == 0 {
@@ -117,14 +107,6 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		return []byte(answer), nil
 	}
 	return ta
-}
-
-// builtin is chalkctl with its built-in flavors and nothing else set, for tests that read an
-// fleet documents or an image without running a command.
-func builtin() *app {
-	a := &app{}
-	a.setFlavors(chalkctlflavors.Builtin())
-	return a
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -287,19 +269,6 @@ func (ta *testApp) renewMaintenanceCertificate(t *testing.T, addr string) string
 	return pki.Fingerprint(pair.Certificate[0])
 }
 
-// clusterFile is the cluster file chalkd writes for a node of the kind.
-func clusterFile(t *testing.T, kind string) string {
-	return kubetest.JSON(t, kubetest.Cluster(kind, kubetest.IPv4Only, func(c *kubernetes.Cluster) {
-		c.IPFamilies = []nodeip.Family{nodeip.IPv4}
-		c.NodeIP = kubernetes.NodeIP{ValidSubnets: []string{}, Timeout: 300}
-		c.VIP = kubernetes.VIP{Addresses: []netip.Addr{}, Mode: "l2"}
-		c.ExtraArgs = map[string]map[string]string{}
-	}))
-}
-
-// testImageJSON is the image.json of a Kubernetes image with flannel, as the fixture schemas are.
-const testImageJSON = kubernetestest.Image
-
 // installedNode is a normal-mode chalkd whose STATE holds the identity recorded, nil for the test
 // node's current one.
 func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, *fakeRunner) {
@@ -343,12 +312,12 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	// The storage rules compare the config with the section STATE records.
 	sdktest.WriteContract(t, s, imagecontract.FactsFile, `{"recorded": {"file": "`+filepath.Join(s.Paths.StateDir, "storage", "storage.json")+`"}}`)
 	writeFile(t, s.Paths.MountInfo, "41 30 253:1 / /var rw - ext4 /dev/mapper/var rw\n")
-	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.None)
+	s.Plugins = chalkdtest.Plugins(t, imageflavor.None)
 	writeEffects(t, s)
 	return s, r
 }
 
-// writeEffects declares the effects of the Kubernetes image, which the node carries out, as
+// writeEffects declares the effects of the test image, which the node carries out, as
 // chalkdtest.Effects gives them for the flavor of s's image.
 func writeEffects(t *testing.T, s *chalkd.Server) {
 	t.Helper()
@@ -357,16 +326,6 @@ func writeEffects(t *testing.T, s *chalkd.Server) {
 		t.Fatal(err)
 	}
 	sdktest.WriteContract(t, s, imagecontract.EffectsFile, string(data))
-}
-
-// kubernetesState is the state the Kubernetes flavor of s reads and writes.
-func kubernetesState(s *chalkd.Server) knode.State {
-	for _, p := range s.Plugins.All() {
-		if k, ok := p.(*kubernetesplugin.Plugin); ok {
-			return knode.State{Paths: k.Paths()}
-		}
-	}
-	return knode.State{}
 }
 
 // slotOf is the running image's config slot of a node installedNode made.
@@ -387,15 +346,6 @@ type fakeRunner struct {
 	calls       []string
 	failedUnits string
 	fail        string
-	// unitStates is what systemctl show prints of the units granted materials.
-	unitStates string
-}
-
-// setUnitStates has systemctl show print states of the units granted materials from now on.
-func (f *fakeRunner) setUnitStates(states string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.unitStates = states
 }
 
 // setFail has the commands with the argument given fail from now on; "" has none fail.
@@ -415,8 +365,6 @@ func (f *fakeRunner) Exec(_ context.Context, c tool.Cmd) ([]byte, error) {
 		return nil, errors.New(cmd + " failed")
 	case strings.HasPrefix(cmd, "systemctl list-units --state=failed"):
 		return []byte(f.failedUnits), nil
-	case strings.HasPrefix(cmd, "systemctl show --timestamp=us+utc"):
-		return []byte(f.unitStates), nil
 	}
 	return nil, nil
 }
@@ -474,44 +422,6 @@ func (ta *testApp) withSecrets(args []string) []string {
 	return append(slices.Clone(args), "--secrets", path)
 }
 
-// imageJSON writes the image.json of a running image with Kubernetes and returns its path.
-func imageJSON(t *testing.T) string {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "image.json")
-	writeFile(t, file, testImageJSON)
-	return file
-}
-
-// kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
-// files are in a directory of the test.
-func kubernetesImage(t *testing.T, s *chalkd.Server) {
-	t.Helper()
-	file := imageJSON(t)
-	root := t.TempDir()
-	k := kubernetesplugin.New(s, kubernetesplugin.Options{
-		Paths: knode.Paths{
-			StateDir: filepath.Join(root, "state"), Cluster: filepath.Join(root, "cluster.json"), NodeFile: filepath.Join(root, "node.json"),
-			RunDir: filepath.Join(root, "run"), PKI: filepath.Join(root, "pki"), KubeletPKI: filepath.Join(root, "kubelet"), EtcdData: filepath.Join(root, "etcd"),
-		},
-		ImageFile:   file,
-		ClusterFile: filepath.Join(root, "cluster.json"),
-	})
-	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
-	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
-	declareMaterials(t, s)
-}
-
-// kubeOf is the Kubernetes view of the test cluster lab's materials in s.
-func kubeOf(t testing.TB, s clustersecrets.Secrets) clustersecrets.KubernetesSecrets {
-	t.Helper()
-	k, err := s.KubernetesOf("lab")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
-}
-
 // anyRotation is the rotation the secrets record: the OS CA's, else the first cluster's.
 func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation {
 	if s.Rotation != nil {
@@ -523,4 +433,47 @@ func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation {
 		}
 	}
 	return nil
+}
+
+// chalktest is chalkctl's plugin of the test images' chalktest flavor, for the tests whose
+// cluster has nodes that act for the others: a node whose name begins with cp is a coordinator,
+// which holds the node CA, and every node the flavor's Info names is a member.
+type chalktest struct{}
+
+func (chalktest) Flavor() sdkflavor.Flavor { return chalktestFlavor{} }
+
+// chalktestFlavor is the SDK flavor of the chalktest plugin.
+type chalktestFlavor struct{}
+
+var (
+	_ sdkflavor.Roles         = chalktestFlavor{}
+	_ sdkflavor.NodeCAHolders = chalktestFlavor{}
+)
+
+func (chalktestFlavor) Name() string { return secretstest.Flavor }
+
+// chalktestRole is the role of the node of the name.
+func chalktestRole(node string) sdkflavor.Role {
+	if strings.HasPrefix(node, "cp") {
+		return sdkflavor.Role{Names: []string{"coordinator"}, Coordinator: true}
+	}
+	return sdkflavor.Role{Names: []string{"member"}}
+}
+
+func (chalktestFlavor) DeclaredRole(_ sdkflavor.Cluster, node string) (sdkflavor.Role, error) {
+	return chalktestRole(node), nil
+}
+
+func (chalktestFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (sdkflavor.Role, error) {
+	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
+	if err != nil {
+		return sdkflavor.Role{}, err
+	}
+	r := chalktestRole(info.GetNodeName())
+	r.Member = true
+	return r, nil
+}
+
+func (chalktestFlavor) NodeCAHolders(c sdkflavor.Cluster) []string {
+	return slices.DeleteFunc(slices.Clone(c.NodeNames()), func(name string) bool { return !strings.HasPrefix(name, "cp") })
 }

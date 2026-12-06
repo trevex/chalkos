@@ -22,7 +22,7 @@ comment = "Both lie in ns_printrr, ns_printrrf and fp_nquery, deprecated debuggi
 
 ["sqlite-3.54.0"]
 cve = ["CVE-2026-119586"]
-comment = "The command injection lies in the sqlite3 command's .recover; the images hold the library only, for FRR, and no sqlite3 command"
+comment = "The command injection lies in the sqlite3 command's .recover; the images hold the library only, and no sqlite3 command"
 
 ["libssh2-1.11.1"]
 cve = [

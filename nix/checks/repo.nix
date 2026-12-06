@@ -1,4 +1,4 @@
-# Checks of the repository's code, documentation, workflows, templates and examples.
+# Checks of the repository's code, documentation, workflows and examples.
 {
   pkgs,
   self,
@@ -8,7 +8,7 @@
 }:
 let
   inherit (pkgs) lib;
-  inherit (checkLib) chalkPkgs testEnv;
+  inherit (checkLib) testEnv;
   # Every file of the repository, by its path relative to the root.
   repoFiles =
     let
@@ -31,122 +31,6 @@ let
   fixtureImages = lib.mapAttrs (_: variable: testEnv.imageDirs.${variable}) (
     lib.importJSON ../../test/fixtures/clusters/images.json
   );
-  # The fleet documents of the e2e fixtures that chalkctl validate refuses, each with the refusal
-  # it wants.
-  refusedFixtures = {
-    "chalklab/router-twice.yaml" =
-      "the config is refused: BGPPeer/fabric: spec.interfaces: BGPPeer again and BGPPeer fabric both name enp0s3 in the VRF default; give each session one peer";
-  };
-  # The homelab example's flake, with this flake as its chalkos.
-  homelab = (import ../../examples/homelab/flake.nix).outputs {
-    chalkos = self;
-    self = { };
-  };
-  bgpExtension = (import ../../examples/bgp-extension/flake.nix).outputs {
-    chalkos = self;
-    self = { };
-  };
-  # The newest Kubernetes release chalkos pins, whose kubelet the templates' and examples' images
-  # run.
-  kubernetes =
-    let
-      inherit (self.lib) kubernetesReleases;
-    in
-    kubernetesReleases.${lib.last (lib.sort lib.versionOlder (lib.attrNames kubernetesReleases))}.version;
-  # chalkctl validate of a tree whose Cluster document pins every image: a reference with a tag
-  # and no digest fails the check, and so does an API server that no longer follows the kubelet
-  # of that release.
-  validatePinned = ''
-    chalkctl validate 2>warnings || { cat warnings >&2; exit 1; }
-    cat warnings >&2
-    if grep -q "names a tag but no digest" warnings; then
-      echo "error: the Cluster document names an image without a digest" >&2
-      exit 1
-    fi
-    grep -qF "kube-apiserver:v${kubernetes}@sha256:" cluster/cluster.yaml || {
-      echo "error: cluster/cluster.yaml names no kube-apiserver:v${kubernetes} by its digest, the kubelet's release" >&2
-      exit 1
-    }
-  '';
-  # The check of a template: its flake's dev shell brings the tools it names, and chalkctl
-  # validate, or command, accepts the template's nodes with the images it builds where its fleet
-  # documents point, each image at images/<name>. The flake's mkImages gets the test secrets' OS
-  # CA in place of the secrets.pub.json chalkctl gen secrets writes, which the repository does not
-  # hold. An image the fleet documents take from a registry, on a line of its own, must be a published
-  # image of this release and one the flake builds too: the check reads no registry, but takes the
-  # flake's build of the image's name in its place, which has the published image's flavor.
-  templateCheck =
-    {
-      name,
-      tools,
-      command ? "chalkctl validate",
-    }:
-    let
-      system = pkgs.stdenv.hostPlatform.system;
-      chalkos = self // {
-        lib = self.lib // {
-          # The template must name its secrets.pub.json, which the check replaces.
-          mkImages =
-            arguments:
-            assert lib.assertMsg (arguments ? osCA) "the ${name} template's flake passes mkImages no osCA";
-            self.lib.mkImages (arguments // { osCA = "${chalkPkgs.test-secrets}/secrets.pub.json"; });
-        };
-      };
-      # A flake of no git repository has no revision.
-      template = (import ../../templates/${name}/flake.nix).outputs {
-        inherit chalkos;
-        self = { };
-      };
-      shell = template.devShells.${system}.default;
-      packages = template.packages.${system};
-      # The fleet documents' images from a registry, by name: the reference of each.
-      published = lib.listToAttrs (
-        lib.concatMap (
-          line:
-          let
-            m = builtins.match " +([a-z0-9-]+): [{]source: [{]oci: ([^}]+)[}][}].*" line;
-          in
-          lib.optional (m != null) (lib.nameValuePair (lib.elemAt m 0) (lib.elemAt m 1))
-        ) (lib.splitString "\n" (builtins.readFile ../../templates/${name}/chalkos.yaml))
-      );
-      isPublished =
-        image: reference:
-        let
-          m = builtins.match "ghcr[.]io/trevex/chalkos/([^:@]+):v(.+)" reference;
-        in
-        lib.assertMsg
-          (
-            m != null && self.releaseImages.${system} ? ${lib.elemAt m 0} && lib.elemAt m 1 == self.lib.version
-          )
-          "the ${name} template takes the image ${image} from ${reference}, which chalkos v${self.lib.version} does not publish"
-        &&
-          lib.assertMsg (packages ? ${image})
-            "the ${name} template's flake builds no ${image}, which its fleet documents take from ${reference}";
-    in
-    assert lib.all (p: lib.elem p shell.nativeBuildInputs) tools;
-    assert lib.isString shell.drvPath;
-    # The installer, which a guide writes to a USB stick, evaluates.
-    assert packages ? installer -> lib.isString packages.installer.drvPath;
-    assert lib.all lib.id (lib.mapAttrsToList isPublished published);
-    checkLib.validateDirectory {
-      name = "template-${name}";
-      src = ../../templates/${name};
-      images = lib.mapAttrs' (image: lib.nameValuePair "images/${image}") (
-        removeAttrs packages [ "installer" ]
-      );
-      command = ''
-        ${lib.concatStrings (
-          lib.mapAttrsToList (image: reference: ''
-            sed -i 's|{source: {oci: ${reference}}}|{source: {directory: images/${image}}}|' chalkos.yaml
-          '') published
-        )}
-        if grep -q '{source: {oci:' chalkos.yaml; then
-          echo "error: chalkos.yaml takes an image from a registry on a line the check does not read" >&2
-          exit 1
-        fi
-        ${command}
-      '';
-    };
   # A check that builds the Go code of the whole tree, its tests included, in its buildPhase.
   goCheck =
     args:
@@ -207,7 +91,6 @@ in
           "chalkos-hook-fixture"
           "chalkos-networkd-schema"
           "chalkos-orchestration-test"
-          "chalkos-registry"
           "chalkos-render"
           "chalkos-rules"
           "chalkos-storage"
@@ -293,71 +176,36 @@ in
         touch $out
       '';
 
-  # The lab template: its flake builds the nodes' kvm image, and its dev shell brings chalklab,
-  # chalkctl and kubectl; validatePinned checks its Cluster document's images. TestTheLabFiles of
-  # go-unit checks chalklab.yaml's MAC addresses.
-  template-lab = templateCheck {
-    name = "lab";
-    tools = [
-      pkgs.chalkos.chalklab
-      chalkPkgs.chalkctl
-      pkgs.kubectl
-    ];
-    command = validatePinned;
-  };
-
-  # The router lab template: its flake builds the router's and the client's kvm images, and its
-  # dev shell brings chalklab and chalkctl.
-  template-router-lab = templateCheck {
-    name = "router-lab";
-    tools = [
-      pkgs.chalkos.chalklab
-      chalkPkgs.chalkctl
-    ];
-  };
-
-  # The metal cluster template: its flake builds the nodes' metal image and the installer, and its
-  # dev shell brings chalkctl, chalkbuild and kubectl; validatePinned checks its Cluster
-  # document's images.
-  template-cluster-metal = templateCheck {
-    name = "cluster-metal";
-    tools = [
-      chalkPkgs.chalkctl
-      chalkPkgs.chalkbuild
-      pkgs.kubectl
-    ];
-    command = validatePinned;
-  };
-
-  # The homelab example: its flake builds the router's metal image and the nodes', and chalkctl
-  # validate accepts the router's and the nodes' YAML, BGPSpeaker and BGPPeer documents included,
-  # with those images where their pools point, and validatePinned checks its Cluster document's
-  # images. chalkctl validate accepts the air-gapped variant's fleet documents too, without the NAT64 and
-  # with the cluster registry and the router's time. vm/vm.sh, the script that creates the lab as
-  # libvirt VMs on a workstation, parses and passes shellcheck.
-  example-homelab =
+  # The quick start's flake, as the page shows it, with this flake as its chalkos and no OS CA in
+  # place of the secrets.pub.json the reader writes: its image and its dev shell evaluate, and the
+  # image carries no flavor.
+  quick-start =
     let
-      packages = homelab.packages.${pkgs.stdenv.hostPlatform.system};
-    in
-    # The installer, which the guide writes to a USB stick, evaluates.
-    assert lib.isString packages.installer.drvPath;
-    checkLib.validateDirectory {
-      name = "example-homelab";
-      src = ../../examples/homelab;
-      images = {
-        "images/router-metal" = packages.router-metal;
-        "images/node-metal" = packages.node-metal;
+      system = pkgs.stdenv.hostPlatform.system;
+      page = builtins.readFile ../../docs/get-started/quick-start.md;
+      blocks = builtins.split "```nix title=\"flake.nix\"\n" page;
+      snippet = lib.head (lib.splitString "\n```" (lib.elemAt blocks 2));
+      flake = import (
+        builtins.toFile "flake.nix" (lib.replaceStrings [ "./secrets.pub.json" ] [ "null" ] snippet)
+      );
+      outputs = flake.outputs {
+        chalkos = self;
+        self = { };
       };
-      command = ''
-        ${validatePinned}
-        chalkctl validate --fleet chalkos-air-gapped.yaml
-        ${pkgs.bash}/bin/bash -n vm/vm.sh
-        ${pkgs.shellcheck}/bin/shellcheck vm/vm.sh
-      '';
-    };
+      image = outputs.packages.${system}.node-kvm;
+    in
+    assert lib.assertMsg (
+      lib.length blocks == 3
+    ) "docs/get-started/quick-start.md shows no flake.nix, or more than one";
+    assert lib.isString image.drvPath;
+    assert lib.isString outputs.devShells.${system}.default.drvPath;
+    assert lib.assertMsg (
+      image.nixos.config.chalkos.flavor == null
+    ) "the quick start's image carries a flavor";
+    pkgs.runCommand "chalkos-quick-start" { } "touch $out";
 
-  # The extensions example: its flake builds a metal image with the Rack and Hardware extensions
-  # and Kubernetes off, and chalkctl validate accepts its node's YAML, Rack and Hardware documents
+  # The extensions example: its flake builds a metal image with the Rack and Hardware extensions,
+  # and chalkctl validate accepts its node's YAML, Rack and Hardware documents
   # included, with that image where its Image points.
   example-extensions =
     let
@@ -371,49 +219,6 @@ in
       src = ../../examples/extensions;
       images."images/node-metal" = example.packages.${pkgs.stdenv.hostPlatform.system}.node-metal;
     };
-
-  # The BGP extension example: its image evaluates, which leaves building it to the image tests of
-  # chalkos's own images, and the extension's tests pass.
-  example-bgp-extension =
-    let
-      system = pkgs.stdenv.hostPlatform.system;
-    in
-    assert lib.isString bgpExtension.packages.${system}.node-bird-metal.drvPath;
-    bgpExtension.checks.${system}.node-bird-metal;
-
-  # The BGP guide shows the refusals that the extension's tests bgp-unconfigured-peer-interface, of
-  # its validator bgp-peers, and bgp-new-asn, of a change rule, expect, as refusals.json holds
-  # them. Each sits on one line of its own that starts with [{"kind":"Peer","name":"router","path":
-  # and the test's field, spec.interfaces[2] or spec.asn, which is how the check finds it.
-  example-bgp-extension-validator-docs =
-    let
-      inherit (bgpExtension.nixosConfigurations.node-bird-metal.config.chalkos) tests;
-    in
-    pkgs.runCommand "chalkos-example-bgp-extension-validator-docs"
-      {
-        nativeBuildInputs = [ pkgs.jq ];
-        page = ../../docs/guides/bgp-extension.md;
-        validatorRefusals = builtins.toJSON tests.bgp-unconfigured-peer-interface.refusals;
-        changeRefusals = builtins.toJSON tests.bgp-new-asn.refusals;
-      }
-      ''
-        shows() {
-          local test=$1 field=$2 expected documented
-          expected=$(jq -cS . <<<"$3")
-          documented=$(grep "^\[{\"kind\":\"Peer\",\"name\":\"router\",\"path\":\"$field\"" "$page" | jq -cS . || true)
-          if [ -z "$documented" ]; then
-            echo "error: $page shows no refusals of the test $test" >&2
-            exit 1
-          fi
-          if [ "$documented" != "$expected" ]; then
-            echo "error: $page shows $documented, not the refusals $expected of the test $test" >&2
-            exit 1
-          fi
-        }
-        shows bgp-unconfigured-peer-interface 'spec\.interfaces\[2\]' "$validatorRefusals"
-        shows bgp-new-asn 'spec\.asn' "$changeRefusals"
-        touch $out
-      '';
 
   # The GitHub workflows pass actionlint, with shellcheck for their scripts, which reads the inputs
   # of the repository's own actions. So do the workflow and the script of the guide that releases
@@ -448,8 +253,7 @@ in
       '';
 
   # Renovate's configuration and that of the guide that releases a cluster's own images pass its
-  # validator, and releases.nix lists the newest Kubernetes minor first, which the configuration
-  # takes for the newest.
+  # validator.
   renovate =
     pkgs.runCommand "chalkos-renovate"
       {
@@ -459,20 +263,13 @@ in
           fileset = lib.fileset.unions [
             ../../.github/renovate.json5
             ../../docs/guides/release-your-images/renovate.json5
-            ../../modules/node/kubernetes/releases.nix
           ];
         };
-        newest = lib.last (lib.sort lib.versionOlder (lib.attrNames self.lib.kubernetesReleases));
       }
       ''
         cd $src
         HOME=$(mktemp -d) renovate-config-validator --strict
         HOME=$(mktemp -d) renovate-config-validator --strict --no-global docs/guides/release-your-images/renovate.json5
-        first=$(grep -m 1 -oP '^  "\K[0-9]+\.[0-9]+(?=" = \{)' modules/node/kubernetes/releases.nix)
-        if [ "$first" != "$newest" ]; then
-          echo "error: modules/node/kubernetes/releases.nix lists $first first, not the newest minor $newest" >&2
-          exit 1
-        fi
         touch $out
       '';
 
@@ -590,40 +387,18 @@ in
   docs-generated = docs.generated;
 
   # Every node of the e2e fixtures has config its image accepts, as chalkctl validate checks it
-  # against the directory of its image in the fleet documents, but for the fleet documents the e2e
-  # tests want refused, which chalkctl validate refuses with their message.
+  # against the directory of its image in the fleet documents.
   fixtures = checkLib.validateDirectory {
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
     # Every file of fleet documents of every cluster; the clusters' other files at the top, such as
-    # lab files, hold none. Every image the clusters name is one the e2e tests' registry serves.
+    # lab files, hold none.
     command = ''
       fleets=$(grep -l '^kind: Fleet$' */*.yaml)
       test -n "$fleets"
       for docs in $fleets; do
-        case "$docs" in
-          ${lib.concatStrings (
-            lib.mapAttrsToList (docs: message: ''
-              ${docs})
-                if refusal=$(chalkctl validate --fleet "$docs" 2>&1); then
-                  echo "$docs: chalkctl validate accepts it" >&2
-                  exit 1
-                fi
-                grep -qF ${lib.escapeShellArg message} <<<"$refusal" || { echo "$refusal" >&2; exit 1; }
-                ;;
-            '') refusedFixtures
-          )}
-          *) chalkctl validate --fleet "$docs" ;;
-        esac
-      done
-      # The images the clusters name, and every image they name by its digest, are those the e2e
-      # tests' registry serves.
-      for ref in $(grep -rhoE '[^ "]+@sha256:[0-9a-f]{64}|(registry\.k8s\.io|ghcr\.io)/[^ "]+' . | sort -u); do
-        ${pkgs.jq}/bin/jq -e --arg r "$ref" 'has($r)' ${chalkPkgs.test-kubernetes-images}/images.json >/dev/null || {
-          echo "error: the fixtures name $ref, which nix/testing/kubernetes-images.json does not serve" >&2
-          exit 1
-        }
+        chalkctl validate --fleet "$docs"
       done
     '';
   };

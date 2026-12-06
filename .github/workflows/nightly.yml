@@ -83,6 +83,8 @@ jobs:
         with:
           cachix-name: ${{ vars.CACHIX_NAME }}
           read-only: "true"
+      # A release without images leaves the test image's system to scan, which holds every image's
+      # packages.
       - name: Build the release images' systems
         run: |
           mkdir systems
@@ -90,6 +92,10 @@ jobs:
             nix build --print-build-logs -o "systems/$name" \
               ".#releaseImages.x86_64-linux.\"$name\".nixos.config.system.build.toplevel"
           done
+          if [ -z "$(ls systems)" ]; then
+            nix build --print-build-logs -o systems/test-metal \
+              .#test-image.nixos.config.system.build.toplevel
+          fi
       # vulnix exits with 2 when it finds a CVE the whitelist does not hold, and with 1 when it
       # fails.
       - name: Scan the systems

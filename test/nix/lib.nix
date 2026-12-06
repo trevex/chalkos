@@ -2,7 +2,6 @@
 {
   lib,
   flakeLib,
-  flavors,
 }:
 rec {
   # Whether evaluating the value in full fails.
@@ -15,32 +14,14 @@ rec {
     builtins.fromJSON (builtins.unsafeDiscardStringContext c.environment.etc."chalkos/${file}".text);
   # Whether the list of packages holds one of the name.
   hasPackage = name: lib.any (p: lib.getName p == name);
-  # The metal image worker-metal, which runs Kubernetes, with the NixOS modules given.
+  # The metal image worker-metal, without a flavor, with the NixOS modules given.
   worker =
     modules:
     (flakeLib.mkImage {
       name = "worker-metal";
       platform = "metal";
-      modules = [ flavors.kubernetes ] ++ modules;
+      inherit modules;
     }).nixos.config;
   # The installer with the NixOS modules given.
   installer = modules: (flakeLib.mkInstaller { inherit modules; }).nixos.config;
-  # The metal image edge-metal, which runs the router flavor, with the NixOS modules given.
-  router =
-    modules:
-    (flakeLib.mkImage {
-      name = "edge-metal";
-      platform = "metal";
-      modules = [ flavors.router ] ++ modules;
-    }).nixos.config;
-  # A router image with the named features disabled.
-  routerWithout =
-    features:
-    router [
-      {
-        chalkos.router = lib.genAttrs features (_: {
-          enable = false;
-        });
-      }
-    ];
 }

@@ -9,7 +9,6 @@ import (
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/contract"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/testwait"
 	"github.com/trevex/chalkos/pkg/tool"
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
@@ -130,8 +129,8 @@ func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 		t.Skip("root writes to read-only directories")
 	}
 	s, r := configServer(t)
-	addKubernetes(t, s, k8s.KindWorker, true)
-	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "kubernetes:reload"},
+	withActions(t, s)
+	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "chalktest:reload"},
 	  "demo": {"outputs": ["demo"], "restart": ["demo.service"]}}`)
 	var acted []string
 	s.actedOnSelf = func(name string) { acted = append(acted, name) }
@@ -145,8 +144,8 @@ func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	if !slices.Equal(acted, []string{"kubernetes:reload"}) {
-		t.Fatalf("the failed delivery acted on itself %v, want kubernetes:reload", acted)
+	if !slices.Equal(acted, []string{"chalktest:reload"}) {
+		t.Fatalf("the failed delivery acted on itself %v, want chalktest:reload", acted)
 	}
 	if err := os.Chmod(slots, 0o755); err != nil {
 		t.Fatal(err)
@@ -156,7 +155,7 @@ func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	if _, err := sendConfig(s, nextConfig); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(acted, []string{"kubernetes:reload"}) || !slices.Contains(r.Calls, "systemctl try-restart demo.service") {
+	if !slices.Equal(acted, []string{"chalktest:reload"}) || !slices.Contains(r.Calls, "systemctl try-restart demo.service") {
 		t.Errorf("acted on itself %v, commands %v", acted, r.Calls)
 	}
 }

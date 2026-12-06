@@ -32,7 +32,8 @@ Do without the shell, as chalkos's guide Keep an image shell-free shows, or set 
 Two options let a shell in:
 
 - [`chalkos.debug.tools`](../reference/image-options.md#chalkosdebugtools) adds bash and other
-  tools to the system path, for a shell through `kubectl debug`, and allows a shell in the image.
+  tools to the system path, for a shell through a privileged workload, and allows a shell in the
+  image.
   [Add the debug tools](add-software.md#add-the-debug-tools) covers them.
 - [`chalkos.shell.allow`](../reference/image-options.md#chalkosshellallow) keeps a shell in the
   image without adding anything. Set it when the image's own units or checks are shell scripts
@@ -92,7 +93,7 @@ on spaces and runs the program directly. `chalkosLib.check.run` and `chalkosLib.
 cover what a check script did, and replace `$OUT` and `$FILE` in the arguments themselves.
 
 `chalkosLib.check.run` runs a program once, with `$OUT` replaced by the directory of the rendered
-files. The router's firewall checks its ruleset this way, with `nft --check` in a user and network
+files. An nftables ruleset can be checked this way, with `nft --check` in a user and network
 namespace of its own. For an output `myapp-rules` that renders `ruleset.nft`:
 
 ```nix
@@ -108,8 +109,7 @@ chalkos.outputs.myapp-rules.check = chalkosLib.check.run [
 ```
 
 `chalkosLib.check.each` runs a program once for each file a glob matches, with `$FILE` replaced
-by the file's path. The router's DHCP relay checks each of its configs with dnsmasq, as this
-output `myapp-conf` does:
+by the file's path. This output `myapp-conf` checks each of its configs with dnsmasq:
 
 ```nix
 chalkos.outputs.myapp-conf.check = chalkosLib.check.each "*.conf" [
@@ -128,8 +128,8 @@ chalkos.validators.hardware-rack.program = chalkosLib.validate.jq ./hardware-rac
 ```
 
 [Render config files](render-config.md) and [Validate config with a program](validate-config.md)
-cover both. A check that must prepare something first, such as the BGP guide's, which defines
-the password constants that exist on the node alone before it runs `bird -p`, needs a program of
+cover both. A check that must prepare something first, such as one that defines the password
+constants that exist on the node alone before it runs the service's parser, needs a program of
 its own, as [Write small programs without a shell](#write-small-programs-without-a-shell) shows.
 
 ## Write units without a shell
@@ -212,7 +212,7 @@ systemd.services.myapp.serviceConfig = chalkosLib.sandbox.hardened // {
 A unit that a NixOS module defines may set some of these already. NixOS refuses two different
 values of one setting and joins two lists, which would add the module's capabilities to the
 preset's. `lib.mapAttrs (_: lib.mkForce)` over the preset and the unit's own values replaces the
-module's, as the bird unit of the [BGP extension](../guides/bgp-extension.md) does.
+module's.
 
 An effect's `run` and a diagnostic's `command` take a program and its arguments too. chalkd splits
 `run` on spaces, with no shell quoting, and runs it directly, so it can neither redirect nor
@@ -297,7 +297,7 @@ a node never runs. The script references the shell, so the package brings it in.
 out in one of two ways.
 
 A copy of the package without the script costs no rebuild: the copy is made from the binary
-cache's build. chalkos runs iptables for the CNI plugins this way, without `iptables-apply`:
+cache's build. An image that runs iptables can leave out `iptables-apply` this way:
 
 ```nix
 iptables = pkgs.runCommand "iptables-${pkgs.iptables.version}" { } ''
@@ -311,8 +311,7 @@ A copy works only when the remaining files do not reference the original package
 comes back into the closure, script and shell with it. The package references itself when
 `nix-store -q --references` lists its own path. Name the copy wherever the image runs the
 package, such as a unit's `ExecStart` or `path`. An overlay that replaces the package everywhere
-also rebuilds every package that depends on it; chalkos's btrfs-progs overlay avoids that by
-building containerd against the original.
+also rebuilds every package that depends on it.
 
 Otherwise rebuild the package without the script, in `postFixup`, which runs after the build has
 installed and wrapped everything. smartmontools references itself, and its
@@ -340,17 +339,10 @@ Without a shell, look at a node through chalkos's own tools:
   [Add a diagnostic](add-a-diagnostic.md) declares one for each service whose state an operator
   needs.
 
-On an image with the Kubernetes flavor and the debug tools, a privileged pod reaches the node's
-tools through the host's root:
-
-```sh
-kubectl debug node/cp1 -it --profile=sysadmin --image=busybox -- \
-  chroot /host /run/current-system/sw/bin/bash
-```
-
-The bash it runs is the debug tools', named by its path on the system path, since the node has no
-`/bin/sh`. The debug tools change the image, so they reach the nodes with an upgrade, and the
-image they are in carries a shell.
+On an image whose flavor runs privileged workloads, such a workload can reach the debug tools
+through the host's root, as `/run/current-system/sw/bin/bash`, named by its path on the system
+path, since the node has no `/bin/sh`. The debug tools change the image, so they reach the nodes
+with an upgrade, and the image they are in carries a shell.
 
 ## What next
 

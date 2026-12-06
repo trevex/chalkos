@@ -21,12 +21,11 @@
 // options at OPTIONS_JSON. Each page opens with TEMPLATES_DIR/<page>.head.md and may end with
 // <page>.tail.md before its sources. An option that no section of the pages holds fails it.
 //
-//	docgen builtins PAGE DEFAULT_IMAGE PLAIN_IMAGE ROUTER_IMAGE
+//	docgen builtins PAGE IMAGE
 //
-// writes the page of built-in change rules, facts, outputs, effects and diagnostics to PAGE from
-// three images' system.build.chalkosRulesImage: DEFAULT_IMAGE, of an image with the Kubernetes
-// flavor, PLAIN_IMAGE, of an image without a flavor, and ROUTER_IMAGE, of a router image. Those of
-// PLAIN_IMAGE are every image's, the others those of images with Kubernetes or of router images.
+// writes the page of built-in change rules, facts, validators, outputs, effects and diagnostics to
+// PAGE from IMAGE, the system.build.chalkosRulesImage of an image without a flavor, whose
+// built-ins are every image's.
 //
 //	docgen check DOCS_DIR
 //
@@ -72,7 +71,6 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkbuild"
 	"github.com/trevex/chalkos/pkg/chalkcfg"
 	"github.com/trevex/chalkos/pkg/chalkctl"
-	chalkctlflavors "github.com/trevex/chalkos/pkg/chalkctl/flavors"
 	"github.com/trevex/chalkos/pkg/chalklab"
 )
 
@@ -91,8 +89,8 @@ func run(args []string) error {
 		return writeKinds(args[1], args[2], args[3:])
 	case len(args) == 5 && args[0] == "options":
 		return writeOptions(args[1], args[2], args[3], args[4])
-	case len(args) == 5 && args[0] == "builtins":
-		return writeBuiltins(args[1], args[2], args[3], args[4])
+	case len(args) == 3 && args[0] == "builtins":
+		return writeBuiltins(args[1], args[2])
 	case len(args) == 2 && args[0] == "check":
 		return check(programs, args[1])
 	case len(args) == 3 && args[0] == "yaml":
@@ -106,14 +104,14 @@ func run(args []string) error {
 	case len(args) >= 3 && args[0] == "cards":
 		return writeCards(args[1], args[2], args[3:])
 	}
-	return errors.New("usage: docgen cli DIR ZENSICAL_TOML DOCS_DIR | docgen kinds PAGE SCHEMAS_DIR [SCHEMA_FILE...] | docgen options DIR TEMPLATES_DIR ARGUMENTS_JSON OPTIONS_JSON | docgen builtins PAGE DEFAULT_IMAGE PLAIN_IMAGE ROUTER_IMAGE | docgen check DOCS_DIR | docgen yaml DOCS_DIR SCHEMAS_DIR | docgen nix DOCS_DIR OUT_DIR | docgen packages PAGE ROOT | docgen abbr GLOSSARY OUT | docgen cards OUT_DIR DOCS_DIR PAGE...")
+	return errors.New("usage: docgen cli DIR ZENSICAL_TOML DOCS_DIR | docgen kinds PAGE SCHEMAS_DIR [SCHEMA_FILE...] | docgen options DIR TEMPLATES_DIR ARGUMENTS_JSON OPTIONS_JSON | docgen builtins PAGE IMAGE | docgen check DOCS_DIR | docgen yaml DOCS_DIR SCHEMAS_DIR | docgen nix DOCS_DIR OUT_DIR | docgen packages PAGE ROOT | docgen abbr GLOSSARY OUT | docgen cards OUT_DIR DOCS_DIR PAGE...")
 }
 
 // programs are the four command trees with cobra's help and completion commands. The completion
 // command gets docgen's description, since cobra creates it bound to the running program's output.
 // chalkcfg has none, as nodes have no logins.
 func programs() []*cobra.Command {
-	roots := []*cobra.Command{chalkctl.New(chalkctl.Options{Flavors: chalkctlflavors.Builtin()}), chalklab.NewCommand(), chalkbuild.NewCommand(), chalkcfg.NewCommand()}
+	roots := []*cobra.Command{chalkctl.New(chalkctl.Options{}), chalklab.NewCommand(), chalkbuild.NewCommand(), chalkcfg.NewCommand()}
 	for _, root := range roots {
 		root.InitDefaultHelpCmd()
 		if root.CompletionOptions.DisableDefaultCmd {

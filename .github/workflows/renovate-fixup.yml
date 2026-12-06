@@ -1,8 +1,7 @@
-# Finishes a branch of Renovate's after each of Renovate's commits: Renovate changes go.mod, go.sum
-# and releases.nix, but not what Nix derives from them. Against main, a change of go.mod or go.sum
-# sets the Go programs' vendorHash again with update-vendor-hash, after updating the go-overlay
-# input when it lacks the Go release go.mod now names, and a change of releases.nix sets the
-# Kubernetes pins with update-pins. Each fix is a commit of its own, signed off by the release
+# Finishes a branch of Renovate's after each of Renovate's commits: Renovate changes go.mod and
+# go.sum, but not what Nix derives from them. Against main, a change of go.mod or go.sum sets the
+# Go programs' vendorHash again with update-vendor-hash, after updating the go-overlay input when
+# it lacks the Go release go.mod now names. Each fix is a commit of its own, signed off by the release
 # GitHub App's bot. push-signed.sh makes each one again through GitHub's API with the App's token,
 # so that GitHub signs it as the bot's and ci runs on the pull request; the commits of the
 # workflow's own token start no workflow. A push of the bot's own, or of anyone but Renovate, runs
@@ -72,17 +71,6 @@ jobs:
           nix run .#update-vendor-hash
           if ! git diff --quiet; then
             git commit -s -am 'build(deps): update the vendor hash'
-          fi
-      - name: Set the Kubernetes pins
-        run: |
-          if git diff --quiet origin/main...HEAD -- modules/node/kubernetes/releases.nix; then
-            echo "releases.nix is main's"
-            exit 0
-          fi
-          nix run .#update-pins
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -s -m 'build(deps): update the Kubernetes pins'
           fi
       - name: Push the fixes
         env:

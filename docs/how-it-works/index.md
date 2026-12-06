@@ -20,10 +20,13 @@ protection stops. For the whole model on one page first, read
 
 ## The node OS
 
-These pages describe the operating system of a node: the base that every image carries. A flavor, a
-predefined set of NixOS modules that chalkos ships and an image lists in its modules, adds one role
-on top of the base, and an image carries one flavor at most. The Kubernetes flavor and the router
-flavor below describe what chalkos adds to run Kubernetes on it, or to route between networks.
+These pages describe the operating system of a node: the base that every image carries. A flavor
+adds one role on top of the base. An image's own module sets `chalkos.flavor` to the flavor's name
+and declares the flavor's hooks and its orchestration descriptor, and an image carries one flavor at
+most. [Orchestrate a flavor](../build/orchestrate-a-flavor.md) builds one. Kubernetes and router
+distributions built with chalkos live in
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos), which document their own flavors.
 
 <!-- docgen cards: node/overview.md node/architecture.md node/image.md node/boot-and-rollback.md node/config.md node/config-pipeline.md node/storage.md node/networking.md node/trust.md node/security.md node/certificates.md node/upgrades.md -->
 <div class="grid cards" markdown>
@@ -99,100 +102,6 @@ flavor below describe what chalkos adds to run Kubernetes on it, or to route bet
     ---
 
     How a new image reaches a node, how the node writes and checks it, and how it boots it on trial
-
-</div>
-<!-- end docgen cards -->
-
-## Kubernetes flavor
-
-These pages describe what chalkos adds to a node to run Kubernetes on images with the
-Kubernetes flavor.
-
-<!-- docgen cards: kubernetes/overview.md kubernetes/control-plane.md kubernetes/networking.md kubernetes/certificates.md kubernetes/upgrades.md -->
-<div class="grid cards" markdown>
-
--   __[How Kubernetes runs on a node](kubernetes/overview.md)__
-
-    ---
-
-    What a Kubernetes node adds to the node OS: its components by node type, its materials and its config
-
--   __[The control plane](kubernetes/control-plane.md)__
-
-    ---
-
-    How chalkd runs etcd and the control plane as static pods, starts the cluster, joins control planes and applies add-ons
-
--   __[Kubernetes networking](kubernetes/networking.md)__
-
-    ---
-
-    How a Kubernetes node picks its addresses, how dual stack, the VIP and flannel work, and which ports the control plane opens
-
--   __[Kubernetes certificates](kubernetes/certificates.md)__
-
-    ---
-
-    The Kubernetes CAs and keys, the certificates a control plane and the kubelets run on, how the CAs and keys are rotated, and how a node is revoked
-
--   __[Kubernetes upgrades](kubernetes/upgrades.md)__
-
-    ---
-
-    How a new Kubernetes release reaches a cluster: the control plane through config, then the kubelets in images that roll through the control planes first
-
-</div>
-<!-- end docgen cards -->
-
-## Router flavor
-
-These pages describe what chalkos adds to a node of a router image to forward between its
-networks and filter what passes.
-
-<!-- docgen cards: router/overview.md router/firewall.md router/bgp.md router/vrfs.md router/policy-routing.md router/nat64-and-dns.md router/dhcp.md -->
-<div class="grid cards" markdown>
-
--   __[How a router works](router/overview.md)__
-
-    ---
-
-    What the router flavor adds to a node: the router kinds, forwarding set by a Router document, the firewall, policy routing, BGP, NAT64, the resolver, the boot order and the management guard
-
--   __[The router's firewall](router/firewall.md)__
-
-    ---
-
-    The nftables table of a router image: the protected rules, chalkd's port, zones and policies, NAT, zones of VRFs, conntrack zones, the reverse-path filter and the fallback ruleset
-
--   __[BGP on a router](router/bgp.md)__
-
-    ---
-
-    How a router image runs BGP: FRR, the config the output frr renders from the BGP kinds, conditional default routes, the passwords, the reload, the boot order, the firewall's ports and the state chalkd reads
-
--   __[VRFs on a router](router/vrfs.md)__
-
-    ---
-
-    How a router image runs VRFs: management in the default VRF, the units networkd gets, the unreachable defaults, chalkos-vrf, FRR's instances, the firewall, NAT64s and resolvers in VRFs, and chalkd
-
--   __[Policy routing on a router](router/policy-routing.md)__
-
-    ---
-
-    How a router image routes by policy: the firewall's marks, the chain after the reverse-path filter, networkd's rules at priority 900 and the next hops' tables that fail closed
-
--   __[NAT64 and DNS64 on a router](router/nat64-and-dns.md)__
-
-    ---
-
-    How a router image runs NAT64 with Jool and its resolvers with Unbound: the rendered instances, links and configs, each NAT64's network namespace, the firewall around it, the resolvers of VRFs, the reloads and the state chalkd reads
-
--   __[DHCP on a router](router/dhcp.md)__
-
-    ---
-
-    How a router image leases addresses with Kea and relays DHCP with dnsmasq: the configs the outputs render per VRF and family, the sockets and the firewall, chalkos-dhcp and the servers of each VRF, the routes of delegated prefixes, the relays, the lease files and the state chalkd reads
 
 </div>
 <!-- end docgen cards -->

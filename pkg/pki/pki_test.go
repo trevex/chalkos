@@ -496,14 +496,14 @@ func TestNodeCA(t *testing.T) {
 		t.Errorf("node CA issued a day before the OS CA expires ends %v, want the OS CA's %v", cappedCert.NotAfter, root.NotAfter)
 	}
 
-	// A Kubernetes CA issues leaves only, so it cannot issue a node CA.
-	k8sCA := newTestCA(t)
-	sub, err := NewNodeCA(k8sCA, "lab", now)
+	// A cluster's CA issues leaves only, so it cannot issue a node CA.
+	clusterCA := newTestCA(t)
+	sub, err := NewNodeCA(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	leaf := signWith(t, sub, &x509.Certificate{Subject: pkix.Name{CommonName: "n1"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
-	if _, err := verifyChain(t, k8sCA, leaf, []CertKey{sub}, x509.ExtKeyUsageServerAuth); err == nil {
+	if _, err := verifyChain(t, clusterCA, leaf, []CertKey{sub}, x509.ExtKeyUsageServerAuth); err == nil {
 		t.Error("a leaf CA's intermediate verifies")
 	}
 }

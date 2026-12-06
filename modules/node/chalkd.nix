@@ -64,8 +64,6 @@ in
         # Install enrolls TPM2 keyslots. Pulling tpm2.target in would wait for a TPM on nodes
         # that have none.
         "tpm2.target"
-        # Not chalkos-kubernetes.service: chalkd must answer while the preparation waits for the
-        # node's address. Bootstrap and the control plane's loop wait for its marker instead.
       ];
       # chalkd is the only way to reach the node, so it never stops restarting.
       startLimitIntervalSec = 0;
@@ -98,18 +96,14 @@ in
         # ProtectHostname and the like. ProtectKernelLogs and NoExecPaths stay off too, as systemd
         # gives them a mount namespace that stops chalkd's mounts reaching the host.
         NoNewPrivileges = true;
-        # cryptsetup and systemd-cryptenroll use the kernel crypto API through AF_ALG. A
-        # control-plane node holding the cluster's VIPs announces them with gratuitous ARP through
-        # AF_PACKET; it adds them through AF_NETLINK and sends neighbour advertisements on a raw
-        # AF_INET6 socket. chalkd runs as root with its capabilities, which these need:
-        # CAP_NET_ADMIN and CAP_NET_RAW.
+        # cryptsetup and systemd-cryptenroll use the kernel crypto API through AF_ALG, and the
+        # tools chalkd runs, such as networkctl and udevadm, talk AF_NETLINK.
         RestrictAddressFamilies = [
           "AF_UNIX"
           "AF_INET"
           "AF_INET6"
           "AF_NETLINK"
           "AF_ALG"
-          "AF_PACKET"
         ];
         LockPersonality = true;
         RestrictRealtime = true;

@@ -189,9 +189,6 @@ func (s Secrets) Validate() error {
 	if err := pki.RequireDistinctCAs(s.cas()...); err != nil {
 		return err
 	}
-	if err := s.validateKubernetes(); err != nil {
-		return err
-	}
 	return s.validateRotation()
 }
 

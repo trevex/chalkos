@@ -144,27 +144,6 @@ let
         }
         // lib.optionalAttrs (t.chalkosRef.reserved != [ ]) { inherit (t.chalkosRef) reserved; };
       }
-    else if n == types.kubernetesObject.name then
-      {
-        type = "object";
-        properties = {
-          apiVersion = {
-            type = "string";
-            minLength = 1;
-          };
-          kind = {
-            type = "string";
-            minLength = 1;
-          };
-          metadata.type = "object";
-        };
-        required = [
-          "apiVersion"
-          "kind"
-          "metadata"
-        ];
-        "x-chalkos-kubernetes-object" = true;
-      }
     else if n == types.portRange.name then
       {
         anyOf = [
@@ -768,31 +747,25 @@ rec {
         inOptional = false;
       } "${at}.spec" spec;
     in
-    # The services see the documents of a kind that is not withheld with Secret objects in them
-    # hidden only as redaction hides them, by content; a kind that embeds Kubernetes objects keeps
-    # them away from the services altogether.
-    if !withheld && embedsKubernetesObjects specSchema then
-      throw "${at}: its spec embeds Kubernetes objects, which may hold Secrets, so the kind sets withheld = true"
-    else
-      envelope {
-        inherit
-          kind
-          group
-          version
-          multiple
-          rules
-          description
-          withheld
-          ;
-        spec =
-          specSchema
-          // lib.optionalAttrs (unique != [ ]) {
-            "x-chalkos-unique" = uniqueSchema "${at}.unique" "${at}.spec" specSchema unique;
-          }
-          // lib.optionalAttrs (specRules != [ ]) {
-            "x-chalkos-rules" = rulesSchema "${at}.specRules" specRules;
-          };
-      };
+    envelope {
+      inherit
+        kind
+        group
+        version
+        multiple
+        rules
+        description
+        withheld
+        ;
+      spec =
+        specSchema
+        // lib.optionalAttrs (unique != [ ]) {
+          "x-chalkos-unique" = uniqueSchema "${at}.unique" "${at}.spec" specSchema unique;
+        }
+        // lib.optionalAttrs (specRules != [ ]) {
+          "x-chalkos-rules" = rulesSchema "${at}.specRules" specRules;
+        };
+    };
 
   fileName =
     {
@@ -813,16 +786,6 @@ rec {
       lib.concatMap refsOf v
     else
       [ ];
-
-  # Whether a schema, a JSON value, holds a Kubernetes object anywhere below it.
-  embedsKubernetesObjects =
-    v:
-    if lib.isAttrs v then
-      v ? "x-chalkos-kubernetes-object" || lib.any embedsKubernetesObjects (lib.attrValues v)
-    else if lib.isList v then
-      lib.any embedsKubernetesObjects v
-    else
-      false;
 
   # The schemas of chalkos.kinds, by file name, as the image ships them: each reference with the
   # apiVersion of the kind it names, and each kind's metadata.name refusing the names that

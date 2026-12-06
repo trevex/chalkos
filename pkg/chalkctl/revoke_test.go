@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -11,34 +12,110 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/ssh"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
+	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
-// revokeLab is a Kubernetes cluster of three control planes and two workers, of which w5 does
+// revocationLab is a rotationLab whose chalktest flavor has a part in revocations.
+type revocationLab struct {
+	*rotationLab
+	revoker *revoker
+}
+
+// revokeLab is a chalktest cluster of three coordinators and two other nodes, of which w5 does
 // not answer. Its CAs were made two hours ago, so a node can hold a certificate older than a
 // cutoff set now.
-func revokeLab(t *testing.T) *rotationLab {
+func revokeLab(t *testing.T) *revocationLab {
 	t.Helper()
 	l := newRotationLabWith(t, newTestAppAt(t, time.Now().Add(-2*time.Hour)), []testNode{
-		{"cp1", kubernetes.KindControlPlane, "cp-metal"}, {"cp2", kubernetes.KindControlPlane, "cp-metal"}, {"cp3", kubernetes.KindControlPlane, "cp-metal"},
-		{"w1", kubernetes.KindWorker, "w-metal"}, {"w5", kubernetes.KindWorker, "w-metal"},
+		{"cp1", secretstest.Flavor, "cp-metal"}, {"cp2", secretstest.Flavor, "cp-metal"}, {"cp3", secretstest.Flavor, "cp-metal"},
+		{"w1", secretstest.Flavor, "w-metal"}, {"w5", secretstest.Flavor, "w-metal"},
 	})
+	r := &revoker{}
+	l.ta.setFlavors([]flavor.Plugin{revokingChalktest{r}})
 	l.Nodes["w5"].Down = true
-	return l
+	return &revocationLab{rotationLab: l, revoker: r}
+}
+
+// revoker is the chalktest flavor with a part in revocations, as a flavor whose cluster's own
+// software must refuse retired names: it has the first coordinator that answers refuse each
+// retired name, and needs nothing for a cutoff. mu guards its fields.
+type revoker struct {
+	chalktestFlavor
+	mu sync.Mutex
+	// refused are the names the cluster refuses.
+	refused []string
+	// err, when set, fails every revocation, as of a cluster that does not answer.
+	err error
+}
+
+var _ sdkflavor.Revoker = (*revoker)(nil)
+
+func (r *revoker) Revoke(ctx context.Context, nodes sdkflavor.Nodes, e sdkflavor.Entry) (string, error) {
+	if !e.Retired {
+		return "", nil
+	}
+	r.mu.Lock()
+	err := r.err
+	r.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	coordinators := chalktestFlavor{}.NodeCAHolders(nodes.Cluster())
+	via, err := nodes.ViaFirst(ctx, coordinators, func(error) bool { return true }, func(conn *client.Conn) error {
+		_, err := conn.Info(ctx, &nodev1.InfoRequest{})
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refused = append(r.refused, e.Name)
+	return "revoke on " + via + ": " + e.Name + " is refused", nil
+}
+
+// setErr has every revocation fail with err from now on; nil has them succeed.
+func (r *revoker) setErr(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
+}
+
+// refusedNames are the names the cluster refuses.
+func (r *revoker) refusedNames() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.refused)
+}
+
+// revokingChalktest is chalkctl's plugin of the chalktest flavor of a revoker, which warns of a
+// cutoff as a flavor whose cluster accepts credentials a cutoff can't refuse.
+type revokingChalktest struct{ r *revoker }
+
+var _ flavor.CutoffWarning = revokingChalktest{}
+
+func (p revokingChalktest) Flavor() sdkflavor.Flavor { return p.r }
+
+func (revokingChalktest) CutoffWarning(_, name string, _ time.Time, _ *materials.Declarations) string {
+	return name + "'s client certificates issued before the cutoff stay valid in the cluster"
 }
 
 // refuseTrust makes the node refuse UpdateTrust with err; nil takes it again.
@@ -92,9 +169,8 @@ func TestNodeRevoke(t *testing.T) {
 	if got := l.ta.stdout.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
-	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: warning: cluster lab (kubernetes): a time cutoff can't block kubelet client certificates by name; cp2's kubelet client certificates issued before the cutoff stay valid at the API server until they expire (at most ") ||
-		!strings.Contains(got, "rotate the Kubernetes CAs: chalkctl rotate lab/cas") {
-		t.Errorf("stderr = %q, want the kubelet warning", got)
+	if got, want := l.ta.stderr.String(), "chalkctl: warning: cluster lab (chalktest): cp2's client certificates issued before the cutoff stay valid in the cluster\n"; !strings.Contains(got, want) {
+		t.Errorf("stderr = %q, want the flavor's warning %q", got, want)
 	}
 	for _, name := range []string{"cp1", "cp2", "cp3", "w1"} {
 		if st := l.Nodes[name].Cert.TrustState(); st.GetGeneration() != from+1 || st.GetRevocationsVersion() != 2 {
@@ -104,9 +180,9 @@ func TestNodeRevoke(t *testing.T) {
 	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec == nil || rec.Fence.Generation != 1 {
 		t.Errorf("the record: %+v, %v", rec, err)
 	}
-	// A cutoff needs nothing from Kubernetes.
-	if slices.ContainsFunc(l.TakeEvents(), func(e string) bool { return strings.Contains(e, " revoke ") && !strings.Contains(e, "retired=false") }) {
-		t.Error("a cutoff retired a name")
+	// A cutoff needs nothing from the flavor.
+	if refused := l.revoker.refusedNames(); len(refused) != 0 {
+		t.Errorf("a cutoff retired %v", refused)
 	}
 	for _, args := range [][]string{{"node", "revoke"}, {"node", "revoke", "a", "b"}, {"node", "unrevoke"}, {"node", "prune-revoked", "x"}} {
 		if err := l.run(args...); !errors.Is(err, cli.ErrUsage) {
@@ -144,7 +220,7 @@ func TestNodeRevokeWaitsForARun(t *testing.T) {
 	}
 }
 
-// node revoke --retire retires the name, has the flavor's control plane refuse it, and asks for
+// node revoke --retire retires the name, has the flavor's coordinator refuse it, and asks for
 // the name to leave the fleet documents.
 func TestNodeRevokeRetire(t *testing.T) {
 	l := revokeLab(t)
@@ -159,7 +235,7 @@ func TestNodeRevokeRetire(t *testing.T) {
 		t.Error("retiring w1 gave it a cutoff")
 	}
 	out := l.ta.stdout.String()
-	for _, line := range []string{"retired: w1 (cluster lab). The name can never be issued again.\n", "kubernetes (lab): revoke on cp1: w1 added to the admission-policy list\n"} {
+	for _, line := range []string{"retired: w1 (cluster lab). The name can never be issued again.\n", "chalktest (lab): revoke on cp1: w1 is refused\n"} {
 		if !strings.Contains(out, line) {
 			t.Errorf("stdout = %q, want %q", out, line)
 		}
@@ -167,8 +243,8 @@ func TestNodeRevokeRetire(t *testing.T) {
 	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: remove w1 from StaticMachinePool pool-w-metal (") || !strings.Contains(got, "); a retired name can't be listed") {
 		t.Errorf("stderr = %q", got)
 	}
-	if !slices.ContainsFunc(l.Revoked, func(r *kubernetesv1.RevokedNode) bool { return r.Name == "w1" }) {
-		t.Errorf("the control planes refuse %v", l.Revoked)
+	if refused := l.revoker.refusedNames(); !slices.Equal(refused, []string{"w1"}) {
+		t.Errorf("the cluster refuses %v", refused)
 	}
 }
 
@@ -182,7 +258,7 @@ func TestNodeRevokeUnlistedName(t *testing.T) {
 	if _, ok := l.secrets().CutoffOf("alice"); !ok {
 		t.Error("alice has no cutoff")
 	}
-	if slices.ContainsFunc(l.TakeEvents(), func(e string) bool { return strings.Contains(e, " revoke ") }) || strings.Contains(l.ta.stderr.String(), "warning") {
+	if len(l.revoker.refusedNames()) != 0 || strings.Contains(l.ta.stderr.String(), "warning") {
 		t.Errorf("events or warnings for an unlisted name: %q", l.ta.stderr.String())
 	}
 }
@@ -313,11 +389,11 @@ func TestNodePruneRevocations(t *testing.T) {
 // first and clears it.
 func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	l := revokeLab(t)
-	l.RevokeErr = errors.New("the API server does not answer")
+	l.revoker.setErr(errors.New("the cluster does not answer"))
 	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: warning: cluster lab (kubernetes): ") || !strings.Contains(got, "the revocation is pending") {
+	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: warning: cluster lab (chalktest): ") || !strings.Contains(got, "the revocation is pending") {
 		t.Errorf("stderr = %q", got)
 	}
 	pending := l.secrets().PendingOf("lab")
@@ -333,10 +409,8 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	}
 	// The operator removes w1 from the fleet documents; the cluster's next command, a rotation,
 	// runs the revocation again first.
-	dropNode(t, l, "w1")
-	l.Mu.Lock()
-	l.RevokeErr = nil
-	l.Mu.Unlock()
+	dropNode(t, l.rotationLab, "w1")
+	l.revoker.setErr(nil)
 	w5 := l.Nodes["w5"]
 	w5.Mu.Lock()
 	w5.Down = false
@@ -345,7 +419,7 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	if err := l.rotate("os-ca"); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.ta.stdout.String(); !strings.Contains(got, "kubernetes (lab): revoke on cp1: w1 added to the admission-policy list\n") {
+	if got := l.ta.stdout.String(); !strings.Contains(got, "chalktest (lab): revoke on cp1: w1 is refused\n") {
 		t.Errorf("stdout = %q, want the pending revocation run", got)
 	}
 	if p := l.secrets().PendingOf("lab"); len(p) != 0 {
@@ -404,7 +478,7 @@ func TestIgnoreRevokedMovesTheCutoff(t *testing.T) {
 // With --ignore-revoked the other nodes hold the moved cutoff before the revoked node gets its
 // new certificate, and a node that answers but refuses the cutoff stops the renewal before it.
 func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
-	revoked := func() *rotationLab {
+	revoked := func() *revocationLab {
 		l := revokeLab(t)
 		l.reissue("cp2", time.Now().Add(-time.Hour))
 		l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {

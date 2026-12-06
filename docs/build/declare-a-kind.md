@@ -11,9 +11,6 @@ chalkctl refuses a misspelled field before anything reaches a node. The examples
 `Hardware` kind of the [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions),
 which records a node's server vendor and model.
 
-See it in a full extension: [Declare the kinds](../guides/bgp-extension.md#declare-the-kinds) of
-the BGP guide declares two kinds with rules and nested fields.
-
 ## Before you begin
 
 You need a flake that builds the cluster's images, as
@@ -205,14 +202,14 @@ out. Documents never merge.
 
 `chalkctl validate` checks each node's set against the schemas of the image the fleet documents give
 it. It reaches no node and needs no secrets file. This output comes from the lab of
-[Write your first extension](first-extension.md), with its nodes cp1 and w1 on the image
-`node-kvm`. With `model` misspelled as `modle` in `nodes/w1.yaml`, it refuses w1:
+[Write your first extension](first-extension.md), with its nodes node1 and node2 on the image
+`node-kvm`. With `model` misspelled as `modle` in `nodes/node2.yaml`, it refuses node2:
 
 ```console
 $ chalkctl validate
-cp1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
+node1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
 chalkctl: the config of 1 node is invalid:
-node w1: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
+node node2: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
 - at '/spec': missing property 'model'
 ```
 

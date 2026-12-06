@@ -47,7 +47,7 @@ matches `[a-z0-9][a-z0-9-]*`.
 The other fields are NixOS's, unchanged: `ID=nixos`, `NAME`, `VERSION`, `VERSION_ID`,
 `BUILD_ID`, `PRETTY_NAME` and the URLs. chalkos does not read them.
 
-The os-release of the `lab` template's image for `kvm`, as its UKI carries it:
+The os-release of an image `node-kvm` for `kvm`, as its UKI carries it:
 
 ```text
 ANSI_COLOR="0;38;2;126;186;228"

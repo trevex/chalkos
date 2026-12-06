@@ -197,14 +197,14 @@ func TestValidate(t *testing.T) {
 }
 
 func TestDigestIgnoresGroup(t *testing.T) {
-	a := Material{Type: X509CA, Subject: &Subject{CommonName: "kubernetes"}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "ca-group"}
+	a := Material{Type: X509CA, Subject: &Subject{CommonName: "chalktest"}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "ca-group"}
 	b := a
 	b.Group = ""
 	if a.Digest() != b.Digest() {
 		t.Fatalf("digests differ by group alone: %s, %s", a.Digest(), b.Digest())
 	}
 	c := a
-	c.Subject = &Subject{CommonName: "kubernetes-ca"}
+	c.Subject = &Subject{CommonName: "chalktest-ca"}
 	if a.Digest() == c.Digest() {
 		t.Fatal("digests equal for different common names")
 	}

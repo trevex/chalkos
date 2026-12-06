@@ -93,13 +93,6 @@ Stage 2 starts the node's own services in order:
 4. On a boot that systemd-boot counts, `chalkos-health.service` decides whether the boot is
    healthy.
 
-!!! note "With the Kubernetes flavor, Kubernetes starts once the network is online"
-
-    On an image with Kubernetes, `chalkos-kubernetes.service` waits for
-    `chalkos-node-addresses.target`, which follows `network-online.target`, and then prepares the
-    node's certificates and configuration. containerd and the kubelet follow. chalkd does not wait
-    for this preparation, so it answers while the node's addresses settle.
-
 [Boot](../../reference/boot.md#boot-units) lists the units with their commands.
 
 ## A new image's entry boots a fixed number of times
@@ -147,13 +140,15 @@ unit. The check repeats every 5 seconds until the node is healthy or
 300 seconds by default.
 
 Every check starts with chalkd. It must complete a TLS handshake with the node's own certificate
-on port 50000, because a node that chalkd cannot serve cannot be managed and must fall back. On a
-node without the Kubernetes flavor, and on a Kubernetes node without Kubernetes materials or whose
-control plane is not bootstrapped yet, two more criteria follow. The node's config must have been
+on port 50000, because a node that chalkd cannot serve cannot be managed and must fall back. Two
+more criteria follow. The node's config must have been
 applied, and no unit of the boot may have failed. A unit of the boot is one that
 `multi-user.target` or `sysinit.target` pulls in. Jobs that timers and sockets
 start do not count, nor do the units listed in
 [`chalkos.upgrade.healthIgnoreUnits`](../../reference/image-options.md#chalkosupgradehealthignoreunits).
+
+A flavor plugin built into a flavor's own chalkd may check the flavor's services in place of the
+units, once they run; until then the criteria above decide.
 
 A flavor's image may name node health hooks in its descriptor, which run last, on every look,
 once the checks above passed: an `OK` passes, a `RETRY` looks again after the hook's delay, and a
@@ -163,15 +158,6 @@ declares them.
 
 When the check passes, the unit succeeds, `boot-complete.target` is reached and
 `systemd-bless-boot` blesses the entry. Nothing rolls a blessed image back on its own.
-
-!!! note "With the Kubernetes flavor, a cluster node is healthy when its Kubernetes parts are"
-
-    A Kubernetes node that is part of a cluster is checked on its Kubernetes parts in place of
-    its units, after the chalkd check. A Kubernetes node whose preparation failed is unhealthy. A
-    worker is healthy when its kubelet's `/healthz` answers and its Node is registered. A control
-    plane that is an etcd member is healthy when its local etcd member answers, its API server is
-    ready and its kubelet's `/healthz` answers. A node that is not yet part of a cluster is checked
-    like a node without Kubernetes.
 
 ## Each kind of failure leaves the node in a known state
 
@@ -246,7 +232,7 @@ boot itself, and chalkd runs the health check's checks on the spot. While the bo
 chalkctl waits. Once systemd finished starting the boot and the image's health timeout passed,
 the time a counted boot has to become healthy, the boot has settled. A settled boot of a blessed
 image that fails the checks for a minute in a row stops the command, with what failed. A check
-that fails once, such as an etcd health check that answered late, does not stop it. Nothing rolls
+that fails once, such as a health hook that answered late, does not stop it. Nothing rolls
 back.
 
 `chalkctl upgrade --rollback` boots the image before again on request, while the inactive slot

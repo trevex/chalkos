@@ -141,17 +141,19 @@ func (w *lineWriter) String() string {
 }
 
 // An OS CA rotation started while a rotation of lab holds lab's run lock waits for it, naming its
-// holder, and begins once it is released; the rotation of lab, paused, stays recorded beside it.
+// holder, and begins once it is released; the rotation of lab, stopped, stays recorded beside it.
 func TestOSCARotationWaitsForAClusterRotation(t *testing.T) {
 	l := newRotationLab(t)
-	if err := l.rotate("serviceAccountKey"); err != nil {
-		t.Fatal(err)
+	// cp2's unit granted the materials does not start again, so the rotation of lab stops.
+	l.Nodes["cp2"].Stuck = []string{"chalktest.service"}
+	if err := l.rotate("tokenKey", "--timeout", "200ms"); err == nil {
+		t.Fatal("the rotation of tokenKey did not stop at cp2")
 	}
-	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/serviceAccountKey (pid 7)")
+	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/tokenKey (pid 7)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := &lineWriter{want: "waiting for the run of lab (chalkctl rotate lab/serviceAccountKey (pid 7))", waiting: make(chan struct{})}
+	out := &lineWriter{want: "waiting for the run of lab (chalkctl rotate lab/tokenKey (pid 7))", waiting: make(chan struct{})}
 	l.ta.app.stdout = out
 	done := make(chan error, 1)
 	go func() { done <- l.rotate("os-ca") }()
@@ -171,8 +173,8 @@ func TestOSCARotationWaitsForAClusterRotation(t *testing.T) {
 	if s.Rotation == nil || s.Rotation.Phase != clustersecrets.PhaseAccept || !s.Rotation.Applied {
 		t.Errorf("the OS CA's rotation is %v, want its accept phase applied", s.Rotation)
 	}
-	if r := s.RotationOf("lab"); r == nil || r.Target != "serviceAccountKey" || r.Phase != clustersecrets.PhaseRefresh {
-		t.Errorf("lab's rotation is %v, want serviceAccountKey paused after its refresh", r)
+	if r := s.RotationOf("lab"); r == nil || r.Target != "tokenKey" || r.Phase != clustersecrets.PhaseAccept || r.Applied {
+		t.Errorf("lab's rotation is %v, want tokenKey stopped in its accept phase", r)
 	}
 }
 
@@ -182,7 +184,7 @@ func TestOSCARotationWaitsForAClusterRotation(t *testing.T) {
 // secrets file is free again for that rotation's save.
 func TestOSCARotationWithOutDoesNotWaitForARunLock(t *testing.T) {
 	l := newRotationLab(t)
-	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/serviceAccountKey (pid 7)")
+	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/tokenKey (pid 7)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +195,7 @@ func TestOSCARotationWithOutDoesNotWaitForARunLock(t *testing.T) {
 	defer cancel()
 	err = l.rotateWith(ctx, "os-ca", "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json"))
 	var locked *engine.LockedError
-	if !errors.As(err, &locked) || locked.Holder != "chalkctl rotate lab/serviceAccountKey (pid 7)" {
+	if !errors.As(err, &locked) || locked.Holder != "chalkctl rotate lab/tokenKey (pid 7)" {
 		t.Fatalf("rotate os-ca --out while lab's run lock is held = %v, want the run lock's refusal", err)
 	}
 	if _, err := os.Stat(out); err == nil {

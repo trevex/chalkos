@@ -1,69 +1,4 @@
 {
-  "bgp": {
-    "after": [
-      "networkd",
-      "links"
-    ],
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [
-      "bgp",
-      "bfd-firewall"
-    ],
-    "reload": [
-      "frr.service"
-    ],
-    "restart": [],
-    "run": [],
-    "start": false,
-    "when": ""
-  },
-  "bgp-speaker": {
-    "after": [
-      "networkd",
-      "links"
-    ],
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "frr.service"
-    ],
-    "run": [],
-    "start": true,
-    "when": "(size(((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"BGPSpeaker\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].BGPSpeaker : {})) > 0) != (size(((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"BGPSpeaker\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].BGPSpeaker : {})) > 0)"
-  },
-  "chalkd-cluster": {
-    "after": [
-      "kubernetes"
-    ],
-    "chalkd": "kubernetes:restart",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [],
-    "run": [],
-    "start": false,
-    "when": "facts.cluster != oldFacts.cluster || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Cluster\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Cluster\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Flannel\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Flannel\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"chalkos.dev/v1alpha1\" in config && \"Endpoint\" in config[\"chalkos.dev/v1alpha1\"]) ? config[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"chalkos.dev/v1alpha1\" in oldConfig && \"Endpoint\" in oldConfig[\"chalkos.dev/v1alpha1\"]) ? oldConfig[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec))"
-  },
-  "chalkd-materials": {
-    "after": [
-      "kubernetes"
-    ],
-    "chalkd": "kubernetes:reload",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [],
-    "run": [],
-    "start": false,
-    "when": "(cel.bind(was, oldFacts.materials, cel.bind(gets, facts.materials, was == null || gets == null ? was != gets : was.materials.filter(k, k != \"nodeCA\").map(k, k + \"=\" + was.materials[k]) != gets.materials.filter(k, k != \"nodeCA\").map(k, k + \"=\" + gets.materials[k]))) || (cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Node\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Node : {}), d.exists(n, d[n].spec.type == \"controlplane\")) && cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Addon\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten() != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Addon\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Addon : {}), d.map(n, d[n].spec)).map(s, s.objects).flatten())) && !(facts.cluster != oldFacts.cluster || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Cluster\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Cluster\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Flannel\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Flannel\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"chalkos.dev/v1alpha1\" in config && \"Endpoint\" in config[\"chalkos.dev/v1alpha1\"]) ? config[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"chalkos.dev/v1alpha1\" in oldConfig && \"Endpoint\" in oldConfig[\"chalkos.dev/v1alpha1\"]) ? oldConfig[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec)))"
-  },
   "chrony": {
     "chalkd": "",
     "hint": null,
@@ -92,72 +27,6 @@
     "run": [],
     "start": false,
     "when": "cel.bind(d, ((\"time.chalkos.dev/v1alpha1\" in config && \"TimeSync\" in config[\"time.chalkos.dev/v1alpha1\"]) ? config[\"time.chalkos.dev/v1alpha1\"].TimeSync : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"time.chalkos.dev/v1alpha1\" in oldConfig && \"TimeSync\" in oldConfig[\"time.chalkos.dev/v1alpha1\"]) ? oldConfig[\"time.chalkos.dev/v1alpha1\"].TimeSync : {}), d.map(n, d[n].spec))"
-  },
-  "cluster-registry": {
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [
-      "cluster-registry"
-    ],
-    "reload": [],
-    "restart": [
-      "chalkos-registry.service"
-    ],
-    "run": [],
-    "start": true,
-    "when": "cel.bind(d, ((\"storage.chalkos.dev/v1alpha1\" in config && \"Volume\" in config[\"storage.chalkos.dev/v1alpha1\"]) ? config[\"storage.chalkos.dev/v1alpha1\"].Volume : {}), d.map(n, d[n].spec)).filter(s, s.mountPoint != null && (s.mountPoint == \"/var/lib/chalkos-registry\" || \"/var/lib/chalkos-registry\".startsWith(s.mountPoint + \"/\"))) != cel.bind(d, ((\"storage.chalkos.dev/v1alpha1\" in oldConfig && \"Volume\" in oldConfig[\"storage.chalkos.dev/v1alpha1\"]) ? oldConfig[\"storage.chalkos.dev/v1alpha1\"].Volume : {}), d.map(n, d[n].spec)).filter(s, s.mountPoint != null && (s.mountPoint == \"/var/lib/chalkos-registry\" || \"/var/lib/chalkos-registry\".startsWith(s.mountPoint + \"/\")))"
-  },
-  "containerd-config": {
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "chalkos-containerd-config.service",
-      "containerd.service"
-    ],
-    "run": [],
-    "start": false,
-    "when": "cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Cluster\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)).map(s, s.images.pause) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Cluster\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)).map(s, s.images.pause)"
-  },
-  "controlplane-ports": {
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "chalkos-controlplane.service"
-    ],
-    "run": [],
-    "start": false,
-    "when": "cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Node\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Node : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Node\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Node : {}), d.map(n, d[n].spec))"
-  },
-  "kubernetes": {
-    "after": [
-      "networkd",
-      "links",
-      "controlplane-ports",
-      "cluster-registry",
-      "registry-mirrors"
-    ],
-    "chalkd": "",
-    "hint": {
-      "file": "/run/chalkos/kubernetes/prepare.error",
-      "text": "the node runs no kubelet: preparation failed"
-    },
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "chalkos-kubernetes.service",
-      "kubelet.service"
-    ],
-    "run": [],
-    "start": true,
-    "when": "cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Node\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Node : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Node\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Node : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"chalkos.dev/v1alpha1\" in config && \"Host\" in config[\"chalkos.dev/v1alpha1\"]) ? config[\"chalkos.dev/v1alpha1\"].Host : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"chalkos.dev/v1alpha1\" in oldConfig && \"Host\" in oldConfig[\"chalkos.dev/v1alpha1\"]) ? oldConfig[\"chalkos.dev/v1alpha1\"].Host : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"networkd.chalkos.dev/v1alpha1\" in config && \"Network\" in config[\"networkd.chalkos.dev/v1alpha1\"]) ? config[\"networkd.chalkos.dev/v1alpha1\"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) != cel.bind(d, ((\"networkd.chalkos.dev/v1alpha1\" in oldConfig && \"Network\" in oldConfig[\"networkd.chalkos.dev/v1alpha1\"]) ? oldConfig[\"networkd.chalkos.dev/v1alpha1\"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) || facts.cluster != oldFacts.cluster || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Cluster\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Cluster\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Cluster : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"Flannel\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"Flannel\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].Flannel : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"chalkos.dev/v1alpha1\" in config && \"Endpoint\" in config[\"chalkos.dev/v1alpha1\"]) ? config[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"chalkos.dev/v1alpha1\" in oldConfig && \"Endpoint\" in oldConfig[\"chalkos.dev/v1alpha1\"]) ? oldConfig[\"chalkos.dev/v1alpha1\"].Endpoint : {}), d.map(n, d[n].spec)) || cel.bind(was, oldFacts.materials, cel.bind(gets, facts.materials, was == null || gets == null ? was != gets : was.materials.filter(k, k != \"nodeCA\").map(k, k + \"=\" + was.materials[k]) != gets.materials.filter(k, k != \"nodeCA\").map(k, k + \"=\" + gets.materials[k])))"
   },
   "links": {
     "after": [
@@ -191,34 +60,5 @@
     "run": [],
     "start": false,
     "when": ""
-  },
-  "registry-credentials": {
-    "chalkd": "",
-    "hint": null,
-    "kinds": [
-      "Registry"
-    ],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "chalkos-registry-credentials.service",
-      "kubelet.service"
-    ],
-    "run": [],
-    "start": false,
-    "when": ""
-  },
-  "registry-mirrors": {
-    "chalkd": "",
-    "hint": null,
-    "kinds": [],
-    "outputs": [],
-    "reload": [],
-    "restart": [
-      "chalkos-registry-mirrors.service"
-    ],
-    "run": [],
-    "start": false,
-    "when": "cel.bind(d, ((\"oci.chalkos.dev/v1alpha1\" in config && \"Mirror\" in config[\"oci.chalkos.dev/v1alpha1\"]) ? config[\"oci.chalkos.dev/v1alpha1\"].Mirror : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"oci.chalkos.dev/v1alpha1\" in oldConfig && \"Mirror\" in oldConfig[\"oci.chalkos.dev/v1alpha1\"]) ? oldConfig[\"oci.chalkos.dev/v1alpha1\"].Mirror : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"oci.chalkos.dev/v1alpha1\" in config && \"Registry\" in config[\"oci.chalkos.dev/v1alpha1\"]) ? config[\"oci.chalkos.dev/v1alpha1\"].Registry : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"oci.chalkos.dev/v1alpha1\" in oldConfig && \"Registry\" in oldConfig[\"oci.chalkos.dev/v1alpha1\"]) ? oldConfig[\"oci.chalkos.dev/v1alpha1\"].Registry : {}), d.map(n, d[n].spec)) || cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"ClusterRegistry\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].ClusterRegistry : {}), d.map(n, d[n].spec)) != cel.bind(d, ((\"kubernetes.chalkos.dev/v1alpha1\" in oldConfig && \"ClusterRegistry\" in oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"]) ? oldConfig[\"kubernetes.chalkos.dev/v1alpha1\"].ClusterRegistry : {}), d.map(n, d[n].spec)) || (size(((\"kubernetes.chalkos.dev/v1alpha1\" in config && \"ClusterRegistry\" in config[\"kubernetes.chalkos.dev/v1alpha1\"]) ? config[\"kubernetes.chalkos.dev/v1alpha1\"].ClusterRegistry : {})) > 0 && cel.bind(d, ((\"networkd.chalkos.dev/v1alpha1\" in config && \"Network\" in config[\"networkd.chalkos.dev/v1alpha1\"]) ? config[\"networkd.chalkos.dev/v1alpha1\"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])) != cel.bind(d, ((\"networkd.chalkos.dev/v1alpha1\" in oldConfig && \"Network\" in oldConfig[\"networkd.chalkos.dev/v1alpha1\"]) ? oldConfig[\"networkd.chalkos.dev/v1alpha1\"].Network : {}), d.map(n, has(d[n].spec.network) ? (type(d[n].spec.network) == list ? d[n].spec.network : [d[n].spec.network]).map(s, type(s) == map && has(s.address) ? s.address : null) : [])))"
   }
 }

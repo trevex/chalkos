@@ -1,14 +1,11 @@
 # The images a release of chalkos publishes, by the name of the repository each is pushed to below
-# ghcr.io/trevex/chalkos: kubernetes-<minor>-<platform> for each Kubernetes minor
-# modules/node/kubernetes/releases.nix marks publish, and router-<platform>, on metal and KVM.
+# ghcr.io/trevex/chalkos: <repository>-<platform> for each kind of image below, on metal and KVM.
 # Each is mkImage's image, with its repository and tag besides: the tag is v<version> of
 # version.nix, which the images record as their tag, with the commit's revision. They carry no OS
 # CA, so in maintenance mode they accept any client until they are installed, and are unsigned:
 # whoever enrols Secure Boot keys signs them. Their manifests name chalkos's source, its licence
-# Apache-2.0 and, as the time they were created, the commit's. A Kubernetes image is named
-# kubernetes-<platform> whatever its minor, so chalkctl upgrade --image finds the nodes of the
-# previous minor by its name. A KVM image also carries its containerDisk, which a release pushes to
-# <name>-disk, such as router-kvm-disk, with the same tag.
+# Apache-2.0 and, as the time they were created, the commit's. A KVM image also carries its
+# containerDisk, which a release pushes to <name>-disk, such as base-kvm-disk, with the same tag.
 {
   self,
   lib,
@@ -35,23 +32,9 @@ let
   // lib.optionalAttrs (self ? lastModifiedDate) {
     "org.opencontainers.image.created" = created;
   };
-  # Each kind of image: the start of its repository's and of its image's name, and its modules.
-  kinds =
-    lib.mapAttrsToList (minor: _: {
-      repository = "kubernetes-${minor}";
-      name = "kubernetes";
-      modules = [
-        self.nixosModules.kubernetes
-        { chalkos.kubernetes.version = minor; }
-      ];
-    }) (lib.filterAttrs (_: release: release.publish) self.lib.kubernetesReleases)
-    ++ [
-      {
-        repository = "router";
-        name = "router";
-        modules = [ self.nixosModules.router ];
-      }
-    ];
+  # Each kind of image, { repository; name; modules; }: the start of its repository's and of its
+  # image's name, and its modules. A release publishes no node images for now.
+  kinds = [ ];
   imagesOf =
     kind:
     let

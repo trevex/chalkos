@@ -21,10 +21,8 @@ The navigation has one section per reader and two that every reader shares:
 | Get started | `get-started/` | a reader new to chalkos | explanation, tutorial |
 | Guides | `guides/` | an operator or image author who follows one project through | tutorial |
 | Operate nodes | `operate/` | operator | how-to |
-| Run Kubernetes | `kubernetes/` | operator running Kubernetes | how-to |
-| Run a router | `router/` | operator running routers | how-to |
 | Build images | `build/` | image author | how-to |
-| How chalkos works | `how-it-works/node/`, `how-it-works/kubernetes/`, `how-it-works/router/` | everyone | explanation |
+| How chalkos works | `how-it-works/node/` | everyone | explanation |
 | Reference | `reference/` | everyone | reference |
 | Contribute | `contribute/` | contributor | how-to, explanation |
 
@@ -66,14 +64,13 @@ These pages are generated and never edited by hand:
 
 | Page | Generated from | By |
 | --- | --- | --- |
-| `docs/reference/cli/` | the command trees of chalkctl, chalklab, chalkbuild and chalkcfg, with their help in `pkg/chalkctl/help.go`, `pkg/chalkctl/flavors/*/help.go`, `pkg/chalklab/help.go`, `pkg/chalkbuild/help.go` and `pkg/chalkcfg/help.go` | `docgen cli` |
-| `docs/reference/kinds.md` | the JSON Schemas of the kinds of an image with the Kubernetes flavor and of a router image's, declared in `modules/node/kinds/builtin/`, `modules/node/kubernetes/kinds.nix` and the `kinds.nix` files of `modules/node/router/`, and of fleet documents and the lab file, `pkg/fleet/schemas/*.json` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json` | `docgen kinds` |
+| `docs/reference/cli/` | the command trees of chalkctl, chalklab, chalkbuild and chalkcfg, with their help in `pkg/chalkctl/help.go`, `pkg/chalklab/help.go`, `pkg/chalkbuild/help.go` and `pkg/chalkcfg/help.go` | `docgen cli` |
+| `docs/reference/kinds.md` | the JSON Schemas of the kinds of the image without a flavor, `plain-metal` of `nix/testing/fixtures.nix`, declared in `modules/node/kinds/`, and of fleet documents and the lab file, `pkg/fleet/schemas/*.json` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json` | `docgen kinds` |
 | `docs/reference/mkimages.md`, `docs/reference/image-options.md`, `docs/reference/extension-api.md` | the arguments of `mkImage` and `mkImages` in `lib/images-arguments.nix` and the option declarations of the node modules, as nixosOptionsDoc's JSON; their openings, and the table of `chalkosLib` that ends the extension API, in `nix/docs/templates` | `docgen options` |
-| `docs/reference/builtins.md` | the schemas, `facts.json`, `outputs.json` and `effects.json` of an image with the Kubernetes flavor, of one without a flavor and of a router image, which the node modules in `modules/node/` declare | `docgen builtins` |
-| `docs/reference/api.md` | the proto files of the node API and of each flavor's API, `api/chalkos/*/v1/*.proto`, through the template `api/markdown.tmpl` | protoc-gen-doc in `buf.gen.yaml` |
+| `docs/reference/builtins.md` | the schemas, `facts.json`, `outputs.json` and `effects.json` of the image without a flavor, which the node modules in `modules/node/` declare | `docgen builtins` |
+| `docs/reference/api.md` | the proto files of the node API, the hook protocol and the checker's API, `api/chalkos/*/v1/*.proto`, through the template `api/markdown.tmpl` | protoc-gen-doc in `buf.gen.yaml` |
 | the navigation region of `zensical.toml` | the command trees | `docgen cli` |
 | `docs/includes/abbreviations.md` | the first sentence of each entry of `docs/reference/glossary.md` | `docgen abbr` |
-| `docs/includes/features-router.md`, `docs/includes/features-kubernetes.md` | the features each flavor declares with `chalkosLib.internal.feature`: option, default, what images carry and the kinds | `featuresTable` in `nix/docs/default.nix` |
 | the regions of cards of the section index pages | the `title` and `description` of the pages each region names | `docgen cards` |
 
 To change one, change its source and regenerate all of them:
@@ -144,7 +141,7 @@ Pick the fence by what the block holds:
 
 ````markdown
 ```console
-$ chalkctl status cp1
+$ chalkctl status node1
 ```
 ````
 
@@ -152,11 +149,11 @@ Output comes from a real run. Shorten long output with a line holding only `...`
 rest unchanged. Break a command longer than about 100 characters with ` \` and indent the
 continuation by two spaces.
 
-A block that is a file names it in its `title`, such as `title="nodes/w1.yaml"`. Show whole config
+A block that is a file names it in its `title`, such as `title="nodes/node1.yaml"`. Show whole config
 documents, with `apiVersion`, `kind`, `metadata.name` and `spec`, so `docgen yaml` checks them.
 
 A value the reader replaces is a placeholder in angle brackets, such as `<node>` or `<db-key>`.
-Explain each one next to the block. Tutorials use the lab's real names, `cp1` and `w1`, instead.
+Explain each one next to the block. Tutorials use the lab's real names, such as `node1`, instead.
 A whole config document uses concrete names, because `docgen yaml` refuses `<node>` as a name.
 Write a placeholder flag value with `=`, as in `--fingerprint=<fingerprint>`. Without it, the
 shell and `docgen check` read the `<` as a redirection and report the flag as missing its value.
@@ -166,7 +163,7 @@ chalkctl install <node> --fingerprint=<fingerprint>
 ```
 
 A comment in a block explains a decision, not the next line:
-`# A single control plane has no API server while it reboots.`
+`# One node at a time keeps the cluster's quorum.`
 
 ## Links
 
@@ -176,7 +173,7 @@ anchor. The generated reference has predictable anchors:
 
 | Target | Path and anchor |
 | --- | --- |
-| A command | `reference/cli/` and the command path joined with underscores: `cli/chalkctl_etcd_leave.md`; a flag is `#flag-` and its long name: `cli/chalkctl_upgrade.md#flag-image` |
+| A command | `reference/cli/` and the command path joined with underscores: `cli/chalkctl_node_revoke.md`; a flag is `#flag-` and its long name: `cli/chalkctl_upgrade.md#flag-image` |
 | An option | its page, `mkimages.md`, `image-options.md` or `extension-api.md`, and its name in lower case, keeping only letters, digits, `-` and `_`, with `<name>` and `*` dropped: `mkimages.md#imagesmodules`, `image-options.md#chalkosdiskespsize` |
 | An API method, message or enum | `method-`, `message-` or `enum-` and the name in lower case without dots: `api.md#method-upgrade` |
 | A kind | its name in lower case: `kinds.md#systemdisk` |
@@ -203,14 +200,14 @@ follows wrappers such as `sudo`, `env`, `nix run .#chalklab --` and `nix develop
 reports a `chalkctl`, `chalklab`, `chalkbuild` or `chalkcfg` command, subcommand or flag that
 does not exist, a single-dash long flag and a flag missing its value. It also reports `--secrets` on a
 command that reads with a client file: `chalkctl status`, `logs`, `disks` of a named node,
-`node diag`, `node routes`, `etcd members` and `registry list`. Positional arguments and
+and `node diag`. Positional arguments and
 flag values are not checked, so placeholders such as `<node>` pass. For a page whose block runs
 `chalkctl upgrade` with a `--dry-run` flag and `chalkctl status` with `-insecure`, it reports:
 
 ```text
 docgen: commands in the documentation that chalkctl, chalklab, chalkbuild and chalkcfg do not have:
 docs/operate/example.md:8: chalkctl upgrade --config lab.json --dry-run: chalkctl upgrade has no flag --dry-run
-docs/operate/example.md:9: chalkctl status cp1 -insecure: chalkctl status has no flag -i
+docs/operate/example.md:9: chalkctl status node1 -insecure: chalkctl status has no flag -i
 ```
 
 Commands shown in prose or in a `text` block are not checked, so show commands in shell blocks.
@@ -222,11 +219,11 @@ nix develop -c go run ./cmd/docgen check docs
 
 `docgen yaml` reads every `yaml` block and checks each document whose group is `chalkos.dev`, a
 subdomain of it, or the group of a kind the examples declare, such as `rack.example.org` or
-`bgp.example.org`, as `chalkctl validate` checks a node's files: against the schemas of an image
-with the Kubernetes flavor and the examples' kinds, and of the fleet documents and the lab file. A
-kind the image does not declare, a misspelled field or a value of the wrong type fails, and the
-error names the page's line the document starts on. Documents of other groups, such as Kubernetes
-objects, fragments without an `apiVersion` and documents that are not objects are not checked.
+`hardware.example.org`, as `chalkctl validate` checks a node's files: against the schemas of the
+image with the examples' extensions, `examples-metal` of `nix/testing/fixtures.nix`, and of the
+fleet documents and the lab file. A kind the image does not declare, a misspelled field or a value
+of the wrong type fails, and the error names the page's line the document starts on. Documents of
+other groups, such as an extension's that no example declares, fragments without an `apiVersion` and documents that are not objects are not checked.
 
 The `docs` check also runs nixfmt's parser over every `nix` block. A block whose `title` names a
 `.nix` file is a whole file and must parse as one. A block without such a title is a fragment and

@@ -33,7 +33,6 @@ the fleet documents.
 | List a node's disks and partitions | `chalkctl disks <node>` | reader |
 | List the diagnostics a node's image offers | `chalkctl node diag <node>` | reader |
 | Run a diagnostic | `chalkctl node diag <node> <diagnostic> <parameter>=<value>` | the role the diagnostic lists |
-| Show a router's routes | `chalkctl node routes <node>` | reader |
 
 ## Configure a node
 
@@ -73,7 +72,7 @@ the fleet documents.
 | Pull an image's OCI layout, keeping its digest, to push it elsewhere | `chalkctl image pull --layout <reference> <dir>` | nothing |
 | Install an image and leave it staged | `chalkctl upgrade <node> --until stage` | operator |
 | Make a staged image boot next | `chalkctl node activate <node>` | operator |
-| Reboot a node, drained first | `chalkctl node reboot <node>` | operator |
+| Reboot a node, held by its flavor around the reboot | `chalkctl node reboot <node>` | operator |
 | Boot the image from before the last upgrade | `chalkctl upgrade <node> --rollback` | operator |
 
 ## Manage access and certificates
@@ -88,15 +87,13 @@ the fleet documents.
 | Drop a name's cutoff | `chalkctl node unrevoke <name>` | secrets file |
 | Drop the cutoffs whose certificates have all expired | `chalkctl node prune-revoked` | secrets file |
 
-## Run Kubernetes
+## Run a flavor's operations
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Bootstrap the first control plane | `chalkctl bootstrap <node>` | admin |
-| Write a kubeconfig for the cluster's admins | `chalkctl kubeconfig --out=<file>` | secrets file |
-| List etcd's members | `chalkctl etcd members` | reader |
-| Take a control plane out of etcd | `chalkctl etcd leave <node>` | admin |
-| Remove the etcd member of a node that is gone | `chalkctl etcd remove-member <node>` | admin |
+| Run an operation of the images' flavor | `chalkctl run <flavor> <operation>` or `chalkctl <flavor> <operation>` | what the operation's help names |
+| Run one hook of a node's flavor | `chalkctl node hook <node> <hook> --arg <name>=<value>` | the role the hook declares |
+| Show the record of a cluster's last run | `chalkctl runs describe` | nothing |
 
 ## Run a lab
 
@@ -105,13 +102,12 @@ the lab's state alone.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Start the VMs, install the nodes and bootstrap the cluster | `chalklab create` | secrets file |
+| Start the VMs, install the nodes and write a client file | `chalklab create` | secrets file |
 | Show the VMs, their forwarded ports and the lab's files | `chalklab status` | nothing |
 | Print and follow a node's serial console | `chalklab console <node>` | nothing |
 | Sign a copy of an image with the lab's db key | `chalklab sign <dir> --out=<signed-dir>` | nothing |
 | Start a lab again after the host rebooted | `chalklab start` | nothing |
 | Stop the VMs and remove the lab's state | `chalklab destroy` | nothing |
 
-Sources: the help of each command in `pkg/chalkctl/help.go`, `pkg/chalkctl/flavors/*/help.go` and
-`pkg/chalklab/help.go`, the roles of `pkg/chalkd/server.go` and the flavors' permissions, and
-`pkg/chalkctl/credentials.go`.
+Sources: the help of each command in `pkg/chalkctl/help.go` and `pkg/chalklab/help.go`, the
+roles of `pkg/chalkd/server.go`, and `pkg/chalkctl/credentials.go`.

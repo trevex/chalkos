@@ -16,9 +16,6 @@ An output is a directory of files that a program of the image renders from docum
 renders and checks every output before a delivery changes anything. When a render or a check
 fails, chalkd refuses the whole delivery, and the node keeps the config it runs.
 
-See it in a full extension: [Render bird.conf](../guides/bgp-extension.md#render-birdconf) of the
-BGP guide renders bird's config and checks it with bird's parser.
-
 ## Before you begin
 
 You need a kind whose documents the service needs, as [Declare a config kind](declare-a-kind.md)
@@ -127,7 +124,7 @@ has besides Go's own, such as `quote` and `refuse`, and how it prints a missing 
 `text/template` prints a value as it is and escapes nothing for the file's format. A field of type
 `lib.types.str` with a line break can then add lines of its own to the rendered file, such as a
 directive of the service's config. Constrain each field that lands in a file in its schema, for
-example with `lib.types.strMatching`, as the BGP extension does for interface names, or print it
+example with `lib.types.strMatching`, as for an interface name, or print it
 with `quote` or `json`, which escape quotes and line breaks. `hardware.env.tmpl` quotes every
 value.
 
@@ -267,9 +264,8 @@ chalkos.outputs.myapp-conf.check = chalkosLib.check.run [
 `chalkosLib.check.each` runs the program once for each file a glob matches, with `$FILE` replaced
 by the file's path, for a renderer that writes a file per document. A config that names files the
 node alone holds, such as credentials, needs the check to stand in for them first. That takes a
-program of your own: the check of `bird-conf` in
-[Render bird.conf](../guides/bgp-extension.md#render-birdconf) is a script that defines each
-password constant before it runs `bird -p`. A compiled program does the same without a shell, as
+program of your own, such as one that defines each password constant the config names before it
+runs the service's own parser. A compiled program does this without a shell, as
 [Keep an image shell-free](shell-free.md#write-small-programs-without-a-shell) shows.
 
 ## Test the output

@@ -16,10 +16,6 @@ A test runs a config through the checks chalkd runs for a delivery: the kinds' s
 rules, the validators, every output's renderer and check, and the plan of effects. It runs them in
 the Nix sandbox, without a node, and compares what it got with what the test expects.
 
-See it in a full extension:
-[Keep the rendered file as golden files](../guides/bgp-extension.md#keep-the-rendered-file-as-golden-files)
-of the BGP guide tests bird's config, an effect, a change rule and a validator.
-
 ## Before you begin
 
 You need an image flake made with `mkImages`, as [Your first image flake](first-image.md) makes
@@ -62,9 +58,7 @@ same, only its files are not compared. The
 
 Besides the extension's tests, an image carries chalkos's tests of its `chrony` and `networkd`
 outputs, one per config file of `modules/node/examples`, such as `chrony-servers` and
-`networkd-vlan`. An image with the Kubernetes flavor's BGP speaker also carries the speaker's tests,
-whose names start with `kubernetes-bgp-`, such as `kubernetes-bgp-unnumbered` and
-`kubernetes-bgp-new-asn`.
+`networkd-vlan`.
 
 ## Golden files hold what an output renders
 
@@ -109,7 +103,7 @@ git add tests/server
 
 A store path in a rendered file changes whenever a dependency of the image changes, so the test
 writes the hash of each store path as `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`, in the results and in the
-golden files alike. A router image's `unbound.conf` holds this line:
+golden files alike. A resolver's rendered `unbound.conf` holds this line:
 
 ```text
   trust-anchor-file: "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-dns-root-data-2025-04-14/root.key"

@@ -1,40 +1,56 @@
 package config
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
+	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/trevex/chalkos/pkg/schema/schematest"
 )
+
+// workloadSchema is a kind of an extension whose spec names an image and a versioned image.
+const workloadSchema = `{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Workload", "type": "object",
+	"properties": {
+		"apiVersion": {"const": "demo.example.org/v1alpha1"}, "kind": {"const": "Workload"},
+		"metadata": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+		"spec": {"type": "object", "properties": {
+			"images": {"type": "object", "properties": {
+				"app": {"type": "string", "format": "image-reference"},
+				"agent": {"type": "string", "format": "versioned-image-reference"}
+			}}
+		}}
+	},
+	"x-chalkos-kind": {"group": "demo.example.org", "version": "v1alpha1", "kind": "Workload", "multiple": true}
+}`
 
 // Every image reference with a tag and no digest draws a line naming its document and field; a
 // pinned one draws none.
 func TestUnpinnedImages(t *testing.T) {
 	const digest = "@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d"
-	pinned := map[string]string{}
-	for field, ref := range kubetest.DocumentImages {
-		if field != "proxy" {
-			pinned[field] = ref + digest
-		}
-	}
-	s := kubernetesSet(t, "{images: "+kubetest.DocumentImagesWith(t, pinned)+"}")
-	got := s.Documents().UnpinnedImages(allSchemas(t))
-	want := `Cluster "default": images.proxy: registry.k8s.io/kube-proxy:v1.37.1 names a tag but no digest, so nodes pull whatever the tag points to when they pull; pin it as registry.k8s.io/kube-proxy:v1.37.1@sha256:<digest>`
-	if len(got) != 1 || got[0] != want {
-		t.Errorf("UnpinnedImages() = %q, want [%q]", got, want)
-	}
-	all := kubernetesSet(t, "{}").Documents().UnpinnedImages(allSchemas(t))
-	if len(all) != len(kubetest.DocumentImages) || !strings.Contains(strings.Join(all, "\n"), `Cluster "default": images.flannel: `+kubetest.DocumentImages["flannel"]+" names a tag") {
-		t.Errorf("UnpinnedImages() = %q, want a line for each of the Cluster's images", all)
-	}
-}
-
-// kubernetesSet is minimal for a Kubernetes worker with the Cluster spec given.
-func kubernetesSet(t *testing.T, spec string) *Set {
-	t.Helper()
-	s, err := NewSet(mustParse(t, minimal+kubetest.ClusterDoc("default", spec)+kubetest.NodeDoc("default", "{type: worker}")), allSchemas(t))
+	files := schematest.Files(t, schematest.Builtin)
+	files["demo.example.org_v1alpha1_Workload.json"] = []byte(workloadSchema)
+	schemas, err := schema.LoadFiles(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	workload := func(app, agent string) []string {
+		t.Helper()
+		s, err := NewSet(mustParse(t, minimal+"---\napiVersion: demo.example.org/v1alpha1\nkind: Workload\nmetadata: {name: default}\nspec: {images: {app: "+app+", agent: "+agent+"}}\n"), schemas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Documents().UnpinnedImages(schemas)
+	}
+	got := workload("registry.example/app:v1.2.3"+digest, "registry.example/agent:v1.0.0")
+	want := `Workload "default": images.agent: registry.example/agent:v1.0.0 names a tag but no digest, so nodes pull whatever the tag points to when they pull; pin it as registry.example/agent:v1.0.0@sha256:<digest>`
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("UnpinnedImages() = %q, want [%q]", got, want)
+	}
+	if all := workload("registry.example/app:v1.2.3", "registry.example/agent:v1.0.0"); len(all) != 2 {
+		t.Errorf("UnpinnedImages() = %q, want a line for each of the Workload's images", all)
+	}
+	if none := workload("registry.example/app:v1.2.3"+digest, "registry.example/agent:v1.0.0"+digest); len(none) != 0 {
+		t.Errorf("UnpinnedImages() = %q, want none for pinned images", none)
+	}
 }

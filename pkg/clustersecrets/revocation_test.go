@@ -258,7 +258,7 @@ func TestTrustGenerationMoves(t *testing.T) {
 	gen := s.TrustGeneration
 	rotateThrough(t, &s, "cas", "lab", func(int) {})
 	if s.TrustGeneration != gen {
-		t.Error("a rotation of the Kubernetes CAs moved the trust generation")
+		t.Error("a rotation of the cluster's CAs moved the trust generation")
 	}
 	if err := s.AddCluster("edge", "", now); err != nil {
 		t.Fatal(err)

@@ -3,19 +3,17 @@
 {
   lib,
   flakeLib,
-  flavors,
 }:
 let
   inherit (lib) mkOption types;
   chalkosLib = import ../../lib/chalkos.nix { inherit lib; };
   inherit (chalkosLib.internal) schema kindTypes;
-  inherit (import ./lib.nix { inherit lib flakeLib flavors; })
+  inherit (import ./lib.nix { inherit lib flakeLib; })
     fails
     refuses
     etcJSON
     installer
     worker
-    router
     ;
 
   demoModule =
@@ -108,38 +106,8 @@ let
   # Forces the schemas an image ships, and with them the checks of its kinds' names.
   schemasOf = config: config.system.build.chalkosSchemas.drvPath;
 
-  # The metal image with Kubernetes and no extra modules.
-  kubernetesImage = worker [ ];
-  # The metal image without a flavor.
-  plainImage =
-    (flakeLib.mkImage {
-      name = "worker-metal";
-      platform = "metal";
-    }).nixos.config;
-  # A router image, and the kinds it adds.
-  routerImage = router [ ];
-  routerKinds = [
-    "AddressSet"
-    "BGP"
-    "BGPPeer"
-    "CommunityList"
-    "DHCPRelay"
-    "DHCPSubnet"
-    "FirewallPolicy"
-    "FirewallZone"
-    "NAT64"
-    "NATRule"
-    "NextHop"
-    "PolicyRoute"
-    "PrefixList"
-    "Resolver"
-    "Router"
-    "RoutingPolicy"
-    "TimeServer"
-    "VRF"
-    "WireGuard"
-    "WireGuardPeer"
-  ];
+  # The metal image without a flavor and extra modules.
+  plainImage = worker [ ];
   hasChalkcfg = packages: lib.any (p: lib.getName p == "chalkcfg") packages;
   # The options of the Peering kind: a nested group, a nullOr submodule, a list of submodules,
   # attribute sets of submodules and of strings, and a secretRef.
@@ -209,22 +177,10 @@ let
   kindNames = config: map (k: k.kind) (kindsOf config);
   builtinFixture =
     file: builtins.fromJSON (builtins.readFile (../fixtures/kinds/builtin + "/${file}"));
-  # The paths of the fields a kind's schema s marks with x-chalkos-fixed, in name order: the walk
-  # descends into properties and into the branches of an anyOf that have properties, and stops at
-  # a marked node, a nullable field's anyOf among them, and at list items and map values.
-  fixedPathsOf =
-    prefix: s:
-    if s ? "x-chalkos-fixed" then
-      [ (lib.removeSuffix "." prefix) ]
-    else
-      lib.concatLists (
-        lib.mapAttrsToList (name: fixedPathsOf "${prefix}${name}.") (s.properties or { })
-        ++ map (fixedPathsOf prefix) (lib.filter (b: b ? properties) (s.anyOf or [ ]))
-      );
   builtinSchema =
     kind:
     let
-      k = kubernetesImage.chalkos.kinds.${kind};
+      k = plainImage.chalkos.kinds.${kind};
     in
     schema.kindSchema {
       inherit kind;
@@ -252,17 +208,6 @@ let
       multiple = false;
       inherit spec;
     }).properties.spec;
-  # The schema of a kind, withheld or not, whose field x is a Kubernetes object.
-  objectsKind =
-    withheld:
-    schema.kindSchema {
-      kind = "T";
-      group = "t.example.org";
-      version = "v1";
-      multiple = false;
-      inherit withheld;
-      spec.x = mkOption { type = kindTypes.kubernetesObject; };
-    };
   # The schema of a single option of the given type.
   propOf = type: (specOf { x = mkOption { inherit type; }; }).properties.x;
   # The x-chalkos-unique of a field of the type given, declared with unique.
@@ -283,19 +228,19 @@ let
       multiple = false;
       inherit state spec;
     };
-  # The state of a node that holds a Kubernetes share, as the Kubernetes flavor names it.
+  # The state of a node that holds a cluster share.
   shareState = {
     fact = "share";
-    description = "the node holds a Kubernetes share";
+    description = "the node holds a cluster share";
     remedy = "reinstall the node";
   };
   # The rule fixed = "node" generates for the field x, with messageExpression when given.
   fixedNodeRuleOf =
     messageExpression:
     {
-      description = "The field x stays once the node holds a Kubernetes share.";
+      description = "The field x stays once the node holds a cluster share.";
       rule = "facts.share == null || self == oldSelf";
-      message = "the config changes x; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node";
+      message = "the config changes x; it is fixed once the node holds a cluster share, so keep it, or reinstall the node";
       takes = "refuse";
     }
     // lib.optionalAttrs (messageExpression != null) { inherit messageExpression; };
@@ -388,11 +333,11 @@ in
   testRefRefuses = {
     expr = map (a: fails (kindTypes.ref a).name) [
       {
-        kind = "VRF";
+        kind = "Lane";
         reserved = [ "Default" ];
       }
       {
-        kind = "VRF";
+        kind = "Lane";
         reserve = [ "default" ];
       }
       { reserved = [ "default" ]; }
@@ -487,7 +432,7 @@ in
               version = "v1";
               state = {
                 fact = "share";
-                description = "the node holds\na Kubernetes share";
+                description = "the node holds\na cluster share";
               };
               spec.name = chalkosLib.mkOption {
                 type = types.str;
@@ -980,8 +925,8 @@ in
         ];
     expected =
       let
-        str = fixedNodeRuleOf ''"the config changes x from " + oldSelf + " to " + self + "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node"'';
-        list = fixedNodeRuleOf ''"the config changes x from " + oldSelf.join(", ") + " to " + self.join(", ") + "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node"'';
+        str = fixedNodeRuleOf ''"the config changes x from " + oldSelf + " to " + self + "; it is fixed once the node holds a cluster share, so keep it, or reinstall the node"'';
+        list = fixedNodeRuleOf ''"the config changes x from " + oldSelf.join(", ") + " to " + self.join(", ") + "; it is fixed once the node holds a cluster share, so keep it, or reinstall the node"'';
       in
       [
         [ str ]
@@ -1002,10 +947,10 @@ in
       }).properties.spec.properties.x."x-chalkos-rules";
     expected = [
       {
-        description = "The field x stays once the node holds a Kubernetes share.";
+        description = "The field x stays once the node holds a cluster share.";
         rule = "facts.share == null || self == oldSelf";
-        message = "the config changes x; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster";
-        messageExpression = ''"the config changes x from " + oldSelf + " to " + self + "; it is fixed once the node holds a Kubernetes share, so keep it, or reinstall the node into a new cluster"'';
+        message = "the config changes x; it is fixed once the node holds a cluster share, so keep it, or reinstall the node into a new cluster";
+        messageExpression = ''"the config changes x from " + oldSelf + " to " + self + "; it is fixed once the node holds a cluster share, so keep it, or reinstall the node into a new cluster"'';
         takes = "refuse";
       }
     ];
@@ -1029,7 +974,7 @@ in
         }).properties.spec.properties.net.properties.x."x-chalkos-rules";
     expected = [
       null
-      "The field net.x stays once the node holds a Kubernetes share."
+      "The field net.x stays once the node holds a cluster share."
     ];
   };
   # fixed = "cluster" marks the field itself with x-chalkos-fixed, and nothing else: it adds no
@@ -1370,7 +1315,7 @@ in
           "NO_FALLBACK_SECRET"
           "ENGINE_CHANGE"
           "db.acme.example/ENGINE_CHANGE"
-          "kubernetes.chalkos.dev/REVOKED_LIST_FULL"
+          "example.chalkos.dev/LIST_FULL"
           "Engine"
           "db.acme.example/"
           "-/X"
@@ -1596,22 +1541,15 @@ in
         ];
     expected = [ false ] ++ lib.replicate 7 true;
   };
-  testBuiltinKindsOfKubernetesImage = {
-    expr = lib.sort lib.lessThan (kindNames kubernetesImage);
+  testBuiltinKindsOfAPlainImage = {
+    expr = lib.sort lib.lessThan (kindNames plainImage);
     expected = [
-      "Addon"
-      "BGPPeer"
-      "BGPSpeaker"
-      "Cluster"
-      "ClusterRegistry"
       "Endpoint"
-      "Flannel"
       "Host"
       "Link"
       "Mirror"
       "NetDev"
       "Network"
-      "Node"
       "Registry"
       "Secret"
       "SystemDisk"
@@ -1619,92 +1557,11 @@ in
       "Volume"
     ];
   };
-  # BGP's kinds belong to Kubernetes images that carry the feature: an image that leaves it out
-  # and an image without a flavor accept neither.
-  testKubernetesBGPKinds = {
-    expr = {
-      groups = map (k: kubernetesImage.chalkos.kinds.${k}.group) [
-        "BGPSpeaker"
-        "BGPPeer"
-      ];
-      without = lib.intersectLists [
-        "BGPSpeaker"
-        "BGPPeer"
-      ] (kindNames (worker [ { chalkos.kubernetes.bgp.enable = false; } ]));
-      plain = lib.intersectLists [
-        "BGPSpeaker"
-        "BGPPeer"
-      ] (kindNames plainImage);
-    };
-    expected = {
-      groups = [
-        "kubernetes.chalkos.dev"
-        "kubernetes.chalkos.dev"
-      ];
-      without = [ ];
-      plain = [ ];
-    };
-  };
-  testImageWithoutKubernetesHasNoNode = {
-    expr = lib.elem "Node" (kindNames plainImage);
-    expected = false;
-  };
-  testImageWithoutKubernetesHasNoKubernetesKinds = {
-    expr = lib.intersectLists [
-      "Addon"
-      "Cluster"
-      "Flannel"
-    ] (kindNames plainImage);
-    expected = [ ];
-  };
-  # The kinds of router.chalkos.dev exist on router images alone, and their schemas lie in the
-  # fixtures, which pkg/router/derive's test holds to the kinds the router's model reads, as the
-  # validator router reads those the image declares.
-  testRouterKindsOnRouterImagesAlone = {
-    expr = {
-      router = lib.attrNames (
-        lib.filterAttrs (_: k: k.group == "router.chalkos.dev") routerImage.chalkos.kinds
-      );
-      fixtures = map (
-        file: lib.removeSuffix ".json" (lib.removePrefix "router.chalkos.dev_v1alpha1_" file)
-      ) (lib.attrNames (builtins.readDir ../fixtures/kinds/router));
-      kubernetes = lib.attrNames (
-        lib.filterAttrs (_: k: k.group == "router.chalkos.dev") kubernetesImage.chalkos.kinds
-      );
-      plain = lib.intersectLists routerKinds (kindNames plainImage);
-    };
-    expected = {
-      router = routerKinds;
-      fixtures = routerKinds;
-      kubernetes = [ ];
-      plain = [ ];
-    };
-  };
-  # chalkos-render's golden test and the router rules' tests read these fixtures, so they are the
-  # router image's schemas.
-  testRouterSchemasMatchFixtures = {
-    expr = map (
-      kind: routerImage.system.build.chalkosKindSchemas."router.chalkos.dev_v1alpha1_${kind}.json"
-    ) routerKinds;
-    expected = map (
-      kind:
-      builtins.fromJSON (
-        builtins.readFile (../fixtures/kinds/router + "/router.chalkos.dev_v1alpha1_${kind}.json")
-      )
-    ) routerKinds;
-  };
-  testImageWithoutKubernetesHasRegistryAndMirror = {
-    expr = lib.subtractLists (kindNames plainImage) [
-      "Registry"
-      "Mirror"
-    ];
-    expected = [ ];
-  };
-  # Registries and endpoints as containerd takes them: IPv6 hosts in brackets, endpoints with a
+  # Registries and endpoints as an OCI client takes them: IPv6 hosts in brackets, endpoints with a
   # scheme and an optional path.
   testMirrorEndpoints =
     let
-      spec = kubernetesImage.chalkos.kinds.Mirror.spec;
+      spec = plainImage.chalkos.kinds.Mirror.spec;
       registry = spec.registry.type.check;
       endpoint = spec.endpoints.type.nestedTypes.elemType.check;
     in
@@ -1760,136 +1617,6 @@ in
         ];
       };
     };
-  # Flannel is a kind only where flannel is the pod network.
-  testFlannelKindFollowsTheProvider = {
-    expr = lib.elem "Flannel" (kindNames (worker [ { chalkos.cni.provider = "none"; } ]));
-    expected = false;
-  };
-  # A Kubernetes object: an object with apiVersion, kind and metadata, and any other field.
-  testKubernetesObjectSchema = {
-    expr = (objectsKind true).properties.spec.properties.x;
-    expected = {
-      type = "object";
-      properties = {
-        apiVersion = {
-          type = "string";
-          minLength = 1;
-        };
-        kind = {
-          type = "string";
-          minLength = 1;
-        };
-        metadata.type = "object";
-      };
-      required = [
-        "apiVersion"
-        "kind"
-        "metadata"
-      ];
-      "x-chalkos-kubernetes-object" = true;
-    };
-  };
-  # A kind whose spec embeds Kubernetes objects, at any depth, is withheld: the services would see
-  # the Secrets among them hidden by content alone.
-  testKubernetesObjectsWithheld = {
-    expr = {
-      withheld = fails (objectsKind true);
-      notWithheld = fails (objectsKind false);
-      nested = fails (
-        schema.kindSchema {
-          kind = "T";
-          group = "t.example.org";
-          version = "v1";
-          multiple = false;
-          spec.a.b = mkOption { type = types.listOf kindTypes.kubernetesObject; };
-        }
-      );
-    };
-    expected = {
-      withheld = false;
-      notWithheld = true;
-      nested = true;
-    };
-  };
-  # Extensions declare no raw objects.
-  testKubernetesObjectIsNotPublic = {
-    expr =
-      (worker [
-        (
-          { chalkosLib, ... }:
-          {
-            chalkos.kinds.Demo = {
-              group = "demo.example.org";
-              version = "v1alpha1";
-              spec.x = mkOption { type = chalkosLib.types.kubernetesObject or null; };
-            };
-          }
-        )
-      ]).chalkos.kinds.Demo.spec.x.type;
-    expected = null;
-  };
-  # The cluster domain is a lower-case DNS name without the root's dot: CoreDNS's Corefile, the
-  # service account issuer and the API server's certificate take it as written.
-  testClusterDomain = {
-    expr = lib.genAttrs [
-      "cluster.local"
-      "k8s.example.org"
-      "Cluster.local"
-      "cluster.local."
-      "a b"
-      "a}"
-    ] kubernetesImage.chalkos.kinds.Cluster.spec.domain.type.check;
-    expected = {
-      "cluster.local" = true;
-      "k8s.example.org" = true;
-      "Cluster.local" = false;
-      "cluster.local." = false;
-      "a b" = false;
-      "a}" = false;
-    };
-  };
-  # The longest service-account token lifetime is an hour by default and within the API server's
-  # bounds, an hour to 2^32 seconds.
-  testClusterMaxTokenExpiration =
-    let
-      option = kubernetesImage.chalkos.kinds.Cluster.spec.serviceAccount.maxTokenExpirationSeconds;
-    in
-    {
-      expr = {
-        inherit (option) default;
-        accepts = lib.genAttrs [ "3599" "3600" "86400" "4294967296" "4294967297" ] (
-          s: option.type.check (lib.toInt s)
-        );
-      };
-      expected = {
-        default = 3600;
-        accepts = {
-          "3599" = false;
-          "3600" = true;
-          "86400" = true;
-          "4294967296" = true;
-          "4294967297" = false;
-        };
-      };
-    };
-  # Every node of a Kubernetes cluster holds its endpoint, domain, families, ranges and token
-  # lifetime alike; the images, the components' flags and the nodes' parts of the pod ranges may
-  # differ.
-  testClusterFixedFields = {
-    expr = fixedPathsOf "" (builtinSchema "Cluster");
-    expected = [
-      "spec.dnsIPs.ipv4"
-      "spec.dnsIPs.ipv6"
-      "spec.domain"
-      "spec.endpoint"
-      "spec.ipFamilies"
-      "spec.podCIDRs.ipv4"
-      "spec.podCIDRs.ipv6"
-      "spec.serviceAccount.maxTokenExpirationSeconds"
-      "spec.serviceCIDRs.ipv4"
-      "spec.serviceCIDRs.ipv6"
-    ];
-  };
   # An endpointRef field is the object {name, port}, which names the core Endpoint kind.
   testEndpointRefSchema = {
     expr = propOf chalkosLib.types.endpointRef;
@@ -1947,7 +1674,7 @@ in
   # refuses them, which pkg/rules tests.
   testEndpointHost =
     let
-      host = kubernetesImage.chalkos.kinds.Endpoint.spec.host.type.check;
+      host = plainImage.chalkos.kinds.Endpoint.spec.host.type.check;
     in
     {
       expr = map host [
@@ -1969,10 +1696,6 @@ in
     expr = map builtinSchema [
       "Host"
       "Endpoint"
-      "Flannel"
-      "Cluster"
-      "Addon"
-      "Node"
       "Registry"
       "Mirror"
       "Secret"
@@ -1983,10 +1706,6 @@ in
     expected = map builtinFixture [
       "chalkos.dev_v1alpha1_Host.json"
       "chalkos.dev_v1alpha1_Endpoint.json"
-      "kubernetes.chalkos.dev_v1alpha1_Flannel.json"
-      "kubernetes.chalkos.dev_v1alpha1_Cluster.json"
-      "kubernetes.chalkos.dev_v1alpha1_Addon.json"
-      "kubernetes.chalkos.dev_v1alpha1_Node.json"
       "oci.chalkos.dev_v1alpha1_Registry.json"
       "oci.chalkos.dev_v1alpha1_Mirror.json"
       "chalkos.dev_v1alpha1_Secret.json"
@@ -1996,13 +1715,13 @@ in
     ];
   };
   # chalkd's tests carry out the built-in effects and grants from these fixtures, so they are the
-  # effects.json and services.json of an image with the Kubernetes flavor.
+  # effects.json and services.json of a plain image.
   testBuiltinEffectsMatchFixture = {
-    expr = effectsOf kubernetesImage;
+    expr = effectsOf plainImage;
     expected = builtins.fromJSON (builtins.readFile ../fixtures/kinds/effects.json);
   };
   testBuiltinServicesMatchFixture = {
-    expr = servicesOf kubernetesImage;
+    expr = servicesOf plainImage;
     expected = builtins.fromJSON (builtins.readFile ../fixtures/kinds/services.json);
   };
   testGrantLoadsItsSecrets = {
@@ -2011,7 +1730,7 @@ in
   };
   # A shell on a node queries the config with chalkcfg; the installer has no config to query.
   testImageHasChalkcfg = {
-    expr = hasChalkcfg kubernetesImage.environment.systemPackages;
+    expr = hasChalkcfg plainImage.environment.systemPackages;
     expected = true;
   };
   testInstallerHasNoChalkcfg = {
@@ -2039,12 +1758,13 @@ in
   testEffectsReachChalkd = {
     expr =
       (effectsOf (withBird {
+        chalkos.flavor = "acmedb";
         chalkos.effects.bird = {
           when = "facts.share != oldFacts.share";
           restart = [ "bird.service" ];
           start = true;
           run = "birdc  configure";
-          chalkd = "kubernetes:reload";
+          chalkd = "acmedb:reload";
         };
       })).bird;
     expected = {
@@ -2058,7 +1778,7 @@ in
         "configure"
       ];
       start = true;
-      chalkd = "kubernetes:reload";
+      chalkd = "acmedb:reload";
       hint = null;
     };
   };
@@ -2479,48 +2199,41 @@ in
         documentsNone = true;
       };
     };
-  # An effect's chalkd action, or a run of chalkd whose subcommand names a flavor of chalkos, names
-  # the image's flavor; another flavor fails. chalkd's own subcommands and a flavor's command
-  # without the flavor's name name no flavor.
+  # An effect's chalkd action names the image's flavor: another flavor's, or any on an image
+  # without a flavor, fails.
   testEffectOfAnotherFlavorFails = {
     expr =
       map
         (
-          e:
+          { flavor, chalkd }:
           fails (
             effectsOf (withBird {
+              chalkos.flavor = flavor;
               chalkos.effects.bird = {
                 when = "true";
-              }
-              // e;
+                inherit chalkd;
+              };
             })
           )
         )
         [
-          { chalkd = "router:reload"; }
-          { run = "/nix/store/x-chalkd/bin/chalkd router x"; }
-          { chalkd = "kubernetes:restart"; }
-          { run = "/nix/store/x-chalkd/bin/chalkd load-config"; }
-          { run = "/nix/store/x-chalkd/bin/chalkd \tload-config"; }
-          { run = "/nix/store/x-chalkd/bin/chalkd kubernetes vxlan-rule"; }
-          { run = "/nix/store/x-chalkd/bin/chalkd vxlan-rule"; }
           {
-            run = [
-              "/nix/store/x-chalkd/bin/chalkd"
-              "router"
-              "x"
-            ];
+            flavor = "acmedb";
+            chalkd = "otherdb:reload";
+          }
+          {
+            flavor = null;
+            chalkd = "acmedb:reload";
+          }
+          {
+            flavor = "acmedb";
+            chalkd = "acmedb:restart";
           }
         ];
     expected = [
       true
       true
       false
-      false
-      false
-      false
-      false
-      true
     ];
   };
   testEffectHintReachesChalkd = {
@@ -2616,8 +2329,6 @@ in
             lib.concatStringsSep " " output.render
           ) != null;
         tests = lib.filter (lib.hasPrefix "networkd-") (lib.attrNames withDemo.chalkos.tests);
-        # The router's examples are tests of router images alone.
-        routerTests = lib.any (lib.hasPrefix "router-") (lib.attrNames withDemo.chalkos.tests);
       };
     expected = {
       inputs = [
@@ -2633,7 +2344,6 @@ in
         "networkd-static"
         "networkd-vlan"
       ];
-      routerTests = false;
     };
   };
   # chalkos-links replays the physical ports' add events once chalkos-config has rendered the
@@ -2729,16 +2439,16 @@ in
         "nosuid"
         "nodev"
         "noexec"
-        "size=176M"
-        "nr_inodes=180224"
+        "size=80M"
+        "nr_inodes=81920"
       ];
       extension = [
         "mode=0755"
         "nosuid"
         "nodev"
         "noexec"
-        "size=240M"
-        "nr_inodes=245760"
+        "size=144M"
+        "nr_inodes=147456"
       ];
     };
   };
@@ -2869,11 +2579,8 @@ in
         effect = true;
       };
     };
-  testKubernetesImageDirectoryHasKubernetesFacts = {
-    expr = builtins.attrNames kubernetesImage.chalkos.imageDirectory.facts;
-    expected = [ "kubernetes" ];
-  };
-  testImageDirectoryWithoutKubernetesHasNoFacts = {
+  # A plain image's directory holds no flavor's facts.
+  testPlainImageDirectoryHasNoFacts = {
     expr = plainImage.chalkos.imageDirectory.facts;
     expected = { };
   };
@@ -3207,44 +2914,27 @@ in
       etc = true;
     };
   };
-  # Every image declares the facts of the storage kinds' rules, and an image with Kubernetes
-  # the materials, of which it keeps the kind and the hashes of the other keys, and the cluster file
-  # the kubelet's restart rules read; the fallback secret reaches the command that checks it alone.
+  # Every image declares the facts of the storage kinds' rules; the fallback secret reaches the
+  # command that checks it alone.
   testBuiltinFacts = {
     expr =
       let
-        defined = kubernetesImage.system.build.chalkosFactDefinitions;
+        defined = plainImage.system.build.chalkosFactDefinitions;
       in
       {
         names = lib.attrNames defined;
-        plain = lib.attrNames plainImage.system.build.chalkosFactDefinitions;
-        inherit (defined) recorded materials cluster;
+        inherit (defined) recorded;
         disks = lib.last defined.disks.command == "disks" && !(defined.disks ? inputs);
         fallback =
           lib.last defined.fallback.command == "fallback" && defined.fallback.inputs == [ "fallbackSecret" ];
       };
     expected = {
       names = [
-        "cluster"
-        "disks"
-        "fallback"
-        "materials"
-        "recorded"
-      ];
-      plain = [
         "disks"
         "fallback"
         "recorded"
       ];
       recorded.file = "/state/storage/storage.json";
-      materials = {
-        file = "/state/kubernetes/materials.json";
-        fields = [
-          "kind"
-          "materials"
-        ];
-      };
-      cluster.file = "/run/chalkos/kubernetes/cluster.json";
       disks = true;
       fallback = true;
     };
@@ -3390,7 +3080,7 @@ in
   testTestsOnBuild = {
     expr =
       let
-        off = kubernetesImage;
+        off = plainImage;
         on = worker [ { chalkos.testsOnBuild = true; } ];
         tested = c: lib.elem "chalkos-tests" (map (d: d.name) c.chalkos.imageDirectory.checks);
       in
@@ -3415,7 +3105,6 @@ in
             {
               name = "worker-metal";
               platform = "metal";
-              modules = [ flavors.kubernetes ];
             }
           ];
         };

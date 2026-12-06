@@ -22,10 +22,8 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/flavor"
-	"github.com/trevex/chalkos/pkg/identity"
 	"github.com/trevex/chalkos/pkg/imagecheck"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
@@ -287,19 +285,16 @@ func TestInstallInPlaceOnAnImageOfAnotherName(t *testing.T) {
 	}
 }
 
-// checkerStore is the store of an image whose system /nix/store/x holds a checker, the fixture
-// schemas and, unless empty, the image.json given, as install.Store reads it.
+// checkerStore is the store of an image whose system /nix/store/x holds a checker and the
+// fixture schemas, as install.Store reads it.
 type checkerStore string
 
-func newCheckerStore(t *testing.T, imageJSON string) checkerStore {
+func newCheckerStore(t *testing.T) checkerStore {
 	t.Helper()
 	root := t.TempDir()
 	system := filepath.Join(root, "nix/store/x")
 	writeFile(t, filepath.Join(system, "sw/bin/chalkd"), "")
 	schematest.Copy(t, filepath.Join(system, "etc/chalkos/schemas"), sdktest.Schemas...)
-	if imageJSON != "" {
-		writeFile(t, filepath.Join(system, kubernetes.ImageFile), imageJSON)
-	}
 	return checkerStore(root)
 }
 
@@ -340,7 +335,7 @@ func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	s := sdktest.Maintenance()
 	s.Installer = true
-	st := newCheckerStore(t, "")
+	st := newCheckerStore(t)
 	validate := filepath.Join(t.TempDir(), "validate")
 	writeFile(t, validate, "#!/bin/sh\necho '{\"refusals\": [{\"kind\": \"SystemDisk\", \"name\": \"system\", \"path\": \"spec.disk\", \"message\": \"the image takes no such disk\"}]}'\n")
 	if err := os.Chmod(validate, 0o755); err != nil {
@@ -360,16 +355,15 @@ func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 	}
 }
 
-// TestInstallFromPartsSendsTheImageContract sends the installer the schemas and image.json
-// of the image it installs, which it translates the config for, and the share, which the
-// installer's Kubernetes plugin checks once the image checked the config.
+// TestInstallFromPartsSendsTheImageContract sends the installer the schemas of the image it
+// installs, which it checks the config with, and the node's materials, which the installer writes
+// once the image checked the config.
 func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	ta := newTestApp(t)
-	withKind(t, ta, kubernetes.KindWorker)
+	flavorCluster(t, ta.fleetFile, secretstest.Flavor)
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
 	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
-	writeFile(t, filepath.Join(imageDir, "facts", "kubernetes.json"), testImageJSON)
-	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	declared, err := json.Marshal(secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,12 +373,12 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(imageDir, "metadata.json"), strings.Replace(string(md), `"flavor": ""`, `"flavor": "kubernetes"`, 1))
+	writeFile(t, filepath.Join(imageDir, "metadata.json"), strings.Replace(string(md), `"flavor": ""`, `"flavor": "chalktest"`, 1))
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	s := sdktest.Maintenance()
 	s.Installer = true
-	// The installer's image carries no flavor; all its plugins read the sent image's facts.
-	s.Plugins = chalkdtest.Plugins(t, s, flavor.None)
+	// The installer's image carries no flavor.
+	s.Plugins = chalkdtest.Plugins(t, flavor.None)
 	// The installer's own image has no schemas: the config checks against those sent alone.
 	none := t.TempDir()
 	if err := os.Mkdir(filepath.Join(none, imagecontract.SchemasDir), 0o755); err != nil {
@@ -393,7 +387,7 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	sdktest.LoadContract(t, s, none)
 	var got install.PartsRequest
 	var checked install.Checked
-	checkingFromParts(s, newCheckerStore(t, testImageJSON), &got, new([]byte), &checked)
+	checkingFromParts(s, newCheckerStore(t), &got, new([]byte), &checked)
 	addr := ta.startNode(t, s)
 	if err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--fingerprint", s.Fingerprint, "--image", imageDir}, addr)); err != nil {
 		t.Fatal(err)
@@ -401,16 +395,18 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if _, ok := got.Section.Disks[storage.SystemDisk]; !ok {
 		t.Errorf("install request section = %+v, want the one of the installer's translation", got.Section)
 	}
-	var id identity.Identity
-	if err := json.Unmarshal(checked.Config.Identity, &id); err != nil {
-		t.Fatal(err)
+	if checked.Config.Version == "" {
+		t.Errorf("checked config = %+v, want it translated for the image sent", checked.Config)
 	}
-	if k, _, _ := kubernetes.NodeIdentityOf(id); checked.Config.Version == "" || k.NodeName != "n1" {
-		t.Errorf("checked config = %+v, kubernetes = %+v; want both translated for the image sent", checked.Config, k)
+	// The installer writes the node's materials: n1, no coordinator, holds its client leaf.
+	state := t.TempDir()
+	for _, write := range checked.State {
+		if err := write(state); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// The installer writes the node's materials.
-	if share, ok := installedMaterials(t, checked.State); !ok || share.Node() != "n1" {
-		t.Errorf("the materials the install writes: %v, for %q", ok, share.Node())
+	if _, err := materials.Read(filepath.Join(state, "materials"), "client"); err != nil {
+		t.Errorf("the materials the install writes: %v", err)
 	}
 }
 

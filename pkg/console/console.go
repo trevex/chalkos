@@ -29,30 +29,6 @@ type Tab interface {
 	View(width, height int) string
 }
 
-// NetworkSection is a tab whose flavor adds BGP to the Network tab, as the Kubernetes flavor's
-// speaker does. The console asks the first tab that applies to the node.
-type NetworkSection interface {
-	// NetworkBGP reads the flavor's local BGP status; nil hides the section.
-	//
-	// The Network tab calls it in a tea.Cmd's goroutine, alongside Update, and on the tab as given
-	// in Options.Tabs rather than the tab Update last returned. It must use only what the tab was
-	// built with, such as its client, and no state that Update changes.
-	NetworkBGP(ctx context.Context) (*nodev1.BGPStatus, error)
-}
-
-// networkBGP reads BGP through the first of tabs that applies to the node and adds to the Network
-// tab.
-func networkBGP(tabs []Tab) func(context.Context, *nodev1.InfoResponse) (*nodev1.BGPStatus, error) {
-	return func(ctx context.Context, info *nodev1.InfoResponse) (*nodev1.BGPStatus, error) {
-		for _, t := range tabs {
-			if n, ok := t.(NetworkSection); ok && t.Applies(info) {
-				return n.NetworkBGP(ctx)
-			}
-		}
-		return nil, nil
-	}
-}
-
 // Capturer is a tab that takes every key while it reads text or a choice, such as a search.
 type Capturer interface {
 	Capturing() bool

@@ -37,23 +37,23 @@ spec:
     w1: {address: 10.0.0.21, files: [nodes/w1.yaml]}
 `
 
-const clusterFiles = `apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Cluster
+const clusterFiles = `apiVersion: demo.example.org/v1alpha1
+kind: Site
 metadata: {name: default}
 spec:
   domain: cluster.local
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Addon
+apiVersion: demo.example.org/v1alpha1
+kind: Bundle
 metadata: {name: monitoring}
 spec:
   objects: []
 `
 
-// nodeFile is a node's file: its Kubernetes Node of the type, its Host of a hostname in .lab, and
+// nodeFile is a node's file: its Role of the type, its Host of a hostname in .lab, and
 // its uplink at the address.
 func nodeFile(name, nodeType, address string) string {
-	return "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: " + nodeType + "}\n---\n" +
+	return "apiVersion: demo.example.org/v1alpha1\nkind: Role\nmetadata: {name: default}\nspec: {type: " + nodeType + "}\n---\n" +
 		"apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: " + name + ".lab}\n---\n" +
 		"apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [" + address + "/24]}}\n"
 }
@@ -149,7 +149,7 @@ func TestNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := kinds(cp1.Documents); !slices.Equal(got, []string{"Cluster/default", "Addon/monitoring", "Node/default", "Host/default", "Network/10-uplink"}) {
+	if got := kinds(cp1.Documents); !slices.Equal(got, []string{"Site/default", "Bundle/monitoring", "Role/default", "Host/default", "Network/10-uplink"}) {
 		t.Errorf("documents of cp1 = %q", got)
 	}
 	if config.Hostname(cp1.Documents) != "cp1.lab" || cp1.ImageName != "node-metal" || cp1.ImageDir != filepath.Join(dir, "images", "node-metal") {
@@ -162,7 +162,7 @@ func TestNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := kinds(w1.Documents); !slices.Equal(got, []string{"Cluster/default", "Addon/monitoring", "Node/default", "Host/default", "Network/10-uplink"}) {
+	if got := kinds(w1.Documents); !slices.Equal(got, []string{"Site/default", "Bundle/monitoring", "Role/default", "Host/default", "Network/10-uplink"}) {
 		t.Errorf("documents of w1 = %q", got)
 	}
 	// A Host whose hostname is null, and no Host, leave the hostname empty for the node's name.
@@ -201,16 +201,16 @@ func TestNodeFilters(t *testing.T) {
 			return out
 		}
 	}
-	c := homelabCluster(t, dir, without("Addon"), without("Host"))
+	c := homelabCluster(t, dir, without("Bundle"), without("Host"))
 	w1, err := c.Node("w1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := kinds(w1.Documents); !slices.Equal(got, []string{"Cluster/default", "Node/default", "Network/10-uplink"}) {
+	if got := kinds(w1.Documents); !slices.Equal(got, []string{"Site/default", "Role/default", "Network/10-uplink"}) {
 		t.Errorf("documents of w1 = %q", got)
 	}
-	if len(seen) != 2 || len(seen[0]) != 5 || slices.Contains(seen[1], "Addon/monitoring") {
-		t.Errorf("the filters saw %q, want the second without the Addon", seen)
+	if len(seen) != 2 || len(seen[0]) != 5 || slices.Contains(seen[1], "Bundle/monitoring") {
+		t.Errorf("the filters saw %q, want the second without the Bundle", seen)
 	}
 }
 
@@ -219,7 +219,7 @@ func TestNodeRefuses(t *testing.T) {
 	dir := homelabDir(t)
 	write(t, dir, "nodes/cp1.yaml", nodeFile("cp1", "controlplane", "10.0.0.11")+"---\n"+clusterFiles)
 	c := homelabCluster(t, dir)
-	if _, err := c.Node("cp1"); err == nil || !strings.Contains(err.Error(), `cluster/all.yaml and nodes/cp1.yaml both hold Cluster "default"`) {
+	if _, err := c.Node("cp1"); err == nil || !strings.Contains(err.Error(), `cluster/all.yaml and nodes/cp1.yaml both hold Site "default"`) {
 		t.Errorf("Node = %v", err)
 	}
 }
@@ -277,7 +277,7 @@ func TestNodesOwnTheirDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := w1.Documents[0].Object["spec"].(map[string]any)["domain"]; got != "cluster.local" {
-		t.Errorf("w1's Kubernetes domain = %v after a change to cp1's", got)
+		t.Errorf("w1's domain = %v after a change to cp1's", got)
 	}
 }
 

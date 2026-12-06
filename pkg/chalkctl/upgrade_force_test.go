@@ -12,15 +12,15 @@ import (
 )
 
 // A repair image reaches a selected unhealthy node through the core API, even while all flavor
-// status calls fail and other control planes are unreachable. Only the new boot must be healthy.
+// status calls fail and other coordinators are unreachable. Only the new boot must be healthy.
 func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
-	l.kubernetesFails = map[string]bool{"cp1": true}
+	l.flavorFails = map[string]bool{"cp1": true}
 	l.sick = map[string]string{"0.1.0": "bootstrap cannot pull the control-plane images"}
 	l.addrs["cp2"], l.addrs["cp3"] = "127.0.0.1:1", "127.0.0.1:1"
-	l.cordoned["cp1"] = true
-	if err := l.upgrade(img, "cp1"); err == nil || !strings.Contains(err.Error(), "API server does not answer") {
+	l.held["cp1"] = true
+	if err := l.upgrade(img, "cp1"); err == nil || !strings.Contains(err.Error(), "the chalktest service does not answer") {
 		t.Fatalf("ordinary upgrade = %v", err)
 	}
 	if got := l.takeEvents(); len(got) != 0 {
@@ -36,8 +36,8 @@ func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	if l.images()["cp1"] != "0.2.0" || len(l.healthChecked["cp1"]) == 0 {
 		t.Error("the repair image was not booted and health-checked")
 	}
-	if !l.cordoned["cp1"] {
-		t.Error("the forced upgrade uncordoned the node")
+	if !l.held["cp1"] {
+		t.Error("the forced upgrade released the node")
 	}
 	if !strings.Contains(l.ta.stdout.String(), "recover: skipping cluster version checks and flavor coordination") {
 		t.Errorf("output lacks the force notice:\n%s", l.ta.stdout)
@@ -67,7 +67,7 @@ func TestUpgradeForceNeedsNodes(t *testing.T) {
 // continue the same image through those steps to a healthy boot.
 func TestUpgradeForceSteps(t *testing.T) {
 	l := newUpgradeLab(t, 1)
-	l.kubernetesFails = map[string]bool{"cp1": true}
+	l.flavorFails = map[string]bool{"cp1": true}
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
 	if err := l.upgrade(img, "cp1", "--recover", "--diff"); err != nil {
 		t.Fatal(err)
@@ -103,12 +103,10 @@ func TestUpgradeForceKeepsValidation(t *testing.T) {
 			var events []string
 			switch what {
 			case "config":
-				for _, f := range []string{"facts/kubernetes.json", "schemas/kubernetes.chalkos.dev_v1alpha1_Node.json"} {
-					if err := os.Remove(filepath.Join(img, f)); err != nil {
-						t.Fatal(err)
-					}
+				if err := os.Remove(filepath.Join(img, "schemas", "networkd.chalkos.dev_v1alpha1_Network.json")); err != nil {
+					t.Fatal(err)
 				}
-				want = `does not accept kind "Node"`
+				want = `does not accept kind "Network"`
 			case "transfer":
 				l.refuseUpgrade = "cp1"
 				want = "receive the store"
@@ -143,36 +141,25 @@ func TestUpgradeForceStopsAtFallback(t *testing.T) {
 	}
 }
 
-// Recovery can replace versions that a live cluster's rollout guards would refuse, while the
-// replacement config still has to suit the image it will boot.
+// Recovery can replace a config whose change a live cluster's rollout guard would refuse, while
+// the replacement config still has to suit the image it will boot.
 func TestUpgradeForceSkipsRolloutGuards(t *testing.T) {
-	for _, what := range []string{"image version", "config version"} {
-		t.Run(what, func(t *testing.T) {
-			l := newUpgradeLab(t, 3)
-			var img, want string
-			if what == "image version" {
-				img = testImageWithKubelet(t, "cp-metal", "0.2.0", "1.38.0")
-				l.rollTo(t, "1.38.0")
-				want = "would be newer than the API server"
-			} else {
-				img = testUpgradeImage(t, "cp-metal", "0.2.0")
-				l.rollTo(t, "1.37.2")
-				want = "which an upgrade does not deliver"
-			}
-			l.runAPIServer("1.37.1")
-			if err := l.upgrade(img, "cp1", "--until", "stage"); err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("ordinary upgrade = %v, want %q", err, want)
-			}
-			if got := l.takeEvents(); len(got) != 0 {
-				t.Fatalf("ordinary upgrade changed nodes: %q", got)
-			}
-			if err := l.upgrade(img, "cp1", "--until", "stage", "--recover"); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := l.takeEvents(), []string{"cp1 upgrade"}; !slices.Equal(got, want) {
-				t.Errorf("events %q, want %q", got, want)
-			}
-		})
+	l := newUpgradeLab(t, 3)
+	img := testUpgradeImage(t, "cp-metal", "0.2.0")
+	l.useRelease(t, "1.37.1")
+	l.rollTo(t, "1.37.2")
+	const want = "which an upgrade does not deliver"
+	if err := l.upgrade(img, "cp1", "--until", "stage"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("ordinary upgrade = %v, want %q", err, want)
+	}
+	if got := l.takeEvents(); len(got) != 0 {
+		t.Fatalf("ordinary upgrade changed nodes: %q", got)
+	}
+	if err := l.upgrade(img, "cp1", "--until", "stage", "--recover"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.takeEvents(), []string{"cp1 upgrade"}; !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
 	}
 }
 
@@ -224,7 +211,7 @@ func TestUpgradeForceRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.takeEvents()
-	l.kubernetesFails = map[string]bool{"cp1": true}
+	l.flavorFails = map[string]bool{"cp1": true}
 	if err := l.run("upgrade", "cp1", "--rollback", "--recover"); err != nil {
 		t.Fatal(err)
 	}

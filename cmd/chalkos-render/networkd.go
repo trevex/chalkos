@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/trevex/chalkos/pkg/networkdschema"
-	"github.com/trevex/chalkos/pkg/router/derive"
 )
 
 // unitSuffix is the file suffix of each networkd kind's units, in the order they are rendered.
@@ -33,7 +32,7 @@ func renderNetworkd(schemas string, in map[string]any, out string) error {
 		}
 		for _, d := range docs {
 			doc, _ := d.(map[string]any)
-			name, err := derive.DocumentName(k.kind, doc)
+			name, err := documentName(k.kind, doc)
 			if err != nil {
 				return err
 			}
@@ -77,9 +76,9 @@ func renderUnit(what string, doc map[string]any, names map[string]networkdschema
 		// The schema refuses a spec property that lacks this annotation; a document that bypassed
 		// it must not render as an empty systemd section name.
 		if name == "" {
-			return "", derive.InternalErrorf("%s: spec.%s has no x-chalkos-networkd-section annotation", what, yamlName)
+			return "", internalErrorf("%s: spec.%s has no x-chalkos-networkd-section annotation", what, yamlName)
 		}
-		for _, body := range derive.OneOrMany(v) {
+		for _, body := range oneOrMany(v) {
 			m, _ := body.(map[string]any)
 			sections = append(sections, section{name: name, keys: names[yamlName].Keys, body: m})
 		}
@@ -102,12 +101,12 @@ func renderUnit(what string, doc map[string]any, names map[string]networkdschema
 			// As for the section name: a key with no annotation fails rather than render as an
 			// empty systemd key.
 			if key == "" {
-				return "", derive.InternalErrorf("%s: %s.%s has no x-chalkos-networkd-key annotation", what, sec.name, yamlKey)
+				return "", internalErrorf("%s: %s.%s has no x-chalkos-networkd-key annotation", what, sec.name, yamlKey)
 			}
-			for _, v := range derive.OneOrMany(v) {
-				value, err := derive.UnitValue(v)
+			for _, v := range oneOrMany(v) {
+				value, err := unitValue(v)
 				if err != nil {
-					return "", derive.Within(fmt.Sprintf("%s: %s.%s", what, sec.name, key), err)
+					return "", within(fmt.Sprintf("%s: %s.%s", what, sec.name, key), err)
 				}
 				lines = append(lines, [2]string{key, value})
 			}

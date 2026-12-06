@@ -17,9 +17,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
+	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/config/slot"
+	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
@@ -297,18 +298,18 @@ func imagePart(data string) *nodev1.ImagePart {
 }
 
 // pulledInstall pushes a small chalkos image, whose contract holds the fixture schemas, a repart
-// definition and the Kubernetes facts, to the registry at host. It returns the header of an install from
-// the installer that pulls the image, as chalkctl sends it, with the worker config and the
-// documents given.
+// definition and the chalktest flavor's facts, to the registry at host. It returns the header of an
+// install from the installer that pulls the image, as chalkctl sends it, with endpointConfig and
+// the documents given.
 func pulledInstall(t *testing.T, host, docs string) *nodev1.InstallHeader {
 	t.Helper()
 	root := strings.Repeat("ab", 32)
 	md := `{"schemaVersion": 0, "id": "chalkos", "name": "worker-metal", "platform": "metal", "rootHash": "` + root + `", "kinds": []}`
 	img := ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"},
-		ociimage.Contract{Metadata: []byte(md), Schemas: fixtureSchemas(t), Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}, Facts: map[string][]byte{"kubernetes": []byte(kubernetestest.Image)}})
+		ociimage.Contract{Metadata: []byte(md), Schemas: fixtureSchemas(t), Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}, Facts: map[string][]byte{"chalktest": []byte(`{"version": 1}`)}})
 	ref := ocitest.Push(t, img, host+"/lab/worker-metal:v1")
 	h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
-	h.Config = workerConfig + "---\n" + docs
+	h.Config = endpointConfig + "---\n" + docs
 	h.Image = &nodev1.ImageHeader{ImageId: "chalkos", Platform: "metal", Architecture: "x86-64", RootHash: bytes.Repeat([]byte{0xab}, 32),
 		Store: imagePart("store"), HashTree: imagePart("hash tree"), Uki: imagePart("uki"), BootLoader: imagePart("boot loader")}
 	h.Origin = &nodev1.InstallHeader_Source{Source: &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: ref}}}}
@@ -318,12 +319,13 @@ func pulledInstall(t *testing.T, host, docs string) *nodev1.InstallHeader {
 // TestInstallPullsTheImage has the installer pull the image an install names in a registry, with
 // the credentials of the Registry of its host in the config the install delivers. It reads the
 // store, hash tree, UKI and boot loader as it reads them from chunks, and takes the repart
-// definitions, schemas and Kubernetes facts from the image's contract layer, which it translates the
+// definitions, schemas and flavor facts from the image's contract layer, which it translates the
 // config with to lay the target out.
 func TestInstallPullsTheImage(t *testing.T) {
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
+	s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 	var got install.PartsRequest
 	var pulled []byte
 	s.FromParts = func(_ context.Context, req install.PartsRequest) error {
@@ -404,12 +406,12 @@ func TestInstallRefusesAPull(t *testing.T) {
 		"in place with a boot loader":         {inPlace: true, code: connect.CodeInvalidArgument, want: "an install in place keeps the node's boot loader"},
 		"with a reference by tag":             {edit: func(h *nodev1.InstallHeader) { h.GetSource().GetOci().Reference = host + "/lab/worker-metal:v1" }, code: connect.CodeInvalidArgument, want: "is no image reference by digest"},
 		"with bad Registry documents": {edit: func(h *nodev1.InstallHeader) {
-			h.Config = workerConfig + "---\n" + strings.Replace(registryConfig(host), "key: token", "key: other", 1)
+			h.Config = endpointConfig + "---\n" + strings.Replace(registryConfig(host), "key: token", "key: other", 1)
 		}, code: connect.CodeInvalidArgument, want: "the Registry and Mirror documents"},
 		"without credentials": {edit: func(h *nodev1.InstallHeader) {
-			h.Config = workerConfig + "---\n" + strings.Replace(registryConfig(host), "s3cret", "wrong", 1)
+			h.Config = endpointConfig + "---\n" + strings.Replace(registryConfig(host), "s3cret", "wrong", 1)
 		}, code: connect.CodeFailedPrecondition, want: "install: pull "},
-		"over HTTPS alone without a Registry": {edit: func(h *nodev1.InstallHeader) { h.Config = workerConfig }, code: connect.CodeFailedPrecondition, want: "plain HTTP to " + host + " is refused"},
+		"over HTTPS alone without a Registry": {edit: func(h *nodev1.InstallHeader) { h.Config = endpointConfig }, code: connect.CodeFailedPrecondition, want: "plain HTTP to " + host + " is refused"},
 		"another header":                      {edit: func(h *nodev1.InstallHeader) { h.Image.Platform = "kvm" }, code: connect.CodeFailedPrecondition, want: "its header describes"},
 	} {
 		t.Run(name, func(t *testing.T) {

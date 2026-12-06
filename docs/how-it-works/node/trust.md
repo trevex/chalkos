@@ -95,7 +95,7 @@ that cluster's node CAs, the trust generation and the two revocation lists. The 
 one that issues first and, while it rotates, the one accepted besides it. `chalkctl install`
 delivers the bundle with the node's certificate, every config delivery carries it, and
 `chalkctl node revoke` and a rotation push a new one. chalkd keeps the OS CAs in
-`/state/chalkd/ca.crt`, which containerd and the cluster registry read, and the rest in
+`/state/chalkd/ca.crt`, which the image's services may read, and the rest in
 `/state/chalkd/trust.json`:
 
 ```json
@@ -144,7 +144,7 @@ The secrets file holds two lists, and every node holds a copy of each:
 
 Each list is kept as its JSON bytes, a version and a signature of the OS CA's key over those bytes.
 A node takes a list only when the signature verifies under an OS CA it trusts, so neither a
-control plane nor anyone in the network path can forge or shorten one. It keeps the higher version
+node that holds a node CA nor anyone in the network path can forge or shorten one. It keeps the higher version
 of each list it has seen, so an older copy changes nothing. The OS CA's rotation signs both lists
 anew at its switch, without a new version. A node refuses a trust bundle whose OS CAs do not
 verify a list it keeps over the bundle's, so the lists it holds always verify after a restart.
@@ -180,8 +180,8 @@ the list now refuses, and logs it:
 chalkd[812]: closed 2 connections authenticated as w1: issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
 ```
 
-Issuers check the lists too. A control plane's `issue-node-certificate` hook, a control plane that
-renews its own certificate, and chalkctl refuse a retired name, and a name whose cutoff lies in the
+Issuers check the lists too. chalkctl, and a flavor plugin that issues node certificates on a
+node, refuse a retired name, and a name whose cutoff lies in the
 future, which a new certificate would not pass. `chalkctl install` refuses a retired name.
 
 ### chalkctl node revoke pushes the lists to every node
@@ -247,13 +247,13 @@ chalkctl: the secrets file is stale: trust generation 6 is older than 8, which c
 ## The signing keys never reach a node
 
 The keys that sign images and the OS CA's key never reach a node. A node holds its own key and,
-on a control plane, the keys of the CAs that issue node certificates and Kubernetes certificates.
+where a flavor lets it hold one, the key of its cluster's node CA.
 
 | Key | Where it lives | Protected by |
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
-| OS CA key and the Kubernetes CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
-| The cluster's node CA key and, with the Kubernetes flavor, the Kubernetes CA keys | STATE of each control plane | The LUKS encryption of STATE. |
+| OS CA key and the node CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
+| The cluster's node CA key, where a flavor lets nodes hold it | STATE of each node that holds it | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |
 | Disk keys of STATE, VAR and encrypted volumes | The LUKS2 header, sealed by the TPM | The TPM and PCR 7. |
@@ -333,7 +333,7 @@ Microsoft's UEFI CA signed unseal the keys as well, as the
 ### The node key can be copied
 
 The node key is a file. Root on the node, or anyone who unlocks STATE, can copy it and act as
-the node on the API. On a Kubernetes node, the copy can also renew the certificate before it
+the node on the API. On a node whose flavor plugin renews the certificate, the copy can also renew it before it
 expires, so expiry alone does not end it. `chalkctl node revoke` refuses every certificate of the
 name issued before its cutoff, the copy's included, on every node whose chalkd holds the new list.
 A key that the TPM generates and keeps cannot leave the TPM, and only that TPM could sign the TLS

@@ -15,7 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/testwait"
 )
 
-// A check that fails, as before the preparation wrote the control plane's certificates at boot,
+// A check that fails, as before a flavor wrote the certificates it renews at boot,
 // renews nothing: the next check decides again whether anything is due.
 func TestRenewalChecksAgainAfterAFailedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {

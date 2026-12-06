@@ -12,12 +12,9 @@
     ./console.nix
     ./time.nix
     ./network.nix
-    ./frr
     ./flavor.nix
     ./orchestration.nix
     ./secrets.nix
-    ./kubernetes
-    ./router
     ./upgrade.nix
   ];
 }

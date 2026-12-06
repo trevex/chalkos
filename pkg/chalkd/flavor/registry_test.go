@@ -41,17 +41,17 @@ func names(plugins []Plugin) []string {
 
 // The plugin of the image's flavor is active; every plugin is listed, in name order.
 func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
-	r, err := NewRegistry("router", false, fake{name: "router"}, fake{name: "kubernetes"})
+	r, err := NewRegistry("zeta", false, fake{name: "zeta"}, fake{name: "alpha"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(r.All()); !slices.Equal(got, []string{"kubernetes", "router"}) {
+	if got := names(r.All()); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("all %v", got)
 	}
-	if r.Active() == nil || r.Active().Flavor().Name() != "router" || r.Flavor() != "router" {
+	if r.Active() == nil || r.Active().Flavor().Name() != "zeta" || r.Flavor() != "zeta" {
 		t.Errorf("active %v, flavor %q", r.Active(), r.Flavor())
 	}
-	plain, err := NewRegistry("", false, fake{name: "router"})
+	plain, err := NewRegistry("", false, fake{name: "zeta"})
 	if err != nil || plain.Active() != nil || plain.Flavor() != "" || len(plain.All()) != 1 {
 		t.Errorf("a plain image's registry: %v, %v", plain, err)
 	}
@@ -63,11 +63,11 @@ func TestRegistryActivatesTheImagesFlavor(t *testing.T) {
 
 // The registry's SDK flavors are the plugins'.
 func TestRegistryFlavors(t *testing.T) {
-	r, err := NewRegistry("router", false, fake{name: "router"}, fake{name: "kubernetes"})
+	r, err := NewRegistry("zeta", false, fake{name: "zeta"}, fake{name: "alpha"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Flavors(); len(got) != 2 || got[0].Name() != "kubernetes" || got[1].Name() != "router" {
+	if got := r.Flavors(); len(got) != 2 || got[0].Name() != "alpha" || got[1].Name() != "zeta" {
 		t.Errorf("Flavors = %v", got)
 	}
 }
@@ -79,9 +79,9 @@ func TestRegistryRefuses(t *testing.T) {
 		plugins []Plugin
 		want    string
 	}{
-		"unserved": {"acmedb", []Plugin{fake{name: "kubernetes"}},
+		"unserved": {"acmedb", []Plugin{fake{name: "alpha"}},
 			"the image carries the acmedb flavor, which this chalkd was not built with; build chalkd with daemon.Main and the acmedb flavor's plugin (docs/contribute/internals/flavors.md)"},
-		"twice": {"", []Plugin{fake{name: "router"}, fake{name: "router"}}, "two flavors are called router"},
+		"twice": {"", []Plugin{fake{name: "zeta"}, fake{name: "zeta"}}, "two flavors are called zeta"},
 	} {
 		if _, err := NewRegistry(tc.image, false, tc.plugins...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
@@ -92,16 +92,16 @@ func TestRegistryRefuses(t *testing.T) {
 // An image of a flavor without a plugin is served when it declares hooks, which are its programs;
 // a plugin of the flavor is active whether or not the image declares hooks.
 func TestRegistryProgramFlavor(t *testing.T) {
-	r, err := NewRegistry("acmedb", true, fake{name: "kubernetes"})
+	r, err := NewRegistry("acmedb", true, fake{name: "alpha"})
 	if err != nil || r.Flavor() != "acmedb" || r.Active() != nil {
 		t.Errorf("acmedb with hooks: %v, %v", r, err)
 	}
-	if _, err := NewRegistry("acmedb", false, fake{name: "kubernetes"}); err == nil || !strings.Contains(err.Error(), "which this chalkd was not built with") {
+	if _, err := NewRegistry("acmedb", false, fake{name: "alpha"}); err == nil || !strings.Contains(err.Error(), "which this chalkd was not built with") {
 		t.Errorf("acmedb without hooks: %v", err)
 	}
-	r, err = NewRegistry("kubernetes", true, fake{name: "kubernetes"})
-	if err != nil || r.Flavor() != "kubernetes" || r.Active() == nil {
-		t.Errorf("kubernetes with hooks: %v, %v", r, err)
+	r, err = NewRegistry("alpha", true, fake{name: "alpha"})
+	if err != nil || r.Flavor() != "alpha" || r.Active() == nil {
+		t.Errorf("alpha with hooks: %v, %v", r, err)
 	}
 }
 
@@ -112,17 +112,17 @@ func TestRegistryAction(t *testing.T) {
 	act := func(name string) func(context.Context) error {
 		return func(context.Context) error { ran = name; return nil }
 	}
-	r, err := NewRegistry("kubernetes", false,
-		fake{name: "kubernetes", actions: map[string]func(context.Context) error{"restart": act("restart")}},
-		fake{name: "router", actions: map[string]func(context.Context) error{"reload": act("reload")}})
+	r, err := NewRegistry("alpha", false,
+		fake{name: "alpha", actions: map[string]func(context.Context) error{"restart": act("restart")}},
+		fake{name: "zeta", actions: map[string]func(context.Context) error{"reload": act("reload")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := r.Action("kubernetes:restart")
+	run, err := r.Action("alpha:restart")
 	if err != nil || run(context.Background()) != nil || ran != "restart" {
-		t.Errorf("kubernetes:restart: %v, ran %q", err, ran)
+		t.Errorf("alpha:restart: %v, ran %q", err, ran)
 	}
-	plain, err := NewRegistry("", false, fake{name: "kubernetes"})
+	plain, err := NewRegistry("", false, fake{name: "alpha"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +130,10 @@ func TestRegistryAction(t *testing.T) {
 		r          *Registry
 		name, want string
 	}{
-		{r, "router:reload", "no action router:reload: this image carries the kubernetes flavor, not router"},
-		{r, "kubernetes:reload", "the kubernetes flavor has no action reload"},
+		{r, "zeta:reload", "no action zeta:reload: this image carries the alpha flavor, not zeta"},
+		{r, "alpha:reload", "the alpha flavor has no action reload"},
 		{r, "restart", `"restart" names no action as <flavor>:<action>`},
-		{plain, "kubernetes:restart", "no action kubernetes:restart: this image carries no flavor"},
+		{plain, "alpha:restart", "no action alpha:restart: this image carries no flavor"},
 	} {
 		if _, err := tc.r.Action(tc.name); err == nil || err.Error() != tc.want {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)

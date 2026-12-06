@@ -4,84 +4,12 @@
   pkgs,
   self,
   testing,
-  fixtures,
 }:
 let
   inherit (pkgs) lib;
   chalkPkgs = self.packages.${pkgs.stdenv.hostPlatform.system};
-  # The Kubernetes test image, whose units the unit checks run.
-  worker = testing.k8s-kvm.nixos;
-  # The router image of the fixtures, whose rules, outputs and kernel modules the rules check
-  # checks, and whose units the router checks run.
-  router = fixtures.edge-metal.nixos;
-  # Kubernetes images with each feature that is off by default, which the shell checks build:
-  # each must stay free of shells and shell calls.
-  featureImages = {
-    longhorn = self.lib.mkImage {
-      name = "feature-longhorn";
-      platform = "metal";
-      modules = [
-        self.nixosModules.kubernetes
-        { chalkos.kubernetes.longhorn.enable = true; }
-      ];
-    };
-    nvidia-open = nvidiaImage "open";
-    nvidia-proprietary = nvidiaImage "proprietary";
-  };
-  # A Kubernetes image with NVIDIA's driver of the kernel module type, its unfree packages
-  # allowed. Its build compiles the modules against the image's kernel.
-  nvidiaImage =
-    type:
-    self.lib.mkImage {
-      name = "feature-nvidia-${type}";
-      platform = "metal";
-      modules = [
-        self.nixosModules.kubernetes
-        {
-          nixpkgs.config.allowUnfree = true;
-          chalkos.kubernetes.nvidia = {
-            enable = true;
-            kernelModuleType = type;
-          };
-        }
-      ];
-    };
-
-  # Whether every image, of an attribute set holding mkImage's results, that runs Kubernetes runs
-  # the kubelet of the patch release modules/node/kubernetes/releases.nix pins for its minor; the
-  # evaluation fails otherwise, naming what checks them and the images that do not.
-  kubeletsPinned =
-    what: images:
-    let
-      unpinned = lib.attrNames (
-        lib.filterAttrs (
-          _: image:
-          let
-            k = image.nixos.config.chalkos.kubernetes or { enable = false; };
-          in
-          k.enable && k.package.version != self.lib.kubernetesReleases.${k.version}.version
-        ) (lib.filterAttrs (_: image: image ? nixos) images)
-      );
-    in
-    lib.assertMsg (unpinned == [ ])
-      "${what}: the images ${toString unpinned} run a kubelet other than the patch release modules/node/kubernetes/releases.nix pins for their minor";
-
-  # The files the router image renders from its example <example>.yaml, as its test
-  # router-<example> got them: a link to a directory of <output>/<file>, whose store paths have
-  # their hashes written as e's. It fails to build when the test rendered nothing.
-  routerRendered =
-    example:
-    pkgs.runCommand "chalkos-router-${example}-rendered" { } ''
-      dir=${router.config.system.build.chalkosTestResults}/router-${example}/outputs
-      if [ ! -d "$dir" ]; then
-        echo "error: router-${example} rendered nothing; see checks.image-tests" >&2
-        exit 1
-      fi
-      ln -s "$dir" $out
-    '';
-
-  # The ruleset the router image renders from its example <example>.yaml.
-  routerRuleset = example: "${routerRendered example}/router-nftables/ruleset.nft";
+  # The test image, whose units the unit checks run.
+  worker = testing.test-kvm.nixos;
 
   # Runs the script as root of user and network namespaces of its own. In there:
   # - run/ and var/ of the build directory are /run and /var;
@@ -136,21 +64,10 @@ in
 {
   inherit
     chalkPkgs
-    featureImages
-    kubeletsPinned
     prelude
-    router
-    routerRendered
-    routerRuleset
     worker
     ;
   testEnv = import ../testing/env.nix { inherit pkgs self; };
-
-  # The script NixOS runs to load and reload the worker's firewall.
-  firewall =
-    lib.findFirst (lib.hasSuffix "-nftables-rules")
-      (throw "the worker's nftables.service runs no nftables-rules script")
-      worker.config.systemd.services.nftables.serviceConfig.ExecStart;
 
   # Tests skip when a tool or variable is missing, so a check must not pass on skipped or zero tests.
   runTests = command: ''
@@ -169,14 +86,6 @@ in
   # A check that runs the test script as on a node, with the tools given on its PATH. The script
   # is shellchecked, and runs with errexit, nounset and pipefail. It may call the functions of
   # prelude and:
-  # - netns <name>...: starts a network namespace for each name, holds the PID of its process in
-  #   pids[<name>] and defines on_<name>, which runs a command in it;
-  # - veth <namespace>[/<peer link>] <link> <VRF or -> <address>... [-- <peer address>...]: a veth
-  #   pair from the node's link, in the VRF unless -, to the namespace's eth0 or the peer link
-  #   given, with the addresses on either end, both ends up and lo up in the namespace. Neither
-  #   end runs duplicate address detection, so IPv6 addresses are usable at once;
-  # - forwarding: the node forwards both families, with the reverse-path filter off, as on a
-  #   router, whose firewall is the only one;
   # - document <group> <Kind> <name> <spec>: writes the v1alpha1 config document of the JSON spec
   #   where chalkd delivers it;
   # - stub <name>: a sh script stub/<name> that runs what the standard input holds.
@@ -190,47 +99,6 @@ in
           text =
             prelude
             + ''
-              declare -A pids=()
-              netns() {
-                local name
-                for name in "$@"; do
-                  unshare -n sh -c "touch $name-ready; exec sleep 600" &
-                  pids[$name]=$!
-                  eval "on_$name() { nsenter -t ''${pids[$name]} -n \"\$@\"; }"
-                done
-                for name in "$@"; do
-                  retry 600 "the network namespace $name did not start" test -e "$name-ready"
-                done
-              }
-              veth() {
-                local ns=''${1%/*} peer=eth0 link=$2 vrf=$3 address end=node
-                if [[ $1 == */* ]]; then peer=''${1#*/}; fi
-                shift 3
-                ip link add "$link" type veth peer name "$peer" netns "''${pids[$ns]}"
-                echo 0 >"/proc/sys/net/ipv6/conf/$link/accept_dad"
-                "on_$ns" sh -c "echo 0 >/proc/sys/net/ipv6/conf/$peer/accept_dad"
-                if [ "$vrf" != - ]; then ip link set "$link" master "$vrf"; fi
-                for address in "$@"; do
-                  if [ "$address" = -- ]; then
-                    end=peer
-                  elif [ "$end" = node ]; then
-                    ip addr add "$address" dev "$link"
-                  else
-                    "on_$ns" ip addr add "$address" dev "$peer"
-                  fi
-                done
-                ip link set "$link" up
-                "on_$ns" ip link set lo up
-                "on_$ns" ip link set "$peer" up
-              }
-              forwarding() {
-                local conf
-                echo 1 >/proc/sys/net/ipv4/ip_forward
-                echo 1 >/proc/sys/net/ipv6/conf/all/forwarding
-                for conf in /proc/sys/net/ipv4/conf/*/rp_filter; do
-                  echo 0 >"$conf"
-                done
-              }
               document() {
                 local dir=/run/chalkos/config/$1/$2
                 mkdir -p "$dir"
@@ -252,26 +120,8 @@ in
       touch $out
     '';
 
-  # The tools of the unit checks that send packets between network namespaces.
-  networkTools = [
-    pkgs.nftables
-    pkgs.iproute2
-    pkgs.util-linux
-    pkgs.socat
-  ];
-
-  # Makes this network namespace the node and gives a peer one of its own, linked over a veth
-  # pair. The node's v0 holds 10.0.0.11/24 and fd00::11/64, the peer's v1 10.0.0.12/24 and
-  # fd00::12/64. on_peer runs a command in the peer's namespace.
-  peerNamespace = ''
-    ip link set lo up
-    netns peer
-    veth peer/v1 v0 - 10.0.0.11/24 fd00::11/64 -- 10.0.0.12/24 fd00::12/64
-  '';
-
   # A check that copies the directory, links the image directories given below it by their
-  # relative paths, and runs the command in it; the command is chalkctl validate unless given. The
-  # images that run Kubernetes must run the kubelets chalkos pins.
+  # relative paths, and runs the command in it; the command is chalkctl validate unless given.
   validateDirectory =
     {
       name,
@@ -279,7 +129,6 @@ in
       images,
       command ? "chalkctl validate",
     }:
-    assert kubeletsPinned "the ${name} check" images;
     pkgs.runCommand "chalkos-${name}" { nativeBuildInputs = [ pkgs.chalkos.chalkctl ]; } ''
       cp -r ${src} tree
       chmod -R u+w tree

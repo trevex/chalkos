@@ -14,7 +14,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -69,10 +68,10 @@ func TestPluginsBindEachFactoryToTheNode(t *testing.T) {
 	}
 }
 
-// chalkd built with a third party's flavor beside chalkos's runs the flavor's command as
+// chalkd built with a third party's flavor beside another runs the flavor's command as
 // chalkd <flavor> <command>, with the plugin bound to the node.
 func TestThirdPartyFlavorCommand(t *testing.T) {
-	root, err := daemon{flavors: append(flavors.Builtin(), factory("acmedb"))}.newCommand()
+	root, err := daemon{flavors: []flavor.Factory{factory("zeta"), factory("acmedb")}}.newCommand()
 	if err != nil {
 		t.Fatal(err)
 	}

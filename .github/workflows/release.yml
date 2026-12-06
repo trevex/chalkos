@@ -93,7 +93,8 @@ jobs:
 
   # The commit to build, whether the run publishes, and the release images to build, from
   # releaseImages, one job each, with the repository of a KVM image's containerDisk as disk, empty
-  # for a metal image.
+  # for a metal image. The tag is v<version> of version.nix, which every image records; a release
+  # without images publishes its assets alone.
   # Publishes start one at a time and are never cancelled; dry runs queue by ref. The lock is on
   # this job rather than the workflow, so a long publish or dry run never holds up release-please.
   plan:
@@ -126,11 +127,15 @@ jobs:
           images=$(nix eval --json .#releaseImages.x86_64-linux --apply \
             'images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name; inherit (image) repository tag; disk = image.containerDisk.repository or ""; }) images)')
           jq . <<<"$images"
-          tag=$(jq -r '[.[].tag] | unique | if length == 1 then .[0] else error("the release images name different tags") end' <<<"$images")
+          tag=v$(nix eval --raw .#lib.version)
+          jq -e --arg tag "$tag" 'all(.tag == $tag)' <<<"$images" >/dev/null || {
+            echo "::error title=Wrong tag::the release images record another tag than $tag, the version of version.nix"
+            exit 1
+          }
           if [ "$CREATED" = true ]; then
             publish=true
             if [ "$tag" != "$RELEASE_TAG" ]; then
-              echo "::error title=Wrong tag::the release images record $tag, but release-please tagged $RELEASE_TAG; version.nix must name the release's version"
+              echo "::error title=Wrong tag::version.nix names $tag, but release-please tagged $RELEASE_TAG; version.nix must name the release's version"
               exit 1
             fi
           else
@@ -148,7 +153,7 @@ jobs:
   # same for its containerDisk, without an SBOM.
   image:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.images != '[]' }}
     name: image ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -310,7 +315,7 @@ jobs:
   # attests their provenance and the programs' SBOMs and uploads them to the release.
   assets:
     needs: [plan, image]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -330,6 +335,7 @@ jobs:
           read-only: true
       # The images' SBOMs, <image>.spdx.json.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.images != '[]'
         with:
           pattern: sbom-*
           path: assets
@@ -339,6 +345,8 @@ jobs:
       # <program>-linux-amd64.cdx.json.
       - name: Build the assets
         run: |
+          # The images' SBOMs made the directory, unless the release has no images.
+          mkdir -p assets
           if ! nix build --print-build-logs -o installer .#installer; then
             echo "::warning title=Retried the installer::the build of the installer failed; building it once more"
             nix build --print-build-logs -o installer .#installer
@@ -373,6 +381,8 @@ jobs:
             echo
             echo '| SBOM | Components | With a licence |'
             echo '| --- | --- | --- |'
+            # A release without images has no SPDX SBOMs.
+            shopt -s nullglob
             for sbom in assets/*.spdx.json; do
               jq -r --arg file "${sbom#assets/}" \
                 '[.packages[1:][]] | "| `\($file)` | \(length) | \(map(select(.licenseDeclared != "NOASSERTION")) | length) |"' "$sbom"
@@ -427,13 +437,14 @@ jobs:
   # publishes, at the end of the release's notes.
   notes:
     needs: [plan, image, assets]
-    if: ${{ !cancelled() && needs.image.result == 'success' && needs.assets.result == 'success' }}
+    if: ${{ !cancelled() && (needs.image.result == 'success' || needs.image.result == 'skipped') && needs.assets.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.images != '[]'
         with:
           pattern: image-*
           path: images
@@ -445,25 +456,33 @@ jobs:
           SERVER: ${{ github.server_url }}
         run: |
           identity="$SERVER/$REPOSITORY/.github/workflows/release.yml@refs/heads/main"
-          first=$(jq -rs 'sort_by(.name) | .[0] | "\(.repository)@\(.digest)"' images/*.json)
+          # A release without images lists its assets alone.
+          first=
+          if compgen -G 'images/*.json' >/dev/null; then
+            first=$(jq -rs 'sort_by(.name) | .[0] | "\(.repository)@\(.digest)"' images/*.json)
+          fi
           {
             echo '<!-- chalkos release images -->'
-            echo '## Images'
-            echo
-            echo "Name an image by its digest in the Fleet's \`images\`. An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's DataVolume or containerDisk volume:"
-            echo
-            echo '```text'
-            jq -rs 'sort_by(.name) | .[] | "\(.repository):\(.tag)@\(.digest)"' images/*.json
-            echo '```'
-            echo
+            if [ -n "$first" ]; then
+              echo '## Images'
+              echo
+              echo "Name an image by its digest in the Fleet's \`images\`. An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's DataVolume or containerDisk volume:"
+              echo
+              echo '```text'
+              jq -rs 'sort_by(.name) | .[] | "\(.repository):\(.tag)@\(.digest)"' images/*.json
+              echo '```'
+              echo
+            fi
             echo '## Verify'
             echo
             echo 'Each image and asset is signed with cosign by this workflow and has a provenance attestation:'
             echo
             echo '```sh'
-            echo "cosign verify $first \\"
-            echo "  --certificate-identity $identity \\"
-            echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com'
+            if [ -n "$first" ]; then
+              echo "cosign verify $first \\"
+              echo "  --certificate-identity $identity \\"
+              echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com'
+            fi
             echo "cosign verify-blob chalkctl-linux-amd64 --bundle chalkctl-linux-amd64.sigstore.json \\"
             echo "  --certificate-identity $identity \\"
             echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com'
@@ -473,15 +492,21 @@ jobs:
             echo
             echo '## SBOMs'
             echo
-            echo "Each image has an SPDX SBOM, as the asset \`<image>.spdx.json\` and as attestations on its digest; an image \`<name>-disk\` has none of its own, since the SBOM of \`<name>\` describes it. chalkctl and chalkbuild have CycloneDX SBOMs, \`<program>-linux-amd64.cdx.json\`:"
+            if [ -n "$first" ]; then
+              echo "Each image has an SPDX SBOM, as the asset \`<image>.spdx.json\` and as attestations on its digest; an image \`<name>-disk\` has none of its own, since the SBOM of \`<name>\` describes it. chalkctl and chalkbuild have CycloneDX SBOMs, \`<program>-linux-amd64.cdx.json\`:"
+            else
+              echo "chalkctl and chalkbuild have CycloneDX SBOMs, \`<program>-linux-amd64.cdx.json\`:"
+            fi
             echo
             echo '```sh'
-            echo "cosign verify-attestation $first --type spdxjson \\"
-            echo "  --certificate-identity $identity \\"
-            echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com |'
-            echo "  jq -r .payload | base64 -d | jq .predicate >sbom.spdx.json"
-            echo "gh attestation verify oci://$first --repo $REPOSITORY \\"
-            echo '  --predicate-type https://spdx.dev/Document/v2.3'
+            if [ -n "$first" ]; then
+              echo "cosign verify-attestation $first --type spdxjson \\"
+              echo "  --certificate-identity $identity \\"
+              echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com |'
+              echo "  jq -r .payload | base64 -d | jq .predicate >sbom.spdx.json"
+              echo "gh attestation verify oci://$first --repo $REPOSITORY \\"
+              echo '  --predicate-type https://spdx.dev/Document/v2.3'
+            fi
             echo "gh attestation verify chalkctl-linux-amd64 --repo $REPOSITORY \\"
             echo '  --predicate-type https://cyclonedx.org/bom'
             echo '```'

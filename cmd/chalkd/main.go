@@ -1,11 +1,9 @@
-// Command chalkd is the chalkos node agent, built with chalkos's flavors.
+// Command chalkd is the chalkos node agent of an image without a flavor of its own; a flavor's
+// program passes its plugin to daemon.Main.
 package main
 
-import (
-	"github.com/trevex/chalkos/pkg/chalkd/daemon"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors"
-)
+import "github.com/trevex/chalkos/pkg/chalkd/daemon"
 
 func main() {
-	daemon.Main(daemon.Options{Flavors: flavors.Builtin()})
+	daemon.Main(daemon.Options{})
 }

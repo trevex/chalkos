@@ -27,7 +27,6 @@ import (
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/facts"
 	"github.com/trevex/chalkos/pkg/identity"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/outputs"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/rules"
@@ -38,8 +37,7 @@ import (
 	"github.com/trevex/chalkos/pkg/tool/tooltest"
 )
 
-// baseConfig is a node of the test server's image without Kubernetes, with a Demo whose token is a
-// secret.
+// baseConfig is a node of the test server's image, with a Demo whose token is a secret.
 const baseConfig = `
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
@@ -56,6 +54,11 @@ kind: Secret
 metadata: {name: demo}
 spec: {data: {token: s3cret}}
 `
+
+// hostConfig is a Host document of the name and hostname.
+func hostConfig(name, hostname string) string {
+	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: " + name + "}\nspec: {hostname: " + hostname + "}\n"
+}
 
 const timeSyncConfig = `---
 apiVersion: time.chalkos.dev/v1alpha1
@@ -422,8 +425,8 @@ func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
 		t.Skip("root writes to read-only directories")
 	}
 	s, _ := configServer(t)
-	addKubernetes(t, s, k8s.KindWorker, true)
-	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "kubernetes:reload"}}`)
+	withActions(t, s)
+	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "chalktest:reload"}}`)
 	var acted []string
 	s.actedOnSelf = func(name string) { acted = append(acted, name) }
 	slots := filepath.Dir(slotOf(t, s))
@@ -435,8 +438,8 @@ func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	if !slices.Contains(acted, "kubernetes:reload") {
-		t.Fatalf("the failed delivery acted on itself %v, want kubernetes:reload", acted)
+	if !slices.Contains(acted, "chalktest:reload") {
+		t.Fatalf("the failed delivery acted on itself %v, want chalktest:reload", acted)
 	}
 	if err := os.Chmod(slots, 0o755); err != nil {
 		t.Fatal(err)
@@ -445,8 +448,8 @@ func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if _, err := sendConfig(s, baseConfig); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(acted, "kubernetes:reload") {
-		t.Errorf("the config from before acted on itself %v, want kubernetes:reload", acted)
+	if !slices.Contains(acted, "chalktest:reload") {
+		t.Errorf("the config from before acted on itself %v, want chalktest:reload", acted)
 	}
 }
 
@@ -515,27 +518,26 @@ func TestApplyConfigRefusesAnInvalidSet(t *testing.T) {
 	}
 }
 
-// TestApplyConfigOnAKubernetesImage translates config with the running image's image.json.
-func TestApplyConfigOnAKubernetesImage(t *testing.T) {
+// TestApplyConfigOnAnImageWithFacts translates config with the running image's flavor facts.
+func TestApplyConfigOnAnImageWithFacts(t *testing.T) {
 	s, _ := configServer(t)
-	kubernetesImage(t, s)
-	if _, err := sendConfig(s, workerConfig); err != nil {
+	withFacts(t, s, `{"version": 1}`)
+	if _, err := sendConfig(s, nextConfig); err != nil {
 		t.Fatal(err)
 	}
 	var id identity.Identity
 	if err := json.Unmarshal([]byte(identityOf(t, s)), &id); err != nil {
 		t.Fatal(err)
 	}
-	if k, ok, err := k8s.NodeIdentityOf(id); !ok || err != nil || k.NodeName != "n1" || !slices.Equal(k.NodeIPs, []string{"192.168.100.21"}) {
-		t.Errorf("Kubernetes identity = %+v, %v, %v", k, ok, err)
+	if got := string(id.Flavors["chalktest"]); got != `{"version":1}` {
+		t.Errorf("the identity's chalktest part = %s, want the facts", got)
 	}
 }
 
 func TestApplyConfigRefusesMalformedImageFacts(t *testing.T) {
 	s, r := configServer(t)
-	kubernetesImage(t, s)
-	write(t, imageFileOf(s), `{"version": "1.37.1"`)
-	_, err := sendConfig(s, workerConfig)
+	withFacts(t, s, `{"version": 1`)
+	_, err := sendConfig(s, nextConfig)
 	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "the image's flavor facts") {
 		t.Fatalf("err = %v, want a failure naming the image's flavor facts", err)
 	}
@@ -770,9 +772,9 @@ func TestApplyConfigReloadsTimeServers(t *testing.T) {
 // restarted.
 func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
 	s, r := configServer(t)
-	addKubernetes(t, s, k8s.KindWorker, true)
-	writeContract(t, s, contract.EffectsFile, `{"cluster": {"when": "true", "chalkd": "kubernetes:restart"}, "share": {"when": "true", "chalkd": "kubernetes:reload"},
-	  "again": {"when": "true", "chalkd": "kubernetes:reload"}}`)
+	withActions(t, s)
+	writeContract(t, s, contract.EffectsFile, `{"cluster": {"when": "true", "chalkd": "chalktest:restart"}, "share": {"when": "true", "chalkd": "chalktest:reload"},
+	  "again": {"when": "true", "chalkd": "chalktest:reload"}}`)
 	var acted []string
 	s.actedOnSelf = func(name string) { acted = append(acted, name) }
 	resp, err := sendConfig(s, baseConfig)
@@ -782,7 +784,7 @@ func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
 	if len(r.Calls) != 0 || len(resp.RestartedUnits) != 0 {
 		t.Errorf("ran %v, restarted %v", r.Calls, resp.RestartedUnits)
 	}
-	if want := []string{"kubernetes:reload", "kubernetes:restart"}; !slices.Equal(acted, want) {
+	if want := []string{"chalktest:reload", "chalktest:restart"}; !slices.Equal(acted, want) {
 		t.Errorf("acted on itself %v, want %v", acted, want)
 	}
 }
@@ -792,8 +794,8 @@ func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
 func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
-		addKubernetes(t, s, k8s.KindWorker, true)
-		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "kubernetes:reload",
+		withActions(t, s)
+		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "chalktest:reload",
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 5}}}`)
 		var acted []string
 		s.actedOnSelf = func(name string) { acted = append(acted, name) }
@@ -808,7 +810,7 @@ func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 		if _, err := s.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: baseConfig}); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(acted, []string{"kubernetes:reload"}) {
+		if !slices.Equal(acted, []string{"chalktest:reload"}) {
 			t.Errorf("acted on itself %v, commands %v", acted, r.Calls)
 		}
 	})
@@ -859,10 +861,10 @@ func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
 		stopTrials(t, s)
-		addKubernetes(t, s, k8s.KindWorker, true)
+		withActions(t, s)
 		// Only the config on trial makes the effect due, so the rollback does not wait.
 		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name == \"second\"",
-		  "chalkd": "kubernetes:reload",
+		  "chalkd": "chalktest:reload",
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
 		var acted []string
 		s.actedOnSelf = func(name string) { acted = append(acted, name) }
@@ -871,7 +873,7 @@ func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "effects did not finish within 10s") {
 			t.Fatalf("trial = %v", err)
 		}
-		if !slices.Equal(acted, []string{"kubernetes:reload"}) {
+		if !slices.Equal(acted, []string{"chalktest:reload"}) {
 			t.Errorf("acted on itself %v", acted)
 		}
 		testwait.Eventually(t, "the rollback", func() bool { return !trialOpenOn(t, s) })
@@ -888,8 +890,8 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 		s, r := configServer(t)
 		lifetime, stop := context.WithCancel(t.Context())
 		s.ResumeTrial(lifetime)
-		addKubernetes(t, s, k8s.KindWorker, true)
-		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "kubernetes:reload",
+		withActions(t, s)
+		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "chalktest:reload",
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
 		var acted []string
 		s.actedOnSelf = func(name string) { acted = append(acted, name) }
@@ -902,7 +904,7 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 		if _, err := sendConfig(s, baseConfig); err == nil || !strings.Contains(err.Error(), "chalkd stopped before the effects finished") {
 			t.Fatalf("apply = %v", err)
 		}
-		if !slices.Equal(acted, []string{"kubernetes:reload"}) {
+		if !slices.Equal(acted, []string{"chalktest:reload"}) {
 			t.Errorf("acted on itself %v", acted)
 		}
 	})
@@ -912,10 +914,10 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 // not carry is the image's failure, which refuses the delivery before it changes anything.
 func TestApplyConfigRefusesAnUnknownAction(t *testing.T) {
 	s, r := configServer(t)
-	writeEffects(t, s, `{"routes": {"when": "true", "chalkd": "router:reload"}}`)
+	writeEffects(t, s, `{"routes": {"when": "true", "chalkd": "acmedb:reload"}}`)
 	renamed := strings.Replace(baseConfig, "name: first", "name: second", 1)
 	_, err := sendConfig(s, renamed)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no action router:reload: this image carries no flavor") {
+	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no action acmedb:reload: this image carries no flavor") {
 		t.Fatalf("err = %v, want the unknown action", err)
 	}
 	if v, err := slot.Version(slotOf(t, s)); err != nil || v != hashOf(t, baseConfig) {
@@ -996,17 +998,17 @@ func TestApplyConfigComparesFactsBeforeAndAfter(t *testing.T) {
 // config, so one that cannot be written restarts nothing, and since the slot still holds the old
 // config, a retry restarts what the change asks for rather than finding nothing changed.
 func TestApplyConfigFailureToStoreRestartsNothing(t *testing.T) {
-	s, r := clusterServer(t, k8s.KindWorker)
+	s, r := configServer(t)
 	slots := filepath.Dir(slotOf(t, s))
 	// The directory of slots takes no new slot directory.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(slots, 0o755) })
-	if _, err := sendConfig(s, workerConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
+	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	restart := "systemctl restart chalkos-kubernetes.service kubelet.service"
+	restart := "systemctl try-restart demo.service"
 	if slices.Contains(r.Calls, restart) {
 		t.Errorf("commands = %v, want nothing restarted", r.Calls)
 	}
@@ -1014,11 +1016,11 @@ func TestApplyConfigFailureToStoreRestartsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Calls = nil
-	if _, err := sendConfig(s, workerConfig); err != nil {
+	if _, err := sendConfig(s, nextConfig); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(r.Calls, restart) {
-		t.Errorf("the retry ran %v, want Kubernetes restarted", r.Calls)
+		t.Errorf("the retry ran %v, want demo.service restarted", r.Calls)
 	}
 }
 

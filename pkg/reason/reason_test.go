@@ -17,10 +17,10 @@ func TestCoreIsTheCoreGroup(t *testing.T) {
 // A reason prints as domain/NAME and parses back; a bare NAME parses without a domain.
 func TestParseRuleAndString(t *testing.T) {
 	for in, want := range map[string]Reason{
-		"NO_FALLBACK_SECRET":                       {"", "NO_FALLBACK_SECRET"},
-		"kubernetes.chalkos.dev/REVOKED_LIST_FULL": {"kubernetes.chalkos.dev", "REVOKED_LIST_FULL"},
-		"db.acme.example/ENGINE_CHANGE":            {"db.acme.example", "ENGINE_CHANGE"},
-		"a/X":                                      {"a", "X"},
+		"NO_FALLBACK_SECRET":                   {"", "NO_FALLBACK_SECRET"},
+		"cache.acme.example/REVOKED_LIST_FULL": {"cache.acme.example", "REVOKED_LIST_FULL"},
+		"db.acme.example/ENGINE_CHANGE":        {"db.acme.example", "ENGINE_CHANGE"},
+		"a/X":                                  {"a", "X"},
 	} {
 		got, err := ParseRule(in)
 		if err != nil || got != want {

@@ -28,7 +28,7 @@ let
       name = lib.mkOption {
         type = lib.types.str;
         default = "";
-        example = "router";
+        example = "uplink";
         description = "Name of the refused document; empty for a refusal of no one document.";
       };
       path = lib.mkOption {
@@ -274,7 +274,7 @@ let
         example = [
           {
             kind = "Peer";
-            name = "router";
+            name = "uplink";
             path = "spec.interfaces[2]";
             message = "enp3s0 has no Network document; bird binds the session to an interface the node configures";
           }

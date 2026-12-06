@@ -15,40 +15,39 @@ import (
 	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/fleet"
-	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
-// twoClusters is fleet documents of two clusters: edge, of the router flavor, with the node
-// router, and lab, of the Kubernetes flavor and depending on edge, with node1 and node2.
+// twoClusters is fleet documents of two clusters: edge, of the edgetest flavor, with the node
+// gw, and lab, of the chalktest flavor and depending on edge, with node1 and node2.
 const twoClusters = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
 metadata: {name: site}
 spec:
   images:
-    router-metal: {source: {directory: images/router-metal}}
+    gw-metal: {source: {directory: images/gw-metal}}
     node-metal: {source: {directory: images/node-metal}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec: {flavor: kubernetes, dependsOn: [{name: edge}], files: [cluster.yaml]}
+spec: {flavor: chalktest, dependsOn: [{name: edge}], files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: edge}
-spec: {flavor: router}
+spec: {flavor: edgetest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
 metadata: {name: edge}
 spec:
   clusterRef: {name: edge}
-  imageName: router-metal
+  imageName: gw-metal
   nodes:
-    router: {address: 10.0.0.1}
+    gw: {address: 10.0.0.1}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
@@ -86,12 +85,12 @@ func TestChooseCluster(t *testing.T) {
 	}{
 		{name: "--cluster", f: flavor.ClusterFlags{Cluster: "lab"}, want: "lab"},
 		{name: "a node", nodes: []string{"node1"}, want: "lab"},
-		{name: "nodes of two clusters", nodes: []string{"router", "node1"},
-			err: "router and node1 are nodes of the clusters edge and lab; name the nodes of one cluster, or pass --cluster"},
+		{name: "nodes of two clusters", nodes: []string{"gw", "node1"},
+			err: "gw and node1 are nodes of the clusters edge and lab; name the nodes of one cluster, or pass --cluster"},
 		{name: "none of two", err: "the fleet has the clusters edge and lab; name one with --cluster"},
-		{name: "a flavor", f: flavor.ClusterFlags{Flavor: "kubernetes"}, want: "lab"},
-		{name: "--cluster and a node of another", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"router"},
-			err: "router is a node of cluster edge, not of lab"},
+		{name: "a flavor", f: flavor.ClusterFlags{Flavor: "chalktest"}, want: "lab"},
+		{name: "--cluster and a node of another", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"gw"},
+			err: "gw is a node of cluster edge, not of lab"},
 		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the fleet has no cluster db; its clusters are edge and lab"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,15 +120,15 @@ func TestPerClusterRunsInDependsOnOrder(t *testing.T) {
 	if !slices.Equal(seen, []string{"edge:", "lab:"}) || f.Cluster != "" {
 		t.Errorf("runs %q, --cluster %q after them", seen, f.Cluster)
 	}
-	if got, want := ta.stdout.String(), "cluster edge (router)\ncluster lab (kubernetes)\n"; got != want {
+	if got, want := ta.stdout.String(), "cluster edge (edgetest)\ncluster lab (chalktest)\n"; got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 	seen = nil
 	ta.stdout.Reset()
-	if err := ta.app.perCluster(context.Background(), &f, []string{"node2", "router", "node1"}, false, run); err != nil {
+	if err := ta.app.perCluster(context.Background(), &f, []string{"node2", "gw", "node1"}, false, run); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(seen, []string{"edge:router", "lab:node2,node1"}) {
+	if !slices.Equal(seen, []string{"edge:gw", "lab:node2,node1"}) {
 		t.Errorf("runs %q", seen)
 	}
 	seen = nil
@@ -175,9 +174,9 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, false)
 	writeFile(t, filepath.Join(ta.dir, "images", "node-metal", "metadata.json"),
-		`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "flavor": "router", "rootHash": "`+testRootHash+`", "kinds": []}`)
+		`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "flavor": "edgetest", "rootHash": "`+testRootHash+`", "kinds": []}`)
 	err := ta.run(context.Background(), []string{"validate", "node1", "--fleet", path})
-	const want = "Cluster lab: the image node-metal of StaticMachinePool lab carries the flavor router, not kubernetes; every image of a cluster carries the cluster's flavor"
+	const want = "Cluster lab: the image node-metal of StaticMachinePool lab carries the flavor edgetest, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
@@ -199,11 +198,11 @@ func TestFleetDocumentsInADirectory(t *testing.T) {
 	}
 }
 
-// splitLab is an upgrade lab of the control planes, whose images are built, with n1 in a cluster
+// splitLab is an upgrade lab of the coordinators, whose images are built, with n1 in a cluster
 // of its own, as splitN1 leaves it.
-func splitLab(t *testing.T, controlPlanes int) *upgradeLab {
+func splitLab(t *testing.T, coordinators int) *upgradeLab {
 	t.Helper()
-	l := newUpgradeLab(t, controlPlanes)
+	l := newUpgradeLab(t, coordinators)
 	l.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0")})
 	l.splitN1(t)
 	return l
@@ -216,7 +215,7 @@ func (l *upgradeLab) runLab(args ...string) error {
 	return l.ta.run(context.Background(), append(append(args, "--cluster", "lab", "--fleet", l.fleetFile), l.addressArgs(names...)...))
 }
 
-// splitN1 moves the upgrade lab's n1, which runs plain-metal without Kubernetes, into a cluster of
+// splitN1 moves the upgrade lab's n1, which runs the plain image plain-metal, into a cluster of
 // its own, edge, which lab depends on.
 func (l *upgradeLab) splitN1(t *testing.T) {
 	t.Helper()
@@ -225,7 +224,7 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := strings.Replace(string(data), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1)
-	docs = strings.Replace(docs, "spec: {flavor: kubernetes, files: [cluster.yaml]}\n", "spec: {flavor: kubernetes, dependsOn: [{name: edge}], files: [cluster.yaml]}\n"+
+	docs = strings.Replace(docs, "spec: {flavor: chalktest, files: [cluster.yaml]}\n", "spec: {flavor: chalktest, dependsOn: [{name: edge}], files: [cluster.yaml]}\n"+
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n", 1)
 	if docs == string(data) || !strings.Contains(docs, "name: edge}\n  imageName") {
 		t.Fatalf("cannot split n1 off the lab's fleet documents:\n%s", data)
@@ -304,7 +303,7 @@ func TestApplyRunsEachClusterInOrder(t *testing.T) {
 		}
 	}
 	out := l.ta.stdout.String()
-	edge, lab := strings.Index(out, "cluster edge (plain)\n"), strings.Index(out, "cluster lab (kubernetes)\n")
+	edge, lab := strings.Index(out, "cluster edge (plain)\n"), strings.Index(out, "cluster lab (chalktest)\n")
 	if edge < 0 || lab < edge {
 		t.Errorf("stdout = %q, want edge's header before lab's", out)
 	}
@@ -342,7 +341,7 @@ func TestUpgradePoolImage(t *testing.T) {
 func TestRolloutDefaults(t *testing.T) {
 	lab := func() *upgradeLab {
 		l := splitLab(t, 3)
-		l.editFleet(t, "spec: {flavor: kubernetes, dependsOn", "spec: {rollout: {maxUnavailable: 2, trial: 5m}, flavor: kubernetes, dependsOn")
+		l.editFleet(t, "spec: {flavor: chalktest, dependsOn", "spec: {rollout: {maxUnavailable: 2, trial: 5m}, flavor: chalktest, dependsOn")
 		return l
 	}
 	l := lab()
@@ -419,19 +418,19 @@ func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	img := testUpgradeImage(t, "test-metal", "0.1.0")
 	writeFile(t, filepath.Join(img, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "directory: images/test-metal", "directory: "+img, 1))
-	flavorCluster(t, ta.fleetFile, "router")
+	flavorCluster(t, ta.fleetFile, "edgetest")
 	s := sdktest.Maintenance()
 	s.Installer = true
 	addr := ta.startNode(t, s)
 	err := ta.run(context.Background(), []string{"install", "n1", "--fingerprint", s.Fingerprint, "--fleet", ta.fleetFile, "--address", addr})
-	const want = "Cluster lab: the image test-metal of StaticMachinePool lab carries the flavor none, not router"
+	const want = "Cluster lab: the image test-metal of StaticMachinePool lab carries the flavor none, not edgetest"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install = %v, want %q", err, want)
 	}
 	// An image --image names is compared with the Cluster's flavor, though it carries the flavor of
 	// its pool's image.
 	err = ta.run(context.Background(), []string{"install", "n1", "--image", img, "--fingerprint", s.Fingerprint, "--fleet", ta.fleetFile, "--address", addr})
-	if want := "Cluster lab: --image " + img + " carries the flavor none, not router"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "Cluster lab: --image " + img + " carries the flavor none, not edgetest"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install --image = %v, want %q", err, want)
 	}
 }
@@ -441,7 +440,7 @@ func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	l := splitLab(t, 3)
 	plain := testUpgradeImage(t, "plain-metal", "0.2.0")
-	const want = "carries the flavor none, not kubernetes"
+	const want = "carries the flavor none, not chalktest"
 	if err := l.runLab("upgrade", "--yes", "--pool", "pool-w-metal="+plain); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade --pool of a plain image = %v, want %q", err, want)
 	}
@@ -451,7 +450,7 @@ func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(plainW, "metadata.json"), strings.Replace(string(md), `"flavor": "kubernetes"`, `"flavor": ""`, 1))
+	writeFile(t, filepath.Join(plainW, "metadata.json"), strings.Replace(string(md), `"flavor": "chalktest"`, `"flavor": ""`, 1))
 	imageWant := "Cluster lab: --image " + plainW + " " + want
 	if err := l.runLab("upgrade", "--yes", "--image", plainW, "w1"); err == nil || !strings.Contains(err.Error(), imageWant) {
 		t.Errorf("upgrade --image w1 of a plain image = %v, want %q", err, imageWant)
@@ -479,11 +478,11 @@ func TestValidateOverSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network, nodeDoc(kubernetes.KindWorker)}, "---\n"))
+	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
 	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
-	if err == nil || !strings.Contains(err.Error(), "cluster edge: the config of 1 node is invalid:\nthe image router-metal of node router: ") {
-		t.Errorf("validate = %v, want edge's router named", err)
+	if err == nil || !strings.Contains(err.Error(), "cluster edge: the config of 1 node is invalid:\nthe image gw-metal of node gw: ") {
+		t.Errorf("validate = %v, want edge's gw named", err)
 	}
 	if out := ta.stdout.String(); !strings.Contains(out, "node1: valid") || !strings.Contains(out, "node2: valid") {
 		t.Errorf("stdout = %q, want lab's nodes checked after edge failed", out)
@@ -496,7 +495,7 @@ func TestValidateOverSeveralClusters(t *testing.T) {
 	if err := json.Unmarshal(ta.stdout.Bytes(), &v); err != nil {
 		t.Fatalf("%v:\n%s", err, ta.stdout)
 	}
-	if n := v.Nodes; len(n) != 3 || n[0].Cluster != "edge" || n[0].Node != "router" || n[0].Valid ||
+	if n := v.Nodes; len(n) != 3 || n[0].Cluster != "edge" || n[0].Node != "gw" || n[0].Valid ||
 		n[1].Cluster != "lab" || n[1].Node != "node1" || !n[1].Valid || n[2].Cluster != "lab" || n[2].Node != "node2" {
 		t.Errorf("validate -o json =\n%s", ta.stdout)
 	}
@@ -532,11 +531,11 @@ func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 func TestAddressOfAnotherClustersNode(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	err := ta.run(context.Background(), []string{"status", "node1", "--cluster", "lab", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "router=127.0.0.1:1"})
-	if want := "router is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
-		t.Errorf("status --cluster lab --address router=… = %v, want %q", err, want)
+	err := ta.run(context.Background(), []string{"status", "node1", "--cluster", "lab", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
+	if want := "gw is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
+		t.Errorf("status --cluster lab --address gw=… = %v, want %q", err, want)
 	}
-	err = ta.run(context.Background(), []string{"status", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "router=127.0.0.1:1"})
+	err = ta.run(context.Background(), []string{"status", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
 	if err != nil && strings.Contains(err.Error(), "is a node of cluster") {
 		t.Errorf("status over both clusters = %v", err)
 	}
@@ -591,7 +590,7 @@ func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
 	// rotate itself words its refusals so.
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network, nodeDoc(kubernetes.KindWorker)}, "---\n"))
+	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
 	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "serviceAccountKey", "--resume", "--cluster", "lab", "--fleet", path}))
 	if want := "start one with chalkctl rotate lab/serviceAccountKey"; err == nil || !strings.Contains(err.Error(), want) {

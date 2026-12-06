@@ -19,12 +19,10 @@ Usage:
   chalkctl [command]
 
 Examples:
-  # Generate the cluster's secrets, install and bootstrap a control plane, write a kubeconfig.
+  # Generate the cluster's secrets and install a node.
   chalkctl gen secrets --recipient age1...
-  chalkctl install cp1 --secrets secrets.age \
+  chalkctl install node1 --secrets secrets.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-  chalkctl bootstrap cp1 --secrets secrets.age
-  chalkctl kubeconfig --secrets secrets.age
 
 Set up:
   client       Manage client files
@@ -48,12 +46,6 @@ Operate:
   storage      Manage a node's volumes
   upgrade      Install new images on the cluster's nodes, or boot their previous ones again
   validate     Check nodes' config against the schemas of their images
-
-Kubernetes:
-  bootstrap    Initialise the cluster on a control plane
-  etcd         Manage the cluster's etcd members
-  kubeconfig   Write an admin kubeconfig
-  registry     Manage the images of the cluster registry
 
 Additional Commands:
   completion   Generate the autocompletion script for the specified shell

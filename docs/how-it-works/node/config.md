@@ -5,16 +5,10 @@ description: "How YAML config documents describe each node, how fleet documents 
 
 # Config and fleet documents
 
-The lab template's node cp1 gets a file of its own, with its system disk and its address on the
+A lab of two VMs gives its node n1 a file of its own, with its system disk and its address on the
 lab network:
 
-```yaml title="nodes/cp1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Node
-metadata: {name: default}
-spec:
-  type: controlplane
----
+```yaml title="nodes/n1.yaml"
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}
@@ -32,8 +26,8 @@ spec:
 ```
 
 A node's config is the set of YAML documents that makes it this node. It gives the host name,
-disks, network, time servers and the values of extensions, and with the Kubernetes flavor the
-Kubernetes settings. The image is the same on many nodes, and the config is what differs. Fleet
+disks, network, time servers, registries and the values of extensions and of the image's flavor.
+The image is the same on many nodes, and the config is what differs. Fleet
 documents name the clusters' nodes and, for each, the address chalkctl reaches it at, the image
 it runs and the files whose documents form its config. chalkctl checks the config against the
 node's image and delivers it. chalkd checks it again, keeps it on STATE for the image it is for
@@ -46,10 +40,18 @@ a version, a `kind`, a `metadata.name` and a `spec`. The kind's JSON Schema, whi
 carries, defines the `spec`, its defaults and what it refuses, so a misspelled field is an error
 and not a value that nothing reads. A file holds any number of documents, separated by `---`.
 
-The lab template's shared file holds the documents every node of the lab gets:
+The lab's shared file holds the documents every node of the lab gets, here the time servers:
 
-```yaml title="cluster/cluster.yaml"
---8<-- "templates/lab/cluster/cluster.yaml"
+```yaml title="cluster/time.yaml"
+# NTS-authenticated time servers, and none that DHCP announces.
+apiVersion: time.chalkos.dev/v1alpha1
+kind: TimeSync
+metadata: {name: default}
+spec:
+  dhcp: false
+  servers:
+    - host: time.cloudflare.com
+    - host: nts.netnod.se
 ```
 
 ## chalkos's kinds live in the group chalkos.dev
@@ -66,7 +68,7 @@ schemas. Every image accepts these:
 | `Volume` | `storage.chalkos.dev` | any | A further volume: its disk, size, format, mount point and encryption |
 | `TimeSync` | `time.chalkos.dev` | at most one | Time servers, and whether those DHCP announces are used too |
 | `Network`, `NetDev`, `Link` | `networkd.chalkos.dev` | any | systemd-networkd's `.network`, `.netdev` and `.link` files, one document per file |
-| `Registry` | `oci.chalkos.dev` | any | Credentials of one registry or mirror host, and whether chalkd and containerd reach that host over plain HTTP |
+| `Registry` | `oci.chalkos.dev` | any | Credentials of one registry or mirror host, and whether chalkd reaches that host over plain HTTP |
 | `Mirror` | `oci.chalkos.dev` | any | The mirrors of one registry |
 
 The Per node column follows from each kind's `multiple`. A kind declared with `multiple = true`
@@ -74,25 +76,11 @@ lets a node hold several documents of it, each with a name of its own, such as o
 volume. Without it, a node holds at most one, and chalkctl and chalkd refuse a second.
 
 `Registry` and `Mirror` exist on every image, because chalkd reads them for the pull of an
-install's or an upgrade's image, and containerd's mirror configuration is written from them. A
-`Registry` gives a host's credentials and allows plain HTTP to it. A `Mirror` names the endpoints
-chalkd and containerd try before a registry itself. The `Network`, `NetDev` and `Link` documents
+install's or an upgrade's image. A `Registry` gives a host's credentials and allows plain HTTP to
+it. A `Mirror` names the endpoints chalkd tries before a registry itself. The `Network`, `NetDev` and `Link` documents
 mirror networkd's units one to one, as
 [Network documents map one to one onto networkd units](networking.md#network-documents-map-one-to-one-onto-networkd-units)
 describes.
-
-!!! note "With the Kubernetes flavor, four kinds describe the cluster"
-
-    Images with Kubernetes also accept the kinds of the group `kubernetes.chalkos.dev`. A node holds
-    exactly one `Cluster`, with the cluster's endpoint, families, ranges and VIP, and exactly one
-    `Node`, with its type, `controlplane` or `worker`, and its own Kubernetes settings. Images built
-    with flannel accept at most one `Flannel`, and any number of `Addon` documents hold objects the
-    control planes apply. chalkctl delivers `Addon` documents to control planes alone; a shared
-    file may hold them, and a worker's set leaves them out. On any other image these kinds are
-    unknown, and a node without Kubernetes has no type. The kubelet also takes a `Registry`'s
-    credentials for every pod's pulls from its host.
-    [Four kinds of document describe the cluster](../kubernetes/overview.md#four-kinds-of-document-describe-the-cluster)
-    explains them.
 
 An image declares only the kinds its modules bring. An extension adds kinds of its own in a group
 outside `chalkos.dev`, declared in the NixOS modules of an image, as
@@ -114,11 +102,40 @@ spec:
 Fleet documents are YAML documents of three kinds, a `Fleet`, its `Cluster`s and their
 `StaticMachinePool`s, that chalkctl reads from the file or directory `--fleet` names, else
 the one `$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. They stay on the
-operator's machine and never reach a node. The lab template's read:
+operator's machine and never reach a node. The lab's read:
 
 ```yaml title="chalkos.yaml"
---8<-- "templates/lab/chalkos.yaml"
+# The lab's image, the build of the flake's image node-kvm, and its secrets file; one cluster,
+# whose nodes all get cluster/; one pool of two nodes, each with the address chalkctl reaches it
+# at on the lab network and its own file.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: lab}
+spec:
+  images:
+    node-kvm: {source: {directory: images/node-kvm}}
+  secrets: {file: {path: secrets.json}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: nodes}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-kvm
+  nodes:
+    n1: {address: 192.168.123.11, files: [nodes/n1.yaml]}
+    n2: {address: 192.168.123.12, files: [nodes/n2.yaml]}
 ```
+
+The Cluster names no `flavor`, because the image carries none. A cluster whose images carry a
+flavor names it, such as `flavor: acmedb`, and chalkctl checks that every image of the cluster
+carries it.
 
 The Fleet's `files` are what every node gets, a Cluster's `files` what its nodes get, a pool's
 `files` what the pool's nodes get, and each node of a pool's `nodes` has the address chalkctl
@@ -135,8 +152,8 @@ The order decides nothing about values, because documents never merge: a documen
 set or it is not, and two documents of the same kind and name in one node's set are an error that
 names both files. A value shared by every node goes into a shared file once. A node that needs
 another value gets its own document of that kind in its own file, and the shared file leaves the
-kind out. A pool is the place for what a subset of a cluster's nodes shares, such as the `Node` of
-GPU workers with their type and labels.
+kind out. A pool is the place for what a subset of a cluster's nodes shares, such as the `Volume`
+of the nodes that carry a second disk.
 
 The Fleet may name the secrets file in `spec.secrets.file.path`; `--secrets` wins over it. chalkctl
 reads the client file from its flags and its environment, in the order [Where chalkctl finds its
@@ -144,7 +161,7 @@ credentials](../../reference/access.md#where-chalkctl-finds-its-credentials) lis
 
 ## A node's name is its key in its pool
 
-A node's name is its key in its pool's `nodes`, such as `cp1`, and is unique across the fleet. At
+A node's name is its key in its pool's `nodes`, such as `n1`, and is unique across the fleet. At
 install, chalkctl issues the node's node certificate with the name as its subject's common name.
 chalkd reads the name from that certificate whenever it needs it and has no other source for it:
 no config document names the node, and a kind a node holds once takes any `metadata.name`, which
@@ -157,26 +174,20 @@ The name feeds:
 - the seed of the node's partition UUIDs, as [Storage and encryption](storage.md) describes;
 - the node's recovery key, derived from the secrets file and the name;
 - the `node.name` of the [change rules](../../build/guard-changes.md), the effects and the renderers
-  of outputs;
-- with the Kubernetes flavor, the Kubernetes node name, by which the kubelet registers and the node's
-  etcd member is called.
+  of outputs, and the hooks of the image's flavor.
 
 A node keeps its name for its whole life. Renaming one takes a reinstall, because its certificates
-and its recovery key carry the old name, and so does its etcd member.
+and its recovery key carry the old name.
 
-A Cluster's `metadata.name` feeds nothing on a node's config. chalkctl names the cluster's fencing
-token and run record after it, and [`chalkctl
-kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md) names the kubeconfig's cluster, user and
-context after it unless `--context` gives another name.
+A Cluster's `metadata.name` feeds nothing on a node's config. chalkctl names the cluster's node
+CA, fencing token and run record after it.
 
 ## A valid set holds each kind as often as the kind allows
 
 A node's set is valid when:
 
-- it holds exactly one `SystemDisk`, and on an image with Kubernetes one `Cluster`, which names the
-  cluster's `endpoint` and whose defaults fill in its other fields, and one `Node`;
-- every other kind appears at most once, unless the kind allows several (`Secret`, `Volume`,
-  `Addon`, `Network`, `NetDev`, `Link` and extension kinds declared with `multiple = true`);
+- it holds exactly one `SystemDisk`;
+- every other kind appears at most once, unless the kind allows several (`Secret`, `Volume`, `Network`, `NetDev`, `Link` and extension kinds declared with `multiple = true`);
 - every document's `apiVersion` and `kind` is one the node's image declares;
 - no two documents of a kind share a `metadata.name`;
 - every `chalkosLib.types.ref` field names a document of its kind in the set, unless it holds a
@@ -192,22 +203,14 @@ A node's set is valid when:
 - every document is valid against its kind's schema.
 
 Beyond the schemas, chalkctl and chalkd translate the set as the node will use it, which checks
-what a schema cannot express: overlapping ranges, a VIP outside the node's networks, a volume that
-does not fit its disk, an extra flag that would override one chalkos sets.
+what a schema cannot express, such as a volume that does not fit its disk.
 
-!!! note "With the Kubernetes flavor, every node holds the same cluster documents"
-
-    Each node builds the cluster from its own documents, so chalkctl refuses a cluster whose nodes
-    hold different `Cluster`, `Flannel` or `ClusterRegistry` specs, naming the first field that
-    differs. Beyond a flavor's own comparison, chalkctl refuses nodes that hold different values of
-    a field that either node's image marks with `x-chalkos-fixed`: `chalkctl validate` compares each
-    node whose config is valid with the other nodes of its cluster, and `chalkctl config apply`
-    checks the node it delivers to against every other node, as [Keep a field once the node holds
-    state, and alike on every
-    node](../../build/guard-changes.md#keep-a-field-once-the-node-holds-state-and-alike-on-every-node)
-    describes. [Every node holds the same cluster
-    documents](../kubernetes/overview.md#every-node-holds-the-same-cluster-documents) explains the
-    comparison.
+chalkctl also refuses nodes of one cluster that hold different values of a field that either
+node's image marks with `x-chalkos-fixed`: `chalkctl validate` compares each node whose config is
+valid with the other nodes of its cluster, and `chalkctl config apply` checks the node it delivers
+to against every other node, as [Keep a field once the node holds state, and alike on every
+node](../../build/guard-changes.md#keep-a-field-once-the-node-holds-state-and-alike-on-every-node)
+describes.
 
 ## A pool names the image its nodes run
 
@@ -218,8 +221,7 @@ Boot, it is the copy of the build that [`chalkbuild sign`](../../reference/cli/c
 signed. Its `metadata.json` names the image's name, platform, flavor and root hash, and its
 `schemas/` holds the schemas of the kinds the image accepts.
 
-An image published to a registry, such as the published image the lab template names, is named
-by its reference in `source.oci` instead, as
+An image published to a registry is named by its reference in `source.oci` instead, as
 [`chalkbuild push`](../../reference/cli/chalkbuild_push.md) prints it. Each image sets exactly one of
 `directory` and `oci`. A reference by tag is resolved to a digest once per command, so one command
 reads one image. `chalkctl validate`, `config apply` and `status` read the image's header and
@@ -236,7 +238,7 @@ node-metal: {source: {oci: ghcr.io/example/node-metal@sha256:<digest>}}
 A node runs the image its pool's `imageName` names. Every image of a cluster carries the cluster's
 flavor, which chalkctl checks where it reads an image's contract. [Share files and an image through
 a pool](../../operate/node-config.md#share-files-and-an-image-through-a-pool) shows a cluster whose
-GPU workers run an image of their own.
+nodes with GPUs run an image of their own.
 
 The image stays out of the node's config. chalkctl reads the root hash from `metadata.json` when it
 needs it and never puts it, or the image's name, into the config it delivers. A new build of an
@@ -258,11 +260,11 @@ chalkctl validate
 ```
 
 It prints a line for each node whose config is valid and names each error, and it warns of a node
-whose `SystemDisk` leaves STATE unencrypted. For the lab template:
+whose `SystemDisk` leaves STATE unencrypted. For the lab:
 
 ```text
-cp1: valid for the image node-kvm (node-kvm on kvm, root hash 1044caccb099), config 7080d0996b95ef02999ede113b5fe02895fc1a3b87749fb5ad4a3ab28a105986
-w1: valid for the image node-kvm (node-kvm on kvm, root hash 1044caccb099), config 0505d3467f8f64576cd78a10ed1c82f904e09f9229d588f402f630d2458f3861
+n1: valid for the image node-kvm (node-kvm on kvm, root hash 1044caccb099), config 7080d0996b95ef02999ede113b5fe02895fc1a3b87749fb5ad4a3ab28a105986
+n2: valid for the image node-kvm (node-kvm on kvm, root hash 1044caccb099), config 0505d3467f8f64576cd78a10ed1c82f904e09f9229d588f402f630d2458f3861
 ```
 
 Each line names the image's own name and platform, the start of its root hash, and the hash of the
@@ -287,12 +289,8 @@ STATE holds the complete set while the files stay as short as their authors wrot
 Both also check the image's [change rules](../../build/guard-changes.md). chalkd runs every rule.
 chalkctl runs those that read no facts about the node, `validate` without the node's config and
 `config apply` with the config the node serves, so a change a rule refuses fails before it is sent.
-Both run the router flavor's [validator](../../build/validate-config.md) `router` on a router image:
-chalkd runs the image's program, and chalkctl the same code, which it links, on the same
-documents.
-
-Only chalkd runs the image's renderers and their checks, its other validators, and the rules that
-read facts, so a set chalkctl accepts can still be refused on delivery. A renderer repeats a check
+Only chalkd runs the image's renderers and their checks, its
+[validators](../../build/validate-config.md) and the rules that read facts, so a set chalkctl accepts can still be refused on delivery. A renderer repeats a check
 of the schemas, the rules or the validators only where a bad value would break its output, such as
 a line break in a networkd unit's value. Such a check fails with `internal error: ...`, which a
 checked config never causes.
@@ -307,7 +305,7 @@ chalkctl delivers a node's config at install, with each [upgrade](upgrades.md) a
 [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md):
 
 ```sh
-chalkctl config apply w1 --secrets=secrets.age
+chalkctl config apply n2 --secrets=secrets.age
 ```
 
 Install and `config apply` need the secrets file, because the node's certificates and secrets
@@ -319,7 +317,7 @@ Before it delivers a set, chalkctl asks the node for the set it keeps, through t
 changes:
 
 ```text
-w1: config 1 added, 1 removed (Volume "scratch"), 2 changed
+n2: config 1 added, 1 removed (Volume "scratch"), 2 changed
 ```
 
 The line names every removed document, so a document dropped from the files shows before the node
@@ -327,8 +325,7 @@ loses it. `chalkctl config apply --diff` and `chalkctl upgrade --diff` print the
 and deliver nothing: each document added (`+`), removed (`-`) or changed (`~`), and for a changed
 one each field by its path, with the old and the new value. A secret field shows only as `changed`.
 The node returns each value of a `Secret` as its SHA-256, and so each `data` and `stringData` value
-of a Secret object a document embeds, an object of `apiVersion: v1` and `kind: Secret` such as the
-Kubernetes objects of an `Addon`. chalkctl compares the fleet documents' values by the same hashes.
+of a Secret object a document embeds, an object of `apiVersion: v1` and `kind: Secret`. chalkctl compares the fleet documents' values by the same hashes.
 
 ## A node keeps one config slot per image
 
@@ -540,19 +537,16 @@ describes.
 
 ## chalkctl confirms a trial over a new connection
 
-After a delivery on trial, chalkctl waits until the image's flavor finds the node serving with the
-config. On a Kubernetes node, that means its Node is Ready. On a control plane, its API server,
-controller-manager and scheduler must also run the images the config names and be Ready. A Node
-that is not Ready only because no CNI runs yet passes: its Ready condition names
-`NetworkReady=false` as its only cause. When the flavor does not find the node serving by the
-deadline, chalkctl rolls the config back at once.
+After a delivery on trial, chalkctl waits until the image's flavor, when its chalkctl plugin
+checks it, finds the node serving with the config. When the flavor does not find the node serving
+by the deadline, chalkctl rolls the config back at once.
 
 Then chalkctl closes the delivery's connection and asks the node to confirm over a new one, every 3
 seconds until the deadline. The connection that delivered the change can survive a firewall that
 drops new connections, so only a new one proves that the node is still reachable. `chalkctl config
 confirm` confirms in the same way. The node confirms once it is healthy, as the health check of a
 new image's boot finds it: chalkd serves, no unit of the boot has failed, and the image's flavor
-find their services healthy.
+finds its services healthy.
 [The health check decides whether a counted boot is good](boot-and-rollback.md#the-health-check-decides-whether-a-counted-boot-is-good)
 describes the check.
 
@@ -601,21 +595,6 @@ storage kinds' rules take:
 A node refuses the whole set when one of its rules fails, applies none of it, and names what the
 change needs, as [Guard changes with rules and facts](../../build/guard-changes.md) shows.
 
-!!! note "With the Kubernetes flavor, the Kubernetes materials fix a node's type and the cluster's ranges"
-
-    The node's materials are machine state too. Once a node holds Kubernetes materials, the rules
-    refuse a `Node.spec.type` other than the one the node was installed with, which takes a
-    reinstall as the new type. They also refuse a change of the cluster's IP families, pod or service ranges or DNS
-    addresses, which stay for the cluster's life, as
-    [The ranges of a cluster are fixed once it exists](../kubernetes/overview.md#the-ranges-of-a-cluster-are-fixed-once-it-exists)
-    explains. The cluster file
-    `/run/chalkos/kubernetes/cluster.json` is not machine state: `chalkos-config` writes it from the
-    slot of the image that boots, and chalkd writes it again when `config apply` changes the running
-    image's config. A control plane's addresses are not refused, but they are pinned once it
-    becomes an etcd member, as
-    [A control plane's addresses are pinned once it joins etcd](../kubernetes/networking.md#a-control-planes-addresses-are-pinned-once-it-joins-etcd)
-    explains.
-
 The changes that take nothing are made whichever image the slot is for. An upgrade or
 `config apply --staged` that adds a volume creates it while the running image runs, enrolled with
 the fallback secret chalkctl sends, and `storage.json` gains it. Every boot sets up the volumes
@@ -648,12 +627,12 @@ kind reads the documents of that kind below `/run/chalkos/config` or through cha
 own config files from the documents instead. An effect restarts or reloads the service when its
 outputs or the documents of its kinds change, and `config apply` prints the units it restarted.
 
-chalkcfg runs on the node, from a granted unit or a privileged pod. It prints no `Secret` and no
+chalkcfg runs on the node, from a granted unit. It prints no `Secret` and no
 document of a withheld kind.
 
 ## Withheld kinds stay out of /run
 
-A flavor of chalkos can declare a kind withheld, for documents that chalkd alone reads. The kind's
+A flavor can declare a kind withheld, for documents that chalkd alone reads. The kind's
 schema says so with `withheld: true` in its `x-chalkos-kind`, and chalkd, chalkcfg and the image's
 build read it there:
 
@@ -664,17 +643,17 @@ build read it there:
   an effect that fires on it. A `when` rule reads the documents, with the values of the Secret
   objects they embed hashed.
 
-The Kubernetes flavor withholds `Addon`. Its objects may include Secrets, and only a control
-plane's chalkd applies them.
+A kind whose documents a flavor plugin in chalkd applies, and which embed Secret objects, is one
+to withhold.
 
 ## Secrets reach only the units granted their kind
 
 A `Secret` document holds secret values by key in `spec.data`:
 
-```yaml title="nodes/cp1.secrets.yaml"
+```yaml title="nodes/n1.secrets.yaml"
 apiVersion: chalkos.dev/v1alpha1
 kind: Secret
-metadata: {name: bgp}
+metadata: {name: replication}
 spec:
   data:
     password: s3cret
@@ -682,7 +661,7 @@ spec:
 
 A field of an extension kind declared with the type `chalkosLib.types.secretRef` references one of
 its keys instead of holding the value, written as
-`password: {secretRef: {name: bgp, key: password}}`. chalkctl and chalkd refuse a set in which a
+`password: {secretRef: {name: replication, key: password}}`. chalkctl and chalkd refuse a set in which a
 reference names a `Secret` or key the set lacks.
 
 On the node, chalkd keeps `Secret` documents in the config slot on STATE, readable by root alone,
@@ -690,11 +669,6 @@ and never writes them below `/run/chalkos/config`. A unit granted a kind with a 
 value as a systemd credential, and no other service sees it, as
 [Pass secrets to a service](../../build/pass-secrets.md) describes. Status, chalkcfg and the
 config's hash never show a secret value.
-
-!!! note "With the Kubernetes flavor, a Registry's password reaches the kubelet"
-
-    `chalkos-registry-credentials.service` writes a `Registry`'s password to a file only root
-    reads, and the kubelet uses it for every pod's pulls from the `Registry`'s host.
 
 ## Status compares a node with the fleet documents
 
@@ -735,7 +709,7 @@ image with other defaults does not change it.
   `Secret`s must be in plain text where chalkctl runs: kept out of version control, or decrypted
   into place by a tool such as sops before the command and removed after.
 -  Documents never merge and the fleet documents have no patches or templates, so two nodes whose
-  `Node` differs in one label each hold a whole `Node` of their own.
+  `TimeSync` differs in one server each hold a whole `TimeSync` of their own.
 - Config carries data, not code. A new service, or a change to how a service reads its value, is
   an image change and an [upgrade](upgrades.md).
 - A kind has one version per image, and there is no conversion between versions. A new version of
@@ -763,5 +737,5 @@ image with other defaults does not change it.
 - [Write a node's config](../../operate/node-config.md) for writing the fleet documents and the
   documents, and [Set up your workstation](../../operate/workstation.md) for the secrets file and
   the client files.
-- The [quick start](../../get-started/quick-start-kubernetes.md) and
+- The [quick start](../../get-started/quick-start.md) and
   [Install a node](../../operate/install.md) for config files in use.

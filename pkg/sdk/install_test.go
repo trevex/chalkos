@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,22 +19,14 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	kubernetesplugin "github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/config"
 	imagecontract "github.com/trevex/chalkos/pkg/contract"
-	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/nodeconfig"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -43,7 +34,6 @@ import (
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/sdk"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
-	sdkkubernetes "github.com/trevex/chalkos/pkg/sdk/flavors/kubernetes"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
 )
 
@@ -51,22 +41,22 @@ const (
 	w1SystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}}\n"
 	w1Network    = "apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.21/24]}}\n"
 	w1Host       = "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: w1.lab}\n"
-	// monitoringAddon is an Addon, which control planes alone get.
-	monitoringAddon = "apiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: monitoring}\nspec: {objects: []}\n"
+	// w1Demo is a Demo, which the test flavor gives coordinators alone.
+	w1Demo = "apiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: monitoring}\nspec: {name: monitoring}\n"
 )
 
 // An install in place sends the node its certificate, the OS CA bundle, its fallback secret, its
-// flavor's payloads and the documents a worker gets, without the Addon documents.
+// materials and the documents its flavor gives a worker, without the Demo documents.
 func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
 	s := sdktest.Maintenance()
 	s.InPlace = func(_ context.Context, r install.Request, _ []byte) error { got = r; return nil }
-	kubernetesImage(t, s)
+	declaringImage(t, s)
 	conn := dialInstall(t, s, secrets)
-	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host, kubetest.ClusterDoc("default", "{}"), kubetest.NodeDoc("default", "{type: worker}"), monitoringAddon)
+	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host, w1Demo)
 	r := installRequest(secrets, docs)
-	r.Declarations = secretstest.KubernetesDeclarations()
+	r.Declarations = secretstest.Declarations()
 	if err := sdk.Install(context.Background(), conn, r); err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +82,13 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 		t.Errorf("fallback secret = %q, want the node's recovery key", got.FallbackSecret)
 	}
 	for _, d := range got.Config.Delivered {
-		if d.Kind == "Addon" {
-			t.Errorf("the worker gets the Addon %s", d.Name)
+		if d.Kind == "Demo" {
+			t.Errorf("the worker gets the Demo %s", d.Name)
 		}
 	}
-	// The node's materials and the Kubernetes fact.
-	if len(got.State) != 2 {
-		t.Errorf("%d writers of STATE, want the materials' and the Kubernetes fact's", len(got.State))
+	// The node's materials.
+	if len(got.State) != 1 {
+		t.Errorf("%d writers of STATE, want the materials'", len(got.State))
 	}
 }
 
@@ -108,7 +98,7 @@ func TestInstallRefusesConfigTheImageRefuses(t *testing.T) {
 	s := sdktest.Maintenance()
 	s.InPlace = func(context.Context, install.Request, []byte) error { called = true; return nil }
 	conn := dialInstall(t, s, secrets)
-	docs := parseDocuments(t, w1SystemDisk, w1Network, kubetest.NodeDoc("default", "{type: bogus}"))
+	docs := parseDocuments(t, w1SystemDisk, w1Network, "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {bogus: true}\n")
 	err := sdk.Install(context.Background(), conn, installRequest(secrets, docs))
 	if r := (*check.Refusal)(nil); !errors.As(err, &r) {
 		t.Fatalf("install = %v, want a refusal", err)
@@ -177,7 +167,7 @@ func TestNodeNames(t *testing.T) {
 
 func generateSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
-	secrets := secretstest.Kubernetes(t, "lab", time.Now())
+	secrets := secretstest.Cluster(t, "lab", time.Now())
 	return secrets
 }
 
@@ -198,12 +188,36 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 	return conn
 }
 
-// installRequest installs w1 with docs and the Kubernetes flavor, issued at the time it is sent.
+// installRequest installs w1 with docs and the test flavor, issued at the time it is sent.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Cluster: "lab", Documents: docs, Secrets: secrets,
-		Flavors: sdkflavor.Set{sdkkubernetes.Flavor{}},
+		Flavors: sdkflavor.Set{workerFlavor{}},
 	}
+}
+
+// workerFlavor is the chalktest flavor as a client knows it: every node is a worker, which gets
+// no Demo documents.
+type workerFlavor struct{}
+
+func (workerFlavor) Name() string { return secretstest.Flavor }
+
+func (workerFlavor) NodeDocuments(docs []config.Document) []config.Document {
+	var out []config.Document
+	for _, d := range docs {
+		if d.Kind != "Demo" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (workerFlavor) DeclaredRole(sdkflavor.Cluster, string) (sdkflavor.Role, error) {
+	return sdkflavor.Role{Names: []string{"worker"}}, nil
+}
+
+func (workerFlavor) ObservedRole(context.Context, *client.Conn) (sdkflavor.Role, error) {
+	return sdkflavor.Role{Names: []string{"worker"}}, nil
 }
 
 // An install cuts the node's materials only by the declarations the request carries, read from
@@ -211,8 +225,8 @@ func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.
 // nothing.
 func TestInstallCutsOnlyByTheRequestsDeclarations(t *testing.T) {
 	secrets := generateSecrets(t)
-	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host, kubetest.ClusterDoc("default", "{}"), kubetest.NodeDoc("default", "{type: worker}"))
-	greedy := secretstest.KubernetesDeclarations()
+	docs := parseDocuments(t, w1SystemDisk, w1Network, w1Host)
+	greedy := secretstest.Declarations()
 	greedy.Shares = append(greedy.Shares, materials.Share{To: "true", Key: []string{"ca"}})
 	for name, tc := range map[string]struct {
 		declared *materials.Declarations
@@ -224,18 +238,18 @@ func TestInstallCutsOnlyByTheRequestsDeclarations(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := sdktest.Maintenance()
 			s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed"); return nil }
-			kubernetesImage(t, s)
+			declaringImage(t, s)
 			conn := dialInstall(t, s, secrets)
 			r := installRequest(secrets, docs)
 			r.Declarations = tc.declared
 			if name == "others" {
-				// The node claims declarations that give it the Kubernetes CA's key.
+				// The node claims declarations that give it the CA's key.
 				data, err := json.Marshal(greedy)
 				if err != nil {
 					t.Fatal(err)
 				}
 				sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(data))
-				r.Declarations = secretstest.KubernetesDeclarations()
+				r.Declarations = secretstest.Declarations()
 			}
 			if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("install = %v, want %q", err, tc.want)
@@ -253,27 +267,11 @@ func parseDocuments(t *testing.T, docs ...string) []config.Document {
 	return parsed
 }
 
-// kubernetesImage gives the node s, whose image has no Kubernetes flavor, as in maintenance mode, a
-// running image with Kubernetes: its image.json and the Kubernetes flavor that reads it, whose
-// files are in a directory of the test.
-func kubernetesImage(t *testing.T, s *chalkd.Server) {
+// declaringImage gives the node s, as in maintenance mode, a running image that declares the
+// chalktest materials.
+func declaringImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
-	root := t.TempDir()
-	file := filepath.Join(root, "image.json")
-	if err := os.WriteFile(file, []byte(kubernetestest.Image), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	k := kubernetesplugin.New(s, kubernetesplugin.Options{
-		Paths: knode.Paths{
-			StateDir: filepath.Join(root, "state"), Cluster: filepath.Join(root, "cluster.json"), NodeFile: filepath.Join(root, "node.json"),
-			RunDir: filepath.Join(root, "run"), PKI: filepath.Join(root, "pki"), KubeletPKI: filepath.Join(root, "kubelet"), EtcdData: filepath.Join(root, "etcd"),
-		},
-		ImageFile:   file,
-		ClusterFile: filepath.Join(root, "cluster.json"),
-	})
-	s.Plugins = chalkdtest.Plugins(t, s, imageflavor.Kubernetes, k)
-	s.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](s.Plugins)
-	declared, err := json.Marshal(secretstest.KubernetesDeclarations())
+	declared, err := json.Marshal(secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}

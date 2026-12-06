@@ -1,5 +1,5 @@
-# A kernel module from outside the image, built for the kernel of the Kubernetes test image,
-# which e2e-kubernetes hands to a worker through a pod: the module policy must refuse it.
+# A kernel module from outside the image, built for the kernel of the test image, which
+# TestUpgrade's module policy step hands to a node: the module policy must refuse it.
 { pkgs, kernel }:
 pkgs.stdenv.mkDerivation {
   pname = "chalkos-e2e-outside-module";

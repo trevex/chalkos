@@ -10,7 +10,7 @@ chalkctl upgrade [<node>...] [flags]
 ```
 
 Installs a new image on the nodes named, or on every node of the cluster: first the nodes that act
-for the others, such as Kubernetes control planes, one at a time, then the other nodes in batches
+for the others, the coordinators, one at a time, then the other nodes in batches
 of --max-unavailable. Without --image each node gets the image its pool names; with
 --image, the nodes named or else those running an image of its name get it. Each node stages the
 image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
@@ -21,7 +21,7 @@ again continues where it stopped. See [Upgrades](../../how-it-works/node/upgrade
 [Upgrade step by step](../../operate/upgrade.md#upgrade-step-by-step).
 
 --recover recovers the nodes named when their cluster cannot serve an ordinary upgrade, leaving
-the flavors out. It may interrupt workloads or lose etcd quorum. See
+the flavors out. It may interrupt workloads or lose a cluster's quorum. See
 [Recover a node whose cluster is unavailable](../../operate/upgrade.md#recover-a-node-whose-cluster-is-unavailable).
 
 --rollback boots the image the nodes ran before their last upgrade again instead of installing one.
@@ -37,29 +37,27 @@ Each node goes through the steps the step-by-step path runs one at a time: the n
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
 and it reboots into the image as chalkctl node reboot does. Its flavor holds it before the reboot
-and release it once its boot was found healthy: Kubernetes keeps etcd's quorum, drains the node and
-uncordons it once it is Ready. A node that falls back to the image before stops the run. A node
-not found healthy within --timeout stops it too and stays held; the command run again waits for it
-and releases it, unless the node fell back meanwhile: like any node that fell back, it then stays
-held until a run reboots it into a fixed image, or into the same image once more with
+and release it once its boot was found healthy. A node that falls back to the image before stops the
+run. A node not found healthy within --timeout stops it too and stays held; the command run again
+waits for it and releases it, unless the node fell back meanwhile: like any node that fell back, it
+then stays held until a run reboots it into a fixed image, or into the same image once more with
 --retry-failed, finds that boot healthy and has its flavor release it. Staging or activating an
 image does not release it, nor does a run with --recover, which leaves the flavors out.
 
 Before any node gets its image, the image's flavor checks the versions it brings against what the
-cluster runs and refuse an image that would break their bounds, as Kubernetes refuses a kubelet
-newer than the oldest API server the control planes run. An upgrade also refuses a config that
-changes a version the flavors bound against the config a node runs, such as the Kubernetes API
-server's: chalkctl config apply delivers that change first, in the order the flavors need.
+cluster runs and refuse an image that would break their bounds. An upgrade also refuses a config
+that changes a version the flavors bound against the config a node runs: chalkctl config apply
+delivers that change first, in the order the flavors need.
 
 --recover skips cluster version checks, config rollout guards and flavor coordination: no flavor
-role queries, quorum checks, draining or uncordoning. It needs only the named nodes' chalkd
+role queries, holds or releases. It needs only the named nodes' chalkd
 endpoints, processes them in --max-unavailable batches without coordinator ordering, and still
 checks credentials, image integrity and config, and waits for the new boot to pass the node's
 health checks. The node's protection of a fallback image while its running boot is unblessed still
 applies. The flag is client-side and works with installed nodes that have no recovery option of
 their own.
 
-Each node gets its config with the image, checked against it before any node is drained, and
+Each node gets its config with the image, checked against it before any node is held, and
 chalkctl prints a line of what it changes and warns of each image reference in the config that
 names a tag but no digest; --diff prints the whole diff and changes nothing. Delivering config needs
 the admin role: with an operator client file, each node gives the image its pending config, else
@@ -74,7 +72,7 @@ with the same image, and an upgrade to the fleet documents' image undoes it.
 
 Run again, an upgrade continues where it stopped, and --retry-failed installs the image once more
 on nodes that fell back from it. See
-[Kubernetes upgrades](../../how-it-works/kubernetes/upgrades.md).
+[Upgrades](../../how-it-works/node/upgrades.md).
 
 A run that names no node takes every node of every cluster of the fleet documents, one cluster
 after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
@@ -87,28 +85,26 @@ run before it asks.
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-degraded`{ #flag-allow-degraded } | string | — | REASON: start the run although its cluster's health is not OK; the reason goes into the run's record. |
-| `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the run prints each reason before it starts. |
-| `--allow-downtime`{ #flag-allow-downtime } | boolean | `false` | Reboot a control plane of a cluster with one or two, whose etcd loses its quorum and API server is down while it reboots. |
+| `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as its quorum while one of few coordinators reboots; the run prints each reason before it starts. |
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
-| `--delete-emptydir-data`{ #flag-delete-emptydir-data } | boolean | `false` | Evict pods with emptyDir volumes too, deleting their data. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--image`{ #flag-image } | string | the image each node's pool names | Image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory. |
 | `--max-pause`{ #flag-max-pause } | duration | `30m0s` | How long the run may pause for its cluster's health before it stops, paused, for --resume to continue. |
-| `--max-unavailable`{ #flag-max-unavailable } | integer | `1` | How many nodes upgrade at once after the nodes that act for the others, such as Kubernetes control planes, which upgrade one at a time. |
+| `--max-unavailable`{ #flag-max-unavailable } | integer | `1` | How many nodes upgrade at once after the nodes that act for the others, the coordinators, which upgrade one at a time. |
 | `--password-file`{ #flag-password-file } | string | — | File holding the password of a node whose fallback is a password. |
 | `--pool`{ #flag-pool } | list of string | — | POOL=IMAGE: the image the nodes of a pool upgrade to, as --image takes one; may be repeated. |
-| `--recover`{ #flag-recover } | boolean | `false` | Recover explicitly named nodes without cluster version checks, quorum checks or draining; still validate the image and config and wait for a healthy boot. |
+| `--recover`{ #flag-recover } | boolean | `false` | Recover explicitly named nodes without cluster version checks, quorum checks or flavor holds; still validate the image and config and wait for a healthy boot. |
 | `--resume`{ #flag-resume } | boolean | `false` | Continue the cluster's unfinished upgrade or rollback with the inputs it recorded: its nodes, images, config versions, flavor options, --until, --max-unavailable, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change. |
 | `--retry-failed`{ #flag-retry-failed } | boolean | `false` | Install an image again, once, on nodes that fell back from it. |
 | `--rollback`{ #flag-rollback } | boolean | `false` | Boot the image the nodes ran before their last upgrade again, which their inactive slots still hold, instead of installing an image. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--set`{ #flag-set } | list of string | — | FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated. |
-| `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for each node to come back healthy and for its drain. |
-| `--until`{ #flag-until } | step | `reboot` | How far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot drains and reboots the node and waits until it is healthy. |
+| `--timeout`{ #flag-timeout } | duration | `30m0s` | How long to wait for each node to come back healthy and for its flavor's hold. |
+| `--until`{ #flag-until } | step | `reboot` | How far each node gets: stage installs its image and leaves it staged, which chalkctl node activate makes boot next, with the same --image when the run had one; activate makes it boot next, which chalkctl node reboot boots; reboot holds and reboots the node and waits until it is healthy. |
 | `--yes`{ #flag-yes } | boolean | `false` | Go ahead without asking; without a terminal the command refuses unless it is given. |
 
 ## Examples

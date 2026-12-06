@@ -1,6 +1,6 @@
 ---
 title: "Reference"
-description: "Commands, config kinds, built-ins, images, the node API, roles, certificates, ports, Kubernetes and the glossary"
+description: "Commands, config kinds, built-ins, images, the node API, roles, certificates, ports and the glossary"
 ---
 
 # Reference
@@ -145,22 +145,6 @@ the ports it opens.
     ---
 
     Every port a chalkos node listens on, who needs to reach it, and how the firewall treats it
-
-</div>
-<!-- end docgen cards -->
-
-## Kubernetes
-
-This page lists what the Kubernetes flavor adds to run Kubernetes on a node.
-
-<!-- docgen cards: kubernetes.md -->
-<div class="grid cards" markdown>
-
--   __[Kubernetes](kubernetes.md)__
-
-    ---
-
-    The components of each node type, the flags chalkos refuses, the add-ons it applies and the Kubernetes status states
 
 </div>
 <!-- end docgen cards -->

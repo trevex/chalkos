@@ -14,7 +14,6 @@ import (
 
 	"github.com/trevex/chalkos/pkg/chalkd"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/pki"
 	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
@@ -188,27 +187,19 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 	}
 }
 
-// controlPlaneNode starts n1 as a Kubernetes control plane that holds its materials of the secrets
-// file, with the node CA.
-func controlPlaneNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
+// rotatingNode starts n1, a node of a plain image that trusts the OS CA of the secrets file.
+func rotatingNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
 	t.Helper()
-	withKind(t, ta, kubernetes.KindControlPlane)
-	s, r := kubernetesNode(t, ta)
-	p := kubernetesState(s)
-	writeFile(t, p.Cluster, clusterFile(t, "controlplane"))
-	holdMaterials(t, s, ta.secrets, kubernetes.KindControlPlane)
-	declareMaterials(t, s)
+	s, r := installedNode(t, ta, nil)
 	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", chalkd.CAFile), ta.secrets.OSCA.Certificate)
 	return s, r, ta.startNode(t, s)
 }
 
-// TestRotateNodeCAOnAControlPlane rotates the node CA of a cluster of one control plane, a chalkd
-// with the Kubernetes flavor: its share holds the new node CA, it serves a certificate of it, and
-// nothing restarts.
-func TestRotateNodeCAOnAControlPlane(t *testing.T) {
+// TestRotateNodeCAOnANode rotates the node CA of a cluster of one node, a chalkd of a plain
+// image: it serves a certificate of the new node CA, and nothing restarts.
+func TestRotateNodeCAOnANode(t *testing.T) {
 	ta := newTestApp(t)
-	s, r, addr := controlPlaneNode(t, ta)
-	p := kubernetesState(s)
+	s, r, addr := rotatingNode(t, ta)
 
 	// The secrets file is updated in place, its previous version kept beside it, and
 	// secrets.pub.json written beside it.
@@ -234,7 +225,8 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	if secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets) || rotated.Rotating() {
 		t.Errorf("the node CA is the old one %v, the rotation still recorded %v", secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets), anyRotation(rotated))
 	}
-	if rotated.OSCA != ta.secrets.OSCA || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) || kubeOf(t, rotated).CA != kubeOf(t, ta.secrets).CA {
+	if rotated.OSCA != ta.secrets.OSCA || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) ||
+		rotated.Clusters["lab"].Materials["ca"].Current.Certificate != ta.secrets.Clusters["lab"].Materials["ca"].Current.Certificate {
 		t.Error("the rotation changed more than the node CA")
 	}
 	var public clustersecrets.Public
@@ -242,13 +234,10 @@ func TestRotateNodeCAOnAControlPlane(t *testing.T) {
 	if err := json.Unmarshal(pubData, &public); err != nil || public.Clusters["lab"].NodeCA != secretstest.NodeCA(t, rotated).Certificate || strings.Contains(string(pubData), "PRIVATE") {
 		t.Errorf("public file: %v", err)
 	}
-	if got, err := p.ReadSecrets(); err != nil || got.NodeCA == nil || *got.NodeCA != secretstest.NodeCA(t, rotated) {
-		t.Errorf("the node's materials do not hold the new node CA: %v", err)
-	}
 	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, secretstest.NodeCA(t, rotated).Certificate) {
 		t.Error("n1 does not serve a certificate of the new node CA")
 	}
-	for _, want := range []string{"n1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA"} {
+	for _, want := range []string{"no node renews node certificates itself", "n1 serves a certificate of the new node CA"} {
 		if !strings.Contains(ta.stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
 		}
@@ -283,7 +272,7 @@ func TestStatusShowsCertificatesAndTime(t *testing.T) {
 // Without --public-out the public file goes stale, which the message says.
 func TestRotateNodeCANamesThePublicFile(t *testing.T) {
 	ta := newTestApp(t)
-	_, _, addr := controlPlaneNode(t, ta)
+	_, _, addr := rotatingNode(t, ta)
 	out := filepath.Join(ta.dir, "secrets.rotated.json")
 	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-ca", "--out", out}, "n1="+addr)); err != nil {
 		t.Fatal(err)

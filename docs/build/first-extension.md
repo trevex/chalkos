@@ -5,7 +5,7 @@ description: "Add a config kind, a rendered file, a test and a unit to the lab's
 
 # Write your first extension
 
-This tutorial adds an extension to the image of the quick start's lab. The extension declares a
+This tutorial adds an extension to the image of a lab that chalklab runs. The extension declares a
 config kind, `Hardware`, which records who made a node's server and which model it is. The image
 renders each node's `Hardware` document into an environment file, and a unit logs its contents.
 At the end you have built the kind's schema, checked the nodes' config, tested the extension, run
@@ -18,17 +18,51 @@ The extension is `examples/extensions/hardware.nix` of the chalkos repository.
 
 You need:
 
-- the machine the [quick start](../get-started/quick-start-kubernetes.md#before-you-begin) needs;
-- a lab directory made from the `lab` template, as the quick start makes it up to
-  [Generate the cluster's secrets](../get-started/quick-start-kubernetes.md#generate-the-clusters-secrets):
-  under git, with `flake.lock` and `secrets.json`;
-- no lab named `lab` that still runs, and none of its files still exported. If the quick start's
-  lab runs, remove it and clear the variables that name its files, as
-  [Remove the lab](../get-started/quick-start-kubernetes.md#remove-the-lab) describes: chalkctl
-  reads the fleet documents `$CHALKOSFLEET` names before the lab directory's `chalkos.yaml`;
+- the directory `quickstart` of the [quick start](../get-started/quick-start.md), under git, with
+  `flake.lock` and `secrets.json`, and the machine the quick start needs;
+- no lab of that directory that still runs, and none of its files still exported. If the quick
+  start's lab runs, remove it as its last section does, with `chalklab destroy` and
+  `unset CHALKOSCONFIG CHALKOSFLEET`: chalkctl reads the fleet documents `$CHALKOSFLEET` names
+  before the lab directory's `chalkos.yaml`;
 - some Nix: NixOS modules and their options.
 
 Run every command of this page in the lab directory, in the shell `nix develop` opens.
+
+## Add a second node
+
+The extension shows a node with a document of the new kind beside one without, so the lab gets a
+second node, `node2`. Add it to the pool `vms` in `chalkos.yaml`:
+
+```yaml title="chalkos.yaml"
+  nodes:
+    node1: {address: 192.168.123.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.123.12, files: [nodes/node2.yaml]}
+```
+
+Give it its own file, with its own address and MAC address:
+
+```yaml title="nodes/node2.yaml"
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec:
+  disk: {path: /dev/vda}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lab}
+spec:
+  match: {macAddress: "52:54:00:7b:00:12"}
+  network: {address: [192.168.123.12/24]}
+```
+
+And give its virtual machine that MAC address in `chalklab.yaml`:
+
+```yaml title="chalklab.yaml"
+  nodes:
+    node1: {mac: "52:54:00:7b:00:11"}
+    node2: {mac: "52:54:00:7b:00:12"}
+```
 
 ## Write the extension
 
@@ -64,17 +98,28 @@ The module has four parts:
 Add the module to the image `node-kvm` in `flake.nix`:
 
 ```diff
--            modules = [ chalkos.nixosModules.kubernetes ];
-+            modules = [
-+              chalkos.nixosModules.kubernetes
-+              ./extensions/hardware.nix
-+            ];
+             name = "node-kvm";
+             platform = "kvm";
++            modules = [ ./extensions/hardware.nix ];
+```
+
+The next sections build parts of the image on their own, from its evaluated NixOS system, and run
+its tests as the flake's checks. Export both from the flake's outputs, beside the package:
+
+```diff
+       packages.${system}.node-kvm = images.node-kvm;
++
++      # The image's evaluated NixOS system, whose build outputs build on their own.
++      nixosConfigurations = chalkos.lib.nixosOf images;
++
++      # nix flake check: the image's tests, chalkos.tests.
++      checks.${system} = chalkos.lib.testsOf images;
 ```
 
 Nix reads a flake from the files git tracks, so add the new files to git:
 
 ```sh
-git add extensions flake.nix
+git add extensions flake.nix chalkos.yaml chalklab.yaml nodes
 ```
 
 ## Look at the kind's schema
@@ -88,7 +133,6 @@ $ ls result
 chalkos.dev_v1alpha1_Host.json
 chalkos.dev_v1alpha1_Secret.json
 hardware.example.org_v1alpha1_Hardware.json
-kubernetes.chalkos.dev_v1alpha1_Addon.json
 ...
 time.chalkos.dev_v1alpha1_TimeSync.json
 ```
@@ -146,9 +190,9 @@ $ nix run nixpkgs#jq -- .properties.spec result/hardware.example.org_v1alpha1_Ha
 required, and `assetTag` may be null. `additionalProperties: false` refuses a field the kind does
 not declare.
 
-## Give w1 a Hardware document
+## Give node2 a Hardware document
 
-Add this document to the end of `nodes/w1.yaml`, after a `---` line:
+Add this document to the end of `nodes/node2.yaml`, after a `---` line:
 
 ```yaml
 apiVersion: hardware.example.org/v1alpha1
@@ -157,35 +201,28 @@ metadata: {name: hardware}
 spec: {vendor: Supermicro, model: SYS-E300-9D}
 ```
 
-cp1 gets no `Hardware` document, so its unit finds no file.
+node1 gets no `Hardware` document, so its unit finds no file.
 
 ## Check the config against the image
 
-The template's fleet documents name the published image, which lacks the extension. Point it at your
-build instead, in `chalkos.yaml`:
-
-```yaml title="chalkos.yaml"
-    node-kvm: {source: {directory: images/node-kvm}}
-```
-
-Build the image where the fleet documents now points, and check each node's config against it with
+Build the image where the fleet documents name it, and check each node's config against it with
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md):
 
 ```console
 $ nix build .#node-kvm -o images/node-kvm
 $ chalkctl validate
-cp1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
-w1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config d8ddf99001390c55c88d34312a8ce7db6eee5f3d08a19f47e4b5fc50f90eaa55
+node1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
+node2: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config d8ddf99001390c55c88d34312a8ce7db6eee5f3d08a19f47e4b5fc50f90eaa55
 ```
 
 Your root hash and config versions differ. To see the schema refuse a mistake, misspell `model` as
-`modle` in `nodes/w1.yaml` and run the check again:
+`modle` in `nodes/node2.yaml` and run the check again:
 
 ```console
 $ chalkctl validate
-cp1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
+node1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
 chalkctl: the config of 1 node is invalid:
-node w1: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
+node node2: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
 - at '/spec': missing property 'model'
 ```
 
@@ -266,22 +303,20 @@ A change to the template that alters `hardware.env` now fails the check, with a 
 ## Run the extension on the lab
 
 The tests change nothing in the image, so `images/node-kvm` is still current. Create the lab with
-[`chalklab create`](../reference/cli/chalklab_create.md), as the quick start does:
+[`chalklab create`](../reference/cli/chalklab_create.md), which installs both nodes:
 
 ```console
 $ chalklab create --secrets=secrets.json
-creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/lab/keys
-copying the image of cp1 from /home/alice/lab/images/node-kvm
-copying the image of w1 from /home/alice/lab/images/node-kvm
-starting cp1, w1
+creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/quickstart/keys
+copying the image of node1 from /home/alice/quickstart/images/node-kvm
+copying the image of node2 from /home/alice/quickstart/images/node-kvm
+starting node1, node2
 ...
-cp1 is bootstrapped; applied 19 objects
-wrote /home/alice/.local/state/chalklab/lab/kubeconfig; its certificate is valid for 8760h0m0s
+node2 is installed and reboots
 
-the lab lab runs cp1, w1; next:
-  export KUBECONFIG=/home/alice/.local/state/chalklab/lab/kubeconfig
-  export CHALKOSCONFIG=/home/alice/.local/state/chalklab/lab/chalkctl.json
-  export CHALKOSFLEET=/home/alice/.local/state/chalklab/lab/chalkos.yaml
+the lab quickstart runs node1, node2; next:
+  export CHALKOSCONFIG=/home/alice/.local/state/chalklab/quickstart/chalkctl.json
+  export CHALKOSFLEET=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
 ...
 ```
 
@@ -290,24 +325,24 @@ reach the nodes. Then read the unit's journal on each node
 with [`chalkctl logs`](../reference/cli/chalkctl_logs.md):
 
 ```console
-$ export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
-$ export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
-$ chalkctl logs w1 --unit=hardware-info.service
-2026-11-16T10:54:36+00:00 w1 systemd[1]: Starting hardware-info.service...
-2026-11-16T10:54:36+00:00 w1 echo[508]: hardware: Supermicro SYS-E300-9D
-2026-11-16T10:54:36+00:00 w1 systemd[1]: Finished hardware-info.service.
-$ chalkctl logs cp1 --unit=hardware-info.service
-2026-11-16T10:54:17+00:00 cp1 systemd[1]: Starting hardware-info.service...
-2026-11-16T10:54:18+00:00 cp1 echo[522]: hardware: unknown unknown
-2026-11-16T10:54:18+00:00 cp1 systemd[1]: Finished hardware-info.service.
+$ export CHALKOSCONFIG=~/.local/state/chalklab/quickstart/chalkctl.json
+$ export CHALKOSFLEET=~/.local/state/chalklab/quickstart/chalkos.yaml
+$ chalkctl logs node2 --unit=hardware-info.service
+2026-11-16T10:54:36+00:00 node2 systemd[1]: Starting hardware-info.service...
+2026-11-16T10:54:36+00:00 node2 echo[508]: hardware: Supermicro SYS-E300-9D
+2026-11-16T10:54:36+00:00 node2 systemd[1]: Finished hardware-info.service.
+$ chalkctl logs node1 --unit=hardware-info.service
+2026-11-16T10:54:17+00:00 node1 systemd[1]: Starting hardware-info.service...
+2026-11-16T10:54:18+00:00 node1 echo[522]: hardware: unknown unknown
+2026-11-16T10:54:18+00:00 node1 systemd[1]: Finished hardware-info.service.
 ```
 
-w1 logs its document. cp1 has none, so its `hardware.env` is empty and the unit prints the
+node2 logs its document. node1 has none, so its `hardware.env` is empty and the unit prints the
 values of its `Environment`.
 
-## Change the document on w1
+## Change the document on node2
 
-Give w1's server an asset tag. Change the document's `spec` in `nodes/w1.yaml`:
+Give node2's server an asset tag. Change the document's `spec` in `nodes/node2.yaml`:
 
 ```yaml
 apiVersion: hardware.example.org/v1alpha1
@@ -316,29 +351,29 @@ metadata: {name: hardware}
 spec: {vendor: Supermicro, model: SYS-E300-9D, assetTag: LAB-0001}
 ```
 
-Check the config, then deliver it to w1 with
+Check the config, then deliver it to node2 with
 [`chalkctl config apply`](../reference/cli/chalkctl_config_apply.md). Delivering config needs the secrets
 file:
 
 ```console
 $ chalkctl validate
-cp1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
-w1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
-$ chalkctl config apply w1 --secrets=secrets.json
-w1: config 0 added, 0 removed, 1 changed
+node1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
+node2: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
+$ chalkctl config apply node2 --secrets=secrets.json
+node2: config 0 added, 0 removed, 1 changed
 restarted hardware-info.service
-w1 runs config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
+node2 runs config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
 ```
 
 The node rendered a new `hardware.env`, and the effect restarted the unit. No new image was
 needed. The unit's journal shows the new line:
 
 ```console
-$ chalkctl logs w1 --unit=hardware-info.service
+$ chalkctl logs node2 --unit=hardware-info.service
 ...
-2026-11-16T10:55:02+00:00 w1 systemd[1]: Starting hardware-info.service...
-2026-11-16T10:55:02+00:00 w1 echo[1173]: hardware: Supermicro SYS-E300-9D LAB-0001
-2026-11-16T10:55:02+00:00 w1 systemd[1]: Finished hardware-info.service.
+2026-11-16T10:55:02+00:00 node2 systemd[1]: Starting hardware-info.service...
+2026-11-16T10:55:02+00:00 node2 echo[1173]: hardware: Supermicro SYS-E300-9D LAB-0001
+2026-11-16T10:55:02+00:00 node2 systemd[1]: Finished hardware-info.service.
 ```
 
 ## Check that it worked
@@ -346,8 +381,8 @@ $ chalkctl logs w1 --unit=hardware-info.service
 [`chalkctl status`](../reference/cli/chalkctl_status.md) lists the new output among the node's outputs, rendered:
 
 ```console
-$ chalkctl status w1
-w1: healthy
+$ chalkctl status node2
+node2: healthy
 config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416 (the fleet documents')
 previous config d8ddf99001390c55c88d34312a8ce7db6eee5f3d08a19f47e4b5fc50f90eaa55 (config rollback restores it)
 platform kvm (the fleet documents')
@@ -365,7 +400,7 @@ Remove the lab with [`chalklab destroy`](../reference/cli/chalklab_destroy.md) w
 
 ```console
 $ chalklab destroy
-removed the lab in /home/alice/.local/state/chalklab/lab
+removed the lab in /home/alice/.local/state/chalklab/quickstart
 ```
 
 The exported variables still name the removed lab's files, so clear them before chalkctl reads
@@ -377,8 +412,8 @@ unset CHALKOSCONFIG CHALKOSFLEET
 
 ## What next
 
-- [Write a BGP extension](../guides/bgp-extension.md) is the fuller tutorial: two kinds, rules, a
-  validator, secrets and a diagnostic.
+- [`examples/extensions`](https://github.com/trevex/chalkos/tree/main/examples/extensions) holds
+  this extension beside a second one, `Rack`, whose rule reads a fact about the node.
 - [How an extension fits together](index.md#how-an-extension-fits-together) shows where each part
   runs and which parts can refuse a delivery.
 - [Develop and debug an extension](develop-an-extension.md) runs the checks from the fastest

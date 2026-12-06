@@ -311,7 +311,7 @@ func TestPullContract(t *testing.T) {
 	h := ocitest.Header()
 	c := ocitest.Contract()
 	c.Metadata = metadataOf(h.RootHash)
-	c.Facts = map[string][]byte{"kubernetes": []byte(`{"version": "1.37.1"}`)}
+	c.Facts = map[string][]byte{"demo": []byte(`{"version": "1.37.1"}`)}
 	ref := ocitest.Push(t, ocitest.Image(t, h, c), host+"/lab/node-metal:v1")
 	loader := sha256.Sum256([]byte("boot loader"))
 	parts := append(testParts(), ociimage.Part{MediaType: ociimage.BootLoaderType, Part: imagepart.Part{Size: int64(len("boot loader")), SHA256: loader[:]}})

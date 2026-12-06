@@ -19,9 +19,6 @@ node state, such as what a survey found, reads it from a fact: the JSON of a fil
 reads, its cost limits and its errors. [The config pipeline](../how-it-works/node/config-pipeline.md#chalkctl-and-chalkd-both-run-the-rules)
 explains where the rules run.
 
-See it in a full extension: [Keep a Peer's AS number](../guides/bgp-extension.md#keep-a-peers-as-number)
-of the BGP guide keeps a neighbour's AS number and tests the refusal.
-
 ## Before you begin
 
 You need a kind of your own, as [Declare a config kind](declare-a-kind.md) declares one. Rules
@@ -91,7 +88,7 @@ without parsing the message. A rule's `reason` names its refusal for such a prog
 `NAME` or `domain/NAME`, where `NAME` is upper case with underscores. A bare `NAME` belongs to the
 API group of the rule's kind. The domain `chalkos.dev` holds the node's own reasons, such as
 `chalkos.dev/INSTALLED_AND_REBOOTS`, so a rule cannot name a reason there. A flavor's group, such as
-`kubernetes.chalkos.dev`, is a domain of its own.
+`acmedb.example.org`, is a domain of its own.
 
 Say a `Database` kind of the group `db.acme.example` cannot switch engines in place:
 
@@ -247,9 +244,9 @@ lists every case.
 
 ## Keep a field once the node holds state, and alike on every node
 
-Some values work only while they stay the same. A Kubernetes cluster's domain is part of every
-service's name and of the API server's certificate, so a node keeps it once it joined the cluster,
-and every node of the cluster holds the same domain. `chalkosLib.mkOption`'s `fixed` declares such
+Some values work only while they stay the same. A database cluster's name is part of every
+replica's identity and of the certificates the replicas present, so a node keeps it once it
+joined the cluster, and every node of the cluster holds the same name. `chalkosLib.mkOption`'s `fixed` declares such
 a field without a hand-written rule. The kind's `state` names the fact that is null until the node
 holds the state the field depends on:
 
@@ -327,12 +324,6 @@ map's values; mark the list or the map instead. `sdk.FixedChanges` of the Go SDK
 of marked fields between two sets of documents, and `sdk.FixedChangesBetween` does so with each
 side's own image contract, so other tools can run the same comparison.
 
-The Kubernetes `Cluster` marks `endpoint`, `podCIDRs`, `serviceCIDRs`, `dnsIPs` and
-`serviceAccount.maxTokenExpirationSeconds` with `"cluster"`, and `domain` and `ipFamilies` with
-both. Its `state` names the fact `materials`, with the remedy `reinstall the node into a new
-cluster`. The per-family rules that keep `podCIDRs`, `serviceCIDRs` and `dnsIPs` once the node
-holds Kubernetes materials are kind rules of their own, since they compare only the families both configs have.
-
 ## Check that it worked
 
 Build the image, which compiles every rule and checks the fields each reads against the kind's
@@ -363,10 +354,9 @@ that cannot be loaded. It names the kind of error and no value, as
 chalkos's own kinds guard changes the same way.
 [Built-ins](../reference/builtins.md#change-rules) lists their rules and the
 [facts](../reference/builtins.md#facts) that they and the built-in effects read: those of every
-image and those that images with Kubernetes add. The router's `DHCPSubnet` checks its pools and
-reservations against each other with spec rules.
+image.
 [Built-in rules and facts](../how-it-works/node/config-pipeline.md#built-in-rules-and-facts)
-explains the storage facts and the rules images with Kubernetes add.
+explains the storage facts.
 
 ## What next
 

@@ -6,15 +6,14 @@ import (
 	"testing"
 
 	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/schema"
 	"github.com/trevex/chalkos/pkg/schema/schematest"
 	"github.com/trevex/chalkos/pkg/storage"
 )
 
-// The built-in kinds' rules reach their schemas and compile: the storage kinds', Node's and
-// Kubernetes's.
+// The built-in kinds' rules reach their schemas and compile: the storage kinds', Registry's and
+// Endpoint's.
 func TestBuiltinRulesCompile(t *testing.T) {
 	set := builtinRules(t)
 	count := map[string]int{}
@@ -24,8 +23,6 @@ func TestBuiltinRulesCompile(t *testing.T) {
 	for kind, want := range map[string]int{
 		"storage.chalkos.dev/v1alpha1 Volume":     8,
 		"storage.chalkos.dev/v1alpha1 SystemDisk": 1,
-		"kubernetes.chalkos.dev/v1alpha1 Node":    5,
-		"kubernetes.chalkos.dev/v1alpha1 Cluster": 6,
 		"oci.chalkos.dev/v1alpha1 Registry":       1,
 		"chalkos.dev/v1alpha1 Endpoint":           1,
 	} {
@@ -77,115 +74,6 @@ func TestEndpointHostRule(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Node: "n1"}, tc.want)
-		})
-	}
-}
-
-// The kubelet applies the node's provider ID, labels and taints, and the control-plane taint,
-// when it registers the node, so a node holding Kubernetes materials refuses changes to them. A node
-// without materials, as at its install, and unchanged values pass.
-func TestRegistrationRules(t *testing.T) {
-	set := builtinRules(t)
-	docs := func(node, cluster string) []config.Document {
-		return []config.Document{
-			builtinDoc(t, translate.API, "Node", "default", `{"type": "controlplane", `+node+`}`),
-			builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "ipFamilies": ["ipv4"], "podCIDRs": {"ipv4": "10.244.0.0/16"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12"}, "dnsIPs": {"ipv4": null}, `+cluster+`}`),
-		}
-	}
-	const (
-		labels     = `"labels": {"zone": "a"}, "taints": [], "providerID": null`
-		scheduling = `"allowSchedulingOnControlPlanes": false`
-		suffix     = "; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; "
-	)
-	old := docs(labels, scheduling)
-	for _, tc := range []struct {
-		name          string
-		node, cluster string
-		want          []string
-	}{
-		{"unchanged", labels, scheduling, nil},
-		{"labels", `"labels": {"zone": "b"}, "taints": []`, scheduling,
-			[]string{`Node/default: spec.labels: the config changes the node's labels` + suffix + "change the Node object with kubectl label instead, or reinstall the node"}},
-		{"taints", `"labels": {"zone": "a"}, "taints": [{"key": "dedicated", "value": null, "effect": "NoSchedule"}]`, scheduling,
-			[]string{`Node/default: spec.taints: the config changes the node's taints` + suffix + "change the Node object with kubectl taint instead, or reinstall the node"}},
-		{"providerID", `"labels": {"zone": "a"}, "taints": [], "providerID": "kubevirt://w1"`, scheduling,
-			[]string{`Node/default: spec.providerID: the config changes the node's provider ID` + suffix + "keep the provider ID it registered with, or reinstall the node"}},
-		{"scheduling", labels, `"allowSchedulingOnControlPlanes": true`,
-			[]string{`Cluster/default: spec.allowSchedulingOnControlPlanes: the config changes allowSchedulingOnControlPlanes` + suffix +
-				"add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			share := storageFacts{"materials": map[string]any{"kind": "controlplane"}}
-			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.node, tc.cluster)), Old: config.Redact(old), Facts: share, Node: "n1"}, tc.want)
-			// A node without materials has not registered.
-			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.node, tc.cluster)), Old: config.Redact(old), Facts: storageFacts{"materials": nil}, Node: "n1"}, nil)
-		})
-	}
-}
-
-// A node that holds Kubernetes materials keeps its Cluster's domain and address families, refused
-// with the generated message that names the field and both values; a node without materials takes
-// any.
-func TestFixedNodeRules(t *testing.T) {
-	set := builtinRules(t)
-	cluster := func(families, domain string) []config.Document {
-		return []config.Document{builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "ipFamilies": `+families+`, "domain": "`+domain+`", `+
-			`"podCIDRs": {"ipv4": "10.244.0.0/16", "ipv6": "fd00:10:244::/56"}, "serviceCIDRs": {"ipv4": "10.96.0.0/12", "ipv6": "fd00:10:96::/112"}, `+
-			`"dnsIPs": {"ipv4": null, "ipv6": null}, "allowSchedulingOnControlPlanes": false}`)}
-	}
-	const tail = "; it is fixed once the node holds Kubernetes materials, so keep it, or reinstall the node into a new cluster"
-	old := cluster(`["ipv4"]`, "cluster.local")
-	for _, tc := range []struct {
-		name string
-		docs []config.Document
-		want []string
-	}{
-		{"unchanged", old, nil},
-		{"domain", cluster(`["ipv4"]`, "example.org"), []string{"Cluster/default: spec.domain: the config changes domain from cluster.local to example.org" + tail}},
-		{"families", cluster(`["ipv4", "ipv6"]`, "cluster.local"), []string{"Cluster/default: spec.ipFamilies: the config changes ipFamilies from ipv4 to ipv4, ipv6" + tail}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			share := storageFacts{"materials": map[string]any{"kind": "controlplane"}}
-			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Old: config.Redact(old), Facts: share, Node: "n1"}, tc.want)
-			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Old: config.Redact(old), Facts: storageFacts{"materials": nil}, Node: "n1"}, nil)
-		})
-	}
-}
-
-// A routed VIP goes on the interface each control plane names, so a control plane without one is
-// refused; a worker, an l2 VIP, a cluster without VIPs and a config without a Cluster need none.
-func TestRoutedVIPRules(t *testing.T) {
-	set := builtinRules(t)
-	// docs is the Node and, unless vip is empty, the Cluster with that VIP.
-	docs := func(nodeType, iface, vip string) []config.Document {
-		d := []config.Document{
-			builtinDoc(t, translate.API, "Node", "default", `{"type": "`+nodeType+`", "vip": {"interface": `+iface+`}}`),
-		}
-		if vip != "" {
-			d = append(d, builtinDoc(t, translate.API, "Cluster", "default", `{"endpoint": {"endpointRef": {"name": "api", "port": "apiserver"}}, "vip": `+vip+`}`))
-		}
-		return d
-	}
-	const (
-		routed  = `{"endpointRef": {"name": "api"}, "mode": "routed"}`
-		l2      = `{"endpointRef": {"name": "api"}, "mode": "l2"}`
-		none    = `{"endpointRef": null, "mode": "routed"}`
-		refusal = "Node/default: spec.vip.interface: the Cluster's VIP is routed, so a control plane needs vip.interface: the interface it adds the VIP to, such as a dummy interface its routing daemon announces"
-	)
-	for _, tc := range []struct {
-		name                 string
-		nodeType, iface, vip string
-		want                 []string
-	}{
-		{"routed with an interface", "controlplane", `"node0"`, routed, nil},
-		{"routed without an interface", "controlplane", "null", routed, []string{refusal}},
-		{"routed on a worker", "worker", "null", routed, nil},
-		{"l2 without an interface", "controlplane", "null", l2, nil},
-		{"routed without a VIP", "controlplane", "null", none, nil},
-		{"no Cluster", "controlplane", "null", "", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			wantFailures(t, set, Input{Documents: config.Redact(docs(tc.nodeType, tc.iface, tc.vip)), Node: "n1"}, tc.want)
 		})
 	}
 }

@@ -5,7 +5,6 @@ package e2e
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,7 +18,6 @@ import (
 	"github.com/trevex/chalkos/pkg/image"
 	"github.com/trevex/chalkos/pkg/imagesign"
 	"github.com/trevex/chalkos/pkg/lab"
-	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/schema"
 )
 
@@ -112,23 +110,12 @@ func copyFixtures() (dir string, err error) {
 // fleet documents maps the tests' short names to the fixtures' files of fleet documents, which
 // chalkctl takes with --fleet.
 var fleetFiles = map[string]string{
-	"base":           "chalklab/chalkos.yaml",
-	"added":          "chalklab/added.yaml",
-	"destructive":    "chalklab/destructive.yaml",
-	"shout":          "chalklab/shout.yaml",
-	"upgrade":        "chalklab/upgrade.yaml",
-	"upgrade-stay":   "chalklab/upgrade-stay.yaml",
-	"announce":       "chalklab/router-announce.yaml",
-	"lockout":        "chalklab/router-lockout.yaml",
-	"vrf":            "chalklab/router-vrf.yaml",
-	"vrf-table":      "chalklab/router-vrf-table.yaml",
-	"dhcp":           "chalklab/router-dhcp.yaml",
-	"default":        "chalklab/router-default.yaml",
-	"default-gone":   "chalklab/router-default-gone.yaml",
-	"wireguard":      "chalklab/router-wireguard.yaml",
-	"wireguard-wide": "chalklab/router-wireguard-wide.yaml",
-	"kubernetes":     "chalklab/router-kubernetes.yaml",
-	"ha":             "chalklab-ha/chalkos.yaml",
+	"base":         "chalklab/chalkos.yaml",
+	"added":        "chalklab/added.yaml",
+	"destructive":  "chalklab/destructive.yaml",
+	"shout":        "chalklab/shout.yaml",
+	"upgrade":      "chalklab/upgrade.yaml",
+	"upgrade-stay": "chalklab/upgrade-stay.yaml",
 }
 
 // fleetPath is the copied file of fleet documents of the name.
@@ -193,29 +180,6 @@ func logConsoleTail(t *testing.T, path string, n int) {
 		lines = lines[len(lines)-n:]
 	}
 	t.Logf("last %d lines of %s:\n%s", len(lines), path, strings.Join(lines, "\n"))
-}
-
-// outliving is a subtest's T whose cleanups run when owner ends, so a VM a phase of a test starts
-// runs on through the phases after it.
-type outliving struct {
-	*testing.T
-	owner *testing.T
-}
-
-func (o outliving) Cleanup(f func()) { o.owner.Cleanup(f) }
-
-// phased holds the T of a test's running phase, which the test's helpers fail.
-type phased struct{ t *testing.T }
-
-// phase runs f as the subtest name, whose failures p's helpers report, and reports whether it
-// passed.
-func (p *phased) phase(name string, f func(t *testing.T)) bool {
-	parent := p.t
-	defer func() { p.t = parent }()
-	return parent.Run(name, func(t *testing.T) {
-		p.t = t
-		f(t)
-	})
 }
 
 func startVM(t *testing.T, dir, vars string, disks ...lab.VMDisk) *lab.VM {
@@ -362,30 +326,6 @@ func waitFor(t *testing.T, timeout time.Duration, what string, check func() erro
 	if err := poll(timeout, 5*time.Second, check); err != nil {
 		t.Fatalf("waiting for %s: %v", what, err)
 	}
-}
-
-// nodeCertificate issues a node certificate for name, issued at issued, from the node CA of the
-// cluster in the secrets file CHALKLAB_SECRETS names, as the node itself would present it to a
-// peer.
-func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.Certificate {
-	t.Helper()
-	s, err := readSecrets()
-	if err != nil {
-		t.Fatal(err)
-	}
-	nodeCA, err := s.NodeCAOf(cluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pair, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &pair
 }
 
 // runLogged runs cmd and logs its output under its arguments.

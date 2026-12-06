@@ -91,7 +91,7 @@ func TestDocuments(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"template", "x"}, {"documents"}, {"other", "x"}, {"validate"}, {"validate", "other"}} {
+	for _, args := range [][]string{nil, {"template", "x"}, {"documents"}, {"other", "x"}, {"validate", "router"}} {
 		if _, err := render(t, args, peers); !errors.Is(err, errUsage) {
 			t.Errorf("%v: %v", args, err)
 		}
@@ -100,7 +100,7 @@ func TestUsage(t *testing.T) {
 		t.Errorf("without $OUT: %v", err)
 	}
 	// A validator needs no $OUT, and its command line is checked without one.
-	for _, args := range [][]string{{"validate"}, {"validate", "router", "x"}} {
+	for _, args := range [][]string{{"validate-jq"}, {"validate-jq", "jq", "x.jq", "validate"}} {
 		if err := run(args, strings.NewReader("[]"), io.Discard, ""); !errors.Is(err, errUsage) {
 			t.Errorf("%v without $OUT: %v", args, err)
 		}

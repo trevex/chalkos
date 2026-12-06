@@ -13,7 +13,7 @@
     "disk data not found",
     "output unbound-conf failed",
     "certificate node expires in 20 days",
-    "certificate Kubernetes share unreadable: parse the Kubernetes share",
+    "certificate chalktest share unreadable: parse the chalktest share",
     "unit kea-dhcp4@guest.service failed"
   ],
   "fleet": {
@@ -74,8 +74,8 @@
         "problem": "expires in 20 days; renew it with chalkctl node renew <node>"
       },
       {
-        "name": "Kubernetes share",
-        "problem": "unreadable: parse the Kubernetes share"
+        "name": "chalktest share",
+        "problem": "unreadable: parse the chalktest share"
       }
     ],
     "time": {
@@ -92,7 +92,7 @@
         "issuing": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       {
-        "name": "Kubernetes CA",
+        "name": "chalktest CA",
         "fingerprints": [
           "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
           "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"

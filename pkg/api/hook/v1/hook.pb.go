@@ -190,13 +190,13 @@ func (HookSchema_Effect) EnumDescriptor() ([]byte, []int) {
 // A call of one hook.
 type RunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The hook, as the image's hooks.json names it, such as "etcd-quorum".
+	// The hook, as the image's hooks.json names it, such as "settle".
 	Hook string `protobuf:"bytes,1,opt,name=hook,proto3" json:"hook,omitempty"`
 	// The cluster the call belongs to.
 	Cluster string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
 	// The run the call belongs to; run and step are the result cache's key.
 	Run string `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
-	// Names the call within the run, with the node it is about: "upgrade/cp3/beforeReboot/etcd-quorum".
+	// Names the call within the run, with the node it is about: "upgrade/n3/beforeReboot/settle".
 	Step string `protobuf:"bytes,4,opt,name=step,proto3" json:"step,omitempty"`
 	// The node the hook is about; empty for a cluster-wide hook such as a health check.
 	Target string `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`

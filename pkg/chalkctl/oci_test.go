@@ -77,7 +77,7 @@ func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 	var got install.PartsRequest
 	var checked install.Checked
 	var pulled []byte
-	checkingFromParts(s, newCheckerStore(t, ""), &got, &pulled, &checked)
+	checkingFromParts(s, newCheckerStore(t), &got, &pulled, &checked)
 	addr := ta.startNode(t, s)
 	if err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--fingerprint", s.Fingerprint}, addr)); err != nil {
 		t.Fatal(err)

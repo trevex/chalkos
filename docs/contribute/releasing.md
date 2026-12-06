@@ -6,10 +6,12 @@ description: "How the release pull request, the release workflow and its dry run
 # Release chalkos
 
 A release of chalkos starts as a pull request that release-please keeps open, and ends with a
-tag, a GitHub release, signed images in the GitHub Container Registry and signed downloads. This
-page explains each step, the dry run that tries the build without publishing, and what the
-repository needs before the first release. [Releases](../get-started/releases.md) describes what a
-release publishes from a user's side.
+tag, a GitHub release and signed downloads: chalkctl, chalkbuild, the installer and their SBOMs.
+A release publishes no node images at present. The workflow pushes the images of the flake output
+`releaseImages` to the GitHub Container Registry, and that list is empty until a flavorless base
+image is published, which is decided later. This page explains each step, the dry run that tries
+the build without publishing, and what the repository needs before the first release.
+[Releases](../get-started/releases.md) describes what a release publishes from a user's side.
 
 ## The release pull request
 
@@ -22,9 +24,8 @@ section to `CHANGELOG.md`, and changes every line that `release-please-config.js
 | File | What changes |
 | --- | --- |
 | `version.nix` | The version, which the programs and the release images record. |
-| The `flake.nix` of each template and example | The tag in the URL of the `chalkos` input, `github:trevex/chalkos/v<version>`. |
-| The `chalkos.yaml` of the `lab` and `router-lab` templates | The tag of the published image the fleet documents name. |
-| `README.md` and the pages of the quick starts, the cluster guide and [Releases](../get-started/releases.md) | The tag in the commands and files that name a release. |
+| `examples/extensions/flake.nix` | The tag in the URL of the `chalkos` input, `github:trevex/chalkos/v<version>`. |
+| `README.md`, the [quick start](../get-started/quick-start.md), [Release your own images](../guides/release-your-images.md), [Releases](../get-started/releases.md) and [Continuous integration](ci.md) | The tag in the commands and files that name a release. |
 
 A line changes when it holds the marker `x-release-please-version`, or when it lies between the
 markers `x-release-please-start-version` and `x-release-please-end`. In Markdown the markers are
@@ -32,7 +33,7 @@ HTML comments around a code block. A new file that names the release's tag needs
 a line in `extra-files` of `release-please-config.json`. A YAML file takes an entry of the type
 `generic`, `{"type": "generic", "path": "<file>"}`, so that release-please changes its marked
 lines alone. The check `release-eval` fails when a marked line or block names another x.y.z
-version than the release's, such as `1.37.2`.
+version than the release's, such as an earlier release's.
 
 Before 1.0, a `feat` commit or a breaking change raises the minor version and a `fix` the patch
 version (`bump-minor-pre-major`). Only `feat`, `fix`, `perf` and `revert` commits and breaking
@@ -97,10 +98,10 @@ The same run then publishes the release from the tagged commit:
 
 | Job | What it does |
 | --- | --- |
-| `plan` | Lists the images of the flake output `releaseImages` and fails when their tag is not the release's. |
-| `image <name>` | One job per image: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
-| `assets` | Waits for the images. Builds the generic installer, chalkctl and chalkbuild with their SBOMs, `chalkctl.sbom` and `chalkbuild.sbom`, compresses the installer's raw image, adds the images' SBOMs as `<image>.spdx.json`, writes `SHA256SUMS`, signs every file with `cosign sign-blob`, attests their provenance and the programs' SBOMs and uploads them to the release. |
-| `notes` | Appends the images' references by digest and the commands that verify them to the release's notes. |
+| `plan` | Lists the images of the flake output `releaseImages`, none at present, and fails when `version.nix` or an image's tag is not the release's. |
+| `image <name>` | One job per image, skipped while the release has none: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
+| `assets` | Waits for the images, if any. Builds the generic installer, chalkctl and chalkbuild with their SBOMs, `chalkctl.sbom` and `chalkbuild.sbom`, compresses the installer's raw image, adds any images' SBOMs as `<image>.spdx.json`, writes `SHA256SUMS`, signs every file with `cosign sign-blob`, attests their provenance and the programs' SBOMs and uploads them to the release. |
+| `notes` | Appends the images' references by digest, when the release has images, and the commands that verify the images and assets to the release's notes. |
 
 Signing is keyless: cosign and the attestations use a certificate that Sigstore issues to the
 workflow run, `release.yml` on `refs/heads/main`, so the repository holds no signing key. The
@@ -149,10 +150,10 @@ These settings live in GitHub, not in the repository, so a maintainer makes them
 3. Protect `main` with a ruleset: allow squash merges alone, with the default commit message
    "Pull request title and commit details", and require signed commits, a linear history, a code
    owner's review and the status check `result` on a branch that is up to date.
-4. Merge the first release pull request, then make each package of the release public: the
-   GitHub Container Registry creates a package, such as `chalkos/kubernetes-1.37-metal`, private on
-   its first push. Set its visibility to public in the package's settings. A later release that
-   adds a Kubernetes minor or a platform adds a package, which needs the same.
+4. Once a release publishes images, make each package public: the GitHub Container Registry
+   creates a package, such as `chalkos/<name>`, private on its first push. Set its visibility to
+   public in the package's settings. A later release that adds an image adds a package, which
+   needs the same.
 
 The first release is v0.1.0: `.release-please-manifest.json` holds `0.0.0`, which counts as no
 release, and `initial-version` in `release-please-config.json` sets the version of the first one.
@@ -161,10 +162,11 @@ release-please reads neither once a release exists, so both may be removed after
 
 ## Check that it worked
 
-The GitHub release lists the installer, the two programs, the SBOMs of the images and the
-programs, `SHA256SUMS` and a `.sigstore.json` bundle for each, and its notes end with the images'
-references. `cosign verify` and `gh attestation verify` accept each image and asset, as
-[Releases](../get-started/releases.md#verify-an-image) shows, `cosign verify-attestation --type
+The GitHub release lists the installer, the two programs, their SBOMs, `SHA256SUMS` and a
+`.sigstore.json` bundle for each, and the SBOMs of the images when the release has any; its notes
+then end with the images' references. `cosign verify` and `gh attestation verify` accept each
+image and asset, as
+[Releases](../get-started/releases.md#download-chalkctl-and-the-installer) shows, `cosign verify-attestation --type
 spdxjson` finds each image's SBOM, as
 [Fetch and verify an SBOM](../get-started/releases.md#fetch-and-verify-an-sbom) shows, and an anonymous
 `docker manifest inspect` or `crane manifest` of each image succeeds once its package is public.

@@ -10,10 +10,9 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/contract"
 	"github.com/trevex/chalkos/pkg/orchestration"
 )
@@ -33,7 +32,7 @@ func TestContract(t *testing.T) {
 	if resp.Secrets != nil {
 		t.Errorf("an image without secrets.json declares %q", resp.Secrets)
 	}
-	declarations := []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "kubernetes"}`)
+	declarations := []byte(`{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "chalktest"}`)
 	writeContract(t, s, contract.SecretsFile, string(declarations))
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || string(resp.Secrets) != string(declarations) {
 		t.Errorf("secrets = %q, %v; want the image's secrets.json", resp.GetSecrets(), err)
@@ -53,13 +52,13 @@ func TestContract(t *testing.T) {
 			t.Errorf("secrets %#v arrive as %#v, %v", sent, got.Secrets, err)
 		}
 	}
-	kubernetesImage(t, s)
+	withFacts(t, s, `{"version": 1}`)
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.FlavorFacts == nil {
-		t.Fatalf("flavor facts = %v, %v; want the image.json", resp.GetFlavorFacts(), err)
+		t.Fatalf("flavor facts = %v, %v; want the flavor's", resp.GetFlavorFacts(), err)
 	}
-	var facts kubernetesv1.ImageFacts
-	if err := resp.FlavorFacts.UnmarshalTo(&facts); err != nil || string(facts.ImageJson) != kubernetestest.Image {
-		t.Errorf("image.json = %q, %v", facts.ImageJson, err)
+	var facts wrapperspb.StringValue
+	if err := resp.FlavorFacts.UnmarshalTo(&facts); err != nil || facts.Value != `{"version": 1}` {
+		t.Errorf("flavor facts = %q, %v", facts.Value, err)
 	}
 }
 

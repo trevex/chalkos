@@ -302,7 +302,7 @@ versions:
 
 | Helper | Gives |
 | --- | --- |
-| `imageVersion(ref)` | the version of an image reference's tag: `imageVersion("registry.k8s.io/kube-apiserver:v1.37.3")` |
+| `imageVersion(ref)` | the version of an image reference's tag: `imageVersion("ghcr.io/example/acmedb:v1.37.3")` |
 | `version(s)` | a version string as facts report it: `version("1.37.3")` |
 | `v.major`, `v.minor`, `v.patch` | its parts, integers |
 | `a < b`, `a == b`, … | comparisons by major, minor and patch: `version("1.37.3") < version("1.37.10")` |

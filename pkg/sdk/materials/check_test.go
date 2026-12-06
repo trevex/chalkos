@@ -23,7 +23,7 @@ func acmedb() *materials.Declarations {
 }
 
 func TestCheckDeclaredRefusesMissingMaterials(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,8 @@ func TestCheckDeclaredRefusesMissingMaterials(t *testing.T) {
 }
 
 func TestCheckDeclaredWarnsOfChangedGenerationParameters(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
-	d := secretstest.KubernetesDeclarations()
+	s := secretstest.Cluster(t, "lab", time.Now())
+	d := secretstest.Declarations()
 	ca := d.Materials["ca"]
 	ca.Lifetime = "20y"
 	d.Materials["ca"] = ca
@@ -57,7 +57,7 @@ func TestCheckDeclaredWarnsOfChangedGenerationParameters(t *testing.T) {
 }
 
 func TestCheckDeclaredRefusesAnotherType(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "lab", time.Now())
 	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmedb()}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

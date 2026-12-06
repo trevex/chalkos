@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	routerv1 "github.com/trevex/chalkos/pkg/api/router/v1"
-	"github.com/trevex/chalkos/pkg/api/router/v1/routerv1connect"
+	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
+	"github.com/trevex/chalkos/pkg/api/check/v1/checkv1connect"
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/pki"
@@ -18,25 +18,32 @@ type acmeFlavor struct{}
 
 func (acmeFlavor) Name() string { return "acmedb" }
 
-// acme is a flavor from outside chalkos whose API, for the test, is the router's service.
+// acme is a flavor from outside chalkos whose API, for the test, is the facts service, which
+// chalkd's server does not serve itself; it takes the operator role in normal mode.
 type acme struct {
-	routerv1connect.UnimplementedRouterServiceHandler
+	checkv1connect.UnimplementedFactsServiceHandler
 }
 
 var _ flavor.Plugin = acme{}
 
 func (acme) Flavor() sdkflavor.Flavor     { return acmeFlavor{} }
-func (a acme) Register(s *connect.Server) { routerv1connect.RegisterRouterServiceHandler(s, a) }
+func (a acme) Register(s *connect.Server) { checkv1connect.RegisterFactsServiceHandler(s, a) }
 func (acme) Start(context.Context) error  { return nil }
 func (acme) Permissions() map[string]rpc.Permission {
-	read := rpc.Permission{Modes: rpc.NormalOnly, Role: pki.RoleReader}
 	return map[string]rpc.Permission{
-		routerv1connect.RouterServiceStatusProcedure: read,
-		routerv1connect.RouterServiceRoutesProcedure: read,
+		checkv1connect.FactsServiceFactProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator},
 	}
 }
-func (acme) Status(context.Context, *routerv1.StatusRequest) (*routerv1.StatusResponse, error) {
-	return &routerv1.StatusResponse{}, nil
+func (acme) Fact(context.Context, *checkv1.FactRequest) (*checkv1.FactResponse, error) {
+	return &checkv1.FactResponse{}, nil
+}
+
+// acmeFact calls the acme flavor's API as the role and returns the error.
+func acmeFact(t *testing.T, s *Server, c creds, role pki.Role) error {
+	t.Helper()
+	conn := dial(t, serve(t, s, c, c.pool), c.clients[role])
+	_, err := checkv1connect.NewFactsServiceClient(conn.RPC()).Fact(context.Background(), &checkv1.FactRequest{})
+	return err
 }
 
 // chalkd serves a third party's flavor on an image of it, and refuses its API on a plain image.
@@ -49,8 +56,7 @@ func TestThirdPartyFlavorServesItsAPI(t *testing.T) {
 		if s.Plugins, err = flavor.NewRegistry(image, false, acme{}); err != nil {
 			t.Fatal(err)
 		}
-		conn := dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleReader])
-		_, err = routerv1connect.NewRouterServiceClient(conn.RPC()).Status(context.Background(), &routerv1.StatusRequest{})
+		err = acmeFact(t, s, c, pki.RoleOperator)
 		if (err == nil) != (want == 0) || err != nil && connect.CodeOf(err) != want {
 			t.Errorf("image %q: %v, want code %v", image, err, want)
 		}

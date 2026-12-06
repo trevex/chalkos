@@ -74,6 +74,10 @@
   boot.kernel.sysctl = {
     "fs.protected_fifos" = 2;
     "fs.protected_regular" = 2;
+    # A node whose kernel panics, or oopses, reboots after 10 seconds rather than hanging, so the
+    # boot loader counts the failed boot and an upgrade falls back to the image before.
+    "kernel.panic" = 10;
+    "kernel.panic_on_oops" = 1;
   };
 
   # /etc is assembled from the image at boot and stays read-only. Users are fixed at build time.
@@ -82,8 +86,8 @@
   # Nodes have no interactive logins, so no account needs a password or SSH key.
   users.allowNoPasswordLogin = true;
 
-  # The firewall runs on nftables, as kube-proxy and flannel do. Reloading it replaces its own
-  # table only, so theirs and chalkos's stay.
+  # The firewall runs on nftables. Reloading it replaces its own table only, so a flavor's tables
+  # stay.
   networking.nftables = {
     enable = true;
     flushRuleset = false;

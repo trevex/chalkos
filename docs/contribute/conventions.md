@@ -31,22 +31,12 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
 ## Flavors own their names
 
 Common code names no flavor. The node API, chalkd, chalkctl, the fleet documents and the identity
-carry no Kubernetes or router specifics. A flavor plugs in through a plugin of each program instead,
-as [Flavors](internals/flavors.md) describes.
+carry nothing specific to one flavor. A flavor plugs in through its image's hooks and descriptor,
+and through a plugin of each program where it needs one, as [Flavors](internals/flavors.md)
+describes.
 
 A flavor reacts to a change through its Nix effects. Its chalkd plugin adds subcommands, run as
 `chalkd <flavor> <command>`, and actions, named `<flavor>:<action>`, and the effects call them.
-
-## Features can be left out
-
-A feature of a flavor is on by default, and an image can leave it out. Each feature has the option
-`chalkos.<flavor>.<feature>.enable`, true by default and effective only with the flavor, such as
-`chalkos.router.dhcp.enable`. Setting it false in an image's `modules` removes everything of the
-feature: its packages, units, outputs, effects, diagnostics and kinds. An image without the
-feature refuses its kinds' documents.
-
-A new feature gets its option from the start, with an evaluation test of what leaving it out
-removes. [Common changes](common-changes.md#add-a-router-feature) lists the steps for the router.
 
 ## Refusals
 
@@ -89,10 +79,9 @@ A value that Nix and Go both need, such as an API group or the pattern of a name
 Long output is compared with golden files instead of with strings in the test:
 
 - New Go golden tests use `pkg/internal/golden`. `go test -run <test> -update` in the package
-  rewrites the files in its `testdata/`. The router's renderers in `cmd/chalkos-render` keep a
-  helper of their own with the same flag.
+  rewrites the files in its `testdata/`.
 - Image tests compare an output's rendered files with the directories that their `outputs` name,
-  such as `modules/node/router/tests/<example>/<output>`. The `image-tests` check prints the
+  such as `examples/extensions/tests/<test>/<output>`. The `image-tests` check prints the
   command that takes a new set.
 
 Review the diff of a golden file before you commit it. [Testing](testing.md) describes both.

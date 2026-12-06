@@ -22,13 +22,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/image"
 	"github.com/trevex/chalkos/pkg/imagepull"
 	"github.com/trevex/chalkos/pkg/imagesign"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/translate"
 	"github.com/trevex/chalkos/pkg/lab"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/poll"
@@ -39,12 +36,11 @@ const platform = "kvm"
 
 // Files of a lab's state directory besides those pkg/lab keeps.
 const (
-	fleetFile      = "chalkos.yaml"
-	kubeconfigFile = "kubeconfig"
-	clientFile     = "chalkctl.json"
+	fleetFile  = "chalkos.yaml"
+	clientFile = "chalkctl.json"
 )
 
-// labValidity is how long the lab's client file and kubeconfig last: as long as a lab may run,
+// labValidity is how long the lab's client file lasts: as long as a lab may run,
 // beyond chalkctl's shorter defaults, since a lab is a test cluster on the workstation that runs it.
 const labValidity = "8760h"
 
@@ -57,7 +53,7 @@ func (a *app) createCommand() *cobra.Command {
 	var f createFlags
 	cmd := a.command(&cobra.Command{
 		Use:     "create",
-		Short:   "Create a lab of the cluster's nodes, install them and bootstrap the cluster",
+		Short:   "Create a lab of the cluster's nodes and install them",
 		Long:    createLong,
 		Example: createExample,
 		Args:    cli.NoArgs,
@@ -167,20 +163,9 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	set, err := fleet.Load(ctx, lf.fleetFile, translate.NodeDocuments)
+	set, err := fleet.Load(ctx, lf.fleetFile)
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	// chalkctl, which installs the nodes, refuses a Kubernetes cluster whose nodes hold different
-	// Cluster or Flannel specs, or one holding two Cluster documents; such a cluster is refused
-	// before the lab is made.
-	for _, c := range set.Clusters {
-		if c.Spec.Flavor != flavor.Kubernetes {
-			continue
-		}
-		if _, err := translate.Endpoint(c.NodeNames(), c.Documents); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", lf.fleetFile, err)
-		}
 	}
 	nodes, images, err := labNodes(set, lf)
 	if err != nil {
@@ -265,17 +250,12 @@ func prepareDisks(ctx context.Context, l *lab.Lab) error {
 	return nil
 }
 
-// assignPorts picks a free port on 127.0.0.1 for each node's chalkd, for a control plane's API
-// server, and for each further port the lab file forwards.
+// assignPorts picks a free port on 127.0.0.1 for each node's chalkd and for each further port the
+// lab file forwards.
 func assignPorts(l *lab.Lab) error {
 	var err error
 	for i := range l.Nodes {
 		n := &l.Nodes[i]
-		if n.Kind == kubernetes.KindControlPlane {
-			if n.APIPort, err = lab.FreePort(); err != nil {
-				return err
-			}
-		}
 		if n.ChalkdPort, err = lab.FreePort(); err != nil {
 			return err
 		}
@@ -335,11 +315,7 @@ func labNodes(set *fleet.Set, lf *labFile) ([]lab.Node, map[string]string, error
 			return nil, nil, fmt.Errorf("%s gives %s and %s the same MAC address %s", lf.path, other, name, mac)
 		}
 		macs[mac] = name
-		kind := translate.NodeType(nc.Documents)
-		n := lab.Node{Name: name, Kind: kind, Image: image, MAC: mac, MemoryMB: 2048, CPUs: 2, Disks: []lab.Disk{{Size: "16G"}}}
-		if kind == kubernetes.KindControlPlane {
-			n.MemoryMB = 3072
-		}
+		n := lab.Node{Name: name, Image: image, MAC: mac, MemoryMB: 2048, CPUs: 2, Disks: []lab.Disk{{Size: "16G"}}}
 		if m.Memory != 0 {
 			n.MemoryMB = m.Memory
 		}
@@ -353,11 +329,8 @@ func labNodes(set *fleet.Set, lf *labFile) ([]lab.Node, map[string]string, error
 			}
 		}
 		for _, p := range m.Forwards {
-			switch {
-			case p == lab.ChalkdPort:
+			if p == lab.ChalkdPort {
 				return nil, nil, fmt.Errorf("%s: chalklab forwards port %d of %s to its chalkd already", lf.path, p, name)
-			case p == 6443 && kind == kubernetes.KindControlPlane:
-				return nil, nil, fmt.Errorf("%s: chalklab forwards port %d of %s to its API server already", lf.path, p, name)
 			}
 			n.Forwards = append(n.Forwards, lab.Forward{Guest: p})
 		}
@@ -502,10 +475,9 @@ func (a *app) startSupervisor(ctx context.Context, dir string) error {
 // maintenanceRE is chalkd's line on the console in maintenance mode.
 var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprint ([0-9a-f]{64})`)
 
-// setUp writes an admin client file, installs every node, bootstraps the first control plane and
-// writes a kubeconfig that reaches the lab through its forwarded ports. Polls use the client file,
-// so an encrypted secrets file is decrypted once per command rather than per poll. Both files
-// last labValidity.
+// setUp writes an admin client file and installs every node. Polls use the client file, so an
+// encrypted secrets file is decrypted once per command rather than per poll. The client file lasts
+// labValidity.
 func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 	docs := filepath.Join(l.Dir, fleetFile)
 	cluster := []string{"--fleet", docs, "--secrets", f.secrets}
@@ -528,59 +500,18 @@ func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 			return fmt.Errorf("install %s: %w", n.Name, err)
 		}
 	}
-
-	var cp *lab.Node
-	for i, n := range l.Nodes {
-		if n.Kind == kubernetes.KindControlPlane {
-			cp = &l.Nodes[i]
-			break
-		}
-	}
-	if cp != nil {
-		fmt.Fprintf(a.stdout, "waiting for %s to wait for its bootstrap\n", cp.Name)
-		if err := a.waitBootstrap(ctx, cp.Name, []string{"--fleet", docs, "--config", filepath.Join(l.Dir, clientFile)}); err != nil {
-			return err
-		}
-		if err := a.chalkctl(ctx, a.stdout, append([]string{"bootstrap", cp.Name}, cluster...)...); err != nil {
-			return err
-		}
-		if err := a.chalkctl(ctx, a.stdout, append([]string{"kubeconfig", "--ttl", labValidity, "--out", filepath.Join(l.Dir, kubeconfigFile), "--server", "https://127.0.0.1:" + strconv.Itoa(cp.APIPort)}, cluster...)...); err != nil {
-			return err
-		}
-	}
-
-	a.printNext(l, cp != nil)
+	a.printNext(l)
 	return nil
 }
 
-// printNext prints the commands that use the lab, after exporting KUBECONFIG (with Kubernetes),
-// CHALKOSCONFIG and CHALKOSFLEET, so they name none of the files, and how to upgrade with a
-// signed copy of an image.
-func (a *app) printNext(l *lab.Lab, withKubernetes bool) {
+// printNext prints the commands that use the lab, after exporting CHALKOSCONFIG and CHALKOSFLEET,
+// so they name neither file, and how to upgrade with a signed copy of an image.
+func (a *app) printNext(l *lab.Lab) {
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
-	if withKubernetes {
-		fmt.Fprintf(a.stdout, "  export KUBECONFIG=%s\n", filepath.Join(l.Dir, kubeconfigFile))
-	}
 	fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", filepath.Join(l.Dir, clientFile))
 	fmt.Fprintf(a.stdout, "  export CHALKOSFLEET=%s\n", filepath.Join(l.Dir, fleetFile))
-	if withKubernetes {
-		fmt.Fprintln(a.stdout, "  kubectl get nodes")
-	}
 	fmt.Fprintf(a.stdout, "  chalkctl status %s\n  chalklab status\n  chalklab destroy\n", l.Nodes[0].Name)
-	// One or two control planes lose etcd's quorum while one reboots, which an upgrade accepts
-	// only with --allow-downtime.
-	controlPlanes := 0
-	for _, n := range l.Nodes {
-		if n.Kind == kubernetes.KindControlPlane {
-			controlPlanes++
-		}
-	}
-	var downtime string
-	if controlPlanes == 1 || controlPlanes == 2 {
-		downtime = " --allow-downtime"
-	}
-	fmt.Fprintf(a.stdout, "The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>%s\n",
-		downtime)
+	fmt.Fprintln(a.stdout, "The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>")
 }
 
 // maintenanceFingerprint waits for a node's chalkd to come up in maintenance mode, and returns
@@ -623,31 +554,6 @@ func chalkdAnswers(ctx context.Context, addr, fingerprint string) error {
 		}
 		return poll.Permanent{Err: fmt.Errorf("chalkd at %s serves another certificate than the one its console names", addr)}
 	})
-}
-
-// waitBootstrap waits until the control plane's status says it waits for its bootstrap, and prints
-// the line that says so, which names the cluster's endpoint.
-func (a *app) waitBootstrap(ctx context.Context, name string, cluster []string) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	var last bytes.Buffer
-	err := poll.UntilDone(ctx, "", 5*time.Second, func(ctx context.Context) error {
-		last.Reset()
-		if err := a.chalkctl(ctx, &last, append([]string{"status", name}, cluster...)...); err != nil {
-			return err
-		}
-		for line := range strings.Lines(last.String()) {
-			if strings.Contains(line, "waiting for the cluster at") {
-				fmt.Fprintf(a.stdout, "%s: %s", name, line)
-				return nil
-			}
-		}
-		return errors.New("its status does not say so")
-	})
-	if err != nil {
-		return fmt.Errorf("%s did not wait for its bootstrap: %w; its last status:\n%s", name, err, last.String())
-	}
-	return nil
 }
 
 // kvmDevice is the device the lab's VMs run on.

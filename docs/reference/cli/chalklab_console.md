@@ -23,10 +23,10 @@ secrets file or client file.
 ## Examples
 
 ```sh
-chalklab console cp1
+chalklab console c1
 
 # Print the log so far.
-chalklab console w1 -f=false
+chalklab console c2 -f=false
 ```
 
 ## See also
