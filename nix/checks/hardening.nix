@@ -8,6 +8,7 @@
 {
   pkgs,
   self,
+  checkLib,
   testing,
   fixtures,
   ...
@@ -17,9 +18,11 @@ let
   # The image without a flavor, built as a release builds its images: without the debug tools or
   # chalkos.shell.allow.
   plain = fixtures.plain-metal.nixos;
-  # The images whose units the unit checks read: the plain image and the installer.
+  # The images whose units the unit checks read: the plain image, the KVM test image, whose
+  # platform adds units of its own, and the installer.
   unitImages = {
     inherit plain;
+    kvm = checkLib.worker;
     installer = testing.installer.nixos;
   };
   # The enabled units that chalkos's modules, the node modules, the platforms and the installer,
@@ -248,6 +251,7 @@ in
     let
       images = {
         plain = plain.config;
+        kvm = checkLib.worker.config;
       };
       # The plain image with exec paths of its own.
       withExecPaths =
