@@ -1,0 +1,203 @@
+{
+  "apiVersion": "orchestration.chalkos.dev/v1alpha1",
+  "flavor": "kubernetes",
+  "facts": {
+    "hook": "facts"
+  },
+  "plan": {
+    "hook": "plan"
+  },
+  "changes": {
+    "apiServer": "desired.config.documents.exists(d, d.kind == \"Cluster\")\n  ? string(imageVersion(desired.config.documents.filter(d, d.kind == \"Cluster\")[0].spec.images.apiServer))\n  : \"\""
+  },
+  "roles": {
+    "coordinator": "node.status.kubernetes.kind == \"control-plane\"",
+    "member": "node.status.kubernetes.phase in [\"bootstrapped\", \"joined\"]",
+    "vipHolder": "node.status.kubernetes.vip.holder"
+  },
+  "holdNote": "cordoned",
+  "messages": {
+    "noCoordinator": "%s is drained through a control plane, but the cluster has none to ask; pass --fleet, or give a control plane's address with --address"
+  },
+  "order": [
+    {
+      "select": "role.coordinator",
+      "maxParallel": 1,
+      "when": "change.image || (change.kubernetes.apiServer != \"\" \u0026\u0026 target.status.kubernetes.versions.apiServer != change.kubernetes.apiServer)"
+    },
+    {
+      "select": "true"
+    }
+  ],
+  "health": {
+    "cluster": [
+      {
+        "hook": "etcd-health",
+        "on": {
+          "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member"
+        }
+      },
+      {
+        "hook": "api-servers",
+        "on": {
+          "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member"
+        }
+      }
+    ],
+    "expect": "facts.etcd.voters.all(v, v.healthy) \u0026\u0026 facts.etcd.learners.size() == 0 \u0026\u0026 facts.etcd.leader != \"\" \u0026\u0026\nfacts.apiServers.all(a, a.ready) \u0026\u0026 facts.nodes.all(n, n.ready)",
+    "settle": "1m0s"
+  },
+  "phases": {
+    "afterReboot": {
+      "actions": [
+        {
+          "hook": "uncordon",
+          "on": {
+            "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member"
+          },
+          "when": "role.member",
+          "args": {
+            "node": "target.name"
+          },
+          "completion": true
+        }
+      ]
+    },
+    "beforeDelivery": {
+      "gates": [
+        {
+          "hook": "etcd-quorum",
+          "on": {
+            "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member \u0026\u0026 node.name != target.name"
+          },
+          "when": "role.coordinator \u0026\u0026 (change.kubernetes.apiServer != \"\" \u0026\u0026 target.status.kubernetes.versions.apiServer != change.kubernetes.apiServer)",
+          "args": {
+            "node": "target.name",
+            "reboot": "false"
+          },
+          "disruptive": {
+            "when": "target.status.kubernetes.etcd.voter \u0026\u0026 cluster.nodes.filter(n, n.status.kubernetes.etcd.voter).size() \u003c 3",
+            "reason": "\"the API server of \" + target.name + \" restarts, and with fewer than three control planes the cluster's API may be unavailable meanwhile\""
+          }
+        }
+      ],
+      "timeout": "1m0s",
+      "onTimeout": "fail"
+    },
+    "beforeReboot": {
+      "gates": [
+        {
+          "hook": "etcd-quorum",
+          "on": {
+            "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member \u0026\u0026 node.name != target.name"
+          },
+          "when": "role.coordinator",
+          "args": {
+            "node": "target.name",
+            "reboot": "true"
+          },
+          "disruptive": {
+            "when": "target.status.kubernetes.etcd.voter \u0026\u0026 cluster.nodes.filter(n, n.status.kubernetes.etcd.voter).size() \u003c 3",
+            "reason": "\"etcd loses its quorum while \" + target.name + \" reboots, and the cluster's API is down meanwhile\""
+          }
+        }
+      ],
+      "actions": [
+        {
+          "hook": "drain",
+          "on": {
+            "anyOf": "role.coordinator \u0026\u0026 node.status.kubernetes.etcd.member"
+          },
+          "when": "role.member",
+          "args": {
+            "deleteEmptyDir": "flags.deleteEmptyDir",
+            "node": "target.name"
+          }
+        }
+      ],
+      "timeout": "1m0s",
+      "onTimeout": "fail",
+      "expectDegraded": {
+        "when": "facts.etcd.voters.filter(v, !v.healthy).all(v, v.name == target.name) \u0026\u0026\nfacts.apiServers.filter(a, !a.ready).all(a, a.node == target.name) \u0026\u0026\nfacts.nodes.filter(n, !n.ready).all(n, n.name == target.name)",
+        "for": "15m0s"
+      }
+    },
+    "delivered": {
+      "gates": [
+        {
+          "hook": "components-current",
+          "on": "target"
+        }
+      ],
+      "expectDegraded": {
+        "when": "facts.etcd.voters.filter(v, !v.healthy).all(v, v.name == target.name) \u0026\u0026\nfacts.apiServers.filter(a, !a.ready).all(a, a.node == target.name) \u0026\u0026\nfacts.nodes.filter(n, !n.ready).all(n, n.name == target.name)",
+        "for": "5m0s"
+      }
+    },
+    "ready": {
+      "gates": [
+        {
+          "hook": "node-ready",
+          "on": "target",
+          "when": "role.member"
+        }
+      ]
+    }
+  },
+  "consistency": [
+    {
+      "name": "same-cluster",
+      "rule": "cel.bind(specs, cluster.nodes.filter(n, n.desired.config.documents.exists(d, d.kind == \"Cluster\")).map(n, n.desired.config.documents.filter(d, d.kind == \"Cluster\")[0].spec), specs.all(s, s == specs[0]))",
+      "message": "\"the nodes' Cluster documents differ; every node of a cluster holds the same Cluster spec\""
+    },
+    {
+      "name": "same-flannel",
+      "rule": "cel.bind(specs, cluster.nodes.filter(n, n.desired.config.documents.exists(d, d.kind == \"Flannel\")).map(n, n.desired.config.documents.filter(d, d.kind == \"Flannel\")[0].spec), specs.all(s, s == specs[0]))",
+      "message": "\"the nodes' Flannel documents differ; every node of a cluster holds the same Flannel spec\""
+    },
+    {
+      "name": "same-clusterregistry",
+      "rule": "cel.bind(specs, cluster.nodes.filter(n, n.desired.config.documents.exists(d, d.kind == \"ClusterRegistry\")).map(n, n.desired.config.documents.filter(d, d.kind == \"ClusterRegistry\")[0].spec), specs.all(s, s == specs[0]))",
+      "message": "\"the nodes' ClusterRegistry documents differ; every node of a cluster holds the same ClusterRegistry spec\""
+    },
+    {
+      "name": "one-cluster",
+      "rule": "cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == \"Cluster\").size() \u003c= 1)",
+      "message": "\"a node holds more than one Cluster document\""
+    },
+    {
+      "name": "one-flannel",
+      "rule": "cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == \"Flannel\").size() \u003c= 1)",
+      "message": "\"a node holds more than one Flannel document\""
+    },
+    {
+      "name": "one-clusterregistry",
+      "rule": "cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == \"ClusterRegistry\").size() \u003c= 1)",
+      "message": "\"a node holds more than one ClusterRegistry document\""
+    }
+  ],
+  "flags": {
+    "allowDowngrade": {
+      "type": "bool",
+      "default": false,
+      "help": "deliver an API server one minor older than the newest the control planes run, to undo an upgrade that some control planes have not reached"
+    },
+    "deleteEmptyDir": {
+      "type": "bool",
+      "default": false,
+      "help": "evict pods with emptyDir volumes too, deleting their data"
+    }
+  },
+  "status": {
+    "columns": [
+      {
+        "name": "APISERVER",
+        "value": "node.status.kubernetes.versions.apiServer"
+      },
+      {
+        "name": "KUBELET",
+        "value": "node.status.kubernetes.versions.kubelet"
+      }
+    ]
+  }
+}

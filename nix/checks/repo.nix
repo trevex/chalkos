@@ -617,6 +617,14 @@ in
           *) chalkctl validate --fleet "$docs" ;;
         esac
       done
+      # chalkctl's tests read the Kubernetes descriptor from a copy, which must be the test image's.
+      bundle=${chalkPkgs.test-kubernetes-image.nixos.config.system.build.chalkosOrchestration}
+      for f in orchestration.json hooks.json; do
+        ${pkgs.diffutils}/bin/cmp -s ${../../test/fixtures/orchestration/kubernetes}/$f $bundle/$f || {
+          echo "error: test/fixtures/orchestration/kubernetes is stale: copy orchestration.json and hooks.json from $bundle" >&2
+          exit 1
+        }
+      done
       # The images the clusters name, and every image they name by its digest, are those the e2e
       # tests' registry serves.
       for ref in $(grep -rhoE '[^ "]+@sha256:[0-9a-f]{64}|(registry\.k8s\.io|ghcr\.io)/[^ "]+' . | sort -u); do
