@@ -49,6 +49,7 @@ import (
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/reason"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/trevex/chalkos/pkg/sdk/simrand"
 )
 
 // Cluster is a simulated cluster of Nodes. It is a flavor.Nodes, which an engine reaches its
@@ -71,6 +72,14 @@ type Cluster struct {
 	// Images are the images a node may be sent: a node that stages one serves its bundle as its
 	// staged contract and runs its hooks for a staged call.
 	Images []Image
+	// Seed keys the random draws, which simrand makes per decision point: each request's latency
+	// and each reboot's boot time.
+	Seed uint64
+	// Latency is how long a request takes to reach its node, drawn per request; none when zero.
+	Latency simrand.Range
+	// Boot is how long a reboot takes until the node is up again, drawn per reboot, a node's own
+	// Boot when it has one; a reboot is over at once when it is zero.
+	Boot simrand.Range
 
 	mu      sync.Mutex
 	history []Event
@@ -123,9 +132,20 @@ type Node struct {
 	Pull time.Duration
 	// DeactivateFails makes DeactivateImage fail.
 	DeactivateFails bool
+	// Boot replaces the cluster's Boot for this node when set.
+	Boot simrand.Range
+	// FallsBack makes a boot into an activated image come up on the image it ran instead, the
+	// staged image staged again; BootHangs makes a boot never come up. Each holds for every
+	// reboot while it is set; Unhealthy makes the boots that do come up unhealthy.
+	FallsBack, BootHangs bool
 
-	c    *Cluster
-	boot int
+	c *Cluster
+	// bootID is its boot's ID, reboots how many reboots it took; down is set from a reboot until
+	// it is up again, while which it is not reached.
+	bootID, reboots int
+	down            bool
+	// requests counts its requests by method, which key their latency.
+	requests map[string]int
 	// deactivated is set while the staged image waits under its staged name after DeactivateImage.
 	deactivated bool
 	fence       *nodev1.Fence
@@ -154,7 +174,7 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 		if n.Flavor == "" && c.table != nil {
 			n.Flavor = c.table.Flavor
 		}
-		n.c, n.answered, n.results = c, map[string]int{}, map[[2]string]*hookv1.RunResponse{}
+		n.c, n.answered, n.results, n.requests = c, map[string]int{}, map[[2]string]*hookv1.RunResponse{}, map[string]int{}
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, nodeService{n: n})
 		hookv1connect.RegisterHookServiceHandler(server, hookService{n})
@@ -162,8 +182,18 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 		mux := http.NewServeMux()
 		connecthttp.Mount(mux, server, connecthttp.WithCompressors())
 		n.mux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 			c.mu.Lock()
-			c.record(Event{Kind: KindRequest, Node: n.Name, Procedure: r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]})
+			if c.Latency != (simrand.Range{}) {
+				// The key is the node, the method and its count there, so the latency of a call
+				// does not depend on the order of the calls to other nodes or methods.
+				n.requests[method]++
+				d := c.Latency.Draw(c.Seed, fmt.Sprintf("call/%s/%s#%d", n.Name, method, n.requests[method]))
+				c.mu.Unlock()
+				time.Sleep(d)
+				c.mu.Lock()
+			}
+			c.record(Event{Kind: KindRequest, Node: n.Name, Procedure: method})
 			c.mu.Unlock()
 			mux.ServeHTTP(w, r)
 		})
@@ -176,14 +206,15 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 // Config.
 func (c *Cluster) Cluster() flavor.Cluster { return cluster{c} }
 
-// Call runs fn on a connection to node; fn's error names the node.
+// Call runs fn on a connection to node; fn's error names the node. A node that is Down, or down
+// for a reboot, is not reached; a connection made before then still reaches it.
 func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
 	n, ok := c.Nodes[node]
 	if !ok {
 		return flavor.Named(node, fmt.Errorf("no node %s", node))
 	}
 	c.mu.Lock()
-	down := n.Down || n.Unreached > 0
+	down := n.Down || n.down || n.Unreached > 0
 	if n.Unreached > 0 {
 		n.Unreached--
 	}
@@ -204,14 +235,15 @@ func (c *Cluster) Call(ctx context.Context, node string, fn func(conn *client.Co
 	return flavor.Named(node, err)
 }
 
-// Dial connects to node anew, as an engine's Dial does; a node that is Down is not reached.
+// Dial connects to node anew, as an engine's Dial does; a node that is Down, or down for a
+// reboot, is not reached.
 func (c *Cluster) Dial(_ context.Context, node string) (*client.Conn, error) {
 	n, ok := c.Nodes[node]
 	if !ok {
 		return nil, fmt.Errorf("no node %s", node)
 	}
 	c.mu.Lock()
-	down := n.Down
+	down := n.Down || n.down
 	c.mu.Unlock()
 	if down {
 		return nil, client.Unsent(connect.NewError(connect.CodeUnavailable, "reach "+node+": connection refused"))
@@ -371,7 +403,7 @@ func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*node
 	n, unlock := s.lock()
 	defer unlock()
 	n.expire()
-	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.boot), Blessed: true}
+	b := &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: n.Running}, BootId: fmt.Sprint(n.bootID), Blessed: true}
 	if n.Previous != nil {
 		b.Previous = &nodev1.BootImage{RootHash: n.Previous}
 	}
@@ -557,15 +589,51 @@ func (s nodeService) RollbackImage(ctx context.Context, req *nodev1.RollbackImag
 	return &nodev1.RollbackImageResponse{Entry: "chalkos_1+3.efi"}, nil
 }
 
-// Reboot boots what boots next at once: a new boot ID, blessed, and healthy unless Unhealthy.
+// Reboot takes the node down and boots what boots next after its boot time, at once when that
+// is zero: a new boot ID, blessed, and healthy unless Unhealthy. The node is not reached until
+// it is up.
 func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
 	}
-	n.boot++
-	if n.Active {
+	n.reboots++
+	n.down = true
+	n.event(KindReboot, "")
+	boot := n.c.Boot
+	if n.Boot != (simrand.Range{}) {
+		boot = n.Boot
+	}
+	d := boot.Draw(n.c.Seed, fmt.Sprintf("reboot/%s#%d/boot", n.Name, n.reboots))
+	if d == 0 {
+		n.up()
+		return &nodev1.RebootResponse{}, nil
+	}
+	go func() {
+		time.Sleep(d)
+		unlock := n.c.Lock()
+		defer unlock()
+		n.up()
+	}()
+	return &nodev1.RebootResponse{}, nil
+}
+
+// up ends a reboot: the node boots what boots next, its staged image when activated, unless it
+// falls back or hangs. The lock is held.
+func (n *Node) up() {
+	if n.BootHangs {
+		n.event(KindHang, "")
+		return
+	}
+	n.down = false
+	n.bootID++
+	switch {
+	case n.Active && n.FallsBack:
+		n.Active = false
+		n.event(KindFallback, "")
+		return
+	case n.Active:
 		// The staged image's bundle runs with it, the cluster's when it has none of its own; as
 		// chalkd, the node serves no bundle of the image that ran, which its inactive slot keeps.
 		// The image it ran waits in the inactive slot, with its bundle.
@@ -574,8 +642,7 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 		n.Orchestration, n.Hooks, n.StagedOrchestration, n.StagedHooks = n.StagedOrchestration, n.StagedHooks, orch, hooks
 		n.FlavorFacts, n.StagedFlavorFacts = n.StagedFlavorFacts, n.FlavorFacts
 	}
-	n.event(KindReboot, "")
-	return &nodev1.RebootResponse{}, nil
+	n.event(KindBoot, "")
 }
 
 // ApplyConfig takes the request's config as its version, as a test's front end sends a version

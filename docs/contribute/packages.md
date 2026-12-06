@@ -208,7 +208,8 @@ Test helpers live in packages of their own:
 | `pki/pkitest` | Node CAs. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
 | `sdk/engine/orchestrationtest` | Orchestration tests: runs a script's run of an image's descriptor and hooks against `simnode` nodes in a synctest bubble and gives its trail. Its test binary is `chalkos-orchestration-test`. |
-| `sdk/simnode` | A simulated cluster for the engine in the test's process: the node API, and HookService answering each hook from a script. Each request and change is an event at the bubble's virtual time. |
+| `sdk/simnode` | A simulated cluster for the engine in the test's process: the node API, and HookService answering each hook from a script. Reboots take a boot time and can fall back or hang, and requests a latency, both drawn from a seed. Each request and change is an event at the bubble's virtual time. |
+| `sdk/simrand` | Keyed random decisions for simulations: each draw depends on the seed and a stable name of the decision point only, so goroutine order does not change it. |
 | `sdk/rotation/rotationtest` | Fake chalkd nodes that answer a rotation: their trust, certificate and status, and an in-memory `rotation.Store`. |
 | `clustersecrets/secretstest` | Secrets files with a cluster of the `chalktest` flavor whose materials are those its declarations declare. |
 | `sdk/sdktest` | In-process chalkd nodes served over TLS, for the tests that dial them. |

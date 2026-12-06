@@ -15,11 +15,17 @@ const (
 	KindHook Kind = "hook"
 	// The changes a node makes: an upgrade's pull and stage, the slot changes, a reboot, and
 	// config applied, confirmed and rolled back.
-	KindPull           Kind = "pull"
-	KindStage          Kind = "stage"
-	KindActivate       Kind = "activate"
-	KindDeactivate     Kind = "deactivate"
+	KindPull       Kind = "pull"
+	KindStage      Kind = "stage"
+	KindActivate   Kind = "activate"
+	KindDeactivate Kind = "deactivate"
+	// KindReboot is a node going down for a reboot. Its boot time later, KindBoot is the node up
+	// on what boots next, KindFallback up on the image it ran instead of the activated one, and
+	// KindHang a boot that never comes up.
 	KindReboot         Kind = "reboot"
+	KindBoot           Kind = "boot"
+	KindFallback       Kind = "fallback"
+	KindHang           Kind = "hang"
 	KindApply          Kind = "apply"
 	KindConfirm        Kind = "confirm"
 	KindRollbackConfig Kind = "rollback-config"

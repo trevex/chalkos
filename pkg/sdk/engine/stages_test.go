@@ -384,7 +384,7 @@ func TestUpgradeWithAConfigStage(t *testing.T) {
 				changes = append(changes, ev)
 			}
 		}
-		want := []string{"apply cp1 on trial", "confirm cp1", "apply w1", "stage cp1", "activate cp1", "reboot cp1", "stage w1", "activate w1", "reboot w1"}
+		want := []string{"apply cp1 on trial", "confirm cp1", "apply w1", "stage cp1", "activate cp1", "reboot cp1", "boot cp1", "stage w1", "activate w1", "reboot w1", "boot w1"}
 		if !slices.Equal(changes, want) {
 			t.Errorf("changes %q, want %q", changes, want)
 		}

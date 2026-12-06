@@ -45,6 +45,11 @@ package engine
 // 3.27 s; 1.1 GB and 9.4 M allocs, was 20 GB and 16 M), of 300 nodes 9.1 s (was 23.7 s),
 // delivery of 100 nodes 1.15 s (was 3.09 s). One call: Status 22 µs, Contract 27 µs, a hook call
 // 36 µs and 196 allocs (was 116 µs and 792).
+//
+// A booting upgrade (BenchmarkUpgradeBooting: 30 to 90 s per reboot, 1 to 40 ms per request)
+// of 100 nodes takes 1.76 s wall against 1.43 s for the instant one on the same day, 34 virtual
+// minutes against 14, 412 rpc/node (Status polls while nodes boot) and 85 hooks/node; of 10
+// nodes 0.10 s against 0.08 s. The draws are seeded, so every iteration makes the same calls.
 
 import (
 	"context"
@@ -66,6 +71,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	"github.com/trevex/chalkos/pkg/sdk/simrand"
 )
 
 // scaleSizes are the cluster sizes the scale benchmarks run.
@@ -107,9 +113,17 @@ func scaleFixture(tb testing.TB) (orch, hooks []byte) {
 	return orch, hooks
 }
 
+// booting is what the nodes of a booting run take, drawn from seed 1: 30 to 90 s per reboot and
+// 1 to 40 ms per request, as section 4 of the simulator's design assumes.
+var booting = struct{ boot, latency simrand.Range }{
+	boot:    simrand.Range{Min: 30 * time.Second, Max: 90 * time.Second},
+	latency: simrand.Range{Min: time.Millisecond, Max: 40 * time.Millisecond},
+}
+
 // runScale runs kind over a cluster of n nodes of the fixture, in the bubble t is of, and fails t
-// unless the run succeeds.
-func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
+// unless the run succeeds. A booting run's reboots and requests take time; otherwise they take
+// none.
+func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int, boots bool) scaleRun {
 	var nodes []*simnode.Node
 	for i := range n {
 		name := fmt.Sprintf("db-%03d", i+1)
@@ -119,6 +133,9 @@ func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
 		})
 	}
 	c := simnode.New("scale", orch, hooks, nodes...)
+	if boots {
+		c.Seed, c.Boot, c.Latency = 1, booting.boot, booting.latency
+	}
 	var out lines
 	e := &Engine{Nodes: c, Executor: "scale", Say: out.say, Warn: out.say, Dial: c.Dial, FrontEnd: testFrontEnd{}}
 	all := c.Cluster().NodeNames()
@@ -150,12 +167,12 @@ func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
 
 // benchScale benchmarks kind over n nodes, one bubble per iteration, and reports the requests and
 // hook calls per node and the virtual seconds of a run.
-func benchScale(b *testing.B, kind Kind, n int) {
+func benchScale(b *testing.B, kind Kind, n int, boots bool) {
 	orch, hooks := scaleFixture(b)
 	withT(b, func(t *testing.T) {
 		var last scaleRun
 		for b.Loop() {
-			synctest.Test(t, func(t *testing.T) { last = runScale(t, kind, orch, hooks, n) })
+			synctest.Test(t, func(t *testing.T) { last = runScale(t, kind, orch, hooks, n, boots) })
 		}
 		b.ReportMetric(float64(last.total())/float64(n), "rpc/node")
 		b.ReportMetric(float64(last.Hooks)/float64(n), "hooks/node")
@@ -181,12 +198,19 @@ func withT(b *testing.B, f func(t *testing.T)) {
 
 func BenchmarkUpgrade(b *testing.B) {
 	for _, n := range scaleSizes {
-		b.Run(fmt.Sprintf("nodes=%d", n), func(b *testing.B) { benchScale(b, KindUpgrade, n) })
+		b.Run(fmt.Sprintf("nodes=%d", n), func(b *testing.B) { benchScale(b, KindUpgrade, n, false) })
+	}
+}
+
+// BenchmarkUpgradeBooting is BenchmarkUpgrade with reboots and requests that take time.
+func BenchmarkUpgradeBooting(b *testing.B) {
+	for _, n := range scaleSizes[:2] {
+		b.Run(fmt.Sprintf("nodes=%d", n), func(b *testing.B) { benchScale(b, KindUpgrade, n, true) })
 	}
 }
 
 func BenchmarkDeliver(b *testing.B) {
-	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100) })
+	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100, false) })
 }
 
 // BenchmarkCall is the cost of one call through the connect transport to a node of simnode, in a
@@ -234,14 +258,15 @@ func BenchmarkCall(b *testing.B) {
 	}
 }
 
-// TestScale runs an upgrade and a delivery of each size of -scale.nodes once and logs its wall
-// time, allocations, requests and virtual time, so a plain test run reports them; the benchmarks
-// give steadier numbers.
+// TestScale runs an upgrade, a booting upgrade and a delivery of each size of -scale.nodes once and
+// logs its wall time, allocations, requests and virtual time, so a plain test run reports them;
+// the benchmarks give steadier numbers.
 func TestScale(t *testing.T) {
 	orch, hooks := scaleFixture(t)
 	type run struct {
-		kind Kind
-		n    int
+		kind  Kind
+		n     int
+		boots bool
 	}
 	var runs []run
 	for field := range strings.SplitSeq(*scaleNodes, ",") {
@@ -249,22 +274,26 @@ func TestScale(t *testing.T) {
 		if err != nil {
 			t.Fatalf("-scale.nodes: %v", err)
 		}
-		runs = append(runs, run{KindUpgrade, n}, run{KindDeliver, n})
+		runs = append(runs, run{KindUpgrade, n, false}, run{KindUpgrade, n, true}, run{KindDeliver, n, false})
 	}
 	for _, c := range runs {
 		var r scaleRun
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		start := time.Now()
-		synctest.Test(t, func(t *testing.T) { r = runScale(t, c.kind, orch, hooks, c.n) })
+		synctest.Test(t, func(t *testing.T) { r = runScale(t, c.kind, orch, hooks, c.n, c.boots) })
 		wall := time.Since(start)
 		runtime.ReadMemStats(&after)
 		var procs []string
 		for _, p := range slices.Sorted(maps.Keys(r.Requests)) {
 			procs = append(procs, fmt.Sprintf("%s %d", p, r.Requests[p]))
 		}
+		kind := string(c.kind)
+		if c.boots {
+			kind = "booting " + kind
+		}
 		t.Logf("%s of %d nodes: %v wall, %v virtual, %d allocs, %d MB, %.1f rpc/node (%s), %.1f hooks/node",
-			c.kind, c.n, wall.Round(time.Millisecond), r.Virtual, after.Mallocs-before.Mallocs,
+			kind, c.n, wall.Round(time.Millisecond), r.Virtual, after.Mallocs-before.Mallocs,
 			(after.TotalAlloc-before.TotalAlloc)>>20, float64(r.total())/float64(c.n), strings.Join(procs, ", "),
 			float64(r.Hooks)/float64(c.n))
 	}
