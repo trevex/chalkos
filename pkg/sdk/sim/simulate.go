@@ -124,6 +124,7 @@ func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string
 		if err != nil {
 			t.Fatalf("scenario %s: %v", sc.Name, err)
 		}
+		rt.t = t
 		problems = rt.simulate(t.Context())
 		res.model, res.states, res.sometimes = w.model, map[string][]snapshot{}, map[string]bool{}
 		for name, c := range rt.clusters {

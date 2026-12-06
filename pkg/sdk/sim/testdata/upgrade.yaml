@@ -1,9 +1,9 @@
-# The orchestration test of pkg/sdk/engine/orchestrationtest/testdata/acmedb as a scenario: its
-# trail is that test's expect.golden.
+# The acmedb upgrade: db-2 leads and hands its lead off with a retry, and health degrades once
+# after db-3, which pauses the run. Its trail is upgrade.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: upgrade
-bundle: ../../engine/orchestrationtest/testdata/acmedb
+bundle: acmedb
 clusters:
   - name: lab
     config: db.yaml
@@ -19,7 +19,7 @@ hooks:
   - {hook: leader-transfer, on: db-2, answers: [RETRY, OK]}
 health:
   - answers: [OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, OK, "DENIED LAGGING db-3 is behind", OK]
-golden: ../../engine/orchestrationtest/testdata/acmedb/expect.golden
+golden: upgrade.golden
 expect:
   - waves: {run: upgrade, is: [[db-1], [db-3], [db-2]]}
   - called: {hook: leader-transfer, on: db-2, args: {away: db-2}, times: 2, before: reboot db-2}

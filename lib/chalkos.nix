@@ -344,12 +344,8 @@ in
       name: fs: "${toString dir}: ${lib.concatStringsSep " and " fs} both give the test ${name}"
     ) clashes) (lib.mapAttrs (_: fs: { config = dir + "/${lib.head fs}"; }) byName);
 
-  # A test of chalkos.tests that runs the engine against a fake cluster of nodes, in virtual time,
-  # and compares the run's trail with the file expect. Each node has its config file and the facts
-  # its flavor's facts hook answers, status.<flavor>; hooks and health script the hooks' answers.
-  # Its arguments are the options of chalkos.tests.<name>.orchestration.
-  orchestrationTest = args: { orchestration = args; };
-  # A simulation test of chalkos.tests: chalksim runs the scenarios of args.scenarios.
+  # A simulation test of chalkos.tests: chalksim runs the scenarios of args.scenarios against the
+  # image's bundle. Its arguments are the options of chalkos.tests.<name>.simulation.
   simulation = args: { simulation = args; };
 
   # What chalkos's own modules share, which extensions do not call.

@@ -760,8 +760,8 @@ join node3: joined
 
 `joined` and `clusterIdOf` read `node.status.<flavor>`, the answer of the descriptor's `facts`
 hook. `chalkctl install` delivers no materials, so a node installed into such a cluster waits
-for its join. An `orchestrationTest` with `run = "bring-up"` runs the bring-up against fake nodes;
-the `chalktest` image's:
+for its join. A simulation scenario with a run of `kind: bring-up` runs the bring-up against
+simulated nodes; the trail of the `chalktest` image's:
 
 ```text
 bootstrap lab on node-1

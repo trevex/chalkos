@@ -10,7 +10,7 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
-// The scenario of orchestrationtest's own test gives that test's golden trail and shows each of
+// The acmedb upgrade gives its golden trail and shows each of
 // its expectations; its reboots are of the run's executor.
 func TestSimulateUpgrade(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))

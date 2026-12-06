@@ -542,19 +542,11 @@ in
       };
     };
   };
-  # An orchestration test needs the image's descriptor, and chalkos-rules runs only the config
-  # tests: the image's own.
-  testOrchestrationTestNeedsADescriptor =
+  # A simulation test needs the image's descriptor, and chalkos-rules runs only the config tests:
+  # the image's own.
+  testSimulationNeedsADescriptor =
     let
-      test.chalkos.tests.upgrade = flakeLib.orchestrationTest {
-        run = "upgrade";
-        nodes.db-1 = {
-          config = ../../modules/node/examples/networkd/none.yaml;
-          status.acmedb.member = true;
-        };
-        set.acmedb.maxLag = 5;
-        expect = ../../modules/node/examples/networkd/none.yaml;
-      };
+      test.chalkos.tests.upgrade = flakeLib.simulation { scenarios = ./fixtures; };
       jsonOf = c: c.system.build.chalkosTestsJSON.text;
     in
     {
@@ -596,9 +588,8 @@ in
         ];
       };
     };
-  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes, and
-  # a rotation, alone, its target.
-  testTestTakesConfigOrOrchestration =
+  # A test has a config or a simulation, one of them.
+  testTestTakesConfigOrSimulation =
     let
       config = ../../modules/node/examples/networkd/none.yaml;
       refused =
@@ -609,66 +600,20 @@ in
             acmeDescriptor
             { chalkos.tests.t = test; }
           ]).system.build.chalkosTestsJSON.text;
-      inherit
-        (flakeLib.orchestrationTest {
-          run = "deliver";
-          nodes.db-1.config = config;
-          expect = config;
-        })
-        orchestration
-        ;
+      inherit (flakeLib.simulation { scenarios = ./fixtures; }) simulation;
     in
     {
       expr = {
         neither = refused { };
-        both = refused { inherit config orchestration; };
+        both = refused { inherit config simulation; };
         config = refused { inherit config; };
-        orchestration = refused { inherit orchestration; };
-        rebootWithoutNode = refused {
-          orchestration = orchestration // {
-            run = "reboot";
-          };
-        };
-        rebootOfAnother = refused {
-          orchestration = orchestration // {
-            run = "reboot";
-            node = "db-2";
-          };
-        };
-        reboot = refused {
-          orchestration = orchestration // {
-            run = "reboot";
-            node = "db-1";
-          };
-        };
-        rotateWithoutTarget = refused {
-          orchestration = orchestration // {
-            run = "rotate";
-          };
-        };
-        deliverWithTarget = refused {
-          orchestration = orchestration // {
-            target = "cas";
-          };
-        };
-        rotate = refused {
-          orchestration = orchestration // {
-            run = "rotate";
-            target = "cas";
-          };
-        };
+        simulation = refused { inherit simulation; };
       };
       expected = {
         neither = true;
         both = true;
         config = false;
-        orchestration = false;
-        rebootWithoutNode = true;
-        rebootOfAnother = true;
-        reboot = false;
-        rotateWithoutTarget = true;
-        deliverWithTarget = true;
-        rotate = false;
+        simulation = false;
       };
     };
   # A node health hook is a hook alone or a step with arguments over the booting node. A step with

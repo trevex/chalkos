@@ -1,4 +1,4 @@
-package orchestrationtest
+package sim
 
 import (
 	"context"
@@ -15,12 +15,13 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 )
 
-// bringUp brings the script's cluster lab up from nothing, as chalkctl config apply does with the
-// descriptor's bootstrap and join, and gives the trail: each line the bring-up says, then how it
-// ended. No node holds materials at the start; the endpoints join.endpoints names answer.
-func bringUp(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error) {
+// bringUp brings cluster c up from nothing with pkg/sdk/bringup, as chalkctl config apply does
+// with the descriptor's bootstrap and join, and gives the trail: each line the bring-up says,
+// then how it ended. No node holds materials at the start; the endpoints join.endpoints names
+// answer.
+func (sc Scenario) bringUp(t *testing.T, w *world, c Cluster) (string, error) {
 	t.Helper()
-	l, err := newLab(t, orch, hooks, secrets, s)
+	l, err := sc.newLab(t, w, c)
 	if err != nil {
 		return "", err
 	}
@@ -30,7 +31,7 @@ func bringUp(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error
 		return l.c.Call(ctx, l.sec, rotation.Node{Name: node}, fn)
 	}
 	r := bringup.Request{
-		Bundle: l.b, Cluster: "lab", Call: call, Poll: 5 * time.Second, Say: say,
+		Bundle: l.b, Cluster: c.Name, Call: call, Poll: 5 * time.Second, Say: say,
 		DeliverMaterials: func(ctx context.Context, name string) error {
 			var n rotation.Node
 			for _, m := range l.nodes {
@@ -38,7 +39,7 @@ func bringUp(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error
 					n = m
 				}
 			}
-			cut, err := sdkmaterials.For(nil, l.sec, "lab", l.decl, name, n.Documents, time.Now())
+			cut, err := sdkmaterials.For(nil, l.sec, c.Name, l.decl, name, n.Documents, time.Now())
 			if err != nil || cut == nil {
 				return err
 			}
@@ -51,7 +52,7 @@ func bringUp(t *testing.T, orch, hooks, secrets []byte, s Script) (string, error
 			say("endpoint  %s answer", strings.Join(names, ", "))
 			return nil
 		},
-		Record: func(_ context.Context, id string) error { return l.sec.SetInitialized("lab", id, time.Now()) },
+		Record: func(_ context.Context, id string) error { return l.sec.SetInitialized(c.Name, id, time.Now()) },
 	}
 	for _, n := range l.nodes {
 		r.Nodes = append(r.Nodes, phase.Node{Name: n.Name, Documents: n.Documents})

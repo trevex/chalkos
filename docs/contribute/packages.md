@@ -209,7 +209,6 @@ Test helpers live in packages of their own:
 | `ociimage/ocitest` | In-memory OCI registries and small chalkos images. |
 | `pki/pkitest` | Node CAs. |
 | `schema/schematest` | The fixture schemas of `test/fixtures`. |
-| `sdk/engine/orchestrationtest` | Orchestration tests: a script's run of an image's descriptor and hooks, simulated as a `sim` scenario, gives its trail. Its test binary is `chalkos-orchestration-test`. |
 | `sdk/sim` | Simulations of a flavor's bundle: scenarios of clusters, images, runs, scripted answers, health and faults, decoded strictly from YAML or JSON, and a flavor's model of its hooks in CEL, with built-in invariants checked as it runs. Triggers at a time or an event start runs, open answers' windows and inject faults while the engine runs against `simnode` clusters in a synctest bubble; each run gives its trail and record, which the scenario's expectations and golden file check. |
 | `sdk/simnode` | A simulated cluster for the engine in the test's process: the node API, and HookService answering each hook from a script. Reboots take a boot time and can fall back or hang, and requests a latency, both drawn from a seed. Each executor reaches the nodes through its own view, which a crash cuts off. Each request and change is an event at the bubble's virtual time. |
 | `sdk/simrand` | Keyed random decisions for simulations: each draw depends on the seed and a stable name of the decision point only, so goroutine order does not change it. |

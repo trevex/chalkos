@@ -3,7 +3,7 @@
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: model-upgrade
-bundle: ../../engine/orchestrationtest/testdata/acmedb
+bundle: acmedb
 model: model.yaml
 clusters:
   - name: lab

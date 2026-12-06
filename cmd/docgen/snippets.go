@@ -46,7 +46,8 @@ func checkYAML(dir, schemasDir string) error {
 		}
 		for _, d := range docs {
 			group, _, _ := strings.Cut(d.doc.APIVersion, "/")
-			if group != "chalkos.dev" && !strings.HasSuffix(group, ".chalkos.dev") && !groups[group] {
+			// The simulator's scenarios and models are files of chalksim, not a node's config.
+			if group == "sim.chalkos.dev" || group != "chalkos.dev" && !strings.HasSuffix(group, ".chalkos.dev") && !groups[group] {
 				continue
 			}
 			if err := schemas.Validate(d.doc.Object); err != nil {

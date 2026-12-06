@@ -112,7 +112,7 @@ into the generic parts the flavor builds on, so every flavor can use it.
    `pkg/sdk/flavor` or `pkg/chalkctl/flavor`, with an optional interface
    that a program finds by type assertion, and document it on [Flavors](internals/flavors.md).
 4. Test the change with the `acmedb` flavor of `pkg/chalkctl/thirdparty_test.go`, or with `chalktest`
-   when it concerns hooks or the descriptor. `chalkosLib.orchestrationTest` tests a run of a
+   when it concerns hooks or the descriptor. `chalkosLib.simulation` tests the runs of a
    descriptor, as [Image tests](testing.md#image-tests) describes.
 5. Add a row for each new directory of Go code to [Packages and programs](packages.md).
 6. Build the checks `go-unit`, `go-lint`, `docs-generated`, `docs`, `eval`, `eval-kinds` and

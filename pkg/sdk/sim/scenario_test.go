@@ -83,7 +83,7 @@ func TestValidate(t *testing.T) {
 		"runs[2].nodes: a reboot reboots one node, not 2",
 		"runs[2].at: no executor bob among [boot odd upgrade]",
 		`runs[3].cluster: no cluster "lab2"`,
-		`runs[3].kind: "explode" is not upgrade, reboot, deliver or rollback`,
+		`runs[3].kind: "explode" is not upgrade, reboot, deliver, rollback, rotate or bring-up`,
 		`hooks[1].hook: no hook "dran" in the bundles`,
 		"hooks[1].on: no node db-9",
 		`hooks[1].answers[0]: "MAYBE" is not OK, RETRY, DENIED, FAILED, HANG`,

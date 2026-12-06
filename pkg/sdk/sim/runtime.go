@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"testing/synctest"
 	"time"
 
@@ -23,8 +25,10 @@ import (
 // cluster it changes held, and without mu: it sets the nodes' fields directly and records with
 // RecordLocked, never with what takes the cluster's lock again, such as Record or View.Crash.
 type runtime struct {
-	sc       Scenario
-	w        *world
+	sc Scenario
+	w  *world
+	// t is the test of the simulation's bubble, which a rotation's nodes need.
+	t        *testing.T
 	res      *Result
 	ctx      context.Context
 	clusters map[string]*simnode.Cluster
@@ -447,6 +451,34 @@ func (rt *runtime) start(r Run) {
 	done := make(chan struct{})
 	go func() {
 		defer cancel()
+		if r.Kind == KindRotate || r.Kind == KindBringUp {
+			for _, c := range rt.sc.Clusters {
+				if c.Name == r.Cluster {
+					var trail string
+					var err error
+					if r.Kind == KindRotate {
+						trail, err = rt.sc.rotate(rt.t, rt.w, c, r)
+					} else {
+						trail, err = rt.sc.bringUp(rt.t, rt.w, c)
+					}
+					if err != nil {
+						trail += string(r.Kind) + " refused: " + err.Error() + "\n"
+					}
+					ctl.out.lines = strings.Split(strings.TrimSuffix(trail, "\n"), "\n")
+				}
+			}
+			close(done)
+			rt.mu.Lock()
+			rt.res.trails[r.Name] = ctl.out.trail(nil)
+			ctl.ended = true
+			delete(rt.running, key)
+			delete(rt.runOf, key)
+			rt.active--
+			rt.ended++
+			rt.mu.Unlock()
+			rt.signal()
+			return
+		}
 		if r.Store == StoreShared {
 			// As OpenFileStoreWait, the run waits for the run lock; a crash ends the wait.
 			select {

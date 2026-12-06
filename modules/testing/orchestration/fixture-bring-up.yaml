@@ -1,0 +1,14 @@
+# The fixture's cluster brought up from nothing through the descriptor's bootstrap and join: node-1
+# answers its echo with itself. Its trail is bring-up.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: fixture-bring-up
+clusters:
+  - name: lab
+    config: node.yaml
+    nodes:
+      - {name: node-1, hookFacts: {echo: {self: node-1}}}
+      - {name: node-2}
+runs:
+  - {name: bring-up, cluster: lab, kind: bring-up}
+golden: bring-up.golden

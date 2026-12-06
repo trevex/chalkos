@@ -3,7 +3,7 @@
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: crash-resume
-bundle: ../../engine/orchestrationtest/testdata/acmedb
+bundle: acmedb
 clusters:
   - name: lab
     config: db.yaml
