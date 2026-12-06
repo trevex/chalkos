@@ -55,6 +55,14 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	// image of another flavor than the cluster's has none.
 	_, hooks := n.running()
 	if req.Staged {
+		// A staged call is fenced, whatever its hook does, as chalkd fences it: it holds the
+		// inactive slot while it runs.
+		if err := n.fenced(ctx); err != nil {
+			return nil, err
+		}
+		if n.Staged == nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "no image is staged in the inactive slot")
+		}
 		hooks = n.StagedHooks
 	}
 	var table *hook.Table
