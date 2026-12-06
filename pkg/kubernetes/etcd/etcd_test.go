@@ -566,6 +566,15 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 			var logged []string
 			cli.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
 			leader := waitLeader(t, ctx, cli, 0)
+			// The other members remove it, as chalkd's leave does: a member that is removed stops,
+			// failing a request it serves itself with "server stopped".
+			var others []string
+			for _, m := range members(t, cli) {
+				if m.ID != leader.ID {
+					others = append(others, m.ClientURLs...)
+				}
+			}
+			cli.SetEndpoints(others...)
 			if err := cli.Remove(ctx, leader.ID, false, ""); err != nil {
 				t.Fatal(err)
 			}
