@@ -35,6 +35,20 @@ in
       sandbox = chalkosLib.sandbox.noExec;
     };
     check-delivery = chalkosLib.hook { inherit program; };
+    # Thin clients of chalktest-agent's socket: its status, and a dial of another node's agent.
+    agent-status = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    agent-dial = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    material-digest = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+      materials = [ "chalktestToken" ];
+    };
     status = chalkosLib.hook {
       inherit program;
       role = "reader";

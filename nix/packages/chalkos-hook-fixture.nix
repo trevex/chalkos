@@ -5,6 +5,7 @@ buildGoProgram {
   pname = "chalkos-hook-fixture";
   paths = [
     ../../test/fixtures/hooks
+    ../../test/fixtures/agent/sock
     ../../pkg/hook
     ../../pkg/api
   ];

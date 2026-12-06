@@ -21,6 +21,6 @@ spec:
   imageName: test-metal
   nodes:
     chalklab:
-      files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml]
+      files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/manifest.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml]
     chalklab-storage: {files: [nodes/chalklab-storage.yaml]}
     chalklab-target: {files: [nodes/chalklab-target.yaml]}

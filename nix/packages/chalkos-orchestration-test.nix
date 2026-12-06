@@ -51,6 +51,7 @@ buildGoProgram {
     ../../pkg/modulepolicy
     ../../pkg/networkdschema
     ../../pkg/nodeconfig
+    ../../pkg/nodetrust
     ../../pkg/ociimage
     ../../pkg/orchestration
     ../../pkg/outputs

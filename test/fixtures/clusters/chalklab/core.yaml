@@ -6,7 +6,7 @@ metadata: {name: core}
 spec:
   images:
     test-kvm: {source: {directory: images/test-kvm}}
-  files: [cluster/*.yaml]
+  files: [cluster/*.yaml, core/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster

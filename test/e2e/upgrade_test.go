@@ -2,13 +2,17 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -66,6 +70,20 @@ func TestUpgrade(t *testing.T) {
 		t.Errorf("status after the install: %v\n%s", err, out)
 	}
 	t.Logf("installed after %v", time.Since(start).Round(time.Second))
+	// The chalktest flavor's agent runs as a flavor out of tree runs its service: the boot's health
+	// check waited for it, it holds the node's certificate and the Manifest, withheld from the
+	// config every unit reads, and its output holds the image's flavor facts and the Greeting.
+	// Status reports its own certificate, and material-digest reads the token its unit is granted.
+	agent := agentStatus(t, "chalklab="+n.addr, fleetPath("base"))
+	if agent.Node != "chalklab" || !slices.Equal(agent.Manifests, []string{"web"}) || agent.Facts.Image != "test" || !slices.Equal(agent.Facts.Greetings, []string{"hello"}) {
+		t.Errorf("the agent after the install: %+v", agent)
+	}
+	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !agentCertificate.MatchString(out) {
+		t.Errorf("status does not report the agent's certificate: %v\n%s", err, out)
+	}
+	if out, err := chalkctl(t, n, "base", "node", "hook", "chalklab", "material-digest"); err != nil || !strings.Contains(out, `"digest": "`+tokenDigest(t)+`"`) {
+		t.Errorf("node hook material-digest: %v\n%s", err, out)
+	}
 	t.Run("module-policy", func(t *testing.T) { modulePolicy(t, n) })
 
 	nextImage, badImage := signedImage(t, dir, "CHALKLAB_UPGRADE_IMAGE_DIR"), signedImage(t, dir, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
@@ -97,6 +115,10 @@ func TestUpgrade(t *testing.T) {
 	delivered := runsConfig.FindStringSubmatch(out)
 	if err != nil || delivered == nil || !strings.Contains(out, "chalklab boots config "+delivered[1]+" with its staged image too\n") {
 		t.Fatalf("config apply with the image staged: %v", err)
+	}
+	// The new Greeting reloads the agent, through the image's effect, and its output follows it.
+	if again := agentStatus(t, "chalklab="+n.addr, both); again.Reloads <= agent.Reloads || !slices.Equal(again.Facts.Greetings, []string{"hello both"}) {
+		t.Errorf("the agent after a new Greeting: %+v, before it %+v", again, agent)
 	}
 	if out, err := chalkctl(t, n, "", "node", "activate", "chalklab", "--fleet", pullFleet); err != nil || !strings.Contains(out, "chalklab: activated "+nextHash[:12]+", which boots next as chalkos_2+3.efi\n") {
 		t.Fatalf("activate %s: %v", nextHash[:12], err)
@@ -132,6 +154,10 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
 	}
 	t.Logf("a hook unit under chalkd's floor alone:\n%s", out)
+	// The output follows the image too: the upgrade image's flavor facts name it.
+	if upgraded := agentStatus(t, "chalklab="+n.addr, pullFleet); upgraded.Facts.Image != "upgrade" {
+		t.Errorf("the agent on the upgrade image: %+v", upgraded)
+	}
 	// The image's descriptor names the chalktest flavor's commands: its operation greet calls
 	// echo through chalkctl, which finds the flavor in the descriptor of the fleet's image.
 	out, err = chalkctl(t, nil, "", "chalktest", "greet", "--text", "e2e", "--fleet", pullFleet, "--address", "chalklab="+n.addr)
@@ -273,6 +299,64 @@ func TestUpgrade(t *testing.T) {
 	}
 	t.Logf("installed %s in place from the registry in %v", nextHash[:12], time.Since(placed).Round(time.Second))
 	t.Logf("the test took %v", time.Since(start).Round(time.Second))
+}
+
+// agentFacts is the output chalktest-facts, as the agent reads it.
+type agentFacts struct {
+	Image     string   `json:"image"`
+	Greetings []string `json:"greetings"`
+}
+
+// agentState is what the hook agent-status answers of the chalktest agent.
+type agentState struct {
+	Node      string     `json:"node"`
+	Reloads   int        `json:"reloads"`
+	Manifests []string   `json:"manifests"`
+	Facts     agentFacts `json:"facts"`
+}
+
+// agentStatus reads the chalktest agent's status on chalklab, at address, through the hook
+// agent-status, with the fleet documents at fleetFile.
+func agentStatus(t *testing.T, address, fleetFile string) agentState {
+	t.Helper()
+	out, err := chalkctl(t, nil, "", "node", "hook", "chalklab", "agent-status", "--fleet", fleetFile, "--address", address)
+	// The facts follow the answer's line, as indented JSON.
+	start := strings.Index(out, "\n{")
+	if err != nil || start < 0 {
+		t.Fatalf("node hook agent-status: %v\n%s", err, out)
+	}
+	var st agentState
+	if err := json.NewDecoder(strings.NewReader(out[start:])).Decode(&st); err != nil {
+		t.Fatalf("node hook agent-status: %v\n%s", err, out)
+	}
+	return st
+}
+
+// agentCertificate is status's line of the agent's own certificate.
+var agentCertificate = regexp.MustCompile(`(?m)^  agent +expires `)
+
+// tokenDigest is the start of the SHA-256 of the test secrets' chalktestToken, in hex, as the
+// hook material-digest answers it.
+func tokenDigest(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secrets struct {
+		Clusters map[string]struct {
+			Materials map[string]struct {
+				Current struct {
+					Value []byte `json:"value"`
+				} `json:"current"`
+			} `json:"materials"`
+		} `json:"clusters"`
+	}
+	if err := json.Unmarshal(data, &secrets); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(secrets.Clusters["test"].Materials["chalktestToken"].Current.Value)
+	return hex.EncodeToString(sum[:8])
 }
 
 // installFromRegistry installs chalklab, the node n in maintenance mode, in place with the image

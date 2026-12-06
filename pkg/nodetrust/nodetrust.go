@@ -117,8 +117,9 @@ func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 	for _, ca := range t.OSCAs {
 		roots.AddCert(ca)
 	}
+	// A peer may present its certificate alone: the cluster's node CAs complete its chain.
 	inter := x509.NewCertPool()
-	for _, c := range chain[1:] {
+	for _, c := range append(chain[1:], t.NodeCAs...) {
 		inter.AddCert(c)
 	}
 	verified, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})

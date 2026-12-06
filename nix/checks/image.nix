@@ -433,8 +433,8 @@ in
         # The test image carries the fixture hook program as the chalktest flavor: its directory
         # holds the checked hook table, and the descriptor of the flavor's commands, whose
         # operation greet calls echo, and of its status hooks.
-        jq -e '.flavor == "chalktest" and (.hooks | keys) == ["check-delivery", "echo", "peek", "refuse", "settle", "status", "status-admin", "token"]
-          and .hooks["status-admin"].role == "admin"' \
+        jq -e '.flavor == "chalktest" and (.hooks | keys) == ["agent-dial", "agent-status", "check-delivery", "echo", "material-digest", "peek", "refuse", "settle", "status", "status-admin", "token"]
+          and .hooks["status-admin"].role == "admin" and .hooks["material-digest"].materials == ["chalktestToken"]' \
           $dir/hooks.json >/dev/null || {
           echo "error: the test image's hooks.json is not the chalktest fixture's" >&2
           exit 1
@@ -468,13 +468,10 @@ in
           exit 1
         }
         test -f $dir/schemas/networkd.chalkos.dev_v1alpha1_Network.json
-        if [ -n "$(ls -A $dir/facts)" ]; then
-          echo "error: the test image's flavor declares no facts, but its directory has some: $(ls $dir/facts)" >&2
-          exit 1
-        fi
-        # A flavored image's directory carries the materials its flavor declares: none for the
-        # test image's chalktest.
-        jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "chalktest" and .materials == {}' $dir/secrets.json
+        # The directory carries the facts of the image's flavor, and the materials it declares:
+        # chalktest's token.
+        jq -e '. == {"image": "test"}' $dir/flavor-facts.json
+        jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "chalktest" and .materials == {"chalktestToken": {"type": "random", "bytes": 32}}' $dir/secrets.json
         touch $out
       '';
 

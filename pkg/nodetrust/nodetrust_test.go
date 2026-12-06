@@ -103,6 +103,9 @@ func TestVerifyNode(t *testing.T) {
 	if err := trust.VerifyNode(chainOf(t, c.node(t, c.lab, "n2"))); err != nil {
 		t.Errorf("a node of lab: %v", err)
 	}
+	if err := trust.VerifyNode(chainOf(t, c.node(t, c.lab, "n2"))[:1]); err != nil {
+		t.Errorf("a node of lab that presents its certificate alone: %v", err)
+	}
 	for name, tc := range map[string]struct {
 		chain []*x509.Certificate
 		want  string
