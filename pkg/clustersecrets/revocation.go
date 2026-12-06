@@ -120,10 +120,11 @@ func decodeList(l SignedList, v any, version *uint64) error {
 }
 
 // validateLists checks the trust generation and that both lists decode and verify under the OS
-// CAs nodes trust.
+// CAs nodes trust. Every file starts at generation 1, so one without it predates the field and is
+// refused as a file of another format is.
 func (s Secrets) validateLists() error {
 	if s.TrustGeneration == 0 {
-		return errors.New("trustGeneration must be 1 or more")
+		return errors.New("trustGeneration is missing; this file predates the trust generation, so generate new secrets with chalkctl gen secrets")
 	}
 	cas, err := pki.ParseBundle(s.OSCABundle())
 	if err != nil {
