@@ -1,18 +1,18 @@
 ---
 title: "Get started"
-description: "What chalkos is, a first lab cluster and what a node needs"
+description: "What chalkos is, a first node built and installed on one machine, and what real machines need"
 ---
 
 # Get started
 
-These pages are for readers new to chalkos. They explain the model of a cluster, run a lab
-cluster or a lab router on one machine and list what real machines need. The
-[guides](../guides/index.md) go on to a cluster on real machines.
+These pages are for readers new to chalkos. They explain the model of a cluster, build an image
+and install it on a virtual machine on one machine, and list what real machines need. The
+[guides](../guides/index.md) go on to releasing images of your own.
 
 ## Read in this order
 
 1. [What is chalkos](what-is-chalkos.md) explains the model of a cluster.
-2. [Quick start: Kubernetes](quick-start-kubernetes.md) runs a lab cluster on one machine.
+2. [Quick start](quick-start.md) builds an image and installs it on a virtual machine.
 3. [Requirements](requirements.md) lists what real machines need.
 4. [Decisions before you install](decisions.md) lists the choices to make first.
 
@@ -32,24 +32,19 @@ This page explains the model of a cluster before any command.
 </div>
 <!-- end docgen cards -->
 
-## Quick starts
+## Quick start
 
-Each quick start runs a lab of virtual machines on one machine in about 15 minutes.
+The quick start builds an image without a flavor and installs it on a virtual machine on one
+machine.
 
-<!-- docgen cards: quick-start-kubernetes.md quick-start-router.md -->
+<!-- docgen cards: quick-start.md -->
 <div class="grid cards" markdown>
 
--   __[Quick start: Kubernetes](quick-start-kubernetes.md)__
+-   __[Quick start](quick-start.md)__
 
     ---
 
-    Run a chalkos cluster of two QEMU virtual machines on this machine with chalklab
-
--   __[Quick start: router](quick-start-router.md)__
-
-    ---
-
-    Run a chalkos router and a client on its LAN as QEMU virtual machines with chalklab, and change its firewall on trial
+    Build a flavorless chalkos image with mkImages, install it on a QEMU virtual machine with chalklab and chalkctl, and change its config
 
 </div>
 <!-- end docgen cards -->
@@ -77,7 +72,7 @@ These pages prepare an install on real machines.
 
     ---
 
-    What a chalkos release publishes, when to use its generic images, and how to pin and verify them
+    What a chalkos release publishes, and how to download and verify chalkctl, chalkbuild, the installer and their SBOMs
 
 -   __[Security policy](security.md)__
 

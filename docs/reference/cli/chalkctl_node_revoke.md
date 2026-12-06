@@ -14,7 +14,7 @@ fleet: the secrets file's revocation list gets a cutoff for the name, and chalkd
 client certificates of the name issued before it, on new connections and on those already open. A
 certificate issued later is valid again, so a node reinstalled under its name works. --retire puts
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
-own software refuses it too, as a Kubernetes cluster's API server refuses its Node.
+own software may refuse it too.
 
 The command takes every cluster's run lock, waiting while another command holds one, refuses a
 secrets file older than the trust the nodes hold, writes the lists, raises the trust generation and

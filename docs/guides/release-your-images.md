@@ -5,17 +5,16 @@ description: "Build, sign and push a cluster's own images from GitHub Actions on
 
 # Release your own images
 
-This guide is for an image author whose cluster runs images of its own: with the cluster's OS CA,
-signed for Secure Boot, or with extensions, packages or options of its own. It sets up a release
-pipeline for them. At the end, pushing a tag `v<version>` builds every image of the cluster's
+This guide is for an image author who builds a cluster's images, with the cluster's OS CA, signed
+for Secure Boot, and with extensions, packages or a flavor of its own. A release of chalkos
+publishes no node images, so every cluster builds its own. The guide sets up a release pipeline for
+them. At the end, pushing a tag `v<version>` builds every image of the cluster's
 flake, pushes it to the GitHub Container Registry, signs it with cosign and attests its
 provenance, and the release notes list each image by digest. The fleet documents name those digests,
 and `chalkctl upgrade` rolls them out. A last section runs the same steps as one script, for any
 CI system or a workstation.
 
-[Published images or your own](../get-started/decisions.md#published-images-or-your-own) explains
-when a cluster needs images of its own. [Publish images to a registry](../build/publish-images.md)
-covers each step of this guide by hand.
+[Publish images to a registry](../build/publish-images.md) covers each step of this guide by hand.
 
 ## What you build
 
@@ -44,9 +43,8 @@ GitHub user or organisation, and `cluster` with your repository.
 
 ## Before you begin
 
-- A cluster flake in a GitHub repository, such as the `cluster-metal` template of
-  [Build a cluster on real machines](cluster-on-machines.md) or the flake of
-  [Your first image flake](../build/first-image.md).
+- A cluster flake in a GitHub repository, such as the flake of the
+  [quick start](../get-started/quick-start.md) or of [Your first image flake](../build/first-image.md).
 - The cluster's `secrets.pub.json`, committed beside `flake.nix`, as `chalkctl gen secrets` writes
   it. The secrets file itself never enters the repository.
 - For machines that enforce Secure Boot, the db key and certificate of
@@ -104,7 +102,8 @@ Then build the images with `tag` and `revision`, and expose their layouts:
           {
             name = "node-metal";
             platform = "metal";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            # The cluster's own modules: its extensions and, when its nodes act as one, its flavor.
+            modules = [ ./modules ];
           }
         ];
       };
@@ -227,31 +226,30 @@ Copy each reference into the Fleet's `images`, as the image's `oci` source:
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
-metadata: {name: cluster}
+metadata: {name: site}
 spec:
   images:
     node-metal: {source: {oci: "ghcr.io/example/node-metal:v1.4.0@sha256:<digest>"}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
-metadata: {name: cluster}
+metadata: {name: site}
 spec:
-  flavor: kubernetes
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: servers}
 spec:
-  clusterRef: {name: cluster}
+  clusterRef: {name: site}
   imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
 
-The nodes pull by the digest. The tag in the reference only tells a reader which release it is.
+A Cluster whose images carry a flavor names it in `spec.flavor`. The nodes pull by the digest. The tag in the reference only tells a reader which release it is.
 Check each node's config against the new image, which chalkctl reads from the registry:
 
 ```sh
@@ -262,7 +260,7 @@ Then upgrade one node and the rest, as [Upgrade nodes](../operate/upgrade.md#upg
 describes:
 
 ```sh
-chalkctl upgrade cp3 --secrets=secrets.age
+chalkctl upgrade node3 --secrets=secrets.age
 chalkctl upgrade --secrets=secrets.age
 ```
 
@@ -331,8 +329,9 @@ A workflow on Renovate's branches can run the same commands, with a GitHub App's
 push starts CI.
 
 Before chalkos 1.0, the commands and the node API change between releases, so run the chalkctl of
-the release the images come from. `nix develop` in the cluster-metal template brings that chalkctl,
-since it comes from the same `chalkos` input. `chalkctl version` prints its version. Upgrade the
+the release the images come from. A development shell of the flake that takes
+`chalkos.packages.x86_64-linux.chalkctl`, as the [quick start](../get-started/quick-start.md)'s
+does, brings that chalkctl, since it comes from the same `chalkos` input. `chalkctl version` prints its version. Upgrade the
 nodes to the images of a new chalkos release before you use the new chalkctl for anything else,
 and read the release notes of every chalkos release in between.
 
@@ -372,7 +371,7 @@ The tag's GitHub release lists every image by digest, and the run's summary show
 by the digest it read:
 
 ```text
-cp1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
+node1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
 ```
 
 After the upgrade, `chalkctl status` shows the image's root hash with the release's tag and
@@ -385,5 +384,3 @@ revision on each node.
 - [Sign images for Secure Boot](../build/sign-images.md) creates the db key and enrols it.
 - [Registries and mirrors](../operate/registries.md) gives the nodes credentials for a private
   package, or a mirror close to them.
-- [Bring the images across](air-gapped.md#bring-the-images-across) carries released images into
-  an air gap.

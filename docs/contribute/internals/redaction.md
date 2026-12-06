@@ -11,7 +11,8 @@ description: "How the type config.Redacted keeps secret values away from the pro
 
 Rules, renderers, validators, command facts and an image's checker read a node's config as
 `config.Redacted`. It holds the documents with each value of a `Secret` replaced by its SHA-256.
-The same goes for each Secret object a document embeds, such as a Kubernetes Secret in an `Addon`.
+The same goes for each embedded object of the form `apiVersion: v1`, `kind: Secret`, the form of a
+Kubernetes Secret, such as one a flavor's kind carries in its spec.
 
 The packages that hand documents to programs are `rules`, `outputs`, `check` and `imagecheck`.
 They take `config.Redacted` and no plain documents, so the compiler refuses a call that would pass

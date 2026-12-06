@@ -8,9 +8,8 @@ description: "Write a flake that builds a cluster's image with mkImages, into th
 This page is for an image author who builds a cluster's images with Nix. At the end you have a
 flake that builds unsigned images into the directories the cluster's fleet documents name, such as
 `images/node-metal`, and you know what the build writes there and what else `mkImages` returns.
-The page follows the `cluster-metal` template, which
-[Build a cluster on real machines](../guides/cluster-on-machines.md) installs: one image for bare
-metal that its three Kubernetes control planes, `cp1` to `cp3`, run.
+The page follows a flake that builds one image for bare metal, `node-metal`, which three servers,
+`node1` to `node3`, run.
 
 ## Before you begin
 
@@ -23,11 +22,62 @@ chalkctl needs that directory and no Nix.
 
 ## The flake calls mkImages
 
-The template's flake builds the Kubernetes node image and the installer.
+The flake builds the node image and the installer:
 
+<!-- x-release-please-start-version -->
 ```nix title="flake.nix"
---8<-- "templates/cluster-metal/flake.nix"
+{
+  description = "The images of a chalkos cluster";
+
+  inputs.chalkos.url = "github:trevex/chalkos/v0.14.2";
+
+  outputs =
+    { self, chalkos, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
+      images = chalkos.lib.mkImages {
+        # The public part of the cluster's secrets, which chalkctl gen secrets writes.
+        osCA = ./secrets.pub.json;
+        # The commit the images are built from, which chalkctl shows beside an image's root hash.
+        revision = self.rev or self.dirtyRev or null;
+        images = [
+          {
+            name = "node-metal";
+            platform = "metal";
+            modules = [ ./node.nix ];
+          }
+        ];
+      };
+    in
+    {
+      # nix build .#node-metal -o images/node-metal: the image the fleet documents name.
+      packages.${system} = {
+        inherit (images) node-metal installer;
+      };
+
+      # The image's evaluated NixOS system, whose build outputs build on their own, such as the
+      # image's schemas:
+      # nix build .#nixosConfigurations.node-metal.config.system.build.chalkosSchemas
+      nixosConfigurations = chalkos.lib.nixosOf images;
+
+      # nix flake check: the image's tests, chalkos.tests.
+      checks.${system} = chalkos.lib.testsOf images;
+
+      # nix develop: chalkctl and chalkbuild of the chalkos this flake pins.
+      devShells.${system}.default = pkgs.mkShellNoCC {
+        packages = [
+          chalkos.packages.${system}.chalkctl
+          chalkos.packages.${system}.chalkbuild
+        ];
+      };
+    };
+}
 ```
+<!-- x-release-please-end -->
+
+`node.nix` is a NixOS module of the image's own, which can start empty, as `{ }`. The pages that
+follow add software, kinds and units to it.
 
 The flake takes chalkos as an input and calls `chalkos.lib.mkImages`. `flake.lock` pins the
 chalkos version, so the images change only when the lock file or the flake's own modules change.
@@ -40,10 +90,13 @@ The call sets three arguments:
 - `revision` is the commit the images are built from. chalkctl shows it beside an image's root
   hash.
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
-  `node-metal` is for bare metal and lists the Kubernetes flavor, `chalkos.nixosModules.kubernetes`.
+  `node-metal` is for bare metal and lists the module `node.nix`.
 
-A flavor is a predefined set of NixOS modules that chalkos ships, listed like any other module.
-An image lists one flavor at most, and an image without one runs chalkos's base alone.
+Every image carries chalkos's base: chalkd, the node API, storage, networking, time and upgrades.
+An image's own modules may add a flavor, a name for what the image runs on top of the base: a
+module sets `chalkos.flavor = "acmedb"` and declares the flavor's hooks and its orchestration, as
+[Orchestrate a flavor](orchestrate-a-flavor.md) describes. An image carries one flavor at most,
+and an image without one is a plain image.
 
 `mkImages` returns each image by its name, such as `images.node-metal`, and the installer as
 `images.installer`. The flake exposes them as packages of the same names. `chalkos.lib.testsOf`
@@ -85,13 +138,13 @@ images = chalkos.lib.mkImages {
     {
       name = "node-metal";
       platform = "metal";
-      modules = [ chalkos.nixosModules.kubernetes ];
+      modules = [ ./node.nix ];
     }
   ];
 };
 ```
 
-`self` must be among the arguments of the flake's `outputs`, as in the template's flake. Each image
+`self` must be among the arguments of the flake's `outputs`, as in the flake above. Each image
 directory's `metadata.json` records both values, and chalkctl shows them beside the root hash's
 first 12 hex characters, as in `3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6)`. They never reach the
 image's store, so they change no root hash, and nothing orders or refuses an image by them.
@@ -115,11 +168,35 @@ repart-output.json
 schemas
 ```
 
-`images/node-metal` is a link into `/nix/store`. The template's fleet documents name it as the image
-`node-metal`, which the pool `control-plane` gives every node:
+`images/node-metal` is a link into `/nix/store`. The fleet documents name it as the image
+`node-metal`, which the pool `servers` gives every node:
 
 ```yaml title="chalkos.yaml"
---8<-- "templates/cluster-metal/chalkos.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: site}
+spec:
+  images:
+    # nix build .#node-metal -o images/node-metal puts the image here.
+    node-metal: {source: {directory: images/node-metal}}
+  secrets: {file: {path: secrets.age}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: site}
+spec:
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: servers}
+spec:
+  clusterRef: {name: site}
+  imageName: node-metal
+  nodes:
+    node1: {address: 192.0.2.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.0.2.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.0.2.13, files: [nodes/node3.yaml]}
 ```
 
 A relative directory is relative to the fleet documents' directory. The next build replaces the
@@ -138,9 +215,9 @@ The build writes six entries:
 - `metadata.json` names the image's root hash, name and platform, the revision and tag it was
   built from, the OS CA it carries and the kinds it accepts.
 - `schemas` holds the JSON Schema of each kind the image accepts.
-- `facts` holds `<flavor>.json` when the image's flavor has facts. On an image with
-  Kubernetes, `facts/kubernetes.json` records what the image fixes about Kubernetes: the release of
-  its kubelet and its pod network. On an image without such a flavor, `facts` is empty.
+- `facts` holds `<flavor>.json` when the image's flavor declares facts, what the image fixes for
+  the flavor's tools to read, such as the release of a database it runs. On a plain image, `facts`
+  is empty.
 
 chalkctl reads `metadata.json`, `schemas` and `facts` when it validates, installs or upgrades
 a node whose image in the fleet documents is this directory.
@@ -157,7 +234,7 @@ KVM, `zstd` compresses the raw image for transport, and `dd` or a USB writer put
 
 ## An image carries its OCI layout, NixOS system and tests
 
-The template exposes its image and the installer by name. Each image `mkImages` returns is its
+The flake exposes its image and the installer by name. Each image `mkImages` returns is its
 image directory, and carries the other forms of the image as attributes. Each is built only when
 something asks for it:
 
@@ -176,11 +253,11 @@ The diagram shows the flake and its modules passing through `mkImages` into each
 installer. The image directory is what the fleet documents name; the OCI layout goes to a registry.
 
 - `images.node-metal` is the image directory. Its `name` and `platform` are the entry's, and its
-  `flavor` is `"kubernetes"`, `"router"` or null.
+  `flavor` is the `chalkos.flavor` its modules set, or null.
 - `images.node-metal.oci` is the same image as an OCI image layout, as `chalkbuild oci` writes
   it. [Publish images to a registry](publish-images.md) pushes it.
 - `images.node-metal.nixos` is the evaluated NixOS system. It reads the image's options, such as
-  `images.node-metal.nixos.config.chalkos.kubernetes.package.version`, and its
+  `images.node-metal.nixos.config.chalkos.flavor`, and its
   `config.system.build` holds parts of the image that build on their own, such as its schemas,
   `chalkosSchemas`.
 - `images.node-metal.sbom` is the image's SBOM, which lists its packages with their versions and
@@ -193,17 +270,17 @@ installer. The image directory is what the fleet documents name; the OCI layout 
 `chalkos.lib` has helpers that map over the images and leave the installer out. `ociOf`,
 `nixosOf` and `testsOf` return each image's `oci`, `nixos` and `tests` by its name.
 `selectImages` picks the images whose `platform` or `flavor` match, so a flake can expose every
-Kubernetes image as a package:
+image of its flavor as a package:
 
 ```nix
-packages.x86_64-linux = chalkos.lib.selectImages { flavor = "kubernetes"; } images;
+packages.x86_64-linux = chalkos.lib.selectImages { flavor = "acmedb"; } images;
 ```
 
 `chalkos.lib` is the library a flake calls, with `mkImages` and these helpers. Image modules get
 another one as a module argument, [`chalkosLib`](../reference/extension-api.md#chalkoslib), with
 helpers such as `types`, `mkOption`, `render`, `validate` and `reloadOn`.
 
-The template's flake exports the NixOS systems as `nixosConfigurations` and the tests as its
+The flake exports the NixOS systems as `nixosConfigurations` and the tests as its
 checks:
 
 ```nix
@@ -223,13 +300,13 @@ fleet documents name for it. It reaches no node and needs no secrets:
 chalkctl validate
 ```
 
-For the template it prints a line per node, with the image's root hash and the hash of the node's
+For the three servers it prints a line per node, with the image's root hash and the hash of the node's
 config:
 
 ```text
-cp1: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 451b547e8373fe70683c9dbf95f7cc08916ae0e920702da6c1a2c3e85c6f4080
-cp2: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 10c35f7fe988679c3a54691ddf95e78267269d22297fb360ceae5527f5965d50
-cp3: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
+node1: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 451b547e8373fe70683c9dbf95f7cc08916ae0e920702da6c1a2c3e85c6f4080
+node2: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 10c35f7fe988679c3a54691ddf95e78267269d22297fb360ceae5527f5965d50
+node3: valid for the image node-metal (node-metal on metal, root hash 3b80d0bf1243), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
 ```
 
 A document of a kind the image does not declare, or a misspelled field, fails here. The image is

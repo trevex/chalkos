@@ -13,7 +13,7 @@ flavor spreads across both and where each kind of change goes.
 ## Nix and Go meet at the image and the node's config
 
 Go code never evaluates Nix. Nix builds images, and everything about a cluster or a node is YAML
-that Go reads. They meet in four places:
+that Go reads. They meet in three places:
 
 - The image directory. `chalkos.lib.mkImage` (`lib/images.nix`) builds one per image from the node
   modules (`modules/node`). Beside the raw image it holds `metadata.json`, `facts/` and `schemas/`,
@@ -25,14 +25,10 @@ that Go reads. They meet in four places:
   for, it loads the contract from that image's own `/etc/chalkos`.
 - A node's config. chalkctl reads the documents the fleet documents give the node (`pkg/fleet`)
   and checks them against the schemas of the image its pool names. `pkg/config` translates them
-  into the identity the node applies. Each flavor adds its part through a translator, such as
-  `pkg/kubernetes/translate`, which stores it in the identity under the flavor's name.
+  into the identity the node applies. A flavor with a Go side adds its part through a
+  translator of its SDK flavor, which stores it in the identity under the flavor's name.
   chalkd checks the documents again against its own image's schemas, keeps them on STATE and
   translates them the same way.
-- The node's Kubernetes cluster. chalkd writes `/run/chalkos/kubernetes/cluster.json` from the
-  `Cluster` and `Flannel` documents and the image's `kubernetes/image.json`. From it, Go code
-  renders chalkos's add-ons and the kubelet's configuration (`pkg/kubernetes/addons`,
-  `pkg/kubernetes/node`). chalkd applies the objects of the `Addon` documents after the add-ons.
 
 [Outputs of an image build](../reference/image-layout.md#outputs-of-an-image-build) and
 [Paths on a running node](../reference/image-layout.md#paths-on-a-running-node) list the files.
@@ -43,26 +39,31 @@ flowchart LR
     modules["node modules<br/>modules/node"] -->|mkImages, nix build| image["image directory<br/>schemas/, facts/, metadata.json"]
     yaml["fleet documents and YAML documents"] -->|reads| chalkctl["chalkctl<br/>pkg/fleet, pkg/config"]
     image -->|schemas, facts| chalkctl
-    chalkctl -->|install, config over the node API| chalkd["chalkd<br/>pkg/chalkd, pkg/chalkd/flavors"]
+    chalkctl -->|install, config over the node API| chalkd["chalkd<br/>pkg/chalkd"]
     image -->|/etc/chalkos, os-release| chalkd
     chalkd -->|config| state["STATE"]
 ```
 
-## A flavor spans Nix modules and Go plugins
+## A flavor spans an image's modules and, optionally, Go plugins
 
-A flavor, such as Kubernetes or the router, is a set of NixOS modules plus a Go plugin in each
-program that serves it, and its part in the SDK, which chalkctl and other clients of chalkd share.
-`lib/flavors.nix` exports the flavors as the flake's `nixosModules`. An image lists one in its
-modules, which enables the flavor's modules in `modules/node` and sets `chalkos.flavor`, which
-writes the flavor's name to `/etc/chalkos/flavor`.
+A flavor is what an image's own modules add beside what every image has: a module sets
+`chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`, and declares the
+flavor's hooks and orchestration descriptor. chalkos ships no flavor. The test images carry the
+example flavor `chalktest` (`modules/testing/hooks.nix`), and the Kubernetes and router
+distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos), which stay on chalkos v0.15 until they are
+rebuilt on chalkos's coming format release.
 
-| Program | The flavor's plugin | Listed in |
+A flavor that needs more than hooks and a descriptor adds a Go plugin to each program that serves
+it, and its part in the SDK, which chalkctl and other clients of chalkd share. Each program takes
+the plugins from its `main`, and chalkos's own mains pass none:
+
+| Program | The flavor's plugin | Passed to |
 | --- | --- | --- |
-| chalkd | `pkg/chalkd/flavors/<flavor>`: the flavor's API, loops, hooks, commands and actions | `Builtin` in `pkg/chalkd/flavors`, which `cmd/chalkd` passes to `daemon.Main` |
-| chalkctl | `pkg/chalkctl/flavors/<flavor>`: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `Builtin` in `pkg/chalkctl/flavors`, which `cmd/chalkctl` passes to `chalkctl.New` |
-| SDK | `pkg/sdk/flavors/<flavor>`: the facts of its images, its linked validators, the documents a node gets, its rotations, its part of a revocation and the expiry of its CAs | embedded by the chalkctl plugin; `Builtin` in `pkg/sdk/flavors`, which clients pass to `pkg/sdk` |
-| Console | `pkg/console/flavors/<flavor>`: the flavor's tab | `Builtin` in `pkg/console/flavors`, which `cmd/chalkos-console` shows |
-| Status view | `pkg/statusview/flavors/<flavor>`: the flavor's section of a node's status | used by the chalkctl plugin and the console tab |
+| chalkd | a `pkg/chalkd/flavor` plugin: the flavor's API, loops, hooks, commands and actions | `daemon.Main` in the flavor's chalkd `main` |
+| chalkctl | a `pkg/chalkctl/flavor` plugin: commands, status, delivery and upgrade hooks, and what `chalkctl rotate` prints of its rotations | `chalkctl.New` in the flavor's chalkctl `main` |
+| SDK | a `pkg/sdk/flavor` flavor: the facts of its images, its linked validators, the documents a node gets, its rotations, its part of a revocation and the expiry of its CAs | embedded by the chalkctl plugin; passed by other clients to `pkg/sdk` |
+| Console | a `console.Tab`: the flavor's tab | `console.Options.Tabs` in the flavor's console `main` |
 
 Common code names no flavor. `pkg/sdk` asks the flavors its caller passes, `pkg/fleet` takes its
 filters from chalkctl's plugins through `pkg/sdk`, and `pkg/identity` keeps each flavor's part
@@ -75,8 +76,6 @@ The layout follows these rules, so each change has one place to go:
 
 - An extension is a NixOS module in an image's `modules`: its kinds, its units, their outputs and
   their effects, together.
-- A part of the router flavor is a directory of `modules/node/router`, laid out as
-  [Nix code](nix.md#what-the-modules-and-lib-hold) describes.
 - The node modules declare the image options; `lib/images-arguments.nix` declares the arguments
   of `mkImage` and `mkImages`. Everything about a cluster or a node is a config kind, not an
   option.
@@ -87,8 +86,7 @@ The layout follows these rules, so each change has one place to go:
   toolchain. The flake exports it as `overlays.default`, and mkImage applies it to the images'
   nixpkgs. The node modules take chalkos's programs and scripts from that scope and decide where
   and with which arguments an image runs them.
-- A script a module builds from its config, such as the control plane's ports, sits next to that
-  module.
+- A script a module builds from its config sits next to that module.
 - `cmd/` holds the mains, which wire packages up; logic worth testing lives in `pkg/`.
 
 ## Where to change what
@@ -99,10 +97,10 @@ Each row names where a change goes and the checks that cover it. `nix build
 | To change | Edit | Check with |
 | --- | --- | --- |
 | A NodeService method | `api/chalkos/node/v1/node.proto`, then `buf generate`; the handler and its `permissions` entry in `pkg/chalkd` | `api-generated`, `docs-generated`, `go-unit`, `go-lint` |
-| A flavor's API method | `api/chalkos/<flavor>/v1/<flavor>.proto`; the handler and `Permissions` in `pkg/chalkd/flavors/<flavor>` | `api-generated`, `docs-generated`, `go-unit`, `go-lint` |
-| A chalkctl command or flag | `pkg/chalkctl` or `pkg/chalkctl/flavors/<flavor>` and its `help.go`, then `nix run .#docgen` | `go-unit`, `docs-generated`, `docs` |
+| A flavor plugin's interface | `pkg/sdk/flavor`, `pkg/chalkd/flavor`, `pkg/chalkctl/flavor`, and the third-party tests beside them | `go-unit`, `go-lint` |
+| A chalkctl command or flag | `pkg/chalkctl` and its `help.go`, then `nix run .#docgen` | `go-unit`, `docs-generated`, `docs` |
 | A chalklab or chalkbuild command | `pkg/chalklab` or `pkg/chalkbuild` and its `help.go`, then `nix run .#docgen` | `go-unit`, `docs-generated` |
-| Parsing or translating config | `pkg/config`, or a flavor's translator such as `pkg/kubernetes/translate` | `go-unit`, `go-lint` |
+| Parsing or translating config | `pkg/config`, `pkg/identity` | `go-unit`, `go-lint` |
 | A kind every image accepts | `modules/node/kinds/` | `eval-kinds`, `eval`, `image-tests`, `docs-generated` |
 | The CEL functions of change rules | `pkg/rules` | `go-unit`, `rules` |
 | How a delivery is checked and applied | `pkg/check`, `pkg/outputs`, `pkg/effects`, `pkg/chalkd/apply.go` | `go-unit`, `image-tests` |
@@ -112,15 +110,11 @@ Each row names where a change goes and the checks that cover it. `nix build
 | Disks, STATE, VAR or volumes | `pkg/storage` and its subpackages, `pkg/config/storage.go`, `cmd/chalkos-storage` | `go-unit`, `e2e-image` |
 | Secure Boot checks or signing | `pkg/secureboot`, `pkg/imagesign` | `go-unit`, `e2e-secureboot` |
 | OCI images | `pkg/ociimage`, `pkg/chalkbuild` | `go-unit`, `image-oci` |
-| Kubernetes on a node | `pkg/kubernetes` and its subpackages, `pkg/chalkd/flavors/kubernetes`, `modules/node/kubernetes/` | `go-unit`, `eval`, `e2e-kubernetes`, `e2e-kubernetes-ha` |
-| containerd or registries | `modules/node/kubernetes/containerd.nix`, `registries.nix`, `pkg/chalkd/flavors/kubernetes/units.go` | `containerd-config`, `registry-mirrors`, `go-unit` |
 | The node's clock | `modules/node/time.nix` | `chrony-dhcp`, `image-tests` |
-| A router feature | `modules/node/router/<feature>/`, its renderer in `cmd/chalkos-render`, `pkg/router/derive` | `rules`, `image-tests`, `eval-kinds`, its `router-<feature>` check where one exists, `e2e-router` |
-| Status or the console | `pkg/statusview`, `pkg/console` and their `flavors/<flavor>` | `go-unit` |
+| Status or the console | `pkg/statusview`, `pkg/console` | `go-unit`, `e2e-image` |
 | The arguments of mkImage and mkImages | `lib/images.nix`, `lib/images-arguments.nix` | `eval`, `image-tests`, `docs-generated` |
 | Kernel modules or the closure | `modules/node/kernel.nix`, `modules/node/base/closure.nix` | `kernel-modules`, `image-size`, `bootspec` |
-| The lab template | `templates/lab` | `template-lab` |
-| The router lab and metal cluster templates | `templates/router-lab`, `templates/cluster-metal` | `template-router-lab`, `template-cluster-metal` |
+| The flavor of the test images | `modules/testing/hooks.nix`, `modules/testing/orchestration.nix` | `image-tests`, `e2e-upgrade` |
 | A documentation page | `docs/` | `docs` |
 
 [Testing](testing.md#flake-checks) maps more parts to their checks.

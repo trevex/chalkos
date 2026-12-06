@@ -28,7 +28,7 @@ directory chalkctl image pull writes. The command needs no secrets file or clien
 # Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it,
 # with $CHALKOSFLEET and $CHALKOSCONFIG exported as chalklab create prints them.
 chalklab sign images/node-kvm --out node-kvm-signed
-chalkctl upgrade --image node-kvm-signed --allow-downtime
+chalkctl upgrade --image node-kvm-signed
 
 # Sign an image from a registry in the directory it is pulled into.
 chalkctl image pull ghcr.io/example/node-kvm:v2 node-kvm-v2

@@ -27,12 +27,12 @@ A flake calls mkImages and exposes the images to build:
           {
             name = "node-metal";
             platform = "metal";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            modules = [ ./acmedb ];
           }
           {
             name = "node-kvm";
             platform = "kvm";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            modules = [ ./acmedb ];
           }
           {
             name = "storage-metal";
@@ -54,15 +54,38 @@ A flake calls mkImages and exposes the images to build:
 
 ## Flavors { #flavors }
 
-A flavor is a predefined set of NixOS modules that chalkos ships, which enables chalkos's
-Kubernetes or router modules. An image lists it in its `modules` like any other module, and
-lists one flavor at most. An image without a flavor runs chalkos's base alone.
+A flavor is the role an image's own modules give it, such as a database server. A module of the
+image sets [`chalkos.flavor`](extension-api.md#chalkosflavor) to the flavor's name and declares
+the flavor's [hooks](extension-api.md#chalkoshooks) and
+[orchestration descriptor](extension-api.md#chalkosorchestration), through which chalkd and
+chalkctl run the flavor's operations. An image carries one
+flavor at most: two modules that set different names fail the image's evaluation, which names
+both. An image without a flavor is a plain image and runs chalkos's base alone.
 
-- `chalkos.nixosModules.kubernetes`: the Kubernetes flavor, which runs containerd and the kubelet.
-  One image serves control planes and workers: each node's Kubernetes Node document makes it one
-  or the other.
-- `chalkos.nixosModules.router`: the router flavor, which forwards packets between the node's
-  interfaces and accepts the kinds of `router.chalkos.dev`.
+The image `node-metal` above carries the flavor `acmedb` from its module `./acmedb`:
+
+```nix title="acmedb/default.nix"
+{ chalkosLib, config, pkgs, ... }:
+let
+  program = pkgs.callPackage ./hooks { };   # a Go program built with pkg/hook
+in
+{
+  imports = [ ./server.nix ];   # the database's own services and kinds
+  chalkos.flavor = "acmedb";
+  chalkos.hooks.facts = chalkosLib.hook { inherit program; role = "reader"; };
+  chalkos.orchestration.facts = config.chalkos.hooks.facts;
+}
+```
+
+The flavor's name reaches the image as `/etc/chalkos/flavor` and its image directory's
+`metadata.json`, and a cluster of the [fleet documents](fleet-documents.md) names the flavor its
+images carry. chalkos's own test images carry the flavor `chalktest`, whose module is
+`modules/testing/hooks.nix`. [Write a hook](../build/write-a-hook.md) and
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md) write a flavor's hooks and descriptor.
+Kubernetes and router distributions built with chalkos live in
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos), which stay on chalkos v0.15 until
+they are rebuilt on a later release.
 
 ## Module order { #module-order }
 
@@ -79,7 +102,7 @@ flowchart LR
 1. chalkos's node modules.
 2. chalkos's modules of the platform, for `metal` and `kvm`.
 3. `modules`, which every image of the mkImages call carries.
-4. The image's own `modules`, with its flavor.
+4. The image's own `modules`, with its flavor's module.
 
 NixOS merges a value by priority, not by module order. A list such as `boot.kernelParams` holds
 every module's entries, the image's own before those of `modules`. `lib.mkBefore` puts an entry
@@ -108,7 +131,7 @@ in
       // {
         name = "node-metal";
         platform = "metal";
-        modules = [ chalkos.nixosModules.kubernetes ];
+        modules = [ ./acmedb ];
       }
     );
     installer = chalkos.lib.mkInstaller (shared // { modules = [ ./installer-network.nix ]; });
@@ -124,7 +147,7 @@ mkImages would.
 mkImage returns the image directory, built only when asked for, with these attributes:
 
 - `name` and `platform`: the image's name and platform, as given.
-- `flavor`: the flavor the image carries, `"kubernetes"` or `"router"`, or null.
+- `flavor`: the flavor the image carries, the value of `chalkos.flavor`, such as `"acmedb"`, or null.
 - `oci`: the image directory as an OCI image layout, as
   [`chalkbuild oci`](cli/chalkbuild_oci.md) writes it, built only when asked for;
   [Publish images to a registry](../build/publish-images.md) signs and pushes it.
@@ -132,10 +155,9 @@ mkImage returns the image directory, built only when asked for, with these attri
   OCI image layout that [Image layout](image-layout.md#container-disk) describes, built only when
   asked for.
 - `nixos`: the evaluated NixOS system, to read the image's options, such as
-  `images.node-metal.nixos.config.chalkos.kubernetes.package.version`.
+  `images.node-metal.nixos.config.chalkos.kernel.moduleGroups`.
 - `sbom`: the image's software bill of materials (SBOM) in SPDX 2.3 JSON, built only when asked
-  for, with the image's nixpkgs. It is the document a chalkos release publishes for its own
-  images. Its version is the image's `tag`, or `untagged` without one, and its creation time is
+  for, with the image's nixpkgs. Its version is the image's `tag`, or `untagged` without one, and its creation time is
   the Unix epoch, so a rebuild writes the same file. `sbom.override { name; tag; created; }`
   changes the three, with `created` in RFC 3339.
   [Inspect what an image contains](../build/add-software.md#inspect-what-an-image-contains)
@@ -149,22 +171,13 @@ images of every platform, with its evaluated NixOS system as `nixos`.
 
 mkImages returns each image of its `images` by its name, and the installer as `installer`.
 
-## Kubernetes releases { #kubernetes-releases }
-
-`kubernetesReleases` holds each Kubernetes minor an image can run, such as `"1.37"`, as
-`{ version; hash; publish; }`: `version` is the patch release chalkos pins for the minor, `hash`
-the hash of its source, from which the image's build compiles the kubelet, and `publish` whether
-a release of chalkos publishes images of the minor.
-[`chalkos.kubernetes.version`](image-options.md#chalkoskubernetesversion) picks one of the
-minors, the newest by default.
-
 ## Helpers { #helpers }
 
 Each helper takes an attribute set of images, such as mkImages's result, and leaves out what
 mkImage did not build, such as the installer:
 
 - `selectImages { platform; flavor; } images`: the images that match every field given, such as
-  `selectImages { flavor = "kubernetes"; } images`. Either field may be left out; any other is
+  `selectImages { flavor = "acmedb"; } images`. Either field may be left out; any other is
   refused.
 - `ociOf images`, `nixosOf images` and `testsOf images`: each image's `oci`, `nixos` and
   `tests`. A flake exports `nixosOf` as `nixosConfigurations`, so that
@@ -194,12 +207,12 @@ Example:
   {
     name = "node-metal";
     platform = "metal";
-    modules = [ chalkos.nixosModules.kubernetes ];
+    modules = [ ./site.nix ];
   }
   {
-    name = "router-metal";
-    platform = "metal";
-    modules = [ chalkos.nixosModules.router ];
+    name = "node-kvm";
+    platform = "kvm";
+    modules = [ ./site.nix ];
   }
 ]
 ```
@@ -208,7 +221,7 @@ The options within each, by their path below `images`:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `*.modules`{ #imagesmodules } | list of module | `[ ]` | NixOS modules of the image, after chalkos's modules of its platform. A flavor, such as `chalkos.nixosModules.kubernetes` or `chalkos.nixosModules.router`, is one of them; an image lists one flavor at most. Example: `[ chalkos.nixosModules.kubernetes ./site.nix ]` |
+| `*.modules`{ #imagesmodules } | list of module | `[ ]` | NixOS modules of the image, after chalkos's modules of its platform. A flavor's module, which sets `chalkos.flavor`, may be one of them; an image carries one flavor at most. Example: `[ ./flavor.nix ./site.nix ]` |
 | `*.name`{ #imagesname } | string | required | The image's name, matching `[a-z0-9][a-z0-9-]*`, which is its attribute in mkImages's result, `CHALKOS_IMAGE` in its os-release and `name` in its `metadata.json`. `chalkctl upgrade --image` without node names upgrades the nodes running an image of this name. |
 | `*.platform`{ #imagesplatform } | string | required | The platform the image is built for, matching `[a-z0-9][a-z0-9-]*`, which becomes `CHALKOS_PLATFORM` in its os-release. chalkos has modules of its own for `metal` and `kvm`, which the image carries before its `modules`; any other name is a platform of the image's modules alone. An image carries one platform's drivers, agents and console; a node refuses an image of another platform than its own. |
 

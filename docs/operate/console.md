@@ -1,14 +1,13 @@
 ---
 title: "The console on the machine's screen"
-description: "Read a node at its screen: its identity and health, its status, network, storage, logs and flavor, and the actions for a node chalkctl cannot reach"
+description: "Read a node at its screen: its identity and health, its status, network, storage and logs, and the actions for a node chalkctl cannot reach"
 ---
 
 # The console on the machine's screen
 
 This page is for an operator at a node's machine: in person, through a BMC's remote screen, or
 through a hypervisor's display. The machine's screen, tty1, shows the console in place of a login
-prompt. It shows the node's identity and health, its status, network, storage and logs, and the
-tab of the image's flavor. Its actions reboot, shut down or roll back a node that chalkctl cannot
+prompt. It shows the node's identity and health, its status, network, storage and logs. Its actions reboot, shut down or roll back a node that chalkctl cannot
 reach.
 
 Every image and the installer run the console. It is the program `chalkos-console`, which reads
@@ -31,7 +30,7 @@ then the screen shows the boot.
 The rows at the top stay on every tab. On an installed node they read:
 
 ```text
-cp1  node cp1  normal  up 3h 12m
+node1  node node1  normal  up 3h 12m
 image 81bd81bd81bd generation 7  node-metal on metal
 healthy
 module policy: enforced (version 0.5.0)
@@ -101,8 +100,8 @@ trust:
 time: synchronised to 192.168.1.1, offset +0.000123 s
 ```
 
-The console has no fleet documents, so the lines do not compare the node with it. The flavor's
-section are on their own tabs. [Status, logs and the console](status-and-logs.md) explains each
+The console has no fleet documents, so the lines do not compare the node with it. The status of the
+image's flavor is not on the tab. [Status, logs and the console](status-and-logs.md) explains each
 line. A node in maintenance mode or the installer has no status, and Overview says so.
 
 When a read fails, a tab keeps the data it read last and names the error above it, with the time of
@@ -127,9 +126,7 @@ DNS servers: 192.168.1.1
 ```
 
 The tab runs the diagnostics `addresses` and `routes` every 5 seconds while it is on screen, and
-reads the DNS servers from systemd-resolved. On a Kubernetes node with a configured
-[BGP speaker](../kubernetes/bgp.md), it also shows the local BGP sessions, their state and BFD
-status. This read works while the Kubernetes API server is down.
+reads the DNS servers from systemd-resolved.
 
 ## Storage shows the disks and the volumes
 
@@ -155,11 +152,11 @@ lists the tab's keys:
 
 ```text
 this boot, all units, following   u unit  / search  n N match  w wrap
-2026-11-13T11:52:01+00:00 cp1 systemd[1]: Started chalkd.service.
-2026-11-13T11:52:02+00:00 cp1 chronyd[580]: chronyd version 4.6 starting (+CMD
-2026-11-13T11:52:02+00:00 cp1 chalkd[612]: serving the node API on :50000
-2026-11-13T11:53:15+00:00 cp1 chalkd[612]: apply: output networkd failed: rend
-2026-11-13T11:55:00+00:00 cp1 chalkd[612]: config 3fa9c1e2b7d0 delivered
+2026-11-13T11:52:01+00:00 node1 systemd[1]: Started chalkd.service.
+2026-11-13T11:52:02+00:00 node1 chronyd[580]: chronyd version 4.6 starting (+CMD
+2026-11-13T11:52:02+00:00 node1 chalkd[612]: serving the node API on :50000
+2026-11-13T11:53:15+00:00 node1 chalkd[612]: apply: output networkd failed: rend
+2026-11-13T11:55:00+00:00 node1 chalkd[612]: config 3fa9c1e2b7d0 delivered
 ```
 
 The tab starts to read the journal the first time it comes on screen and keeps its last 5000
@@ -183,58 +180,6 @@ this boot, all units, following; read by the console: chalkd does not answer
 
 It asks chalkd again after 10 seconds, then after twice as long each time, up to every 2 minutes,
 and goes back to chalkd's journal once chalkd sends it.
-
-## Kubernetes shows the node's part in the cluster
-
-Images with the Kubernetes flavor add a Kubernetes tab. Once the node is installed, it shows the
-flavor's section of `chalkctl status`, the retired names a control plane lists, and the pods on the
-node that do not run:
-
-```text
-kubernetes controlplane: bootstrapped, node ready: True, vip holder, control
-  plane current
-kubernetes versions: API server 1.37.2, kubelet 1.37.2, control-plane pods
-  current
-pods not running:
-  apps/migrate-7c2b: Pending
-  web/crash-5d9f: Running CrashLoopBackOff
-  and 21 more
-```
-
-[Read the Kubernetes line](status-and-logs.md#read-the-kubernetes-line)
-explains the lines. The tab reads the status every 5 seconds while it is on screen and every 30
-seconds while it is not, because the warning before a reboot needs the node's kind.
-
-## Router shows the sessions, leases and tunnels
-
-Router images add a Router tab. Once the node is installed, it shows the router's section of
-`chalkctl status`, then the DHCP leases and the WireGuard interfaces with their peers:
-
-```text
-bgp:
-  VRF      PEER      NEIGHBOR       STATE        UPTIME  RECEIVED  SENT  BFD
-  default  fabric    eth1           Established  1h2m3s  1         2     up
-  default  upstream  203.0.113.254  Active       -       0         0     -
-nat64:
-  INSTANCE  SESSIONS  BINDINGS  POOL TCP  POOL UDP  POOL ICMP
-  edge      2         2         4535      4535      -
-dhcp4 default: running
-  SUBNET  RANGE         LEASED  POOL
-  office  192.0.2.0/24  2       100
-nat64 sessions: chalkctl node diag n1 nat64-sessions instance=<name> lists them
-dhcp leases:
-  VRF      SUBNET  ADDRESS     MAC                HOSTNAME  ENDS
-  default  office  192.0.2.10  52:54:00:aa:bb:01  laptop    2026-11-13T19:04:05Z
-wireguard:
-  interface: wg0
-    public key: uLRrWL5pg3FX2ydGsAsUrQ/VvWautg0OJpoJEGP12XM=
-    private key: (hidden)
-    listening port: 51820
-```
-
-The leases and the tunnels come from the diagnostics `dhcp-leases` and `wireguard`. A feature
-the image leaves out shows no part. The status counts each NAT64 instance's sessions, and the tab
-names the diagnostic that lists them. The tab reads every 10 seconds while it is on screen.
 
 ## Keys
 
@@ -269,14 +214,14 @@ that opens late. systemd's own prompt cannot use tty1 while the console runs the
 answers the request itself. The question takes the screen below the header, in place of the tabs:
 
 ```text
-cp1  node cp1  normal  up 3h 12m
+node1  node node1  normal  up 3h 12m
 image 81bd81bd81bd generation 7  node-metal on metal
 healthy
 module policy: enforced (version 0.5.0)
 systemd asks for a password
 
 Please enter passphrase for disk data:
-chalkctl recovery-key cp1 prints the node's recovery key
+chalkctl recovery-key node1 prints the node's recovery key
 
 > ***_
 ```
@@ -330,7 +275,7 @@ Enter or a letter: choose   Esc: close
 | --- | --- | --- |
 | Reboot | The node goes down at once and boots the image and config it runs. | maintenance and normal mode, the installer |
 | Shut down | The node powers off and stays off until someone powers it on. | maintenance and normal mode, the installer |
-| Roll back the image | The node reboots into the image it ran before, with the config it last ran. [`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image) does the same and drains the node first. | normal mode |
+| Roll back the image | The node reboots into the image it ran before, with the config it last ran. [`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image) does the same and runs the gates of the image's flavor first. | normal mode |
 | Roll back the config | The node delivers its previous config again, and the units its effects name restart, as [`chalkctl config rollback`](change-config.md#roll-back-a-config-change) does. During a trial, it restores the config from before the trial. | normal mode |
 | Clear the fence | The node forgets the newest fencing token it accepted, so calls without a token, or with an older one, are admitted again. Use it when no executor holds the token any more, or when the node cannot read its fence file and refuses every change. | normal mode |
 
@@ -342,7 +287,7 @@ An action that does not apply is grey, with the reason beside it:
 Picking an action asks for a confirmation that names the node and what the action does:
 
 ```text
-Roll back the config of cp1 to 1b2c3d4e5f60? The node delivers it again, and
+Roll back the config of node1 to 1b2c3d4e5f60? The node delivers it again, and
 the units its effects name restart.
 
 y: roll back the config   Enter or Esc: back
@@ -353,28 +298,17 @@ the result, such as `config rolled back to 1b2c3d4e5f60; 1 unit restarted`, or t
 `reboot failed: ...`. One action runs at a time: while one runs, `a` shows
 `an action runs; its result comes here`.
 
-On an image with the Kubernetes flavor, the confirmations of a reboot, a shutdown and a rollback of
-the image warn that the console does not drain the node. On a control plane they name etcd's
-quorum check too:
-
-```text
-Reboot cp1? It goes down at once and boots the image and config it runs.
-chalkctl node reboot and upgrade --rollback drain the node and check etcd's quorum
-first; the console does neither.
-```
-
-A worker's warning reads
-`chalkctl node reboot and upgrade --rollback drain the node first; the console does not.` Until
-the console has read the node's kind, it gives the control plane's warning, beginning with
-`The node may be a control plane:`. Where chalkctl reaches the node, use
+The console runs none of the checks of the image's flavor before a reboot, a shutdown or a
+rollback of the image. Where chalkctl reaches the node, use
 [`chalkctl node reboot`](../reference/cli/chalkctl_node_reboot.md) or
-[`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image), which drain it and on a
-control plane check etcd's quorum first.
+[`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image), which run the gates
+that the flavor's orchestration descriptor names around the reboot, as
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md) describes.
 
 ## The console reads less while nobody types
 
 After 5 minutes without a key, the console counts as idle. It then reads the node every 30
-seconds and stops following the journal. The tabs read no diagnostics and no flavor status. The
+seconds and stops following the journal. The tabs read no diagnostics. The
 row above the keys says:
 
 ```text
@@ -409,8 +343,7 @@ The image author turns the console off, or its actions alone, with two image opt
   true by default, allows the actions. With it false, the console's last row reads
   `a actions (off in this image)`, `a` shows
   `the image turns the console's actions off (chalkos.console.actions.enable)`, and chalkd refuses
-  the actions on its console socket. It also refuses the diagnostics of operators there, so the
-  router tab shows `the diagnostic dhcp-leases needs the operator role` in place of the leases.
+  the actions on its console socket. It also refuses the diagnostics of operators there.
 
 With either option false, nothing clears the node's fence. A node that cannot read its fence file
 then refuses every change until it is

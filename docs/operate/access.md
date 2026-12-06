@@ -66,46 +66,34 @@ longer trust the OS CA it chains to. To take access away:
   before the rotation stops working. Issue new files at the rotation's first pause to everyone who
   keeps access.
 
-!!! note "With the Kubernetes flavor, kubeconfigs are revoked with the Kubernetes CA"
-
-    A kubeconfig chains to the Kubernetes CA, which an OS CA rotation does not touch.
-    [Revoke Kubernetes access](../kubernetes/rotate-kubernetes-cas.md#revoke-kubernetes-access)
-    covers kubeconfigs and service-account tokens.
-
 ## Renew node certificates
 
 Each node serves a node certificate, which chalkctl verifies. It is valid for a year, and never
 beyond the node CA that issued it.
 
-With the Kubernetes flavor, a node renews its own certificate. chalkd checks about every hour.
-Once two thirds of the certificate's lifetime have passed, it creates a new key and asks a
-control plane at the cluster endpoint for a certificate. A control plane signs its own with the
-node CA it holds. A failed attempt keeps the current certificate and retries later. Nothing needs
-doing until `chalkctl status` reports a problem on the `node` line under `certificates:`.
+An image's flavor can renew the node certificate on the node: chalkd then checks about every hour,
+and once two thirds of the certificate's lifetime have passed, it creates a new key and asks the
+flavor for a certificate. A failed attempt keeps the current certificate and retries later.
 
-A worker renews through a control plane's hook `issue-node-certificate`, which refuses a retired
-name and a name whose cutoff lies in the future. chalkd refuses a node whose certificate its
-name's cutoff revokes before the hook runs, so a revoked node renews nothing. `chalkctl node renew`
-renews a node's certificate from the secrets file without asking the control planes, for example
-while no control plane answers. It refuses a revoked node unless `--ignore-revoked` is given, and
-then moves the node's cutoff past the new certificate, so the node stays revoked:
-
-```text
-chalkctl: w1 stays revoked: its cutoff moves to 2026-12-04T11:30:01Z, past the certificate it gets (trust generation 11)
-```
-
-A node whose image runs no Kubernetes has no control plane to ask. Renew its certificate with
-`chalkctl node renew` once a year, before it expires:
+An image without a flavor, or with one that does not renew it, renews nothing on its own. Renew its
+certificate with `chalkctl node renew` once a year, before it expires:
 
 ```console
-$ chalkctl node renew w1 --secrets=secrets.age
-w1 serves a new node certificate; it expires <date>
+$ chalkctl node renew node1 --secrets=secrets.age
+node1 serves a new node certificate; it expires <date>
 ```
 
 `<date>` is a year from the renewal, in RFC 3339 form. chalkd checks the certificate on such a
 node too. Once two thirds of its lifetime have passed, the node's status shows
-`the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew w1`,
+`the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew node1`,
 with `expired on` once it has expired.
+
+`chalkctl node renew` refuses a revoked node unless `--ignore-revoked` is given, and then moves the
+node's cutoff past the new certificate, so the node stays revoked:
+
+```text
+chalkctl: node1 stays revoked: its cutoff moves to 2026-12-04T11:30:01Z, past the certificate it gets (trust generation 11)
+```
 
 `chalkctl node renew` also renews a node whose certificate has expired, such as a node switched off
 for months. To reach it, chalkctl trusts the node's old key, so someone who stole that key and sits
@@ -114,38 +102,37 @@ in the node's network path could receive the new certificate. Renewing before ex
 
 ## Rotate the node CA before it expires
 
-Each cluster's node CA issues the node certificates of that cluster, and with the Kubernetes flavor
-the control planes hold it to renew them. It is valid for five years. No node certificate outlives
-it, so control planes warn once less than 18 months remain, with
-`node CA expires <date>; run chalkctl rotate lab/node-ca`.
+Each cluster's node CA issues the node certificates of that cluster. It is valid for five years,
+and no node certificate outlives it. With the secrets file, `chalkctl status` names its rotation
+once it is due, as [Rotations due](secrets.md#rotations-due) describes.
 
-`chalkctl rotate lab/node-ca` issues a new node CA for the cluster `lab` from the OS CA, has every
+`chalkctl rotate site/node-ca` issues a new node CA for the cluster `site` from the OS CA, has every
 node of the cluster accept it besides the old one, delivers it to the nodes that hold the node CA,
-gives every node a certificate of it, and then has every node accept it alone. On a fleet of one
+if the image's flavor gives any node one, gives every node a certificate of it, and then has every node accept it alone. On a fleet of one
 cluster, `chalkctl rotate node-ca` names it:
 
 ```console
-$ chalkctl rotate lab/node-ca --secrets=secrets.age
+$ chalkctl rotate site/node-ca --secrets=secrets.age
 secrets.age records the rotation of the node CA; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
 node-ca: the accept phase
-  cp1 trusts the 1 OS CA and the 2 node CAs of the secrets
+  node1 trusts the 1 OS CA and the 2 node CAs of the secrets
 ...
-  cp1 renews node certificates with the new node CA
+  no node renews node certificates itself; chalkctl node renew issues them from the new node CA
 ...
-  w1 serves a certificate of the new node CA
+  node1 serves a certificate of the new node CA
 ...
 the rotation of the node CA is finished: every node serves a certificate of the new node CA and accepts node peers of it alone; the version from before the rotation is secrets.age.prev; secrets.pub.json holds the new public half
 ```
 
-The rotation runs in one go, without pausing. It reaches the control planes first, then the other
-nodes by name. Once its finish is applied, the nodes of the cluster refuse node peers with a
-certificate of the old node CA, so a removed node that kept one is cut off as a node. A node that
-could not be reached stops the rotation, and `chalkctl rotate lab/node-ca --resume` continues it.
+The rotation runs in one go, without pausing. It reaches the nodes that hold the node CA first,
+then the other nodes by name. Once its finish is applied, the nodes of the cluster refuse node
+peers with a certificate of the old node CA, so a removed node that kept one is cut off as a node.
+A node that could not be reached stops the rotation, and
+`chalkctl rotate site/node-ca --resume` continues it.
 
-On a cluster without Kubernetes, such as a pair of routers, no node holds the node CA. The switch
-then prints
-`no node renews node certificates itself; chalkctl node renew issues them from the new node CA`,
-and every node still gets a certificate of the new node CA.
+On a cluster where no node holds the node CA, as on one whose image has no flavor, the switch
+prints the line `no node renews node certificates itself`, and every node still gets a
+certificate of the new node CA.
 
 chalkctl writes the secrets file once per phase. `secrets.age.prev` keeps the version from before
 the rotation while the phases run and after the finish, until the first command that changes the
@@ -157,21 +144,20 @@ chain to.
 
 ## Choose what to rotate
 
-`chalkctl rotate` replaces one of five kinds of value across the cluster. Three of them exist only
-on the Kubernetes flavor:
+`chalkctl rotate` replaces one of three kinds of value across the cluster:
 
-| Kind | What it replaces | What it revokes |
+| Target | What it replaces | What it revokes |
 | --- | --- | --- |
 | `os-ca` | The OS CA and the node CA, and every node certificate | Every client file issued before, and the node certificates of nodes outside the rotation |
-| `node-ca` | The node CA, and every node certificate | Nothing |
-| `cas` (Kubernetes) | The Kubernetes, front-proxy, etcd and kubelet serving CAs, and every certificate they issued | Every kubeconfig issued before |
-| `serviceAccountKey` (Kubernetes) | The key that signs service-account tokens | Tokens signed with the old key |
-| `encryptionKey` (Kubernetes) | The key that encrypts Secrets in etcd | Nothing; old data is encrypted again |
+| `<cluster>/node-ca` | The node CA, and every node certificate | Nothing |
+| `<cluster>/<material>` | A material, or a group of materials, that the cluster's images declare, and what it issued | What the old value signed or issued |
 
 Rotate when a key may have leaked, when someone who held a client file should lose access, or well
 before a CA expires. The OS CA is valid for ten years, and status warns a year ahead.
-[Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) covers the three
-Kubernetes kinds.
+[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes the
+materials an image declares, and
+[Rotate the cluster secrets file in place](secrets.md#rotate-the-cluster-secrets-file-in-place)
+how their rotations run.
 
 ## Choose between revocation and a rotation
 
@@ -182,21 +168,18 @@ was lost:
 
 | What was lost | What cuts it off |
 | --- | --- |
-| A node that is reinstalled under its name | `chalkctl node revoke`; with the Kubernetes flavor, when the old machine may be compromised, reinstall it under a new name and retire the old one instead |
+| A node that is reinstalled under its name | `chalkctl node revoke`; when the old machine may be compromised, reinstall it under a new name and retire the old one instead |
 | A node that leaves for good | `chalkctl node revoke --retire` |
-| A control plane, or its disk | `chalkctl etcd leave` or `chalkctl etcd remove-member`, `chalkctl node revoke --retire`, then `chalkctl rotate os-ca`, `chalkctl rotate <cluster>/node-ca` and `chalkctl rotate <cluster>/cas` |
+| A node whose disk held the node CA | `chalkctl node revoke --retire`, then `chalkctl rotate os-ca` and `chalkctl rotate <cluster>/node-ca` |
 | A client file | `chalkctl node revoke` with the file's name, or `chalkctl rotate os-ca` |
-| A kubeconfig | `chalkctl rotate <cluster>/cas` |
 
-A control plane needs the rotations because its disk holds the node CA's and the Kubernetes CA's
-keys, with which it can issue certificates of new names. `chalkctl rotate <cluster>/node-ca` cuts
-off, as a node peer, every node whose certificate the old node CA issued.
+A node that holds the node CA's key can issue certificates of new names, so it needs the
+rotations. `chalkctl rotate <cluster>/node-ca` cuts off, as a node peer, every node whose
+certificate the old node CA issued.
 
 A cutoff lets a node reinstalled under the name back in, since the install issues a certificate
 after the cutoff. A retired name is never issued again, and a new machine needs a new name.
-[Add and remove nodes](add-remove-nodes.md#revoke-a-nodes-old-certificates) shows both commands,
-and [Kubernetes certificates](../how-it-works/kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
-lists what a revoked node can still do in Kubernetes.
+[Add and remove nodes](add-remove-nodes.md#revoke-a-nodes-old-certificates) shows both commands.
 
 ## Act at the pauses of a rotation
 
@@ -208,7 +191,7 @@ trust yet. The OS CA's rotation pauses twice, after accept and after refresh, fo
 flowchart TD
     start["chalkctl rotate os-ca"] --> accept["Accept: every node trusts both OS CAs"]
     accept --> pause1(["Pause: issue new client files"])
-    pause1 -->|resume| switch["Switch: control planes get the new node CA"]
+    pause1 -->|resume| switch["Switch: the nodes that hold the node CA get the new one"]
     switch --> refresh["Refresh: every node gets a certificate of the new node CA"]
     refresh --> pause2(["Pause: build images and installer again"])
     pause2 -->|finish| finish["Finish: every node trusts the new OS CA alone"]
@@ -242,7 +225,7 @@ A phase that cannot finish, because a node is down or a step timed out, stops wi
 the command to continue:
 
 ```text
-chalkctl: the accept phase of the rotation of the OS CA stopped: w1: ...; once that is fixed, continue with chalkctl rotate os-ca --resume
+chalkctl: the accept phase of the rotation of the OS CA stopped: node1: ...; once that is fixed, continue with chalkctl rotate os-ca --resume
 ```
 
 Applying a phase again redoes nothing that is done, so `--resume` can run as often as needed.
@@ -257,8 +240,8 @@ gives every node a new certificate. Start the rotation:
 $ chalkctl rotate os-ca --secrets=secrets.age
 secrets.age records the rotation of the OS CA; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
 os-ca: the accept phase
-  cp1 trusts the 2 OS CAs of the secrets
-  w1 trusts the 2 OS CAs of the secrets
+  node1 trusts the 2 OS CAs of the secrets
+  node2 trusts the 2 OS CAs of the secrets
 os-ca: every node applied the accept phase
 Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate os-ca --resume, which makes the new OS CA issue.
 ```
@@ -268,17 +251,17 @@ Issue a new client file for everyone who keeps access, with `chalkctl client new
 ```console
 $ chalkctl rotate os-ca --resume --secrets=secrets.age
 os-ca: the switch phase
-  cp1 renews node certificates with the new node CA
+  no node renews node certificates itself; chalkctl node renew issues them from the new node CA
 os-ca: every node applied the switch phase
 os-ca: the refresh phase
-  cp1 serves a certificate of the new node CA
-  w1 serves a certificate of the new node CA
+  node1 serves a certificate of the new node CA
+  node2 serves a certificate of the new node CA
 os-ca: every node applied the refresh phase
 Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from secrets.pub.json; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate os-ca --finish.
 ```
 
-The switch gives the new node CA to the nodes that renew node certificates: with the Kubernetes
-flavor, the control planes. The refresh gives every node a certificate of it. A node renewed earlier
+The switch gives the new node CA to the nodes that renew node certificates, if the image's flavor
+gives any node that task. The refresh gives every node a certificate of it. A node renewed earlier
 shows `serves a certificate of the new node CA already`.
 
 Commit the new `secrets.pub.json`, and have the installer and the images you keep for installs built
@@ -305,7 +288,7 @@ issued before it.
 fingerprint. During an OS CA rotation a node trusts two:
 
 ```console
-$ chalkctl status w1
+$ chalkctl status node1
 ...
 trust:
   OS CA  <old fingerprint>, <new fingerprint>
@@ -323,15 +306,15 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
   run the command again`: an editor or a `git checkout` changed the file during the command.
 - `a rotation of the OS CA runs, in its accept phase; continue it with chalkctl rotate os-ca
   --resume or --finish`: a rotation started earlier is not finished. Finish it before you start
-  another, such as `chalkctl rotate lab/node-ca`.
+  another, such as `chalkctl rotate site/node-ca`.
 -  A node that stays unreachable blocks every phase. Remove it from the fleet documents, or
   reinstall it, before you resume. A rotation skips a node whose certificate its name's cutoff
   revokes, or whose name is retired, and names it once:
-  `skipping w1: revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z`.
+  `skipping node1: revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z`.
   `--ignore-revoked` skips no node, so a revoked node still in the fleet documents receives the new
   CA and its certificates. Remove revoked nodes from the fleet documents first; chalkctl warns of
   this at each run.
-- `the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. ...`:
+- `the secrets file is stale: trust generation 6 is older than 8, which node1 and node2 hold. ...`:
   another copy of the secrets file went on with a rotation or a revocation. Use that copy, as
   [The trust generation refuses a stale secrets file](../how-it-works/node/trust.md#the-trust-generation-refuses-a-stale-secrets-file)
   explains.
@@ -340,7 +323,5 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
 
 ## What next
 
-- [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md) replaces what the
-  API server and etcd trust.
 - [Security model](../how-it-works/node/security.md) explains what each CA and key protects.
 - [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md) lists every flag.

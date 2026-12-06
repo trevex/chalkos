@@ -12,9 +12,8 @@ chalkctl validate [<node>...] [flags]
 Checks the config of the nodes named, or of every node of the cluster, as each node would
 check it on its image: the set the fleet documents give the node, every document against the schemas of
 the node's image in the fleet documents, and the set's translation. The image's change rules that read no
-facts and compare with no running value run too, and so does the validator router of a router
-image, which chalkctl links. Every node whose files hold a Kubernetes Cluster document must hold
-the same Cluster spec, and the same Flannel spec or none. A valid node is also refused when its
+facts and compare with no running value run too, and so do the validators a flavor's chalkctl
+plugin links. A valid node is also refused when its
 config disagrees with another node of the cluster on a field that either node's image marks as
 held alike by every node of a cluster; a node whose config is invalid is compared with none. A node
 is compared with another node whose image cannot be read only on the fields its own image marks,

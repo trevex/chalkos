@@ -52,13 +52,12 @@ The policy covers:
 
 - the code of this repository: chalkd, chalkctl, chalkbuild, chalklab, the NixOS modules and the
   Nix library that builds images
-- what a release publishes: the images at `ghcr.io/trevex/chalkos`, the installer, and the
-  chalkctl and chalkbuild downloads
-- the configuration that chalkos generates for the components it runs, such as the kubelet, etcd,
-  FRR or the firewall
+- what a release publishes: the installer and the chalkctl and chalkbuild downloads
+- the configuration that chalkos generates for the components it runs, such as chrony, networkd
+  or the firewall
 
-A vulnerability in an upstream component, such as the Linux kernel, systemd, Kubernetes, a
-nixpkgs package or a Go module, belongs to its upstream project: report it there too. chalkos
+A vulnerability in an upstream component, such as the Linux kernel, systemd, a nixpkgs
+package or a Go module, belongs to its upstream project: report it there too. chalkos
 ships the fix in a release once nixpkgs or the module has it. How chalkos configures or exposes an
 upstream component is in scope.
 

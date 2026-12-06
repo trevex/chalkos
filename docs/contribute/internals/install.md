@@ -61,7 +61,7 @@ store, hash tree, UKI and boot loader from the registry in the steps where the s
 them from chalkctl.
 
 The image travels as its parts: the compressed store, its hash tree, the UKI and systemd-boot.
-For an image with Kubernetes that is about 300 MiB, instead of the multi-gigabyte raw image.
+These are a fraction of the multi-gigabyte raw image, whose partitions are mostly empty.
 
 ## Checks before the disk changes
 

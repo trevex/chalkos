@@ -9,10 +9,9 @@ description: "Show the lab's VMs, ports and files"
 chalklab status [flags]
 ```
 
-Shows the lab's supervisor, each VM with its node's type, whether it runs, the forwarded ports
-of its chalkd and API server, the further ports its lab file forwards, as GUEST=HOST, and its
-console log, and the paths of the lab's kubeconfig, fleet documents, client file and Secure Boot db key
-and certificate. The command needs no secrets file or client file.
+Shows the lab's supervisor, each VM with whether it runs, the forwarded port of its chalkd,
+the further ports its lab file forwards, as GUEST=HOST, and its console log, and the paths of the
+lab's fleet documents, client file and Secure Boot db key and certificate. The command needs no secrets file or client file.
 
 ## Flags
 

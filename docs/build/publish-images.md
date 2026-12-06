@@ -112,19 +112,18 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
-  flavor: kubernetes
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: servers}
 spec:
   clusterRef: {name: cluster}
   imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
 
 A reference by digest pins the image, so the fleet documents change only when you push a new one.
@@ -190,7 +189,7 @@ lists the media types and the header's fields.
 the image's reference by digest in place of the image:
 
 ```sh
-chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 It prints a line of this form, where `<serial>` is the system disk's serial, `<root-hash>` and
@@ -198,7 +197,7 @@ It prints a line of this form, where `<serial>` is the system disk's serial, `<r
 manifest's digest:
 
 ```text
-installing cp1 onto serial "<serial>": chalkos <root-hash> (<revision>), which the installer pulls from ghcr.io/example/node-metal@sha256:<digest>
+installing node1 onto serial "<serial>": chalkos <root-hash> (<revision>), which the installer pulls from ghcr.io/example/node-metal@sha256:<digest>
 ```
 
 The installer pulls the store, the hash tree, the UKI and the boot loader, and takes the image's
@@ -250,7 +249,7 @@ For each node whose config is valid it prints a line of this form, where `<root-
 first 12 hex digits of the image's root hash and `<hash>` the hash of the node's config:
 
 ```text
-cp1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
+node1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
 ```
  The digest is that of the manifest chalkctl read, so it names
 the image that was checked even when the fleet documents name a tag.

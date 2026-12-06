@@ -5,8 +5,8 @@ description: "The OS CA, the node CAs and the certificates of the node API, how 
 
 # Certificates
 
-`chalkctl status` lists the certificates a node holds and the CAs it trusts. For a node without
-Kubernetes whose node certificate is due for renewal, it prints lines such as these. `<date>` is
+`chalkctl status` lists the certificates a node holds and the CAs it trusts. For a node whose node
+certificate is due for renewal, it prints lines such as these. `<date>` is
 an expiry date, `<fingerprint>` the first 16 hex digits of the CA certificate's SHA-256
 fingerprint, `<server>` the time server the clock follows and `<offset>` the clock's offset from
 it in seconds.
@@ -26,13 +26,6 @@ page explains what each one issues, how the certificates are renewed, how a CA i
 why a node's clock decides what it accepts. [Certificates](../../reference/certificates.md) in the
 reference lists every CA and certificate with its lifetime and renewal point.
 
-!!! note "With the Kubernetes flavor, four more CAs and two keys serve Kubernetes"
-
-    The secrets file also holds the Kubernetes, front-proxy, etcd and kubelet serving CAs, the
-    service-account key and the encryption key.
-    [Kubernetes certificates](../kubernetes/certificates.md) explains what they issue and how they
-    are rotated.
-
 ## The OS CA issues clients and a node CA per cluster
 
 The OS CA is the root of the node API. It lives ten years and issues two things:
@@ -42,11 +35,11 @@ The OS CA is the root of the node API. It lives ten years and issues two things:
 
 A node CA issues the node certificates of its cluster and nothing else. Its subject names the
 cluster and the month it was made, such as `chalkos node CA lab 2026-12`, so a log line or a
-refusal tells the node CAs apart. It exists so that control planes can renew node certificates
-without holding the OS CA's key. Its extended key usages allow TLS servers and
-clients alone, and its path length of 0 forbids any CA below it. A control plane that is taken
-over can therefore issue node certificates, but no client certificate of a role and no CA. chalkd
-gives any certificate that chains through the node CA the role `node`, whatever its subject says,
+refusal tells the node CAs apart. It exists so that the nodes a flavor lets hold it can renew node
+certificates without holding the OS CA's key. Its extended key usages allow TLS servers and
+clients alone, and its path length of 0 forbids any CA below it. A node that holds the node CA
+and is taken over can therefore issue node certificates, but no client certificate of a role and
+no CA. chalkd gives any certificate that chains through the node CA the role `node`, whatever its subject says,
 as [Security model](security.md#chalkd-checks-the-role-of-every-request) explains.
 
 The diagram shows the branches below the OS CA: each cluster's node certificates through its own
@@ -70,12 +63,11 @@ the role `node` only when its certificate comes from one of those node CAs, and 
 otherwise:
 
 ```text
-chalkd[812]: rejected peer cp9 (issuer chalkos node CA db-a 2026-12): a node of cluster lab must
+chalkd[812]: rejected peer n9 (issuer chalkos node CA db-a 2026-12): a node of cluster lab must
   present a certificate from node CA lab
 ```
 
-A Kubernetes worker renews its certificate only through a control plane whose certificate comes
-from its own cluster's node CA. chalkctl checks the same in the other direction: with the secrets
+chalkctl checks the same in the other direction: with the secrets
 file, a node must present a certificate of the node CA of the cluster the fleet documents put it
 in. Client certificates come from the OS CA and reach a node of any cluster their role
 allows.
@@ -104,8 +96,9 @@ lives one hour and exists only in memory.
 ## Who renews a node certificate
 
 chalkd checks its node certificate about hourly on every node in normal mode. Once two thirds of
-its lifetime have passed, the certificate is due. An image whose flavor holds its cluster's node
-CA, the Kubernetes flavor, then renews it, and any other image reports it.
+its lifetime have passed, the certificate is due. An image whose flavor plugin issues node
+certificates then renews it through the plugin, and any other image reports it. chalkos's own
+images carry no such plugin.
 
 On a cluster whose flavor holds no node CA, chalkctl renews instead. Every run of
 [`config apply`](../../reference/cli/chalkctl_config_apply.md),
@@ -114,27 +107,8 @@ On a cluster whose flavor holds no node CA, chalkctl renews instead. Every run o
 whose certificate is due a new one from the cluster's node CA, after the node's other steps.
 `chalkctl node renew --cluster <cluster>` renews every due node of a cluster without a run.
 
-On a Kubernetes node, chalkd creates a new key and asks a control plane for a certificate through
-the Kubernetes flavor's built-in hook `issue-node-certificate`, called with
-[HookService.Run](../../reference/api.md#hook-method-run) on port 50000 of the cluster endpoint's
-host. It authenticates with its current certificate, and the control plane signs exactly the names
-of that certificate, whatever the request asks for. The hook has the role `node`, which no client
-certificate has, so only a node of the cluster reaches it. It changes nothing on the control plane,
-so it takes no fence. The control plane refuses a retired name and a name whose cutoff lies in the
-future, and chalkd refuses a caller whose certificate the cutoff of its name revokes before the hook
-runs. A control plane signs its own certificate with the node CA it holds. A failed attempt keeps
-the current certificate and is retried after a minute, doubling up to an hour.
-
-The hook answers an operator's client with the role it needs:
-
-```console
-$ chalkctl node hook cp1 issue-node-certificate --arg certificateRequest=MIIBDTCBtAIBADAN...
-chalkctl: cp1: permission_denied: hook issue-node-certificate needs the node role
-```
-
-A node whose image runs no Kubernetes, such as a router, reaches no control plane, so it does not
-renew its node certificate by itself. Once the certificate is due, chalkd logs
-`node certificate is due for renewal and expires <time>; nothing on this node renews it` once,
+A node whose image carries no issuing plugin does not renew its node certificate by itself.
+Once the certificate is due, chalkd logs `node certificate is due for renewal and expires <time>; nothing on this node renews it` once,
 and the status shows the line above with the expiry date, or `expired on` after it.
 [`chalkctl node renew`](../../reference/cli/chalkctl_node_renew.md) issues a new certificate from
 the secrets file and delivers it, and the next run renews it too.
@@ -143,8 +117,8 @@ the secrets file and delivers it, and the next run renews it too.
 certificate a node presents, with its issuance time and renewal date:
 
 ```text
-$ chalkctl node certificate cp2
-subject     CN=cp2,O=node
+$ chalkctl node certificate n2
+subject     CN=n2,O=node
 issuer      CN=chalkos node CA lab 2026-12
 notBefore   2026-12-02T08:15:03Z   (backdated 1h for clock skew)
 issuedAt    2026-12-02T09:15:03Z   (notBefore + 1h)
@@ -152,9 +126,9 @@ notAfter    2027-12-02T09:15:03Z   renewal from 2027-08-02T17:15:03Z
 ```
 
 `chalkctl node renew` also renews a node whose certificate expired, for example after a year
-switched off. Such a node cannot renew itself, because the control plane no longer accepts the
-certificate it authenticates with. To reach it, chalkctl verifies the expired certificate as of
-its start date, so it trusts the node's old key. Someone who holds a leaked, expired key of that
+switched off. Such a node cannot renew itself, because its expired certificate no longer
+authenticates it to a node that holds the node CA. To reach it, chalkctl verifies the expired
+certificate as of its start date, so it trusts the node's old key. Someone who holds a leaked, expired key of that
 node and sits in its network path could receive the new certificate instead. A node that renews
 before expiry never needs this.
 [Renew node certificates](../../operate/access.md#renew-node-certificates)
@@ -167,8 +141,7 @@ certificates and accepts expired ones. Nodes keep time with chrony, from the ser
 [Networking](networking.md#chrony-keeps-the-clock-with-authenticated-servers) describes.
 
 chrony steps a clock that is more than a second off during its first three updates, instead of
-slewing it for hours. Until then, chalkd and the control plane may refuse certificates that are
-valid. NTS authenticates the time servers with certificates too, so chrony skips their time check
+slewing it for hours. Until then, chalkd may refuse certificates that are valid. NTS authenticates the time servers with certificates too, so chrony skips their time check
 until it has set the clock once. The hour by which every certificate is backdated covers a clock
 that lags a little.
 
@@ -245,9 +218,9 @@ continue with `--resume`.
 the cluster `lab` alone, in one go without pausing, on every kind of node of that cluster. On a
 fleet of one cluster, `chalkctl rotate node-ca` names it. The accept has every node of the cluster
 accept node peers of the new node CA besides the old one. The switch delivers the new node CA to
-the nodes that hold it, the control planes of a Kubernetes cluster; on a cluster without
-Kubernetes no node holds it. The refresh issues every node a certificate of it from the secrets
-file, control planes first, then the other nodes by name. The finish gives a node that missed the
+the nodes a flavor names as its holders; on a cluster of chalkos's own images no node holds it.
+The refresh issues every node a certificate of it from the secrets file, the holders first, then
+the other nodes by name. The finish gives a node that missed the
 refresh its certificate, then has every node accept the new node CA alone. From then on, node
 certificates of the old node CA are refused as node peers.
 
@@ -301,19 +274,16 @@ alone.
   issued before it, and rotating a CA refuses every certificate it issued.
 - The CAs are not renewed automatically. A CA in its last year shows in the status, the node CA
   in its last 18 months, and a rotation replaces it.
-- Nodes whose image runs no Kubernetes renew their node certificates only when chalkctl runs on
-  their cluster with the secrets file, or through `chalkctl node renew`.
+- Nodes whose image carries no issuing flavor plugin renew their node certificates only when
+  chalkctl runs on their cluster with the secrets file, or through `chalkctl node renew`.
 - Recovering a node whose certificate expired trusts the node's old key.
-- A control plane holds its cluster's node CA. Taking one over lets the attacker issue node
-  certificates of that cluster, but no client certificate of the node API and no node certificate
-  another cluster accepts.
-- The Kubernetes cluster registry accepts any node certificate under the OS CA, whatever its
-  cluster.
+- A node that holds its cluster's node CA, as a flavor may have it, lets an attacker who takes it
+  over issue node certificates of that cluster, but no client certificate of the node API and no
+  node certificate another cluster accepts.
 
 ## Related pages
 
 - [Security model](security.md): client roles, the secrets file and client files.
-- [Kubernetes certificates](../kubernetes/certificates.md): the Kubernetes CAs and their rotation.
 - [Certificates](../../reference/certificates.md) in the reference: every CA and certificate, its
   lifetime and the status notes.
 - [Manage access and certificates](../../operate/access.md) and

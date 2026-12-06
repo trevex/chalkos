@@ -13,15 +13,15 @@ where a new helper belongs and the practices new Nix code follows.
 ## Where Nix code lives
 
 The repository's top level holds what chalkos is and what its users use: the Go code, `modules/`,
-`lib/`, `templates/`, `examples/`, `docs/` and `test/`. `nix/` holds how the repository builds
+`lib/`, `examples/`, `docs/` and `test/`. `nix/` holds how the repository builds
 and checks it.
 
 | Path | What it holds |
 | --- | --- |
 | `flake.nix` | The flake's inputs and outputs. Each output is built in a file the flake imports. |
 | `version.nix` | chalkos's version, the one place it is written: the flake's `lib.version`, the version of every Go program and the tag of the release images come from it. release-please changes it on a release, on the line its `x-release-please-version` comment marks. |
-| `lib/` | The flake's `lib`: chalkosLib plus `mkImage`, `mkInstaller`, `mkImages` and their helpers (`default.nix`), and the flavors, which the flake exports as `nixosModules` (`flavors.nix`). chalkosLib (`chalkos.nix`) is a function of nixpkgs's `lib` alone, with no `pkgs` and no store paths. `mkImage` (`images.nix`) evaluates one image and `mkImages` a cluster's; their arguments are declared in `images-arguments.nix`. |
-| `modules/` | The NixOS modules of the images: `node/` (every image, plus the modules of the Kubernetes and router flavors, which `nixosModules.kubernetes` and `nixosModules.router` enable), `platforms/`, `installer/` and `testing/`. |
+| `lib/` | The flake's `lib`: chalkosLib plus `mkImage`, `mkInstaller`, `mkImages` and their helpers (`default.nix`). chalkosLib (`chalkos.nix`) is a function of nixpkgs's `lib` alone, with no `pkgs` and no store paths. `mkImage` (`images.nix`) evaluates one image and `mkImages` a cluster's; their arguments are declared in `images-arguments.nix`. |
+| `modules/` | The NixOS modules of the images: `node/` (every image), `platforms/`, `installer/` and `testing/`. |
 | `test/nix/` | The evaluation tests, which the `eval` and `eval-kinds` checks run. |
 | `nix/` | How the repository builds and checks chalkos, one entry per kind of file. |
 
@@ -42,12 +42,11 @@ and checks it.
 
 | Directory | What it holds |
 | --- | --- |
-| `modules/node/` | The NixOS modules of every image: `base/` (appliance, closure, diagnostics, disk, image directory, storage, the links below `/usr`), `kinds/` (`chalkos.kinds`, `chalkos.facts`, networkd's kinds and the kinds every image accepts), `runtime/` (grants, `chalkos.outputs`, `chalkos.validators`, `chalkos.effects`, `chalkos.tests`, chalkcfg on the system path), `kubernetes/` (the kubelet, its kinds, effects, the CNI, containerd, registries, firewall), `router/` (the router flavor), `frr/` (FRR's unit, user, credentials fill, output check and diagnostics, which a flavor's BGP feature turns on through the internal options `chalkos.frr`), and a file each for the kernel, chalkd, the console, the kernel's consoles, diagnostics, the network, time, the flavor option and upgrades. |
-| `modules/node/router/` | The router flavor: `default.nix` (its option, the flavor it sets and forwarding), the Router kind (`kinds.nix`) and its output `router-sysctl` (`sysctl.nix`), `lib.nix`, traceroute (`diagnostics.nix`) and the validator router (`validator.nix`). `lib.nix` holds what the router's parts share, which they get as the module argument `routerLib`: the enable option of a feature, the kinds the image declares, the sandbox of the units, the loader of a part's kinds file and, as `routerLib.types`, the types the router kinds share from `types.nix`. `routerLib` belongs to the router flavor and is not part of the extension API, although every image's modules can read it. |
+| `modules/node/` | The NixOS modules of every image: `base/` (appliance, closure, diagnostics, disk, image directory, storage, the links below `/usr`), `kinds/` (`chalkos.kinds`, `chalkos.facts`, networkd's kinds and the kinds every image accepts), `runtime/` (grants, `chalkos.outputs`, `chalkos.validators`, `chalkos.effects`, `chalkos.tests`, chalkcfg on the system path), `examples/` (the networkd and chrony examples that become image tests), and a file each for the kernel, chalkd, the console, the kernel's consoles, diagnostics, the network, time, secrets, settings, the flavor option, the orchestration descriptor and upgrades. |
 | `modules/platforms/` | `metal` and `kvm`. |
 | `modules/installer/` | The installer image and its ISO. |
-| `modules/testing/` | The test probe, the test image's partition sizes and the test-only config kind `Greeting` with its output and effect. |
-| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the helpers over their result (`images.nix`); their arguments as module options (`images-arguments.nix`); the flavors, which the flake exports as `nixosModules` (`flavors.nix`); and `chalkos.nix`, which builds `chalkosLib`. `chalkosLib` is the module argument of every image's modules and, beside `mkImages`, the flake's `lib`. The functions the modules share are reached through `chalkosLib.internal`: `kinds/` and `refuse.nix`. `cel.nix` is public as `chalkosLib.cel`, beside `chalkosLib.exampleTests` and `chalkosLib.sandbox.rootNoCaps`, so a flavor outside chalkos can use them. |
+| `modules/testing/` | The test probe, the test image's partition sizes, the test-only config kind `Greeting` with its output and effect, and the `chalktest` flavor: its hooks in `hooks.nix`, and in `orchestration.nix` a descriptor with an orchestration test of it, which the `image-tests` check adds to the test image. |
+| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the helpers over their result (`images.nix`); their arguments as module options (`images-arguments.nix`); and `chalkos.nix`, which builds `chalkosLib`. `chalkosLib` is the module argument of every image's modules and, beside `mkImages`, the flake's `lib`. The functions the modules share are reached through `chalkosLib.internal`: `kinds/` and `refuse.nix`. `cel.nix` is public as `chalkosLib.cel`, beside `chalkosLib.exampleTests` and `chalkosLib.sandbox.rootNoCaps`, so a flavor outside chalkos can use them. |
 
 The shared functions in `lib/` are these:
 
@@ -58,21 +57,6 @@ The shared functions in `lib/` are these:
 - `cel.nix`: CEL that change rules and effects share, which `chalkosLib.cel` exports.
 - `refuse.nix`: `refuse`, which throws every problem a module finds in one message, and the
   phrases the messages share.
-
-Each part of the router has a directory of `modules/node/router`:
-
-- `kinds.nix` is a function of `{ chalkosLib, lib, routerLib }` that returns the part's kinds.
-  `default.nix` loads it with `routerLib.kinds ./kinds.nix`.
-- `default.nix` sets the kinds under one condition with the part's outputs, effects and units.
-- A part whose diagnostics have a file of their own keeps them in `diagnostics.nix`, a module that
-  `default.nix` imports, under the same condition.
-- A feature that an image can leave out declares its option `chalkos.router.<feature>.enable` in
-  `default.nix`.
-- An output that reads another feature's kinds filters them by the kinds the image declares.
-
-Every router image carries `firewall/`, `vrf/` and `policy-routing/`. An image can leave out
-`bgp/`, `nat64/`, `resolver/`, `dhcp/`, `dhcp-relay/` and `wireguard/` with
-`chalkos.router.<feature>.enable`.
 
 ## What a module gets
 
@@ -90,14 +74,6 @@ Every module of an image gets these arguments in addition to NixOS's own:
   of the whole Go tree, and `pkgs.chalkos.trimPackage`, which copies the programs and libraries
   of a package that an image runs, without its shell scripts and without a reference to the
   original. A module that leaves part of a package out of the image uses it.
-- `routerLib`: what the router flavor's parts have in common. `routerLib.types` holds the option
-  types and CEL of the router kinds, and `routerLib.kinds` loads a part's kinds file.
-  `modules/node/router/default.nix` sets it on every image, but it is internal to the router
-  flavor and not part of the extension API.
-- `kubernetesLib`: the Kubernetes flavor's list of features and their option, as `routerLib`
-  holds the router's. `modules/node/kubernetes/features.nix` sets it on every image; it is
-  internal to the Kubernetes flavor. The evaluation tests build an image without each feature of
-  either list, so a new feature goes into its flavor's list.
 - The `specialArgs` given to mkImage or mkImages.
 
 The flake exports the overlay that adds `pkgs.chalkos` as `overlays.default`. mkImage adds it
@@ -106,32 +82,21 @@ packages with `pkgs.chalkos.overrideScope`.
 
 ## Where a new helper goes
 
-1. If it needs only `lib` and belongs to no flavor, add it to chalkosLib in `lib/`, under
-   `internal` unless extensions should call it.
+1. If it needs only `lib`, add it to chalkosLib in `lib/`, under `internal` unless extensions
+   should call it.
 2. If it builds a derivation that the flake or an image ships, it is a file in `nix/packages/`,
    named as the package. The overlay adds every file there to the scope, so a new package needs
    no other change. A package file takes its dependencies by name, as `callPackage` passes them.
    A file that takes an argument with the same name as a member of the scope gets that argument
-   passed explicitly in `nix/overlay/default.nix`, as `kea.nix` gets nixpkgs's `kea`. `frr.nix`
-   gets the `frr` from before the overlay, because images with FRR replace `pkgs.frr` with it.
-3. If it needs a module's `config` or belongs to one flavor, add it to that flavor's module
-   argument, as `routerLib` is for the router flavor.
-4. If one module uses it, put it in a file next to that module. A derivation that a module builds
-   from its config is a file the module calls with `pkgs.callPackage`, such as
-   `modules/node/kubernetes/kubelet.nix`.
+   passed explicitly in `nix/overlay/default.nix`.
+3. If one module uses it, put it in a file next to that module. A derivation that a module builds
+   from its config is a file the module calls with `pkgs.callPackage`.
 
 Every other file below `modules/` is a NixOS module that another module lists in its `imports`,
-and it takes what it needs as module arguments. The router parts' `diagnostics.nix` files are
-modules too. The exceptions to this rule are:
-
-- `router/lib.nix` and `router/types.nix`, which build `routerLib`;
-- data files that a module and a flake output share, such as `kubernetes/releases.nix`;
-- the router kinds files, `kinds.nix`: functions of `{ chalkosLib, lib, routerLib }` that only
-  `routerLib.kinds ./kinds.nix` loads, the way `callPackage` loads a package file.
-
-Apart from these exceptions, no module imports a file and passes it arguments by hand, and no
-module imports a file of `nix/` or of another flavor by path. Nothing extends `lib` with
-`lib.extend`, because nixpkgs reserves `lib` for its own library.
+and it takes what it needs as module arguments. The exception is a data file that a module and a
+flake output share. No module imports a file and passes it arguments by hand, and no module
+imports a file of `nix/` by path. Nothing extends `lib` with `lib.extend`, because nixpkgs reserves
+`lib` for its own library.
 
 ## Practices
 
@@ -150,8 +115,8 @@ New Nix code follows these practices:
 - Every option has a type and a description, plus an example when its value is not obvious.
 - A module refuses bad input with `chalkosLib.internal.refuse`, which reports every problem in
   one message, rather than with a bare `throw` or `assert`.
-- A feature that an image can leave out sets its config under `lib.mkIf` of its `enable`
-  option, so a disabled feature leaves nothing in the image.
+- A part of an image that can be turned off sets its config under `lib.mkIf` of its `enable`
+  option, so a disabled part leaves nothing in the image.
 - chalkosLib holds no store paths. Anything that needs `pkgs` is a package in the scope.
 - An evaluation test in `test/nix/` covers option behaviour, and a unit check covers a script. A VM
   test is for behaviour nothing smaller can show; [Testing](testing.md) explains the levels.

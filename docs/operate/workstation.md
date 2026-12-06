@@ -6,8 +6,7 @@ description: "Get chalkctl, lay out the repository, generate the cluster's secre
 # Set up your workstation
 
 This page is for an operator who prepares the machine they run chalkctl on. At the end you have
-chalkctl, a repository laid out like the
-[`cluster-metal` template](https://github.com/trevex/chalkos/tree/main/templates/cluster-metal), the
+chalkctl, a repository that holds the fleet documents and config files, the
 encrypted cluster secrets, and a client file for everyday commands. You also know which
 credential each command needs.
 
@@ -20,9 +19,8 @@ flakes enabled to run it from the chalkos flake.
 
 The images come from an image author, who builds them with Nix as
 [Your first image flake](../build/first-image.md) shows. chalkctl needs the image directories the
-builds write, and no Nix. Without an image author, take the generic images each chalkos release
-publishes, as [Releases](../get-started/releases.md) describes, or build images yourself from a
-template or an example with `nix build`.
+builds write, and no Nix. Without an image author, build the images yourself, as the
+[quick start](../get-started/quick-start.md) does for one node.
 
 !!! note "If you are both operator and image author"
 
@@ -31,25 +29,22 @@ template or an example with `nix build`.
 
     - `osCA = ./secrets.pub.json;` in the arguments of `mkImages` ties the images and the installer
       to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
-      shows. The templates set it already.
+      shows.
     - An image with `platform = "kvm";` runs the nodes as virtual machines, as
       [List the images](../build/images-and-platforms.md#list-the-images) shows.
-    - `chalkos.debug.tools = true;` in an image's modules adds the tools `kubectl debug` uses, as
-      [Add the debug tools](../build/add-software.md#add-the-debug-tools) shows.
-    - The options `chalkos.router.<feature>.enable` leave router features out of an image, as
-      [Leave router features out](../build/images-and-platforms.md#leave-router-features-out)
-      lists.
+    - `chalkos.debug.tools = true;` in an image's modules adds a shell and common tools for
+      diagnosing a node, as [Add the debug tools](../build/add-software.md#add-the-debug-tools)
+      shows.
 
 ## Get chalkctl
 
-Take chalkctl from the chalkos release your images come from, because before 1.0 its commands and
+Take chalkctl from the chalkos release your images are built with, because before 1.0 its commands and
 node API change between releases. In the commands below, `<tag>` is that release, such as
-`v0.6.0`: the release of the published images, or the one the image author's `flake.nix` names in
-its `chalkos` input.
+`v0.6.0`: the one the image author's `flake.nix` names in its `chalkos` input.
 
 chalkctl compares its release with that of chalkd on each node whose information it reads, and
 warns once per command when they differ, as during an upgrade of the cluster's image:
-`chalkctl: warning: cp1 runs chalkd 0.5.0, this chalkctl is 0.6.0; use the chalkctl of the node's release`.
+`chalkctl: warning: node1 runs chalkd 0.5.0, this chalkctl is 0.6.0; use the chalkctl of the node's release`.
 It warns and goes on. A call that the node answers with `unimplemented` adds the same hint.
 
 ### Download it from the release
@@ -96,13 +91,15 @@ nix shell github:trevex/chalkos/<tag>#chalkctl
 chalkctl --help
 ```
 
-A cluster's flake can add chalkctl to its development shell instead, as the lab template does, so
-that `nix develop` gives the chalkctl of the pinned release.
+A cluster's flake can add chalkctl to its development shell instead, as the flake of the
+[quick start](../get-started/quick-start.md) does, so that `nix develop` gives the chalkctl of the
+pinned release.
 
 ## Lay out the repository
 
-A cluster lives in one repository. That of the `cluster-metal` template looks like this once its
-image and installer are built and its secrets are generated:
+A cluster lives in one repository. The examples of these pages use a site of three bare-metal
+servers, `node1` to `node3`. Its repository looks like this once its image and installer are built
+and its secrets are generated:
 
 ```text
 cluster/
@@ -113,9 +110,9 @@ cluster/
 ├── cluster/           config files every node gets
 │   └── cluster.yaml
 ├── nodes/             each node's own config file
-│   ├── cp1.yaml
-│   ├── cp2.yaml
-│   └── cp3.yaml
+│   ├── node1.yaml
+│   ├── node2.yaml
+│   └── node3.yaml
 ├── images/            image directories, outside git
 │   └── node-metal     the build, which nix build links here
 ├── installer          the installer's build, outside git
@@ -123,16 +120,40 @@ cluster/
 └── secrets.pub.json   the public half of the secrets file
 ```
 
-A larger cluster adds directories of its own. The home lab of
-[Build a home lab](../guides/home-lab.md) gives its router and its Kubernetes nodes separate
-directories and images.
+A larger fleet adds directories of its own, such as one per cluster with its own images.
 
 The fleet documents, `chalkos.yaml`, names the cluster's nodes, the address chalkctl reaches each
 at, the image each runs and the config files each gets:
 
 ```yaml title="chalkos.yaml"
---8<-- "templates/cluster-metal/chalkos.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: site}
+spec:
+  images:
+    # nix build .#node-metal -o images/node-metal puts the image here.
+    node-metal: {source: {directory: images/node-metal}}
+  secrets: {file: {path: secrets.age}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: site}
+spec:
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: servers}
+spec:
+  clusterRef: {name: site}
+  imageName: node-metal
+  nodes:
+    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
+
+The Cluster names no flavor, so its nodes run images without one.
 
 chalkctl reads `chalkos.yaml` in the current directory, so you run chalkctl from the repository's
 root. `--fleet` or `$CHALKOSFLEET` names fleet documents elsewhere, and either takes
@@ -141,7 +162,7 @@ them. [Write a node's config](node-config.md) covers the fleet documents and the
 
 `images/` holds the image directories. `nix build` links a build there, and
 `chalkbuild sign` writes a signed copy beside it, such as `images/node-metal-signed`, for nodes
-that enforce Secure Boot. Both are outside git: the template's `.gitignore` lists `images/`.
+that enforce Secure Boot. Both are outside git: the repository's `.gitignore` lists `images/`.
 
 Commit the fleet documents, the config files and `secrets.pub.json`. A flake that names
 `secrets.pub.json` in `osCA` reads it, and a flake sees only the files git tracks. `secrets.age`
@@ -175,8 +196,6 @@ takes it.
 
 --8<-- "docs/includes/no-os-ca.md"
 
-The templates name `osCA` already.
-
 ## Choose a role for each client file
 
 A client file holds a certificate of one client role, its key and the OS CA. It lets one person
@@ -206,8 +225,7 @@ file of their own, with the least role their work needs:
 ## Pass the secrets file or a client file
 
 Pass the secrets file with `--secrets` to the commands that issue certificates or deliver keys and
-config: `install`, `config apply`, `client new`, `recovery-key`, `node renew`, `rotate` and
-`kubeconfig`. Run the others with a client file of a high enough role, or with the secrets file,
+config: `install`, `config apply`, `client new`, `recovery-key`, `node renew` and `rotate`. Run the others with a client file of a high enough role, or with the secrets file,
 which counts as admin. The examples of these pages pass `--secrets` only where a command needs the
 secrets file or the admin role, and leave it off the commands your client file runs.
 [Commands](../reference/access.md#commands) lists the credential each command needs. A command
@@ -237,8 +255,8 @@ lists. With none of them, the command stops and says so.
 `$CHALKOSCONFIG` and `$CHALKOSFLEET` let you keep the files of several clusters apart:
 
 ```sh
-export CHALKOSCONFIG=~/clusters/cluster/alice.json
-export CHALKOSFLEET=~/clusters/cluster/chalkos.yaml
+export CHALKOSCONFIG=~/clusters/site/alice.json
+export CHALKOSFLEET=~/clusters/site/chalkos.yaml
 ```
 
 A client file names no cluster. Its OS CA ties it to one: a node of another cluster fails the TLS

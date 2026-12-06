@@ -177,13 +177,13 @@ on x86-64 and `\EFI\BOOT\BOOTAA64.EFI` on arm64.
 
 STATE is mounted at `/state`. It holds what makes the node this node and nothing else: a config
 slot for each image the node holds, below `config/<root-hash>`, and the machine state every image
-shares. The `chalkd`, `kubernetes` and `materials` directories, and each slot's `secrets`
+shares. The `chalkd` and `materials` directories, and each slot's `secrets`
 directories, are readable by root alone.
 
 | Path | Written by | What it holds |
 | --- | --- | --- |
 | `config/<root-hash>/` | install, Upgrade, ApplyConfig | The config slot of the image whose store has the root hash, which its boot loads: a symbolic link to a directory beside it, which a new set replaces as a whole. An Upgrade forgets the slots of the images no UKI on the ESP boots, and with them a slot an upgrade wrote before a crash kept its image from being activated. |
-| `config/<root-hash>/identity.json` | install, Upgrade, ApplyConfig | The node's identity on that image, which its config translates to and the boot applies: hostname, static addresses and storage, and below `layers` the part of its flavor, if the flavor adds one, such as the Kubernetes node name, addresses, labels and taints. |
+| `config/<root-hash>/identity.json` | install, Upgrade, ApplyConfig | The node's identity on that image, which its config translates to and the boot applies: hostname, static addresses and storage, and below `layers` the part of its flavor, if the flavor adds one. |
 | `config/<root-hash>/delivered/<group>/<Kind>/<name>.json` | install, Upgrade, ApplyConfig | The slot's config documents as delivered, which GetConfig returns with secrets hashed; `Secret` documents in `delivered/secrets/<name>.json`. |
 | `config/<root-hash>/documents/<group>/<Kind>/<name>.json` | install, Upgrade, ApplyConfig | The same documents with their schemas' defaults filled in, which the node's services read; `Secret` documents in `documents/secrets/<name>.json`. |
 | `config/<root-hash>/version` | install, Upgrade, ApplyConfig | The SHA-256 of the slot's config as delivered, which Status reports. |
@@ -191,13 +191,6 @@ directories, are readable by root alone.
 | `chalkd/ca.crt` | install, rotation | The certificates of the OS CAs the node trusts, a bundle. |
 | `materials/materials.json` | install, ApplyConfig, rotation | The index of the node's materials: the cluster and the version of the secrets file they were cut from, and each material's type and SHA-256 digest, which Status reports. |
 | `materials/<name>/` | install, ApplyConfig, rotation | One material the node's image declares for its role, in files readable by root alone: `cert.pem`, `key.pem` when the node holds the key, and `accepted.pem` for an `x509-ca`; `key.pem` or, without the key, `pub.pem`, and `accepted.pem` for a `signing-key`; `key`, `name` and `accepted.json` for a `named-symmetric-key`; `value` and `accepted.json` for a `random` value; `cert.pem` and `key.pem` for a leaf. The `accepted` files hold the old values the node still accepts while a rotation replaces the material, and exist only while there are any. |
-| `kubernetes/materials.json` | install, ApplyConfig, rotation | The fact `materials`: under `kind`, the kind of node the Kubernetes materials are for, and under `materials`, the digest of each material by its name. |
-| `kubernetes/node-ip` | chalkd | A control plane's addresses, pinned when it became an etcd member, one per line. |
-| `kubernetes/joining` | chalkd | The node started joining the cluster, so it never bootstraps a cluster of its own. |
-| `kubernetes/bootstrapped` | Bootstrap | The node bootstrapped the cluster. |
-| `kubernetes/etcd-initialised` | chalkd | etcd answered ready after the bootstrap, so its data exists. |
-| `kubernetes/etcd-initial-cluster` | chalkd | etcd's initial cluster when the node joined an existing one. |
-| `kubernetes/left` | EtcdLeave | The node left etcd; it joins again only once reinstalled. |
 | `storage/storage.json` | install, Upgrade, ApplyConfig | The storage as applied, which every image's boot sets up: machine state, which the storage kinds' change rules compare the config of every slot write with. Every boot sets up each volume the file records, also one the booted image's config lacks, and nothing at boot removes a volume. |
 | `storage/disks.json` | chalkos-storage, chalkd | The disks the section's names were pinned to, and the PARTUUID of each volume. |
 | `storage/disks/<disk>/*.conf` | chalkos-storage, chalkd | The repart definitions of each disk, from the storage section. |
@@ -209,20 +202,20 @@ maintenance mode.
 ## Outputs of an image build
 
 An image directory is what [`mkImage`](mkimages.md) returns, and `mkImages` returns by the image's
-name, such as `nix build .#node-kvm` in the lab template, whose flake exposes `images.node-kvm`. It
-holds six entries:
+name, such as `images.node-kvm` of a flake that builds an image `node-kvm` and `nix build
+.#node-kvm` builds. It holds these entries:
 
 | Entry | What it is |
 | --- | --- |
 | `chalkos.raw` | The raw disk image: the ESP, with the UKI as `/EFI/Linux/chalkos_1.efi`, and slot A labelled with its root hash, with no slot B and no STATE. |
 | `repart-output.json` | systemd-repart's description of the raw image's partitions: type, label, UUID, offset, size and the store's root hash, with slot A's labels as the raw image carries them. `chalkbuild sign` and `chalkctl install` find the partitions with it. |
 | `repart.d` | The system region's definitions, `00-esp.conf` to `50-state.conf`, as the image carries them in `/etc/chalkos/repart.d`. |
-| `metadata.json` | What the image is: `schemaVersion` of this file (0), the image ID, the image's `name`, its `platform` and the store's root hash (`rootHash`), the `revision` and `tag` mkImages was given, null without them, `annotations`, those of the image's [OCI manifest](#oci-annotations), such as the Kubernetes version of an image with the Kubernetes flavor, and `osCA`, the PEM certificate of the [OS CA](mkimages.md#osca) the image carries, null without one. chalkctl reads the root hash and the platform from it, and sends the revision and tag with the image when the file names its root hash; chalkctl warns of a file it ignores. An install from a registry with the SDK refuses an image whose `osCA` is none of the cluster's OS CAs before the node receives anything. |
+| `metadata.json` | What the image is: `schemaVersion` of this file (0), the image ID, the image's `name`, its `platform` and the store's root hash (`rootHash`), the `revision` and `tag` mkImages was given, null without them, its `flavor`, null for an image without one, `annotations`, those of the image's [OCI manifest](#oci-annotations), and `osCA`, the PEM certificate of the [OS CA](mkimages.md#osca) the image carries, null without one. chalkctl reads the root hash, the platform and the flavor from it, refuses an image whose flavor is not its cluster's, and sends the revision and tag with the image when the file names its root hash; chalkctl warns of a file it ignores. An install from a registry with the SDK refuses an image whose `osCA` is none of the cluster's OS CAs before the node receives anything. |
 | `schemas` | One JSON Schema (draft 2020-12, the schema dialect of OpenAPI 3.1) per kind, named `<group>_<version>_<kind>.json`, as the image carries them in `/etc/chalkos/schemas`. |
-| `facts` | The facts of the image's flavor, `<flavor>.json`, when the flavor sets [`chalkos.imageDirectory.facts`](extension-api.md#chalkosimagedirectoryfacts); empty on an image without such a flavor. On an image with Kubernetes, `facts/kubernetes.json` is what the image fixes about Kubernetes, the file the image carries as `/etc/chalkos/kubernetes/image.json`: the release of its kubelet and its pod network (`{"version": "1.37.2", "cni": "flannel"}`). An install from the installer sends the facts with `schemas`, or the installer reads both from the contract layer of an image it pulls, so the installer translates the node's config for the image it writes to lay out the target disk; an upgrade checks each node's config from the fleet documents against both before it drains a node, and chalkd checks the config it carries against those of the image it wrote. |
+| `facts` | The facts of the image's flavor, `<flavor>.json`, when the flavor sets [`chalkos.imageDirectory.facts`](extension-api.md#chalkosimagedirectoryfacts); empty on an image without such a flavor. An install from the installer sends the facts with `schemas`, or the installer reads both from the contract layer of an image it pulls, so the installer translates the node's config for the image it writes to lay out the target disk; an upgrade checks each node's config from the fleet documents against both before it changes a node, and chalkd checks the config it carries against those of the image it wrote. |
+| `hooks.json`, `orchestration.json`, `secrets.json` | The rest of the contract of a flavored image: the hooks of [`chalkos.hooks`](extension-api.md#chalkoshooks), the orchestration descriptor of [`chalkos.orchestration`](extension-api.md#chalkosorchestration), and the materials of [`chalkos.secrets`](extension-api.md#managed-secrets). `hooks.json` is on every image, empty without hooks; the other two exist only when the image declares them. chalkctl reads them to run the flavor's operations and to keep the secrets file in step with the image. |
 
-[Config kinds](kinds.md) lists the fields of the kinds in the `schemas` of an image with the
-Kubernetes flavor and of a router image.
+[Config kinds](kinds.md) lists the fields of the kinds every image carries in its `schemas`.
 
 The definitions of an image with the default sizes read:
 
@@ -272,7 +265,7 @@ names one manifest, and the blobs below `blobs/sha256/`. The manifest has the ar
 | layer | `application/vnd.chalkos.image.hash-tree.v1` | The store's dm-verity hash tree. |
 | layer | `application/vnd.chalkos.image.uki.v1` | The UKI. |
 | layer | `application/vnd.chalkos.image.boot-loader.v1` | systemd-boot. |
-| layer | `application/vnd.chalkos.image.contract.v1.tar` | The contract: `metadata.json`, `schemas/`, `repart.d/` and `facts/`. |
+| layer | `application/vnd.chalkos.image.contract.v1.tar` | The contract: `metadata.json`, `schemas/`, `repart.d/`, `facts/`, and `orchestration.json`, `hooks.json` and `secrets.json` when the image directory holds them. |
 
 The header of the image `node-metal` reads:
 
@@ -295,7 +288,8 @@ store layer holds exactly the store data the root hash covers, and the hash tree
 hash tree's size, so each layer's digest is the hash of the image part an install or upgrade sends.
 
 The contract layer is a tar of `metadata.json`, `schemas/*.json`, `repart.d/*.conf` and
-`facts/*.json`, which an image without flavor facts lacks. Its entries are in name order, with the
+`facts/*.json`, which an image without flavor facts lacks, and the image directory's
+`orchestration.json`, `hooks.json` and `secrets.json` when it holds them. Its entries are in name order, with the
 modification time 0 and owner 0:0, so the same image directory always makes the same layer and
 the same manifest. [`chalkbuild sign`](cli/chalkbuild_sign.md) replaces the UKI and boot-loader
 layers and the manifest, and keeps the other layers and the annotations.
@@ -311,22 +305,21 @@ has no `org.opencontainers.image.version`.
 | --- | --- | --- |
 | `org.opencontainers.image.revision` | mkImages's [`revision`](mkimages.md#revision) | The git revision the image was built from. |
 | `org.opencontainers.image.version` | mkImages's [`tag`](mkimages.md#tag) | The git tag the image was built from, such as `v0.1.0`. |
-| `org.opencontainers.image.source` | the image's modules | The URL of the image's source; chalkos's release images name `https://github.com/trevex/chalkos`. |
-| `org.opencontainers.image.created` | the image's modules | When the image was created, in RFC 3339; chalkos's release images name the time of their commit, so a rebuild makes the same manifest. |
-| `org.opencontainers.image.licenses` | the image's modules | The licence of the image's own code as an SPDX expression; chalkos's release images name `Apache-2.0`. The third-party software in the image keeps its own licences. |
-| `dev.chalkos.kubernetes.version` | the Kubernetes flavor | The Kubernetes release of the image's kubelet, such as `1.37.2`. |
+| `org.opencontainers.image.source` | the image's modules | The URL of the image's source, such as `https://github.com/example/cluster`. |
+| `org.opencontainers.image.created` | the image's modules | When the image was created, in RFC 3339. The time of the image's commit keeps the manifest the same across rebuilds. |
+| `org.opencontainers.image.licenses` | the image's modules | The licence of the image's own code as an SPDX expression, such as `Apache-2.0`. The third-party software in the image keeps its own licences. |
+| other keys | the image's flavor | A flavor's module may add annotations of its own, such as the release of the software it carries. |
 
-The manifest of a release image reads, in part:
+The manifest of an image built with a revision and a tag reads, in part:
 
 ```json
 {
   "artifactType": "application/vnd.chalkos.image.v1",
   "annotations": {
-    "dev.chalkos.kubernetes.version": "1.37.2",
     "org.opencontainers.image.created": "2026-11-19T21:04:11Z",
     "org.opencontainers.image.licenses": "Apache-2.0",
     "org.opencontainers.image.revision": "28aac64fc0de68df53a376208012ddc5631b2aeb",
-    "org.opencontainers.image.source": "https://github.com/trevex/chalkos",
+    "org.opencontainers.image.source": "https://github.com/example/cluster",
     "org.opencontainers.image.version": "v0.1.0"
   }
 }
@@ -336,10 +329,8 @@ The manifest of a release image reads, in part:
 
 A containerDisk holds a KVM image's raw disk for KubeVirt, which boots a virtual machine from it
 or imports it into a DataVolume with CDI. An image of `mkImage` on the `kvm` platform carries it as
-`containerDisk`, such as `images.node-kvm.containerDisk`, an OCI image layout of one manifest, and
-a chalkos release pushes it as `<image>-disk`, as
-[Run an image in KubeVirt](../get-started/releases.md#run-an-image-in-kubevirt) describes. An
-image of another platform has none.
+`containerDisk`, such as `images.node-kvm.containerDisk`, an OCI image layout of one manifest,
+which any OCI client pushes to a registry. An image of another platform has none.
 
 | Part | Media type | Content |
 | --- | --- | --- |
@@ -386,15 +377,14 @@ another disk carrying the same image or the same labels for its own.
 | `/etc/chalkos/repart.d` | The system region's definitions. |
 | `/etc/chalkos/schemas` | The schemas of the config kinds the image accepts; chalkcfg reads their names to know the kinds. |
 | `/etc/chalkos/os-ca.crt` | The OS CA certificate the image carries, when the image is built with the mkImages argument `osCA`. |
-| `/etc/chalkos/kubernetes/image.json` | What the image fixes about Kubernetes: the release of its kubelet and its pod network, on images with Kubernetes. chalkd builds the node's cluster from it and the node's config. |
-| `/etc/chalkos/flavor` | The name of the flavor the image carries and a line break: `kubernetes` or `router`; a plain image lacks the file. chalkd reads it when it starts and serves no method of a flavor the file does not name. |
+| `/etc/chalkos/flavor` | The name of the flavor the image carries and a line break, such as `chalktest`; a plain image lacks the file. chalkd reads it when it starts and serves no method of a flavor the file does not name. |
 | `/etc/chalkos/services.json` | The units granted config kinds, from `systemd.services.<unit>.chalkos.kinds`. |
 | `/etc/chalkos/outputs.json` | The image's outputs, from `chalkos.outputs`: each one's input kinds, renderer, check, directory, owner and mode. |
 | `/etc/chalkos/validators.json` | The image's validators, from `chalkos.validators`: each one's input kinds and program. |
+| `/etc/chalkos/hooks.json`, `/etc/chalkos/orchestration.json`, `/etc/chalkos/secrets.json` | The flavor's hooks, orchestration descriptor and materials, as the image directory holds them. |
 | `/etc/chalkos/effects.json` | What a delivery does to the node's services, from `chalkos.effects`, with the outputs, the kinds and the rules that fire each effect. |
-| `/run/chalkos/node.json` | The node's identity. The flavor reads its own part below `layers`; the Kubernetes preparation reads `layers.kubernetes`. |
-| `/run/chalkos/kubernetes/cluster.json` | The node's Kubernetes cluster, which chalkd builds from the node's `Node`, `Cluster` and `Flannel` documents and `image.json` at boot and on every apply. It carries the release of the image's kubelet as `version` and the version `images.apiServer` names as `apiServerVersion`; rules read them as `facts.cluster.version` and `facts.cluster.apiServerVersion`. |
-| `/run/chalkos/config/<group>/<Kind>/<name>.json` | The node's config documents, `Secret`s and those of withheld kinds such as `Addon` excepted, which chalkcfg prints. |
+| `/run/chalkos/node.json` | The node's identity. The flavor reads its own part below `layers.<flavor>`. |
+| `/run/chalkos/config/<group>/<Kind>/<name>.json` | The node's config documents, `Secret`s and those of withheld kinds excepted, which chalkcfg prints. |
 | `/run/chalkos/credentials/<unit>/<secret>.<key>` | The values the `secretRef` fields of a unit's kinds name; the unit loads them as the credentials `secret_<secret>.<key>`. |
 | `/run/chalkos/materials/<unit>/<material>.<file>` | The files of the materials `chalkos.secrets.grantTo` grants the unit, copied from `/state/materials` at boot and on each delivery; the unit loads them as the credentials `material_<material>.<file>`. |
 | `/run/chalkos/outputs/<name>` | An output's files, a link to the directory below `/run/chalkos/outputs/.rendered` that holds the last render; an output with another `dir` links from there. |
@@ -405,26 +395,13 @@ another disk carrying the same image or the same labels for its own.
 | `/run/chalkos/outputs/chrony/servers.sources` | The time servers of the config, for chrony, which the built-in output `chrony` renders. |
 | `/run/systemd/network` | The networkd units of the config, which the built-in output `networkd` renders, a link below `/run/chalkos/outputs/.rendered`. |
 | `/run/chalkos/chrony-dhcp/dhcp.sources` | The time servers DHCP announced, for chrony, when the node's `TimeSync` takes them with `spec.dhcp`; empty otherwise. |
-| `/run/containerd/certs.d/<registry>/hosts.toml` | The mirrors of a registry, which containerd reads on every pull, from the node's `Mirror` and `Registry` documents. |
-| `/run/chalkos/kubernetes/manifests` | The static pods chalkd renders on a control plane. |
-| `/run/chalkos/kubernetes/pki` | The control plane's certificates and kubeconfigs. |
-| `/run/chalkos/kubernetes/kubelet` | The kubelet's `kubeconfig`, `config.json`, `flags` and `ca.crt`. |
-| `/run/chalkos/kubernetes/credential-provider` | The kubelet's image credential provider, from the node's `Registry` documents: its `config.json`, the credentials in `credentials.json`, readable by root alone, and the `flags` that point the kubelet at the configuration and at `chalkd kubernetes credential-provider`. |
-| `/run/chalkos/kubernetes/node-ip` | The addresses the node picked this boot, the primary family's first. |
-| `/run/chalkos/kubernetes/vxlan` | The addresses and source ranges the firewall's VXLAN rule accepts. |
-| `/opt/cni/bin` | The CNI plugins that DaemonSets install, on images with Kubernetes: a tmpfs of its own, `nosuid,nodev` with execution allowed, empty at each boot. containerd searches it before the image's own plugins. |
-| `/etc/cni/net.d` | A link to `/var/lib/cni/net.d`, on images with Kubernetes. |
-| `/var/lib/cni/net.d` | containerd's CNI configuration directory, where flannel and CNI DaemonSets write their configuration. |
-| `/var/lib/etcd` | etcd's data on a control plane, whose directory `chalkos-controlplane.service` makes when the node's `Node.spec.type` is `controlplane`. |
-| `/var/lib/kubelet/pki` | The kubelet's client and serving certificates. |
 | `/var/lib/chalkd/failed-boot` | The log lines of the last boot that was not found healthy. |
 
 ## Mount options { #mount-options }
 
 Programs run from the store alone. Every writable file system is mounted `nosuid,nodev,noexec`,
 so a file written to it does not run as a program, take set-user-ID or set-group-ID effect or open
-as a device. The exceptions are the exec paths an image's flavor declares and the CNI plugin
-directory.
+as a device. The exceptions are the exec paths an image's flavor declares.
 
 | Mount point | Options | Notes |
 | --- | --- | --- |
@@ -440,23 +417,19 @@ directory.
 | `/run/chalkos/upgrade-store` | erofs through dm-verity, `ro,nosuid,nodev` | The staged image's store while chalkd runs that image's checker from it. |
 | `/dev` | devtmpfs, `nosuid,noexec` | |
 | `/dev/shm` | tmpfs, `nosuid,nodev,noexec` | |
-| `/opt/cni/bin` | tmpfs, `nosuid,nodev` | On images with Kubernetes. CNI DaemonSets install their plugins here. |
-| `/var/lib/containerd` | bind mount, `exec,suid,nodev` | Exec path on images with Kubernetes. Container images carry set-user-ID programs such as `ping`; a pod's `securityContext` restricts them. |
-| `/var/lib/kubelet` | bind mount, `exec,nosuid,dev` | Exec path on images with Kubernetes. Disk-backed `emptyDir` volumes live here, and raw block volumes are device nodes below it. |
 
 An exec path is a directory that `chalkos.storage.execPaths` names. chalkos-storage's systemd
 generator mounts the directory onto itself with `exec` once the file systems it lies on are
 mounted, because a bind mount keeps the noexec flag of the mount it comes from until it gets
 options of its own. If a Volume is mounted at the exec path itself, the generator mounts the
 Volume with the exec path's options and writes no bind mount. The units that run programs from an
-exec path name it in `RequiresMountsFor`. The router flavor declares no exec paths.
+exec path name it in `RequiresMountsFor`. A plain image declares no exec paths.
 
-The flags bind the node's own processes. runc mounts a pod's `hostPath` volumes with flags of its
-own, so a container may run a program from a host path, while a node process that runs the same
-file below `/var`, outside the exec paths, fails with `EACCES`. A pod in a user namespace
-(`hostUsers: false`) cannot clear the flags of the mounts it gets, so for it the exec paths decide
-whether programs in its `emptyDir` volumes run. Flexvolume drivers are not supported: the kubelet
-runs them from `/usr/libexec/kubernetes/kubelet-plugins/volume/exec`, which is on the noexec root.
+The flags bind the node's own processes. A container runtime that mounts host paths into
+containers with flags of its own may let a container run a program from a host path, while a node
+process that runs the same file below `/var`, outside the exec paths, fails with `EACCES`. A flavor
+that runs such a runtime declares its state directories as exec paths, as
+[`chalkos.storage.execPaths`](image-options.md#chalkosstorageexecpaths) shows.
 
 `/etc` is not mounted noexec, as that would add nothing. The overlay is read-only and is built
 with the image. Every entry is a link into the store, apart from a few files of mode `0644` or

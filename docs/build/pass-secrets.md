@@ -10,9 +10,6 @@ between clusters. At the end a field of your kind references a `Secret`, a grant
 the value as a systemd credential, and a rendered config file holds the credential's name alone.
 The examples follow a web server, `myapp.service`, that sends a token to each of its backends.
 
-See it in a full extension: [Run bird](../guides/bgp-extension.md#run-bird) of the BGP guide
-passes a session's password to bird, which takes no password from a file.
-
 A service's secret reaches the node in one of two ways:
 
 - A referenced secret is a value the operator writes into a `Secret` document, such as a
@@ -123,8 +120,7 @@ chalkd loads the node's config. A node without config, as in maintenance mode, h
 directory, and neither has one whose `chalkos-config.service` failed. systemd refuses to start a
 unit whose credential path is missing unless `SetCredential=` gives a credential of the same name,
 so the grant sets `SetCredential=secret:none`, which stands in for the directory. A unit that
-needs its credentials checks for the directory, as `frr.service` does with
-`ConditionPathIsDirectory=`.
+needs its credentials checks for the directory with `ConditionPathIsDirectory=`.
 
 The image's build fails when a granted unit runs nothing: neither its unit file nor a drop-in has
 `ExecStart=`, as for a typo in the unit's name.
@@ -174,8 +170,8 @@ instead. chalkos's test image does that: its template writes the credential's na
 unit reads `$CREDENTIALS_DIRECTORY/<name>`.
 
 A service that takes no secret from a file needs a program that turns the credentials into what
-it reads, before it starts and on each reload. The BGP guide's `bird-credentials` writes them as
-constants of bird's config.
+it reads, before it starts and on each reload, such as a program that writes them as password
+constants of the service's config.
 
 The whole path of the value, from the operator's file to the service:
 
@@ -218,7 +214,7 @@ output's input documents reference. A `kinds` trigger counts it the same way.
 
 chalkd writes the new credential files before it takes the effects. A restart loads them again.
 A reload does not, unless the unit sets `RefreshOnReload=credentials`. A unit that reloads on a
-new value sets it, as bird's unit in the guide does.
+new value sets it.
 
 ## Declare managed materials
 

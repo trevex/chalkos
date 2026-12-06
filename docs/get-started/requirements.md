@@ -9,7 +9,7 @@ This page lists what chalkos needs from a node and the network around it, and fr
 an operator builds images, runs chalkctl and runs a lab on. The sizes and defaults come from the
 image options and the [config kinds](../reference/kinds.md); the memory figures were measured in
 the end-to-end tests. [Decisions before you install](decisions.md) lists the choices to make
-before the first install, such as Secure Boot and the number of control planes.
+before the first install, such as Secure Boot and the OS CA in the images.
 
 ## Nodes and network
 
@@ -39,10 +39,9 @@ Secure Boot is enforced.
 
 ### Memory
 
-A node's memory follows mostly from its workloads. Measured before any workload, a single control
-plane uses about 0.7 GiB after its bootstrap and 1.1 GiB after a reboot, each control plane of
-three about 860 MiB, and a worker about 0.3 GiB. The end-to-end tests run control planes in 1.5 to
-2 GiB and a worker in 1 GiB.
+A node's memory follows from what its image runs. An image without a flavor runs chalkd,
+systemd-networkd, chrony and little else, and the end-to-end tests run such nodes in 1 to 2 GiB. A
+flavor's services, such as a database or a container runtime, add their own.
 
 ### System disk
 
@@ -57,8 +56,8 @@ The sizes of the system region are options of an image's NixOS modules; VAR's is
 | STATE | 128 MiB | `chalkos.disk.stateSize` |
 | VAR | the rest of the disk | `spec.var.size` of the node's `SystemDisk` document |
 
-The system region takes about 7.4 GiB. VAR holds etcd, containerd's images and the logs, so its
-size follows from the workloads; a lab's 16 GiB disk leaves about 8.6 GiB for it, enough to try
+The system region takes about 7.4 GiB. VAR holds the logs and whatever the image's services
+write, so its size follows from the workloads; a lab's 16 GiB disk leaves about 8.6 GiB for it, enough to try
 chalkos. The [image options](../reference/image-options.md#chalkosdiskespsize) describe the
 `chalkos.disk` options, and [Storage and encryption](../how-it-works/node/storage.md) explains the
 layout and its limits.
@@ -67,10 +66,10 @@ layout and its limits.
 
 | Requirement | What chalkos needs |
 | --- | --- |
-| Addresses | Static addresses in the node's `Network` documents, or DHCP on interfaces that none of them matches. A control plane that joined etcd keeps the addresses it joined with. |
-| Ports | chalkd listens on TCP 50000 and a control plane's API server on TCP 6443. |
+| Addresses | Static addresses in the node's `Network` documents, or DHCP on interfaces that none of them matches. |
+| Ports | chalkd listens on TCP 50000. A flavor's services listen on ports of their own. |
 | Time | Reachable time servers, because certificates are checked against the clock and a node whose clock is off reaches no other node. The default servers are `ptbtime1.ptb.de` to `ptbtime3.ptb.de`, authenticated with NTS; `spec.servers` of a `TimeSync` document replaces them. |
-| Container registries | Access to the registries the `Cluster` document's images name, `registry.k8s.io` and `ghcr.io` in the lab template, or mirrors of them in `Mirror` documents. The kubelet and containerd are in the image. |
+| Registries | Access to the registry the fleet documents name an image in, for a node that pulls its image on an upgrade, or a mirror of it in a `Mirror` document. A node that gets its image from chalkctl needs none. |
 
 [Ports and firewall](../reference/ports-and-firewall.md) lists every port between nodes and from
 operators. The kinds [`Network`](../reference/kinds.md#network),
@@ -94,10 +93,10 @@ Nix: it reads the image directories with the fleet documents and its YAML files.
 
 | Requirement | What chalkos needs |
 | --- | --- |
-| chalkctl and kubectl | From the chalkos flake's packages or the `lab` template's development shell. chalkctl also comes with each release. |
+| chalkctl | From the chalkos flake's packages or a flake's development shell, as the [quick start](quick-start.md) writes one. chalkctl also comes with each release. |
 | Files | The fleet documents, `chalkos.yaml`, the YAML files it names, and the image directories the fleet documents name for the nodes, for installs, upgrades and `chalkctl validate`. |
 | age identity | To decrypt `secrets.age`: an age key in `~/.config/chalkos/age.key`, or the SSH key `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` the file was encrypted to, or a file named with `--identity`. A client file needs none. |
-| Network | Reach to each node's TCP 50000 and to the API server's TCP 6443. |
+| Network | Reach to each node's TCP 50000. |
 
 The flake's `bin/chalkctl` is built without cgo, so it is a static binary that needs no other
 program. To run chalkctl on a machine without Nix, an air-gapped one included, copy
@@ -109,13 +108,13 @@ to take chalkctl from the flake.
 
 ## Lab host
 
-chalklab runs a cluster's `kvm` nodes as QEMU virtual machines on one machine, without root.
+chalklab runs the `kvm` nodes of fleet documents as QEMU virtual machines on one machine, without root.
 
 | Requirement | What chalklab needs |
 | --- | --- |
 | CPU and KVM | An x86-64 Linux machine with virtualisation enabled in its firmware, and read and write access to `/dev/kvm`, which most distributions grant to the `kvm` group. `chalklab create` stops at once without it. |
-| Memory | 3 GiB per control plane and 2 GiB per other node by default, so about 5 GiB of free memory for the `lab` template's two nodes. The lab file's `memory` changes it per node. |
-| Disk | A sparse 16 GiB disk per node in `$XDG_STATE_HOME/chalklab/<name>`, which grows as the node writes, plus a signed copy of the image for each node and, for an image from a registry, the image pulled once. The `lab` template's lab takes about 1.7 GiB after `chalklab create`, the pulled image's 330 MiB included. |
+| Memory | 2 GiB per node by default. The lab file's `memory` changes it per node. |
+| Disk | A sparse 16 GiB disk per node in `$XDG_STATE_HOME/chalklab/<name>`, which grows as the node writes, plus a signed copy of the image for each node and, for an image from a registry, the image pulled once. |
 | State directory | A path short enough for the lab's Unix sockets, which may be at most 107 bytes long. With a deep `$XDG_STATE_HOME`, `chalklab create` refuses and asks for a shorter one. |
 | Nix | Nix with flakes; the chalklab package brings QEMU, OVMF with Secure Boot, swtpm and the lab network's switch. |
 

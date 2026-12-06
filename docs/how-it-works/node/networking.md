@@ -20,13 +20,7 @@ spec:
 
 A chalkos node configures its interfaces with systemd-networkd from documents like this one,
 filters traffic with nftables, and keeps its clock with chrony. All three come from the node's
-config and the image, and none of them needs Kubernetes.
-
-!!! note "With the Kubernetes flavor, Kubernetes picks its addresses from these interfaces"
-
-    A node with Kubernetes picks one address per IP family of the cluster from the addresses its
-    interfaces hold, and control planes can share a VIP. flannel connects pods across nodes with
-    VXLAN. [Kubernetes networking](../kubernetes/networking.md) describes all three.
+config and the image.
 
 ## Network documents map one to one onto networkd units
 
@@ -95,16 +89,6 @@ to link-local addresses. A reverse-path check drops packets from a source addres
 route back to.
 [Ports and firewall](../../reference/ports-and-firewall.md) lists each port and who needs it.
 
-A router image has no NixOS firewall. The router flavor's own table, rendered from the node's
-router documents, takes its place, as [The router's firewall](../router/firewall.md) describes.
-
-!!! note "With the Kubernetes flavor, Kubernetes opens more ports"
-
-    A node with Kubernetes also accepts the kubelet's port, the NodePort range and VXLAN sent to its
-    own addresses. A control plane accepts the API server's and etcd's ports.
-    [Kubernetes networking](../kubernetes/networking.md#the-control-plane-ports-open-only-on-control-planes)
-    explains how.
-
 ## chrony keeps the clock with authenticated servers
 
 A node keeps its clock with chrony. By default it synchronises with the
@@ -125,8 +109,7 @@ spec:
 The built-in output `chrony` renders the servers into a sources file that chrony reads, so one
 image serves nodes with different servers. `dhcp: true` adds the servers that DHCP announces,
 which are not authenticated. chrony keeps its NTS cookies on VAR, so after a reboot it needs no new
-key exchange with each server. A node runs no NTP server for other machines, except a router with
-a `TimeServer`, as [Serve time with NTP](../../router/time-server.md) describes.
+key exchange with each server. A node runs no NTP server for other machines.
 
 The clock decides which certificates a node accepts, as
 [The clock decides whether a certificate is valid](certificates.md#the-clock-decides-whether-a-certificate-is-valid)
@@ -137,14 +120,11 @@ explains.
 - The network kinds accept the keys of the image's own networkd. A key that only a newer systemd
   knows is refused until the image carries that systemd.
 - The firewall opens only the ports chalkos's modules open. A service an image adds opens its
-  ports in the image's NixOS modules. On a router image, a `FirewallPolicy` to `local` opens
-  them.
+  ports in the image's NixOS modules.
 - Time servers that DHCP announces are not authenticated.
 
 ## Related pages
 
-- [Kubernetes networking](../kubernetes/networking.md): node addresses, dual stack, the VIP and
-  flannel.
 - [Config and fleet documents](config.md): how the network documents reach a node.
 - [Write a node's config](../../operate/node-config.md#configure-the-interfaces)
   for bonds, VLANs and static addresses.

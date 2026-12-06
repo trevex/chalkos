@@ -64,7 +64,7 @@ reset the machine. Only then does the boot loader try the new image again or fal
 Print the node's recovery key on the workstation:
 
 ```sh
-chalkctl recovery-key w1 --secrets=secrets.age
+chalkctl recovery-key node4 --secrets=secrets.age
 ```
 
 The key is eight groups of eight letters, separated by dashes. Type it at each prompt, and the
@@ -112,10 +112,10 @@ describes.
 A boot that was found healthy is kept, so a problem that shows only later needs a rollback on
 request. Each one undoes one kind of change:
 
-- A config delivery that broke a service: `chalkctl config rollback w1 --secrets
+- A config delivery that broke a service: `chalkctl config rollback node4 --secrets
   secrets.age` delivers the config the image ran before.
   [Roll back a config change](change-config.md#roll-back-a-config-change) describes it.
-- An image that misbehaves after its boot was found healthy: `chalkctl upgrade w1
+- An image that misbehaves after its boot was found healthy: `chalkctl upgrade node4
   --rollback` boots the image the node ran before, which its inactive slot still holds.
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes it.
 
@@ -123,16 +123,16 @@ The node's OS CAs, node certificate, storage and materials stay as they are with
 rollback.
 
 A config change that might cut chalkctl off from the node, such as a firewall change, goes on trial
-with `chalkctl config apply w1 --secrets=secrets.age --try 5m`. The node rolls it back by itself
+with `chalkctl config apply node4 --secrets=secrets.age --try 5m`. The node rolls it back by itself
 unless chalkctl confirms it over a new connection, and a reboot during the trial boots the config
 from before it. [Try a config change](change-config.md#try-a-config-change) describes it.
 
 ## The node certificate expired
 
 chalkctl refuses the node's certificate as expired, so every command against the node fails. The
-node itself still runs. A node of a Kubernetes cluster renews its node certificate once two
-thirds of its year have passed, so its certificate expires only when it could not renew for four
-months: it was switched off or could not reach a control plane. Before the expiry, its status
+node itself still runs. A node whose image's flavor issues node certificates renews its own once
+two thirds of its year have passed, so its certificate expires only when it could not renew for
+four months: it was switched off or could not reach its issuer. Before the expiry, its status
 showed why:
 
 ```text
@@ -140,20 +140,20 @@ certificates:
   node  expires <date>  renewal failing: <reason>; expires <time>
 ```
 
-A node whose image runs no Kubernetes cannot renew on its own, and its certificate expires when
-nobody ran `chalkctl node renew` for it. Its status said so from the renewal point on:
+A node whose image has no issuer, such as an image without a flavor, cannot renew on its own, and
+its certificate expires when nobody ran `chalkctl node renew` for it. Its status said so from the renewal point on:
 
 ```text
 certificates:
-  node  expires <date>  the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew w1
+  node  expires <date>  the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew node4
 ```
 
 `chalkctl node renew` issues and delivers a new certificate, also to a node whose certificate
 expired:
 
 ```console
-$ chalkctl node renew w1 --secrets=secrets.age
-w1 serves a new node certificate; it expires <time>
+$ chalkctl node renew node4 --secrets=secrets.age
+node4 serves a new node certificate; it expires <time>
 ```
 
 `<time>` stands for the new expiry, such as `2027-10-10T09:12:44Z`. For this command alone,
@@ -161,13 +161,6 @@ chalkctl verifies the expired certificate as of its start date, so it trusts the
 [Who renews a node certificate](../how-it-works/node/certificates.md#who-renews-a-node-certificate)
 explains the risk. Fix the reason the renewal failed too, or the certificate expires again next
 year.
-
-!!! note "With the Kubernetes flavor, two more recoveries concern Kubernetes"
-
-    A worker whose VAR lost its data may hold an expired kubelet certificate.
-    [The kubelet certificate was lost with VAR](../kubernetes/troubleshooting.md#the-kubelet-certificate-was-lost-with-var)
-    delivers a new one. A control plane that cannot rejoin etcd is covered by
-    [Run a highly available control plane](../kubernetes/ha-control-plane.md#a-control-plane-cannot-rejoin-etcd).
 
 ## The node is in maintenance mode
 
@@ -183,7 +176,7 @@ A node in maintenance mode answers `chalkctl logs` and `chalkctl node reboot` wi
 `--fingerprint` or `--insecure`, so you can read why an install failed:
 
 ```sh
-chalkctl logs w1 --address=<address> --insecure --unit=chalkd.service
+chalkctl logs node4 --address=<address> --insecure --unit=chalkd.service
 ```
 
 `<address>` is the address the console shows. Without `--address`, chalkctl reaches the address
@@ -195,16 +188,15 @@ config.
 A reinstall gives the node a new disk layout, new keys sealed to its TPM and a fresh VAR, from its
 config in the fleet documents' files. Everything on its disks is lost. The node keeps its name and
 its recovery key, and gets new certificates. [Reinstall a node on its
-machine](add-remove-nodes.md#reinstall-a-node-on-its-machine) gives the steps, including the steps
-of the Kubernetes flavor.
+machine](add-remove-nodes.md#reinstall-a-node-on-its-machine) gives the steps.
 
 ## The secrets file is lost
 
 Without the secrets file or a backup of it, the nodes keep running, but much of their management
 is gone for good. Commands with existing client files still work within their roles: `status`,
 `logs`, `disks`, `node activate`, `node reboot` and `upgrade`. `storage reset` still works where it
-creates no volume whose fallback is the recovery key. Control planes keep renewing the nodes'
-certificates until the node CA expires.
+creates no volume whose fallback is the recovery key. A flavor that issues node certificates keeps
+renewing them until the node CA expires.
 
 These are gone:
 
@@ -218,12 +210,6 @@ Plan a move to a new cluster before then. Generate new secrets, build new images
 nodes and move the workloads across.
 [Back up what you cannot rebuild](recurring-tasks.md#back-up-what-you-cannot-rebuild) lists the
 secrets file among the files to keep in a second place.
-
-!!! note "With the Kubernetes flavor, Kubernetes access runs out too"
-
-    `bootstrap` and the etcd commands keep working with client files, and the kubelets keep
-    renewing their certificates. Existing kubeconfigs work until they expire, and no new ones can
-    be issued.
 
 ## What next
 

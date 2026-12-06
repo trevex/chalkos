@@ -49,7 +49,7 @@ images = chalkos.lib.mkImages {
     {
       name = "node-metal";
       platform = "metal";
-      modules = [ chalkos.nixosModules.kubernetes ];
+      modules = [ ./node.nix ];
     }
   ];
   installer.modules = [ ./installer.nix ];
@@ -69,7 +69,7 @@ Write a network file per machine, matched by the MAC address of its port:
 
 ```nix title="installer.nix"
 {
-  systemd.network.networks."10-cp1" = {
+  systemd.network.networks."10-node1" = {
     matchConfig.MACAddress = "3c:ec:ef:00:00:11";
     address = [ "10.0.0.11/24" ];
     gateway = [ "10.0.0.1" ];
@@ -80,7 +80,7 @@ Write a network file per machine, matched by the MAC address of its port:
 
 The installer configures its network with systemd-networkd. Its default network file,
 `99-ethernet-default-dhcp`, runs DHCP on every Ethernet port. networkd applies the first file in
-name order that matches a port, so `10-cp1` takes the port over.
+name order that matches a port, so `10-node1` takes the port over.
 
 The options are NixOS's
 [`systemd.network`](https://nixos.org/manual/nixos/stable/options#opt-systemd.network.networks)

@@ -49,7 +49,7 @@ The options within each, by their path below `chalkos.kinds`:
 | `<name>.specRules.*.rule`{ #chalkoskindsspecrulesrule } | non-empty string | required | CEL expression that is true for every change the node accepts. Example: `"self == oldSelf"` |
 | `<name>.specRules.*.takes`{ #chalkoskindsspecrulestakes } | one of `refuse`, `reset`, `reinstall` | `"refuse"` | What a change the rule refuses needs: `refuse` cannot be made, `reset` takes `chalkctl storage reset`, `reinstall` a reinstall of the node. |
 | `<name>.state`{ #chalkoskindsstate } | submodule or null | `null` | State of the kind's flavor on a node, from which the fields that `chalkosLib.mkOption` marks `fixed = "node"` keep their value: each such field gets the rule <code>facts&#46;&#60;fact&#62; &#61;&#61; null &#124;&#124; self &#61;&#61; oldSelf</code>, whose message names the field. A field marked `fixed = "node"` in a kind without a state fails the evaluation. |
-| `<name>.state.description`{ #chalkoskindsstatedescription } | string matching `[^"\\[:cntrl:]]+` | required | What holding the state means, as the generated rules' messages say it after "fixed once"; without quotes, backslashes or line breaks. Example: `"the node holds Kubernetes materials"` |
+| `<name>.state.description`{ #chalkoskindsstatedescription } | string matching `[^"\\[:cntrl:]]+` | required | What holding the state means, as the generated rules' messages say it after "fixed once"; without quotes, backslashes or line breaks. Example: `"the node holds its materials"` |
 | `<name>.state.fact`{ #chalkoskindsstatefact } | string matching `[a-z][A-Za-z0-9]*` | required | Fact of `chalkos.facts` that is null until the node holds the state of the kind's flavor, such as the cluster it joined. Example: `"materials"` |
 | `<name>.state.remedy`{ #chalkoskindsstateremedy } | string matching `[^"\\[:cntrl:]]+` | `"reinstall the node"` | What the user does instead of keeping the value, as the generated rules' messages say it after "so keep it, or"; without quotes, backslashes or line breaks. Example: `"reinstall the node into a new cluster"` |
 | `<name>.unique`{ #chalkoskindsunique } | list of submodule | `[ ]` | Tuples of the spec's fields that no two of the node's documents of the kind share. chalkctl and chalkd refuse a config in which two documents hold the same values in all of `by`'s fields. A field of `by` is a field name or `{ field; as; }`, where `as` normalises the value before the comparison: `ip`, `cidr`, `host` or `lower`. `hint` ends the refusal with what to do instead. A single field's values, and those of list items, are declared unique with `chalkosLib.mkOption`'s `unique`. Example: `[ { by = [ "from" "to" ]; hint = "give each pair of zones one policy"; } ]` |
@@ -115,7 +115,7 @@ The options within each, by their path below `chalkos.facts`:
 | --- | --- | --- | --- |
 | `<name>.command`{ #chalkosfactscommand } | list of a program and its arguments, command or package or null | `null` | Program of the image's store and its arguments, as a list or as a string split at white space, that prints the fact as JSON: the program itself or a script that calls it, not a link to a multi-call binary. [Facts](extension-runtime.md#facts) gives what it reads, and [Command fact sandbox](extension-runtime.md#command-fact-sandbox) its limits. Example: `[ "${pkgs.my-tool}/bin/my-tool" "facts" ]` |
 | `<name>.fields`{ #chalkosfactsfields } | list of non-empty string | `[ ]` | Keys of the file's JSON object the fact keeps, so rules and their messages see nothing else of the file; empty keeps the whole content, unless `hashOthers` is set. Example: `[ "kind" ]` |
-| `<name>.file`{ #chalkosfactsfile } | string or null | `null` | File whose JSON content is the fact: null while the file is missing. A file that cannot be read, or holds no JSON, refuses the delivery. Example: `"/state/kubernetes/materials.json"` |
+| `<name>.file`{ #chalkosfactsfile } | string or null | `null` | File whose JSON content is the fact: null while the file is missing. A file that cannot be read, or holds no JSON, refuses the delivery. Example: `"/state/acmedb/materials.json"` |
 | `<name>.hashOthers`{ #chalkosfactshashothers } | boolean | `false` | Keep the other keys of the file's JSON object too, each as the hex SHA-256 of its value, so rules see whether a value changed but not what it holds, as of a file of private keys. |
 | `<name>.inputs`{ #chalkosfactsinputs } | list of `fallbackSecret` | `[ ]` | Delivery inputs the command receives besides the config: `fallbackSecret`, the fallback secret delivered with it. |
 
@@ -132,8 +132,8 @@ see, such as what several documents mean together, by a name of the validator's 
 runs every validator before a delivery changes anything, after the change rules and before
 the outputs render, and refuses the delivery when one refuses it or fails. The image checks
 its own config with them too, as an upgrade does before it stages the image.
-`chalkctl validate` runs only the validators chalkctl links, the router flavor's `router`;
-the others are programs of the image, which the node runs.
+`chalkctl validate` runs only the validators chalkctl links, which a flavor's chalkctl plugin
+adds; the others are programs of the image, which the node runs.
 
 The options within each, by their path below `chalkos.validators`:
 
@@ -188,7 +188,7 @@ The options within each, by their path below `chalkos.effects`:
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `<name>.after`{ #chalkoseffectsafter } | list of non-empty string | `[ ]` | Effects of this image that must succeed before this effect runs when they are due in the same delivery. A prerequisite that has no changes is left alone. A failed prerequisite blocks the effects that depend on it. Example: `[ "networkd" ]` |
-| `<name>.chalkd`{ #chalkoseffectschalkd } | string matching `[a-z][a-z0-9-]*:[a-z][a-z0-9-]*` or null | `null` | An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`, such as `kubernetes:restart`, which starts chalkd's Kubernetes loops again, or `kubernetes:reload`, which starts the control plane's loop again. chalkd runs the actions of the due effects once each, after their batch's restarts. The flavor must be the image's. Example: `"kubernetes:reload"` |
+| `<name>.chalkd`{ #chalkoseffectschalkd } | string matching `[a-z][a-z0-9-]*:[a-z][a-z0-9-]*` or null | `null` | An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`, such as one that starts a loop of the flavor's chalkd plugin again. chalkd runs the actions of the due effects once each, after their batch's restarts. The flavor must be the image's. Example: `"acmedb:reload"` |
 | `<name>.hint`{ #chalkoseffectshint } | submodule or null | `null` | Why the effect's units may fail to restart, for the delivery's error: when a unit of `restart` fails, chalkd fails the delivery as a failed precondition that names `text` and the content of `file`, rather than systemctl's error alone. |
 | `<name>.hint.file`{ #chalkoseffectshintfile } | path or null | `null` | A file whose text follows `text`; the hint is shown only while the file holds text. |
 | `<name>.hint.text`{ #chalkoseffectshinttext } | non-empty string | required | What the delivery's error says after the units' failure. |
@@ -433,7 +433,7 @@ The options within each, by their path below `chalkos.tests`:
 | `<name>.refusals`{ #chalkostestsrefusals } | list of submodule | `[ ]` | The refusals the config gets, from the kinds' schemas, change rules, validators and outputs' checks, in the order chalkctl prints them, each once. They are always compared: the default, an empty list, expects the config to be accepted. |
 | `<name>.refusals.*.kind`{ #chalkostestsrefusalskind } | string | `""` | Kind of the refused document; empty for a refusal of no one document. Example: `"Peer"` |
 | `<name>.refusals.*.message`{ #chalkostestsrefusalsmessage } | string | required | The refusal's message, exactly as chalkctl prints it. Example: `"enp3s0 has no Network document"` |
-| `<name>.refusals.*.name`{ #chalkostestsrefusalsname } | string | `""` | Name of the refused document; empty for a refusal of no one document. Example: `"router"` |
+| `<name>.refusals.*.name`{ #chalkostestsrefusalsname } | string | `""` | Name of the refused document; empty for a refusal of no one document. Example: `"uplink"` |
 | `<name>.refusals.*.path`{ #chalkostestsrefusalspath } | string | `""` | Path of the refused field in the document; empty for the whole document. Example: `"spec.interfaces[2]"` |
 
 Example of `<name>.orchestration`:
@@ -453,7 +453,7 @@ Example of `<name>.refusals`:
   {
     kind = "Peer";
     message = "enp3s0 has no Network document; bird binds the session to an interface the node configures";
-    name = "router";
+    name = "uplink";
     path = "spec.interfaces[2]";
   }
 ]
@@ -479,7 +479,7 @@ Annotations of the image's OCI manifest by key, which `metadata.json` records an
 `chalkbuild oci` writes into the manifest. The image sets
 `org.opencontainers.image.revision` and `org.opencontainers.image.version` from mkImage's
 [`revision`](mkimages.md#revision) and [`tag`](mkimages.md#tag) when it is given them, and
-a flavor adds its own, such as the Kubernetes flavor's `dev.chalkos.kubernetes.version`.
+a flavor may add its own.
 Like the revision and tag, they change no root hash.
 
 Example:
@@ -506,10 +506,10 @@ The flavor an image carries, which its flavor module sets.
 
 Type: string or null · Default: `null` · Declared in: [modules/node/flavor.nix](https://github.com/trevex/chalkos/blob/main/modules/node/flavor.nix)
 
-The flavor the image carries, which its flavor module sets, such as `kubernetes` for
-`nixosModules.kubernetes`; null for a plain image. An image carries one flavor at most.
+The flavor the image carries, which its flavor module sets; null for a plain image. An image
+carries one flavor at most.
 
-Example: `"kubernetes"`
+Example: `"chalktest"`
 
 ## Managed secrets { #managed-secrets }
 
@@ -635,7 +635,7 @@ without notice.
 
 ### A flavor module { #a-flavor-module }
 
-A flavor outside chalkos uses the same helpers as chalkos's own flavors. Its NixOS module sets
+A flavor is what an image's own module adds: the module sets
 `chalkos.flavor` to the flavor's name, which the image writes to `/etc/chalkos/flavor`. An image
 carries one flavor at most. This module turns the files of `./examples` into tests and restarts
 `acmedb.service` when the specs of the `Database` documents change:

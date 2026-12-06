@@ -28,17 +28,9 @@ A node's trust rests on these anchors:
 | The OS CA | The secrets file; its certificate is in every image built with `osCA` | Every node certificate and client certificate of the node API |
 | The TPM | The machine | That the node booted under the same Secure Boot state it was installed under |
 
-The db key and the OS CA's key never reach a node. Control planes hold the node CA, an
-intermediate of the OS CA that may issue only node certificates.
+The db key and the OS CA's key never reach a node. A flavor may let some nodes hold their
+cluster's node CA, an intermediate of the OS CA that may issue only node certificates.
 [Certificates](certificates.md) describes what each CA issues.
-
-!!! note "With the Kubernetes flavor, the Kubernetes CAs are anchors too"
-
-    The Kubernetes, front-proxy, etcd and kubelet serving CAs live in the secrets file, and a
-    control plane holds them in its materials. They vouch for the control plane's
-    certificates, the kubelets' and admin kubeconfigs. Control planes hold their keys and issue
-    their own certificates with them, as [Kubernetes certificates](../kubernetes/certificates.md)
-    describes.
 
 ## Secure Boot limits a node to images the key holder signed
 
@@ -64,7 +56,7 @@ certificate can install an image of their own and run it as root, with STATE and
 because their keys are sealed to PCR 7 alone. With Secure Boot enforced, an operator can roll out
 only what the key holder signed. An operator's upgrade carries no config, as
 [Operator upgrades carry no config](upgrades.md#operator-upgrades-carry-no-config) explains, so an
-operator cannot change a node's networks, volumes or `Addon` documents through an upgrade either.
+operator cannot change a node's networks, volumes or secrets through an upgrade either.
 
 ## The TPM ties the disks to the Secure Boot state
 
@@ -109,13 +101,14 @@ A client's role comes from its certificate. A certificate the OS CA issued direc
 its Organization names: reader, operator or admin. Each allows what the one before it allows, and
 more. A certificate whose chain passes through the node CA has the role `node`, whatever its
 Organization says, because the node CA is the only intermediate the OS CA issues. `node` allows
-renewing the node certificate on a control plane and nothing else, so a control plane, which holds
-the node CA, cannot issue itself an admin certificate.
+the hooks a flavor gives that role, such as one that renews a node certificate on a node that
+holds the node CA, and nothing else. A node that holds the node CA therefore cannot issue itself
+an admin certificate.
 [Roles and credentials](../../reference/access.md) lists the role each method needs.
 
 Two methods need the admin role for what they reveal or carry. Config names a node's networks,
-volumes and `Addon` documents, and a control plane applies the objects of `Addon` documents to the
-cluster. So an Upgrade that carries config or a fallback secret needs the admin role, as
+volumes and secrets, and a flavor's kinds can carry what its services act on across the cluster.
+So an Upgrade that carries config or a fallback secret needs the admin role, as
 ApplyConfig does: config an operator may not deliver to the running image it may not deliver with
 the next one either. GetConfig returns a node's whole config with its secret values hashed, and
 needs the admin role too: whoever holds the hash of a weak Secret value can test guesses of it.
@@ -169,7 +162,7 @@ handshake fails and chalkctl says `the node does not accept this client file, <p
 cluster's?`. A client file issued before an OS CA rotation fails the same way later in the
 rotation.
 
-Installing nodes, `config apply`, issuing kubeconfigs and rotations need the secrets file, because
+Installing nodes, `config apply` and rotations need the secrets file, because
 they issue certificates or deliver keys. Other commands take either credential, in the order
 [Where chalkctl finds its credentials](../../reference/access.md#where-chalkctl-finds-its-credentials)
 lists.
@@ -183,17 +176,9 @@ refuses every certificate of the name and keeps it from being issued again.
 [Revocation lists refuse certificates by name](trust.md#revocation-lists-refuse-certificates-by-name)
 explains the lists. `chalkctl rotate os-ca` refuses every certificate of the old OS CA.
 
-Control planes hold the node CA's key on their disks. A former control plane, or a stolen copy of
-its disk, can still issue node certificates of new names until a rotation of the cluster's
-`node-ca`, or of `os-ca`, retires that node CA.
-
-!!! note "With the Kubernetes flavor, a retired name is refused by the API server too"
-
-    The API server reads no revocation list. A retired name goes into an admission policy that
-    denies its kubelet every write, and a cutoff leaves the kubelet's client certificates valid
-    until they expire.
-    [Revocation reaches Kubernetes through retired names](../kubernetes/certificates.md#revocation-reaches-kubernetes-through-retired-names)
-    explains the mechanism and what it leaves open.
+A node whose flavor lets it hold the node CA keeps its key on its disk. Such a node after it left
+the cluster, or a stolen copy of its disk, can still issue node certificates of new names until a
+rotation of the cluster's `node-ca`, or of `os-ca`, retires that node CA.
 
 ## A node in maintenance mode is trusted by its fingerprint
 
@@ -258,13 +243,6 @@ virtio-serial channel. It answers only `guest-sync-delimited`, `guest-sync`, `gu
 files, for the host, so the hypervisor's admin gets no shell on the node through it. It runs
 without capabilities: systemd, which it asks to power the node off, does the rest.
 
-!!! note "With the Kubernetes flavor, a privileged pod debugs a node"
-
-    A node with Kubernetes is debugged from a privileged pod, started with
-    `kubectl debug node/<node>`, which sees the node's file systems.
-    [`chalkos.debug.tools`](../../reference/image-options.md#chalkosdebugtools) adds the usual
-    command-line tools to an image for that.
-
 ## Programs run from the store alone
 
 The store is the only file system a host process runs programs from. Every writable file system
@@ -274,42 +252,34 @@ effect or open as a device. `/dev` is `noexec` too. The kernel also refuses to o
 regular file in a sticky world-writable directory, such as `/tmp`, that another user owns
 (`fs.protected_fifos` and `fs.protected_regular` set to 2).
 
-Flavors name the few directories that must allow execution as exec paths. With the Kubernetes
-flavor, these are containerd's and the kubelet's roots, `/var/lib/containerd` and
-`/var/lib/kubelet`, where container images and `emptyDir` volumes live, plus `/opt/cni/bin`,
-where CNI DaemonSets install their plugins. The router flavor has none. A Volume allows execution
-only when its `spec.exec` is true.
+A flavor names the few directories that must allow execution as exec paths, in
+[`chalkos.storage.execPaths`](../../reference/image-options.md#chalkosstorageexecpaths), such as
+the root of a container runtime that a flavor runs, where container images live. The base declares
+none. A Volume allows execution only when its `spec.exec` is true.
 [Mount options](../../reference/image-layout.md#mount-options) lists every mount.
 
 chalkos's units also get a mount namespace in which only the store allows execution, through
 systemd's `NoExecPaths=/` and `ExecPaths=/nix/store`. These are the oneshots that load the
-config, apply Links, decide a boot's health and prepare Kubernetes and containerd; the console
-and chalkd's serial log; the NixOS firewall, chrony and FRR; the cluster registry; the router's
-firewall, Kea, Unbound and dnsmasq; the QEMU guest agent, which also runs systemd's power
-commands from a `/sbin` of its own;
-and the transient units in which chalkd runs renderers, checks, validators, command facts,
-diagnostics and an image's checker. Even an exec path or a Volume with `spec.exec` does not let
+config, apply Links and decide a boot's health; the console and chalkd's serial log; the NixOS
+firewall and chrony; the QEMU guest agent, which also runs systemd's power commands from a `/sbin`
+of its own; and the transient units in which chalkd runs renderers, checks, validators, command
+facts, diagnostics, hook programs and an image's checker. Even an exec path or a Volume with `spec.exec` does not let
 them run a program from outside the store.
 
-A unit whose mounts the host must see gets no mount namespace of its own, so these four are bound
-by the mount options alone: chalkd, containerd, the kubelet and `chalkos-nat64.service`, which
-mounts the NAT64 instances' network namespaces on `/run/netns`. A unit of chalkos's modules that
+A unit whose mounts the host must see gets no mount namespace of its own, so chalkd, which mounts
+volumes and the ESP, is bound by the mount options alone. A unit of chalkos's modules that
 is neither on that list nor runs from the store alone fails chalkos's own checks.
 
 ## Units keep the capabilities they need
 
 Most of chalkos's units run with a capability bounding set of what they need, in a sandbox that
 also makes the system read-only and hides devices, home directories and kernel settings. The
-sandbox starts from no capabilities and Unix sockets alone, and a unit names what it adds.
-FRR's daemons start as root, keep the capabilities each one asks for and run as the `frr` user;
-`frr.service`, which fills their config in, keeps `CAP_DAC_OVERRIDE` alone. The NixOS firewall
-and the router's firewall keep `CAP_NET_ADMIN`, and the oneshots that write containerd's
-registry hosts and settings and the kubelet's registry credentials keep none.
+sandbox starts from no capabilities and Unix sockets alone, and a unit names what it adds. The
+NixOS firewall keeps `CAP_NET_ADMIN`.
 
 Some units keep every capability, each for a reason that chalkos's checks record: chalkd, the
-oneshots that apply the config at boot, decide a boot's health, apply Links, pass DHCP's time
-servers to chrony, prepare Kubernetes and its control plane's ports and make NVIDIA's devices;
-the kubelet; containerd, less `CAP_SYS_MODULE` and `CAP_MAC_ADMIN`; and systemd's own units. A
+oneshots that apply the config at boot, decide a boot's health, apply Links and pass DHCP's time
+servers to chrony; and systemd's own units. A
 unit of chalkos's modules that has no bounding set and is not on that list fails chalkos's own
 checks.
 
@@ -324,12 +294,9 @@ IPE policy that allows the store by its verity root hash. Each image carries its
 booted system starts. The kernel checks the signature against the certificates in the firmware's
 db.
 
-No container holds `CAP_SYS_MODULE` or `CAP_MAC_ADMIN`, privileged or not: containerd's
-capability bounding set leaves both out. A pod that needs a module gets it from the image, loaded
-at boot or on demand by the kernel. An image built with
-[`chalkos.kubernetes.containerd.allowMacAdmin`](../../reference/image-options.md#chalkoskubernetescontainerdallowmacadmin)
-gives privileged containers `CAP_MAC_ADMIN` back, for workloads such as the Security Profiles
-Operator.
+A workload that needs a module gets it from the image, loaded at boot or on demand by the kernel.
+A flavor that runs containers keeps `CAP_SYS_MODULE` and `CAP_MAC_ADMIN` out of its container
+runtime's capability bounding set, so no container can load a module or switch the policy off.
 
 chalkd reads securityfs, the initrd's record of the load and the boot's audit records, and
 reports the policy's state in every mode, on the installer and in maintenance mode too.
@@ -356,8 +323,7 @@ privileged access, as access to a BMC is.
 Through chalkd's console socket, the console reads what a reader reads: the node's information,
 status, disks and journal, and the status of the image's flavor. chalkd also lets it run the
 diagnostics of readers, those of operators while its actions are on, and none of admins. The
-console runs the ones its tabs show, such as the DHCP leases of a router, which need the operator
-role through chalkctl.
+console runs the ones its tabs show, which need the operator role through chalkctl.
 
 Its actions reboot and shut down the node, roll back its image and its config, and clear its
 fence. Through chalkctl, the first three need the operator role and the config rollback the admin
@@ -378,7 +344,7 @@ runs no console, and chalkd serves no console socket.
 ## What each attacker position reaches
 
 The table lists what an attacker reaches from each position, what stops them going further, and
-the section that explains it. The rows on pods and control planes need the Kubernetes flavor.
+the section that explains it.
 
 | Position | Reaches | Stopped by | More |
 | --- | --- | --- | --- |
@@ -387,14 +353,11 @@ the section that explains it. The rows on pods and control planes need the Kuber
 | The network, maintenance mode, image without `osCA` | Every method as an admin: installs the node with a config of their own, runs every diagnostic and enrols their Secure Boot keys in firmware in Setup Mode. | Nothing until the node is installed. | [Limits](#limits) |
 | A reader client file | Status, information, disks, the journal and the reader diagnostics of every node. The journal may quote config values, never Secret values. | The role in its certificate; its lifetime, a year by default; a rotation of `os-ca`. | [Roles and credentials](../../reference/access.md) |
 | An operator client file | A reader's access, and reboots, shutdowns, image rollbacks, operator diagnostics and upgrades without config. With Secure Boot, only to images signed with the db key. | The role; Secure Boot; 90 days by default; a rotation of `os-ca`. | [Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed) |
-| An admin client file | Every method of every node: reads and delivers config, resets volumes, bootstraps and rotates. With the Kubernetes flavor, `Addon` documents apply objects to the cluster. No CA key, so it issues no certificate of the cluster. It still installs a node in maintenance mode, with a CA of its own that the node then trusts. | 30 days by default; a rotation of `os-ca`. | [Clients authenticate with the secrets file or a client file](#clients-authenticate-with-the-secrets-file-or-a-client-file), [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
-| A node certificate | The hooks of the role `node` on the nodes of its own cluster: with the Kubernetes flavor, `issue-node-certificate` on a control plane, for its own name. No other method. | The role `node`; the node CAs of its cluster; `chalkctl node revoke`; a rotation of the cluster's `node-ca` or of `os-ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
-| Root on a worker | The node key, the disk keys through the TPM, the kubelet's credentials and the Secrets of the pods bound to the node, and the node's registry credentials. No CA key. | `chalkctl node revoke`; with the Kubernetes flavor, `--retire` or a rotation of the cluster's `cas` for the kubelet's credentials. | [A retired name's reads and certificates stay valid](../kubernetes/certificates.md#a-retired-names-reads-and-certificates-stay-valid) |
-| Root on a control plane, or its unlocked disk | A worker's reach, and the node CA and every Kubernetes CA key: node certificates and full access to the cluster's Kubernetes. | Rotations of `os-ca` and `cas`. | [Kubernetes certificates](../kubernetes/certificates.md#limits) |
+| An admin client file | Every method of every node: reads and delivers config, resets volumes and rotates. No CA key, so it issues no certificate of the cluster. It still installs a node in maintenance mode, with a CA of its own that the node then trusts. | 30 days by default; a rotation of `os-ca`. | [Clients authenticate with the secrets file or a client file](#clients-authenticate-with-the-secrets-file-or-a-client-file), [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
+| A node certificate | The hooks of the role `node` on the nodes of its own cluster, which a flavor gives. No other method. | The role `node`; the node CAs of its cluster; `chalkctl node revoke`; a rotation of the cluster's `node-ca` or of `os-ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
+| Root on a node | The node key, the disk keys through the TPM, the node's registry credentials and whatever the image's services hold. No CA key, unless the node holds its cluster's node CA: then node certificates of that cluster. | `chalkctl node revoke`; a rotation of the cluster's `node-ca` or of `os-ca`. | [The node key can be copied](trust.md#the-node-key-can-be-copied) |
 | A stolen disk | Nothing: the disk is sealed to its machine's TPM. | The TPM and PCR 7. | [Chain of trust](trust.md#whoever-controls-the-tpm-controls-the-disk-keys) |
 | A stolen machine | Its disks unlock under the same PCR 7: for any image signed with the db key and, when db holds Microsoft's UEFI CA, for binaries it signed. | dbx entries for the old images; enrolling with `--option-roms` in place of `--microsoft`, into a db that holds no Microsoft CA: enrolment appends to db, so certificates the firmware kept stay, and `chalkctl secureboot enroll` lists them as db before. | [Limits](#limits) |
-| An unprivileged pod | What Kubernetes RBAC and Pod Security admission allow it. No module load, as no container holds `CAP_SYS_MODULE`. | Kubernetes; containerd's capability bounding set; the IPE module policy. | [How Kubernetes runs on a node](../kubernetes/overview.md#limits) |
-| A privileged pod | Root on its node, through the host's mounts and systemd. No module from outside the image; switching IPE off is reported as tampered. | Pod Security admission, which decides who runs one. | [Kernel modules load from the image alone](#kernel-modules-load-from-the-image-alone) |
 | The console or the BMC | What a reader reads, reader and operator diagnostics, reboot, shutdown and rollbacks of the image and the config; the firmware setup. No install, config or shell. | `chalkos.console.actions.enable`; physical security of the machine and the BMC's network. | [The console acts for whoever sits at the machine](#the-console-acts-for-whoever-sits-at-the-machine) |
 | The holder of the db key | Images and module policies every node accepts, which unseal the disks on a machine the holder can boot. Installing them takes an operator client file, or the machine. | Revoking the key through dbx, which changes PCR 7. | [The signing keys never reach a node](trust.md#the-signing-keys-never-reach-a-node) |
 
@@ -413,10 +376,8 @@ the section that explains it. The rows on pods and control planes need the Kuber
   Clearing the keys in the firmware setup undoes it.
 - The revocation lists refuse certificates by name, on chalkd alone. A leaked client file is
   refused once its name is revoked, as [Certificates](certificates.md#a-revocation-list-refuses-certificates-by-name)
-  explains, but a leaked kubeconfig stays valid until it expires or the Kubernetes CA is rotated.
-  The default lifetimes keep that time short for the files that grant the most: a day for a
-  kubeconfig and 30 days for an admin client file. With the Kubernetes flavor, retiring a node's
-  name shuts out its kubelet, with the gaps listed under [A retired name's reads and certificates stay valid](../kubernetes/certificates.md#a-retired-names-reads-and-certificates-stay-valid).
+  explains. A flavor's own credentials, which chalkd does not check, stay valid until the flavor
+  refuses them.
 - The console asks nobody for a credential. Anyone at the machine's keyboard, or with its BMC,
   reads what the console shows and uses its actions, unless the image turns the actions off.
 - The TPM unseals without a PIN for every boot under the same Secure Boot state, so a machine
@@ -446,29 +407,20 @@ the section that explains it. The rows on pods and control planes need the Kuber
   explains.
 - noexec stops a file from running as a program, but an interpreter can still read the file as a
   script. Hosts carry no shell.
-- The mount options bind the node's processes, not pods. runc mounts a pod's `hostPath` volumes
-  with flags of its own, so a pod that may mount host paths may run programs from them inside its
-  container; Pod Security admission decides which pods may.
-- With the Kubernetes flavor, `/var/lib/containerd` allows set-user-ID files, as container images
-  need them. A pod's `securityContext` restricts them.
-- chalkd, containerd, the kubelet and `chalkos-nat64.service` have no mount namespace of their
-  own, as the host must see the mounts they make, so `NoExecPaths` does not apply to them. They
-  are bound by the mount options alone. systemd's own units, and those of NixOS modules an
+- The mount options bind the node's processes, not containers. A container runtime mounts host
+  paths into a container with flags of its own, so a container that may mount host paths may run
+  programs from them.
+- An exec path declared with `suid` allows set-user-ID files, as container images need them.
+- chalkd has no mount namespace of its own, as the host must see the mounts it makes, so
+  `NoExecPaths` does not apply to it. It is bound by the mount options alone. systemd's own units, and those of NixOS modules an
   extension adds, keep the sandboxes they come with.
 - A unit that runs as root without capabilities can still ask systemd, over its socket, to start
-  any unit. chalkos's units that run so, such as the router's reconcilers, call systemctl for
-  what they do.
-- With the Kubernetes flavor, a `Registry`'s credentials serve the image pulls of every pod on the
-  node. chalkd keeps them in a `credentials.json` that only root reads, but the kubelet hands them
-  to containerd for any pod whose image names the `Registry`'s host, and containerd sends them to
-  that host's mirror endpoints as well, as
-  [How Kubernetes runs on a node](../kubernetes/overview.md#pods-pull-private-images-with-node-credentials)
-  describes.
+  any unit. A unit that runs so is one that calls systemctl for what it does.
 - Any process with `CAP_MAC_ADMIN` in the host's user namespace can switch IPE to permissive with
   one write to `/sys/kernel/security/ipe/enforce`, and can activate any policy signed with a key
   in db whose version is not lower. chalkos detects both and reports the policy as tampered, but
-  cannot prevent them. A privileged pod that also mounts the host's `/run` can ask systemd to run
-  any program as host root. Restrict privileged pods with Pod Security admission.
+  cannot prevent them. A privileged container that also mounts the host's `/run` can ask systemd
+  to run any program as host root.
 - The kernel trusts every certificate in db to sign a module policy. On firmware that still holds
   Microsoft's certificates, a policy that Microsoft signed would load too. Enrol chalkos's keys
   without Microsoft's, as `chalkctl secureboot enroll` does.

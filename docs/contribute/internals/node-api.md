@@ -1,39 +1,37 @@
 ---
 title: "The node API in code"
-description: "Where the node API and the flavors' APIs are defined, how chalkd serves them and where their permissions live"
+description: "Where the node API is defined, how chalkd serves it and a flavor's API, and where their permissions live"
 ---
 
 # The node API in code
 
 [chalkd checks the role of every request](../../how-it-works/node/security.md#chalkd-checks-the-role-of-every-request) explains the API's roles; this page maps the API to the code.
 
-## Five proto files define the APIs
+## Three proto files define the APIs
 
-The API is defined in five files below `api/chalkos/`:
+The API is defined in three files below `api/chalkos/`:
 
 | File | What it holds |
 | --- | --- |
 | `node/v1/node.proto` | NodeService, which every image serves. |
-| `kubernetes/v1/kubernetes.proto` | The Kubernetes flavor's API. |
-| `router/v1/router.proto` | The router flavor's API. |
 | `hook/v1/hook.proto` | HookService, which runs a flavor's hooks, and what chalkd and a hook program exchange. |
 | `check/v1/check.proto` | What chalkd and an image's checker exchange. No client calls it, and the API reference leaves it out. |
 
 `buf generate` writes the Go code below `pkg/api/`. Comments in the proto files become the
 [Node API](../../reference/api.md) page, so they are written for users.
 
-chalkd serves NodeService and HookService over Connect on TCP port 50000 with mutual TLS. It mounts
-the service of each flavor plugin it is built with beside them.
+chalkd serves NodeService and HookService over Connect on TCP port 50000 with mutual TLS. A flavor
+with an API of its own defines it in its own repository and serves it through its chalkd plugin;
+chalkd mounts the service of each flavor plugin it is built with beside its own.
 
 ## Each method has a permission entry
 
 One table per API says which client role may call a method, and in which mode. NodeService's is
-`permissions` in `pkg/chalkd/server.go`. Each flavor plugin has its own `Permissions`, such as that
-of `pkg/chalkd/flavors/kubernetes`.
+`permissions` in `pkg/chalkd/server.go`. Each flavor plugin has its own `Permissions`.
 
 ```go
-nodev1connect.NodeServiceInfoProcedure: {Modes: rpc.AnyMode, Role: pki.RoleReader},
-kubernetesv1connect.KubernetesServiceBootstrapProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin},
+nodev1connect.NodeServiceInfoProcedure:        {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
+nodev1connect.NodeServiceApplyConfigProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Unfenced: dryRunRequest},
 ```
 
 A new method needs an entry there, because the authoriser refuses a method without one. For a
@@ -66,7 +64,7 @@ header. Two executors that read the same fences take the same generation, and wi
 both would run. The first to reach a node holds the generation there, and the other is refused:
 
 ```text
-fence lab/43 is held by chalkctl/alice@x1#3f9a, which cp1 accepted at 2026-12-02T10:44:31Z; take a newer one
+fence lab/43 is held by chalkctl/alice@x1#3f9a, which node1 accepted at 2026-12-02T10:44:31Z; take a newer one
 ```
 
 A call without the header never matches, so a tool that calls `NodeService.Fence` or any other
@@ -93,7 +91,7 @@ changes nothing. The authoriser keeps the newest token in memory, next to the fi
 check on the call's context. A handler calls it once it holds the lock that serialises its changes:
 
 ```go
-func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
+func (p *Plugin) Backup(ctx context.Context, req *acmedbv1.BackupRequest) (*acmedbv1.BackupResponse, error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	if err := rpc.FenceStill(ctx); err != nil {
@@ -115,16 +113,16 @@ fence was raised while it waited.
 A call that waited while the console cleared the fence passes the check, and chalkd does not store
 its token again: the node holds no fence until the next call that carries one.
 
-`DrainNode` of the Kubernetes flavor waits for pods for minutes, and checks the token before each
-round of evictions. A drain whose executor was replaced stops with `STALE_FENCE` and leaves the
-node cordoned.
+A flavor's method that waits for minutes, such as a drain of the node's workloads, checks the token
+before each round of work. A drain whose executor was replaced then stops with `STALE_FENCE` and
+leaves the node as the last round left it.
 
 ### Fences are per node
 
 Each node keeps its own fence, and nothing spreads a token from one node to another. An executor
 fences, before it acts, every node it may act through and every node its cluster-level effects
-reach: for Kubernetes, every control plane it may send `DrainNode`, the hook `revoke` or an etcd call
-to, and every node whose membership or workloads those calls change. A node it never fenced still
+reach: for a flavor with coordinators, every coordinator it may send a hook call or a flavor's
+method to, and every node whose membership or workloads those calls change. A node it never fenced still
 admits the older executor.
 
 ### A fence nobody can satisfy

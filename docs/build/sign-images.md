@@ -136,19 +136,18 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
-  flavor: kubernetes
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: servers}
 spec:
   clusterRef: {name: cluster}
   imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
+    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
 
 Signing leaves the store and its root hash as they are, so `chalkctl status` compares a node with
@@ -203,7 +202,7 @@ copy of an image directory with them, and `chalkctl upgrade --image` takes the c
 ```sh
 rm -rf images/node-kvm-signed
 chalklab sign images/node-kvm --out images/node-kvm-signed
-chalkctl upgrade --image images/node-kvm-signed --allow-downtime
+chalkctl upgrade --image images/node-kvm-signed
 ```
 
 The upgrade reads the lab's fleet documents, which `$CHALKOSFLEET` names once you export it as

@@ -107,7 +107,7 @@ flowchart LR
 
 The data and the hash tree both use 4 KiB blocks. dm-verity refuses blocks smaller than a disk's
 logical block size, so 512-byte blocks would not open on 4Kn disks. 4 KiB blocks also make the
-tree an eighth of the size, about 2 MiB for an image with Kubernetes.
+tree an eighth of the size, about 2 MiB for a store of 250 MiB.
 
 The initrd finds the store by its partition UUIDs, never by its labels. systemd derives both from
 the root hash: the data partition's UUID is the hash's first 128 bits, and the hash tree's is its
@@ -154,7 +154,7 @@ is empty, so systemd-boot orders the image's entries by their generation. chalkd
 whose image ID or platform differs from the node's. [os-release fields](../../reference/os-release.md)
 lists every field.
 
-The UKI is about 44 MiB for an image with Kubernetes. Most of it is the initrd, which carries the
+The UKI is about 44 MiB. Most of it is the initrd, which carries the
 file system tools systemd-repart needs to create volumes, and the libraries of systemd's TPM and
 crypto support.
 
@@ -213,22 +213,20 @@ of its module tree, and module groups pick what the tree keeps. Most groups name
 the tree, so a kernel update brings a subsystem's new drivers along. The module of a feature
 declares the group the feature needs and adds it while the feature is on. The base groups
 (`storage`, `network`, `virtualisation`, `filesystems`, `firewall` and `platform`) keep about a
-third of the kernel's 7,300 modules, about 45 MiB of the full tree's 145 MiB, and an image with
-Kubernetes adds the `kubernetes` group. A missing module fails the build, not the boot. The build
+third of the kernel's 7,300 modules, about 45 MiB of the full tree's 145 MiB, and a flavor's
+module adds the groups its services need. A missing module fails the build, not the boot. The build
 checks that every module the image loads by name, and every dependency of a module in the tree,
 is in the tree. Out-of-tree modules from NixOS's `boot.extraModulePackages` are always included
 whole. The tree holds them as files of its own, beside the kernel's, so it is the image's one
-module tree: the running system and the initrd load from it, and on an image with Kubernetes
-`/lib/modules` leads to it, so a pod that mounts `/lib/modules` reads the modules without the
-store.
+module tree: the running system and the initrd load from it, and `/lib/modules` leads to it, so a
+container that mounts `/lib/modules` reads the modules without the store.
 
 The system path holds none of NixOS's default packages, because nodes have no logins. It holds
 what the image's own modules put there, such as systemd, less, nftables, kmod and the mount
 helpers, and what the image's modules add. Each service names the tools it runs in its own path.
 [`chalkos.debug.tools`](../../reference/image-options.md#chalkosdebugtools) adds bash, coreutils, grep, sed,
-findutils, procps, iproute2 and util-linux, and crictl on images with Kubernetes.
-[Status, logs and the console](../../operate/status-and-logs.md#reach-the-nodes-tools-through-kubectl-debug)
-shows how they are reached.
+findutils, procps, iproute2 and util-linux. Nodes have no logins, so a flavor that runs workloads
+reaches the tools from a privileged workload on the node.
 
 A platform's modules come before the image's own in each of its images. chalkos's `metal` platform
 sets the kernel's consoles to the first serial port and the screen, the screen last, so the screen
@@ -241,9 +239,9 @@ show how an image author changes each of these.
 
 ## Every build leaves room for the next image
 
-An image with Kubernetes for `metal` measures about 246 MiB of store data, a 2 MiB hash tree and a
-44 MiB UKI. For `kvm` the store is 6 MiB larger. An upgrade sends those three parts, about 300 MiB
-per node. The raw image is 4.2 GiB of apparent size, mostly the empty room of its slot, and sparse
+An image whose store holds about 250 MiB of data has a 2 MiB hash tree and a 44 MiB UKI. The
+`kvm` platform adds about 6 MiB of store. An upgrade sends those three parts, about 300 MiB per
+node for such an image. The raw image is 4.2 GiB of apparent size, mostly the empty room of its slot, and sparse
 on disk.
 
 Every image build checks that the image leaves room for the next one. The build fails when:

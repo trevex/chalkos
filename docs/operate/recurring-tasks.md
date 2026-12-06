@@ -14,7 +14,7 @@ In short:
 ```sh
 chalkctl status <node>          # the certificates: section shows what expires when
 chalkctl client new --name=<name> --role=<role> --secrets=secrets.age --overwrite
-chalkctl rotate lab/node-ca --secrets=secrets.age   # each cluster's node CA
+chalkctl rotate site/node-ca --secrets=secrets.age  # each cluster's node CA
 nix flake update chalkos        # after changing the input's tag; then rebuild, validate and upgrade
 ```
 
@@ -32,12 +32,10 @@ chalkctl itself warns about a client file in the last third of its lifetime.
 | What | Lifetime | Renewed by | What you do |
 | --- | --- | --- | --- |
 | Client file | 30 days (admin), 90 days (operator), 1 year (reader), or `--ttl` | nobody | Issue a new one before it expires. |
-| Admin kubeconfig | 1 day, or `--ttl` | nobody | Write a new one with `chalkctl kubeconfig`. |
-| Node certificate | 1 year | chalkd, on a node with Kubernetes | Run `chalkctl node renew <node>` on a node without Kubernetes. |
-| Control plane and kubelet certificates | 1 year | the control plane and the kubelet | Nothing, unless status adds a note. |
+| Node certificate | 1 year | chalkd, on a node whose image's flavor issues node certificates | Run `chalkctl node renew <node>` on any other node. |
 | Node CA | 5 years | nobody | Rotate it in its last 18 months. |
 | OS CA | 10 years | nobody | Rotate it in its last year. |
-| Kubernetes, front-proxy, etcd and kubelet serving CAs | 10 years | nobody | Rotate them in their last year. |
+| CAs and keys the images declare as managed materials | as declared | nobody | Rotate them before they expire. |
 | Secure Boot certificates | 20 years | nobody | Nothing: firmware does not check their validity. |
 
 [Certificates](../reference/certificates.md) lists every certificate, its renewal point and the
@@ -48,13 +46,13 @@ notes status shows.
 - Issue a new client file with
   [Issue a client file per person](access.md#issue-a-client-file-per-person). `--overwrite` replaces
   an existing file.
-- Renew the node certificate of a node without Kubernetes with
+- Renew the node certificate of a node that cannot renew it on its own with
   [Renew node certificates](access.md#renew-node-certificates), before it expires.
 - Rotate the node CA with
   [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires), and the
   OS CA with [Rotate the OS CA](access.md#rotate-the-os-ca).
-- Rotate the Kubernetes, front-proxy, etcd and kubelet serving CAs with
-  [Rotate the Kubernetes CAs and keys](../kubernetes/rotate-kubernetes-cas.md).
+- Rotate the materials the images declare with `chalkctl rotate <cluster>/<name>`, as
+  [Choose what to rotate](access.md#choose-what-to-rotate) describes.
 
 Put the dates in a calendar when you install the cluster. A rotation runs in phases that every
 node confirms, so plan it for a time when every node is up.
@@ -80,10 +78,8 @@ Back up these files to a place apart from the workstation:
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes.
 - The password of each node whose encryption fallback is a password. Nothing else holds it.
 
-With the Kubernetes flavor, the cluster's state lives in etcd on the control planes. chalkos has no
-etcd backup or restore yet; the [roadmap](../contribute/roadmap.md#smaller-items) lists it. Three
-control planes survive the loss of a machine, but they do not bring back an object that someone
-deleted. Back up what the workloads keep with a tool that works at the Kubernetes level.
+chalkos backs up no workload data. Back up what the workloads keep in VAR and in volumes with a
+tool that suits them.
 
 ## Upgrade chalkos itself
 

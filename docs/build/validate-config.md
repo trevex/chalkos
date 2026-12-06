@@ -16,10 +16,6 @@ A validator reads the documents of the kinds it names and prints the refusals it
 runs every validator after the change rules and before the outputs render. A refusal, or a
 validator that fails, refuses the whole delivery, and the node keeps the config it runs.
 
-See it in a full extension:
-[Refuse an interface the node does not configure](../guides/bgp-extension.md#refuse-an-interface-the-node-does-not-configure)
-of the BGP guide checks bird's interfaces against the node's `Network` documents.
-
 ## Before you begin
 
 You need a kind of your own, as [Declare a config kind](declare-a-kind.md) declares one. Prefer
@@ -168,8 +164,8 @@ changed. Then the node runs the validator and refuses the delivery, and chalkctl
 node's refusal after `the config is refused:`. The node changed nothing.
 `chalkctl config apply --dry-run` prints the same refusal without a delivery.
 
-`chalkctl validate` accepts such a config: chalkctl runs only the validators it links, the router
-flavor's `router` on router images, and an image's own validator runs on the node alone.
+`chalkctl validate` accepts such a config: chalkctl runs only the validators it links, which a
+flavor's chalkctl plugin provides, and an image's own validator runs on the node alone.
 
 ## If it fails
 
@@ -188,27 +184,6 @@ image's store is on the target disk.
 
 A validator runs in the renderers' [sandbox](../reference/extension-runtime.md#sandbox), within
 its limits of time and space.
-
-## Built into chalkos
-
-A router image declares the [validator `router`](../reference/builtins.md#validator-router). It
-checks what the router kinds' documents and the `Network` documents mean together: which links
-networkd puts in which VRF, and those links against the firewall's zones, the NAT rules, the
-management interfaces, the policy routes' `in`, the BGP peers, the NAT64s, the resolvers and the
-DHCP subnets and relays. chalkctl links the same code, so `chalkctl validate` and
-`chalkctl config apply` run it before they send anything, and the node runs it again as
-`chalkos-render validate router`. It refuses the VRFs' links first. The checks that read the
-links run once those pass, and report every fault they find at once.
-
-The router guide lists its messages and their fixes, beside those of the renderers, which run on
-the node alone:
-
-- [Separate routing with VRFs](../router/vrfs.md#fix-a-refused-delivery)
-- [Route with BGP](../router/bgp.md#fix-a-refused-delivery)
-- [Route traffic by policy](../router/policy-routing.md#fix-a-refused-delivery)
-- [Translate to IPv4 and resolve names](../router/nat64-and-dns.md#fix-a-refused-delivery)
-- [Lease addresses with DHCP](../router/dhcp.md#fix-a-refused-delivery)
-- [Filter and translate traffic](../router/firewall-and-nat.md#fix-a-refused-delivery)
 
 ## What next
 

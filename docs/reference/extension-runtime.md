@@ -26,7 +26,7 @@ six attributes:
 | `description` | One sentence on what the rule guards. The reference pages show it, and errors and refusals without a message name the rule by it. The rule never reads it. |
 
 A rule without either message names the rule and the kind or field that declares it, such as
-`the config does not meet the rule "A Peer keeps its AS number." of Peer spec.asn`. The rule's
+`the config does not meet the rule "A Database keeps its port." of Database spec.port`. The rule's
 `description` names it, or else its text, cut to 80 characters. The image's build warns of such a
 rule.
 
@@ -46,7 +46,7 @@ config is the baseline also when the delivered config is for another image, as i
 | `oldSelf` | a field's or a spec's | The field's value, or the spec, in the running config's document of the same kind and name; for a kind a node holds once, its document whatever its name. |
 | `documents` | a kind's | The delivered documents of the kind, by name. |
 | `oldDocuments` | a kind's | The running config's documents of the kind, by name. |
-| `config` | every | The whole delivered config by apiVersion, kind and name: `config["bgp.example.org/v1alpha1"].Peer["router"]`. |
+| `config` | every | The whole delivered config by apiVersion, kind and name: `config["db.acme.example/v1"].Database["main"]`. |
 | `oldConfig` | every | The running config, in the same shape. |
 | `node.name` | every | The node's name in the fleet documents, which its node certificate carries. |
 | `node.addresses` | every | The node's static addresses in the delivered config: the `Address=` values of its Network documents that are IP addresses, without prefix length, in the order of the networks' names, as its node certificate names them. A list of strings; compare them with `ip()`, which takes every spelling of an address alike. |
@@ -54,8 +54,8 @@ config is the baseline also when the delivered config is for another image, as i
 
 Every value of a `Secret` is its SHA-256 in these variables, so a rule can tell that a secret
 changed without reading it. Each `data` and `stringData` value of a Secret object that a document
-embeds, an object of `apiVersion: v1` and `kind: Secret` such as a Kubernetes Secret in an
-`Addon`, is its SHA-256 as well. Maps iterate in the order of their keys, so a list built from the
+embeds, an object of `apiVersion: v1` and `kind: Secret` as a field of an extension's kind may
+carry, is its SHA-256 as well. Maps iterate in the order of their keys, so a list built from the
 names of `documents` is sorted.
 
 A rule binds `self` to a path through the properties of objects. It cannot sit on the items of a
@@ -75,7 +75,7 @@ kind's schema:
   the build.
 - A `nullOr` submodule is the object or `null`. Every other value is `dyn`, which the build does
   not check: a float, a `nullOr` of anything but a submodule, a port range and an embedded
-  Kubernetes object.
+  object that allows any field.
 
 `config`, `oldConfig`, `document()` and facts are `dyn`.
 
@@ -99,7 +99,7 @@ An effect's `when` reads these variables:
 
 | Variable | Value |
 | --- | --- |
-| `config` | The config the node runs once the delivery is applied, by apiVersion, kind and name: `config["bgp.example.org/v1alpha1"].Peer["router"]`. |
+| `config` | The config the node runs once the delivery is applied, by apiVersion, kind and name: `config["db.acme.example/v1"].Database["main"]`. |
 | `oldConfig` | The config before the delivery, in the same shape. |
 | `node.name` | The node's name, which its node certificate carries. |
 | `node.addresses` | The node's static addresses in the config it runs once the delivery is applied, as rules read them. |
@@ -140,7 +140,7 @@ functions:
 
 | Function | Result |
 | --- | --- |
-| `document(kind, name)` | The document of the kind by that name, as `config` holds it, or `null` when the config holds none or `name` is `null`. `kind` is a string literal naming a kind the image declares, without its group, as in `document("Peer", self)`; another kind fails the build. |
+| `document(kind, name)` | The document of the kind by that name, as `config` holds it, or `null` when the config holds none or `name` is `null`. `kind` is a string literal naming a kind the image declares, without its group, as in `document("Database", self)`; another kind fails the build. |
 | `cidr(s)` | The address range `s`, with its address masked, so `cidr("10.244.1.0/16") == cidr("10.244.0.0/16")`. |
 | `<cidr>.ip(n)` | The address `n` places after the range's first, which must lie in the range: `cidr("10.96.0.0/12").ip(10)` is `10.96.0.10`. |
 | `<cidr>.last()` | The range's last address, its IPv4 broadcast address: `cidr("192.0.2.0/24").last()` is `192.0.2.255`. `<cidr>.ip(0)` is its first. |
@@ -154,7 +154,7 @@ functions:
 | `isSize(s)` | Whether `bytes(s)` reads `s`: digits with an optional K, M, G, T or P suffix, below 8 EiB. |
 | `portRange(p)` | The ports of `p`, a port as an int or a range `"<first>-<last>"`, as a map of `first` and `last`: `portRange("8000-8100").last` is `8100`, `portRange(22).first` is `22`. A port as a string works too: `portRange("22")` is the range of port 22 alone. Both lie from 1 to 65535, and `first` is no higher than `last`. |
 | `isDNSName(s)` | Whether `s` is a DNS name in lower case without the root's dot, of 253 characters at most: labels of letters, digits, `-` and `_`, each of 63 characters at most, that start with a letter, a digit or `_` and end with a letter or a digit, or are `_` alone. |
-| `isRecordData(type, s)` | Whether `s` is data a DNS record of the type holds, as the router's resolver takes it: an IPv4 address for `A` and an IPv6 address for `AAAA`, both without a zone, and for `AAAA` not an IPv4-mapped address such as `::ffff:192.0.2.1`; a name `isDNSName` takes for `CNAME` and `PTR`; a preference and a name for `MX`, and a priority, a weight, a port and a name for `SRV`, a single space apart, each number from 0 to 65535 without leading zeros; and 1 to 255 printable characters without quotes or backslashes for `TXT`. |
+| `isRecordData(type, s)` | Whether `s` is data a DNS record of the type holds, as a DNS server takes it: an IPv4 address for `A` and an IPv6 address for `AAAA`, both without a zone, and for `AAAA` not an IPv4-mapped address such as `::ffff:192.0.2.1`; a name `isDNSName` takes for `CNAME` and `PTR`; a preference and a name for `MX`, and a priority, a weight, a port and a name for `SRV`, a single space apart, each number from 0 to 65535 without leading zeros; and 1 to 255 printable characters without quotes or backslashes for `TXT`. |
 
 `document()` reads one document at the cost of one step, so a rule that loops over a list of
 names and reads each named document costs as one loop. `isDNSName` and `isRecordData` cost a step
@@ -189,7 +189,7 @@ A refusal does not leak a secret or a fact's content that the rule only compared
 
 - A rule that cannot be evaluated refuses the delivery with the rule, named as a refusal without
   a message names it, and the kind of error alone, such as
-  `cannot check: Peer/router: spec.asn: the rule "A Peer keeps its AS number." cannot be evaluated: no such key`. The kind is
+  `cannot check: Database/main: spec.port: the rule "A Database keeps its port." cannot be evaluated: no such key`. The kind is
   one of `no such key`, `index out of bounds`, `no such overload`, `unknown time zone`,
   `invalid input to a function`, `the image's rule is too costly for this config`, `overflow`,
   `division by zero` and `conversion error`. An error of chalkos's functions names the
@@ -197,7 +197,7 @@ A refusal does not leak a secret or a fact's content that the rule only compared
   that the rule cannot be evaluated.
 - A rule that reads a field the schema declares and the document lacks names the field, a name
   from the schema rather than a value:
-  `cannot check: Peer/router: spec: the rule "self.asn > 0" cannot be evaluated: no such key: asn, a field the config leaves out; test it with has() first`.
+  `cannot check: Database/main: spec: the rule "self.port > 0" cannot be evaluated: no such key: port, a field the config leaves out; test it with has() first`.
   A rule that looks a key up by a value, as `self.labels[self.name]` does, names no missing key,
   since the key can be a value. A loop's lookup of `documents[n]` or `oldDocuments[n]` counts as
   none.
@@ -272,7 +272,7 @@ leads to under that name, so `lsmod` would run as `kmod`.
 | `refuse <kind> <name> <path> <message>` | Stops the render and refuses the config with a refusal of those four fields, as the [refusal report](#refusal-report) describes. |
 
 A key that a document lacks, or that holds null, prints as nothing, so `{{ .spec.password }}`
-prints nothing for a `Peer` without a password. A key below a missing one, such as
+prints nothing for a `Database` without a password. A key below a missing one, such as
 `.spec.missing.name`, fails the render.
 
 ## Program contract { #program-contract }
@@ -318,12 +318,12 @@ A renderer or a validator refuses a config by printing a report of refusals on s
 one JSON object:
 
 ```json
-{"refusals": [{"kind": "Peer", "name": "router", "path": "spec.asn", "message": "what is wrong and how to fix it"}]}
+{"refusals": [{"kind": "Database", "name": "main", "path": "spec.port", "message": "what is wrong and how to fix it"}]}
 ```
 
 - `kind` and `name` name the document. `name` takes the form of a document name.
-- `path` names the field, as written in the document, such as `spec.asn` or
-  `spec.neighbors[0].address`, without spaces or colons.
+- `path` names the field, as written in the document, such as `spec.port` or
+  `spec.replicas[0].address`, without spaces or colons.
 - `message` says what is wrong and how to fix it, on one line of at most 1 KiB.
 
 These rules decide what a report does:
@@ -357,20 +357,19 @@ refuses the files. The check runs in the renderer's sandbox, with these differen
 - Standard input holds the renderer's input, so a check can compare the files with the documents.
   The program that `chalkosLib.check.run` or `chalkosLib.check.each` runs gets no input.
 - `PATH` names no program of the image's store. A check names each program by its store path,
-  as `${bird}/bin/bird` does.
+  as `${acmedb}/bin/acmedb` does.
 - Unlike the renderer, the check may open netlink sockets. They reach the sandbox's own network
-  namespace, or one the check creates: the router's check runs
+  namespace, or one the check creates: a check of an nftables ruleset runs
   `unshare --map-root-user --net nft --check --file $OUT/ruleset.nft`, so the kernel checks the
   ruleset.
 
 Most checks run a service's own test of its config on the files.
 `chalkosLib.check.run [ "${pkgs.nftables}/bin/nft" "--check" "--file" "$OUT/ruleset.nft" ]` runs
-the program once, and `chalkosLib.check.each "*.conf" [ "${unbound}/bin/unbound-checkconf" "$FILE" ]`
+the program once, and `chalkosLib.check.each "*.conf" [ "${acmedb}/bin/acmedb" "check-config" "$FILE" ]`
 runs it once for each matching file. Both replace `$OUT` in the arguments, and `each` replaces
 `$FILE` too. What the program prints goes to the node's journal
 when it fails. A check that needs more, such as a file of stand-ins for credentials, is a program of its
-own, as the check of `bird-conf` in [Render bird.conf](../guides/bgp-extension.md#render-birdconf)
-is.
+own.
 
 An output without `check` has its files served as the renderer wrote them.
 
@@ -414,8 +413,8 @@ holds anything else, such as a directory with files in it or a link that does no
 render, the swap fails the output and leaves `dir` as it is. The built-in output `networkd` alone
 replaces what it finds at its `dir`, `/run/systemd/network`.
 
-`dir` must not be a unit's `RuntimeDirectory=`, such as `/run/bird` for a unit with
-`RuntimeDirectory=bird`: systemd makes that directory when the unit starts and removes it, with the
+`dir` must not be a unit's `RuntimeDirectory=`, such as `/run/acmedb` for a unit with
+`RuntimeDirectory=acmedb`: systemd makes that directory when the unit starts and removes it, with the
 link, when the unit stops. Take a path of the output's own, such as the default.
 
 The image's evaluation refuses a `dir` that breaks these rules:
@@ -470,7 +469,7 @@ Any other type fails the image's evaluation and names the field. A field of type
 like this:
 
 ```text
-error: chalkos.kinds.Peer.spec.keyFile: the option type absolute path has no JSON Schema mapping. Kinds accept str,
+error: chalkos.kinds.Database.spec.keyFile: the option type absolute path has no JSON Schema mapping. Kinds accept str,
 nonEmptyStr, strMatching, bool, int, ints.*, port, float, enum, nullOr, listOf, attrsOf,
 submodule and the types of chalkosLib.types.
 ```

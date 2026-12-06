@@ -16,8 +16,8 @@ builds the images its `images` list names.
 
 ## List the images
 
-This call builds three images: Kubernetes nodes for `metal` and `kvm`, and storage nodes without
-Kubernetes for `metal`:
+This call builds three images: database nodes for `metal` and `kvm`, which carry the flavor
+`acmedb` of the module `./acmedb.nix`, and storage nodes without a flavor for `metal`:
 
 ```nix
 images = chalkos.lib.mkImages {
@@ -28,12 +28,12 @@ images = chalkos.lib.mkImages {
     {
       name = "node-metal";
       platform = "metal";
-      modules = [ chalkos.nixosModules.kubernetes ];
+      modules = [ ./acmedb.nix ];
     }
     {
       name = "node-kvm";
       platform = "kvm";
-      modules = [ chalkos.nixosModules.kubernetes ];
+      modules = [ ./acmedb.nix ];
     }
     {
       name = "storage-metal";
@@ -56,7 +56,7 @@ An entry of `images` sets three things:
 
 - `name`, which names the image in the flake, in its os-release and in `chalkctl upgrade`.
 - `platform`, the kind of machine it runs on.
-- `modules`, the NixOS modules of the image: a flavor, a monitoring agent, a storage daemon, more
+- `modules`, the NixOS modules of the image: a flavor's module, a monitoring agent, a storage daemon, more
   kernel module groups or an extension's kinds and services.
 
 A name is lower-case letters, digits and dashes, and starts with a letter or digit. It becomes
@@ -69,96 +69,43 @@ of the same name. A renamed image matches no running node, so its first upgrade 
 
 ## Add a flavor
 
-A flavor is a predefined set of NixOS modules that chalkos ships. An image lists it in its
-`modules` like any other module, and it enables chalkos's own modules for the flavor:
+A flavor names what an image runs on top of chalkos's base, such as a database or a storage
+daemon, and tells chalkctl how to roll changes through the nodes that run it. An image's own
+module adds it: the module sets `chalkos.flavor`, declares the hooks chalkd calls for the flavor in
+`chalkos.hooks`, and the orchestration descriptor chalkctl's engine follows in
+`chalkos.orchestration`:
 
-- `chalkos.nixosModules.kubernetes` enables the Kubernetes flavor. Its images run containerd and
-  the kubelet, with etcd on control planes, and accept the kinds of `kubernetes.chalkos.dev`:
-  `Node`, `Cluster`, `Flannel` and `Addon`. They also run FRR, the flavor's BGP speaker, and accept
-  its kinds `BGPSpeaker` and `BGPPeer`, unless the image's modules set
-  [`chalkos.kubernetes.bgp.enable`](../reference/image-options.md#chalkoskubernetesbgpenable) to
-  `false`.
-- `chalkos.nixosModules.router` enables the router flavor. Its images forward IPv4 and IPv6
-  packets between their interfaces, accept the kinds of `router.chalkos.dev`, filter with the
-  router's own firewall in place of NixOS's and run FRR for BGP, Jool for NAT64, Unbound and Kea,
-  unless the image [leaves router features out](#leave-router-features-out).
-  [How a router works](../how-it-works/router/overview.md) describes the flavor.
-
-An image lists one flavor at most, and the build refuses an image with both. An image without a
-flavor, such as `storage-metal` above, runs chalkos's base alone: chalkd, config, storage,
-networking and upgrades, with no kubelet, etcd or containerd.
-
-## Leave router features out
-
-A router image carries every router feature unless its modules leave one out. Each feature has
-an image option, `true` by default. Set it to `false` in the image's modules to leave the
-feature's software, kinds, outputs, units and diagnostics out of the image:
-
-```nix
+```nix title="acmedb.nix"
+{ chalkosLib, config, pkgs, ... }:
+let
+  program = pkgs.callPackage ./hooks { };   # a Go program built with pkg/hook
+in
 {
-  name = "edge-metal";
-  platform = "metal";
-  modules = [
-    chalkos.nixosModules.router
-    {
-      chalkos.router = {
-        nat64.enable = false;
-        dhcp.enable = false;
-        dhcpRelay.enable = false;
-      };
-    }
-  ];
+  chalkos.flavor = "acmedb";
+  services.acmedb.enable = true;
+  chalkos.hooks.local-ready = chalkosLib.hook { inherit program; role = "reader"; };
+  # The node is healthy once its database serves.
+  chalkos.orchestration.health.node = [ config.chalkos.hooks.local-ready ];
 }
 ```
 
-The router flavor has these features:
+The image's `/etc/chalkos/flavor` holds the name, from which chalkd learns the flavor whose hooks it
+serves. [Write a hook](write-a-hook.md) writes the hook program, and
+[Orchestrate a flavor](orchestrate-a-flavor.md) the descriptor, for the same flavor `acmedb`. The
+test images of the chalkos repository carry a flavor of this kind, `chalktest`, in
+`modules/testing/hooks.nix`.
 
---8<-- "docs/includes/features-router.md"
+An image carries one flavor at most. Two modules that set `chalkos.flavor` to different names fail
+the evaluation, which names both. An image without a flavor, such as `storage-metal` above, runs
+chalkos's base alone: chalkd, config, storage, networking, time and upgrades, and the units and
+kinds of its own modules. chalkctl rolls changes through its nodes with the defaults of a plain
+image.
 
-The firewall, VRFs, policy routing and the kernel's forwarding settings run no daemon of their
-own, so every router image carries them.
-
-The binary cache does not hold Kea built without its database backends, so the first build of a
-router image with DHCP after a nixpkgs update compiles it, about 5 minutes on 16 cores.
-
-A node whose image leaves a feature out refuses documents of its kinds. `chalkctl validate` and
-`chalkctl config apply` report that the image `does not accept kind "BGP"`, and chalkd refuses
-an upgrade to such an image while the node's config holds them. To drop a feature from running
-nodes, remove its documents from their config with `chalkctl config apply` first, then upgrade
-them to the new image. `chalkctl status` prints no line of a feature the image leaves out.
-
-## Choose Kubernetes features
-
-The Kubernetes flavor has features of its own. `bgp`, `registry`, `ceph` and `kubevirt` are on by
-default; `longhorn` and `nvidia` are off, as only clusters that run Longhorn or NVIDIA's GPU
-operator need what they add. This image leaves KubeVirt's modules out and adds what Longhorn
-needs on the host:
-
-```nix
-{
-  name = "node-metal";
-  platform = "metal";
-  modules = [
-    chalkos.nixosModules.kubernetes
-    {
-      chalkos.kubernetes = {
-        kubevirt.enable = false;
-        longhorn.enable = true;
-      };
-    }
-  ];
-}
-```
-
-The Kubernetes flavor has these features:
-
---8<-- "docs/includes/features-kubernetes.md"
-
-A node's kernel loads modules only from its image, and no pod can load one, so a workload that
-needs a kernel module runs only on images whose features carry it.
-[Storage and GPU workloads](../kubernetes/storage-and-gpu.md) shows how to run Rook and Ceph CSI,
-KubeVirt, Longhorn and NVIDIA's GPU operator on such images. As with the router, a node refuses
-the documents of a kind its image leaves out, such as `ClusterRegistry` without `registry`.
+Distributions built on chalkos ship their flavor as such a module. Kubernetes and router
+distributions built with chalkos live in
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos); both are frozen until they are rebuilt on
+chalkos's coming format release, and clusters that run them stay on chalkos v0.15.
 
 ## Add an image only for other software
 
@@ -184,53 +131,6 @@ whose nodes run the same software has one image per platform, and its nodes diff
 config. Because no cluster value is in the image, a cluster of fifty nodes on one platform builds
 one image.
 
-!!! note "Kubernetes: what the image fixes and what config sets"
-
-    An image with Kubernetes also fixes the kubelet's release, which the next section chooses,
-    and the pod network from `chalkos.cni.provider`: flannel or none, and the CNI plugins. The
-    node's config sets whether the node is a control plane or a worker, its labels, taints and
-    addresses, and the cluster's endpoint and Kubernetes settings: the images of every other
-    component, ranges, VIP, extra flags, flannel's MTU, registry mirrors and addons.
-
-    So one image with Kubernetes serves control planes and workers. Each node's
-    [`Node`](../reference/kinds.md#node) document makes it one or the other.
-
-## Choose the kubelet's release
-
-An image with Kubernetes runs the kubelet of one Kubernetes release. chalkos pins each of the
-three newest minor releases, the ones Kubernetes supports, to one patch release, and the image's
-nixpkgs does not change it. By default the image runs the newest.
-[`chalkos.kubernetes.version`](../reference/image-options.md#chalkoskubernetesversion) picks
-another of the three. Set it in the image's modules:
-
-```nix
-{
-  name = "node-metal";
-  platform = "metal";
-  modules = [
-    chalkos.nixosModules.kubernetes
-    { chalkos.kubernetes.version = "1.36"; }
-  ];
-}
-```
-
-The flake's [`lib.kubernetesReleases`](../reference/mkimages.md#kubernetes-releases) lists the
-minors with the patch release of each. Unless a binary cache holds the kubelet, the image's build
-compiles it from source, about two minutes on 16 cores. The image directory's
-`facts/kubernetes.json` names the kubelet's version, the patch release of 1.36 here.
-
-The `Cluster` document names the images of the control plane and kube-proxy apart from the
-kubelet. They may stay at a newer minor than the kubelet, within Kubernetes's
-[version skew policy](https://kubernetes.io/releases/version-skew-policy/), or follow the kubelet's
-minor. The image's checker holds them to that policy against its own kubelet, so
-`chalkctl validate` refuses an API server older than the kubelet or more than three minors newer.
-The lab template's `cluster/cluster.yaml` names the images of the newest release, which a kubelet
-two minors older accepts.
-
-A release the option does not offer, such as another patch release, needs
-[`chalkos.kubernetes.package`](../reference/image-options.md#chalkoskubernetespackage): a
-Kubernetes package whose `bin/kubelet` the image runs. Set one of the two options. An image that
-sets both to different minors fails to build and names both.
 
 ## Give each node its image
 
@@ -251,19 +151,19 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
-  flavor: kubernetes
+  flavor: acmedb
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: databases}
 spec:
   clusterRef: {name: cluster}
   imageName: node-metal
   nodes:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
+    db1: {address: 192.168.1.11, files: [nodes/db1.yaml]}
+    db2: {address: 192.168.1.12, files: [nodes/db2.yaml]}
+    db3: {address: 192.168.1.13, files: [nodes/db3.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
@@ -281,9 +181,9 @@ spec:
 ```
 
 `storage1` is in a cluster of its own because every image of a cluster carries the cluster's
-flavor, and `storage-metal` carries no Kubernetes flavor; it would refuse the `Cluster` document of
-`cluster/` too. A cluster's nodes that run different images of its flavor, such as GPU nodes of a
-Kubernetes cluster, are pools of the same cluster. Several storage nodes share the pool `storage`.
+flavor, and `storage-metal` carries no flavor; it would also refuse the documents of the `acmedb`
+kinds in `cluster/`. A cluster's nodes that run different images of its flavor, such as database
+nodes with GPUs, are pools of the same cluster. Several storage nodes share the pool `storage`.
 
 No check compares the software of two images. A node may move to another image with an upgrade.
 The node checks the config the upgrade carries against the new image's schemas before the image
@@ -319,7 +219,7 @@ model as a platform `r650`:
   platform = "r650";
   modules = [
     ./platforms/r650.nix
-    chalkos.nixosModules.kubernetes
+    ./acmedb.nix
   ];
 }
 ```
@@ -398,9 +298,9 @@ Left `null`, images carry no OS CA.
 The OS CA is the only cluster value an image carries, so images built
 with one serve that cluster alone, and images built without one serve any.
 
-No module reads the secrets file itself. chalkctl reads it where `--secrets` names it. The lab
-template's `.gitignore` keeps the plaintext `secrets.json` out of git, and so out of `/nix/store`,
-which copies a flake's tracked files.
+No module reads the secrets file itself. chalkctl reads it where `--secrets` names it. Keep a
+plaintext `secrets.json` out of git with a `.gitignore` entry, and so out of `/nix/store`, which
+copies a flake's tracked files.
 
 ## Limits
 
@@ -419,12 +319,11 @@ which copies a flake's tracked files.
 | Failure | Cause and fix |
 | --- | --- |
 | `mkImages` refuses an entry | Two entries share a name, or one is named `installer`. Rename it, as [List the images](#list-the-images) describes. |
-| The build refuses an image with both flavors | An image lists one flavor at most. Put each flavor in an image of its own. |
-| `does not accept kind "BGP"` | The image leaves the feature out. Remove its documents first, as [Leave router features out](#leave-router-features-out) describes. |
+| The build says that the image sets `chalkos.flavor` to two flavors | Two of its modules set `chalkos.flavor`. An image carries one flavor at most; put each flavor in an image of its own. |
+| `does not accept kind "Rack" of apiVersion "rack.example.org/v1alpha1"` | The node's image carries no module that declares the kind. Remove the documents from the node's config with `chalkctl config apply` first, then upgrade it to the image. |
 | chalkctl refuses an image of a cluster | The image does not carry the cluster's flavor, or the pool names an image the Fleet does not define. See [Give each node its image](#give-each-node-its-image). |
-| The build names `chalkos.kubernetes.version` and `chalkos.kubernetes.package` | Both are set, to different minors. Set one of them. |
 | The build names `chalkos.consoles` | `boot.kernelParams` holds a `console=` entry. Set the consoles in `chalkos.consoles`. |
-| The evaluation says to generate new secrets | `osCA` names a secrets file of another version than 3. Generate new secrets. |
+| The evaluation says to generate new secrets | `osCA` names a secrets file of another version than 4. Generate new secrets. |
 | `chalkctl upgrade --image` of a renamed image | A renamed image matches no running node. Name the nodes in its first upgrade. |
 
 ## What next

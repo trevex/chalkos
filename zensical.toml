@@ -20,10 +20,7 @@ nav = [
   { "Get started" = [
     "get-started/index.md",
     "get-started/what-is-chalkos.md",
-    { "Quick starts" = [
-      "get-started/quick-start-kubernetes.md",
-      "get-started/quick-start-router.md",
-    ] },
+    "get-started/quick-start.md",
     { "Before you install" = [
       "get-started/requirements.md",
       "get-started/decisions.md",
@@ -33,12 +30,7 @@ nav = [
   ] },
   { "Guides" = [
     "guides/index.md",
-    "guides/cluster-on-machines.md",
-    "guides/air-gapped.md",
     "guides/release-your-images.md",
-    "guides/cluster-api.md",
-    "guides/bgp-extension.md",
-    "guides/home-lab.md",
   ] },
   { "Operate nodes" = [
     "operate/index.md",
@@ -65,41 +57,6 @@ nav = [
       "operate/console.md",
       "operate/recover-node.md",
       "operate/troubleshooting.md",
-    ] },
-  ] },
-  { "Run Kubernetes" = [
-    "kubernetes/index.md",
-    { "Set up" = [
-      "kubernetes/plan.md",
-      "kubernetes/bootstrap.md",
-      "kubernetes/configure.md",
-      "kubernetes/ha-control-plane.md",
-      "kubernetes/cluster-registry.md",
-      "kubernetes/bgp.md",
-      "kubernetes/storage-and-gpu.md",
-    ] },
-    { "Maintain" = [
-      "kubernetes/upgrade-kubernetes.md",
-      "kubernetes/rotate-kubernetes-cas.md",
-      "kubernetes/troubleshooting.md",
-    ] },
-  ] },
-  { "Run a router" = [
-    "router/index.md",
-    { "Set up" = [
-      "router/set-up.md",
-      "router/firewall-and-nat.md",
-    ] },
-    { "Route" = [
-      "router/bgp.md",
-      "router/vrfs.md",
-      "router/policy-routing.md",
-    ] },
-    { "Serve the networks" = [
-      "router/nat64-and-dns.md",
-      "router/dhcp.md",
-      "router/wireguard.md",
-      "router/time-server.md",
     ] },
   ] },
   { "Build images" = [
@@ -150,22 +107,6 @@ nav = [
       "how-it-works/node/certificates.md",
       "how-it-works/node/upgrades.md",
     ] },
-    { "Kubernetes flavor" = [
-      "how-it-works/kubernetes/overview.md",
-      "how-it-works/kubernetes/control-plane.md",
-      "how-it-works/kubernetes/networking.md",
-      "how-it-works/kubernetes/certificates.md",
-      "how-it-works/kubernetes/upgrades.md",
-    ] },
-    { "Router flavor" = [
-      "how-it-works/router/overview.md",
-      "how-it-works/router/firewall.md",
-      "how-it-works/router/bgp.md",
-      "how-it-works/router/vrfs.md",
-      "how-it-works/router/policy-routing.md",
-      "how-it-works/router/nat64-and-dns.md",
-      "how-it-works/router/dhcp.md",
-    ] },
   ] },
   { "Reference" = [
     "reference/index.md",
@@ -177,7 +118,6 @@ nav = [
       { "chalkctl" = [
         { "Overview" = "reference/cli/chalkctl.md" },
         { "apply" = "reference/cli/chalkctl_apply.md" },
-        { "bootstrap" = "reference/cli/chalkctl_bootstrap.md" },
         { "client" = [
           { "Overview" = "reference/cli/chalkctl_client.md" },
           { "new" = "reference/cli/chalkctl_client_new.md" },
@@ -191,12 +131,6 @@ nav = [
           { "rollback" = "reference/cli/chalkctl_config_rollback.md" },
         ] },
         { "disks" = "reference/cli/chalkctl_disks.md" },
-        { "etcd" = [
-          { "Overview" = "reference/cli/chalkctl_etcd.md" },
-          { "leave" = "reference/cli/chalkctl_etcd_leave.md" },
-          { "members" = "reference/cli/chalkctl_etcd_members.md" },
-          { "remove-member" = "reference/cli/chalkctl_etcd_remove-member.md" },
-        ] },
         { "gen" = [
           { "Overview" = "reference/cli/chalkctl_gen.md" },
           { "secrets" = "reference/cli/chalkctl_gen_secrets.md" },
@@ -206,7 +140,6 @@ nav = [
           { "pull" = "reference/cli/chalkctl_image_pull.md" },
         ] },
         { "install" = "reference/cli/chalkctl_install.md" },
-        { "kubeconfig" = "reference/cli/chalkctl_kubeconfig.md" },
         { "logs" = "reference/cli/chalkctl_logs.md" },
         { "node" = [
           { "Overview" = "reference/cli/chalkctl_node.md" },
@@ -218,17 +151,9 @@ nav = [
           { "reboot" = "reference/cli/chalkctl_node_reboot.md" },
           { "renew" = "reference/cli/chalkctl_node_renew.md" },
           { "revoke" = "reference/cli/chalkctl_node_revoke.md" },
-          { "routes" = "reference/cli/chalkctl_node_routes.md" },
           { "unrevoke" = "reference/cli/chalkctl_node_unrevoke.md" },
         ] },
         { "recovery-key" = "reference/cli/chalkctl_recovery-key.md" },
-        { "registry" = [
-          { "Overview" = "reference/cli/chalkctl_registry.md" },
-          { "delete" = "reference/cli/chalkctl_registry_delete.md" },
-          { "gc" = "reference/cli/chalkctl_registry_gc.md" },
-          { "list" = "reference/cli/chalkctl_registry_list.md" },
-          { "push" = "reference/cli/chalkctl_registry_push.md" },
-        ] },
         { "rotate" = "reference/cli/chalkctl_rotate.md" },
         { "run" = "reference/cli/chalkctl_run.md" },
         { "runs" = [
@@ -298,7 +223,6 @@ nav = [
       "reference/certificates.md",
       "reference/ports-and-firewall.md",
     ] },
-    "reference/kubernetes.md",
     "reference/glossary.md",
   ] },
   { "Contribute" = [

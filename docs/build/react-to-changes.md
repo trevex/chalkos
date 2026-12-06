@@ -15,9 +15,6 @@ An effect is what a delivery does to the node's services once it is applied: res
 reload it or run a command. A grant or an output never restarts a unit by itself. Which changes
 matter to a service is the service's to say, in an effect.
 
-See it in a full extension: [Reload bird on a change](../guides/bgp-extension.md#reload-bird-on-a-change)
-of the BGP guide reloads bird and tests the effect of a new password.
-
 ## Before you begin
 
 You need a service that reads config from the node: its documents through a grant, as
@@ -101,7 +98,7 @@ evaluation fails. `start` changes what `restart` does, and `hint` what a failed 
 | `restart` | Restarts the units, by their full names. A unit that does not run stays stopped. |
 | `start` | With `restart`, starts the units that do not run too. |
 | `run` | Runs one command after the reloads and before the restarts. |
-| `chalkd` | Runs a flavor's action on what chalkd itself holds, named `<flavor>:<action>`, such as `kubernetes:restart`. The image must carry the flavor; the note below covers the actions. |
+| `chalkd` | Runs an action of the flavor's chalkd plugin on what chalkd itself holds, named `<flavor>:<action>`, such as `acmedb:reload`. The image must carry the flavor. |
 | `hint` | Why the effect's units may fail to restart: `text`, and a `file` whose content follows it, which the delivery's error adds to systemctl's. |
 
 `start` is for a unit that only the delivery lets start, such as a unit whose condition the
@@ -114,23 +111,22 @@ absolute path, or a bare name on chalkd's `PATH`. A module adds a program to tha
 or not any unit runs. A command that fails fails the delivery, so a command that talks to a
 service that may be stopped first checks that the service runs.
 
-A flavor adds subcommands to chalkd, run as `chalkd <flavor> <command>`, such as
-`chalkd kubernetes registry-credentials`. The image's units run them, and an effect's `run` may
-too. The evaluation fails on a `run` of `chalkd <flavor> ...` or a `chalkd` action whose flavor the
-image does not carry.
+A flavor whose chalkd plugin adds subcommands to chalkd runs them as `chalkd <flavor> <command>`.
+The image's units run them, and an effect's `run` may too. The evaluation fails on a `chalkd`
+action whose flavor the image does not carry.
 
 `hint` is for a unit whose failure systemctl explains badly, such as a oneshot unit that writes
 why it failed to a file. When a unit of `restart` fails, the delivery's error adds `text` after
 systemctl's error, followed by the content of `file`. An effect with a `file` adds its hint only
-while the file holds text. chalkos's own `kubernetes` effect names `prepare.error`, so a delivery
-whose preparation fails says why.
+while the file holds text, so a unit that writes its error to the file only when it fails gets the
+error into the delivery's message.
 
 The image build fails on an effect that restarts or reloads a unit the image does not define, and
 the evaluation on one whose `outputs` names no output.
 
 chalkd takes the actions of every due effect together, every reload before any restart.
 [chalkd takes the due effects in one order](../how-it-works/node/config-pipeline.md#chalkd-takes-the-due-effects-in-one-order)
-gives the order, and what the Kubernetes flavor's `chalkd` actions do.
+gives the order.
 
 A oneshot unit that should run again on a change sets `RemainAfterExit = true`, so it stays
 active and `try-restart` runs it again. `hardware-info` and the rack unit both do.
@@ -139,8 +135,8 @@ active and `try-restart` runs it again. `hardware-info` and the rack unit both d
 
 Use `after` when an effect needs another effect from the same delivery to succeed first. An
 unchanged prerequisite does not run. Use `waitFor` to check the runtime state a consumer
-needs, including when its prerequisite has no changes. For example, a router's resolver effect
-waits for the VRFs it uses to exist with their configured routing tables.
+needs, including when its prerequisite has no changes. For example, a resolver's effect waits for
+the link it listens on to be configured after the `networkd` effect.
 
 ```nix
 chalkos.effects.resolver = {
@@ -205,7 +201,7 @@ lists the variables. A fact is node state that a rule reads, such as the JSON of
 Every image renders the node's network and time servers as outputs of its own, `networkd` and
 `chrony`. Their names are taken, so an extension's outputs and effects use others.
 [Built-in outputs and effects](../how-it-works/node/config-pipeline.md#built-in-outputs-and-effects)
-describes them and the effects images with Kubernetes add.
+describes them.
 
 ## Check that it worked
 
@@ -235,14 +231,14 @@ tests.
 
 On a node, `chalkctl config apply` prints each unit it restarted, as `restarted <unit>`, then the
 config the node runs. Reloaded units are not listed. In the lab of
-[Write your first extension](first-extension.md#change-the-document-on-w1), a new asset tag
+[Write your first extension](first-extension.md#change-the-document-on-node2), a new asset tag
 restarts the unit:
 
 ```console
-$ chalkctl config apply w1 --secrets=secrets.json
-w1: config 0 added, 0 removed, 1 changed
+$ chalkctl config apply node2 --secrets=secrets.json
+node2: config 0 added, 0 removed, 1 changed
 restarted hardware-info.service
-w1 runs config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
+node2 runs config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
 ```
 
 For a reloaded unit, its journal shows the reload:

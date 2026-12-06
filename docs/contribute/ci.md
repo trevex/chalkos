@@ -94,8 +94,8 @@ nix eval --json .#ciTiers.x86_64-linux
 | Tier | Checks | Runs on | Jobs |
 | --- | --- | --- | --- |
 | `fast` | the evaluation tests, linters, generated files, the docs, the Go unit tests and the namespace checks | every ready pull request, every push to `main` and the nightly run | one job, `fast`, of at most 90 minutes |
-| `images` | the image builds and their checks, the templates, `fixtures`, and the NixOS VM checks `frr-reload` and `image-checker` | every ready pull request, every push to `main` and the nightly run | one job per check, of at most 120 minutes |
-| `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, and the `release-image-*` checks, which build the [release images](#release-images) | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
+| `images` | the image builds and their checks, `fixtures`, and the NixOS VM check `image-checker` | every ready pull request, every push to `main` and the nightly run | one job per check, of at most 120 minutes |
+| `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, and the `release-image-*` checks, which build the [release images](#release-images), none at present | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
 
 A push to `main` runs the `fast` and `images` tiers and `govulncheck`, and no end-to-end check:
 the pull request ran the end-to-end checks its labels name before the merge, and the nightly run
@@ -128,8 +128,8 @@ A ready pull request runs no end-to-end check unless a label asks for it, and a 
 | --- | --- |
 | `e2e` | every end-to-end check |
 | `e2e:<name>` | the check `e2e-<name>`, such as `e2e:upgrade` for `e2e-upgrade` |
-| `e2e:examples` | the checks of the examples: `example-homelab`, `example-extensions`, `example-bgp-extension` and `example-bgp-extension-validator-docs` |
-| `e2e:release` | the `release-image-*` checks, which build the release images |
+| `e2e:examples` | the check of the examples, `example-extensions` |
+| `e2e:release` | the `release-image-*` checks, which build the release images; there are none while a release publishes no node image |
 
 Add `e2e` when a change touches boot, the install, upgrades or a flavor, `e2e:<name>` when one
 check covers the change, `e2e:examples` when it touches `examples/`, and `e2e:release` when it
@@ -186,7 +186,7 @@ test to fix or a download that failed; close the issue once the flaky tests it n
 
 The nightly run's job `vulnix` runs every night, whether or not the tiers run. It builds the NixOS
 system of each release image, which the caches usually hold from the `release-image-*` checks,
-and matches the packages of its runtime closure against the CVEs of the National Vulnerability
+or the test image's system while a release publishes no image, and matches the packages of its runtime closure against the CVEs of the National Vulnerability
 Database with [vulnix](https://github.com/nix-community/vulnix). The run's summary lists the
 number of matches per image and each matched package with its CVEs and highest CVSS v3 score,
 and the artifact `vulnix` holds vulnix's JSON report per image. The job fails only when vulnix
@@ -204,7 +204,7 @@ patches the fix into a package without changing its version. Add such a match to
 Scan one image on a workstation as the job does:
 
 ```sh
-nix build -o system .#releaseImages.x86_64-linux.router-kvm.nixos.config.system.build.toplevel
+nix build -o system .#test-image.nixos.config.system.build.toplevel
 nix run --inputs-from . nixpkgs#vulnix -- --closure --whitelist .github/vulnix-whitelist.toml system
 ```
 
@@ -248,37 +248,23 @@ sets up the caches for the jobs of both workflows.
 ## Release images { #release-images }
 
 `nix/release.nix` builds the images a release of chalkos publishes, the flake output
-`releaseImages`. Each published Kubernetes minor of `modules/node/kubernetes/releases.nix`, the
-minors with `publish = true`, and the router get one image on metal and one on KVM. The images
-carry no OS CA and no Secure Boot signature, record the tag `v<version>` of `version.nix` and the
-commit's revision, and annotate their manifests as
-[Image layout](../reference/image-layout.md#oci-annotations) describes.
+`releaseImages`. Each kind of image that its list `kinds` names gets one image on metal and one on
+KVM, named `<repository>-<platform>` after the repository below `ghcr.io/trevex/chalkos/` that a
+release pushes it to. The list is empty at present: a release publishes chalkctl, chalkbuild, the
+installer and their SBOMs, and no node image. Whether a flavorless base image is published is
+decided later. Kubernetes and router images built with chalkos come from
+[chalk8s](https://github.com/chalkos-dev/chalk8s) and
+[chalknos](https://github.com/chalkos-dev/chalknos), which stay on chalkos v0.15 until they are
+rebuilt on chalkos's coming format release.
 
-Each image is named after the repository below `ghcr.io/trevex/chalkos/` that a release pushes
-it to, and carries that repository and its tag:
+A release image carries no OS CA and no Secure Boot signature, records the tag `v<version>` of
+`version.nix` and the commit's revision, and annotates its manifest as
+[Image layout](../reference/image-layout.md#oci-annotations) describes. Each image carries its
+repository and tag:
 
 ```sh
 nix eval --json .#releaseImages.x86_64-linux \
   --apply 'builtins.mapAttrs (_: image: { inherit (image) repository tag; })'
-```
-
-<!-- x-release-please-start-version -->
-```json
-{
-  "kubernetes-1.37-kvm": { "repository": "ghcr.io/trevex/chalkos/kubernetes-1.37-kvm", "tag": "v0.15.0" },
-  "kubernetes-1.37-metal": { "repository": "ghcr.io/trevex/chalkos/kubernetes-1.37-metal", "tag": "v0.15.0" },
-  "router-kvm": { "repository": "ghcr.io/trevex/chalkos/router-kvm", "tag": "v0.15.0" },
-  "router-metal": { "repository": "ghcr.io/trevex/chalkos/router-metal", "tag": "v0.15.0" }
-}
-```
-<!-- x-release-please-end -->
-
-A Kubernetes image's own name, which its os-release names, leaves out the minor:
-`kubernetes-metal` and `kubernetes-kvm`. `chalkctl upgrade --image` then finds the nodes of a
-previous minor by the image's name. Since the names hold dots, a build quotes them:
-
-```sh
-nix build '.#releaseImages.x86_64-linux."kubernetes-1.37-kvm".oci'
 ```
 
 The fast check `release-eval` evaluates every release image and holds it to its repository, tag,
@@ -290,18 +276,18 @@ validates it as the `sbom` check does. The check of a KVM image also builds its 
 layout, the digests of its blobs, its one layer of `disk/chalkos.qcow2` owned by 107:107, the
 qcow2's virtual size against the system region's, from `chalkos.disk` and from the built layout,
 and that its annotations are the image's with the image's name and the root hash of its header.
-They run in the `e2e` tier, one job each, as four full images are too heavy for every pull
-request.
+They run in the `e2e` tier, one job each, as full images are too heavy for every pull request.
 
 Each release image's `sbom` attribute builds its SPDX 2.3 SBOM, the release asset
 `<name>.spdx.json`. It is the image's own `sbom`, which every image of `mkImage` has, named after
 the repository and created at the commit's time. `chalkctl.sbom` and `chalkbuild.sbom` build the CycloneDX SBOMs of the
 programs. `nix/sbom.nix` builds them all within Nix, so CI, a dry run and a local build write the
-same files:
+same files. Build chalkctl's SBOM, and the SBOM of the test image, which every image of `mkImage`
+builds the same way:
 
 ```sh
-nix build -o router-kvm.spdx.json .#releaseImages.x86_64-linux.router-kvm.sbom
 nix build -o chalkctl.cdx.json .#chalkctl.sbom
+nix build -o test-metal.spdx.json .#test-image.sbom
 ```
 
 [bombon](https://github.com/nikstur/bombon) reads the components of the image's NixOS system and
@@ -310,7 +296,7 @@ a package only through attributes that hold derivations, so `nix/sbom.nix` adds 
 the system's units and files name in strings, by name from the image's nixpkgs.
 [cyclonedx-gomod](https://github.com/CycloneDX/cyclonedx-gomod) reads a program's modules from the
 build information in its binary, and their licences from the shared module download. The `sbom`
-check, in the images tier, builds the SBOMs of the router test image and of both programs and
+check, in the images tier, builds the SBOMs of the KVM test image and of both programs and
 validates them: the image's against SPDX 2.3 with `pyspdxtools`, against the SPDX licence list,
 with a version for every package, a licence for at least three quarters of them and `linux` under
 `GPL-2.0-only`; the programs' with a licence for every module.

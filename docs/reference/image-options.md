@@ -59,7 +59,7 @@ Example:
 
 ```nix
 {
-  "/var/lib/containerd" = {
+  "/var/lib/acmedb" = {
     suid = true;
   };
 }
@@ -131,227 +131,16 @@ image carries an IPE policy that allows those two and denies every other module,
 db enforces it from the initrd on; a node without Secure Boot boots without it, and
 `chalkctl status` says so.
 
-## Kubernetes and CNI { #kubernetes-and-cni }
+## Forwarding { #forwarding }
 
-Whether an image runs Kubernetes, the packages and images it runs it with, and its CNI.
-
-### `chalkos.kubernetes.bgp.enable` { #chalkoskubernetesbgpenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/bgp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/bgp/default.nix)
-
-Whether Kubernetes images carry FRR, which runs BGP and BFD, and accept the kinds `BGPPeer` and `BGPSpeaker`. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.kubernetes.ceph.enable` { #chalkoskubernetescephenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/ceph.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/ceph.nix)
-
-Whether Kubernetes images carry the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.kubernetes.containerd.allowMacAdmin` { #chalkoskubernetescontainerdallowmacadmin }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/containerd.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/containerd.nix)
-
-Whether privileged containers may hold `CAP_MAC_ADMIN`, as the Security Profiles Operator
-needs. With it, such a container can switch the module policy to permissive, which
-`chalkctl status` then reports as tampered. No container ever holds `CAP_SYS_MODULE`: the
-kernel loads the modules pods need, on demand or at boot.
-
-### `chalkos.kubernetes.containerd.runtimes` { #chalkoskubernetescontainerdruntimes }
-
-Type: map of submodule · Default: `{ }` · Declared in: [modules/node/kubernetes/containerd.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/containerd.nix)
-
-containerd's runtime handlers besides `runc`, by name, which a RuntimeClass's `handler`
-names. They are part of containerd's read-only config, built with the image.
-
-Example:
-
-```nix
-{ kata.options.ConfigPath = "/etc/kata/configuration.toml"; }
-```
-
-The options within each, by their path below `chalkos.kubernetes.containerd.runtimes`:
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `<name>.options`{ #chalkoskubernetescontainerdruntimesoptions } | TOML value | `{ }` | The handler's options, as containerd's CRI plugin takes them. Example: `{ BinaryName = "/nix/store/…/bin/nvidia-container-runtime"; }` |
-| `<name>.runtimeType`{ #chalkoskubernetescontainerdruntimesruntimetype } | string | `"io.containerd.runc.v2"` | containerd's runtime type of the handler. |
-
-### `chalkos.kubernetes.enable` { #chalkoskubernetesenable }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/default.nix)
-
-Whether the image runs Kubernetes: containerd, the kubelet and the preparation of the
-node's Kubernetes configuration. An image's modules set it by listing the Kubernetes flavor,
-`chalkos.nixosModules.kubernetes`; the installer runs none.
-
-### `chalkos.kubernetes.hostTools` { #chalkoskuberneteshosttools }
-
-Type: map of path · Default: `{ }` · Declared in: [modules/node/kubernetes/host.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/host.nix)
-
-Programs of the image, by name, that the image links into `/usr/bin` and `/usr/sbin`, where
-workloads find them when they run them in the host's mount namespace through `nsenter`, as
-Longhorn runs `fstrim`. Empty by default; features add theirs.
-
-Example:
-
-```nix
-{ fstrim = "${pkgs.util-linux}/bin/fstrim"; }
-```
-
-### `chalkos.kubernetes.kubevirt.enable` { #chalkoskuberneteskubevirtenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/kubevirt.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/kubevirt.nix)
-
-Whether Kubernetes images carry the kernel modules of KubeVirt's virtual machines, KVM, vhost, VFIO and UIO, loaded on demand. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.kubernetes.kubevirt.iommu` { #chalkoskuberneteskubevirtiommu }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/kubevirt.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/kubevirt.nix)
-
-Whether the kernel turns the IOMMU on in passthrough mode and loads `vfio_pci` at boot, as
-KubeVirt needs to pass PCI devices through to virtual machines. AMD's IOMMU is on unless
-the kernel's command line turns it off; this adds `intel_iommu=on iommu=pt`. Only with
-`chalkos.kubernetes.kubevirt.enable`.
-
-### `chalkos.kubernetes.longhorn.enable` { #chalkoskuberneteslonghornenable }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/longhorn.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/longhorn.nix)
-
-Whether Kubernetes images carry what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`. Only with the Kubernetes flavor; set it true in an image's modules to add the feature to it.
-
-### `chalkos.kubernetes.nvidia.enable` { #chalkoskubernetesnvidiaenable }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/kubernetes/nvidia.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/nvidia.nix)
-
-Whether Kubernetes images carry NVIDIA's GPU driver, loaded at boot, with its firmware, containerd's runtime handler `nvidia`, a CDI specification of the node's GPUs written at boot and the driver's programs and libraries in `/usr/local/nvidia`, for NVIDIA's GPU operator with the driver and the toolkit on the host. The driver is unfree: the image's nixpkgs must allow it. Only with the Kubernetes flavor; set it true in an image's modules to add the feature to it.
-
-### `chalkos.kubernetes.nvidia.kernelModuleType` { #chalkoskubernetesnvidiakernelmoduletype }
-
-Type: one of `open`, `proprietary` · Default: `"open"` · Declared in: [modules/node/kubernetes/nvidia.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/nvidia.nix)
-
-Which of NVIDIA's kernel modules the image carries: `open`, NVIDIA's open modules, which
-GPUs from Turing on run, or `proprietary`, which GPUs before Turing need. Only with
-`chalkos.kubernetes.nvidia.enable`.
-
-### `chalkos.kubernetes.nvidia.package` { #chalkoskubernetesnvidiapackage }
-
-Type: package · Default: `config.boot.kernelPackages.nvidiaPackages.stable` · Declared in: [modules/node/kubernetes/nvidia.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/nvidia.nix)
-
-NVIDIA's driver, of the image's kernel packages, whose kernel modules, firmware,
-programs and libraries the image carries. Only with `chalkos.kubernetes.nvidia.enable`.
-
-### `chalkos.kubernetes.package` { #chalkoskubernetespackage }
-
-Type: package · Default: the release `chalkos.kubernetes.version` selects · Declared in: [modules/node/kubernetes/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/default.nix)
-
-Kubernetes release whose kubelet the image runs, whose version the image's Kubernetes
-facts name. The Cluster document names the images of the control plane, kube-proxy,
-CoreDNS, flannel and the pod sandbox, and the image's checker holds their versions to
-Kubernetes's version skew policy against this kubelet's. Set it for a release
-`chalkos.kubernetes.version` does not offer, such as another patch release; an image
-that sets both names one minor in both.
-
-### `chalkos.kubernetes.registry.enable` { #chalkoskubernetesregistryenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/kubernetes/registry/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/registry/default.nix)
-
-Whether Kubernetes images carry chalkos-registry, the cluster registry, and accept the kind `ClusterRegistry`. Only with the Kubernetes flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.kubernetes.version` { #chalkoskubernetesversion }
-
-Type: one of `1.35`, `1.36`, `1.37` · Default: `"1.37"` · Declared in: [modules/node/kubernetes/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/default.nix)
-
-Minor release of Kubernetes whose kubelet the image runs, which selects
-`chalkos.kubernetes.package`: one of the three newest minors, the newest by default.
-chalkos pins each to a patch release, whose kubelet the image's build compiles from
-source, so the image's nixpkgs does not choose the release.
-
-Example: `"1.36"`
-
-### `chalkos.cni.plugins` { #chalkoscniplugins }
-
-Type: list of one of `dhcp`, `host-local`, `static`, `bridge`, `dummy`, `host-device`, `ipvlan`, `loopback`, `macvlan`, `ptp`, `tap`, `vlan`, `bandwidth`, `firewall`, `portmap`, `sbr`, `tuning`, `vrf` · Default: `[ ]` · Declared in: [modules/node/kubernetes/cni.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/cni.nix)
-
-CNI reference plugins the image ships, in containerd's plugin directory. With
-`flannel` they are bridge, host-local, loopback and portmap, which its network runs,
-besides flannel's own plugin; with `none` every reference plugin nixpkgs builds, since
-the cluster's own network may use any. Definitions add to these; `lib.mkForce`
-replaces them. containerd searches `/opt/cni/bin`, where CNI DaemonSets install their
-plugins, before this directory, so a DaemonSet's plugin of the same name wins.
-
-Example: `[ "bandwidth" ]`
-
-### `chalkos.cni.provider` { #chalkoscniprovider }
-
-Type: one of `flannel`, `none` · Default: `"flannel"` · Declared in: [modules/node/kubernetes/cni.nix](https://github.com/trevex/chalkos/blob/main/modules/node/kubernetes/cni.nix)
-
-Pod network of an image with Kubernetes. `flannel` connects pods across nodes with
-VXLAN, configured by the node's Flannel document; `none` installs no network, for
-clusters whose Addon documents bring their own, and ships every CNI reference plugin
-(see `chalkos.cni.plugins`).
-
-## Router and forwarding { #router-and-forwarding }
-
-Whether an image carries the router flavor, and whether its node forwards packets between its interfaces.
-
-### `chalkos.router.bgp.enable` { #chalkosrouterbgpenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/bgp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/bgp/default.nix)
-
-Whether router images carry FRR, which runs BGP and BFD, and accept the kinds `BGP`, `BGPPeer`, `CommunityList`, `PrefixList` and `RoutingPolicy`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.dhcp.enable` { #chalkosrouterdhcpenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/dhcp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/dhcp/default.nix)
-
-Whether router images carry the DHCP server, Kea, which chalkos builds from source, and accept the kind `DHCPSubnet`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.dhcpRelay.enable` { #chalkosrouterdhcprelayenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/dhcp-relay/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/dhcp-relay/default.nix)
-
-Whether router images carry the DHCP relay, dnsmasq, and accept the kind `DHCPRelay`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.enable` { #chalkosrouterenable }
-
-Type: boolean · Default: `false` · Declared in: [modules/node/router/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/default.nix)
-
-Whether the image carries the router flavor, which forwards IPv4 and IPv6 packets between
-the node's interfaces and accepts the kinds of `router.chalkos.dev`. An image's modules set
-it by listing the router flavor, `chalkos.nixosModules.router`; an image carries one flavor at
-most, the installer none.
-
-### `chalkos.router.nat64.enable` { #chalkosrouternat64enable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/nat64/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/nat64/default.nix)
-
-Whether router images carry Jool, the kernel module and tool of the NAT64 instances, and accept the kind `NAT64`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.ntp.enable` { #chalkosrouterntpenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/ntp/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/ntp/default.nix)
-
-Whether router images carry an NTP server, the node's chrony, and accept the kind `TimeServer`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.resolver.enable` { #chalkosrouterresolverenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/resolver/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/resolver/default.nix)
-
-Whether router images carry Unbound, the DNS resolvers of the router's VRFs, and accept the kind `Resolver`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
-
-### `chalkos.router.wireguard.enable` { #chalkosrouterwireguardenable }
-
-Type: boolean · Default: `true` · Declared in: [modules/node/router/wireguard/default.nix](https://github.com/trevex/chalkos/blob/main/modules/node/router/wireguard/default.nix)
-
-Whether router images carry WireGuard, whose interfaces networkd runs, with wg from wireguard-tools for its diagnostic, and accept the kinds `WireGuard` and `WireGuardPeer`. Only with the router flavor; set it false in an image's modules to leave the feature out of it.
+Whether the node forwards packets between its interfaces.
 
 ### `chalkos.forwarding.enable` { #chalkosforwardingenable }
 
 Type: boolean · Default: `false` · Declared in: [modules/node/network.nix](https://github.com/trevex/chalkos/blob/main/modules/node/network.nix)
 
-Whether the node forwards IPv4 and IPv6 packets between its interfaces, as a Kubernetes node
-does for its pods and a router for its networks. The Kubernetes and the router flavor turn it
-on.
+Whether the node forwards IPv4 and IPv6 packets between its interfaces, as a node that runs
+containers or routes between networks does. A flavor that needs it turns it on.
 
 ## Upgrade and health { #upgrade-and-health }
 
@@ -440,12 +229,11 @@ The debug tools an image carries, whether its build lets a shell in, and the OS 
 Type: boolean · Default: `false` · Declared in: [modules/node/base/closure.nix](https://github.com/trevex/chalkos/blob/main/modules/node/base/closure.nix)
 
 Add bash, coreutils, grep, sed, findutils, procps, iproute2 and util-linux to the system
-path, and crictl on images with Kubernetes; systemd, less, nftables and kmod are on it
-already. Without the debug tools the system path holds no shell, and the build fails when
-a shell gets into the image unless [`chalkos.shell.allow`](#chalkosshellallow) is set.
-With them the image carries bash and allows a shell, and still has no `/bin/sh`.
-Nodes have no logins; use the tools from a privileged pod on the node, for example
-`kubectl debug node/<node> -it --profile=sysadmin --image=busybox -- chroot /host /run/current-system/sw/bin/bash`.
+path; systemd, less, nftables and kmod are on it already. Without the debug tools the
+system path holds no shell, and the build fails when a shell gets into the image unless
+[`chalkos.shell.allow`](#chalkosshellallow) is set. With them the image carries bash and
+allows a shell, and still has no `/bin/sh`. Nodes have no logins; a flavor that runs
+workloads may reach the tools from a privileged workload on the node.
 
 ### `chalkos.shell.allow` { #chalkosshellallow }
 

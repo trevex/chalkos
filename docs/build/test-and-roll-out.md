@@ -8,8 +8,8 @@ description: "Check an image and the nodes' config, upgrade the nodes, and confi
 This page is for an image author whose changed image is ready to reach running nodes. At the end
 the image has passed its build checks and its tests, every node's config has passed
 `chalkctl validate`, the nodes run the image, and `chalkctl status` and `chalkctl logs` show that
-the outputs rendered and the services read them. The examples use the `cluster-metal` template
-with `hardware.nix` of the
+the outputs rendered and the services read them. The examples use the flake of
+[Your first image flake](first-image.md) with `hardware.nix` of the
 [extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) added to its
 image `node-metal`: the kind `Hardware`, the output `hardware`, which
 [Render config files](render-config.md) describes, and the unit `hardware-info`, which reads it.
@@ -23,8 +23,8 @@ Changed YAML alone reaches it with
 
 You need:
 
--  The template's flake and fleet documents, with `hardware.nix` in the `modules` of `node-metal`
-  and a `Hardware` document in `nodes/cp1.yaml`, as [Declare a config kind](declare-a-kind.md)
+- That flake and its fleet documents, with `hardware.nix` in the `modules` of `node-metal`
+  and a `Hardware` document in `nodes/node1.yaml`, as [Declare a config kind](declare-a-kind.md)
   describes, and a cluster whose nodes run an earlier image.
 - The secrets file to deliver config, here `secrets.age`. `chalkctl upgrade` also runs with an
   operator client file, and then sends no config.
@@ -76,20 +76,20 @@ documents names for it. It also runs the image's rules that read no facts, and r
 
 ```console
 $ chalkctl validate
-cp1: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 03694425cf0db40d0fbbe558ec86f70411dd93bd465c4eed8a5c8342808bc09c
-cp2: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 10c35f7fe988679c3a54691ddf95e78267269d22297fb360ceae5527f5965d50
-cp3: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
+node1: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 03694425cf0db40d0fbbe558ec86f70411dd93bd465c4eed8a5c8342808bc09c
+node2: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 10c35f7fe988679c3a54691ddf95e78267269d22297fb360ceae5527f5965d50
+node3: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
 ```
 
 Each line names the image as the fleet documents name it, the name and platform it was built with,
 the start of its root hash, and the hash of the config the node would get. A `Hardware` with `model`
-misspelled as `modle` fails on every node that gets the file, here cp1 alone:
+misspelled as `modle` fails on every node that gets the file, here node1 alone:
 
 ```console
 $ chalkctl validate
 ...
 chalkctl: the config of 1 node is invalid:
-node cp1: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
+node node1: Hardware "hardware": - at '/spec': additional properties 'modle' not allowed
 - at '/spec': missing property 'model'
 ```
 
@@ -109,7 +109,7 @@ Nodes that run the image already are skipped. Each other node gets its config wi
 documents of the files the fleet documents give it, checked against the new image before any node
 gets the image. The node checks them again and keeps them for that image, so a fallback boots the
 image before with its own config. Before it sends a node anything, chalkctl prints a line of what
-the node's config changes, such as `cp1: config unchanged`.
+the node's config changes, such as `node1: config unchanged`.
 
 The node has the new image check its config before it installs it, with that image's own
 renderers and their checks. A config one of them refuses refuses the upgrade of that node, and
@@ -128,14 +128,14 @@ delivery, its renderers and their checks included, and print the effects it woul
 changes anything:
 
 ```sh
-chalkctl config apply cp1 --secrets=secrets.age --diff
-chalkctl config apply cp1 --secrets=secrets.age --dry-run
-chalkctl config apply cp1 --secrets=secrets.age
+chalkctl config apply node1 --secrets=secrets.age --diff
+chalkctl config apply node1 --secrets=secrets.age --dry-run
+chalkctl config apply node1 --secrets=secrets.age
 ```
 
 The node renders and checks every output before it changes anything, so a render or a check
 that fails refuses the whole delivery. chalkctl prints each unit the effects restarted, as
-`restarted hardware-info.service`, and then the config the node runs, as `cp1 runs config <hash>`.
+`restarted hardware-info.service`, and then the config the node runs, as `node1 runs config <hash>`.
 Reloaded units are not listed.
 
 After an upgrade with `--until stage` or `--until activate`, the image in the node's inactive slot
@@ -154,7 +154,7 @@ upgrade without the secrets file.
 lists each output the node serves:
 
 ```sh
-chalkctl status cp1
+chalkctl status node1
 ```
 
 The outputs form a table with three columns:
@@ -172,14 +172,14 @@ as `failed unit <unit>`.
 `chalkctl logs` prints a node's journal of the current boot, for one unit with `--unit`:
 
 ```sh
-chalkctl logs cp1 --unit=hardware-info.service
+chalkctl logs node1 --unit=hardware-info.service
 ```
 
 A render or a check runs as a transient unit, `chalkos-render-<output>-<n>.service`, which keeps
 the program's standard error. The failure ends with the command that shows that unit's journal:
 
 ```sh
-chalkctl logs cp1 --unit=chalkos-render-<output>-<n>.service
+chalkctl logs node1 --unit=chalkos-render-<output>-<n>.service
 ```
 
 `--follow` keeps printing new entries until you interrupt it.

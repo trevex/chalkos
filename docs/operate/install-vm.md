@@ -28,9 +28,9 @@ You need the workstation, the fleet documents and the secrets file that
 `keys/db.crt` and chalkbuild.
 
 A VM needs a KVM host with QEMU, OVMF built with Secure Boot and SMM support, and swtpm. libvirt
-and Proxmox bring all three. You need `qemu-img` where you prepare the VM's disk. Give each
-control plane 2 vCPUs and about 3 GiB of memory, each worker 2 GiB, and every node at least
-16 GiB of disk. chalklab gives its VMs these sizes.
+and Proxmox bring all three. You need `qemu-img` where you prepare the VM's disk. Give each VM
+2 vCPUs, 2 GiB of memory and at least 16 GiB of disk, the sizes chalklab gives its VMs by
+default, and more when the node's workloads need it.
 
 ## Build and sign the kvm image
 
@@ -40,20 +40,10 @@ image as a package, such as `node-kvm`, as
 [Images and platforms](../build/images-and-platforms.md#build-an-image-per-kind-of-machine)
 describes.
 
-The VM boots its image from a disk, so the image comes as a directory on the workstation. To run
-the `kvm` image a chalkos release publishes in place of your own build, pull it into the
-directory the steps below build into, with its reference and digest from the release notes:
-
-```sh
-chalkctl image pull ghcr.io/trevex/chalkos/kubernetes-1.37-kvm:<tag>@sha256:<digest> images/node-kvm
-```
-
-Then skip the `nix build` below and sign the pulled directory as you would a build. The published
-image carries no OS CA, as
-[Published images or your own](../get-started/decisions.md#published-images-or-your-own)
-explains.
-
---8<-- "docs/includes/no-os-ca.md"
+The VM boots its image from a disk, so the image comes as a directory on the workstation. An
+image in a registry becomes one with
+[`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md); sign the pulled directory as
+you would a build.
 
 Name the signed copy of the `kvm` image in the Fleet's `images`, and the pool of the VMs runs it:
 
@@ -70,7 +60,6 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: vms}
 spec:
-  flavor: kubernetes
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -177,7 +166,7 @@ Pick the tab for your hypervisor:
     the same build. Then start the VM:
 
     ```sh
-    qemu-system-x86_64 -name vm1 -machine q35,smm=on,accel=kvm -cpu host -m 3072 -smp 2 \
+    qemu-system-x86_64 -name vm1 -machine q35,smm=on,accel=kvm -cpu host -m 2048 -smp 2 \
       -global driver=cfi.pflash01,property=secure,value=on \
       -drive if=pflash,format=raw,unit=0,readonly=on,file=<ovmf-code> \
       -drive if=pflash,format=raw,unit=1,file=vm1/OVMF_VARS.fd \
@@ -212,7 +201,7 @@ Pick the tab for your hypervisor:
     ```xml title="vm1.xml"
     <domain type="kvm">
       <name>vm1</name>
-      <memory unit="MiB">3072</memory>
+      <memory unit="MiB">2048</memory>
       <vcpu>2</vcpu>
       <os firmware="efi">
         <type machine="q35">hvm</type>
@@ -280,7 +269,7 @@ Pick the tab for your hypervisor:
     raw image into its storage, so it needs no qcow2:
 
     ```sh
-    qm create 111 --name vm1 --ostype l26 --machine q35 --bios ovmf --cores 2 --memory 3072 \
+    qm create 111 --name vm1 --ostype l26 --machine q35 --bios ovmf --cores 2 --memory 2048 \
       --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=1 \
       --tpmstate0 local-lvm:1,version=v2.0 \
       --virtio0 local-lvm:0,import-from=/root/node.raw \
@@ -364,5 +353,3 @@ show.
 
 - [Add and remove nodes](add-remove-nodes.md) grows or shrinks the cluster later.
 - [Upgrade nodes](upgrade.md) installs a new build of the `kvm` image.
-
-With the Kubernetes flavor, continue at [Bootstrap and get a kubeconfig](../kubernetes/bootstrap.md).

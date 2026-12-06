@@ -49,12 +49,12 @@ checks every node's status and config before the first node gets anything. --sta
 --no-confirm take one node.
 
 In an ordered run the flavor reads the versions every node runs and refuses a config that breaks
-its bounds, as Kubernetes's version skew policy does. The nodes that act for the others, such as
-Kubernetes control planes, go one at a time, each held by its flavor and on trial, for --try or
+its bounds, such as a version skew policy. The nodes that act for the others, its coordinators,
+go one at a time, each held by its flavor and on trial, for --try or
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
---materials. See [Upgrade Kubernetes](../../kubernetes/upgrade-kubernetes.md).
+--materials. See [Change a node's config](../../operate/change-config.md).
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
@@ -104,9 +104,7 @@ cluster's own software accepts. The cluster's pending revocations run first.
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-degraded`{ #flag-allow-degraded } | string | — | REASON: start the run although its cluster's health is not OK; the reason goes into the run's record. |
-| `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as etcd's quorum while one of its few control planes reboots; the run prints each reason before it starts. |
-| `--allow-downgrade`{ #flag-allow-downgrade } | boolean | `false` | Deliver an API server one minor release older than the newest the control planes run. |
-| `--allow-downtime`{ #flag-allow-downtime } | boolean | `false` | Deliver a new API server version to a control plane of a cluster with one or two, whose API may be unavailable while that control plane's API server restarts. |
+| `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as its quorum while one of few coordinators reboots; the run prints each reason before it starts. |
 | `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print the diff against the node's config and change nothing; the node checks nothing. |
 | `--dry-run`{ #flag-dry-run } | boolean | `false` | Have the node check the config as for a delivery and print the diff and plan; changes nothing. |
@@ -133,7 +131,7 @@ cluster's own software accepts. The cluster's pending revocations run first.
 # Apply w1's changed network and labels.
 chalkctl config apply w1 --secrets secrets.age
 
-# Give w1 its materials again, with a new kubelet certificate.
+# Give w1 its materials again, with new leaf certificates.
 chalkctl config apply w1 --secrets secrets.age --materials
 
 # Show what w1's config in the fleet documents changes on the node, changing nothing.
@@ -159,11 +157,11 @@ chalkctl config apply w1 --secrets secrets.age --try 5m
 chalkctl config apply w1 --secrets secrets.age --try 30m --no-confirm
 chalkctl config confirm w1 --secrets secrets.age
 
-# Deliver the cluster's config to every node. When it names a new API server, the control
-# planes get it first, one at a time, each on trial until its static pods run the new images.
+# Deliver the cluster's config to every node. When it changes what the flavor bounds, the
+# coordinators get it first, one at a time, each on trial until the flavor finds it serving.
 chalkctl config apply cp1 cp2 cp3 w1 w2 --secrets secrets.age
 
-# Walk the control planes by hand: deliver to the first that lacks the config, leave its trial
+# Walk the coordinators by hand: deliver to the first that lacks the config, leave its trial
 # open, check it, confirm it, and run the first command again for the next.
 chalkctl config apply cp1 cp2 cp3 --secrets secrets.age --until deliver
 chalkctl config confirm cp1 --secrets secrets.age

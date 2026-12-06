@@ -112,21 +112,16 @@ the first and third steps, as [Dependency updates](dependencies.md#the-fixup-wor
 
 | Directory | What lives there |
 | --- | --- |
-| `api/` | The protobuf definitions of the node API, `api/chalkos/node/v1/node.proto`, and of each flavor's API, `api/chalkos/kubernetes/v1/kubernetes.proto` and `api/chalkos/router/v1/router.proto`, and of what chalkd and an image's checker exchange, `api/chalkos/check/v1/check.proto`, and the template of their reference page. |
-| `cmd/` | Thin mains: `chalkctl`, `chalkd`, `chalklab`, `chalkbuild`, `chalkcfg`, `chalkos-console`, `chalkos-networkd-schema`, `chalkos-render`, `chalkos-rules`, `chalkos-storage` and `docgen`. |
+| `api/` | The protobuf definitions of the node API, `api/chalkos/node/v1/node.proto`, of the hook protocol, `api/chalkos/hook/v1/hook.proto`, and of what chalkd and an image's checker exchange, `api/chalkos/check/v1/check.proto`, and the template of their reference page. |
+| `cmd/` | Thin mains: `chalkctl`, `chalkd`, `chalklab`, `chalkbuild`, `chalkcfg`, `chalkos-console`, `chalkos-module-policy`, `chalkos-networkd-schema`, `chalkos-render`, `chalkos-rules`, `chalkos-storage` and `docgen`. |
 | `pkg/` | The Go packages, including `pkg/api`, the code `buf generate` writes. |
 | `modules/node/` | The NixOS modules every image is built from. |
 | `modules/platforms/` | The `metal` and `kvm` platforms. |
 | `modules/installer/` | The installer image and its ISO. |
-| `modules/testing/` | The test probe and the test image's small partitions. |
-| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and the flavors, the flake's `nixosModules`. |
+| `modules/testing/` | The test probe, the test image's small partitions and the `chalktest` flavor, the hooks of the test images. |
+| `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and chalkosLib. |
 | `nix/` | Tooling: packages, apps, checks, the development shell, the docs build, and the test images and their secrets in `nix/testing/`. |
-| `templates/lab/` | The lab template the quick start uses. |
-| `templates/router-lab/` | The router lab template the router quick start uses. |
-| `templates/cluster-metal/` | The template of a cluster on real machines, which the guide Build a cluster on real machines uses. |
-| `examples/homelab/` | The router and Kubernetes node images with built-in BGP, the installer, and the fleet documents and YAML for Build a home lab. The `example-homelab` check builds the images and validates the fleet documents. |
-| `examples/bgp-extension/` | The BIRD extension, its example config and golden files, and the `node-bird-metal` image for Write a BGP extension. |
-| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions and Kubernetes off, fleet documents and its node's YAML, which the `example-extensions` check builds and validates. |
+| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions, fleet documents and its node's YAML, which the `example-extensions` check builds and validates. |
 | `test/e2e/` | The end-to-end tests, which boot virtual machines. |
 | `test/nix/` | The Nix evaluation tests. |
 | `test/veritysize/` | A helper of the `image-size` check that reads an image's store and hash tree sizes with `pkg/verity`. |
@@ -171,10 +166,7 @@ name, and exposes them as packages. The repository's own flake exposes its test 
 | --- | --- |
 | `test-image` | The image `test-metal`, with small partitions and the test probe; most VM tests boot it. |
 | `test-installer` | The test images' installer. |
-| `test-kubernetes-image` | The image `k8s-kvm`, with the Kubernetes flavor, which the Kubernetes test's control plane and worker boot. |
-| `test-kubernetes-ha-image` | The image `k8s-metal`, without BGP, which the HA test's control planes boot. |
-| `test-router-image` | The image `router-kvm`, with the router flavor, which the router test's routers boot. |
-| `test-upgrade-image`, `test-unhealthy-image`, `test-kubernetes-ha-upgrade-image` | Images the upgrade tests install. |
+| `test-upgrade-image`, `test-unhealthy-image` | Images the upgrade test installs. |
 | `installer` | An installer of a cluster without an OS CA, which accepts any client until it installs a node. |
 
 ```sh
@@ -193,9 +185,7 @@ Run the unit tests in the development shell:
 go test ./pkg/... ./cmd/...
 ```
 
-None of them needs root. The tests of `pkg/kubernetes/vip` and `pkg/kubernetes/nodeip` run
-themselves again in a new user and network namespace, and a test of `pkg/kubernetes/node` in a new
-user and mount namespace, so the kernel must allow unprivileged user namespaces. The install and
+None of them needs root. The install and
 upgrade tests lay out disk image files with the real sfdisk and systemd-repart and emulate
 mounts, LUKS, the TPM and the firmware, so they need no loop
 devices.
@@ -206,8 +196,8 @@ through their flake checks instead, as [Testing](testing.md) describes.
 
 ## Regenerate code and pages
 
-The Go code of the node API and of each flavor's API, and their reference page, come from the
-proto files below `api/chalkos/`:
+The Go code of the node API, the hook protocol and the checker's API, and their reference page,
+come from the proto files below `api/chalkos/`:
 
 ```sh
 buf generate
@@ -257,37 +247,19 @@ go vet and staticcheck in the Nix sandbox and fails on any finding.
 ## Run a lab from the checkout
 
 A lab runs a cluster's nodes as QEMU VMs with Secure Boot and a TPM, which is the quickest way
-to see a change on a booted cluster. Create one from the template, pointing its `chalkos` input
-at the checkout:
-
-```sh
-mkdir ~/lab && cd ~/lab
-nix flake init -t <checkout>#lab
-```
-
-`<checkout>` is the absolute path of the repository. In the lab's `flake.nix`, replace the
-input's URL:
+to see a change on a booted node. Write the lab's flake as the [quick start](../get-started/quick-start.md)
+does, and point its `chalkos` input at the checkout:
 
 ```nix
 inputs.chalkos.url = "git+file://<checkout>";
 ```
 
-Then follow the template's README, with chalklab and chalkctl
-now built from the checkout:
-
-```sh
-git init && git add .
-nix develop
-chalkctl gen secrets --plaintext
-git add . && git commit -m "A chalkos lab"
-chalklab create
-```
-
-A `git+file` input reads the files git tracks, so add new files in the checkout before the lab
-sees them. After changing the checkout, run `nix flake update chalkos` in the lab to lock the new
-state, then upgrade the lab's nodes as the template's README shows, or recreate the lab with
-`chalklab destroy` and `chalklab create`. The [quick start](../get-started/quick-start-kubernetes.md) walks
-through a lab step by step.
+`<checkout>` is the absolute path of the repository. chalklab and chalkctl then come from the
+checkout too. A `git+file` input reads the files git tracks, so add new files in the checkout
+before the lab sees them. After changing the checkout, run `nix flake update chalkos` in the lab to
+lock the new state, then upgrade the lab's nodes as
+[Upgrade the lab](../build/upgrade-the-lab.md) shows, or recreate the lab with `chalklab destroy`
+and `chalklab create`.
 
 ## Serve the documentation
 
