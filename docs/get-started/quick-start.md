@@ -407,7 +407,7 @@ unset CHALKOSCONFIG CHALKOSFLEET
 ## What next
 
 - [Your first extension](../build/first-extension.md) adds a config kind of your own to the image,
-  and [Upgrade the lab to your own image](../build/upgrade-the-lab.md) rolls a new build out to the
+  and [Upgrade a lab to a new image](../build/upgrade-the-lab.md) rolls a new build out to the
   lab's nodes.
 - [Orchestrate a flavor](../build/orchestrate-a-flavor.md) gives an image a flavor of its own, with
   hooks that fleet tools call around upgrades and config changes.
