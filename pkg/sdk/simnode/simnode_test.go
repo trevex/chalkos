@@ -1,7 +1,9 @@
 package simnode
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -9,9 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -193,13 +193,7 @@ func TestFakeStagedHooks(t *testing.T) {
 // image swaps with the staged one's; a bare RETRY retries after no delay.
 func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		facts := func(v string) *anypb.Any {
-			a, err := anypb.New(structpb.NewStringValue(v))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return a
-		}
+		facts := func(v string) []byte { return []byte(`{"name": "` + v + `"}`) }
 		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb", ok("quorum")),
 			&Node{Name: "db-1", Running: []byte{1}, FlavorFacts: facts("one"), Script: map[string][]string{"quorum": {"RETRY"}}})
 		c.Images = []Image{{ImageName: "two", Root: []byte{2}, FlavorFacts: facts("two")}}
@@ -210,9 +204,9 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 			contract := func() error {
 				resp, err := conn.Contract(ctx, &nodev1.ContractRequest{})
 				if err == nil {
-					var v structpb.Value
-					err = resp.FlavorFacts.UnmarshalTo(&v)
-					running = append(running, v.GetStringValue())
+					var v struct{ Name string }
+					err = json.Unmarshal(resp.FlavorFacts, &v)
+					running = append(running, v.Name)
 				}
 				return err
 			}
@@ -239,7 +233,7 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 		if retry.Result != hookv1.RunResponse_RESULT_RETRY || retry.RetryAfter != nil {
 			t.Errorf("a bare RETRY answers %v after %v", retry.Result, retry.RetryAfter)
 		}
-		if c.Images[0].Facts() != c.Images[0].FlavorFacts {
+		if !bytes.Equal(c.Images[0].Facts(), c.Images[0].FlavorFacts) {
 			t.Error("an image's Facts are not its FlavorFacts")
 		}
 	})

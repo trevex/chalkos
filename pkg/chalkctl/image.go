@@ -19,7 +19,6 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
-	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // diskImage is what install and upgrade send of a disk image: its parts, the UKI and the boot
@@ -143,7 +142,7 @@ func (img *diskImage) Header() *nodev1.ImageHeader { return img.header }
 func (img *diskImage) Source() *nodev1.ImageSource { return img.source }
 
 // Facts are the image's flavor facts, from its contract; nil without.
-func (img *diskImage) Facts() *anypb.Any {
+func (img *diskImage) Facts() []byte {
 	if img.contract == nil {
 		return nil
 	}

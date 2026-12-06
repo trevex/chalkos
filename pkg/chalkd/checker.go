@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/contract"
@@ -84,28 +81,18 @@ func (s *Server) checkInput(ctx context.Context, system, dir string, in *checkv1
 }
 
 // systemImage is what the image whose NixOS system is system checks config with, read from its
-// etc: its schemas and their rules, its validators and outputs, run and rendered below dir, and
-// the target its flavor's facts give, on platform. It plans no effects: an image that does not
+// etc: its schemas and their rules, and its validators and outputs, run and rendered below dir,
+// on platform. It plans no effects: an image that does not
 // run has none to take.
 func (s *Server) systemImage(system, platform, dir string) (check.Image, error) {
 	c, err := contract.Load(filepath.Join(system, contract.DefaultDir))
 	if err != nil {
 		return check.Image{}, err
 	}
-	facts, err := imageFacts(s.Plugins.All(), func(h flavor.NodeFacts) (*anypb.Any, error) {
-		return h.SystemFacts(func(path string) ([]byte, error) { return os.ReadFile(filepath.Join(system, path)) })
-	})
-	if err != nil {
-		return check.Image{}, err
-	}
-	t := config.Target{Platform: platform}
-	if err := s.target(facts, &t); err != nil {
-		return check.Image{}, err
-	}
 	img, err := imageOf(c, outputs.Renderer{Root: dir, Run: outputs.Direct{}, KeepOwner: true})
 	if err != nil {
 		return check.Image{}, fmt.Errorf("the image's rules: %w", err)
 	}
-	img.Target = t
+	img.Target = config.Target{Platform: platform}
 	return img, nil
 }

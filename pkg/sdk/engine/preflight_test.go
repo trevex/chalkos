@@ -1,11 +1,9 @@
 package engine
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
-
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/trevex/chalkos/pkg/testwait"
 )
@@ -118,16 +116,12 @@ type factsImage struct {
 	facts map[string]any
 }
 
-func (i factsImage) Facts() *anypb.Any {
-	s, err := structpb.NewStruct(i.facts)
+func (i factsImage) Facts() []byte {
+	data, err := json.Marshal(i.facts)
 	if err != nil {
 		panic(err)
 	}
-	a, err := anypb.New(s)
-	if err != nil {
-		panic(err)
-	}
-	return a
+	return data
 }
 
 // A disruptive gate whose condition holds refuses the run also when its reason is empty.

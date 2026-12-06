@@ -8,10 +8,8 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/check"
 	"github.com/trevex/chalkos/pkg/config"
@@ -59,18 +57,7 @@ func translateSlot(name string, docs []config.Document, schemas *schema.Schemas,
 // runningTarget is the running image, as config for it is translated, and its schemas.
 func (s *Server) runningTarget() (config.Target, *schema.Schemas, error) {
 	release := readOSRelease(s.Paths.OSRelease)
-	t := config.Target{Platform: release["CHALKOS_PLATFORM"]}
-	// The facts the image's flavor builds its config from at boot, so the config is checked
-	// against exactly those; an image whose flavor has none carries none. They are the image's
-	// own, so a fault in them is not the client's.
-	facts, err := imageFacts(flavor.ActiveHooks[flavor.Plugin](s.Plugins), flavor.NodeFacts.RunningFacts)
-	if err != nil {
-		return config.Target{}, nil, fmt.Errorf("the image's flavor facts: %w", err)
-	}
-	if err := s.target(facts, &t); err != nil {
-		return config.Target{}, nil, rpc.Errorf(connect.CodeInternal, "the image's flavor facts: %w", err)
-	}
-	return t, s.Loader.Contract.Schemas, nil
+	return config.Target{Platform: release["CHALKOS_PLATFORM"]}, s.Loader.Contract.Schemas, nil
 }
 
 // runningImage is the running image as it checks config, whose programs the loader's renderer
@@ -210,54 +197,7 @@ func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageCon
 	if err != nil {
 		return config.Target{}, nil, rpc.Errorf(connect.CodeInvalidArgument, "the image's schemas: %w", err)
 	}
-	t := config.Target{Platform: h.Image.GetPlatform()}
-	if err := s.target(contract.GetFlavorFacts(), &t); err != nil {
-		return config.Target{}, nil, err
-	}
-	return t, schemas, nil
-}
-
-// target adds to t the translators of the flavor whose facts these are, through the SDK flavor of
-// the plugin that claims them; facts no plugin of chalkd claims are refused, and nil facts add
-// none.
-func (s *Server) target(facts *anypb.Any, t *config.Target) error {
-	if facts == nil {
-		return nil
-	}
-	switch claimed, err := s.Plugins.Flavors().Target(facts, t); {
-	case err != nil:
-		return rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
-	case !claimed:
-		return rpc.Errorf(connect.CodeInvalidArgument, "the image's contract carries facts of type %s, which this chalkd does not know", facts.GetTypeUrl())
-	}
-	return nil
-}
-
-// imageFacts are the facts read gives of the first of the plugins that implement
-// flavor.NodeFacts and give some: an image carries one flavor, so at most one gives facts; nil for
-// none. The facts are the image's own, so a plugin that fails to read them is a failure of the
-// node, whatever code it gives.
-func imageFacts(plugins []flavor.Plugin, read func(flavor.NodeFacts) (*anypb.Any, error)) (*anypb.Any, error) {
-	var found *anypb.Any
-	var first flavor.Plugin
-	for _, p := range plugins {
-		h, ok := p.(flavor.NodeFacts)
-		if !ok {
-			continue
-		}
-		f, err := read(h)
-		if err != nil {
-			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
-		}
-		if f == nil {
-			continue
-		}
-		if found != nil {
-			return nil, rpc.Errorf(connect.CodeInternal, "the image carries facts of the %s and %s flavors", first.Flavor().Name(), p.Flavor().Name())
-		}
-		found, first = f, p
-	}
-	return found, nil
+	return config.Target{Platform: h.Image.GetPlatform()}, schemas, nil
 }
 
 // runningVersion is the running image's config slot on STATE and the version of the config it

@@ -293,10 +293,10 @@ func writeContract(dir string, c ociimage.Contract) error {
 	for name, data := range c.Definitions {
 		files[filepath.Join("repart.d", name)] = data
 	}
-	for layer, data := range c.Facts {
-		files[filepath.Join("facts", layer+".json")] = data
+	if c.FlavorFacts != nil {
+		files["flavor-facts.json"] = c.FlavorFacts
 	}
-	for _, sub := range []string{"schemas", "repart.d", "facts"} {
+	for _, sub := range []string{"schemas", "repart.d"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
 			return err
 		}

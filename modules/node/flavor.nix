@@ -35,7 +35,32 @@ in
     '';
   };
 
-  config.environment.etc = lib.mkIf (config.chalkos.flavor != null) {
-    "chalkos/flavor".text = config.chalkos.flavor + "\n";
+  options.chalkos.flavorFacts = lib.mkOption {
+    type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+    default = null;
+    example = lib.literalExpression ''{ kubernetes = "1.37.3"; }'';
+    description = ''
+      The facts of the image's flavor: a JSON object the image carries as
+      /etc/chalkos/flavor-facts.json and its contract as `flavor-facts.json`, which a node's
+      `Contract` serves and orchestration expressions read as `node.image`. Null for a flavor
+      without facts. It needs `chalkos.flavor`.
+    '';
   };
+
+  config = lib.mkMerge [
+    (lib.mkIf (config.chalkos.flavor != null) {
+      environment.etc."chalkos/flavor".text = config.chalkos.flavor + "\n";
+    })
+    (lib.mkIf (config.chalkos.flavorFacts != null) {
+      assertions = [
+        {
+          assertion = config.chalkos.flavor != null;
+          message = "${image} sets chalkos.flavorFacts, but carries no flavor; set chalkos.flavor in the flavor's module";
+        }
+      ];
+      environment.etc."chalkos/flavor-facts.json".text = builtins.toJSON config.chalkos.flavorFacts;
+      chalkos.imageDirectory.contractFiles."flavor-facts.json" =
+        config.environment.etc."chalkos/flavor-facts.json".source;
+    })
+  ];
 }

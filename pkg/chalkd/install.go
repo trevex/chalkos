@@ -357,12 +357,7 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 		pull.Close()
 		return nil, nil, rpc.Errorf(connect.CodeFailedPrecondition, "install: %w", err)
 	}
-	contract := &nodev1.ImageContract{Schemas: c.Schemas, SystemDefinitions: make(map[string]string, len(c.Definitions)), Orchestration: c.Orchestration, Hooks: c.Hooks, Secrets: c.Secrets}
-	// The pulled image is not the one that runs, so every plugin reads its facts.
-	if contract.FlavorFacts, err = s.Plugins.Flavors().ContractFacts(c.ReadFile); err != nil {
-		pull.Close()
-		return nil, nil, rpc.Errorf(connect.CodeInternal, "install: %w", err)
-	}
+	contract := &nodev1.ImageContract{Schemas: c.Schemas, SystemDefinitions: make(map[string]string, len(c.Definitions)), Orchestration: c.Orchestration, Hooks: c.Hooks, Secrets: c.Secrets, FlavorFacts: c.FlavorFacts}
 	for name, data := range c.Definitions {
 		contract.SystemDefinitions[name] = string(data)
 	}

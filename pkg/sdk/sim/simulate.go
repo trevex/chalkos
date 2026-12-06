@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -15,9 +16,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
@@ -348,17 +346,13 @@ func read(path string) (string, error) {
 	return string(data), err
 }
 
-// structFacts are facts as an image's flavor facts: a google.protobuf.Struct, whose fields a
-// descriptor reads as node.image; nil without facts.
-func structFacts(facts map[string]any) (*anypb.Any, error) {
+// structFacts are facts as an image's flavor-facts.json, whose fields a descriptor reads as
+// node.image; nil without facts.
+func structFacts(facts map[string]any) ([]byte, error) {
 	if facts == nil {
 		return nil, nil
 	}
-	s, err := structpb.NewStruct(facts)
-	if err != nil {
-		return nil, err
-	}
-	return anypb.New(s)
+	return json.Marshal(facts)
 }
 
 // options are --set values as strings, as the command line gives them.

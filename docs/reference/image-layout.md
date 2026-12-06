@@ -212,7 +212,7 @@ name, such as `images.node-kvm` of a flake that builds an image `node-kvm` and `
 | `repart.d` | The system region's definitions, `00-esp.conf` to `50-state.conf`, as the image carries them in `/etc/chalkos/repart.d`. |
 | `metadata.json` | What the image is: `schemaVersion` of this file (0), the image ID, the image's `name`, its `platform` and the store's root hash (`rootHash`), the `revision` and `tag` mkImages was given, null without them, its `flavor`, null for an image without one, `annotations`, those of the image's [OCI manifest](#oci-annotations), and `osCA`, the PEM certificate of the [OS CA](mkimages.md#osca) the image carries, null without one. chalkctl reads the root hash, the platform and the flavor from it, refuses an image whose flavor is not its cluster's, and sends the revision and tag with the image when the file names its root hash; chalkctl warns of a file it ignores. An install from a registry with the SDK refuses an image whose `osCA` is none of the cluster's OS CAs before the node receives anything. |
 | `schemas` | One JSON Schema (draft 2020-12, the schema dialect of OpenAPI 3.1) per kind, named `<group>_<version>_<kind>.json`, as the image carries them in `/etc/chalkos/schemas`. |
-| `facts` | The facts of the image's flavor, `<flavor>.json`, when the flavor sets [`chalkos.imageDirectory.facts`](extension-api.md#chalkosimagedirectoryfacts); empty on an image without such a flavor. An install from the installer sends the facts with `schemas`, or the installer reads both from the contract layer of an image it pulls, so the installer translates the node's config for the image it writes to lay out the target disk; an upgrade checks each node's config from the fleet documents against both before it changes a node, and chalkd checks the config it carries against those of the image it wrote. |
+| `flavor-facts.json` | The facts of the image's flavor, a JSON object, when the flavor sets [`chalkos.flavorFacts`](extension-api.md#chalkosflavorfacts), as the image carries them in `/etc/chalkos/flavor-facts.json`. A node's `Contract` serves them, and orchestration expressions read them as `node.image`. |
 | `hooks.json`, `orchestration.json`, `secrets.json` | The rest of the contract of a flavored image: the hooks of [`chalkos.hooks`](extension-api.md#chalkoshooks), the orchestration descriptor of [`chalkos.orchestration`](extension-api.md#chalkosorchestration), and the materials of [`chalkos.secrets`](extension-api.md#managed-secrets). `hooks.json` is on every image, empty without hooks; the other two exist only when the image declares them. chalkctl reads them to run the flavor's operations and to keep the secrets file in step with the image. |
 
 [Config kinds](kinds.md) lists the fields of the kinds every image carries in its `schemas`.
@@ -287,9 +287,9 @@ The layers are uncompressed, and chalkos finds each one by its media type, not i
 store layer holds exactly the store data the root hash covers, and the hash tree layer exactly the
 hash tree's size, so each layer's digest is the hash of the image part an install or upgrade sends.
 
-The contract layer is a tar of `metadata.json`, `schemas/*.json`, `repart.d/*.conf` and
-`facts/*.json`, which an image without flavor facts lacks, and the image directory's
-`orchestration.json`, `hooks.json` and `secrets.json` when it holds them. Its entries are in name order, with the
+The contract layer is a tar of `metadata.json`, `schemas/*.json` and `repart.d/*.conf`, and the
+image directory's `flavor-facts.json`, `orchestration.json`, `hooks.json` and `secrets.json` when
+it holds them. Its entries are in name order, with the
 modification time 0 and owner 0:0, so the same image directory always makes the same layer and
 the same manifest. [`chalkbuild sign`](cli/chalkbuild_sign.md) replaces the UKI and boot-loader
 layers and the manifest, and keeps the other layers and the annotations.

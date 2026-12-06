@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"strings"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/outputs"
@@ -57,53 +55,6 @@ func (s Set) NodeDocuments(docs []config.Document) []config.Document {
 		docs = d.NodeDocuments(docs)
 	}
 	return docs
-}
-
-// ContractFacts are the facts of the flavor of an image's contract, whose files read reads by their
-// names in the image's directory; nil for an image whose flavor has none. An image carries one
-// flavor, so the facts of two are refused.
-func (s Set) ContractFacts(read func(name string) ([]byte, error)) (*anypb.Any, error) {
-	var facts *anypb.Any
-	var first Flavor
-	for _, f := range s {
-		p, ok := f.(ImageFacts)
-		if !ok {
-			continue
-		}
-		got, err := p.ContractFacts(read)
-		if err != nil {
-			return nil, err
-		}
-		if got == nil {
-			continue
-		}
-		if facts != nil {
-			return nil, fmt.Errorf("the image's contract carries facts of the %s and %s flavors", first.Name(), f.Name())
-		}
-		facts, first = got, f
-	}
-	return facts, nil
-}
-
-// Target adds to t the translation of an image with the facts, which are not nil, by the first
-// flavor that claims them; claimed is false when none does.
-func (s Set) Target(facts *anypb.Any, t *config.Target) (claimed bool, err error) {
-	for _, p := range Hooks[ImageFacts](s) {
-		if claimed, err = p.Target(facts, t); claimed || err != nil {
-			return claimed, err
-		}
-	}
-	return false, nil
-}
-
-// ImageFacts is a flavor whose images carry facts config is translated with.
-type ImageFacts interface {
-	// ContractFacts reads the facts of an image's contract: read takes a file name within the
-	// image's directory, as its contract layer holds it. They are nil for an image without them.
-	ContractFacts(read func(name string) ([]byte, error)) (*anypb.Any, error)
-	// Target adds to t's translators the flavor's translation of an image with the facts; claimed
-	// is false for facts of another flavor.
-	Target(facts *anypb.Any, t *config.Target) (claimed bool, err error)
 }
 
 // Validators is a flavor that links the Go code of its images' validator programs, which run

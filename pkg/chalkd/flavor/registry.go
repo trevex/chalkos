@@ -7,9 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
-	"github.com/trevex/chalkos/pkg/config"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
@@ -66,24 +63,6 @@ func (r *Registry) All() []Plugin {
 		return nil
 	}
 	return slices.Clone(r.plugins)
-}
-
-// OfFacts is the plugin whose flavor the image facts belong to; nil for nil facts, of an image
-// whose flavor has none, and for facts of a flavor without a plugin.
-func (r *Registry) OfFacts(facts *anypb.Any) (Plugin, error) {
-	if facts == nil {
-		return nil, nil
-	}
-	for _, p := range r.All() {
-		f, ok := p.Flavor().(sdkflavor.ImageFacts)
-		if !ok {
-			continue
-		}
-		if claimed, err := f.Target(facts, &config.Target{}); claimed || err != nil {
-			return p, err
-		}
-	}
-	return nil, nil
 }
 
 // Active is the plugin of the image's flavor; nil on a plain image.

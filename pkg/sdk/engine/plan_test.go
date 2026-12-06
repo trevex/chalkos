@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/types/known/anypb"
-
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
@@ -375,7 +373,7 @@ type changeConstraint struct {
 }
 
 func (changeConstraint) Name() string { return "test-skew" }
-func (changeConstraint) CheckImages(context.Context, Exec, map[string]*anypb.Any) error {
+func (changeConstraint) CheckImages(context.Context, Exec, map[string][]byte) error {
 	return nil
 }
 func (changeConstraint) Changes(_ Exec, node string, _ config.Redacted) (string, error) {

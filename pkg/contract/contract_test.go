@@ -328,3 +328,18 @@ func TestLoadStatusFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadFlavorFacts(t *testing.T) {
+	c, err := Load(newDir(t, map[string]string{FlavorFactsFile: `{"version": "1.37.3"}`}))
+	if err != nil || string(c.FlavorFacts) != `{"version": "1.37.3"}` {
+		t.Errorf("facts %s, %v", c.FlavorFacts, err)
+	}
+	if c, err := Load(newDir(t, nil)); err != nil || c.FlavorFacts != nil {
+		t.Errorf("without the file: %s, %v", c.FlavorFacts, err)
+	}
+	for _, bad := range []string{`[]`, `"x"`, `{`, `null`} {
+		if _, err := Load(newDir(t, map[string]string{FlavorFactsFile: bad})); err == nil || !strings.Contains(err.Error(), "not a JSON object") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}

@@ -463,26 +463,6 @@
     "readOnly": false,
     "type": "attribute set of (submodule)"
   },
-  "chalkos.imageDirectory.facts": {
-    "declarations": [
-      {
-        "name": "modules/node/base/image-directory.nix",
-        "url": "https://example.org/modules/node/base/image-directory.nix"
-      }
-    ],
-    "default": {
-      "_type": "literalExpression",
-      "text": "{ }"
-    },
-    "description": "Facts.",
-    "loc": [
-      "chalkos",
-      "imageDirectory",
-      "facts"
-    ],
-    "readOnly": false,
-    "type": "attribute set of path"
-  },
   "chalkos.flavor": {
     "declarations": [
       {
@@ -580,5 +560,44 @@
     ],
     "readOnly": false,
     "type": "attribute set of (submodule)"
+  },
+  "chalkos.flavorFacts": {
+    "declarations": [
+      {
+        "name": "modules/node/flavor.nix",
+        "url": "https://example.org/modules/node/flavor.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "{ }"
+    },
+    "description": "The facts of the image's flavor.",
+    "loc": [
+      "chalkos",
+      "flavorFacts"
+    ],
+    "readOnly": false,
+    "type": "attribute set of path"
+  },
+  "chalkos.imageDirectory.annotations": {
+    "declarations": [
+      {
+        "name": "modules/node/base/image-directory.nix",
+        "url": "https://example.org/modules/node/base/image-directory.nix"
+      }
+    ],
+    "default": {
+      "_type": "literalExpression",
+      "text": "{ }"
+    },
+    "description": "Annotations of the image's OCI manifest.",
+    "loc": [
+      "chalkos",
+      "imageDirectory",
+      "annotations"
+    ],
+    "readOnly": false,
+    "type": "attribute set of string"
   }
 }

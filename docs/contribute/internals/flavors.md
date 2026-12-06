@@ -40,7 +40,6 @@ import it without cycles.
 
 | Part | What the flavor declares | Who asks for it |
 | --- | --- | --- |
-| `ImageFacts` | The facts its images carry, and the translator config is translated with for an image of those facts. | `sdk.Contract` for chalkctl and other clients, and chalkd for the image an upgrade or an install writes, through `Set.ContractFacts` and `Set.Target`. |
 | `Validators` | The validators it links, which run in-process wherever config is checked against a node's image. | The SDK's check of a node's config. |
 | `Documents` | The filter of the documents each node of a cluster gets. | `fleet.Load`, through `Set.NodeDocuments`. |
 | `CAs` | When the CAs of its secrets expire, as `Expiry` values. | `sdk.Expiries`. |
@@ -77,7 +76,7 @@ otherwise.
 | Concept | In the contract | In the plugins |
 | --- | --- | --- |
 | Name | `Flavor.Name`; the image's `/etc/chalkos/flavor`, read by `pkg/flavor` | chalkd's and chalkctl's `Plugin.Flavor` return the SDK flavor. |
-| Image facts | `ImageFacts` | chalkd's `NodeFacts`: the facts of the running image and of an image's files. |
+| Image facts | none: the image carries them as `flavor-facts.json` (`chalkos.flavorFacts`), which chalkd and chalkctl read alike | none |
 | Validators | `Validators` | Nix declares the validator program in the image. |
 | Status | none: the descriptor's `status.hook` and `status.admin` answer it | none: chalkctl and the console render the hooks' blocks. |
 | Roles | `Roles` | The engine's policies hold and order the nodes by the observed `Role`. |
@@ -96,7 +95,7 @@ it starts in normal mode. Optional hooks add what else the flavor does. chalkd f
 assertion. `pkg/chalkd/rpc` holds what the plugins share with chalkd's own API: the permissions,
 the peer of a call and the RPC errors.
 
-chalkd reads only the name and the `ImageFacts` of an SDK flavor, so a plugin may return a part of
+chalkd reads only the name of an SDK flavor, so a plugin may return a part of
 its SDK flavor that holds no more, in a package of its own. Go links whole packages, and an SDK
 flavor that imports `pkg/sdk` or `pkg/sdk/rotation` would link them into chalkd. Keep chalkos's
 chalkd that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk` but `pkg/sdk/flavor`.
@@ -104,8 +103,6 @@ chalkd that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk` but 
 | Hook | What the flavor adds |
 | --- | --- |
 | `Health` | Its check of a new boot's health. |
-| `Issuer` | The issuing of node certificates on renewal. |
-| `NodeFacts` | The facts of the running image and of an image's files; the SDK flavor's `ImageFacts` reads an image's contract and adds the translator. |
 | `Commands` | Cobra subcommands, run as `chalkd <flavor> <command>`. |
 | `Actions` | Actions on what the running chalkd holds, which effects name as `<flavor>:<action>`. |
 | `Hooks` | Built-in hooks, which `HookService.Run` runs in chalkd's process. |
@@ -117,9 +114,6 @@ holds the plugins and the active one, the plugin of the flavor the image carries
 - chalkd mounts the API of every plugin it is built with, so the authoriser can answer for a
   flavor the image lacks. It also runs the commands of every plugin.
 - It starts only the active plugin and asks it for most hooks.
-- For what may belong to another image, it asks every plugin: the facts of the image an
-  upgrade or an install writes, the identity an upgrade's slot keeps, and the check of the
-  materials an install carries.
 
 An image carries one flavor at most: the evaluation of an image whose modules set two fails on the
 merge of `chalkos.flavor` in `modules/node/flavor.nix`. So a node has one active plugin at most.

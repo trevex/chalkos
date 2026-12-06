@@ -15,12 +15,10 @@ import (
 
 	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/command"
 	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/flavor"
 	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/hook/runner"
 	"github.com/trevex/chalkos/pkg/install"
@@ -219,7 +217,6 @@ func TestInstallDeliveryCheck(t *testing.T) {
 		t.Run(fmt.Sprint("deny ", deny), func(t *testing.T) {
 			s, _ := newTestServer(t, maintenance, vda)
 			s.Installer = true
-			s.Plugins = chalkdtest.Plugins(t, flavor.None, chalktestPlugin(s))
 			s.HookJournal = (&fakeJournal{}).open
 			img := imageWith(t, s, fixtureSchemas(t), `{"version": 1}`)
 			table, err := json.Marshal(deliveryCheckTable(t))
@@ -248,7 +245,7 @@ func TestInstallDeliveryCheck(t *testing.T) {
 			h := header(t, &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{Serial: "chalk-target"}})
 			h.Config = endpointConfig
 			contractOf(h).Schemas = fixtureSchemas(t)
-			contractOf(h).FlavorFacts = factsPayload(t, `{"version": 1}`)
+			contractOf(h).FlavorFacts = []byte(`{"version": 1}`)
 			h.Materials = labMaterials(t, false, "n1")
 			declared, err := json.Marshal(secretstest.Declarations())
 			if err != nil {

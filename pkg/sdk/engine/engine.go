@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
@@ -115,8 +114,8 @@ type Image interface {
 	// Stream opens the image's parts, which done closes; called only for an image without a
 	// Source.
 	Stream() (r io.Reader, done func(), err error)
-	// Facts are the image's flavor facts, which constraints check; nil without.
-	Facts() *anypb.Any
+	// Facts are the image's flavor-facts.json, which constraints check; nil without.
+	Facts() []byte
 	// Bundle is the image's orchestration descriptor and hook table; nil without either.
 	Bundle() (*orchestration.Bundle, error)
 	// Origin is where the front end read the image, for the record: an image directory, a raw

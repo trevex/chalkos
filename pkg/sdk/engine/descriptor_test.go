@@ -5,9 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
-
 	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
@@ -203,19 +200,14 @@ func TestDesiredImageWithoutFacts(t *testing.T) {
 	})
 }
 
-// Flavor facts given as a google.protobuf.Struct, as a flavor without a facts message of its own
-// gives them, are the Struct's fields.
-func TestImageFactsOfAStruct(t *testing.T) {
-	s, err := structpb.NewStruct(map[string]any{"kubelet": "1.36", "minors": 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := anypb.New(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := imageFacts(a)
+// An image's flavor-facts.json is node.image, numbers kept exact; facts that are no object are
+// none.
+func TestImageFacts(t *testing.T) {
+	got := imageFacts([]byte(`{"kubelet": "1.36", "minors": 2}`))
 	if got["kubelet"] != "1.36" || fmt.Sprint(got["minors"]) != "2" || len(got) != 2 {
 		t.Errorf("the facts are %v", got)
+	}
+	if got := imageFacts([]byte(`[1]`)); got != nil {
+		t.Errorf("facts of a list are %v", got)
 	}
 }

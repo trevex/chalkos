@@ -4,9 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/structpb"
-
 	"github.com/trevex/chalkos/pkg/sdk/simnode"
 	"github.com/trevex/chalkos/pkg/testwait"
 )
@@ -125,17 +122,9 @@ func TestObserveAsksContractOfANewImage(t *testing.T) {
 
 		// db-1 runs another image, with its own descriptor and flavor facts.
 		other := acmeDescriptor(t, clusterHealth)
-		facts, err := structpb.NewStruct(map[string]any{"version": "7"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		anyFacts, err := anypb.New(facts)
-		if err != nil {
-			t.Fatal(err)
-		}
 		unlock := c.Lock()
 		n := c.Nodes["db-1"]
-		n.Running, n.Orchestration, n.Hooks, n.FlavorFacts = root(7), other, acmeHooks(t), anyFacts
+		n.Running, n.Orchestration, n.Hooks, n.FlavorFacts = root(7), other, acmeHooks(t), []byte(`{"version": "7"}`)
 		unlock()
 		e.refresh(t.Context())
 		if got := contracts(); got != asked+1 {

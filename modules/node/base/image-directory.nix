@@ -65,25 +65,8 @@ let
           '. + { rootHash: ([$repart[0][] | .roothash // empty] | first), osCA: $osCA }' \
           ${metadataFields} > $out
       '';
-  # The flavor's facts as facts/<flavor>.json.
-  facts = pkgs.linkFarm "${config.image.repart.name}-facts" (
-    lib.mapAttrsToList (flavor: path: {
-      name = "${flavor}.json";
-      inherit path;
-    }) config.chalkos.imageDirectory.facts
-  );
 in
 {
-  options.chalkos.imageDirectory.facts = lib.mkOption {
-    type = lib.types.attrsOf lib.types.path;
-    default = { };
-    description = ''
-      The facts of the image's flavor by flavor name, each a JSON file the image directory holds as
-      `facts/<flavor>.json`. chalkctl reads them with the schemas and checks config against both,
-      as a node does against those of its image. A flavor without facts sets none.
-    '';
-  };
-
   options.chalkos.imageDirectory.contractFiles = lib.mkOption {
     type = lib.types.addCheck (lib.types.attrsOf lib.types.path) (
       files: lib.all (name: builtins.match "[a-z0-9-]+\\.json" name != null) (lib.attrNames files)
@@ -144,12 +127,6 @@ in
     };
   };
 
-  # A flavor's name is a file name in facts/ and the name chalkctl and chalkd look its facts up by.
-  config.assertions = map (flavor: {
-    assertion = builtins.match "[a-z0-9-]+" flavor != null;
-    message = "chalkos.imageDirectory.facts names the flavor \"${flavor}\"; a flavor's name is lower-case letters, digits and dashes";
-  }) (lib.attrNames config.chalkos.imageDirectory.facts);
-
   config.chalkos.imageDirectory.annotations =
     lib.optionalAttrs (provenance.revision != null) {
       "org.opencontainers.image.revision" = provenance.revision;
@@ -193,7 +170,6 @@ in
             ${image}/repart-output.json > $out/repart-output.json
           ln -s ${config.environment.etc."chalkos/repart.d".source} $out/repart.d
           ln -s ${config.system.build.chalkosSchemas} $out/schemas
-          ln -s ${facts} $out/facts
           cp ${metadata} $out/metadata.json
           ${lib.concatStrings (
             lib.mapAttrsToList (name: path: ''

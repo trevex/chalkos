@@ -8,7 +8,6 @@ package chalkos.node.v1;
 option go_package = "github.com/trevex/chalkos/pkg/api/node/v1;nodev1";
 
 import "google/protobuf/timestamp.proto";
-import "google/protobuf/any.proto";
 import "google/protobuf/duration.proto";
 
 // NodeService is the API chalkd serves on each node. Each method's comment names the modes it is
@@ -408,9 +407,9 @@ message ContractResponse {
   string image = 2;
   // The platform the image was built for, as its os-release names it.
   string platform = 3;
-  // The facts of the image's flavor, which config is translated with; unset for an image whose
-  // flavor has none and for a plain image.
-  google.protobuf.Any flavor_facts = 4;
+  // The facts of the image's flavor, its flavor-facts.json: a JSON object that orchestration
+  // expressions read as node.image. Empty for an image whose flavor has none and for a plain image.
+  bytes flavor_facts = 4;
   // The flavor the image carries, such as "chalktest"; empty for a plain image.
   string flavor = 5;
   // The image's orchestration.json; empty without a descriptor.
@@ -491,8 +490,9 @@ message ImageContract {
   // The image's schemas by file name, as its image directory's schemas/ holds them, which the
   // installer translates the config with to lay out the target disk.
   map<string, bytes> schemas = 2;
-  // The facts of the image's flavor; unset for an image whose flavor has none.
-  google.protobuf.Any flavor_facts = 3;
+  // The facts of the image's flavor, its flavor-facts.json; empty for an image whose flavor has
+  // none.
+  bytes flavor_facts = 3;
   // The image's orchestration.json; empty without a descriptor.
   bytes orchestration = 4;
   // The image's hooks.json; empty without hooks.

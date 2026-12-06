@@ -8,9 +8,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/wrapperspb"
-
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -44,49 +41,6 @@ func TestSetCheck(t *testing.T) {
 	err := (flavor.Set{named("a"), named("a")}).Check()
 	if err == nil || !strings.Contains(err.Error(), "two flavors are called a") {
 		t.Errorf("Check = %v", err)
-	}
-}
-
-// facted carries its name as facts in the file facts/<name>, and claims facts of its name.
-type facted struct{ named }
-
-func (f facted) ContractFacts(read func(name string) ([]byte, error)) (*anypb.Any, error) {
-	data, err := read("facts/" + string(f.named))
-	if err != nil || data == nil {
-		return nil, err
-	}
-	return anypb.New(wrapperspb.String(string(data)))
-}
-
-func (f facted) Target(facts *anypb.Any, t *config.Target) (bool, error) {
-	var v wrapperspb.StringValue
-	if err := facts.UnmarshalTo(&v); err != nil || v.Value != string(f.named) {
-		return false, nil
-	}
-	t.Platform = v.Value
-	return true, nil
-}
-
-// ContractFacts reads the facts of the one flavor whose file the image holds and refuses two;
-// Target has the flavor that claims them add its translation.
-func TestSetFacts(t *testing.T) {
-	s := flavor.Set{named("plain"), facted{"k"}, facted{"r"}}
-	files := map[string][]byte{"facts/k": []byte("k")}
-	read := func(name string) ([]byte, error) { return files[name], nil }
-	facts, err := s.ContractFacts(read)
-	if err != nil || facts == nil {
-		t.Fatalf("ContractFacts = %v, %v", facts, err)
-	}
-	var target config.Target
-	if claimed, err := s.Target(facts, &target); !claimed || err != nil || target.Platform != "k" {
-		t.Errorf("Target = %v, %v, %+v", claimed, err, target)
-	}
-	if claimed, err := (flavor.Set{facted{"r"}}).Target(facts, &target); claimed || err != nil {
-		t.Errorf("Target of facts no flavor claims = %v, %v", claimed, err)
-	}
-	files["facts/r"] = []byte("r")
-	if _, err := s.ContractFacts(read); err == nil || !strings.Contains(err.Error(), "facts of the k and r flavors") {
-		t.Errorf("ContractFacts of two flavors = %v", err)
 	}
 }
 

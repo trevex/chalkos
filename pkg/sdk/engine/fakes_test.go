@@ -18,7 +18,6 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -597,7 +596,7 @@ func (i testImage) Source() *nodev1.ImageSource {
 }
 func (testImage) Size() uint64                           { return 0 }
 func (testImage) Stream() (io.Reader, func(), error)     { return nil, nil, errors.New("pulled") }
-func (testImage) Facts() *anypb.Any                      { return nil }
+func (testImage) Facts() []byte                          { return nil }
 func (testImage) Origin() string                         { return "registry.lan/test@sha256:ab" }
 func (testImage) Bundle() (*orchestration.Bundle, error) { return nil, nil }
 

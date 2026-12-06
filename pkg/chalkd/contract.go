@@ -11,10 +11,8 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
 	"github.com/trevex/chalkos/pkg/contract"
 	imageflavor "github.com/trevex/chalkos/pkg/flavor"
@@ -38,14 +36,11 @@ func (s *Server) Contract(ctx context.Context, req *nodev1.ContractRequest) (*no
 	}
 	release := readOSRelease(s.Paths.OSRelease)
 	resp := &nodev1.ContractResponse{
-		Schemas:  s.Loader.Contract.Schemas.Files(),
-		Image:    release["CHALKOS_IMAGE"],
-		Platform: release["CHALKOS_PLATFORM"],
-		Flavor:   s.Plugins.Flavor(),
-	}
-	var err error
-	if resp.FlavorFacts, err = imageFacts(flavor.ActiveHooks[flavor.Plugin](s.Plugins), flavor.NodeFacts.RunningFacts); err != nil {
-		return nil, err
+		Schemas:     s.Loader.Contract.Schemas.Files(),
+		Image:       release["CHALKOS_IMAGE"],
+		Platform:    release["CHALKOS_PLATFORM"],
+		Flavor:      s.Plugins.Flavor(),
+		FlavorFacts: s.Loader.Contract.FlavorFacts,
 	}
 	dir := s.Loader.Contract.Dir
 	if dir == "" {
@@ -103,10 +98,8 @@ func (s *Server) stagedContract(ctx context.Context) (*nodev1.ContractResponse, 
 		case !errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("read the image's flavor: %w", err)
 		}
-		if resp.FlavorFacts, err = imageFacts(s.Plugins.All(), func(h flavor.NodeFacts) (*anypb.Any, error) {
-			return h.SystemFacts(read)
-		}); err != nil {
-			return err
+		if resp.FlavorFacts, err = contract.ReadFlavorFacts(func(name string) ([]byte, error) { return read(path.Join(contract.DefaultDir, name)) }); err != nil {
+			return fmt.Errorf("the staged image's %w", err)
 		}
 		return orchestrationOf(resp, func(name string) ([]byte, error) { return read(path.Join(contract.DefaultDir, name)) })
 	})

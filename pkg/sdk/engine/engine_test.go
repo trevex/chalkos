@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
@@ -1002,7 +1001,7 @@ type imageConstraint struct {
 	refuse error
 }
 
-func (c imageConstraint) CheckImages(context.Context, Exec, map[string]*anypb.Any) error {
+func (c imageConstraint) CheckImages(context.Context, Exec, map[string][]byte) error {
 	return c.refuse
 }
 

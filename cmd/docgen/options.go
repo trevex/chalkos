@@ -67,7 +67,7 @@ var imagePages = []optionPage{
 			{"Orchestration", "orchestration", "The hooks of the image's flavor, those chalkd itself calls, and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.", []string{"chalkos.hooks", "chalkos.nodeHooks", "chalkos.orchestration"}},
 			{"Tests", "tests", "The configs an image's tests give it and what the image should make of them, which nix flake check runs.", []string{"chalkos.tests", "chalkos.testsOnBuild"}},
 			{"Image directory", "image-directory", "The files a flavor adds to its image's directory, which chalkctl reads with the schemas.", []string{"chalkos.imageDirectory"}},
-			{"Flavor", "flavor", "The flavor an image carries, which its flavor module sets.", []string{"chalkos.flavor"}},
+			{"Flavor", "flavor", "The flavor an image carries and its facts, which its flavor module sets.", []string{"chalkos.flavor", "chalkos.flavorFacts"}},
 			{"Managed secrets", "managed-secrets", "The materials a flavor's clusters hold in the secrets file, the leaves issued from them, what each node receives and the units that read them, which the image builds into /etc/chalkos/secrets.json.", []string{"chalkos.secrets"}},
 			{"Node certificates", "node-certificates", "How the image's nodes renew their node certificates when they hold no node CA.", []string{"chalkos.nodeCertificate"}},
 			{"Status", "status", "The certificates and trusted keys of the image's services that a node reports in Status.", []string{"chalkos.certificates", "chalkos.trusts"}},

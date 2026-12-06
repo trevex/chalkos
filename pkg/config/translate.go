@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/trevex/chalkos/pkg/constants"
@@ -9,23 +8,14 @@ import (
 	"github.com/trevex/chalkos/pkg/schema"
 )
 
-// Translator translates the set into what a flavor of the image adds to the identity id of the node
-// called name, and refuses a set the flavor's services could not run with. Translate runs it once
-// the identity holds what every image gives the node.
-type Translator func(s *Set, name string, id *identity.Identity) error
-
 // Target is the image a set is translated for.
 type Target struct {
 	// Platform is the image's, as its os-release names it.
 	Platform string
-	// Translators are the translations of the image's flavor, which run in this order; none on an
-	// image whose flavor translates nothing.
-	Translators []Translator
 }
 
 // Translate checks docs as the set of the node called name and translates them into its identity on
-// the image t describes, the image's flavor's translators last. chalkctl and chalkd both call it,
-// so they accept the same configs.
+// the image t describes. chalkctl and chalkd both call it, so they accept the same configs.
 func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) (*Set, identity.Identity, error) {
 	set, err := checkSet(docs, schemas, true)
 	if err != nil {
@@ -34,11 +24,6 @@ func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) 
 	id, err := set.Identity(name, t.Platform)
 	if err != nil {
 		return nil, identity.Identity{}, err
-	}
-	for _, translate := range t.Translators {
-		if err := translate(set, name, &id); err != nil {
-			return nil, identity.Identity{}, err
-		}
 	}
 	return set, id, nil
 }
@@ -75,7 +60,6 @@ func (s *Set) Identity(name, platform string) (identity.Identity, error) {
 		Platform: platform,
 		Network:  NetworkMap(networkDocs),
 		Storage:  sec,
-		Flavors:  map[string]json.RawMessage{},
 	}
 	if hostDoc, ok := s.One("Host"); ok {
 		var host hostSpec
