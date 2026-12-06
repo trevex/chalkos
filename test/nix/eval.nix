@@ -1307,6 +1307,39 @@ in
         (acmedb [ { chalkos.secrets.grantTo."acmedb.service" = [ "nope" ]; } ]);
     expected = true;
   };
+  # A hook program gets the materials it names, declared ones and node, in hooks.json.
+  testHookMaterials = {
+    expr = {
+      undeclared =
+        fails
+          (acme [
+            acmeFlavor
+            {
+              chalkos.hooks.x = flakeLib.hook {
+                program = "/bin/x";
+                materials = [ "nope" ];
+              };
+            }
+          ]).environment.etc."chalkos/hooks.json".source;
+      spec =
+        (builtins.fromJSON (
+          builtins.readFile
+            (acme [
+              acmeFlavor
+              {
+                chalkos.hooks.x = flakeLib.hook {
+                  program = "/bin/x";
+                  materials = [ "node" ];
+                };
+              }
+            ]).system.build.chalkosHooksSpec
+        )).x.materials;
+    };
+    expected = {
+      undeclared = true;
+      spec = [ "node" ];
+    };
+  };
   # A unit may be granted node, the node's own certificate, which no material may be called.
   testGrantToNode = {
     expr = {

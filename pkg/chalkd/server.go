@@ -261,6 +261,8 @@ type Server struct {
 	hookSchemas sync.Map
 	// hookSteps reserves a write hook's run and step for one call at a time.
 	hookSteps stepReservations
+	// hookGrants serialises the grants of hook materials, which concurrent calls make.
+	hookGrants sync.Mutex
 	// hookResultsMu is held for reading while a write hook's result is written, and for writing
 	// while pruning removes a run's directory.
 	hookResultsMu sync.RWMutex

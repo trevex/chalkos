@@ -70,11 +70,12 @@ func orchestrationCommand() *cobra.Command {
 // hookSpec is what an image's modules declare of a hook, without its schema, which the
 // description in the file Describe names gives.
 type hookSpec struct {
-	Builtin  bool           `json:"builtin"`
-	Program  []string       `json:"program"`
-	Role     string         `json:"role"`
-	Sandbox  map[string]any `json:"sandbox"`
-	Describe string         `json:"describe"`
+	Builtin   bool           `json:"builtin"`
+	Program   []string       `json:"program"`
+	Role      string         `json:"role"`
+	Sandbox   map[string]any `json:"sandbox"`
+	Materials []string       `json:"materials"`
+	Describe  string         `json:"describe"`
 }
 
 // checkOrchestration writes the hook table of the hooks the file spec declares, and the
@@ -122,7 +123,7 @@ func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descripto
 		if err := json.Compact(&compact, schema); err != nil {
 			return nil, err
 		}
-		table.Hooks[name] = hook.Entry{Builtin: s.Builtin, Program: s.Program, Role: s.Role, Sandbox: s.Sandbox, Schema: compact.Bytes()}
+		table.Hooks[name] = hook.Entry{Builtin: s.Builtin, Program: s.Program, Role: s.Role, Sandbox: s.Sandbox, Materials: s.Materials, Schema: compact.Bytes()}
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)

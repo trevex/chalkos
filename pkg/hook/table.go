@@ -59,6 +59,9 @@ type Entry struct {
 	// chalkosLib.sandbox gives them: a setting to a string, a number, a bool or a list of strings.
 	Sandbox map[string]any  `json:"sandbox,omitempty"`
 	Schema  json.RawMessage `json:"schema"`
+	// Materials are the materials, and node for the node's own certificate, a program hook gets as
+	// its credentials material_<material>.<file>.
+	Materials []string `json:"materials,omitempty"`
 }
 
 // ParseTable reads a hook table, refusing another version, unknown fields and malformed entries.

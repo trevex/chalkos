@@ -17,6 +17,7 @@ let
   inherit (config.chalkos) flavor hooks;
   cfg = config.chalkos.orchestration;
   deliveryCheck = config.chalkos.nodeHooks.deliveryCheck;
+  declaredMaterials = config.chalkos.secrets.materials // config.chalkos.secrets.leaves;
   image = chalkosLib.internal.imageText config.chalkos.image.name;
 
   # types.attrs would give an option of it without a definition the value { }.
@@ -494,6 +495,17 @@ let
     ++ lib.mapAttrsToList (
       name: _: "chalkos.hooks.${name}: give it a program or builtin = true, not both"
     ) (lib.filterAttrs (_: h: (h.program == null) == !h.builtin) hooks)
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: h:
+        map (m: "chalkos.hooks.${name}.materials: ${m} is declared neither as a material nor as a leaf") (
+          lib.filter (m: m != "node" && !(declaredMaterials ? ${m})) h.materials
+        )
+        ++ lib.optional (
+          h.builtin && h.materials != [ ]
+        ) "chalkos.hooks.${name}: a built-in hook runs in chalkd and is granted no materials"
+      ) hooks
+    )
     ++ lib.optional (
       deliveryCheck != null && !(hooks ? ${deliveryCheck.name})
     ) "chalkos.nodeHooks.deliveryCheck names ${deliveryCheck.name}, which is no hook of chalkos.hooks";
@@ -504,7 +516,12 @@ let
   hooksSpec = pkgs.writeText "chalkos-hooks-spec.json" (
     builtins.toJSON (
       lib.mapAttrs (_: h: {
-        inherit (h) builtin role sandbox;
+        inherit (h)
+          builtin
+          role
+          sandbox
+          materials
+          ;
         program = if h.program == null then null else chalkosLib.internal.argv h.program;
         describe = if h.builtin then "builtin.json" else describeOf h.program;
       }) hooks
@@ -593,6 +610,20 @@ in
               );
               default = chalkosLib.sandbox.hardened;
               description = "The program's systemd service settings, on top of chalkd's floor for hooks.";
+            };
+            materials = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [
+                "etcdCA"
+                "node"
+              ];
+              description = ''
+                Materials of `chalkos.secrets`, and `node` for the node's own certificate and key,
+                that the hook program gets as its credentials `material_<material>.<file>`, as a
+                unit of `chalkos.secrets.grantTo` does. chalkd copies them for the hook when it
+                runs it.
+              '';
             };
             on = mkOption {
               type = types.functionTo (types.functionTo types.attrs);
