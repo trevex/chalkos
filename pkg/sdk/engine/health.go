@@ -294,7 +294,9 @@ func (e *Engine) current() []string {
 }
 
 // note keeps the verdict of a look that started at, and says what changed: health that turned OK
-// or another unhealthy answer, or the use of the window that covers it.
+// or another unhealthy answer, or the use of the window that covers it. It says so before it
+// keeps the verdict and wakes the waiters, so the trail has the health line before what a waiter
+// says of it, such as a pause. Looks are noted one at a time: the preflight's, then the run's.
 func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[string]any) {
 	var excused time.Time
 	line := ""
@@ -303,22 +305,16 @@ func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[st
 	}
 	expected := !excused.IsZero()
 	h.mu.Lock()
+	since := h.since
 	if !h.looked || ok != h.ok {
-		h.since = at
+		since = at
 	}
-	h.looked, h.lookedAt, h.ok, h.unexpected, h.excusedUntil = true, at, ok, !ok && !expected, excused
 	state := "OK"
 	if !ok {
-		obs.Since = h.since
-		h.last = obs
+		obs.Since = since
 		state = obs.String()
 	}
 	say := !expected && state != h.said
-	if !expected {
-		h.said = state
-	}
-	close(h.changed)
-	h.changed = make(chan struct{})
 	h.mu.Unlock()
 	if line != "" {
 		h.e.say("%s", line)
@@ -326,6 +322,18 @@ func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[st
 	if say {
 		h.e.say("cluster: health %s", state)
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.since = since
+	h.looked, h.lookedAt, h.ok, h.unexpected, h.excusedUntil = true, at, ok, !ok && !expected, excused
+	if !ok {
+		h.last = obs
+	}
+	if !expected {
+		h.said = state
+	}
+	close(h.changed)
+	h.changed = make(chan struct{})
 }
 
 // expected is the end of the open window that covers the unhealthy look of now, zero when none
